@@ -1778,8 +1778,8 @@ workspace-package-overlap	image	workspace.canvas.node.019a2bc3-2280-7000-8000-00
 workspace-package-overlap	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000026
 workspace-package-overlap	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000026.tab
 workspace-package-overlap	label	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000026.path
-workspace-package-overlap	image	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000026.preview
 workspace-package-overlap	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
+workspace-package-overlap	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000028
 workspace-package-overlap	toolbar	workspace.canvas.path
 workspace-package-overlap	text	workspace.canvas.path.0
 workspace-package-overlap	panel	workspace.minimap

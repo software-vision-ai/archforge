@@ -1700,3 +1700,41 @@ fn umls_legs_start_at_the_diamond() {
         assert_eq!(card, None, "{theme:?}: a class's line starts at its card");
     }
 }
+
+/// A package's Diagram preview gives way to its name only while another figure lies wholly inside
+/// it (AR-571): a figure partly over it, one around the card, one with no area and the package's own
+/// card leave it; of several, one inside is enough; a package lying inside it, with a class inside
+/// that package's own preview, collapses both previews, and the inner package's alone where the
+/// outer's does not enclose it.
+#[test]
+fn a_package_preview_is_enclosed_only_by_a_figure_lying_wholly_inside_it() {
+    use crate::uml_package::preview_enclosed;
+    let at = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
+    let card = at(200.0, 160.0, 320.0, 200.0);
+    let area = card.shrink(10.0);
+    let inside = at(260.0, 220.0, 120.0, 80.0);
+    assert!(preview_enclosed(area, [inside]), "a class wholly inside");
+    assert!(preview_enclosed(area, [area]), "one as large as the preview, edge on edge");
+    assert!(!preview_enclosed(area, []), "nothing on the diagram");
+    assert!(!preview_enclosed(area, [card]), "the package's own card");
+    assert!(!preview_enclosed(area, [at(100.0, 100.0, 600.0, 400.0)]), "a figure around the card");
+    for (side, partly) in [
+        ("left", at(150.0, 220.0, 120.0, 80.0)),
+        ("right", at(450.0, 220.0, 120.0, 80.0)),
+        ("top", at(260.0, 120.0, 120.0, 80.0)),
+        ("bottom", at(260.0, 320.0, 120.0, 80.0)),
+    ] {
+        assert!(!preview_enclosed(area, [partly]), "partly over its {side} edge");
+    }
+    assert!(!preview_enclosed(area, [at(300.0, 250.0, 0.0, 40.0), at(300.0, 250.0, 40.0, 0.0)]), "a figure with no area");
+    assert!(!preview_enclosed(area, [at(300.0, 250.0, f32::NAN, 40.0)]), "nor one not laid out");
+    assert!(preview_enclosed(area, [card, at(150.0, 220.0, 120.0, 80.0), inside]), "one of several inside is enough");
+    // Nested: Inner inside the card's preview, a class inside Inner's own preview.
+    let inner = at(230.0, 190.0, 240.0, 148.0);
+    let class = at(260.0, 220.0, 100.0, 60.0);
+    assert!(preview_enclosed(area, [card, inner, class]), "the outer preview, enclosing Inner");
+    assert!(preview_enclosed(inner.shrink(10.0), [card, inner, class]), "Inner's, enclosing the class");
+    let beside = at(400.0, 190.0, 240.0, 148.0);
+    assert!(!preview_enclosed(area, [card, beside, at(430.0, 220.0, 100.0, 60.0)]), "Inner partly out: the outer preview stays");
+    assert!(preview_enclosed(beside.shrink(10.0), [card, beside, at(430.0, 220.0, 100.0, 60.0)]), "and Inner's gives way");
+}
