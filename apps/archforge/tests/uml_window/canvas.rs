@@ -194,9 +194,9 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             rail(&mut h);
         }
         assert!(h.state().state.panel_collapsed, "{theme:?}: Properties folded");
-        for (element, heading, own_section, other_section) in [
-            (sales, "Package", "workspace.properties.package.parent", "workspace.properties.attributes.add"),
-            (order, "Class", "workspace.properties.attributes.add", "workspace.properties.package.parent"),
+        for (element, name, heading, own_section, other_section) in [
+            (sales, "Sales", "Package", "workspace.properties.package.parent", "workspace.properties.attributes.add"),
+            (order, "Order", "Class", "workspace.properties.attributes.add", "workspace.properties.package.parent"),
         ] {
             let at = rect_of(&h, &format!("workspace.explorer.row.{element}")).center();
             click(&mut h, at);
@@ -208,7 +208,8 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             };
             assert_eq!(selected, [element], "{theme:?}: {heading} selected");
             assert!(painted(&h).iter().any(|t| t == heading), "{theme:?}: the {heading} section: {:?}", painted(&h));
-            assert!(has_id(&h, "workspace.properties.name"), "{theme:?}: {heading}'s name");
+            let shown = texts_in(&h, rect_of(&h, "workspace.properties.name"));
+            assert!(shown.iter().any(|(t, _)| t == name), "{theme:?}: the Name field shows {name}: {shown:?}");
             assert!(has_id(&h, own_section) && !has_id(&h, other_section), "{theme:?}: {heading}'s own sections");
             rail(&mut h);
             assert!(h.state().state.panel_collapsed, "{theme:?}: folded again");
