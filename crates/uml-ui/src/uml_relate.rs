@@ -1,4 +1,4 @@
-//! Relating classes on a class diagram: the Relationship tool draws the kind
+//! Relating classes on a UML structure diagram: the Relationship tool draws the kind
 //! its chevron's menu chose (Association, Directed association, Aggregation, Composition,
 //! Generalization or Dependency, and after a separator Interface realization and Association
 //! class) from class to class,

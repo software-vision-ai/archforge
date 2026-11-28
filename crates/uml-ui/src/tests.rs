@@ -415,8 +415,8 @@ fn diamonds_here(h: &Harness<'static, TestContext>) -> usize {
         .count()
 }
 
-/// A package's own class diagram, made as a workflow makes one (AR-581): by `diagram.add`, named
-/// like the package and its default from the start, the selection left as it was.
+/// A package's own UML structure diagram, made as a workflow makes one (AR-581): by `diagram.add`,
+/// named like the package and its default from the start, the selection left as it was.
 fn own_diagram(s: &mut archforge_notations::Session, package: archforge_mof::Uuid) -> archforge_mof::Uuid {
     let st = s.doc();
     let name = archforge_core::name_of(st, st.by_uuid(package).unwrap());

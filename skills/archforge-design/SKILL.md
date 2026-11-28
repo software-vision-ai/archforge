@@ -696,10 +696,10 @@ What is UML's own, beside the shared rules above.
   its second step, New UML structure diagram, has Package, with New package as ER has New schema.
 - Every UML model has one root package (owner, 2026-11-04): a plain package named after the
   project, marked with the tag `archforge.root`, the top row of Models. It holds what has no other
-  home: a package or class added without one, the first class diagram (the Package field names the
-  root while it is still to be made, and Create makes it). It cannot be moved or removed; removing
-  a package hands its contents up, in the end into the root. A project opened without one gets it,
-  its top-level packages moved in, as one undoable step.
+  home: a package or class added without one, the first UML structure diagram (the Package field
+  names the root while it is still to be made, and Create makes it). It cannot be moved or
+  removed; removing a package hands its contents up, in the end into the root. A project opened
+  without one gets it, its top-level packages moved in, as one undoable step.
 - Properties' Owner (a classifier's, AR-132) and Parent package selects show a package by its path from the root,
   `Commerce platform › Orders`, every ancestor named however deep. Too long for the field, the
   path's front folds into `…` (`… › Orders`) so the package's own name shows; a name too long alone
@@ -707,7 +707,7 @@ What is UML's own, beside the shared rules above.
   Their menus are as wide as the longest path needs inside the window, and a row still too long
   folds from its front the same way, the whole path its tooltip; so does a type menu's note that
   tells same-named types apart by their package (AR-191).
-- A package on a class diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
+- A package on a UML structure diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
   (AR-113) holds the name in 12 px SemiBold, 22 px high with 12 px padding, never narrower than
   56 px nor wider than the card (a longer name ends in "…", the tab's hover shows it whole); it
   follows a rename as it is typed, and the rename field is the tab. The tab is part of the card for
@@ -724,13 +724,13 @@ What is UML's own, beside the shared rules above.
   none is drawn. Any package of the model goes on it, dragged from Models, whichever package owns
   it: another branch, the root or the diagram's own (AR-569). It keeps its owner, and dropping one
   the diagram shows already says "Already on this diagram" and changes nothing. Every package
-  placed on a canvas has its own class diagram, made with it in one undo step (an existing one is reused); renaming the package renames a diagram
+  placed on a canvas has its own UML structure diagram, made with it in one undo step (an existing one is reused); renaming the package renames a diagram
   still named like it. Selected, its card shows Open; ⌘↓ opens it too, and zooming in until it
   covers 60 % of the canvas does; each opens the package's default diagram, the one its binding
   names, at 100 %, its content centred (AR-110). Entry never makes a diagram: a package with no
-  class diagram yet, or an unsound binding, stays closed and the notice under the path bar says why
-  (AR-582). Zooming out stays in a package's diagram down to the least zoom, 10 %; reaching it
-  opens the diagram the package was entered from, even in another branch (Decision 4, AR-664).
+  UML structure diagram yet, or an unsound binding, stays closed and the notice under the path bar
+  says why (AR-582). Zooming out stays in a package's diagram down to the least zoom, 10 %;
+  reaching it opens the diagram the package was entered from, even in another branch (Decision 4, AR-664).
   When that diagram has no card of the package just left (removed, or never there when a step to
   a gone diagram was skipped), it is fitted (down to 10 %, so of a diagram wider than ten
   canvases only its middle shows, maybe empty space between cards).
@@ -878,7 +878,7 @@ What is UML's own, beside the shared rules above.
   card a class's with `ASSOCIATION CLASS` in its eyebrow, above the line's middle, joined to it by a
   dashed tie in the muted ink (the accent while selected). The tie is worked out from what is drawn,
   never stored, so it follows the card and the line as either moves.
-- The class diagram's toolbar is Class, Relationship with its chevron, Note and Link note. A
+- The UML structure diagram's toolbar is Class, Relationship with its chevron, Note and Link note. A
   class is added only with the Class tool, never by a click in Select.
 - The Relationship tool's face is a sample of the kind it draws; its chevron opens a menu of
   Association, Directed association, Aggregation, Composition, Generalization and Dependency, then
@@ -939,8 +939,8 @@ What is UML's own, beside the shared rules above.
   that package), the target ringed while held over it, or with the Package select beside Name in
   its Properties (packages named by their path, `sales › orders`). A package row drags onto
   another package the same way.
-- A class of another package on a class diagram is an outsider: dimmed, its package named in the
-  eyebrow, as ER draws a table of another schema.
+- A class of another package on a UML structure diagram is an outsider: dimmed, its package named
+  in the eyebrow, as ER draws a table of another schema.
 - Removing a nested package needs no dialog while nothing goes with it: what it held moves up to
   its parent and the toast says so with Undo (owner decision, every notation). A top-level package
   asks, as anything that takes its contents along does. A nested package asks when something goes
@@ -968,8 +968,8 @@ What is UML's own, beside the shared rules above.
   anything else inside it is refused with its reason, never coerced (owner, 2026-11-02). Attributes
   and parameters read theirs the same way.
 - Its own icons: the Class tool and a class in the tree are a box in three compartments (a
-  table's box has a column line instead); a package is UML's tabbed box; a class diagram's tab
-  shows two class boxes joined by a generalization arrow.
+  table's box has a column line instead); a package is UML's tabbed box; a UML structure
+  diagram's tab shows two class boxes joined by a generalization arrow.
 - A class's Properties: its name, Abstract, then Attributes · n and Operations · n, each row read as
   the card shows it, with the columns' row-and-editor pattern (+ adds, the pencil or a double
   click edits, Apply or Enter writes, Cancel or Escape leaves). A selected member shows its class's
@@ -1126,9 +1126,9 @@ What is UML's own, beside the shared rules above.
   editor holds Name and Language (an editable select: Plain text when empty, OCL, English, or any
   label typed), the Expression in a field of several lines (Enter is a new line there), the
   Constrained elements as chips, each with its ✕ while more than one is left, and a `+` that offers
-  every package, classifier, member and relationship of the model; then, while a class diagram is
-  open, On this diagram: Linked note | Braces, and the lines "Stored as written…" and "Long or
-  multi-element constraints read best as a linked note…". Bin, Move up and Move down sit at its
+  every package, classifier, member and relationship of the model; then, while a UML structure
+  diagram is open, On this diagram: Linked note | Braces, and the lines "Stored as written…" and
+  "Long or multi-element constraints read best as a linked note…". Bin, Move up and Move down sit at its
   foot on the left, Cancel and Apply on the right. Apply is one undo step: the constraint and how
   the open diagram shows it (a new one is shown there always; an existing one where it is shown or
   when its form was picked). A new constraint's form follows its text until picked: braces for one
@@ -1273,7 +1273,7 @@ What is UML's own, beside the shared rules above.
   the {n} uses selecting them; deleting a used element itself removes its applications with it,
   the delete dialog naming them (AR-135).
   Open profile diagram (`workspace.properties.profile.diagram`, `uml.profile.diagram`) opens the
-  profile's class diagram, made the first time, placing what it lacks below what it shows: «metaclass» cards in a
+  profile's UML structure diagram, made the first time, placing what it lacks below what it shows: «metaclass» cards in a
   row, «stereotype» cards under them, joined by extension lines, solid, a filled triangle at the
   metaclass; a stereotype's row dragged onto it comes with its metaclasses. A selected metaclass's
   Properties say it is UML's own and change nothing.
@@ -1300,7 +1300,7 @@ What is UML's own, beside the shared rules above.
   in the danger colour, the reason under it (`many is no value of rows. A whole number, such as 42
   or -7.`, `….refusal`), nothing written; so are too many or too few values for the multiplicity
   and a unique property's value twice. Under the rows, "Values you set are stored on Order; …", and
-  while a class diagram is open the check Show stereotype values on this diagram
+  while a UML structure diagram is open the check Show stereotype values on this diagram
   (`workspace.properties.stereotypes.showValues`). On a card the stereotypes replace the kind's
   word (`«Entity»` for CLASS, `«Entity, Auditable»` for two, in the profiles' order); a kind written
   as a keyword keeps it first (`«interface, Entity»`, a decision of ours, the design silent: the

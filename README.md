@@ -3,10 +3,10 @@
 [![Reviewed by CodeRabbit](https://img.shields.io/coderabbit/prs/github/software-vision-ai/archforge?style=flat-square&label=Reviewed%20by%20CodeRabbit&logo=coderabbit)](https://coderabbit.link/dejan-who)
 
 Archforge is a free software modelling tool for macOS, Windows and Linux. You describe a software
-system as a model and draw it on diagrams. Today that means UML class diagrams for the system's
-classes, where Archforge's development started, and ER diagrams for its databases, one more aspect
-of the same system. You can work on the model yourself, or, on macOS and Linux, invite an AI agent
-to work alongside you and see its changes appear on screen.
+system as a model and draw it on diagrams. Today that means UML structure diagrams for the
+system's packages and classes, where Archforge's development started, and ER diagrams for its
+databases, one more aspect of the same system. You can work on the model yourself, or, on macOS
+and Linux, invite an AI agent to work alongside you and see its changes appear on screen.
 
 [Download Archforge](https://github.com/software-vision-ai/archforge/releases), then follow the
 [beginner's guide in the wiki](https://github.com/software-vision-ai/archforge/wiki) from installing
@@ -28,7 +28,7 @@ walks through each screen.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/software-vision-ai/archforge/releases/latest/download/screenshot-class-diagram-dark.png">
-  <img src="https://github.com/software-vision-ai/archforge/releases/latest/download/screenshot-class-diagram-light.png" alt="A class diagram connecting Customer, Order and related classes, with Order's details on the right." width="100%">
+  <img src="https://github.com/software-vision-ai/archforge/releases/latest/download/screenshot-class-diagram-light.png" alt="A UML structure diagram connecting Customer, Order and related classes, with Order's details on the right." width="100%">
 </picture>
 
 **Design its database**

@@ -1,9 +1,9 @@
 //! Package navigation (AR-95, AR-110, from the design's "Canvas · A package on a class diagram,
 //! selected, with Open and the path bar", "Canvas · Inside a package: the path bar leads back" and
-//! "Package navigation · thresholds, keys and transitions" frames). Each package on a class
-//! diagram leads to its default class diagram, the one its binding names (Decision 10); entering
-//! never makes one, and a package with none, or an unsound binding, opens nothing and says why
-//! (AR-582).
+//! "Package navigation · thresholds, keys and transitions" frames). Each package on a UML
+//! structure diagram leads to its default UML structure diagram, the one its binding names
+//! (Decision 10); entering never makes one, and a package with none, or an unsound binding, opens
+//! nothing and says why (AR-582).
 //!
 //! - **In**: a selected package's Open, ⌘↓, or zooming in until one package covers
 //!   [`ENTER_COVER`] of the canvas opens the package's diagram at 100 %, its content centred.
@@ -66,8 +66,8 @@ pub struct Landing {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Nav {
     /// The return route of each tab, by the tab's diagram: the package entries that led to it, so
-    /// going back returns the way the user came in, though the parent package has other class
-    /// diagrams too. Browsing state only: never written into the model, and no undo step.
+    /// going back returns the way the user came in, though the parent package has other UML
+    /// structure diagrams too. Browsing state only: never written into the model, and no undo step.
     pub routes: HashMap<Uuid, Route>,
     /// Where the next frame lands after a zoom out: the package left and the view to restore.
     pub reveal: Option<Landing>,
@@ -101,7 +101,7 @@ fn is_package(store: &Store, o: Obj) -> bool {
     store.class_of(o).ok() == Some(archforge_uml::PACKAGE)
 }
 
-/// The package a class diagram is of.
+/// The package a UML structure diagram is of.
 pub fn package_of_diagram(store: &Store, d: Obj) -> Option<Obj> {
     let kind = store.get(d, diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string))?;
     if kind != archforge_uml::STRUCTURE_DIAGRAM {
@@ -146,7 +146,7 @@ fn run(cx: &mut Ctx, id: &str, params: serde_json::Value) -> Result<serde_json::
 }
 
 /// The default diagram of `package`, which entry opens, as the query `uml.package.diagram` gives it
-/// to agents too; none for a package with no class diagram yet or an unsound binding, whose
+/// to agents too; none for a package with no UML structure diagram yet or an unsound binding, whose
 /// refusal the notice under the path bar says: what is wrong, and that a diagram has to be made
 /// or chosen first. Nothing is made (AR-582).
 fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {

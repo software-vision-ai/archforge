@@ -6,8 +6,9 @@
 //!
 //! Each item is UML's own code unchanged: none draws, reads or decides anything of its own.
 
-/// The class diagram's notation and kind, the open-sample builder and the sample builders over it,
-/// the words of UML's figures, and the heights the canvas gives a card's members and literals.
+/// The UML structure diagram's notation and kind, the open-sample builder and the sample builders
+/// over it, the words of UML's figures, and the heights the canvas gives a card's members and
+/// literals.
 pub mod uml_ui {
     pub use crate::uml_ui::{
         UmlKind, UmlUi, literals_height, members_height, open_sample, put_literals, put_nested_priority, put_payment_kinds, put_repository, texts,
@@ -20,7 +21,7 @@ pub mod uml_state {
     pub use crate::uml_state::{UmlState, menus, uml, uml_mut};
 }
 
-/// The class diagram's classifier tool and its menu of kinds.
+/// The UML structure diagram's classifier tool and its menu of kinds.
 pub mod uml_classifier {
     pub use crate::uml_classifier::{Classifier, KINDS, TOOL};
 }

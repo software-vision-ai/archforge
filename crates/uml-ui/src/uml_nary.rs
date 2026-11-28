@@ -51,7 +51,7 @@ const SELECTING: &str = "Selecting the diamond or any leg selects the one associ
 const BINARY_UNNAMED: &str = "Make it binary turns it into a plain association between {first} and {second}, keeping both ends, as one undo step. Keep 3 ends, or Esc, changes nothing.";
 const BINARY_NAMED: &str = "Make it binary turns {name} into a plain association between {first} and {second}, keeping its name and both ends, as one undo step. Keep 3 ends, or Esc, changes nothing.";
 
-/// The class diagram's tool that draws an n-ary association, as its kind names it.
+/// The UML structure diagram's tool that draws an n-ary association, as its kind names it.
 const TOOL: &str = "relationship";
 
 /// An n-ary association under way on the canvas: a draft being drawn, or a class click awaited
@@ -108,21 +108,23 @@ fn uuid(store: &Store, o: Obj) -> Option<Uuid> {
     store.uuid(o).ok()
 }
 
-/// Whether the Relationship tool is armed with N-ary association on a class diagram.
+/// Whether the Relationship tool is armed with N-ary association on a UML structure diagram.
 pub fn armed(cx: &CtxRef) -> bool {
     cx.canvas.tool == Tool::Connect(TOOL)
         && uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default() == Relate::NAry
         && on_class_diagram(cx)
 }
 
-/// Whether the diagram the canvas shows is a class diagram, by the kind the diagram records.
+/// Whether the diagram the canvas shows is a UML structure diagram, by the kind the diagram
+/// records.
 fn on_class_diagram(cx: &CtxRef) -> bool {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let kind = cx.canvas.active.and_then(|id| store.by_uuid(id)).and_then(|d| store.get(d, archforge_diagram::diagram::KIND).ok());
     kind.is_some_and(|k| k.as_str() == Some(archforge_uml::STRUCTURE_DIAGRAM))
 }
 
-/// Whether the connect tool `tool` of a class diagram draws n-ary associations now, by clicks.
+/// Whether the connect tool `tool` of a UML structure diagram draws n-ary associations now, by
+/// clicks.
 pub(crate) fn clicks(cx: &CtxRef, tool: &str) -> bool {
     tool == TOOL && armed(cx)
 }
@@ -1348,7 +1350,7 @@ pub(crate) fn retain_valid(state: &mut UmlState, store: &Store) {
     }
 }
 
-/// In the sample class model, a class diagram Recommendations of Commerce with Customer and
+/// In the sample class model, a UML structure diagram Recommendations of Commerce with Customer and
 /// Product side by side and Catalog under them, opened; `drawn`, the n-ary association recommends
 /// between the three as one step, its Catalog end at `1`. The project is then marked saved as it
 /// stands. Gives the ids by name: the classes, their cards (lower case), the diagram, and, drawn,

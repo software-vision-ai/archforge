@@ -131,8 +131,8 @@ macro_rules! relation_row {
     };
 }
 
-/// A class diagram's rows of the Model menu: the classifier tool's kinds and Package, then the
-/// Relationship tool's sections.
+/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds and Package, then
+/// the Relationship tool's sections.
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -2117,9 +2117,9 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
     Ok(pkg)
 }
 
-/// Opens the sample class model (`sample_model`) on a class diagram in the context's project: its
-/// classes laid out in three rows, every association, generalization and dependency drawn, the
-/// named ones labelled. Gives the diagram's id.
+/// Opens the sample class model (`sample_model`) on a UML structure diagram in the context's
+/// project: its classes laid out in three rows, every association, generalization and dependency
+/// drawn, the named ones labelled. Gives the diagram's id.
 #[cfg(any(test, feature = "snapshot"))]
 pub fn open_sample(cx: &mut Ctx) -> Result<Uuid, String> {
     use archforge_mof::rows;

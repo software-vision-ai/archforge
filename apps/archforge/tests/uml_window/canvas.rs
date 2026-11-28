@@ -565,7 +565,7 @@ fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_witho
         let before = rows(&h);
         let at = rect_of(&h, &format!("workspace.canvas.node.{}.enter", cards[1])).center();
         click(&mut h, at);
-        let said = "Billing hat noch kein Klassendiagramm, daher gibt es nichts zu öffnen. Erstellen Sie zuerst ein Klassendiagramm dafür.";
+        let said = "Billing hat noch kein UML-Strukturdiagramm, daher gibt es nichts zu öffnen. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür.";
         assert_eq!((active(&h), h.state().canvas.notice.as_deref()), (Some(top), Some(said)), "{theme:?}: Open");
         assert!(ids(&h).iter().any(|i| i == "workspace.canvas.notice"), "{theme:?}: the notice is shown");
         h.state_mut().canvas.notice = None;

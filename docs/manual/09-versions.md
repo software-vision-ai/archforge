@@ -459,10 +459,10 @@ changed.*, or *The layout didn't change* and *Only the model changed.* *The diag
 changed* means something such as its name, or the order its boxes are drawn in. An empty diagram
 that came or went says *This diagram was added* or *This diagram was removed*.
 
-In the example, drag the box *Customer* to a new place on its class diagram. **Working changes**
-lists it under **Diagrams**. The **Layout** card says *1 box moved* and *Customer*, the **Model**
-card *The model didn't change* and *Only the layout changed.*, and only the Before and After places
-of *Customer* differ.
+In the example, drag the box *Customer* to a new place on its UML structure diagram. **Working
+changes** lists it under **Diagrams**. The **Layout** card says *1 box moved* and *Customer*, the
+**Model** card *The model didn't change* and *Only the layout changed.*, and only the Before and
+After places of *Customer* differ.
 
 <!-- picture: workspace-change-diagram light | The box Customer moved: the Model card says the model didn't change, the Layout card 1 box moved, and Before and After draw Customer, marked Changed, in its two places -->
 

@@ -11,7 +11,7 @@ pub const MOVE_UP: Icon =
 pub const MOVE_DOWN: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.5, standard_size: None, segments: &[L([3.0, 5.5], [8.0, 10.5]), L([8.0, 10.5], [13.0, 5.5])] };
 
-/// The class diagram's Class tool: a class box in its three compartments (name, attributes,
+/// The UML structure diagram's Class tool: a class box in its three compartments (name, attributes,
 /// operations), drawn at the Entity tool's size.
 pub const TOOL_CLASS: Icon = Icon {
     size: [14.0, 11.0],
@@ -285,8 +285,8 @@ pub const PACKAGE: Icon = Icon {
         L([15.0, 5.0], [1.0, 5.0]),
     ],
 };
-/// A class diagram: two class boxes, the lower one generalizing the upper, as the ER diagram's
-/// icon joins two tables.
+/// A UML structure diagram: two class boxes, the lower one generalizing the upper, as the ER
+/// diagram's icon joins two tables.
 pub const CLASS_DIAGRAM: Icon = Icon {
     size: [13.0, 12.0],
     stroke: 1.5,

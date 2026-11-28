@@ -1,5 +1,5 @@
-//! Generalization sets on a class diagram (AR-129, design page 08, frames B1 to B4). There is no
-//! tool: selected generalizations (Shift-click) are grouped from their context menu, Create
+//! Generalization sets on a UML structure diagram (AR-129, design page 08, frames B1 to B4). There
+//! is no tool: selected generalizations (Shift-click) are grouped from their context menu, Create
 //! generalization set… (⌥⌘G, Ctrl Alt G elsewhere) or Add to set ▸ a set of their general class,
 //! and from the same actions in Properties for the keyboard. A selection whose generalizations
 //! specialise different classes, or that holds anything else, shows both actions disabled with the
