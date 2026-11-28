@@ -155,20 +155,23 @@ fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
                 if matches!(error.reason, Some(archforge_engine::Reason::InvalidBinding(_))));
             let doc = session.doc();
             let none_own = doc.by_uuid(package).is_some_and(|o| archforge_uml::defaults::eligible(doc, o).is_empty());
-            let said = match (unsound, none_own) {
-                (false, _) => why,
-                (true, false) => fmt(&tr("{why} Select the package and choose the diagram in Properties, under Default diagram."), &[("why", &why)]),
-                (true, true) => fmt(
-                    &tr(
-                        "{why} The package has no UML structure diagram of its own to choose yet: create one for it first, then choose it in Properties, under Default diagram.",
-                    ),
-                    &[("why", &why)],
-                ),
-            };
+            let said = if unsound { unsound_note(&why, none_own) } else { why };
             cx.canvas.notice = Some(said);
             None
         }
     }
+}
+
+/// The entry note for an unsound binding, after `why`, the refusal: where the package's default is
+/// chosen, Properties' Default diagram, or, when it has no diagram of its own to choose there
+/// (`none_own`), to create one first (AR-584).
+fn unsound_note(why: &str, none_own: bool) -> String {
+    let then = if none_own {
+        tr("{why} The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.")
+    } else {
+        tr("{why} Select the package and choose the diagram in Properties, under Default diagram.")
+    };
+    fmt(&then, &[("why", why)])
 }
 
 /// Opens the diagram of `package`, fitted, keeping the view of the diagram left. The diagram's tab

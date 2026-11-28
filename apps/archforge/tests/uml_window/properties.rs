@@ -1553,13 +1553,13 @@ fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
         (
             ThemeKind::Light,
             "en",
-            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own to choose yet: create one for it first, then choose it in Properties, under Default diagram.",
+            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.",
             "Stray has no UML structure diagram of its own to choose. Create one for it first.",
         ),
         (
             ThemeKind::Dark,
             "de",
-            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm zur Auswahl: Erstellen Sie zuerst eines dafür und wählen Sie es dann in den Eigenschaften unter Standarddiagramm.",
+            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm: Erstellen Sie zuerst eines und wählen Sie es dann in den Eigenschaften unter Standarddiagramm.",
             "Stray hat kein eigenes UML-Strukturdiagramm zur Auswahl. Erstellen Sie zuerst eines dafür.",
         ),
     ] {
