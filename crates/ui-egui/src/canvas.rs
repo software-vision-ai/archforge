@@ -1352,12 +1352,14 @@ pub(crate) fn minimap_box(shell: &Shell, r: Rect) -> Option<Rect> {
     (minimap_shown(shell, r) && m.left() >= r.left() && m.top() >= r.top()).then_some(m)
 }
 
-/// Arms `tool`, picked in the toolbar, and gives the canvas the keys as a press on the canvas does
-/// (`editing::pointer`), so Escape puts the tool down at once. A pick in a kind's popover keeps
-/// them: its chevron, the only way the popover opens, armed the tool first.
-fn arm(shell: &mut Shell, tool: Tool) {
+/// Arms `tool`, picked in the toolbar or the Model menu, and gives the canvas the keys as a press
+/// on the canvas does (`editing::pointer`), Models' with them, so Escape puts the tool down at once.
+/// A pick in a kind's popover keeps them: its chevron, the only way the popover opens, armed the
+/// tool first.
+pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
     shell.canvas.tool = tool;
     shell.canvas.focused = true;
+    shell.explorer.focused = false;
 }
 
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
