@@ -1275,7 +1275,8 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
 /// the name moving to the body's top left under the short empty tab, and brings it back once it lies only
 /// partly over it; the drag changes no stored size or position, no row and no step of the history
 /// on the way. Left inside, the class keeps the preview away; its move undone, the preview is back
-/// and the package's place is as it was. In light and dark.
+/// and the package's place is as it was. A package nested in Sales's card, wholly inside the
+/// preview, takes it away as well. In light and dark.
 #[test]
 fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1339,6 +1340,20 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
         assert_eq!(seen(&h), shows, "{theme:?}: the move undone, the preview is back");
         assert_eq!(kept(&h).0, before.0, "{theme:?}");
         assert!(*rows_now(&h) == *rows, "{theme:?}: as before the drag");
+        // A package placed in Sales's card, wholly inside its preview, takes it away too.
+        {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
+            let inner = s.execute("uml.package.add", &serde_json::json!({ "name": "Inner", "parent": root })).unwrap().value["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let at = serde_json::json!({ "diagram": top.to_string(), "element": inner, "parent": card.to_string(), "x": 230, "y": 200, "width": 160, "height": 60 });
+            s.execute("diagram.place", &at).unwrap();
+        }
+        h.run();
+        assert_eq!(seen(&h), gone, "{theme:?}: a package nested in Sales's card");
+        assert_eq!(kept(&h).0, before.0, "{theme:?}: Sales's place stays");
     }
 }
 
