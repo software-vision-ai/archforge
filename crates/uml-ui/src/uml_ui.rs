@@ -1165,12 +1165,18 @@ impl NotationUi for UmlUi {
     }
 
     /// The findings of UML's one source at `at` ([`findings_at`]), each on the element it concerns
-    /// first, in the user's words: a default-diagram binding's on its package (396-K).
+    /// first, in the user's words: a default-diagram binding's on its package, named, as its
+    /// Diagram preview says it (396-K); what to do is said under its Default diagram.
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
             let element = f.subjects.first().and_then(|u| store.by_uuid(*u));
             if let (Some(fault), Some(element)) = (archforge_uml::defaults::fault_of_rule(f.rule), element) {
-                out.push(Problem { element, text: crate::uml_said::binding_fault(fault) });
+                let said = if fault == archforge_engine::BindingFault::Missing {
+                    tr("{package} has no default diagram")
+                } else {
+                    tr("{package} has no valid default diagram")
+                };
+                out.push(Problem { element, text: fmt(&said, &[("package", &name(store, element))]) });
             }
         }
     }

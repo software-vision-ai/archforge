@@ -1265,16 +1265,15 @@ fn uml_problems(tc: &TestContext) -> std::collections::BTreeMap<archforge_mof::O
 }
 
 /// A missing default, a duplicate one and one of another package's are each a problem on their
-/// package, in the words the Diagram preview and the entry note use, listed under Problems in its
+/// package, naming it in the words its Diagram preview uses, listed under Problems in its
 /// Properties (396-K). What UML found is kept for the revision it was asked at: asked at that
 /// revision again it is the same, whatever the store; at the next it is found again. In light and
 /// dark.
 #[test]
 fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision() {
-    use archforge_engine::BindingFault;
     for theme in [Appearance::Light, Appearance::Dark] {
         let (mut tc, [lost, twice, stray]) = unsound_defaults();
-        let said = [BindingFault::Missing, BindingFault::Duplicate, BindingFault::WrongOwner].map(crate::uml_said::binding_fault);
+        let said = ["Lost has no default diagram", "Twice has no valid default diagram", "Stray has no valid default diagram"].map(String::from);
         let found = uml_problems(&tc);
         let st = tc.session.as_ref().unwrap().doc();
         let on: Vec<(Uuid, Vec<String>)> = found.iter().map(|(o, t)| (st.uuid(*o).unwrap(), t.clone())).collect();
@@ -1305,7 +1304,7 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
             let h = properties(tc, theme, egui::vec2(1600.0, 1000.0));
             let shown = painted(&h);
             assert!(shown.iter().any(|t| t == "Problems · 1"), "{theme:?}: {shown:?}");
-            assert!(shown.iter().any(|t| t == words), "{theme:?}: {words}");
+            assert!(shown.iter().any(|t| t == words), "{theme:?}: {words} in {shown:?}");
             assert!(ids(&h).contains(&"workspace.properties.problem.0".to_string()), "{theme:?}");
             assert!(rect_of(&h, "workspace.properties.problem.0").top() > rect_of(&h, crate::uml_panel::DEFAULT_DIAGRAM_ID).bottom());
         }

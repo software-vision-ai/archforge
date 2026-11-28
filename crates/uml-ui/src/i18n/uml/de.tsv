@@ -430,6 +430,8 @@ str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…
 str		New default diagram	Neues Standarddiagramm
+str		{package} has no default diagram	{package} hat kein Standarddiagramm
+str		{package} has no valid default diagram	{package} hat kein gültiges Standarddiagramm
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} hat kein eigenes UML-Strukturdiagramm zur Auswahl. Erstellen Sie zuerst eines dafür.
 str		Move package	Paket verschieben
 str		{what} moved into {where}	{what} nach {where} verschoben

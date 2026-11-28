@@ -429,6 +429,8 @@ str		Parent package	Parent package
 str		Default diagram of {package}: {diagram}	Default diagram of {package}: {diagram}
 str		Choose…	Choose…
 str		New default diagram	New default diagram
+str		{package} has no default diagram	{package} has no default diagram
+str		{package} has no valid default diagram	{package} has no valid default diagram
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} has no UML structure diagram of its own to choose. Create one for it first.
 str		Move package	Move package
 str		{what} moved into {where}	{what} moved into {where}

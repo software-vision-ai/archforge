@@ -430,6 +430,8 @@ str		Parent package	Pacote superior
 str		Default diagram of {package}: {diagram}	Diagrama predefinido de {package}: {diagram}
 str		Choose…	Escolher…
 str		New default diagram	Novo diagrama predefinido
+str		{package} has no default diagram	{package} não tem diagrama predefinido
+str		{package} has no valid default diagram	{package} não tem um diagrama predefinido válido
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} não tem nenhum diagrama de estrutura UML próprio para escolher. Crie primeiro um para ele.
 str		Move package	Mover pacote
 str		{what} moved into {where}	{what} movido para {where}

@@ -1442,7 +1442,8 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
             h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
             h.run();
             let shown = painted(&h);
-            assert!(shown.iter().any(|t| t == said[1]) && shown.iter().any(|t| t.ends_with(" · 1")), "{theme:?} {language}: {shown:?}");
+            let listed = if language == "en" { "Foreign has no valid default diagram" } else { "Foreign hat kein gültiges Standarddiagramm" };
+            assert!(shown.iter().any(|t| t == listed) && shown.iter().any(|t| t.ends_with(" · 1")), "{theme:?} {language}: {shown:?}");
         }
         // ⌘↓ on Lost opens nothing, and the note says what is wrong and where its default is chosen
         // (AR-584); Fresh, with no diagram yet, has none to choose there, so its note does not say so.
