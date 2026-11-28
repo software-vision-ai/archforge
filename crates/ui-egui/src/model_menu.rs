@@ -77,13 +77,14 @@ fn can_pick(shell: &Shell, kind: Option<&str>) -> bool {
 }
 
 /// Arms the tool of `row`, a row of diagrams of `kind` (any, for `None`), with the choice its
-/// popover makes first, closing the toolbar's popover. Asks again: a chosen row runs a frame later.
+/// popover makes first, giving the canvas the keys and closing the toolbar's popover. Asks again: a
+/// chosen row runs a frame later.
 fn pick(shell: &mut Shell, kind: Option<&str>, row: &ModelRow) {
     if can_pick(shell, kind) {
         if let Some(choose) = row.choice {
             choose(&mut shell.notation_states);
         }
-        shell.canvas.tool = row.tool;
+        crate::canvas::arm(shell, row.tool);
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
     }
