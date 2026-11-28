@@ -1050,10 +1050,12 @@ fn bound_default(h: &Harness<'static, TestContext>, p: Uuid) -> Option<Uuid> {
 /// structure diagrams alone, by name with the path of the package that owns them; the keys open
 /// it, move and pick. Picking another runs `uml.package.default.set`, one undo step, which Undo
 /// takes back; the default picked again writes nothing. Its accessible name gives the diagram and
-/// the package (AR-584). In light and dark, and in a narrow window.
+/// the package (AR-584). Its list is built only while the menu is open. In light and dark, and in a
+/// narrow window.
 #[test]
 fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo_step() {
     use egui_kittest::kittest::Queryable;
+    let built = || crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get);
     let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
     let open = |h: &Harness<'static, TestContext>| h.state().panels.menu == Some(crate::uml_state::menus::PACKAGE_DEFAULT);
     let rows = |h: &Harness<'static, TestContext>| ids(h).into_iter().filter(|i| i.starts_with(&format!("{field}."))).collect::<Vec<_>>();
@@ -1062,16 +1064,21 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
         (Appearance::Dark, egui::vec2(1600.0, 1000.0)),
         (Appearance::Light, egui::vec2(480.0, 520.0)),
     ] {
+        crate::uml_panel::DEFAULT_CHOICES_BUILT.with(|n| n.set(0));
         let (mut h, sales, [first, second]) = sales_with_two_diagrams(theme, size);
         let parent = rect_of(&h, "workspace.properties.package.parent");
         assert!(rect_of(&h, field).top() > parent.bottom(), "{theme:?} {size:?}: below Parent package");
         assert_eq!(bound_default(&h, sales), Some(first), "{theme:?}: the second diagram changed nothing");
         assert!(h.query_by_label("Default diagram of Sales: Sales").is_some(), "{theme:?}: the diagram and the package");
+        // The menu's list is built only while it is open: the field alone, over frames, builds none.
+        h.run_steps(3);
+        assert_eq!(built(), 0, "{theme:?}: no list while the menu is closed");
         // From the keys: Enter on the field opens its menu, the arrows move, Enter picks.
         h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(field)));
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(open(&h), "{theme:?}: Enter opens the menu");
+        assert!(built() > 0, "{theme:?}: the open menu's list");
         assert_eq!(rows(&h), [format!("{field}.0"), format!("{field}.1")], "{theme:?}: Sales's own two, not Billing's");
         for row in ["Sales · Commerce platform › Sales", "Sales overview · Commerce platform › Sales"] {
             assert!(h.query_by_label(row).is_some(), "{theme:?}: {row}");
@@ -1082,6 +1089,9 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
             key(&mut h, k, egui::Modifiers::NONE);
         }
         assert!(!open(&h), "{theme:?}: a pick closes the menu");
+        let then = built();
+        h.run_steps(3);
+        assert_eq!(built(), then, "{theme:?}: closed again, it builds none");
         assert_eq!(bound_default(&h, sales), Some(second), "{theme:?}: picked from the keys");
         assert!(h.query_by_label("Default diagram of Sales: Sales overview").is_some(), "{theme:?}");
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Set default diagram"), "{theme:?}");
@@ -1103,8 +1113,8 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
 
 /// A choice of default diagram refused, as a model that cannot be changed refuses it, shows under
 /// the field in the user's words and is the field's description; nothing is written. A choice
-/// written takes it away. While a version shows, the menu does not open and nothing is written
-/// (AR-584).
+/// written takes it away. While a version shows, the menu does not open, its list is not built,
+/// and nothing is written (AR-584).
 #[test]
 fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_chosen() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1141,10 +1151,12 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
     // A version showing: the field is there, but its menu does not open and nothing is written.
     h.state_mut().looking_only = true;
     let before = revision(h.state());
+    let built = crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get);
     let at = rect_of(&h, field).center();
     click(&mut h, at);
     h.run();
     assert_eq!(h.state().panels.menu, None, "no menu while a version shows");
+    assert_eq!(crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get), built, "nor its list");
     assert!(!ids(&h).contains(&format!("{field}.0")));
     assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(second)));
 }

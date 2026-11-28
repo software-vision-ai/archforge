@@ -612,9 +612,10 @@ pub const DEFAULT_DIAGRAM_ID: &str = "workspace.properties.package.defaultDiagra
 /// path of the package that owns it; picking another makes it the default with
 /// `uml.package.default.set` on the revision shown, one undo step, and neither opens nor closes a
 /// tab. The default picked again changes nothing. A refusal shows under the field and is its
-/// description. Nothing changes while a version shows. Gives the y under it.
+/// description. Nothing changes while a version shows. The menu's list is built only while it is
+/// open, never on a frame that shows the field alone. Gives the y under it.
 pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, package: Obj, id: Uuid) -> f32 {
-    use archforge_uml::defaults::{BindingProblem, DefaultDiagram, eligible, resolve};
+    use archforge_uml::defaults::{BindingProblem, DefaultDiagram, resolve};
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let now = resolve(store, package);
     let bound = match now {
@@ -627,8 +628,7 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
         Err(BindingProblem::Missing) => tr("No default diagram"),
         Err(_) => tr("No valid default diagram"),
     };
-    let owner = package_parts(store, package);
-    let choices: Vec<(Obj, String)> = eligible(store, package).into_iter().map(|d| (d, name(store, d))).collect();
+    let package_name = name(store, package);
     let refused = uml(cx.notation_states).and_then(|u| u.default_refused.clone()).filter(|(of, _)| *of == id).map(|(_, why)| why);
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let label = tr("Default diagram");
@@ -644,7 +644,6 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
         menus::PACKAGE_DEFAULT,
     );
     // It names the package too, for assistive technology, and why a choice was refused.
-    let package_name = owner.last().cloned().unwrap_or_default();
     let said = fmt(&tr("Default diagram of {package}: {diagram}"), &[("package", &package_name), ("diagram", &shown)]);
     ui.ctx().accesskit_node_builder(widgets::egui_id(DEFAULT_DIAGRAM_ID), |node| {
         node.set_label(said);
@@ -667,11 +666,12 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     if cx.panels.menu != Some(menus::PACKAGE_DEFAULT) {
         return below;
     }
-    // Nothing to choose from, or a version showing: no menu.
-    if choices.is_empty() || cx.looking_only {
+    // A version showing, or nothing to choose from: no menu.
+    let open = cx.session.as_ref().filter(|_| !cx.looking_only).map(|s| (default_choices(s.doc(), package), package_parts(s.doc(), package)));
+    let Some((choices, owner)) = open.filter(|(choices, _)| !choices.is_empty()) else {
         cx.panels.menu = None;
         return below;
-    }
+    };
     let names: Vec<String> = choices.iter().map(|(_, n)| n.clone()).collect();
     let notes = vec![owner.join(archforge_shell_api::panels::PATH_SEP); names.len()];
     let note_parts = vec![owner; names.len()];
@@ -691,6 +691,20 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     }
     ui.ctx().request_repaint();
     below
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`default_choices`] built the Default diagram menu's list on this thread.
+    pub(crate) static DEFAULT_CHOICES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The diagrams `package` may take as its default, each with its name, as the open Default diagram
+/// menu lists them.
+fn default_choices(store: &Store, package: Obj) -> Vec<(Obj, String)> {
+    #[cfg(test)]
+    DEFAULT_CHOICES_BUILT.with(|n| n.set(n.get() + 1));
+    archforge_uml::defaults::eligible(store, package).into_iter().map(|d| (d, name(store, d))).collect()
 }
 
 /// A package's path below the root package by its names, `sales › orders`, or the root's name for
