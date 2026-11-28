@@ -172,7 +172,8 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             click(h, armed);
             click(h, at);
             let rename = h.state().canvas.rename.clone().unwrap_or_else(|| panic!("{theme:?}: {tool} names what it placed"));
-            h.state_mut().canvas.rename.as_mut().unwrap().text = name.into();
+            h.event(egui::Event::Text(name.into()));
+            h.run();
             key(h, egui::Key::Enter, egui::Modifiers::NONE);
             (rename.element, rename.node)
         };
