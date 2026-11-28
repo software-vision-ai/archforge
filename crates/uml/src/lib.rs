@@ -44,6 +44,7 @@ pub mod defaults;
 pub mod descriptions;
 pub mod effective;
 pub mod figures;
+pub mod findings;
 pub mod generalization_sets;
 mod generated;
 pub mod matches;
