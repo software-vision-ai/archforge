@@ -6,12 +6,12 @@ screens part, `UML`, gives the shell UML's notation (`NotationUi`: its packages,
 interfaces, enumerations, data types and primitive types in Models and the search, Properties'
 bodies and editors for members, ends, constraints, qualifiers, template parameters and bindings,
 nested classifiers, generalization sets, profiles and the stereotypes applied, its problems,
-refusals and words) and the class diagram's kind (`DiagramKind`: the classifier and Relationship
-tools and their gestures, its cards, lines, n-ary associations, adornments and overlays, and
-package navigation with its way back). Each screen reaches the shell through the narrow context
-(`archforge_shell_api::cx`), never the whole shell, and draws through the design, `ux`: the
-shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`). Every text
-it says goes through the catalogues; the rows only UML's screens name are its own, in
+refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
+Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
+overlays, and package navigation with its way back). Each screen reaches the shell through the
+narrow context (`archforge_shell_api::cx`), never the whole shell, and draws through the design,
+`ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
+Every text it says goes through the catalogues; the rows only UML's screens name are its own, in
 `src/i18n/uml/<code>.tsv`, embedded, handed to the shell with the notation
 (`NotationUi::catalogues`), and checked at build time by the interfaces' row check
 (`build.rs`). Its modules are private: the app registers `UML`, and behind the `snapshot`
@@ -44,7 +44,7 @@ refuse UML's model crate without this screens crate or this crate without its mo
 
 | Item | Signature |
 |---|---|
-| `UML` | `pub const UML: ScreensPart`: UML's screens part, its `NotationUi` with the class diagram's kind, which the app registers (`static SCREENS: ScreensRegistry = ScreensRegistry::new(&[ER, UML])`) |
+| `UML` | `pub const UML: ScreensPart`: UML's screens part, its `NotationUi` with the UML structure diagram's kind, which the app registers (`static SCREENS: ScreensRegistry = ScreensRegistry::new(&[ER, UML])`) |
 | `snapshot::{uml_ui, uml_state, uml_classifier, uml_panel, uml_inline, uml_relate, uml_nary, uml_sets, uml_constraints, uml_qualifiers, uml_templates, uml_bindings, uml_nesting, uml_profiles, uml_stereotypes, uml_package, uml_package_nav, uml_nav_route, icons}` | feature `snapshot`: the items of UML's modules the app's screenshot tool and the app's tests reach, each under its module's name: the sample builders over the narrow context (`uml_ui::open_sample`, `put_payment_kinds`, `uml_profiles::put_profiles` and the rest), UML's state and menus, the editors they open and the items their tests name |
 | `snapshot::word_lists` | feature `snapshot`: `pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)>`: every word a module hands `tr` through a table rather than as a literal, each list with the name of its module (`src/<name>.rs`), for the app's tests across every catalogue |
 

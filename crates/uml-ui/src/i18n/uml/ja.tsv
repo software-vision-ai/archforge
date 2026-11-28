@@ -27,21 +27,21 @@ str		There is no template binding yet.	テンプレートバインディング�
 str		There is no profile yet.	プロファイルはまだありません。
 str		There is no stereotype yet.	ステレオタイプはまだありません。
 str		No stereotype is applied yet.	適用されたステレオタイプはまだありません。
-str		The package has class diagrams, but none is its default. Choose one of them as its default diagram.	このパッケージにはクラス図がありますが、既定の図になっているものはありません。そのいずれかを既定の図として選んでください。
-str		The package has more than one default diagram. Choose the one of its class diagrams that stays its default.	このパッケージには既定の図が複数あります。既定の図として残すクラス図を選んでください。
-str		The package's default diagram no longer exists. Choose one of its class diagrams as its default diagram.	このパッケージの既定の図はもう存在しません。そのクラス図のいずれかを既定の図として選んでください。
-str		The package's default diagram is not a class diagram. Choose one of its class diagrams as its default diagram.	このパッケージの既定の図はクラス図ではありません。そのクラス図のいずれかを既定の図として選んでください。
-str		The package's default diagram belongs to another element. Choose one of its own class diagrams as its default diagram.	このパッケージの既定の図は別の要素のものです。このパッケージ自身のクラス図のいずれかを既定の図として選んでください。
-str		This diagram is the default diagram of {package}. Choose another class diagram as the default of {package} first.	この図は {package} の既定の図です。先に別のクラス図を {package} の既定の図として選んでください。
-str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own class diagrams first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} 自身のクラス図のいずれかを選んでください。
+str		The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.	このパッケージにはUML構造図がありますが、既定の図になっているものはありません。そのいずれかを既定の図として選んでください。
+str		The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.	このパッケージには既定の図が複数あります。既定の図として残すUML構造図を選んでください。
+str		The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.	このパッケージの既定の図はもう存在しません。そのUML構造図のいずれかを既定の図として選んでください。
+str		The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.	このパッケージの既定の図はUML構造図ではありません。そのUML構造図のいずれかを既定の図として選んでください。
+str		The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.	このパッケージの既定の図は別の要素のものです。このパッケージ自身のUML構造図のいずれかを既定の図として選んでください。
+str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	この図は {package} の既定の図です。先に別のUML構造図を {package} の既定の図として選んでください。
+str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} 自身のUML構造図のいずれかを選んでください。
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	この接続はすでに存在します（依存 {dependency}）。既存のリレーションシップを選択してください。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでいません。結んでいるものの中からもう一度選択してください。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでおらず、現在結んでいるものはありません。何も変更されていません。
 str		Several dependencies already join these two elements in this direction, so none was added.	この 2 つの要素はこの方向ですでに複数の依存で結ばれているため、何も追加されませんでした。
 str		No package is given. Give its id.	パッケージが指定されていません。その ID を指定してください。
 str		{name} is not a package.	{name} はパッケージではありません。
-str		{diagram} is not one of the class diagrams of {package}. Choose one of its own class diagrams as its default diagram.	{diagram} は {package} のクラス図ではありません。このパッケージ自身のクラス図のいずれかを既定の図として選んでください。
-str		{package} has no class diagram yet, so there is nothing to open. Create a class diagram for it first.	{package} にはまだクラス図がないため、開くものがありません。先にクラス図を作成してください。
+str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} は {package} の図ではありません。このパッケージ自身のUML構造図のいずれかを既定の図として選んでください。
+str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} にはまだUML構造図がないため、開くものがありません。先にUML構造図を作成してください。
 str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる図がまだありません。先に {parent} の図を作成してください。何も変更されていません。
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。先に既定の図を選んでください。何も変更されていません。
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	この要素は {max} 個以上のコメントを所有しているため、説明を見つけられません。先にファイルでいくつか削除してください。

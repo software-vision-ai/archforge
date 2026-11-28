@@ -169,7 +169,7 @@ pub struct Preview {
     pub scale: f32,
 }
 
-/// The diagram each element leads to, by the element: a package's own class diagram.
+/// The diagram each element leads to, by the element: a package's own UML structure diagram.
 fn leads(store: &Store) -> std::collections::HashMap<Obj, Obj> {
     let mut out = std::collections::HashMap::new();
     for d in store.alive().filter(|o| store.class_of(*o).ok() == Some(DIAGRAM)) {

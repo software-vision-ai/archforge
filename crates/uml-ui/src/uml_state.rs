@@ -148,10 +148,10 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
-    /// What a class diagram's Relationship tool draws.
+    /// What a UML structure diagram's Relationship tool draws.
     pub relation: crate::uml_relate::Relate,
-    /// What a class diagram's classifier tool places: kept while the window lives, a new window
-    /// starting at Class.
+    /// What a UML structure diagram's classifier tool places: kept while the window lives, a new
+    /// window starting at Class.
     pub classifier: crate::uml_classifier::Classifier,
     /// Package navigation between a package's diagram and its parent's: each tab's way back and a
     /// landing still to be shown (AR-95).
