@@ -123,6 +123,132 @@ fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_st
     }
 }
 
+/// On one UML structure diagram the Package tool places a package and the Class tool a class: both
+/// show in Models under the model's root, the package's own diagram shows under "UML structure
+/// diagrams" beside the one they are on, and Properties, opened from the rail with each one's row
+/// selected, shows that package's or that class's name and sections. A Class tool picked in the
+/// toolbar and put down with Escape leaves the model and its history as they were, the toolbar's
+/// pick having given the canvas the keys: on the fresh diagram with Models holding the keys, and
+/// again once both are placed (AR-557). In light and dark.
+#[test]
+fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams_and_properties() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let (root, top) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root =
+                archforge_mof::Uuid::parse(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap()).unwrap();
+            (root, own_diagram(s, root))
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.run();
+        let canvas = rect_of(&h, "workspace.canvas");
+        // The Class tool picked in the toolbar, Escape, and a click on empty canvas: nothing placed,
+        // the model's rows and its history as they were, the tool back at Select.
+        let cancelled = |h: &mut Harness<'static, Shell>| {
+            let kept = |h: &Harness<'static, Shell>| {
+                let s = h.state().session.as_ref().unwrap();
+                ((*rows_now(h)).clone(), s.history(), s.revision(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string))
+            };
+            let (before, labels) = (kept(h), tree_labels(h));
+            let tool = rect_of(h, "workspace.tools.classifier").center();
+            click(h, tool);
+            assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: armed");
+            key(h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select, "{theme:?}: the tool is put down");
+            click(h, canvas.center() + egui::vec2(0.0, 250.0));
+            assert!(kept(h) == before, "{theme:?}: the model and its history unchanged");
+            assert!(h.state().canvas.rename.is_none(), "{theme:?}: no name opened");
+            assert_eq!(tree_labels(h), labels, "{theme:?}: no row added");
+        };
+        // On the fresh diagram, its canvas never clicked, with the root's row in Models holding the keys.
+        let at = rect_of(&h, &format!("workspace.explorer.row.{root}")).center();
+        click(&mut h, at);
+        assert!(h.state().explorer.focused && !h.state().canvas.focused, "{theme:?}: Models has the keys, the canvas not");
+        cancelled(&mut h);
+        // Each tool armed from the toolbar and clicked on empty canvas, its element named in place.
+        let place = |h: &mut Harness<'static, Shell>, tool: &str, at: egui::Pos2, name: &str| {
+            let armed = rect_of(h, tool).center();
+            click(h, armed);
+            click(h, at);
+            let rename = h.state().canvas.rename.clone().unwrap_or_else(|| panic!("{theme:?}: {tool} names what it placed"));
+            h.event(egui::Event::Text(name.into()));
+            h.run();
+            key(h, egui::Key::Enter, egui::Modifiers::NONE);
+            (rename.element, rename.node)
+        };
+        let (sales, sales_card) = place(&mut h, "workspace.tools.package", canvas.center() - egui::vec2(300.0, 0.0), "Sales");
+        let (order, order_card) = place(&mut h, "workspace.tools.classifier", canvas.center() + egui::vec2(200.0, 0.0), "Order");
+        let own = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let (p, c) = (st.by_uuid(sales).unwrap(), st.by_uuid(order).unwrap());
+            assert_eq!((st.class_of(p).ok(), st.class_of(c).ok()), (Some(archforge_uml::PACKAGE), Some(archforge_uml::CLASS)), "{theme:?}");
+            assert_eq!((archforge_core::name_of(st, p), archforge_core::name_of(st, c)), ("Sales".to_string(), "Order".to_string()));
+            let d = default_of(st, p).expect("the package has a default diagram");
+            assert_eq!(st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(p), "{theme:?}: Sales's default is of Sales");
+            st.uuid(d).unwrap()
+        };
+        assert_ne!(own, top, "{theme:?}: the package has a diagram of its own, not the one it is placed on");
+        let cards = node_ids(&h);
+        for card in [sales_card, order_card] {
+            assert!(cards.contains(&format!("workspace.canvas.node.{card}")), "{theme:?}: {card} drawn on the diagram: {cards:?}");
+        }
+        // Models: both under the root, each with its row drawn.
+        assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}");
+        for element in [sales, order] {
+            assert!(has_id(&h, &format!("workspace.explorer.row.{element}")), "{theme:?}: {element}'s row in Models");
+        }
+        // Diagrams: the package's own diagram under UML structure diagrams, beside the one they are on.
+        let at = rect_of(&h, "workspace.explorers.diagrams").center();
+        click(&mut h, at);
+        let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
+        assert_eq!(
+            diagram_rows(&h),
+            [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 2), row(1, "Commerce platform", 0), row(1, "Sales", 0)],
+            "{theme:?}"
+        );
+        let group = rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM));
+        // Two rows, the package's own below the one it is placed on, both under the group.
+        let (top_row, own_row) = (rect_of(&h, &format!("workspace.diagrams.row.{top}")), rect_of(&h, &format!("workspace.diagrams.row.{own}")));
+        assert!(top_row.top() >= group.bottom() && own_row.top() >= top_row.bottom(), "{theme:?}: {group:?} {top_row:?} {own_row:?}");
+        // Properties, folded first, opened from the rail with each row selected in Models.
+        let at = rect_of(&h, "workspace.explorers.models").center();
+        click(&mut h, at);
+        // The rail's Properties icon, where the last frame drew it.
+        let rail = |h: &mut Harness<'static, Shell>| {
+            let at = rect_of(h, "workspace.panels.properties").center();
+            click(h, at);
+        };
+        if !h.state().state.panel_collapsed {
+            rail(&mut h);
+        }
+        assert!(h.state().state.panel_collapsed, "{theme:?}: Properties folded");
+        for (element, name, heading, own_section, other_section) in [
+            (sales, "Sales", "Package", "workspace.properties.package.parent", "workspace.properties.attributes.add"),
+            (order, "Order", "Class", "workspace.properties.attributes.add", "workspace.properties.package.parent"),
+        ] {
+            let at = rect_of(&h, &format!("workspace.explorer.row.{element}")).center();
+            click(&mut h, at);
+            rail(&mut h);
+            assert_eq!((h.state().state.panel, h.state().state.panel_collapsed), (archforge_shell_api::state::Panel::Properties, false), "{theme:?}");
+            let selected: Vec<archforge_mof::Uuid> = {
+                let st = h.state().session.as_ref().unwrap().doc();
+                selection(&h).iter().map(|o| st.uuid(*o).unwrap()).collect()
+            };
+            assert_eq!(selected, [element], "{theme:?}: {heading} selected");
+            assert!(painted(&h).iter().any(|t| t == heading), "{theme:?}: the {heading} section: {:?}", painted(&h));
+            let shown = texts_in(&h, rect_of(&h, "workspace.properties.name"));
+            assert!(shown.iter().any(|(t, _)| t == name), "{theme:?}: the Name field shows {name}: {shown:?}");
+            assert!(has_id(&h, own_section) && !has_id(&h, other_section), "{theme:?}: {heading}'s own sections");
+            rail(&mut h);
+            assert!(h.state().state.panel_collapsed, "{theme:?}: folded again");
+        }
+        // Again with both placed and a history behind them, Order's row in Models selected last.
+        cancelled(&mut h);
+        assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}");
+    }
+}
+
 /// A package dragged from Models onto a class diagram gets a diagram of its own, bound as its
 /// default in the same step, only when it has no structure diagram yet; one that has one keeps it
 /// and its default (AR-581).
