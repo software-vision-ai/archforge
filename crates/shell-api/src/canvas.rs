@@ -952,10 +952,15 @@ pub fn card_palette(p: &Palette, store: &Store, n: Obj, elsewhere: bool, plain: 
 
 /// A card's name as a card at `rect` shows it below [`DETAIL_ZOOM`]: alone, in `ink`, in the
 /// middle of the card, in the section style no smaller than at that zoom, cut to the card's inset.
-pub fn name_from_afar(inner: &egui::Painter, name: &str, rect: Rect, z: f32, ink: ux::Colour) {
-    let room = Some((rect.width() - 2.0 * CARD_INSET * z).max(0.0));
-    let g = ux::galley(inner, name, types::SECTION.scaled(z.max(DETAIL_ZOOM)), ink, room);
-    inner.galley(rect.center() - g.size() / 2.0, g, ink.into());
+/// Where it was drawn, and whether it was cut, for the card to show it whole on hover.
+pub fn name_from_afar(inner: &egui::Painter, name: &str, rect: Rect, z: f32, ink: ux::Colour) -> (Rect, bool) {
+    let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
+    let ty = types::SECTION.scaled(z.max(DETAIL_ZOOM));
+    let cut = ux::galley(inner, name, ty, ink, None).size().x > room;
+    let g = ux::galley(inner, name, ty, ink, Some(room));
+    let at = Rect::from_center_size(rect.center(), g.size());
+    inner.galley(at.min, g, ink.into());
+    (at, cut)
 }
 
 /// The row of `card` at `y` units below its top, counted across its compartments as

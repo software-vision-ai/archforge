@@ -500,8 +500,10 @@ them. The preview is a picture of that diagram, not a list of the package's memb
 change that diagram, the card follows. A package whose diagram has nothing on it says *Empty
 diagram*. Pointing at the preview names the diagram and the package that holds it, such as
 *Diagram preview of Sales, owned by Commerce platform › Sales*; a screen reader says the same. A
-card too small for the whole label shows no preview. Zoomed out below 50 %, the card shows the
-package's name in its middle instead, as every card does.
+card too small for the preview shows none. Wherever a card shows no preview, the package's name
+moves from the tab into the middle of the card, and the tab stays short and empty, as UML draws a
+package shown by its name alone. That is so on a card too small for the preview, and on every card
+when you zoom out below 50 %, as every card shows its name then.
 
 Under each package's card a line says where the package lives: *Owner:* and the packages from your
 project's root down to the one that holds it, such as *Owner: Commerce platform › Operations*. A

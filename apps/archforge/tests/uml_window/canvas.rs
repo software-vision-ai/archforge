@@ -1201,6 +1201,75 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
     }
 }
 
+/// A package's name is in its card's body, under a short empty tab, wherever no Diagram preview
+/// shows (AR-559): on a card too narrow for the preview's label or too flat for a thumbnail under
+/// it, and on every card below the readable zoom. Where the preview shows, its diagram's or Empty
+/// diagram, the name stays in the tab. A name cut in the body shows whole on hover. While a package
+/// is renamed its name is in the tab's field alone, the tab grown for it. In light and dark.
+#[test]
+fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, top, _, sales, _, _) = package_preview_harness(theme);
+        let place = |h: &mut Harness<'static, Shell>, name: &str, (x, y, width, height): (i64, i64, i64, i64), with_class: bool| {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, a: serde_json::Value| s.execute(c, &a).unwrap().value["id"].as_str().unwrap().to_string();
+            let p = run("uml.package.add", serde_json::json!({ "name": name }));
+            if with_class {
+                let own = run("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": p, "name": name }));
+                let class = run("uml.class.add", serde_json::json!({ "package": p, "name": "Invoice" }));
+                run("diagram.place", serde_json::json!({ "diagram": own, "element": class, "x": 0, "y": 0 }));
+            }
+            run("diagram.place", serde_json::json!({ "diagram": top.to_string(), "element": p, "x": x, "y": y, "width": width, "height": height }))
+        };
+        let narrow = place(&mut h, "Narrow package", (700, 160, 80, 148), true);
+        let flat = place(&mut h, "Flat", (700, 420, 240, 40), true);
+        let billing = place(&mut h, "Billing", (200, 400, 240, 148), false);
+        let sales = sales.to_string();
+        let cards = [("Sales", &sales), ("Narrow package", &narrow), ("Flat", &flat), ("Billing", &billing)];
+        h.run();
+        // Where each name is, the tab's width and whether a preview is recorded.
+        let seen = |h: &Harness<'static, Shell>, name: &str, card: &str| {
+            let (body, tab) = (rect_of(h, &format!("workspace.canvas.node.{card}")), rect_of(h, &format!("workspace.canvas.node.{card}.tab")));
+            let at: Vec<egui::Pos2> = text_boxes(h).into_iter().filter(|(t, _)| t == name).map(|(_, r)| r.center()).collect();
+            let preview = ids(h).contains(&format!("workspace.canvas.node.{card}.preview"));
+            (at.iter().any(|q| tab.contains(*q)), at.iter().any(|q| body.contains(*q)), tab.width(), preview)
+        };
+        for (name, card) in cards {
+            let (in_tab, in_body, width, preview) = seen(&h, name, card);
+            let shows = matches!(name, "Sales" | "Billing");
+            assert_eq!((in_tab, in_body, preview), (shows, !shows, shows), "{theme:?} {name}: at 100 %");
+            assert!(if shows { width >= 56.0 } else { (width - 32.0).abs() < 0.5 }, "{theme:?} {name}: its tab {width}");
+        }
+        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "Empty diagram"), "{theme:?}");
+        // Cut in the narrow body, the name shows whole on hover.
+        let whole = "Narrow package";
+        let body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));
+        let (cut, before) = (texts_in(&h, body), painted_times(&h, whole));
+        assert!(cut.iter().any(|(t, glyphs)| t == whole && *glyphs < whole.chars().count()), "{theme:?}: cut: {cut:?}");
+        let at = text_boxes(&h).into_iter().map(|(t, r)| (t, r.center())).find(|(t, q)| t == whole && body.contains(*q)).unwrap().1;
+        h.event(egui::Event::PointerMoved(at));
+        for _ in 0..45 {
+            h.step();
+        }
+        assert_eq!(painted_times(&h, whole), before + 1, "{theme:?}: the whole name on hover");
+        // Renamed in place, the name is in the field over the tab, not in the body too.
+        let at = rect_of(&h, &format!("workspace.canvas.node.{narrow}")).center();
+        double_click(&mut h, at);
+        assert!(h.state().canvas.rename.is_some(), "{theme:?}: renaming");
+        let (_, in_body, width, _) = seen(&h, whole, &narrow);
+        assert!(!in_body && width > 32.5, "{theme:?}: in the tab, grown for the field, not in the body: {width}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        // Below the readable zoom no card shows a preview: every name is in its body.
+        h.state_mut().canvas.zoom = 0.4;
+        h.run();
+        for (name, card) in cards {
+            let (in_tab, in_body, width, preview) = seen(&h, name, card);
+            assert_eq!((in_tab, in_body, preview), (false, true, false), "{theme:?} {name}: from afar");
+            assert!((width - 32.0 * 0.4).abs() < 0.5, "{theme:?} {name}: its tab {width}");
+        }
+    }
+}
+
 /// A package of another branch says its whole owning path under its card, to a screen reader and
 /// on hover; the root's card says none (AR-565).
 #[test]
