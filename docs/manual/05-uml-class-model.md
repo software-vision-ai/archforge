@@ -494,10 +494,14 @@ model is easier to read when each area of the system has its own package, such a
 A package can sit on a UML structure diagram beside classes, drawn as a card with a tab, like a
 folder. The tab holds the package's name and is as wide as the name needs, up to the card's width; a
 longer name ends in "…", and pointing at the tab shows it whole. Every package on a diagram leads to
-a UML structure diagram of its own, and the card shows that diagram in small: its classes and
-packages where they sit there, and the lines between them. When you change that diagram, the card
-follows. A package whose diagram has nothing on it says *Empty diagram*. Zoomed out below 50 %, the
-card shows the package's name in its middle instead, as every card does.
+a UML structure diagram of its own, and the card shows that diagram in small, in a framed area
+labelled *Diagram preview*: its classes and packages where they sit there, and the lines between
+them. The preview is a picture of that diagram, not a list of the package's members. When you
+change that diagram, the card follows. A package whose diagram has nothing on it says *Empty
+diagram*. Pointing at the preview names the diagram and the package that holds it, such as
+*Diagram preview of Sales, owned by Commerce platform › Sales*; a screen reader says the same. A
+card too small for the whole label shows no preview. Zoomed out below 50 %, the card shows the
+package's name in its middle instead, as every card does.
 
 Under each package's card a line says where the package lives: *Owner:* and the packages from your
 project's root down to the one that holds it, such as *Owner: Commerce platform › Operations*. A

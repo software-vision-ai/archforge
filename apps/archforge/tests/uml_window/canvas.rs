@@ -1106,6 +1106,101 @@ fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
     assert!(painted(&h).iter().any(|t| t == "Empty diagram"));
 }
 
+/// A package card's thumbnail is a Diagram preview control (AR-558): bordered on the page tint,
+/// labelled Diagram preview at its top left, the thumbnail under the label; read out, and shown on
+/// hover, as the diagram it shows and the path of the package that owns it, or as no diagram. What
+/// is drawn over it takes the pointer: a later package's tab or card over it, or over its owning
+/// path, leaves the hidden one silent. A card too narrow for the whole label shows no thumbnail; a
+/// short one keeps Empty diagram under the label. In light and dark.
+#[test]
+fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_and_path() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, top, _, card, own, _) = package_preview_harness(theme);
+        let place = |h: &mut Harness<'static, Shell>, name: &str, (x, y, width, height): (i64, i64, i64, i64)| {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let p = s.execute("uml.package.add", &serde_json::json!({ "name": name })).unwrap().value["id"].as_str().unwrap().to_string();
+            let at = serde_json::json!({ "diagram": top.to_string(), "element": p, "x": x, "y": y, "width": width, "height": height });
+            s.execute("diagram.place", &at).unwrap().value["id"].as_str().unwrap().to_string()
+        };
+        let root = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            s.execute("diagram.rename", &serde_json::json!({ "diagram": own.to_string(), "name": "Order flow" })).unwrap();
+            let st = s.doc();
+            archforge_core::name_of(
+                st,
+                archforge_shell_api::canvas::element_of(st, st.by_uuid(top).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap(),
+            )
+        };
+        // Billing, drawn after Sales, lies over Sales's preview and owning path; Narrow and Short
+        // lie apart.
+        let billing = place(&mut h, "Billing", (260, 220, 240, 148));
+        let narrow = place(&mut h, "Narrow", (700, 160, 80, 148));
+        let short = place(&mut h, "Short", (700, 420, 240, 60));
+        h.run();
+        let body = rect_of(&h, &format!("workspace.canvas.node.{card}"));
+        let area = rect_of(&h, &format!("workspace.canvas.node.{card}.preview"));
+        assert_eq!(area, body.shrink(10.0), "{theme:?}: inside the card's margin");
+        let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let rects = rect_shapes(&h);
+        assert!(rects.iter().any(|(r, fill, _)| *r == area && *fill == egui::Color32::from(p.page)), "{theme:?}: on the page tint");
+        assert!(rects.iter().any(|(r, _, edge)| *r == area && *edge == egui::Color32::from(p.border)), "{theme:?}: its boundary");
+        let label = text_boxes(&h).into_iter().find(|(t, r)| t == "Diagram preview" && area.contains(r.min)).map(|(_, r)| r);
+        let label = label.unwrap_or_else(|| panic!("{theme:?}: the label inside the preview"));
+        assert!(label.min.distance(area.min + egui::vec2(6.0, 0.0)) < 0.5, "{theme:?}: at its top left: {label:?} {area:?}");
+        // The thumbnail's two cards, under the label's band.
+        let minis: Vec<egui::Rect> = rects
+            .iter()
+            .filter(|(r, _, edge)| area.contains_rect(*r) && *r != area && *edge == egui::Color32::from(p.border))
+            .map(|(r, ..)| *r)
+            .collect();
+        assert!(minis.len() >= 2 && minis.iter().all(|r| r.top() >= area.top() + 16.0 - 0.5), "{theme:?}: under the label: {minis:?}");
+        // Read out as the diagram it shows and the path of the package that owns it.
+        let whole = format!("Diagram preview of Order flow, owned by {root} › Sales");
+        assert_eq!(h.get_by_label(&whole).accesskit_node().role(), egui::accesskit::Role::Label, "{theme:?}");
+        let none = "Diagram preview: no diagram";
+        assert_eq!(h.query_all_by_label(none).count(), 2, "{theme:?}: Billing and Short have no diagram");
+        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "Empty diagram"), "{theme:?}");
+        // On hover, what lies on top speaks, and nothing hidden under it.
+        let owner = format!("Owner: {root}");
+        let shown = |h: &Harness<'static, Shell>| {
+            let texts = painted(h);
+            [whole.as_str(), none, owner.as_str()].map(|w| texts.iter().filter(|t| *t == w).count())
+        };
+        let settle_at = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
+            h.event(egui::Event::PointerMoved(at));
+            for _ in 0..45 {
+                h.step();
+            }
+        };
+        let tab = rect_of(&h, &format!("workspace.canvas.node.{billing}.tab"));
+        let path = rect_of(&h, &format!("workspace.canvas.node.{card}.path"));
+        let billing_area = rect_of(&h, &format!("workspace.canvas.node.{billing}.preview"));
+        assert!(
+            area.contains(tab.center()) && billing_area.intersects(area) && billing_area.contains(path.right_center() - egui::vec2(4.0, 0.0)),
+            "{theme:?}"
+        );
+        settle_at(&mut h, body.right_bottom() + egui::vec2(300.0, 200.0));
+        // Each package's owning path is painted under its card; no tooltip yet.
+        assert_eq!(shown(&h), [0, 0, 4], "{theme:?}: no tooltip, four owning paths");
+        settle_at(&mut h, area.min + egui::vec2(30.0, 30.0));
+        assert_eq!(shown(&h), [1, 0, 4], "{theme:?}: Sales's preview, where nothing covers it");
+        settle_at(&mut h, tab.center());
+        assert_eq!(shown(&h), [0, 0, 4], "{theme:?}: Billing's tab covers the preview");
+        settle_at(&mut h, area.max - egui::vec2(20.0, 20.0));
+        assert_eq!(shown(&h), [0, 1, 4], "{theme:?}: Billing's preview, drawn over Sales's");
+        settle_at(&mut h, path.right_center() - egui::vec2(4.0, 0.0));
+        assert_eq!(shown(&h), [0, 1, 4], "{theme:?}: Billing's preview, not the owning path it covers");
+        // Too narrow for the whole label: no thumbnail, and no preview to name.
+        let narrow_body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));
+        assert!(!ids(&h).contains(&format!("workspace.canvas.node.{narrow}.preview")), "{theme:?}");
+        assert!(!rect_shapes(&h).iter().any(|(r, ..)| narrow_body.shrink(1.0).contains_rect(*r)), "{theme:?}: nothing drawn inside");
+        let short_area = rect_of(&h, &format!("workspace.canvas.node.{short}.preview"));
+        let empty = text_boxes(&h).into_iter().find(|(t, r)| t == "Empty diagram" && short_area.contains(r.center())).map(|(_, r)| r);
+        assert!(empty.is_some_and(|r| r.top() >= short_area.top() + 16.0 - 0.5), "{theme:?}: under the label: {empty:?} {short_area:?}");
+    }
+}
+
 /// A package of another branch says its whole owning path under its card, to a screen reader and
 /// on hover; the root's card says none (AR-565).
 #[test]

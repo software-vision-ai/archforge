@@ -422,33 +422,26 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         shell.canvas.card_parts = drawn.card_parts;
         shell.canvas.card_labels = drawn.card_labels;
         shell.canvas.kind_cards = drawn.kind_cards;
-        // Such a label says its hover text while the pointer is on it.
-        if let Some(at) = ui.input(|i| i.pointer.hover_pos())
-            && shell.canvas.gesture.is_none()
-            && let Some(l) = shell.canvas.extra_labels.iter().rev().find(|l| l.rect.contains(at))
-        {
-            let _ = resp.clone().on_hover_text_at_pointer(l.hover.as_str());
-        }
-        // What the part of a card under the pointer says, the topmost part's, a gesture under way
-        // or not (the whole of a text the part shows cut).
-        if let Some(at) = ui.input(|i| i.pointer.hover_pos())
-            && let Some(words) = shell.canvas.card_parts.iter().rev().find(|t| t.rect.contains(at)).and_then(|t| t.hover.clone())
-        {
-            let _ = resp.clone().on_hover_text_at_pointer(words);
-        }
-        // A label drawn with a card says its whole sentence to a screen reader, as a label's value,
-        // and on hover while no gesture runs.
+        // A label drawn with a card says its whole sentence to a screen reader, as a label's value.
         for b in shell.canvas.card_labels.iter().filter(|b| b.rect.intersects(r)) {
             ui.ctx().accesskit_node_builder(widgets::egui_id(&b.id), |node| {
                 node.set_role(egui::accesskit::Role::Label);
                 node.set_value(b.whole.as_str());
             });
         }
-        if let Some(at) = ui.input(|i| i.pointer.hover_pos())
-            && shell.canvas.gesture.is_none()
-            && let Some(b) = shell.canvas.card_labels.iter().rev().find(|b| b.rect.contains(at))
-        {
-            let _ = resp.clone().on_hover_text_at_pointer(b.whole.as_str());
+        // The pointer shows the words of what is drawn on top under it, nothing that lies hidden:
+        // a part of a card says them a gesture under way or not (the whole of a text the part shows
+        // cut), a label drawn with a card and a label of a line only while no gesture runs.
+        let idle = shell.canvas.gesture.is_none();
+        let words =
+            ui.input(|i| i.pointer.hover_pos()).and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
+                Some(OnTop::Part(t)) => t.hover.clone(),
+                Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
+                Some(OnTop::Card) => None,
+                None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
+            });
+        if let Some(words) = words {
+            let _ = resp.clone().on_hover_text_at_pointer(words);
         }
         pending_badges = drawn.badges;
     }
@@ -584,7 +577,31 @@ pub(crate) struct Drawn {
     pub(crate) card_parts: Vec<CardPart>,
     pub(crate) card_labels: Vec<CardLabel>,
     pub(crate) kind_cards: Vec<(Uuid, &'static str)>,
+    /// Each card drawn, its node and where it was on screen, in the order they were drawn.
+    pub(crate) cards: Vec<(Uuid, Rect)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
+}
+
+/// What lies on top at a point among the cards a frame drew and the parts and labels their kinds
+/// drew with them ([`on_top`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum OnTop<'a> {
+    Card,
+    Part(&'a CardPart),
+    Label(&'a CardLabel),
+}
+
+/// What is drawn on top at `at` of the cards drawn in the order of `cards`, and the `parts` and
+/// `labels` drawn with them: a card's parts and labels lie over it and under every card drawn
+/// after it, and of two of one card, the one drawn later lies on top. None where none of them is.
+pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Rect)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
+    // A part or label of a card not drawn, which no kind gives, counts as drawn last.
+    let rank = |node: Uuid| cards.iter().position(|(n, _)| *n == node).unwrap_or(usize::MAX);
+    let under = cards.iter().enumerate().filter(|(_, (_, r))| r.contains(at)).map(|(i, _)| ((i, 0), OnTop::Card));
+    let parts = parts.iter().filter(|t| t.rect.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
+    let labels = labels.iter().filter(|b| b.rect.contains(at)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
+    // `max_by_key` keeps the last of equals: the one drawn later.
+    under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
 
 /// Draws the part of the diagram in view, lines under cards, from what it is handed: no window
@@ -647,8 +664,9 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     }
     draw_nesting_lines(clip, &draw);
     let extra_labels = draw.kind.map(|k| k.draw_extras(clip, &draw, registry, ui)).unwrap_or_default();
+    let mut cards = Vec::new();
     for n in &visible.nodes {
-        badges.extend(draw_node(clip, &draw, *n, registry, ui));
+        badges.extend(draw_node(clip, &draw, *n, registry, ui, &mut cards));
     }
     Drawn {
         ends: draw.ends.take(),
@@ -657,6 +675,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         card_parts: draw.parts.take(),
         card_labels: draw.labels.take(),
         kind_cards: draw.kind_cards.take(),
+        cards,
         badges,
     }
 }
@@ -686,7 +705,8 @@ fn grid_dots(paint: &egui::Painter, p: &Palette, r: Rect, view: &View) {
     }
 }
 
-/// One node: a card with its eyebrow, name and rows, a note, or a plain card.
+/// One node: a card with its eyebrow, name and rows, a note, or a plain card, written down in
+/// `cards` with where it was drawn.
 /// Gives the problem badge to draw at the node's corner, when its element has problems.
 fn draw_node(
     paint: &egui::Painter,
@@ -694,6 +714,7 @@ fn draw_node(
     n: Obj,
     registry: &mut widgets::Registry,
     ui: &egui::Ui,
+    cards: &mut Vec<(Uuid, Rect)>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection, key_status) = (d.p, d.store, d.view, d.selection, d.key_status);
     let rect = d.node_rect(n);
@@ -725,6 +746,9 @@ fn draw_node(
         if row.is_none() {
             rect.max.y = rect.max.y.max(rect.top() + card_height(c) * z);
         }
+    }
+    if let Some(id) = id {
+        cards.push((id, rect));
     }
     // Clipped to the card as drawn, so a draft's growing keeps the rows it moved down in sight.
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
