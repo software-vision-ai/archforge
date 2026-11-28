@@ -1,6 +1,7 @@
 //! Effective result keys and records (AR-642): the whole tuple decides, even when every hash
 //! collides; source order, repeats and display paths do not; a counterpart is the one match or
-//! none; accounted bytes count every string and collection, and each key allocation once.
+//! none; accounted bytes count every string and collection, findings' included (AR-599), and each
+//! key allocation once.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -11,6 +12,7 @@ use archforge_uml::effective::{
     Completeness, Contribution, EffectiveResult, Header, Inspected, LocalKey, Origins, Provenance, Record, Relationship, ResultContext, ResultKey,
     Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
 };
+use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
 
 /// A UUID whose bytes are all `n`.
@@ -110,7 +112,7 @@ fn a_counterpart_is_the_one_match_or_none() {
     assert_eq!((counterpart(&order, &held), counterpart(&line, &held)), (Some(&order), Some(&line)), "members and relationships");
 }
 
-/// Every string, source, record, end and route edge adds its bytes, and each key allocation once:
+/// Every string, source, record, end, route edge and finding adds its bytes, and each key allocation once:
 /// a contribution's result and its parents to the root, and a fresh end, but not a shared one.
 #[test]
 fn accounted_bytes_count_every_string_and_each_key_once() {
@@ -129,7 +131,10 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let ends = Box::new([Arc::clone(&base.elements[0].key), class(&[18])]);
     longer.relationships.push(Relationship { key: class(&[13]), ends, origins: Origins::default() });
     longer.provenance.routes.push(RouteEdge { relationship: id(14), kind: RouteKind::Import, from: id(2), to: id(3) });
-    let (strings, sources, one) = (10 + 10 + 5 + 4 + 4 + 12, 2 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
+    let paths: Box<[Box<str>]> = Box::new(["Sales".into(), "Shared::Order".into()]);
+    longer.findings.push(Finding { rule: "ns.shadowing", status: FindingStatus::Diagnostic, subjects: Box::new([id(10), id(19)]), paths });
+    let (strings, sources, one) = (10 + 10 + 5 + 4 + 4 + 12 + 5 + 13, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
     let records = size_of::<Record>() + 5 + 5 + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
+    let records = records + size_of::<Finding>() + 2 * size_of::<Box<str>>();
     assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 2 * size_of::<Arc<LocalKey>>());
 }

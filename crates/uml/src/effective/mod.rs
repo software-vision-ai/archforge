@@ -9,6 +9,8 @@ use std::{collections::HashSet, iter::successors, sync::Arc};
 
 use archforge_mof::Uuid;
 
+use crate::findings::Finding;
+
 pub use keys::{Inspected, LocalKey, ResultContext, ResultKey, Role};
 
 /// Whether the whole package was resolved; an incomplete result never passes for the whole.
@@ -104,10 +106,6 @@ pub struct Provenance {
     pub routes: Vec<RouteEdge>,
 }
 
-/// A finding about the result: none yet. 398-D2 adds import findings, counted in the bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Finding {}
-
 /// One package's effective contents at one revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveResult {
@@ -116,6 +114,7 @@ pub struct EffectiveResult {
     pub members: Vec<Record>,
     pub relationships: Vec<Relationship>,
     pub provenance: Provenance,
+    /// The findings about the result, of UML's one findings type: none yet, 398-D2 adds the imports'.
     pub findings: Vec<Finding>,
 }
 
@@ -126,8 +125,8 @@ impl EffectiveResult {
         elements.chain(self.members.iter().map(|m| &m.key)).chain(self.relationships.iter().map(|r| &r.key))
     }
 
-    /// The bytes the result holds, for its cache's and its cap's account: every record, string and
-    /// nested collection, an inspected version's commit wherever it is named, and each key allocation
+    /// The bytes the result holds, for its cache's and its cap's account: every record, finding,
+    /// string and nested collection, an inspected version's commit wherever it is named, and each key allocation
     /// once by its address, however many record keys, ends, contribution results and parents share it.
     pub fn accounted_bytes(&self) -> usize {
         let commit = |i: &Inspected| match i {
@@ -141,13 +140,17 @@ impl EffectiveResult {
             self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
         let header = sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]);
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
+        let findings = self.findings.iter().map(|f| {
+            let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
+            sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths])
+        });
         // A walk up from a key stops at the first allocation already counted, whose parents are too.
         let (mut seen, mut keys, ends) = (HashSet::new(), 0usize, self.relationships.iter().flat_map(|r| &r.ends));
         for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)) {
             let fresh = successors(Some(key), |&k| k.parent()).take_while(|k| seen.insert(Arc::as_ptr(*k)));
             keys = fresh.fold(keys, |total, k| total.saturating_add(k.accounted_bytes()));
         }
-        records.chain(relationships).chain(sources).fold(sum(&[header, routes, keys]), usize::saturating_add)
+        records.chain(relationships).chain(sources).chain(findings).fold(sum(&[header, routes, keys]), usize::saturating_add)
     }
 }
 
