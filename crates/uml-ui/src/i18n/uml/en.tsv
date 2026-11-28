@@ -163,7 +163,11 @@ str		Owner	Owner
 str		Owner: {path}	Owner: {path}
 str		Diagram preview	Diagram preview
 str		Diagram preview of {diagram}, owned by {path}	Diagram preview of {diagram}, owned by {path}
-str		Diagram preview: no diagram	Diagram preview: no diagram
+str		Diagram preview, owned by {path}: no diagram yet	Diagram preview, owned by {path}: no diagram yet
+str		Diagram preview, owned by {path}: {problem}	Diagram preview, owned by {path}: {problem}
+str		No diagram yet	No diagram yet
+str		No default diagram	No default diagram
+str		No valid default diagram	No valid default diagram
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.
 str		{kind} · nested in {owner} · model, in every diagram	{kind} · nested in {owner} · model, in every diagram
 str		Nested classifiers · {n}	Nested classifiers · {n}

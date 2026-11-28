@@ -1108,10 +1108,10 @@ fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
 
 /// A package card's thumbnail is a Diagram preview control (AR-558): bordered on the page tint,
 /// labelled Diagram preview at its top left, the thumbnail under the label; read out, and shown on
-/// hover, as the diagram it shows and the path of the package that owns it, or as no diagram. What
-/// is drawn over it takes the pointer: a later package's tab or card over it, or over its owning
-/// path, leaves the hidden one silent. A card too narrow for the whole label shows no thumbnail; a
-/// short one keeps Empty diagram under the label. In light and dark.
+/// hover, as the diagram it shows and the path of the package that owns it, or as no diagram yet
+/// (AR-583). What is drawn over it takes the pointer: a later package's tab or card over it, or
+/// over its owning path, leaves the hidden one silent. A card too narrow for the whole label shows
+/// no thumbnail; a short one keeps No diagram yet under the label. In light and dark.
 #[test]
 fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_and_path() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1158,9 +1158,11 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         // Read out as the diagram it shows and the path of the package that owns it.
         let whole = format!("Diagram preview of Order flow, owned by {root} › Sales");
         assert_eq!(h.get_by_label(&whole).accesskit_node().role(), egui::accesskit::Role::Label, "{theme:?}");
-        let none = "Diagram preview: no diagram";
-        assert_eq!(h.query_all_by_label(none).count(), 2, "{theme:?}: Billing and Short have no diagram");
-        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "Empty diagram"), "{theme:?}");
+        let none = format!("Diagram preview, owned by {root} › Billing: no diagram yet");
+        let none = none.as_str();
+        assert_eq!(h.query_all_by_label(none).count(), 1, "{theme:?}: Billing has no diagram yet");
+        assert_eq!(h.query_all_by_label(&format!("Diagram preview, owned by {root} › Short: no diagram yet")).count(), 1, "{theme:?}: nor Short");
+        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No diagram yet"), "{theme:?}");
         // On hover, what lies on top speaks, and nothing hidden under it.
         let owner = format!("Owner: {root}");
         let shown = |h: &Harness<'static, Shell>| {
@@ -1196,15 +1198,250 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         assert!(!ids(&h).contains(&format!("workspace.canvas.node.{narrow}.preview")), "{theme:?}");
         assert!(!rect_shapes(&h).iter().any(|(r, ..)| narrow_body.shrink(1.0).contains_rect(*r)), "{theme:?}: nothing drawn inside");
         let short_area = rect_of(&h, &format!("workspace.canvas.node.{short}.preview"));
-        let empty = text_boxes(&h).into_iter().find(|(t, r)| t == "Empty diagram" && short_area.contains(r.center())).map(|(_, r)| r);
+        let empty = text_boxes(&h).into_iter().find(|(t, r)| t == "No diagram yet" && short_area.contains(r.center())).map(|(_, r)| r);
         assert!(empty.is_some_and(|r| r.top() >= short_area.top() + 16.0 - 0.5), "{theme:?}: under the label: {empty:?} {short_area:?}");
+    }
+}
+
+/// The outlined cards a package card's Diagram preview draws, each counted by its outline (a
+/// package's tab is an outline of its own), and the texts inside the preview: one Diagram preview
+/// label, and no other unless the preview names why it shows no thumbnail (AR-583).
+fn preview_drawn(h: &Harness<'static, Shell>, card: archforge_mof::Uuid, theme: ThemeKind) -> (usize, Vec<String>) {
+    let area = rect_of(h, &format!("workspace.canvas.node.{card}.preview"));
+    let edge = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).border);
+    let outlines = rect_shapes(h).into_iter().filter(|(r, _, e)| *e == edge && *r != area && area.contains_rect(*r)).count();
+    (outlines, texts_in(h, area).into_iter().map(|(t, _)| t).collect())
+}
+
+/// The ink the last frame painted the text `text` in, the first time it painted it.
+fn text_ink(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
+    /// The ink of `text` under `s`, the first found.
+    fn walk(s: &egui::Shape, text: &str) -> Option<egui::Color32> {
+        match s {
+            egui::Shape::Text(t) if t.galley.text() == text => t.galley.job.sections.first().map(|s| s.format.color),
+            egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, text)),
+            _ => None,
+        }
+    }
+    h.output().shapes.iter().find_map(|c| walk(&c.shape, text))
+}
+
+/// Opens the diagram `d` and draws it.
+fn show_diagram(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid) {
+    archforge_ui_egui::canvas::open(h.state_mut(), d);
+    h.state_mut().canvas.fit_pending = false;
+    h.state_mut().canvas.zoom = 1.0;
+    h.state_mut().canvas.pan = egui::Vec2::ZERO;
+    h.run();
+}
+
+/// Every appearance of a package previews its default diagram, the one its binding names, never
+/// the first found (Decision 10, AR-583): Sales's first diagram Overview, with two classes, is its
+/// default, and Sales's cards on Top and on Board both show it and say it. Once Detail, with one
+/// class, is chosen as its default, both show Detail; one Undo brings Overview back to both. In
+/// light and dark.
+#[test]
+fn every_appearance_of_a_package_previews_its_bound_default_and_follows_a_change() {
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (root, sales, detail, cards) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
+            let root = run("uml.model.root", json!({}));
+            let mut diagram = |of: archforge_mof::Uuid, name: &str| {
+                run("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of.to_string(), "name": name }))
+            };
+            let (top, board) = (diagram(root, "Top"), diagram(root, "Board"));
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
+            let sales = run("uml.package.add", json!({ "name": "Sales" }));
+            let kind = archforge_uml::STRUCTURE_DIAGRAM;
+            let overview = run("diagram.add", json!({ "kind": kind, "element": sales.to_string(), "name": "Overview" }));
+            let detail = run("diagram.add", json!({ "kind": kind, "element": sales.to_string(), "name": "Detail" }));
+            for (name, on, x) in [("Order", overview, 0), ("OrderLine", overview, 400), ("Invoice", detail, 0)] {
+                let class = run("uml.class.add", json!({ "package": sales.to_string(), "name": name }));
+                run("diagram.place", json!({ "diagram": on.to_string(), "element": class.to_string(), "x": x, "y": 0 }));
+            }
+            let mut place = |on: archforge_mof::Uuid| {
+                let at = json!({ "diagram": on.to_string(), "element": sales.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 });
+                (on, run("diagram.place", at))
+            };
+            let cards = [place(top), place(board)];
+            (root, sales, detail, cards)
+        };
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            archforge_core::name_of(st, st.by_uuid(root).unwrap())
+        };
+        // On each diagram that shows Sales: how many cards its preview draws, and what it says.
+        let previews = |h: &mut Harness<'static, Shell>| {
+            cards.map(|(on, card)| {
+                show_diagram(h, on);
+                let said: Vec<String> = ["Overview", "Detail"]
+                    .into_iter()
+                    .filter(|d| h.query_all_by_label(&format!("Diagram preview of {d}, owned by {root} › Sales")).count() == 1)
+                    .map(str::to_string)
+                    .collect();
+                (preview_drawn(h, card, theme).0, said)
+            })
+        };
+        let overview = (2, vec!["Overview".to_string()]);
+        assert_eq!(previews(&mut h), [overview.clone(), overview.clone()], "{theme:?}: the first diagram, bound as it was made");
+        let s = h.state_mut().session.as_mut().unwrap();
+        let at = s.token();
+        let choose = json!({ "package": sales.to_string(), "diagram": detail.to_string(), "expected_revision": { "history": at.history, "revision": at.revision } });
+        s.execute("uml.package.default.set", &choose).unwrap();
+        let chosen = (1, vec!["Detail".to_string()]);
+        assert_eq!(previews(&mut h), [chosen.clone(), chosen], "{theme:?}: both appearances show the default chosen");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        assert_eq!(previews(&mut h), [overview.clone(), overview], "{theme:?}: one Undo brings the first back to both");
+    }
+}
+
+/// A package's default diagram that shows the package itself, and two packages whose defaults show
+/// each other (Decisions 2 and 10), preview one level deep (AR-583): each thumbnail draws the
+/// packages on that diagram as outlines, a tab and a body each, with no preview inside them, on the
+/// diagram above them and on their own diagrams alike. In light and dark.
+#[test]
+fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level_deep() {
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (own, shown) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
+            let root = run("uml.model.root", json!({}));
+            let kind = archforge_uml::STRUCTURE_DIAGRAM;
+            let top = run("diagram.add", json!({ "kind": kind, "element": root.to_string(), "name": "Top" }));
+            let packages = ["Sales", "Billing"].map(|name| run("uml.package.add", json!({ "name": name })));
+            let own = packages.map(|p| run("diagram.add", json!({ "kind": kind, "element": p.to_string(), "name": "Own" })));
+            let mut place = |on: archforge_mof::Uuid, p: archforge_mof::Uuid, x: i32| {
+                run("diagram.place", json!({ "diagram": on.to_string(), "element": p.to_string(), "x": x, "y": 160, "width": 240, "height": 148 }))
+            };
+            // Sales's default shows Sales itself and Billing; Billing's shows Sales.
+            let shown = [
+                (top, [place(top, packages[0], 120), place(top, packages[1], 600)]),
+                (own[0], [place(own[0], packages[0], 120), place(own[0], packages[1], 600)]),
+            ];
+            let mutual = place(own[1], packages[0], 120);
+            (own, (shown, mutual))
+        };
+        let (shown, mutual) = shown;
+        let label = vec!["Diagram preview".to_string()];
+        for (on, [sales, billing]) in shown {
+            show_diagram(&mut h, on);
+            assert_eq!(preview_drawn(&h, sales, theme), (4, label.clone()), "{theme:?}: Sales's, on {on}: Sales and Billing, outlines alone");
+            assert_eq!(preview_drawn(&h, billing, theme), (2, label.clone()), "{theme:?}: Billing's, on {on}: Sales, an outline alone");
+        }
+        show_diagram(&mut h, own[1]);
+        assert_eq!(preview_drawn(&h, mutual, theme), (4, label.clone()), "{theme:?}: Sales's, on Billing's own diagram");
+        assert_eq!(h.state().canvas.active, Some(own[1]), "{theme:?}: drawing a preview opens nothing");
+    }
+}
+
+/// A package whose default-diagram binding is missing or unsound says so in place of its thumbnail
+/// and never shows another of its diagrams (AR-583): Lost has a diagram but no binding, No default
+/// diagram; Foreign's binding names Lost's diagram, No valid default diagram; both in the text's own
+/// ink, where Fresh, with no diagram yet, says No diagram yet in the muted ink. Read out and on hover
+/// each says its package's path and, for a problem, what is wrong and the choice that mends it, in
+/// the chosen language. In light and dark, in English and German.
+#[test]
+fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
+    use archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM;
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (top, [lost, foreign, _], cards) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
+            let root = run("uml.model.root", json!({}));
+            let kind = archforge_uml::STRUCTURE_DIAGRAM;
+            let top = run("diagram.add", json!({ "kind": kind, "element": root.to_string(), "name": "Top" }));
+            let packages = ["Lost", "Foreign", "Fresh"].map(|name| run("uml.package.add", json!({ "name": name })));
+            for p in &packages[..2] {
+                let own = run("diagram.add", json!({ "kind": kind, "element": p.to_string(), "name": "Own" }));
+                let class = run("uml.class.add", json!({ "package": p.to_string(), "name": "Order" }));
+                run("diagram.place", json!({ "diagram": own.to_string(), "element": class.to_string(), "x": 0, "y": 0 }));
+            }
+            let cards = [(packages[0], 60), (packages[1], 340), (packages[2], 620)].map(|(p, x)| {
+                run("diagram.place", json!({ "diagram": top.to_string(), "element": p.to_string(), "x": x, "y": 160, "width": 240, "height": 148 }))
+            });
+            (top, packages, cards)
+        };
+        // As no command leaves them: Lost's binding gone, Foreign's naming Lost's diagram.
+        let rows = {
+            let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+            let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
+            archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
+            let [lost, foreign] = [lost, foreign].map(|p| st.by_uuid(p).unwrap());
+            let lost_diagram = archforge_diagram::views_of(&st, lost).0[0];
+            let [lost_binding] = archforge_diagram::defaults::bindings_of(&st, lost)[..] else { panic!("Lost's diagram is bound") };
+            let [foreign_binding] = archforge_diagram::defaults::bindings_of(&st, foreign)[..] else { panic!("Foreign's diagram is bound") };
+            st.destroy(lost_binding).unwrap();
+            st.set(foreign_binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(lost_diagram)).unwrap();
+            archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+        };
+        h.state_mut().open_project(archforge_ui_egui::Opened {
+            name: "Commerce platform".into(),
+            path: "/tmp/Unsound.archforge".into(),
+            model: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        });
+        h.run();
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let top = st.by_uuid(top).unwrap();
+            archforge_core::name_of(st, archforge_shell_api::canvas::element_of(st, top, archforge_diagram::diagram::ELEMENT).unwrap())
+        };
+        let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (ink, muted) = (egui::Color32::from(p.text), egui::Color32::from(p.text_muted));
+        for (language, shown, prefix, said) in [
+            (
+                "en",
+                ["No default diagram", "No valid default diagram", "No diagram yet"],
+                "Diagram preview, owned by",
+                [
+                    "The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.",
+                    "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.",
+                    "no diagram yet",
+                ],
+            ),
+            (
+                "de",
+                ["Kein Standarddiagramm", "Kein gültiges Standarddiagramm", "Noch kein Diagramm"],
+                "Diagrammvorschau, im Besitz von",
+                [
+                    "Das Paket hat UML-Strukturdiagramme, aber keines ist sein Standarddiagramm. Wählen Sie eines davon als Standarddiagramm.",
+                    "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.",
+                    "noch kein Diagramm",
+                ],
+            ),
+        ] {
+            h.state_mut().state.language = language.into();
+            show_diagram(&mut h, top);
+            let label = archforge_ui_egui::i18n::tr("Diagram preview");
+            for (i, (name, inked)) in [("Lost", ink), ("Foreign", ink), ("Fresh", muted)].into_iter().enumerate() {
+                let drawn = preview_drawn(&h, cards[i], theme);
+                assert_eq!(drawn, (0, vec![label.clone(), shown[i].to_string()]), "{theme:?} {language}: {name}, no thumbnail");
+                assert_eq!(text_ink(&h, shown[i]), Some(inked), "{theme:?} {language}: {name}'s ink");
+                let whole = format!("{prefix} {root} › {name}: {}", said[i]);
+                assert_eq!(h.query_all_by_label(&whole).count(), 1, "{theme:?} {language}: {whole}");
+            }
+        }
+        archforge_ui_egui::i18n::set_language("en");
     }
 }
 
 /// A package's name is in its card's body, under a short empty tab, wherever no Diagram preview
 /// shows (AR-559): on a card too narrow for the preview's label or too flat for a thumbnail under
-/// it, and on every card below the readable zoom. Where the preview shows, its diagram's or Empty
-/// diagram, the name stays in the tab. A name cut in the body shows whole on hover. While a package
+/// it, and on every card below the readable zoom. Where the preview shows, its diagram's or No
+/// diagram yet, the name stays in the tab. A name cut in the body shows whole on hover. While a package
 /// is renamed its name is in the tab's field alone, the tab grown for it. In light and dark.
 #[test]
 fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
@@ -1240,7 +1477,7 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
             assert_eq!((in_tab, in_body, preview), (shows, !shows, shows), "{theme:?} {name}: at 100 %");
             assert!(if shows { width >= 56.0 } else { (width - 32.0).abs() < 0.5 }, "{theme:?} {name}: its tab {width}");
         }
-        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "Empty diagram"), "{theme:?}");
+        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No diagram yet"), "{theme:?}");
         // Cut in the narrow body, the name shows whole on hover.
         let whole = "Narrow package";
         let body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));

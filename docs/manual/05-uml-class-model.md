@@ -494,13 +494,21 @@ model is easier to read when each area of the system has its own package, such a
 A package can sit on a UML structure diagram beside classes, drawn as a card with a tab, like a
 folder. The tab holds the package's name and is as wide as the name needs, up to the card's width; a
 longer name ends in "…", and pointing at the tab shows it whole. Every package on a diagram leads to
-a UML structure diagram of its own, and the card shows that diagram in small, in a framed area
-labelled *Diagram preview*: its classes and packages where they sit there, and the lines between
-them. The preview is a picture of that diagram, not a list of the package's members. When you
-change that diagram, the card follows. A package whose diagram has nothing on it says *Empty
-diagram*. Pointing at the preview names the diagram and the package that holds it, such as
-*Diagram preview of Sales, owned by Commerce platform › Sales*; a screen reader says the same. A
-card too small for the preview shows none. Wherever a card shows no preview, the package's name
+its default diagram, one UML structure diagram of its own, and the card shows that diagram in small,
+in a framed area labelled *Diagram preview*: its classes and packages where they sit there, and the
+lines between them. The preview is a picture of that diagram, not a list of the package's members.
+Every card of the same package, on any diagram, shows the same default diagram, the one Open and
+zooming in open; when the package's default changes, they all follow, and Undo brings the earlier one
+back to all of them. When you change that diagram, the cards follow. A package whose default diagram
+has nothing on it says *Empty diagram*; one with no diagram yet says *No diagram yet*. A package
+whose default is lost says so in place of the picture, and never shows another of its diagrams
+instead: *No default diagram* when it has diagrams but none is its default, *No valid default
+diagram* when its default is not one of its own UML structure diagrams. Pointing at the preview names
+the diagram and the package that holds it, such as *Diagram preview of Sales, owned by Commerce
+platform › Sales*, or says what is wrong and how to mend it; a screen reader says the same. A
+diagram that shows its own package, or two packages whose diagrams show each other, draw those
+packages in the preview as outlines only, one level deep. A card too small for the preview shows
+none. Wherever a card shows no preview, the package's name
 moves from the tab into the middle of the card, and the tab stays short and empty, as UML draws a
 package shown by its name alone. That is so on a card too small for the preview, and on every card
 when you zoom out below 50 %, as every card shows its name then.
@@ -573,6 +581,8 @@ then zoom again to go on. Renaming a package renames its diagram too, as long as
 still carries the package's name.
 
 <!-- picture: workspace-packages light | A UML structure diagram of the root package: Customer and two packages, Sales selected with its Open and its own diagram in small, Billing's diagram empty -->
+
+<!-- picture: workspace-package-defaults light | The root's diagram: under Sales and Billing, Fresh says No diagram yet, Lost No default diagram and Foreign No valid default diagram in place of a picture -->
 
 <!-- picture: workspace-inside-package dark | Inside Sales: its classes, its own package Payments, and the path bar back to the root -->
 

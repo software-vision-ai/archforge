@@ -252,8 +252,8 @@ fn invalid(store: &Store, package: Obj, problem: &BindingProblem) -> CommandErro
     CommandError::about("package", format!("{problem} ({named}); {mend}")).because(Reason::InvalidBinding(fault))
 }
 
-/// The engine's [`BindingFault`] for `problem`.
-fn fault_of(problem: &BindingProblem) -> BindingFault {
+/// The engine's [`BindingFault`] for `problem`, which an interface says in its own words.
+pub fn fault_of(problem: &BindingProblem) -> BindingFault {
     match problem {
         BindingProblem::Missing => BindingFault::Missing,
         BindingProblem::Duplicate(_) => BindingFault::Duplicate,

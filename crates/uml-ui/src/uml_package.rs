@@ -3,16 +3,19 @@
 //! name, and the name typed in place there, the tab growing with it (`DiagramKind::name_field`);
 //! the path of the packages that own it under the card, which a screen reader and the pointer read
 //! whole; and inside the card its Diagram preview (AR-558): a labelled thumbnail of the package's
-//! own diagram, its cards and lines scaled into it, or Empty diagram, which says to a screen reader
-//! and the pointer the diagram it shows and the path of the package that owns it. Where no preview
-//! shows, the name is in the card's body under a short empty tab (AR-559); while another figure
-//! lies wholly inside the preview, the preview gives way to the name at the body's top left
-//! (AR-571).
+//! default diagram, its cards and lines scaled into it, or Empty diagram, which says to a screen
+//! reader and the pointer the diagram it shows and the path of the package that owns it. Every
+//! appearance of a package previews the one diagram its binding names, as entry opens it, never the
+//! first found; with none, it says No diagram yet, and with an unsound binding what is wrong with it
+//! in place of the thumbnail (AR-583). Where no preview shows, the name is in the card's body under
+//! a short empty tab (AR-559); while another figure lies wholly inside the preview, the preview
+//! gives way to the name at the body's top left (AR-571).
 
 use archforge_diagram::figure::Tone;
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{DIAGRAM, diagram, node};
+use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
+use archforge_uml::defaults::{BindingProblem, DefaultDiagram};
 use egui::{Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ux::{self, Palette, types};
@@ -32,7 +35,8 @@ fn is_package(store: &Store, e: Obj) -> bool {
 
 /// Draws a package's card at `c.rect` (AR-113): its tab, its card joined to the tab, dimmed and
 /// dashed for a package of another scope, in the node's own look; the path of its owners under it
-/// (AR-565); and the thumbnail of its own diagram inside it, labelled Diagram preview (AR-558).
+/// (AR-565); and the thumbnail of its default diagram inside it, labelled Diagram preview (AR-558),
+/// or why it has none (AR-583).
 /// Its name is in the tab while the preview shows; where there is none, below [`DETAIL_ZOOM`] or on
 /// a card with no room for it, the name is in the card's body and the tab is the short empty one of
 /// a package shown by its name alone (AR-559); while another figure lies wholly inside the preview
@@ -106,14 +110,14 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         d.labels.borrow_mut().push(badge);
     }
     if let Some(area) = preview_at {
-        // The package's own diagram, scaled into its card, under its label.
-        let led = d.led.get_or_init(|| leads(d.store));
-        let target = led.get(&c.element).copied();
-        draw_preview(&inner, d, target, area, z);
+        // The package's default diagram, as its one binding names it, scaled into its card under
+        // its label; read from the store's index of references for each card that shows it.
+        let default = archforge_uml::defaults::resolve(d.store, c.element);
+        draw_preview(&inner, d, &default, area, z);
         if let Some(id) = id {
             let preview = format!("workspace.canvas.node.{id}.preview");
             widgets::record_visible(ui, registry, &preview, "image", area);
-            let whole = preview_said(d.store, target, &card.owner_path, &card.name);
+            let whole = preview_said(d.store, &default, &card.owner_path, &card.name);
             d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
         }
     }
@@ -164,13 +168,37 @@ const PREVIEW_MOST: f32 = 0.5;
 const PREVIEW_LABEL_BAND: f32 = 16.0;
 const PREVIEW_LABEL_IN: f32 = 6.0;
 
-/// What a package's preview says to a screen reader and the pointer (AR-558): the diagram `target`
-/// it shows and the path of the package that owns it, `owners` down to `package` itself; that it
-/// shows no diagram where there is none.
-fn preview_said(store: &Store, target: Option<Obj>, owners: &[String], package: &str) -> String {
-    let Some(g) = target else { return tr("Diagram preview: no diagram") };
+/// What a package's preview says to a screen reader and the pointer (AR-558): the path of the
+/// package, `owners` down to `package` itself, and its `default` diagram it shows; that it has no
+/// diagram yet; or what is wrong with its binding and the choice that mends it (AR-583).
+fn preview_said(store: &Store, default: &Result<DefaultDiagram, BindingProblem>, owners: &[String], package: &str) -> String {
     let path: Vec<&str> = owners.iter().map(String::as_str).chain([package]).collect();
-    fmt(&tr("Diagram preview of {diagram}, owned by {path}"), &[("diagram", &archforge_core::name_of(store, g)), ("path", &path.join(PATH_SEP))])
+    let path = path.join(PATH_SEP);
+    match default {
+        Ok(DefaultDiagram::Bound(g)) => {
+            fmt(&tr("Diagram preview of {diagram}, owned by {path}"), &[("diagram", &archforge_core::name_of(store, *g)), ("path", &path)])
+        }
+        // A package's default always applies: only a profile's does not, whose card is not a package's.
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => {
+            fmt(&tr("Diagram preview, owned by {path}: no diagram yet"), &[("path", &path)])
+        }
+        Err(problem) => {
+            let problem = crate::uml_said::binding_fault(archforge_uml::defaults::fault_of(problem));
+            fmt(&tr("Diagram preview, owned by {path}: {problem}"), &[("path", &path), ("problem", &problem)])
+        }
+    }
+}
+
+/// What a package's preview shows in place of a thumbnail of its `default` diagram (AR-583), and
+/// whether it is a problem to read rather than a quiet state: Empty diagram for a default that
+/// shows nothing, No diagram yet, or a missing or unsound binding named, never another diagram.
+fn preview_instead(default: &Result<DefaultDiagram, BindingProblem>) -> (String, bool) {
+    match default {
+        Ok(DefaultDiagram::Bound(_)) => (tr("Empty diagram"), false),
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => (tr("No diagram yet"), false),
+        Err(BindingProblem::Missing) => (tr("No default diagram"), true),
+        Err(_) => (tr("No valid default diagram"), true),
+    }
 }
 
 /// The tab over the top left of the package card at `rect` (AR-113): as wide as `name` and its
@@ -235,17 +263,6 @@ pub struct Preview {
     pub cards: Vec<MiniCard>,
     pub lines: Vec<Vec<Pos2>>,
     pub scale: f32,
-}
-
-/// The diagram each element leads to, by the element: a package's own UML structure diagram.
-fn leads(store: &Store) -> std::collections::HashMap<Obj, Obj> {
-    let mut out = std::collections::HashMap::new();
-    for d in store.alive().filter(|o| store.class_of(*o).ok() == Some(DIAGRAM)) {
-        if let Some(e) = element_of(store, d, diagram::ELEMENT) {
-            out.entry(e).or_insert(d);
-        }
-    }
-    out
 }
 
 /// `d` scaled to fit `area`, centred, enlarged at most [`PREVIEW_MOST`]: none when it shows
@@ -331,21 +348,28 @@ fn preview_inside(area: Rect, z: f32) -> Rect {
 
 /// The Diagram preview of a package's card at `area` ([`preview_area`]; AR-113, AR-558): a surface
 /// on the page tint with a border, so it reads as a control and not as the package's members,
-/// labelled Diagram preview at its top left, with the diagram `target` scaled under the label, or
-/// Empty diagram when it shows nothing or there is none.
-fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, target: Option<Obj>, area: Rect, z: f32) {
+/// labelled Diagram preview at its top left, with the package's `default` diagram scaled under the
+/// label, or what shows instead ([`preview_instead`]). The thumbnail's cards are drawn as outlines
+/// and never hold a preview of their own, so a default that shows its own package, or two that show
+/// each other, draws one level deep.
+fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, default: &Result<DefaultDiagram, BindingProblem>, area: Rect, z: f32) {
     let p = d.p;
     let label = ux::galley(paint, &tr("Diagram preview"), types::TINY.scaled(z), p.text_secondary, None);
     let inside = preview_inside(area, z);
     paint.rect_filled(area, 4.0 * z, p.page);
     paint.rect_stroke(area, 4.0 * z, Stroke::new(1.0, p.border), StrokeKind::Inside);
     paint.galley(area.min + vec2(PREVIEW_LABEL_IN * z, 0.0), label, p.text_secondary.into());
-    let shown = target.and_then(|g| preview(d.store, d.notations, g, inside));
+    let shown = match default {
+        Ok(DefaultDiagram::Bound(g)) => preview(d.store, d.notations, *g, inside),
+        _ => None,
+    };
     let Some(shown) = shown else {
-        // In the middle of the preview, never over its label.
-        let g = ux::galley(paint, &tr("Empty diagram"), types::CAPTION.scaled(z), p.text_muted, Some(area.width()));
+        // In the middle of the preview, never over its label: a problem in the text's own ink.
+        let (said, problem) = preview_instead(default);
+        let ink = if problem { p.text } else { p.text_muted };
+        let g = ux::galley(paint, &said, types::CAPTION.scaled(z), ink, Some(area.width()));
         let at = area.center() - g.size() / 2.0;
-        paint.galley(pos2(at.x, at.y.max(area.top() + PREVIEW_LABEL_BAND * z)), g, p.text_muted.into());
+        paint.galley(pos2(at.x, at.y.max(area.top() + PREVIEW_LABEL_BAND * z)), g, ink.into());
         return;
     };
     let clip = paint.with_clip_rect(area.intersect(paint.clip_rect()));

@@ -133,6 +133,10 @@ screens! {
     /// the card (AR-570) and lies wholly inside its preview, so the package shows by its name alone;
     /// Invoice lies partly over Sales's preview, which stays (AR-571).
     "workspace-package-overlap" => WorkspacePackageOverlap,
+    /// The root's diagram with three more packages under Sales and Billing, whose previews say
+    /// why they show no thumbnail (AR-583): Fresh has no diagram yet, Lost has one but no default,
+    /// and Foreign's default is another package's diagram.
+    "workspace-package-defaults" => WorkspacePackageDefaults,
     /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
     /// open, and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
@@ -828,6 +832,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, false)?;
         sample_package_overlap(&mut shell)?;
+    }
+    if screen == Screen::WorkspacePackageDefaults {
+        testing::adopt_project(&mut shell);
+        sample_packages(&mut shell, false)?;
+        sample_package_defaults(&mut shell)?;
     }
     if screen == Screen::WorkspacePackageTop {
         testing::adopt_project(&mut shell);
@@ -1941,6 +1950,60 @@ fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     run(session, "diagram.place", json!({ "diagram": top, "element": invoice, "x": 600, "y": 60, "width": 140, "height": 100 }))?;
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// Three packages placed on the open diagram, the root's, under Sales and Billing (AR-583): Fresh
+/// with no diagram yet; Lost with a diagram of its own but, as no command leaves it, no binding
+/// naming its default; and Foreign, whose binding names Lost's diagram. The project is opened again
+/// from that model, as a project saved so opens.
+fn sample_package_defaults(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
+    let top = top.ok_or_else(|| "the sample needs its diagram open".to_string())?;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let (w, h) = archforge_uml::PACKAGE_SIZE;
+    let mut made = Vec::new();
+    for (name, x, own) in [("Fresh", 80, false), ("Lost", 420, true), ("Foreign", 760, true)] {
+        let p = run(session, "uml.package.add", json!({ "name": name }))?;
+        run(session, "diagram.place", json!({ "diagram": top.to_string(), "element": p, "x": x, "y": 400, "width": w, "height": h }))?;
+        if own {
+            let d = run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": p, "name": name }))?;
+            let class = run(session, "uml.class.add", json!({ "package": p, "name": "Invoice" }))?;
+            run(session, "diagram.place", json!({ "diagram": d, "element": class, "x": 80, "y": 80 }))?;
+        }
+        made.push(p);
+    }
+    run(session, "view.select", json!({ "ids": [] }))?;
+    // Saved, so it closes without asking.
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [0xee; 10])))?;
+    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).map_err(|e| e.to_string())?;
+    let obj = |st: &archforge_mof::Store, id: &str| archforge_mof::Uuid::parse(id).and_then(|u| st.by_uuid(u)).ok_or("the sample's ids");
+    let (lost, foreign) = (obj(&st, &made[1])?, obj(&st, &made[2])?);
+    let lost_diagram = archforge_diagram::views_of(&st, lost).0.first().copied().ok_or("Lost's diagram")?;
+    let binding = |p| archforge_diagram::defaults::bindings_of(&st, p).first().copied().ok_or("a package's binding");
+    let (lost_binding, foreign_binding) = (binding(lost)?, binding(foreign)?);
+    st.destroy(lost_binding).map_err(|e| e.to_string())?;
+    let named = archforge_mof::Value::Ref(lost_diagram);
+    st.set(foreign_binding, archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM, named).map_err(|e| e.to_string())?;
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).map_err(|e| e.to_string())?;
+    shell.close_project();
+    shell.open_project(archforge_ui_egui::Opened {
+        name: "Commerce platform".into(),
+        path: "/Users/robin/Documents/Archforge/Commerce platform.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    testing::adopt_project(shell);
+    archforge_ui_egui::canvas::open(shell, top);
     shell.canvas.fit_pending = true;
     Ok(())
 }
