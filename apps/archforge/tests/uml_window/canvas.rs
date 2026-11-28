@@ -183,8 +183,11 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             let (p, c) = (st.by_uuid(sales).unwrap(), st.by_uuid(order).unwrap());
             assert_eq!((st.class_of(p).ok(), st.class_of(c).ok()), (Some(archforge_uml::PACKAGE), Some(archforge_uml::CLASS)), "{theme:?}");
             assert_eq!((archforge_core::name_of(st, p), archforge_core::name_of(st, c)), ("Sales".to_string(), "Order".to_string()));
-            st.uuid(default_of(st, p).expect("the package has its own diagram")).unwrap()
+            let d = default_of(st, p).expect("the package has a default diagram");
+            assert_eq!(st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(p), "{theme:?}: Sales's default is of Sales");
+            st.uuid(d).unwrap()
         };
+        assert_ne!(own, top, "{theme:?}: the package has a diagram of its own, not the one it is placed on");
         let cards = node_ids(&h);
         for card in [sales_card, order_card] {
             assert!(cards.contains(&format!("workspace.canvas.node.{card}")), "{theme:?}: {card} drawn on the diagram: {cards:?}");
@@ -204,9 +207,9 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             "{theme:?}"
         );
         let group = rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM));
-        for d in [top, own] {
-            assert!(rect_of(&h, &format!("workspace.diagrams.row.{d}")).top() >= group.bottom(), "{theme:?}: {d} drawn under its group");
-        }
+        // Two rows, the package's own below the one it is placed on, both under the group.
+        let (top_row, own_row) = (rect_of(&h, &format!("workspace.diagrams.row.{top}")), rect_of(&h, &format!("workspace.diagrams.row.{own}")));
+        assert!(top_row.top() >= group.bottom() && own_row.top() >= top_row.bottom(), "{theme:?}: {group:?} {top_row:?} {own_row:?}");
         // Properties, folded first, opened from the rail with each row selected in Models.
         let at = rect_of(&h, "workspace.explorers.models").center();
         click(&mut h, at);
