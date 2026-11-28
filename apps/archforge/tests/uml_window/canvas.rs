@@ -126,21 +126,46 @@ fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_st
 /// On one UML structure diagram the Package tool places a package and the Class tool a class: both
 /// show in Models under the model's root, the package's own diagram shows under "UML structure
 /// diagrams" beside the one they are on, and Properties, opened from the rail with each one's row
-/// selected, shows that package's or that class's sections; a Class placement put down with Escape
-/// leaves the model and its history as they were (AR-557). In light and dark.
+/// selected, shows that package's or that class's name and sections. A Class tool picked in the
+/// toolbar and put down with Escape leaves the model and its history as they were, the toolbar's
+/// pick having given the canvas the keys: on the fresh diagram with Models holding the keys, and
+/// again once both are placed (AR-557). In light and dark.
 #[test]
 fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams_and_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
-        let top = {
+        let (root, top) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root =
                 archforge_mof::Uuid::parse(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap()).unwrap();
-            own_diagram(s, root)
+            (root, own_diagram(s, root))
         };
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.run();
         let canvas = rect_of(&h, "workspace.canvas");
+        // The Class tool picked in the toolbar, Escape, and a click on empty canvas: nothing placed,
+        // the model's rows and its history as they were, the tool back at Select.
+        let cancelled = |h: &mut Harness<'static, Shell>| {
+            let kept = |h: &Harness<'static, Shell>| {
+                let s = h.state().session.as_ref().unwrap();
+                ((*rows_now(h)).clone(), s.history(), s.revision(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string))
+            };
+            let (before, labels) = (kept(h), tree_labels(h));
+            let tool = rect_of(h, "workspace.tools.classifier").center();
+            click(h, tool);
+            assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: armed");
+            key(h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select, "{theme:?}: the tool is put down");
+            click(h, canvas.center() + egui::vec2(0.0, 250.0));
+            assert!(kept(h) == before, "{theme:?}: the model and its history unchanged");
+            assert!(h.state().canvas.rename.is_none(), "{theme:?}: no name opened");
+            assert_eq!(tree_labels(h), labels, "{theme:?}: no row added");
+        };
+        // On the fresh diagram, its canvas never clicked, with the root's row in Models holding the keys.
+        let at = rect_of(&h, &format!("workspace.explorer.row.{root}")).center();
+        click(&mut h, at);
+        assert!(h.state().explorer.focused && !h.state().canvas.focused, "{theme:?}: Models has the keys, the canvas not");
+        cancelled(&mut h);
         // Each tool armed from the toolbar and clicked on empty canvas, its element named in place.
         let place = |h: &mut Harness<'static, Shell>, tool: &str, at: egui::Pos2, name: &str| {
             let armed = rect_of(h, tool).center();
@@ -214,22 +239,9 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             rail(&mut h);
             assert!(h.state().state.panel_collapsed, "{theme:?}: folded again");
         }
-        // A Class placement put down with Escape: the click after it makes nothing, model and history as they were.
-        let kept = |h: &Harness<'static, Shell>| {
-            let s = h.state().session.as_ref().unwrap();
-            ((*rows_now(h)).clone(), s.history(), s.revision(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string))
-        };
-        let before = kept(&h);
-        let tool = rect_of(&h, "workspace.tools.classifier").center();
-        click(&mut h, tool);
-        assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: armed");
-        h.state_mut().canvas.focused = true;
-        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select, "{theme:?}: the tool is put down");
-        click(&mut h, canvas.center() + egui::vec2(0.0, 250.0));
-        assert!(kept(&h) == before, "{theme:?}: the model and its history unchanged");
-        assert!(h.state().canvas.rename.is_none(), "{theme:?}: no name opened");
-        assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}: no row added");
+        // Again with both placed and a history behind them, Order's row in Models selected last.
+        cancelled(&mut h);
+        assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}");
     }
 }
 
