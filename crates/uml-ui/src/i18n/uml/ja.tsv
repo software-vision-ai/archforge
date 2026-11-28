@@ -29,7 +29,7 @@ str		There is no stereotype yet.	ステレオタイプはまだありません�
 str		No stereotype is applied yet.	適用されたステレオタイプはまだありません。
 str		The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.	このパッケージにはUML構造図がありますが、既定の図になっているものはありません。そのいずれかを既定の図として選んでください。
 str		{why} Select the package and choose the diagram in Properties, under Default diagram.	{why} パッケージを選択し、プロパティの「既定の図」で図を選んでください。
-str		{why} The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.	{why} このパッケージにはまだ独自のUML構造図がありません。まずUML構造図を作成し、プロパティの「既定の図」で選んでください。
+str		{why} The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.	{why} このパッケージにはまだ独自のUML構造図がありません。パッケージを選択し、プロパティの「既定の図」で「新しい図」を選んでください。
 str		The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.	このパッケージには既定の図が複数あります。既定の図として残すUML構造図を選んでください。
 str		The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.	このパッケージの既定の図はもう存在しません。そのUML構造図のいずれかを既定の図として選んでください。
 str		The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.	このパッケージの既定の図はUML構造図ではありません。そのUML構造図のいずれかを既定の図として選んでください。
@@ -428,6 +428,8 @@ str		Add package	パッケージを追加
 str		Place package	パッケージを配置
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
+str		Choose…	選択…
+str		New default diagram	新しい既定の図
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package}には選べる独自のUML構造図がありません。まずUML構造図を作成してください。
 str		Move package	パッケージを移動
 str		{what} moved into {where}	{what} を {where} に移動しました

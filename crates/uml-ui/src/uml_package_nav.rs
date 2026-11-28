@@ -164,10 +164,10 @@ fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
 
 /// The entry note for an unsound binding, after `why`, the refusal: where the package's default is
 /// chosen, Properties' Default diagram, or, when it has no diagram of its own to choose there
-/// (`none_own`), to create one first (AR-584).
+/// (`none_own`), its New diagram there (AR-584, 396-K).
 fn unsound_note(why: &str, none_own: bool) -> String {
     let then = if none_own {
-        tr("{why} The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.")
+        tr("{why} The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.")
     } else {
         tr("{why} Select the package and choose the diagram in Properties, under Default diagram.")
     };

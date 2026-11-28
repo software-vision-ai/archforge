@@ -31,14 +31,17 @@ static SCREENS: archforge_shell_api::screens::ScreensRegistry =
     archforge_shell_api::screens::ScreensRegistry::new(&[archforge_er_ui::ER, archforge_uml_ui::UML]);
 
 /// Every problem the notations `uis` find in `store`, each notation's in turn, as the shell lists
-/// them.
+/// them. `store` is no session's, so each call names a revision of its own, which no session
+/// has and no other call names: a notation that keeps what it found for a revision finds afresh.
 fn problems_all(
     uis: &[&'static dyn archforge_shell_api::notation_ui::NotationUi],
     store: &archforge_mof::Store,
 ) -> Vec<archforge_shell_api::notation_ui::Problem> {
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let history = u64::MAX - CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut out = Vec::new();
     for ui in uis {
-        ui.problems(uis, store, &mut out);
+        ui.problems(uis, store, archforge_engine::Revision { history, revision: 0 }, &mut out);
     }
     out
 }

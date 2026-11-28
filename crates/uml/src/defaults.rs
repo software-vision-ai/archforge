@@ -6,7 +6,7 @@
 //! a binding (AR-580). `uml.package.diagram` gives the diagram a package opens to from it, and
 //! makes none (AR-582).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 use archforge_diagram::{DEFAULT_DIAGRAM_BINDING, DIAGRAM, ProjectView, defaults, diagram};
@@ -16,6 +16,7 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::{kind_param, name_or_id};
 use crate::commands::{fail, id_of, uuid_of};
+use crate::findings::{Finding, FindingStatus};
 use crate::{PACKAGE, PROFILE, STRUCTURE_DIAGRAM};
 
 /// The most bindings a refusal of a duplicate names by their ids; it counts the others.
@@ -65,15 +66,9 @@ impl std::error::Error for BindingProblem {}
 
 impl BindingProblem {
     /// The problem's code as UML reports it when a project opens (AR-782), the same in every
-    /// version.
+    /// version, and the rule of its finding.
     pub(crate) fn code(&self) -> &'static str {
-        match self {
-            BindingProblem::Missing => "default_diagram_missing",
-            BindingProblem::Duplicate(_) => "default_diagram_duplicate",
-            BindingProblem::DeadTarget { .. } => "default_diagram_dead_target",
-            BindingProblem::WrongKind { .. } => "default_diagram_wrong_kind",
-            BindingProblem::WrongOwner { .. } => "default_diagram_wrong_owner",
-        }
+        code_of(fault_of(self))
     }
 
     /// The objects the problem names: its bindings in id order, then the diagram one names.
@@ -145,6 +140,50 @@ pub fn problems(store: &Store) -> Vec<Diagnosis> {
     }
     out.sort_by_key(|d| (d.owner.and_then(|o| store.uuid(o).ok()), first_binding(store, &d.problem)));
     out
+}
+
+/// The default-diagram bindings' findings for the one findings source (396-K): each of
+/// [`problems`] a violation of its problem's rule ([`BindingProblem::code`]), the design's
+/// validation failures, about the element it concerns first, then the bindings and the diagram it
+/// names, each with its display path.
+pub fn findings(store: &Store) -> Vec<Finding> {
+    let found = problems(store).into_iter().filter_map(|d| {
+        let objs: Vec<Obj> = d.owner.into_iter().chain(d.problem.objects()).collect();
+        let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
+        let paths = objs.iter().map(|o| path_of(store, *o).into_boxed_str()).collect();
+        Some(Finding { rule: d.problem.code(), status: FindingStatus::Violation, subjects, paths })
+    });
+    found.collect()
+}
+
+/// The display path of `o`: a binding's is that of the element it names its owner, a diagram's
+/// that of what it is of followed by its own name, anything else its own name after those of the
+/// packages it sits in, from the top, joined by `::`. Each without a name by its id.
+fn path_of(store: &Store, o: Obj) -> String {
+    let class = store.class_of(o).ok();
+    // What a binding or a diagram names, when it is neither: a damaged file can't make it loop.
+    let plain = |x: &Obj| ![Some(DEFAULT_DIAGRAM_BINDING), Some(DIAGRAM)].contains(&store.class_of(*x).ok());
+    let named = |prop| store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x)).filter(plain);
+    if class == Some(DEFAULT_DIAGRAM_BINDING) {
+        named(OWNER_ELEMENT).map_or_else(|| name_or_id(store, o), |x| packages_path(store, x))
+    } else if class == Some(DIAGRAM) {
+        let of = named(diagram::ELEMENT).map(|x| format!("{}::", packages_path(store, x)));
+        format!("{}{}", of.unwrap_or_default(), name_or_id(store, o))
+    } else {
+        packages_path(store, o)
+    }
+}
+
+/// The name of `o` after those of the packages it sits in, from the top, joined by `::`. A walk
+/// that comes back to where it has been, as a damaged file could make it, stops there.
+fn packages_path(store: &Store, o: Obj) -> String {
+    let (mut seen, mut names, mut at) = (HashSet::new(), Vec::new(), Some(o));
+    while let Some(p) = at.filter(|p| seen.insert(*p)) {
+        names.push(name_or_id(store, p));
+        at = crate::commands::package_of(store, p);
+    }
+    names.reverse();
+    names.join("::")
 }
 
 /// `uml.package.default.get`: the default diagram of the package or profile under `package`, with
@@ -278,6 +317,24 @@ pub fn fault_of(problem: &BindingProblem) -> BindingFault {
         BindingProblem::WrongKind { .. } => BindingFault::WrongKind,
         BindingProblem::WrongOwner { .. } => BindingFault::WrongOwner,
     }
+}
+
+/// The code of a binding problem with `fault` ([`BindingProblem::code`]).
+fn code_of(fault: BindingFault) -> &'static str {
+    match fault {
+        BindingFault::Missing => "default_diagram_missing",
+        BindingFault::Duplicate => "default_diagram_duplicate",
+        BindingFault::DeadTarget => "default_diagram_dead_target",
+        BindingFault::WrongKind => "default_diagram_wrong_kind",
+        BindingFault::WrongOwner => "default_diagram_wrong_owner",
+    }
+}
+
+/// The fault of a finding of the rule `rule` when it is a binding problem's ([`findings`]), which an
+/// interface says in its own words; none for another rule's.
+pub fn fault_of_rule(rule: &str) -> Option<BindingFault> {
+    let all = [BindingFault::Missing, BindingFault::Duplicate, BindingFault::DeadTarget, BindingFault::WrongKind, BindingFault::WrongOwner];
+    all.into_iter().find(|f| code_of(*f) == rule)
 }
 
 /// Why the nested package `pkg` cannot hand its structure diagrams up to `parent`, the package that

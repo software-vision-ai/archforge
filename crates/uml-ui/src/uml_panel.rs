@@ -582,12 +582,13 @@ pub(crate) fn package_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         menus::PACKAGE_PARENT,
     );
     // Its default diagram (AR-584), its stereotypes (AR-135), the profiles it applies (AR-134, F5),
-    // then its constraints (AR-133).
+    // its constraints (AR-133), then its problems (396-K).
     if let Some(id) = subject.id {
         let below = default_diagram_field(cx, ui, p, r, field.bottom() + 12.0, package, id);
         let below = crate::uml_stereotypes::section_for(cx, ui, p, r, below + 4.0, package);
         let below = crate::uml_profiles::applied_section(cx, ui, p, r, below, package, id);
-        crate::uml_constraints::section_of(cx, ui, p, r, below, package, id);
+        let below = crate::uml_constraints::section_of(cx, ui, p, r, below, package, id);
+        archforge_shell_api::panels::problems_section_cx(cx, ui, p, r, below + 4.0, package);
     }
     if cx.panels.menu == Some(menus::PACKAGE_PARENT) {
         let paths: Vec<Vec<String>> = choices.iter().map(|(_, n)| n.clone()).collect();
@@ -613,9 +614,12 @@ pub const DEFAULT_DIAGRAM_ID: &str = "workspace.properties.package.defaultDiagra
 /// `uml.package.default.set` on the revision shown, one undo step, and neither opens nor closes a
 /// tab. The default picked again changes nothing. A refusal shows under the field and is its
 /// description. With none of its own to choose, the field is disabled, as the shell shows a select
-/// that does not change, and says why under it.
-/// Nothing changes while a version shows. The menu's list is built only while it is
-/// open, never on a frame that shows the field alone. Gives the y under it.
+/// that does not change, and says why under it. A default missing or unsound offers its fixes
+/// under the field instead (396-K): Choose… opens the menu, when there is one to choose, and New
+/// diagram makes one for the package and its default; each changes the model only when chosen.
+/// While a version shows, the field is disabled, says why on hover, and offers nothing. The menu's
+/// list is built only while it is open, never on a frame that shows the field alone. Gives the y
+/// under it.
 pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, package: Obj, id: Uuid) -> f32 {
     use archforge_uml::defaults::{BindingProblem, DefaultDiagram, resolve};
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
@@ -637,13 +641,17 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
         Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => true,
         Err(_) => !archforge_uml::defaults::has_eligible(store, package),
     };
+    // A default to mend, while the model may change: its fixes take the place of a caption.
+    let mend = now.is_err() && !cx.looking_only;
     let none_said = nothing
         .then(|| fmt(&tr("{package} has no UML structure diagram of its own to choose. Create one for it first."), &[("package", &package_name)]));
+    let off = cx.looking_only.then(|| archforge_shell_api::panels::off_words_cx(&cx.cx_ref()));
+    let why_off = off.clone().or_else(|| none_said.clone());
     let refused = uml(cx.notation_states).and_then(|u| u.default_refused.clone()).filter(|(of, _)| *of == id).map(|(_, why)| why);
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let label = tr("Default diagram");
     let at = pos2(r.left() + PAD, y);
-    let field = match &none_said {
+    let field = match &why_off {
         Some(why) => disabled_select(cx, ui, p, at, width, &label, &shown, why),
         None => archforge_shell_api::panels::path_select_field_cx(
             cx,
@@ -661,18 +669,20 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     let said = fmt(&tr("Default diagram of {package}: {diagram}"), &[("package", &package_name), ("diagram", &shown)]);
     ui.ctx().accesskit_node_builder(widgets::egui_id(DEFAULT_DIAGRAM_ID), |node| {
         node.set_label(said);
-        if none_said.is_some() {
+        if why_off.is_some() {
             node.set_disabled();
         }
         if let Some(why) = &refused {
             node.set_description(why.as_str());
             node.set_invalid(egui::accesskit::Invalid::True);
-        } else if let Some(none) = &none_said {
-            node.set_description(none.as_str());
+        } else if let Some(why) = &why_off {
+            node.set_description(why.as_str());
         }
     });
     let mut below = field.bottom() + 12.0;
-    if let Some(none) = &none_said {
+    if mend {
+        below = default_fixes(cx, ui, p, pos2(field.left(), field.bottom() + 6.0), package, id, !nothing);
+    } else if let Some(none) = none_said.as_ref().filter(|_| off.is_none()) {
         let paint = ui.painter().clone();
         let text = ux::galley_rows(&paint, none, types::CAPTION, p.text_muted, Some(width), 6);
         let at = Rect::from_min_size(pos2(field.left(), field.bottom() + 6.0), text.size());
@@ -718,6 +728,45 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     }
     ui.ctx().request_repaint();
     below
+}
+
+/// The fixes of a missing or unsound default at `at` (396-K): Choose…, which opens the Default
+/// diagram menu, when the package has one of its own to `choose`, and New diagram, which makes a
+/// UML structure diagram for it named like it and its default, on the revision shown, as one undo
+/// step; neither opens a tab. A refusal is kept as a choice's is. Gives the y under them.
+fn default_fixes(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, package: Obj, id: Uuid, choose: bool) -> f32 {
+    let mut x = at.x - 6.0;
+    let choose_id = format!("{DEFAULT_DIAGRAM_ID}.choose");
+    if choose {
+        let words = tr("Choose…");
+        if archforge_shell_api::panels::ghost_button_cx(cx, ui, p, pos2(x, at.y), &choose_id, &icons::CHEVRON_DOWN, &words) {
+            cx.panels.menu = Some(menus::PACKAGE_DEFAULT);
+        }
+        // The next sits past it: the ghost button's icon, gaps and label.
+        x += 6.0 + 14.0 + 7.0 + ux::galley(ui.painter(), &words, types::UI, p.text, None).size().x + 8.0 + 8.0;
+        ui.ctx().accesskit_node_builder(widgets::egui_id(&choose_id), |node| node.set_label(words));
+    }
+    let new_id = format!("{DEFAULT_DIAGRAM_ID}.new");
+    let words = tr("New diagram");
+    let made = archforge_shell_api::panels::ghost_button_cx(cx, ui, p, pos2(x, at.y), &new_id, &icons::PLUS, &words);
+    ui.ctx().accesskit_node_builder(widgets::egui_id(&new_id), |node| node.set_label(words));
+    if made && let Some(session) = cx.session.as_mut() {
+        let own: String = name(session.doc(), package).chars().take(archforge_diagram::rules::MAX_NAME).collect();
+        let at = session.token();
+        let revision = json!({ "history": at.history, "revision": at.revision });
+        let out = session.batch(&tr("New default diagram"), |b| {
+            let made = b.execute("diagram.add", &json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": id.to_string(), "name": own }))?;
+            let diagram = made.get("id").cloned().unwrap_or_default();
+            b.execute("uml.package.default.set", &json!({ "package": id.to_string(), "diagram": diagram, "expected_revision": revision }))?;
+            Ok(())
+        });
+        let refusal = out.err().map(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e));
+        if let Some(uml) = uml_mut(cx.notation_states) {
+            uml.default_refused = refusal.map(|why| (id, why));
+        }
+        ui.ctx().request_repaint();
+    }
+    at.y + 24.0 + 12.0
 }
 
 /// The Default diagram select with nothing to choose, at `at`, as the shell draws a select that does

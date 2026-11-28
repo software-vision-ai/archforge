@@ -9,25 +9,27 @@
 
 use std::collections::BTreeMap;
 
+use archforge_engine::Revision;
 use archforge_mof::{Obj, Store};
 
 pub use archforge_shell_api::notation_ui::Problem;
 
 use crate::notation_ui::NotationUi;
 
-/// Every problem of the store, each notation's in turn, on the element the user would fix it on.
-pub(crate) fn all(uis: &[&'static dyn NotationUi], store: &Store) -> Vec<Problem> {
+/// Every problem of the store at the revision `at`, each notation's in turn, on the element the user
+/// would fix it on.
+pub(crate) fn all(uis: &[&'static dyn NotationUi], store: &Store, at: Revision) -> Vec<Problem> {
     let mut out = Vec::new();
     for ui in uis {
-        ui.problems(uis, store, &mut out);
+        ui.problems(uis, store, at, &mut out);
     }
     out
 }
 
-/// The problems by the element they sit on.
-pub(crate) fn by_element(uis: &[&'static dyn NotationUi], store: &Store) -> BTreeMap<Obj, Vec<String>> {
+/// The problems at the revision `at` by the element they sit on.
+pub(crate) fn by_element(uis: &[&'static dyn NotationUi], store: &Store, at: Revision) -> BTreeMap<Obj, Vec<String>> {
     let mut out: BTreeMap<Obj, Vec<String>> = BTreeMap::new();
-    for p in all(uis, store) {
+    for p in all(uis, store, at) {
         out.entry(p.element).or_default().push(p.text);
     }
     out

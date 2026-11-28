@@ -1433,7 +1433,16 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
                 assert_eq!(text_ink(&h, shown[i]), Some(inked), "{theme:?} {language}: {name}'s ink");
                 let whole = format!("{prefix} {root} › {name}: {}", said[i]);
                 assert_eq!(h.query_all_by_label(&whole).count(), 1, "{theme:?} {language}: {whole}");
+                // A missing or unsound default is a problem, badged on the card (396-K).
+                let badged = ids(&h).contains(&format!("workspace.canvas.problem.{}", cards[i]));
+                assert_eq!(badged, i < 2, "{theme:?} {language}: {name}'s badge");
             }
+            // Properties lists it under Problems, in the chosen language.
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [foreign.to_string()] })).unwrap();
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            h.run();
+            let shown = painted(&h);
+            assert!(shown.iter().any(|t| t == said[1]) && shown.iter().any(|t| t.ends_with(" · 1")), "{theme:?} {language}: {shown:?}");
         }
         // ⌘↓ on Lost opens nothing, and the note says what is wrong and where its default is chosen
         // (AR-584); Fresh, with no diagram yet, has none to choose there, so its note does not say so.

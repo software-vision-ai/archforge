@@ -550,7 +550,7 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   makes a diagram: a package with no UML structure diagram yet, or whose default diagram can't be
   read, stays closed, and a note under the path bar says why; for a default that can't be read, it
   points to the package's **Default diagram** in Properties, or, when the package has no UML
-  structure diagram of its own to choose there, says to create one for it first. A double click still renames the package, as it does a class.
+  structure diagram of its own to choose there, to its **New diagram** there. A double click still renames the package, as it does a class.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
   least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
   diagram belongs to another branch of your model, as you left it, provided it has a card of the
@@ -601,12 +601,21 @@ package's own UML structure diagrams, each by its name with the package that own
 Enter. The choice is one step you can undo. Every card of the package follows it at once, and
 nothing else changes: no diagram opens and no tab closes. Choosing the default it already has
 changes nothing. Making another diagram for the package leaves its default as it was. With no UML
-structure diagram of its own to choose, the field is disabled and says so under it: create one for
-the package first. A name too
+structure diagram yet, the field is disabled and says so under it: create one for the package
+first. A name too
 long for the field ends in "…" and shows whole when you point at it; a screen reader reads the
-diagram and the package. While you look at an earlier version, the field is read only.
+diagram and the package. While you look at an earlier version, the field is read only, says so when
+you point at it, and mends nothing.
 
 <!-- picture: workspace-package-default light | Properties for the package Sales: its Default diagram menu lists Sales and Sales overview, each with Commerce platform › Sales -->
+
+A package whose default is missing or not valid is a problem: each of its cards carries a problem
+badge, and its Properties list the problem under **Problems**. Under **Default diagram** it offers
+the fixes. **Choose…** opens the menu, when the package has a UML structure diagram of its own to
+choose. **New diagram** makes a UML structure diagram for the package, named like it, and makes it
+the default, in one step you can undo; it opens no tab. Nothing is mended until you choose one.
+
+<!-- picture: workspace-package-default-fix light | The root's diagram with Lost and Foreign badged; Properties for Lost: Default diagram says No default diagram, with Choose… and New diagram under it, and its problem under Problems · 1 -->
 
 ### Move an element into a package
 

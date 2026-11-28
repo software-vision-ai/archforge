@@ -2197,7 +2197,7 @@ impl Shell {
             skill_tab::retain_valid(&mut self.canvas);
             panels::retain_valid(&mut self.panels, session.doc());
             self.notation_states.retain_valid(session.doc(), &self.canvas);
-            self.problems = problems::by_element(self.notation_uis, session.doc());
+            self.problems = problems::by_element(self.notation_uis, session.doc(), session.token());
         }
         // Quitting, by the menu or the window's close button, asks about unsaved projects first;
         // once each is answered the window closes through the normal path, so the exit hook runs.

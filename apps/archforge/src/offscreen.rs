@@ -140,6 +140,9 @@ screens! {
     /// why they show no thumbnail (AR-583): Fresh has no diagram yet, Lost has one but no default,
     /// and Foreign's default is another package's diagram.
     "workspace-package-defaults" => WorkspacePackageDefaults,
+    /// The same with Lost selected (396-K): its card and Foreign's badged, and Properties' Default
+    /// diagram offering Choose… and New diagram under it, the problem listed under Problems.
+    "workspace-package-default-fix" => WorkspacePackageDefaultFix,
     /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
     /// open, and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
@@ -842,10 +845,15 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_packages(&mut shell, false)?;
         sample_package_overlap(&mut shell)?;
     }
-    if screen == Screen::WorkspacePackageDefaults {
+    if matches!(screen, Screen::WorkspacePackageDefaults | Screen::WorkspacePackageDefaultFix) {
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, false)?;
-        sample_package_defaults(&mut shell)?;
+        let lost = sample_package_defaults(&mut shell)?;
+        if screen == Screen::WorkspacePackageDefaultFix {
+            let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+            session.execute("view.select", &serde_json::json!({ "ids": [lost] })).map_err(|e| format!("view.select: {e:?}"))?;
+            shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+        }
     }
     if screen == Screen::WorkspacePackageTop {
         testing::adopt_project(&mut shell);
@@ -1980,8 +1988,8 @@ fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
 /// Three packages placed on the open diagram, the root's, under Sales and Billing (AR-583): Fresh
 /// with no diagram yet; Lost with a diagram of its own but, as no command leaves it, no binding
 /// naming its default; and Foreign, whose binding names Lost's diagram. The project is opened again
-/// from that model, as a project saved so opens.
-fn sample_package_defaults(shell: &mut Shell) -> Result<(), String> {
+/// from that model, as a project saved so opens. Gives Lost's id.
+fn sample_package_defaults(shell: &mut Shell) -> Result<String, String> {
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
     let top = top.ok_or_else(|| "the sample needs its diagram open".to_string())?;
@@ -2028,7 +2036,7 @@ fn sample_package_defaults(shell: &mut Shell) -> Result<(), String> {
     testing::adopt_project(shell);
     archforge_ui_egui::canvas::open(shell, top);
     shell.canvas.fit_pending = true;
-    Ok(())
+    Ok(made[1].clone())
 }
 
 /// A schema and two packages, Orders inside Sales, each with its diagram; the Orders diagram open

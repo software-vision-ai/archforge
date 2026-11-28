@@ -38,10 +38,10 @@ fn context() -> TestContext {
     tc
 }
 
-/// The problems ER finds in `store`, as the shell lists them.
+/// The problems ER finds in `store`, as the shell lists them; ER finds them afresh at any revision.
 fn problems(store: &archforge_mof::Store) -> Vec<archforge_shell_api::notation_ui::Problem> {
     let mut out = Vec::new();
-    ErUi.problems(UIS, store, &mut out);
+    ErUi.problems(UIS, store, archforge_engine::Revision { history: 0, revision: 0 }, &mut out);
     out
 }
 
