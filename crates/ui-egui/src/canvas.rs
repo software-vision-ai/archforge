@@ -1352,6 +1352,14 @@ pub(crate) fn minimap_box(shell: &Shell, r: Rect) -> Option<Rect> {
     (minimap_shown(shell, r) && m.left() >= r.left() && m.top() >= r.top()).then_some(m)
 }
 
+/// Arms `tool`, picked in the toolbar, and gives the canvas the keys as a press on the canvas does
+/// (`editing::pointer`), so Escape puts the tool down at once. A pick in a kind's popover keeps
+/// them: its chevron, the only way the popover opens, armed the tool first.
+fn arm(shell: &mut Shell, tool: Tool) {
+    shell.canvas.tool = tool;
+    shell.canvas.focused = true;
+}
+
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
 /// tools, Note and Link note, the status marks and grid toggles, and Arrange diagram.
 fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
@@ -1414,7 +1422,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             },
         );
         if control(shell, ui, &format!("workspace.tools.{key}"), "button", b, looks).on_hover_text(tr(hint)).clicked() {
-            shell.canvas.tool = tool;
+            arm(shell, tool);
         }
     }
     // The kind's own tools; a wide one is twice as wide, so what it draws reads.
@@ -1447,7 +1455,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             .accessible_name(hint)
             .clicked()
         {
-            shell.canvas.tool = picked;
+            arm(shell, picked);
         }
         if let Some(chevron) = tool.chevron {
             let at = t.left() + x + b.width() + 2.0;
@@ -1467,7 +1475,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             shell.canvas.popover = if open { None } else { Some(key) };
             shell.canvas.menu_focus = None;
             if !open {
-                shell.canvas.tool = picked;
+                arm(shell, picked);
             }
         }
         if shell.canvas.popover == Some(key) {

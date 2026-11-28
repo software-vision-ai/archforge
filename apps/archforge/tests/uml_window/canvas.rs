@@ -3436,6 +3436,31 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
     }
 }
 
+/// A kind picked in the classifier tool's menu by the pointer, on a diagram whose canvas was never
+/// clicked, is put down by the next Escape: the chevron that opened the menu gave the canvas the
+/// keys, and the click after Escape places nothing.
+#[test]
+fn a_kind_picked_in_the_classifier_menu_is_put_down_by_escape_at_once() {
+    use archforge_shell_api::canvas::Tool;
+    let (mut h, nodes) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    assert!(!h.state().canvas.focused, "nothing has given the canvas the keys yet");
+    let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
+    click(&mut h, at);
+    let at = rect_of(&h, "workspace.classifier.interface").center();
+    click(&mut h, at);
+    assert_eq!((h.state().canvas.popover, h.state().canvas.tool), (None, Tool::Place(uml_classifier::TOOL)), "the pick armed the tool");
+    let s = h.state().session.as_ref().unwrap();
+    let before = (s.revision(), s.doc().alive().count(), s.undo_label().map(str::to_string), s.can_redo(), node_ids(&h).len());
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.tool, Tool::Select, "Escape put the tool down");
+    let at = empty_spot(&h, &nodes);
+    click(&mut h, at);
+    assert!(h.state().canvas.rename.is_none(), "no interface's name opened: {:?}", h.state().canvas.rename);
+    let s = h.state().session.as_ref().unwrap();
+    let after = (s.revision(), s.doc().alive().count(), s.undo_label().map(str::to_string), s.can_redo(), node_ids(&h).len());
+    assert_eq!(after, before, "nothing placed, the model and its history untouched");
+}
+
 /// Models lists interfaces, adds them with `+`, finds them and drags them onto a diagram or a package.
 #[test]
 fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragged_onto_the_diagram() {

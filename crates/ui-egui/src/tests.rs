@@ -24,6 +24,7 @@ mod model_menu;
 mod read_only;
 mod skill_chords;
 mod switch_ask;
+mod toolbar_keys;
 mod version_chip;
 mod version_details;
 mod versions_keys;
