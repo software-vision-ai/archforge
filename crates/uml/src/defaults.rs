@@ -101,11 +101,28 @@ pub fn resolve(store: &Store, package: Obj) -> Result<DefaultDiagram, BindingPro
         return Ok(DefaultDiagram::DoesNotApply);
     }
     match by_id(store, defaults::bindings_of(store, package))[..] {
-        [] if archforge_diagram::views_of(store, package).0.into_iter().any(|d| is_structure(store, d)) => Err(BindingProblem::Missing),
+        [] if has_eligible(store, package) => Err(BindingProblem::Missing),
         [] => Ok(DefaultDiagram::NoDiagramYet),
         [binding] => target(store, binding, Some(package)).map(DefaultDiagram::Bound),
         ref many => Err(BindingProblem::Duplicate(many.to_vec())),
     }
+}
+
+/// The diagrams `package` may take as its default, which `uml.package.default.set` accepts: its own
+/// live UML structure diagrams, in the order of their ids; none for anything but a live package.
+pub fn eligible(store: &Store, package: Obj) -> Vec<Obj> {
+    if store.class_of(package).ok() != Some(PACKAGE) {
+        return Vec::new();
+    }
+    let own = archforge_diagram::views_of(store, package).0.into_iter().filter(|d| is_structure(store, *d)).collect();
+    by_id(store, own)
+}
+
+/// Whether `package` has a diagram it may take as its default, one of [`eligible`]: it stops at the
+/// first, and neither sorts nor keeps them.
+pub fn has_eligible(store: &Store, package: Obj) -> bool {
+    store.class_of(package).ok() == Some(PACKAGE)
+        && store.referrers(package).into_iter().any(|(d, prop)| prop == diagram::ELEMENT && is_structure(store, d))
 }
 
 /// Every binding problem in the store, ordered by the owner's id and then the binding's: each

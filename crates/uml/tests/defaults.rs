@@ -1,7 +1,8 @@
 //! A package's default diagram through its binding (AR-575): each state built by hand in a store
 //! under fixed ids: bound, none yet, missing, duplicate, a dead, a wrong-kind and a foreign target,
 //! a profile, and every problem of a store in a stable order, which UML reports as a project opens
-//! in the words every notation uses (AR-782).
+//! in the words every notation uses (AR-782); the diagrams a package may take as its default
+//! (AR-584).
 //! Each state read through `uml.package.default.get`, on the revision its caller read, as a
 //! read-only tool that leaves no undo step (AR-576). A diagram a binding names stays: removing it,
 //! or an element of another one's, is refused typed with nothing changed (AR-578), an association
@@ -20,7 +21,7 @@ use archforge_diagram::{DEFAULT_DIAGRAM_BINDING, DIAGRAM, DiagramObj, Notation, 
 use archforge_engine::{BindingFault, EngineError, Options, Reason, Revision, Session};
 use archforge_mof::rows::{self, Cell};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::defaults::{BindingProblem, DefaultDiagram, Diagnosis, problems, resolve};
+use archforge_uml::defaults::{BindingProblem, DefaultDiagram, Diagnosis, eligible, has_eligible, problems, resolve};
 use archforge_uml::{ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, UmlNotation, registry};
 use serde_json::{Value as Json, json};
 
@@ -143,6 +144,31 @@ fn a_profile_has_no_default_and_a_binding_of_one_is_a_problem() {
     let binding = bind(&mut st, model, 0x12, profile, own);
     assert_eq!(resolve(&st, profile), Ok(DefaultDiagram::DoesNotApply));
     assert_eq!(problems(&st), [Diagnosis { owner: Some(profile), problem: BindingProblem::WrongOwner { binding, diagram: own } }]);
+}
+
+/// The diagrams a package may take as its default, which Properties offers (AR-584), are its own
+/// live UML structure diagrams in the order of their ids: never one of another notation, another
+/// package's or a removed one; a profile has none. `has_eligible` says whether there is one.
+#[test]
+fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
+    let (mut st, model) = store();
+    let (sales, billing, profile) = (add(&mut st, model, PACKAGE, 0x10), add(&mut st, model, PACKAGE, 0x20), add(&mut st, model, PROFILE, 0x30));
+    let later = diagram(&mut st, model, 0x15, STRUCTURE_DIAGRAM, sales);
+    let first = diagram(&mut st, model, 0x11, STRUCTURE_DIAGRAM, sales);
+    diagram(&mut st, model, 0x12, OTHER_DIAGRAM, sales);
+    diagram(&mut st, model, 0x21, STRUCTURE_DIAGRAM, billing);
+    diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, profile);
+    let gone = diagram(&mut st, model, 0x13, STRUCTURE_DIAGRAM, sales);
+    st.destroy(gone).unwrap();
+    assert_eq!(eligible(&st, sales), [first, later]);
+    assert_eq!(eligible(&st, profile), []);
+    // Whether there is any, as the field asks it, agrees.
+    let other = add(&mut st, model, PACKAGE, 0x40);
+    diagram(&mut st, model, 0x41, OTHER_DIAGRAM, other);
+    for (p, any) in [(sales, true), (billing, true), (other, false), (profile, false)] {
+        assert_eq!(has_eligible(&st, p), any);
+        assert_eq!(has_eligible(&st, p), !eligible(&st, p).is_empty());
+    }
 }
 
 /// A binding's dead target comes only from rows: a reference to an id the project lacks is

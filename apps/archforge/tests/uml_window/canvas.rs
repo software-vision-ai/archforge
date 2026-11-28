@@ -1348,7 +1348,8 @@ fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level
 /// diagram; Foreign's binding names Lost's diagram, No valid default diagram; both in the text's own
 /// ink, where Fresh, with no diagram yet, says No diagram yet in the muted ink. Read out and on hover
 /// each says its package's path and, for a problem, what is wrong and the choice that mends it, in
-/// the chosen language. In light and dark, in English and German.
+/// the chosen language. Going into Lost opens nothing, and its note points to Properties' Default
+/// diagram (AR-584). In light and dark, in English and German.
 #[test]
 fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
     use archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM;
@@ -1357,7 +1358,7 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        let (top, [lost, foreign, _], cards) = {
+        let (top, [lost, foreign, fresh], cards) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
             let root = run("uml.model.root", json!({}));
@@ -1432,6 +1433,32 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
                 assert_eq!(text_ink(&h, shown[i]), Some(inked), "{theme:?} {language}: {name}'s ink");
                 let whole = format!("{prefix} {root} › {name}: {}", said[i]);
                 assert_eq!(h.query_all_by_label(&whole).count(), 1, "{theme:?} {language}: {whole}");
+            }
+        }
+        // ⌘↓ on Lost opens nothing, and the note says what is wrong and where its default is chosen
+        // (AR-584); Fresh, with no diagram yet, has none to choose there, so its note does not say so.
+        let down = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+        for (language, pointed, none_yet) in [
+            (
+                "en",
+                "The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram. Select the package and choose the diagram in Properties, under Default diagram.",
+                "Fresh has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.",
+            ),
+            (
+                "de",
+                "Das Paket hat UML-Strukturdiagramme, aber keines ist sein Standarddiagramm. Wählen Sie eines davon als Standarddiagramm. Wählen Sie das Paket aus und legen Sie das Diagramm in den Eigenschaften unter Standarddiagramm fest.",
+                "Fresh hat noch kein UML-Strukturdiagramm, daher gibt es nichts zu öffnen. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür.",
+            ),
+        ] {
+            h.state_mut().state.language = language.into();
+            for (p, said) in [(lost, pointed), (fresh, none_yet)] {
+                show_diagram(&mut h, top);
+                h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [p.to_string()] })).unwrap();
+                h.state_mut().canvas.focused = true;
+                h.run();
+                key(&mut h, egui::Key::ArrowDown, down);
+                assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?} {language}");
+                assert_eq!(h.state().canvas.active, Some(top), "{theme:?} {language}: nothing opened");
             }
         }
         archforge_ui_egui::i18n::set_language("en");

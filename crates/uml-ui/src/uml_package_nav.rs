@@ -38,7 +38,7 @@ use crate::uml_nav_route::{Route, Step};
 use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::tr;
+use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::control_cx;
 
 /// The share of the canvas one package covers once zooming in opens it.
@@ -139,24 +139,39 @@ fn area(r: Rect) -> f32 {
     if r.is_positive() { r.width() * r.height() } else { 0.0 }
 }
 
-/// Runs a command on the open project's session; a refusal comes back in Properties' plain words
-/// ([`archforge_shell_api::panels::refusal`]).
-fn run(cx: &mut Ctx, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
-    archforge_shell_api::panels::run_cx(cx, id, params)
-}
-
 /// The default diagram of `package`, which entry opens, as the query `uml.package.diagram` gives it
 /// to agents too; none for a package with no UML structure diagram yet or an unsound binding, whose
 /// refusal the notice under the path bar says: what is wrong, and that a diagram has to be made
-/// or chosen first. Nothing is made (AR-582).
+/// or chosen first. An unsound binding's points to the package's Default diagram in Properties
+/// when it has a diagram of its own to choose there, and says to create one first when it has none
+/// (AR-584). Nothing is made (AR-582).
 fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
-    match run(cx, "uml.package.diagram", json!({ "package": package.to_string() })) {
-        Ok(v) => v.get("id").and_then(|i| i.as_str()).and_then(Uuid::parse),
+    let session = cx.session.as_mut()?;
+    match session.execute("uml.package.diagram", &json!({ "package": package.to_string() })) {
+        Ok(o) => o.value.get("id").and_then(|i| i.as_str()).and_then(Uuid::parse),
         Err(e) => {
-            cx.canvas.notice = Some(e);
+            let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
+            let unsound = matches!(&e, archforge_engine::EngineError::Failed { error, .. }
+                if matches!(error.reason, Some(archforge_engine::Reason::InvalidBinding(_))));
+            let doc = session.doc();
+            let none_own = doc.by_uuid(package).is_some_and(|o| archforge_uml::defaults::eligible(doc, o).is_empty());
+            let said = if unsound { unsound_note(&why, none_own) } else { why };
+            cx.canvas.notice = Some(said);
             None
         }
     }
+}
+
+/// The entry note for an unsound binding, after `why`, the refusal: where the package's default is
+/// chosen, Properties' Default diagram, or, when it has no diagram of its own to choose there
+/// (`none_own`), to create one first (AR-584).
+fn unsound_note(why: &str, none_own: bool) -> String {
+    let then = if none_own {
+        tr("{why} The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.")
+    } else {
+        tr("{why} Select the package and choose the diagram in Properties, under Default diagram.")
+    };
+    fmt(&then, &[("why", why)])
 }
 
 /// Opens the diagram of `package`, fitted, keeping the view of the diagram left. The diagram's tab

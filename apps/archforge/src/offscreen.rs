@@ -124,6 +124,9 @@ screens! {
     "workspace-inside-package" => WorkspaceInsidePackage,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
+    /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
+    /// diagrams, Sales and Sales overview (AR-584).
+    "workspace-package-default" => WorkspacePackageDefault,
     /// The root's diagram zoomed out to 10 %, its notice saying no package is above (AR-110).
     "workspace-package-top" => WorkspacePackageTop,
     /// The root's diagram with packages of other branches beside Sales and Billing, each with its
@@ -815,12 +818,18 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             }
         }
     }
-    if matches!(screen, Screen::WorkspacePackages | Screen::WorkspaceInsidePackage | Screen::WorkspacePackageParent) {
+    if matches!(screen, Screen::WorkspacePackages | Screen::WorkspaceInsidePackage | Screen::WorkspacePackageParent | Screen::WorkspacePackageDefault)
+    {
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, screen == Screen::WorkspaceInsidePackage)?;
         if screen == Screen::WorkspacePackageParent {
             shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
             shell.panels.menu = Some(menus::PACKAGE_PARENT);
+        }
+        if screen == Screen::WorkspacePackageDefault {
+            sample_second_diagram(&mut shell)?;
+            shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+            shell.panels.menu = Some(menus::PACKAGE_DEFAULT);
         }
     }
     if screen == Screen::WorkspacePackagePaths {
@@ -1902,6 +1911,20 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
         run(session, "view.select", json!({ "ids": [sales] }))?;
     }
     shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// A second UML structure diagram of Sales, the package selected, named Sales overview: Sales's own
+/// diagram stays its default (AR-584).
+fn sample_second_diagram(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let st = session.doc();
+    let sales = session.view().selection.first().and_then(|o| st.uuid(*o).ok()).ok_or_else(|| "the sample needs Sales selected".to_string())?;
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales overview" });
+    session.execute("diagram.add", &p).map_err(|e| format!("diagram.add: {e:?}"))?;
+    session.execute("view.select", &json!({ "ids": [sales.to_string()] })).map_err(|e| format!("view.select: {e:?}"))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     Ok(())
 }
 

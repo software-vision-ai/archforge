@@ -707,6 +707,21 @@ What is UML's own, beside the shared rules above.
   Their menus are as wide as the longest path needs inside the window, and a row still too long
   folds from its front the same way, the whole path its tooltip; so does a type menu's note that
   tells same-named types apart by their package (AR-191).
+- A package's Properties has Default diagram below Parent package (the root's below its name;
+  Decision 10, AR-584; FigCraft D1 115889/115905), a shared select
+  (`workspace.properties.package.defaultDiagram`): the bound diagram's name, or "No diagram yet",
+  "No default diagram" or "No valid default diagram" as the preview says it; the whole name its
+  tooltip, its accessible name "Default diagram of {package}: {diagram}". Its menu lists the
+  package's own UML structure diagrams alone (`uml::defaults::eligible`), each by name with the
+  owner's path as a muted note; a pick runs `uml.package.default.set` with the session's revision,
+  one undo step that neither opens nor closes a tab, and the default picked again writes nothing. A
+  refusal is a danger-tinted card under it (`.refusal`) and the select's description. With none of
+  its own to choose (no diagram yet, or a binding naming another's; `uml::defaults::has_eligible`,
+  which stops at the first), the select is disabled as the shell draws one that does not change
+  (chevron muted, no click, accessible state disabled) and a muted caption under it (`.none`, also
+  its description and hover) says to create one first; entry refused for
+  an unsound binding says the same instead of pointing to the field. While a version shows, no
+  menu opens.
 - A package on a UML structure diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
   (AR-113) holds the name in 12 px SemiBold, 22 px high with 12 px padding, never narrower than
   56 px nor wider than the card (a longer name ends in "…", the tab's hover shows it whole); it

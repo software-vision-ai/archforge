@@ -77,6 +77,8 @@ pub mod menus {
     pub const NESTED_KIND: MenuId = uml("nested-kind");
     /// The package a package sits in (AR-102).
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
+    /// The diagram a package opens to, its default (AR-584).
+    pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A generalization set's Add member, and a generalization's sets' `+` (AR-129).
     pub const SET_MEMBER: MenuId = uml("set-member");
     pub const SET_JOIN: MenuId = uml("set-join");
@@ -111,6 +113,9 @@ pub struct UmlState {
     /// The classifier No redefinition (leaf) was refused on, while something redefines it: the
     /// refusal shows under the check box, naming what does (AR-138).
     pub leaf_refused: Option<Uuid>,
+    /// The package whose choice of default diagram was refused, with why: said under its Default
+    /// diagram (AR-584).
+    pub default_refused: Option<(Uuid, String)>,
     /// A generalization set just made: its name field takes the keyboard once (AR-129).
     pub set_name_focus: Option<Uuid>,
     /// A reconnection refused on a generalization in a set, said in its Properties (AR-129).
@@ -231,6 +236,7 @@ impl NotationState for UmlState {
         }
         self.final_refused = None;
         self.leaf_refused = None;
+        self.default_refused = None;
         self.set_refused = None;
         self.profile_refused = None;
         // A value typed and not entered closes with the editors, as a member's editor does (AR-135).

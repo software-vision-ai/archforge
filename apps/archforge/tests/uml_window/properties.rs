@@ -1485,3 +1485,135 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
         assert_eq!(label(&h), before);
     }
 }
+
+/// A package's Default diagram changed in Properties neither opens the diagram chosen nor closes a
+/// tab: the root's diagram stays shown and Sales's first diagram stays open in its tab. The menu
+/// keeps within a narrow window, the explorer folded away, and the field and its accessible name say it in the chosen
+/// language (AR-584). In light and dark, in English and German.
+#[test]
+fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    let field = uml_panel::DEFAULT_DIAGRAM_ID;
+    for (theme, size, language, label, said) in [
+        (ThemeKind::Light, egui::vec2(1600.0, 1000.0), "en", "Default diagram", "Default diagram of Sales: Sales overview"),
+        (ThemeKind::Dark, egui::vec2(1600.0, 1000.0), "de", "Standarddiagramm", "Standarddiagramm von Sales: Sales overview"),
+        (ThemeKind::Light, egui::vec2(760.0, 560.0), "en", "Default diagram", "Default diagram of Sales: Sales overview"),
+    ] {
+        let mut h = workspace_harness(theme, size);
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (top, sales, first, second) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &json!({})).unwrap().value);
+            let top = own_diagram(s, root);
+            let sales = id(s.execute("uml.package.add", &json!({ "name": "Sales" })).unwrap().value);
+            let first = own_diagram(s, sales);
+            let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales overview" });
+            let second = id(s.execute("diagram.add", &p).unwrap().value);
+            let at = json!({ "diagram": top.to_string(), "element": sales.to_string(), "x": 120, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &at).unwrap();
+            (top, sales, first, second)
+        };
+        // Sales's first diagram open in a tab, the root's shown, Sales selected in Properties.
+        archforge_ui_egui::canvas::open(h.state_mut(), first);
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [sales.to_string()] })).unwrap();
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.state_mut().state.language = language.into();
+        // A narrow window has room for Properties beside the canvas once the explorer is folded away.
+        h.state_mut().state.explorer_collapsed = size.x < 1000.0;
+        h.run();
+        let tabs = h.state().canvas.tabs.clone();
+        assert!(tabs.contains(&first) && tabs.contains(&top), "{theme:?} {size:?}: {tabs:?}");
+        assert!(painted(&h).iter().any(|t| t == label), "{theme:?} {language}: {label}");
+        let at = rect_of(&h, field).center();
+        click(&mut h, at);
+        let row = rect_of(&h, &format!("{field}.1"));
+        assert!(h.ctx.content_rect().contains_rect(row), "{theme:?} {size:?}: the menu keeps within the window");
+        click(&mut h, row.center());
+        let st = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(default_of(st, st.by_uuid(sales).unwrap()).and_then(|d| st.uuid(d).ok()), Some(second), "{theme:?}: chosen");
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(top), &tabs), "{theme:?}: nothing opened or closed");
+        assert!(h.query_by_label(said).is_some(), "{theme:?} {language}: {said}");
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
+
+/// A package whose default names another package's diagram, with no UML structure diagram of its
+/// own, has nothing to choose (AR-584). Going in opens nothing, and its note says to create a
+/// diagram for it first and then choose it in Properties, not to pick from an empty menu. Its
+/// Default diagram says the same under the field and opens no menu. In light English and dark
+/// German.
+#[test]
+fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
+    use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
+    use serde_json::json;
+    let field = uml_panel::DEFAULT_DIAGRAM_ID;
+    for (theme, language, said, under) in [
+        (
+            ThemeKind::Light,
+            "en",
+            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.",
+            "Stray has no UML structure diagram of its own to choose. Create one for it first.",
+        ),
+        (
+            ThemeKind::Dark,
+            "de",
+            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm: Erstellen Sie zuerst eines und wählen Sie es dann in den Eigenschaften unter Standarddiagramm.",
+            "Stray hat kein eigenes UML-Strukturdiagramm zur Auswahl. Erstellen Sie zuerst eines dafür.",
+        ),
+    ] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (top, lost, stray) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &json!({})).unwrap().value);
+            let top = own_diagram(s, root);
+            let lost = id(s.execute("uml.package.add", &json!({ "name": "Lost" })).unwrap().value);
+            own_diagram(s, lost);
+            let stray = id(s.execute("uml.package.add", &json!({ "name": "Stray" })).unwrap().value);
+            let at = json!({ "diagram": top.to_string(), "element": stray.to_string(), "x": 120, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &at).unwrap();
+            (top, lost, stray)
+        };
+        // As no command leaves it: a binding of Stray naming Lost's diagram.
+        let rows = {
+            let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+            let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
+            archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
+            let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+            let lost_diagram = archforge_diagram::views_of(&st, st.by_uuid(lost).unwrap()).0[0];
+            let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
+            st.set(binding, OWNER_ELEMENT, archforge_mof::Value::Ref(st.by_uuid(stray).unwrap())).unwrap();
+            st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(lost_diagram)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
+            archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+        };
+        h.state_mut().open_project(archforge_ui_egui::Opened {
+            name: "Commerce platform".into(),
+            path: "/tmp/Stray.archforge".into(),
+            model: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        });
+        h.run();
+        h.state_mut().state.language = language.into();
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [stray.to_string()] })).unwrap();
+        h.state_mut().canvas.focused = true;
+        h.run();
+        // ⌘↓ opens nothing, and the note says to create a diagram first.
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?} {language}");
+        assert_eq!(h.state().canvas.active, Some(top), "{theme:?} {language}: nothing opened");
+        // Properties says the same under its Default diagram, which opens no menu.
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        assert!(painted(&h).iter().any(|t| t == under), "{theme:?} {language}: {under}");
+        assert!(rect_of(&h, &format!("{field}.none")).top() >= rect_of(&h, field).bottom(), "{theme:?}: under the field");
+        let at = rect_of(&h, field).center();
+        click(&mut h, at);
+        assert_eq!(h.state().panels.menu, None, "{theme:?} {language}: no menu");
+        assert!(!ids(&h).iter().any(|i| i.starts_with(&format!("{field}.0"))), "{theme:?} {language}: no rows");
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
