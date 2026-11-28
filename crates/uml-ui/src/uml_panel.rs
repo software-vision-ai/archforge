@@ -612,7 +612,8 @@ pub const DEFAULT_DIAGRAM_ID: &str = "workspace.properties.package.defaultDiagra
 /// path of the package that owns it; picking another makes it the default with
 /// `uml.package.default.set` on the revision shown, one undo step, and neither opens nor closes a
 /// tab. The default picked again changes nothing. A refusal shows under the field and is its
-/// description. With none of its own to choose, the field says so under it and opens no menu.
+/// description. With none of its own to choose, the field is disabled, as the shell shows a select
+/// that does not change, and says why under it.
 /// Nothing changes while a version shows. The menu's list is built only while it is
 /// open, never on a frame that shows the field alone. Gives the y under it.
 pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, package: Obj, id: Uuid) -> f32 {
@@ -634,28 +635,35 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     let nothing = match &now {
         Ok(DefaultDiagram::Bound(_)) | Err(BindingProblem::Missing) => false,
         Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => true,
-        Err(_) => archforge_uml::defaults::eligible(store, package).is_empty(),
+        Err(_) => !archforge_uml::defaults::has_eligible(store, package),
     };
     let none_said = nothing
         .then(|| fmt(&tr("{package} has no UML structure diagram of its own to choose. Create one for it first."), &[("package", &package_name)]));
     let refused = uml(cx.notation_states).and_then(|u| u.default_refused.clone()).filter(|(of, _)| *of == id).map(|(_, why)| why);
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let label = tr("Default diagram");
-    let field = archforge_shell_api::panels::path_select_field_cx(
-        cx,
-        ui,
-        p,
-        pos2(r.left() + PAD, y),
-        width,
-        DEFAULT_DIAGRAM_ID,
-        &label,
-        std::slice::from_ref(&shown),
-        menus::PACKAGE_DEFAULT,
-    );
+    let at = pos2(r.left() + PAD, y);
+    let field = match &none_said {
+        Some(why) => disabled_select(cx, ui, p, at, width, &label, &shown, why),
+        None => archforge_shell_api::panels::path_select_field_cx(
+            cx,
+            ui,
+            p,
+            at,
+            width,
+            DEFAULT_DIAGRAM_ID,
+            &label,
+            std::slice::from_ref(&shown),
+            menus::PACKAGE_DEFAULT,
+        ),
+    };
     // It names the package too, for assistive technology, and why a choice was refused.
     let said = fmt(&tr("Default diagram of {package}: {diagram}"), &[("package", &package_name), ("diagram", &shown)]);
     ui.ctx().accesskit_node_builder(widgets::egui_id(DEFAULT_DIAGRAM_ID), |node| {
         node.set_label(said);
+        if none_said.is_some() {
+            node.set_disabled();
+        }
         if let Some(why) = &refused {
             node.set_description(why.as_str());
             node.set_invalid(egui::accesskit::Invalid::True);
@@ -710,6 +718,22 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     }
     ui.ctx().request_repaint();
     below
+}
+
+/// The Default diagram select with nothing to choose, at `at`, as the shell draws a select that does
+/// not change (a diagram's owner): its label, the field with `value`, the chevron muted; it takes no
+/// click, and `why` is its hover. Gives the field.
+#[allow(clippy::too_many_arguments, reason = "a field is drawn at its place and width with its words")]
+fn disabled_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, label: &str, value: &str, why: &str) -> Rect {
+    let paint = ui.painter();
+    ux::text(paint, at, label, types::CAPTION, p.text_secondary, Some(width));
+    let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width, FIELD));
+    paint.rect_filled(field, 6.0, p.field);
+    ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
+    ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_muted);
+    widgets::record_visible(ui, cx.registry, DEFAULT_DIAGRAM_ID, "select", field);
+    let _ = ui.interact(field, widgets::egui_id(DEFAULT_DIAGRAM_ID), egui::Sense::hover()).on_hover_text(why);
+    field
 }
 
 #[cfg(test)]

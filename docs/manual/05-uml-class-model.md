@@ -601,8 +601,8 @@ package's own UML structure diagrams, each by its name with the package that own
 Enter. The choice is one step you can undo. Every card of the package follows it at once, and
 nothing else changes: no diagram opens and no tab closes. Choosing the default it already has
 changes nothing. Making another diagram for the package leaves its default as it was. With no UML
-structure diagram of its own to choose, the field says so under it and opens no menu: create one
-for the package first. A name too
+structure diagram of its own to choose, the field is disabled and says so under it: create one for
+the package first. A name too
 long for the field ends in "…" and shows whole when you point at it; a screen reader reads the
 diagram and the package. While you look at an earlier version, the field is read only.
 

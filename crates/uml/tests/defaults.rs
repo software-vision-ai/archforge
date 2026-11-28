@@ -21,7 +21,7 @@ use archforge_diagram::{DEFAULT_DIAGRAM_BINDING, DIAGRAM, DiagramObj, Notation, 
 use archforge_engine::{BindingFault, EngineError, Options, Reason, Revision, Session};
 use archforge_mof::rows::{self, Cell};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::defaults::{BindingProblem, DefaultDiagram, Diagnosis, eligible, problems, resolve};
+use archforge_uml::defaults::{BindingProblem, DefaultDiagram, Diagnosis, eligible, has_eligible, problems, resolve};
 use archforge_uml::{ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, UmlNotation, registry};
 use serde_json::{Value as Json, json};
 
@@ -148,7 +148,7 @@ fn a_profile_has_no_default_and_a_binding_of_one_is_a_problem() {
 
 /// The diagrams a package may take as its default, which Properties offers (AR-584), are its own
 /// live UML structure diagrams in the order of their ids: never one of another notation, another
-/// package's or a removed one; a profile has none.
+/// package's or a removed one; a profile has none. `has_eligible` says whether there is one.
 #[test]
 fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
     let (mut st, model) = store();
@@ -162,6 +162,13 @@ fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
     st.destroy(gone).unwrap();
     assert_eq!(eligible(&st, sales), [first, later]);
     assert_eq!(eligible(&st, profile), []);
+    // Whether there is any, as the field asks it, agrees.
+    let other = add(&mut st, model, PACKAGE, 0x40);
+    diagram(&mut st, model, 0x41, OTHER_DIAGRAM, other);
+    for (p, any) in [(sales, true), (billing, true), (other, false), (profile, false)] {
+        assert_eq!(has_eligible(&st, p), any);
+        assert_eq!(has_eligible(&st, p), !eligible(&st, p).is_empty());
+    }
 }
 
 /// A binding's dead target comes only from rows: a reference to an id the project lacks is

@@ -1161,6 +1161,52 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
     assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(second)));
 }
 
+/// A package whose binding names another package's diagram, with none of its own (AR-584): its
+/// Default diagram is disabled, says why under it and in its description, opens no menu on a click,
+/// and no list of choices is built for it, the field's check stopping at whether any exists.
+#[test]
+fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
+    use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
+    let mut tc = context();
+    let (lost, stray) = {
+        let s = tc.session.as_mut().unwrap();
+        let id = |v: serde_json::Value| Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let lost = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Lost" })).unwrap().value);
+        own_diagram(s, lost);
+        (lost, id(s.execute("uml.package.add", &serde_json::json!({ "name": "Stray" })).unwrap().value))
+    };
+    // As no command leaves it: a binding of Stray naming Lost's diagram, the project opened from it.
+    let rows = {
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
+        let now = archforge_mof::rows::snapshot(tc.session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
+        archforge_mof::rows::restore(&mut st, &now, &tables, &junctions).unwrap();
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let lost_diagram = archforge_diagram::views_of(&st, st.by_uuid(lost).unwrap()).0[0];
+        let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
+        st.set(binding, OWNER_ELEMENT, archforge_mof::Value::Ref(st.by_uuid(stray).unwrap())).unwrap();
+        st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(lost_diagram)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
+        archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+    };
+    tc.session = Some(archforge_notations::NOTATIONS.session_from_rows(&rows, Box::new(|| Uuid::v7(1_761_670_800_000, [0xef; 10]))).unwrap());
+    select(&mut tc, &stray.to_string());
+    crate::uml_panel::DEFAULT_CHOICES_BUILT.with(|n| n.set(0));
+    let mut h = properties(tc, Appearance::Light, egui::vec2(1600.0, 1000.0));
+    let why = "Stray has no UML structure diagram of its own to choose. Create one for it first.";
+    let node = h.get_by_label("Default diagram of Stray: No valid default diagram");
+    assert!(node.accesskit_node().is_disabled(), "disabled");
+    assert_eq!(node.accesskit_node().description().as_deref(), Some(why));
+    assert!(painted(&h).iter().any(|t| t == why), "said under it");
+    let at = rect_of(&h, field).center();
+    click(&mut h, at);
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "no menu");
+    assert_eq!(crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get), 0, "no list of choices built");
+}
+
 /// Properties lists an enumeration's literals under `Literals · n`, each with its pencil: `+` and
 /// the pencil open the literal editor (Name; Remove, Move up and Move down on the left, Cancel and
 /// Apply on the right), Apply or Enter writes one undo step and grows the card to show a literal

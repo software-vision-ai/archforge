@@ -229,7 +229,7 @@ but no binding), `Duplicate`, `DeadTarget`, `WrongKind` (no structure diagram) o
 (another element's diagram, or a binding of something that is no package). It never falls back to
 the first diagram found and changes nothing. `defaults::eligible` gives the diagrams a package may
 take as its default, its own live structure diagrams in id order, which Properties' Default
-diagram offers (AR-584). `defaults::problems` lists every problem in a store as
+diagram offers (AR-584); `defaults::has_eligible` says whether there is one, stopping at the first. `defaults::problems` lists every problem in a store as
 a `Diagnosis`, ordered by the owner's id and then the binding's. UML's `open_problems` reports them
 in that order as a project opens, as the diagram crate's `OpenProblem` every notation reports in
 (AR-782): the element it concerns, a code (`default_diagram_missing`, `_duplicate`, `_dead_target`,

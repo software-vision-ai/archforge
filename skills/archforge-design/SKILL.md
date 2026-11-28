@@ -716,8 +716,10 @@ What is UML's own, beside the shared rules above.
   owner's path as a muted note; a pick runs `uml.package.default.set` with the session's revision,
   one undo step that neither opens nor closes a tab, and the default picked again writes nothing. A
   refusal is a danger-tinted card under it (`.refusal`) and the select's description. With none of
-  its own to choose (no diagram yet, or a binding naming another's), a muted caption under it
-  (`.none`, also its description) says to create one first, and no menu opens; entry refused for
+  its own to choose (no diagram yet, or a binding naming another's; `uml::defaults::has_eligible`,
+  which stops at the first), the select is disabled as the shell draws one that does not change
+  (chevron muted, no click, accessible state disabled) and a muted caption under it (`.none`, also
+  its description and hover) says to create one first; entry refused for
   an unsound binding says the same instead of pointing to the field. While a version shows, no
   menu opens.
 - A package on a UML structure diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
