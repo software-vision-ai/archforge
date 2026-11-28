@@ -713,10 +713,16 @@ What is UML's own, beside the shared rules above.
   follows a rename as it is typed, and the rename field is the tab. The tab is part of the card for
   click, drag and double click. Package cards are drawn and hit under every other figure (AR-570),
   each group in stored order: a class or a note over a card or its tab stays in front and takes
-  the press; the model's order is untouched. The card's body is a thumbnail of the package's own diagram on the
-  page tint, 10 px in from the card, fitted and enlarged at most 50 %: mini cards with a name bar,
+  the press; the model's order is untouched. The card's body is its Diagram preview (AR-558; FigCraft
+  128058): a surface on the page tint with a 1 px border, 10 px in from the card, labelled "Diagram
+  preview" in the 10 px tiny style and the secondary ink 6 px in at its top left, so it never reads
+  as the package's members; under the label's 16 px band, a thumbnail of the package's own diagram,
+  fitted and enlarged at most 50 %: mini cards with a name bar,
   a header line and a bar per row, nested packages with a tab, notes amber, and the lines; "Empty
-  diagram" when it shows nothing; below 50 % zoom the name centred instead. Under the card, 6 px
+  diagram" when it shows nothing. It is a card label: its whole sentence, "Diagram preview of
+  {diagram}, owned by {path}" (or "Diagram preview: no diagram"), is read out and is its hover, and
+  only what is drawn on top under the pointer shows its words. A card without room for the whole
+  label shows no preview at all; below 50 % zoom the name centred instead. Under the card, 6 px
   down, its owning path (AR-565): `Owner: Commerce platform › Operations` in the 11 px caption
   style and the secondary ink, at most as wide as the card, its front folding into `…` as
   Properties' path selects do so the nearest owners stay; the whole sentence is its hover and its
