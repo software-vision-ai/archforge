@@ -546,9 +546,10 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   empty canvas. Once the package covers most of the view, its diagram opens. However you go in, the
   package's diagram opens at 100 %, what it shows centred. It is the package's default diagram: at
   first the first UML structure diagram made for it, until a different one is chosen as its default
-  (for now, by an agent with `uml.package.default.set`). Going in never makes a diagram: a package
-  with no UML structure diagram yet, or whose default diagram can't be read, stays closed, and a
-  note under the path bar says why. A double click still renames the package, as it does a class.
+  (see [Choose a package's default diagram](#choose-a-packages-default-diagram)). Going in never
+  makes a diagram: a package with no UML structure diagram yet, or whose default diagram can't be
+  read, stays closed, and a note under the path bar says why; for a default that can't be read, it
+  points to the package's **Default diagram** in Properties. A double click still renames the package, as it does a class.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
   least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
   diagram belongs to another branch of your model, as you left it, provided it has a card of the
@@ -588,6 +589,22 @@ still carries the package's name.
 
 <!-- picture: workspace-package-top light | The root's diagram zoomed out to 10 %: the note under the path bar says there is no package above -->
 
+### Choose a package's default diagram
+
+A package's default diagram is the one its cards show in small and the one going in opens. Select
+the package and look in **Properties**, under **Parent package** (the root package's under its
+name): **Default diagram** shows it by name, *No diagram yet* when the package has no UML structure
+diagram, or, as its cards say, *No default diagram* or *No valid default diagram*. Its menu lists the
+package's own UML structure diagrams, each by its name with the package that owns them, such as
+*Sales overview · Commerce platform › Sales*; choose one with the pointer, or with the arrow keys and
+Enter. The choice is one step you can undo. Every card of the package follows it at once, and
+nothing else changes: no diagram opens and no tab closes. Choosing the default it already has
+changes nothing. Making another diagram for the package leaves its default as it was. A name too
+long for the field ends in "…" and shows whole when you point at it; a screen reader reads the
+diagram and the package. While you look at an earlier version, the field is read only.
+
+<!-- picture: workspace-package-default light | Properties for the package Sales: its Default diagram menu lists Sales and Sales overview, each with Commerce platform › Sales -->
+
 ### Move an element into a package
 
 Drag a classifier's row in **Models** onto a package's row to move it there, or pick the package as
@@ -602,8 +619,8 @@ diagram stays. When packages around it are removed at the same time, its UML str
 to the first package above all of them that stays, even past a package that is only moved up. When
 the package that would take them has no diagram yet, or no valid default diagram, the package is
 kept and the message names that package: create a UML structure diagram for it, which becomes its
-default when it has none at all, or choose one of its UML structure diagrams as its default (for
-now, by an agent with `uml.package.default.set`). When its default names a diagram that is gone or
+default when it has none at all, or choose one of its UML structure diagrams as its default
+(its **Default diagram** in Properties). When its default names a diagram that is gone or
 another package's and it has no UML structure diagram of its own, do both: create the UML structure
 diagram first, then choose it as the default.
 

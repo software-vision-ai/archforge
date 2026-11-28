@@ -1485,3 +1485,56 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
         assert_eq!(label(&h), before);
     }
 }
+
+/// A package's Default diagram changed in Properties neither opens the diagram chosen nor closes a
+/// tab: the root's diagram stays shown and Sales's first diagram stays open in its tab. The menu
+/// keeps within a narrow window, the explorer folded away, and the field and its accessible name say it in the chosen
+/// language (AR-584). In light and dark, in English and German.
+#[test]
+fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    let field = uml_panel::DEFAULT_DIAGRAM_ID;
+    for (theme, size, language, label, said) in [
+        (ThemeKind::Light, egui::vec2(1600.0, 1000.0), "en", "Default diagram", "Default diagram of Sales: Sales overview"),
+        (ThemeKind::Dark, egui::vec2(1600.0, 1000.0), "de", "Standarddiagramm", "Standarddiagramm von Sales: Sales overview"),
+        (ThemeKind::Light, egui::vec2(760.0, 560.0), "en", "Default diagram", "Default diagram of Sales: Sales overview"),
+    ] {
+        let mut h = workspace_harness(theme, size);
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (top, sales, first, second) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &json!({})).unwrap().value);
+            let top = own_diagram(s, root);
+            let sales = id(s.execute("uml.package.add", &json!({ "name": "Sales" })).unwrap().value);
+            let first = own_diagram(s, sales);
+            let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales overview" });
+            let second = id(s.execute("diagram.add", &p).unwrap().value);
+            let at = json!({ "diagram": top.to_string(), "element": sales.to_string(), "x": 120, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &at).unwrap();
+            (top, sales, first, second)
+        };
+        // Sales's first diagram open in a tab, the root's shown, Sales selected in Properties.
+        archforge_ui_egui::canvas::open(h.state_mut(), first);
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [sales.to_string()] })).unwrap();
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.state_mut().state.language = language.into();
+        // A narrow window has room for Properties beside the canvas once the explorer is folded away.
+        h.state_mut().state.explorer_collapsed = size.x < 1000.0;
+        h.run();
+        let tabs = h.state().canvas.tabs.clone();
+        assert!(tabs.contains(&first) && tabs.contains(&top), "{theme:?} {size:?}: {tabs:?}");
+        assert!(painted(&h).iter().any(|t| t == label), "{theme:?} {language}: {label}");
+        let at = rect_of(&h, field).center();
+        click(&mut h, at);
+        let row = rect_of(&h, &format!("{field}.1"));
+        assert!(h.ctx.content_rect().contains_rect(row), "{theme:?} {size:?}: the menu keeps within the window");
+        click(&mut h, row.center());
+        let st = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(default_of(st, st.by_uuid(sales).unwrap()).and_then(|d| st.uuid(d).ok()), Some(second), "{theme:?}: chosen");
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(top), &tabs), "{theme:?}: nothing opened or closed");
+        assert!(h.query_by_label(said).is_some(), "{theme:?} {language}: {said}");
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}

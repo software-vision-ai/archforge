@@ -1016,6 +1016,139 @@ fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
     assert_eq!(parent.as_deref(), Some("Package 38"), "picked from the keyboard");
 }
 
+/// Sales with its own diagram, named like it and its default, then a second, Sales overview, and
+/// Billing with its own: the harness with Sales selected, and the ids of Sales and its two diagrams.
+fn sales_with_two_diagrams(theme: Appearance, size: egui::Vec2) -> (Harness<'static, TestContext>, Uuid, [Uuid; 2]) {
+    let mut h = project_harness(theme, size);
+    let id = |v: serde_json::Value| Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+    let (sales, diagrams) = {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
+        let first = own_diagram(s, sales);
+        let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales overview" });
+        let second = id(s.execute("diagram.add", &p).unwrap().value);
+        let billing = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Billing" })).unwrap().value);
+        own_diagram(s, billing);
+        (sales, [first, second])
+    };
+    select(h.state_mut(), &sales.to_string());
+    h.run();
+    (h, sales, diagrams)
+}
+
+/// The default diagram of the package `p` as its binding names it; none without one.
+fn bound_default(h: &Harness<'static, TestContext>, p: Uuid) -> Option<Uuid> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    match archforge_uml::defaults::resolve(st, st.by_uuid(p).unwrap()) {
+        Ok(archforge_uml::defaults::DefaultDiagram::Bound(d)) => st.uuid(d).ok(),
+        _ => None,
+    }
+}
+
+/// A package's Default diagram sits below Parent package and names the diagram its binding names:
+/// a second diagram made for the package leaves it as it was. Its menu lists the package's own UML
+/// structure diagrams alone, by name with the path of the package that owns them; the keys open
+/// it, move and pick. Picking another runs `uml.package.default.set`, one undo step, which Undo
+/// takes back; the default picked again writes nothing. Its accessible name gives the diagram and
+/// the package (AR-584). In light and dark, and in a narrow window.
+#[test]
+fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo_step() {
+    use egui_kittest::kittest::Queryable;
+    let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
+    let open = |h: &Harness<'static, TestContext>| h.state().panels.menu == Some(crate::uml_state::menus::PACKAGE_DEFAULT);
+    let rows = |h: &Harness<'static, TestContext>| ids(h).into_iter().filter(|i| i.starts_with(&format!("{field}."))).collect::<Vec<_>>();
+    for (theme, size) in [
+        (Appearance::Light, egui::vec2(1600.0, 1000.0)),
+        (Appearance::Dark, egui::vec2(1600.0, 1000.0)),
+        (Appearance::Light, egui::vec2(480.0, 520.0)),
+    ] {
+        let (mut h, sales, [first, second]) = sales_with_two_diagrams(theme, size);
+        let parent = rect_of(&h, "workspace.properties.package.parent");
+        assert!(rect_of(&h, field).top() > parent.bottom(), "{theme:?} {size:?}: below Parent package");
+        assert_eq!(bound_default(&h, sales), Some(first), "{theme:?}: the second diagram changed nothing");
+        assert!(h.query_by_label("Default diagram of Sales: Sales").is_some(), "{theme:?}: the diagram and the package");
+        // From the keys: Enter on the field opens its menu, the arrows move, Enter picks.
+        h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(field)));
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(open(&h), "{theme:?}: Enter opens the menu");
+        assert_eq!(rows(&h), [format!("{field}.0"), format!("{field}.1")], "{theme:?}: Sales's own two, not Billing's");
+        for row in ["Sales · Commerce platform › Sales", "Sales overview · Commerce platform › Sales"] {
+            assert!(h.query_by_label(row).is_some(), "{theme:?}: {row}");
+            assert!(h.ctx.content_rect().contains_rect(rect_of(&h, &format!("{field}.0"))), "{theme:?}: in the window");
+        }
+        let before = revision(h.state());
+        for k in [egui::Key::ArrowDown, egui::Key::ArrowDown, egui::Key::Enter] {
+            key(&mut h, k, egui::Modifiers::NONE);
+        }
+        assert!(!open(&h), "{theme:?}: a pick closes the menu");
+        assert_eq!(bound_default(&h, sales), Some(second), "{theme:?}: picked from the keys");
+        assert!(h.query_by_label("Default diagram of Sales: Sales overview").is_some(), "{theme:?}");
+        assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Set default diagram"), "{theme:?}");
+        let after = revision(h.state());
+        assert_ne!(after, before, "{theme:?}: written");
+        // The default picked again writes nothing.
+        for id in [field.to_string(), format!("{field}.1")] {
+            let at = rect_of(&h, &id).center();
+            click(&mut h, at);
+        }
+        assert_eq!((revision(h.state()), bound_default(&h, sales)), (after, Some(second)), "{theme:?}: nothing written");
+        // One undo step: Undo takes the first back.
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(first)), "{theme:?}: undone");
+        assert!(h.query_by_label("Default diagram of Sales: Sales").is_some(), "{theme:?}: the field follows");
+    }
+}
+
+/// A choice of default diagram refused, as a model that cannot be changed refuses it, shows under
+/// the field in the user's words and is the field's description; nothing is written. A choice
+/// written takes it away. While a version shows, the menu does not open and nothing is written
+/// (AR-584).
+#[test]
+fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_chosen() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
+    let (mut h, sales, [first, second]) = sales_with_two_diagrams(Appearance::Light, egui::vec2(1600.0, 1000.0));
+    let pick = |h: &mut Harness<'static, TestContext>| {
+        for id in [field.to_string(), format!("{field}.1")] {
+            let at = rect_of(h, &id).center();
+            click(h, at);
+        }
+    };
+    h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+    let before = revision(h.state());
+    // The default picked again asks nothing of the model, so nothing refuses it.
+    for id in [field.to_string(), format!("{field}.0")] {
+        let at = rect_of(&h, &id).center();
+        click(&mut h, at);
+    }
+    assert_eq!(uml(h.state()).default_refused, None, "the default picked again");
+    pick(&mut h);
+    let why = archforge_shell_api::panels::refusal(UIS, &archforge_engine::EngineError::ReadOnly);
+    assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(first)), "nothing written");
+    assert_eq!(uml(h.state()).default_refused, Some((sales, why.clone())));
+    assert!(rect_of(&h, &format!("{field}.refusal")).top() >= rect_of(&h, field).bottom(), "under the field");
+    assert!(painted(&h).contains(&why), "{why}");
+    let node = h.get_by_label("Default diagram of Sales: Sales");
+    let said = (node.accesskit_node().description(), node.accesskit_node().data().invalid());
+    assert_eq!(said, (Some(why.clone()), Some(egui::accesskit::Invalid::True)));
+    // A choice written takes the refusal away.
+    h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+    pick(&mut h);
+    assert_eq!((bound_default(&h, sales), uml(h.state()).default_refused.clone()), (Some(second), None));
+    assert!(!ids(&h).contains(&format!("{field}.refusal")));
+    // A version showing: the field is there, but its menu does not open and nothing is written.
+    h.state_mut().looking_only = true;
+    let before = revision(h.state());
+    let at = rect_of(&h, field).center();
+    click(&mut h, at);
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "no menu while a version shows");
+    assert!(!ids(&h).contains(&format!("{field}.0")));
+    assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(second)));
+}
+
 /// Properties lists an enumeration's literals under `Literals · n`, each with its pencil: `+` and
 /// the pencil open the literal editor (Name; Remove, Move up and Move down on the left, Cancel and
 /// Apply on the right), Apply or Enter writes one undo step and grows the card to show a literal

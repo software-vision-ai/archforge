@@ -1341,9 +1341,10 @@ impl NotationUi for UmlUi {
         let is_package = class(store, o) == Some(archforge_uml::PACKAGE);
         archforge_shell_api::panels::name_field_cx(cx, ui, p, egui::pos2(r.left() + archforge_shell_api::panels::PAD, y), width, subject, cmd, key);
         let mut below = y + 17.0 + archforge_shell_api::panels::FIELD + 16.0;
-        // The root package applies profiles as any package does (AR-134, F5), and carries
-        // stereotypes (AR-135).
+        // The root package has its default diagram (AR-584), applies profiles as any package does
+        // (AR-134, F5), and carries stereotypes (AR-135).
         if is_package && let Some(id) = subject.id {
+            below = crate::uml_panel::default_diagram_field(cx, ui, p, r, below - 4.0, o, id) + 4.0;
             below = crate::uml_stereotypes::section_for(cx, ui, p, r, below, o);
             below = crate::uml_profiles::applied_section(cx, ui, p, r, below, o, id);
         }

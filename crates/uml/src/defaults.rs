@@ -108,6 +108,16 @@ pub fn resolve(store: &Store, package: Obj) -> Result<DefaultDiagram, BindingPro
     }
 }
 
+/// The diagrams `package` may take as its default, which `uml.package.default.set` accepts: its own
+/// live UML structure diagrams, in the order of their ids; none for anything but a live package.
+pub fn eligible(store: &Store, package: Obj) -> Vec<Obj> {
+    if store.class_of(package).ok() != Some(PACKAGE) {
+        return Vec::new();
+    }
+    let own = archforge_diagram::views_of(store, package).0.into_iter().filter(|d| is_structure(store, *d)).collect();
+    by_id(store, own)
+}
+
 /// Every binding problem in the store, ordered by the owner's id and then the binding's: each
 /// package's, and every binding whose owner is no package.
 pub fn problems(store: &Store) -> Vec<Diagnosis> {
