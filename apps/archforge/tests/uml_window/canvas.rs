@@ -1270,6 +1270,78 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
     }
 }
 
+/// A package's Diagram preview gives way to its name while another figure lies wholly inside it
+/// (AR-571): a class dragged over Sales's preview takes it away as soon as it lies wholly inside,
+/// the name moving to the body's top left under the short empty tab, and brings it back once it lies only
+/// partly over it; the drag changes no stored size or position, no row and no step of the history
+/// on the way. Left inside, the class keeps the preview away; its move undone, the preview is back
+/// and the package's place is as it was. In light and dark.
+#[test]
+fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, top, _, card, _, _) = package_preview_harness(theme);
+        // Invoice beside Sales's card (200, 160, 240 by 148), selected.
+        let invoice = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
+            let class = s.execute("uml.class.add", &serde_json::json!({ "package": root, "name": "Invoice" })).unwrap().value["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let at = serde_json::json!({ "diagram": top.to_string(), "element": class, "x": 600, "y": 200, "width": 120, "height": 80 });
+            let node = s.execute("diagram.place", &at).unwrap().value["id"].as_str().unwrap().to_string();
+            s.execute("view.select", &serde_json::json!({ "ids": [class] })).unwrap();
+            node
+        };
+        h.run();
+        // Whether the preview is recorded, whether the name is in the tab or at the top left of the
+        // body, clear of the class (FigCraft P3 128110), and whether the tab is the short empty one.
+        let seen = |h: &Harness<'static, Shell>| {
+            let (body, tab) = (rect_of(h, &format!("workspace.canvas.node.{card}")), rect_of(h, &format!("workspace.canvas.node.{card}.tab")));
+            let at: Vec<egui::Pos2> = text_boxes(h).into_iter().filter(|(t, _)| t == "Sales").map(|(_, r)| r.center()).collect();
+            let preview = ids(h).contains(&format!("workspace.canvas.node.{card}.preview"));
+            let top_left = |q: &egui::Pos2| body.contains(*q) && q.y < body.top() + 20.0 && q.x < body.left() + 60.0;
+            (preview, at.iter().any(|q| tab.contains(*q)), at.iter().any(top_left), (tab.width() - 32.0).abs() < 0.5)
+        };
+        let (shows, gone) = ((true, true, false, false), (false, false, true, true));
+        // Sales's place as stored and the history.
+        let kept = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            let st = s.doc();
+            (archforge_diagram::grid::bounds_of(st, st.by_uuid(card).unwrap()), s.revision(), s.undo_label().map(str::to_owned), s.can_redo())
+        };
+        assert_eq!(seen(&h), shows, "{theme:?}: nothing inside yet");
+        let (before, rows) = (kept(&h), rows_now(&h));
+        let area = rect_of(&h, &format!("workspace.canvas.node.{card}.preview"));
+        let invoice = rect_of(&h, &format!("workspace.canvas.node.{invoice}"));
+        let from = invoice.center();
+        h.event(egui::Event::PointerMoved(from));
+        h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+        h.run();
+        // Held wholly inside the preview, then partly over its right edge, then inside again.
+        let inside = from + (area.center() - invoice.center());
+        let partly = inside + egui::vec2(area.right() - area.center().x, 0.0);
+        for (to, want, what) in [(inside, gone, "wholly inside"), (partly, shows, "partly over it"), (inside, gone, "inside again")] {
+            h.event(egui::Event::PointerMoved(to));
+            h.run();
+            assert_eq!(seen(&h), want, "{theme:?}: Invoice held {what}");
+            assert_eq!(kept(&h), before, "{theme:?}: held {what}, nothing stored changes");
+            assert!(*rows_now(&h) == *rows, "{theme:?}: held {what}, the rows are as they were");
+        }
+        h.event(egui::Event::PointerButton { pos: inside, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.run();
+        // Left there: one step, the class's move; Sales's place stays.
+        let moved = kept(&h);
+        assert_eq!(seen(&h), gone, "{theme:?}: Invoice left inside");
+        assert!(moved.0 == before.0 && moved.1 != before.1 && moved.2 != before.2, "{theme:?}: the move alone: {moved:?} {before:?}");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(seen(&h), shows, "{theme:?}: the move undone, the preview is back");
+        assert_eq!(kept(&h).0, before.0, "{theme:?}");
+        assert!(*rows_now(&h) == *rows, "{theme:?}: as before the drag");
+    }
+}
+
 /// A package of another branch says its whole owning path under its card, to a screen reader and
 /// on hover; the root's card says none (AR-565).
 #[test]

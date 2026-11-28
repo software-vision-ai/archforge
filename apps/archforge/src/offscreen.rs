@@ -130,7 +130,8 @@ screens! {
     /// owning path under its card, a long one folded at its front (AR-565).
     "workspace-package-paths" => WorkspacePackagePaths,
     /// The root's diagram with a package's card placed over Customer, which is drawn in front of
-    /// the card (AR-570).
+    /// the card (AR-570) and lies wholly inside its preview, so the package shows by its name alone;
+    /// Invoice lies partly over Sales's preview, which stays (AR-571).
     "workspace-package-overlap" => WorkspacePackageOverlap,
     /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
     /// open, and an ER diagram.
@@ -1921,7 +1922,9 @@ fn sample_package_paths(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Archive placed on the open diagram after Customer, its card over Customer's (AR-570).
+/// A package Archive placed on the open diagram after Customer, its card over Customer's (AR-570),
+/// whose preview Customer lies wholly inside; and a class Invoice partly over Sales's preview
+/// (AR-571).
 fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
@@ -1934,6 +1937,8 @@ fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     let root = run(session, "uml.model.root", json!({}))?;
     let archive = run(session, "uml.package.add", json!({ "name": "Archive", "parent": root }))?;
     run(session, "diagram.place", json!({ "diagram": top, "element": archive, "x": 40, "y": 80, "width": 320, "height": 280 }))?;
+    let invoice = run(session, "uml.class.add", json!({ "package": root, "name": "Invoice" }))?;
+    run(session, "diagram.place", json!({ "diagram": top, "element": invoice, "x": 600, "y": 60, "width": 140, "height": 100 }))?;
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     shell.canvas.fit_pending = true;

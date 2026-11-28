@@ -5,7 +5,9 @@
 //! whole; and inside the card its Diagram preview (AR-558): a labelled thumbnail of the package's
 //! own diagram, its cards and lines scaled into it, or Empty diagram, which says to a screen reader
 //! and the pointer the diagram it shows and the path of the package that owns it. Where no preview
-//! shows, the name is in the card's body under a short empty tab (AR-559).
+//! shows, the name is in the card's body under a short empty tab (AR-559); while another figure
+//! lies wholly inside the preview, the preview gives way to the name at the body's top left
+//! (AR-571).
 
 use archforge_diagram::figure::Tone;
 use archforge_diagram::grid::bounds_of;
@@ -31,13 +33,15 @@ fn is_package(store: &Store, e: Obj) -> bool {
 /// Draws a package's card at `c.rect` (AR-113): its tab, its card joined to the tab, dimmed and
 /// dashed for a package of another scope, in the node's own look; the path of its owners under it
 /// (AR-565); and the thumbnail of its own diagram inside it, labelled Diagram preview (AR-558).
-/// Its name is in the tab while the preview shows; where there is none, below [`DETAIL_ZOOM`] or
-/// on a card with no room for it, the name is in the card's body and the tab is the short empty
-/// one of a package shown by its name alone (AR-559). The tab holds the name as it is typed while
-/// it is renamed. Records the tab, the path and the preview in `registry`; the tab, and a name cut
-/// in the body, as parts of the card that take a press and say the whole name where it is shown
-/// cut; and the path and the preview as labels, the preview saying the diagram it shows and where it lives. False for any
-/// other card, which the canvas draws.
+/// Its name is in the tab while the preview shows; where there is none, below [`DETAIL_ZOOM`] or on
+/// a card with no room for it, the name is in the card's body and the tab is the short empty one of
+/// a package shown by its name alone (AR-559); while another figure lies wholly inside the preview
+/// ([`preview_enclosed`]), so too, the name at the body's top left, clear of the figure (AR-571).
+/// The tab holds the name as it is typed while it is renamed. Records the tab, the path and the
+/// preview in `registry`; the tab, and a name cut in the body, as parts of the card that take a
+/// press and say the whole name where it is shown cut; and the path and the preview as labels, the
+/// preview saying the diagram it shows and where it lives. False for any other card, which the
+/// canvas draws.
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
     if !is_package(d.store, c.element) {
         return false;
@@ -49,9 +53,12 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
     let (p, border) = card_palette(d.p, d.store, c.node, card.elsewhere, true, z);
     let p = &p;
-    // Where the preview goes: none from afar or on a card with no room for it, and then the name
-    // is in the body.
-    let preview_at = if z >= DETAIL_ZOOM { preview_area(paint, d.p, rect, z) } else { None };
+    // Where the preview goes: none from afar, on a card with no room for it or while another
+    // figure lies wholly inside it, and then the name is in the body.
+    let area = if z >= DETAIL_ZOOM { preview_area(paint, d.p, rect, z) } else { None };
+    let figures = d.boxes.iter().flat_map(|(top, _)| archforge_diagram::node_tree(d.store, *top)).map(|n| d.node_rect(n));
+    let enclosed = area.is_some_and(|area| preview_enclosed(area, figures));
+    let preview_at = area.filter(|_| !enclosed);
     // Its tab, over its top left, holding its name: the name as it is typed while it is renamed.
     let name = if renaming { d.rename_text.unwrap_or(&card.name) } else { card.name.as_str() };
     let (mut tab, shown, cut) = package_tab(paint, rect, name, z, p.text);
@@ -68,13 +75,15 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     }
     // The tab joins the card: no border between them.
     paint.rect_filled(Rect::from_min_max(pos2(tab.left() + border, rect.top() - z), pos2(tab.right() - border, rect.top() + border)), 0.0, p.card);
-    // The name, in the tab over a preview, else in the body, which shows it whole on hover where
-    // it is cut; none but the field's while it is renamed.
+    // The name, in the tab over a preview, else in the body, at its top left clear of a figure
+    // lying inside it, which shows it whole on hover where it is cut; none but the field's while it
+    // is renamed.
     let in_body = match (renaming, preview_at) {
         (false, Some(_)) => {
             paint.galley(tab.min + vec2(PACKAGE_TAB_PAD * z, (tab.height() - shown.size().y) / 2.0), shown, p.text.into());
             None
         }
+        (false, None) if enclosed => Some(name_at_top(&inner, &card.name, rect, z, p.text)),
         (false, None) => Some(name_from_afar(&inner, &card.name, rect, z, p.text)),
         (true, _) => None,
     };
@@ -120,6 +129,20 @@ pub(crate) fn name_field(paint: &egui::Painter, store: &Store, n: Obj, rect: Rec
     Some((tab.shrink2(vec2(4.0, 3.0) * z), types::SMALL_STRONG.scaled(z)))
 }
 
+/// A package's name in its card's body at `rect` while a figure lies wholly inside its preview
+/// (AR-571; FigCraft P3 128110): at the body's top left, under the empty tab and clear of the
+/// middle the figure covers, in the tab's style and `ink`, cut to the card's width. Where it was
+/// drawn, and whether it was cut, for the card to show it whole on hover.
+fn name_at_top(inner: &egui::Painter, name: &str, rect: Rect, z: f32, ink: ux::Colour) -> (Rect, bool) {
+    let (ty, pad) = (types::SMALL_STRONG.scaled(z), PACKAGE_TAB_PAD * z);
+    let room = (rect.width() - 2.0 * pad).max(0.0);
+    let cut = ux::galley(inner, name, ty, ink, None).size().x > room;
+    let g = ux::galley(inner, name, ty, ink, Some(room));
+    let at = Rect::from_min_size(rect.min + vec2(pad, PACKAGE_NAME_TOP * z), g.size());
+    inner.galley(at.min, g, ink.into());
+    (at, cut)
+}
+
 /// A package's tab: its height, the room either side of its name and its least width (AR-113).
 const PACKAGE_TAB_HEIGHT: f32 = 22.0;
 const PACKAGE_TAB_PAD: f32 = 12.0;
@@ -127,6 +150,9 @@ const PACKAGE_TAB_MIN: f32 = 56.0;
 /// The width of the empty tab of a package shown by its name alone, its name in the body (FigCraft
 /// P3 128110).
 const PACKAGE_TAB_EMPTY: f32 = 32.0;
+/// How far under the top of a package's body its name is while a figure lies inside its preview
+/// (FigCraft P3 128110).
+const PACKAGE_NAME_TOP: f32 = 4.0;
 /// The margin between a package's card and the thumbnail of its diagram, and the room inside the
 /// thumbnail around what it shows.
 const PREVIEW_MARGIN: f32 = 10.0;
@@ -286,6 +312,16 @@ fn preview_area(paint: &egui::Painter, p: &Palette, rect: Rect, z: f32) -> Optio
     let label = ux::galley(paint, &tr("Diagram preview"), types::TINY.scaled(z), p.text_secondary, None);
     let inside = preview_inside(area, z);
     (label.size().x + 2.0 * PREVIEW_LABEL_IN * z <= area.width() && inside.width() > 0.0 && inside.height() > 0.0).then_some(area)
+}
+
+/// Whether one of `figures`, the rectangles of the figures on a diagram as drawn, lies wholly
+/// inside a package's Diagram preview at `area` (AR-571; FigCraft P3 128110/128194): drawn over the
+/// preview it would read as a member of the package, so the preview gives way to the package's name
+/// alone until none does. Stored sizes, positions and owners stay as they are. A figure partly over
+/// the preview leaves it, as does one with no area; the package's own card, larger than its preview,
+/// never encloses it.
+pub(crate) fn preview_enclosed(area: Rect, figures: impl IntoIterator<Item = Rect>) -> bool {
+    figures.into_iter().any(|r| r.is_positive() && area.contains_rect(r))
 }
 
 /// Where the thumbnail goes in a preview at `area`: under its label, inset.

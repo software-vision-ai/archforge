@@ -519,6 +519,12 @@ A package's card lies under the diagram's other cards and notes. A class or a no
 a package's card or its tab stays in sight, and clicking it selects it, not the package; click the
 card where nothing lies over it to select the package.
 
+A class, a note or another package that lies wholly inside a package's preview would look like part
+of that package, though it is not. While one does, the card shows no preview: the package's name
+moves to the top left of the card, above what lies there, and the tab stays short and empty. Nothing
+about the package changes, neither its size, its place nor what it holds, and the preview comes back
+as soon as nothing lies wholly inside it. A card only partly over the preview leaves it as it is.
+
 - **Add one** with the **Package** tool of the toolbar: click where it goes and type its name. The
   package goes into the diagram's package, and its own diagram, named like it, is made with it.
   Both are one step you can undo.

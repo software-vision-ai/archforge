@@ -724,7 +724,12 @@ What is UML's own, beside the shared rules above.
   only what is drawn on top under the pointer shows its words. A card without room for the whole
   label with a thumbnail under it shows no preview at all. Wherever no preview shows, there and
   below 50 % zoom, the name is in the body, centred as every card's is from afar, and the tab is
-  32 px wide and empty: UML's package shown by its name alone (AR-559; FigCraft P3 128110). The
+  32 px wide and empty: UML's package shown by its name alone (AR-559; FigCraft P3 128110). While
+  another figure of the diagram (a card, a note, a label's node, a nested node) lies wholly inside
+  the preview, the preview gives way too, so the figure never reads as a member: the tab is empty
+  and the name is at the body's top left, 12 px in and 4 px down in the tab's style, clear of the
+  figure (AR-571; FigCraft P3 128110/128194). Stored size, position and owner never change, the
+  preview comes back once nothing lies wholly inside it, and a figure partly over it leaves it. The
   tab holds the field while the package is renamed. Under the card, 6 px
   down, its owning path (AR-565): `Owner: Commerce platform › Operations` in the 11 px caption
   style and the secondary ink, at most as wide as the card, its front folding into `…` as
