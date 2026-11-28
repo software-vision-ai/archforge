@@ -1,8 +1,8 @@
-//! The classifier tool of a class diagram: one tool in Class's place that places the kind its
-//! chevron's menu chose (Class, Interface, Enumeration, Data type or Primitive type; only the kinds that work are listed), its face showing
-//! that kind's icon and its tooltip naming it. The menu marks the current kind; the arrow keys
-//! walk it, Enter picks, Escape closes, and a pick arms the tool. The kind stays for the window's
-//! next placements; a new window starts at Class.
+//! The classifier tool of a UML structure diagram: one tool in Class's place that places the kind
+//! its chevron's menu chose (Class, Interface, Enumeration, Data type or Primitive type; only the
+//! kinds that work are listed), its face showing that kind's icon and its tooltip naming it. The
+//! menu marks the current kind; the arrow keys walk it, Enter picks, Escape closes, and a pick arms
+//! the tool. The kind stays for the window's next placements; a new window starts at Class.
 
 use archforge_mof::{ClassId, Obj, Store};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -34,8 +34,8 @@ impl Classifier {
     /// The kinds the menu lists, in its order: those the tool places and Models' `+` adds.
     pub const ALL: [Classifier; 5] =
         [Classifier::Class, Classifier::Interface, Classifier::Enumeration, Classifier::DataType, Classifier::PrimitiveType];
-    /// Every kind a class diagram shows as a card: the menu's, and the association class, which is
-    /// only drawn.
+    /// Every kind a UML structure diagram shows as a card: the menu's, and the association class,
+    /// which is only drawn.
     pub(crate) const EVERY: [Classifier; 6] = [
         Classifier::Class,
         Classifier::Interface,
@@ -119,7 +119,7 @@ impl Classifier {
         }
     }
 
-    /// The kind of `o`, when it is a classifier a class diagram shows as a card: by its own
+    /// The kind of `o`, when it is a classifier a UML structure diagram shows as a card: by its own
     /// metaclass, so an enumeration is never taken for a data type, nor an association class for a
     /// class.
     pub(crate) fn of(store: &Store, o: Obj) -> Option<Classifier> {

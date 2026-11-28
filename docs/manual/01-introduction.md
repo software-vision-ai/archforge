@@ -11,7 +11,7 @@ are the two kinds of diagram Archforge has today; what is planned is listed belo
 
 ## What it does today
 
-- **UML class diagrams** for a system's structure: packages with classes, interfaces,
+- **UML structure diagrams** for how a system is built: packages with classes, interfaces,
   enumerations, data types and primitive types; attributes and operations, with default values
   and other property modifiers; and associations, association classes, aggregations,
   compositions, generalizations, dependencies and interface realizations, with roles,

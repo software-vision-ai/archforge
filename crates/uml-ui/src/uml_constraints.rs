@@ -2,8 +2,8 @@
 //! with its `+`, a row per constraint reading `name {expression}` with its pencil (a double click
 //! opens it too), and the editor: Name and Language (an editable select: plain text, OCL, English
 //! or any label typed), the Expression in a field of several lines, the Constrained elements as
-//! chips with a `+` that picks more from the model, and, while a class diagram is open, how that
-//! diagram shows it, Linked note or Braces. The editor says the text is stored as written and
+//! chips with a `+` that picks more from the model, and, while a UML structure diagram is open, how
+//! that diagram shows it, Linked note or Braces. The editor says the text is stored as written and
 //! never evaluated. Nothing is written before Apply, which is one undo step: the model's
 //! constraint (`uml.constraint.add` or `.set`) with how the open diagram shows it
 //! (`uml.constraint.show`). An empty expression is refused under the constrained elements, the
@@ -56,7 +56,7 @@ fn name_of(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The class diagram open in the centre.
+/// The UML structure diagram open in the centre.
 fn open_diagram(cx: &Ctx) -> Option<Obj> {
     let store = cx.session.as_ref()?.doc();
     let d = store.by_uuid(cx.canvas.active?)?;

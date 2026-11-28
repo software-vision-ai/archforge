@@ -8,9 +8,9 @@
 //! select of true and false or of an enumeration's literals, or a field for any other value, its
 //! default shown with a `default` tag while it is unset, a value set kept apart from it even when it
 //! says the same; a refused value stays in its field, ringed, with the reason under it. Under them,
-//! what values and Remove mean, and, while a class diagram is open, Show stereotype values on this
-//! diagram. The rules are the model's (`archforge_uml::applications`): the shell asks them and says
-//! their answers in the user's words.
+//! what values and Remove mean, and, while a UML structure diagram is open, Show stereotype values
+//! on this diagram. The rules are the model's (`archforge_uml::applications`): the shell asks them
+//! and says their answers in the user's words.
 
 use archforge_engine::{Accepted, AppliedTo, LiteralValued, ValueMisfit, Values};
 use archforge_mof::{Obj, Store, Uuid};
@@ -678,7 +678,7 @@ fn write_values(cx: &mut Ctx, element: Uuid, s_id: Uuid, p_id: Uuid, values: Vec
     }
 }
 
-/// The open class diagram, when one is open.
+/// The open UML structure diagram, when one is open.
 fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
     let id = cx.canvas.active?;
     let store = cx.session.as_ref()?.doc();
@@ -687,9 +687,9 @@ fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
     (kind.as_deref() == Some(archforge_uml::STRUCTURE_DIAGRAM)).then_some((id, d))
 }
 
-/// Show stereotype values on this diagram, while a class diagram is open: ticked, its cards list
-/// the values set on their stereotypes, each diagram its own choice; turned on, the cards that would
-/// hide a value grow, in the same undo step. Gives the y under it.
+/// Show stereotype values on this diagram, while a UML structure diagram is open: ticked, its cards
+/// list the values set on their stereotypes, each diagram its own choice; turned on, the cards that
+/// would hide a value grow, in the same undo step. Gives the y under it.
 fn show_values_check(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32) -> f32 {
     let Some((d_id, d)) = open_class_diagram(cx) else { return y };
     let was = cx.session.as_ref().is_some_and(|s| applications::values_shown(s.doc(), d));
