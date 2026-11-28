@@ -29,6 +29,7 @@ str		There is no stereotype yet.	Ainda não há nenhum estereótipo.
 str		No stereotype is applied yet.	Ainda não foi aplicado nenhum estereótipo.
 str		The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.	O pacote tem diagramas de estrutura UML, mas nenhum é o seu diagrama predefinido. Escolha um deles como diagrama predefinido.
 str		{why} Select the package and choose the diagram in Properties, under Default diagram.	{why} Selecione o pacote e escolha o diagrama em Propriedades, em Diagrama predefinido.
+str		{why} The package has no UML structure diagram of its own to choose yet: create one for it first, then choose it in Properties, under Default diagram.	{why} O pacote ainda não tem nenhum diagrama de estrutura UML próprio para escolher: crie primeiro um para ele e depois escolha-o em Propriedades, em Diagrama predefinido.
 str		The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.	O pacote tem mais de um diagrama predefinido. Escolha qual dos seus diagramas de estrutura UML continua a ser o predefinido.
 str		The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.	O diagrama predefinido do pacote já não existe. Escolha um dos seus diagramas de estrutura UML como diagrama predefinido.
 str		The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.	O diagrama predefinido do pacote não é um diagrama de estrutura UML. Escolha um dos seus diagramas de estrutura UML como diagrama predefinido.
@@ -427,6 +428,7 @@ str		Add package	Adicionar pacote
 str		Place package	Colocar pacote
 str		Parent package	Pacote superior
 str		Default diagram of {package}: {diagram}	Diagrama predefinido de {package}: {diagram}
+str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} não tem nenhum diagrama de estrutura UML próprio para escolher. Crie primeiro um para ele.
 str		Move package	Mover pacote
 str		{what} moved into {where}	{what} movido para {where}
 str		Open this package's diagram	Abrir o diagrama deste pacote

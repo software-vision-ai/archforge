@@ -612,7 +612,8 @@ pub const DEFAULT_DIAGRAM_ID: &str = "workspace.properties.package.defaultDiagra
 /// path of the package that owns it; picking another makes it the default with
 /// `uml.package.default.set` on the revision shown, one undo step, and neither opens nor closes a
 /// tab. The default picked again changes nothing. A refusal shows under the field and is its
-/// description. Nothing changes while a version shows. The menu's list is built only while it is
+/// description. With none of its own to choose, the field says so under it and opens no menu.
+/// Nothing changes while a version shows. The menu's list is built only while it is
 /// open, never on a frame that shows the field alone. Gives the y under it.
 pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, package: Obj, id: Uuid) -> f32 {
     use archforge_uml::defaults::{BindingProblem, DefaultDiagram, resolve};
@@ -629,6 +630,14 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
         Err(_) => tr("No valid default diagram"),
     };
     let package_name = name(store, package);
+    // Nothing of its own to choose: no diagram yet, or a binding naming another's while it has none.
+    let nothing = match &now {
+        Ok(DefaultDiagram::Bound(_)) | Err(BindingProblem::Missing) => false,
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => true,
+        Err(_) => archforge_uml::defaults::eligible(store, package).is_empty(),
+    };
+    let none_said = nothing
+        .then(|| fmt(&tr("{package} has no UML structure diagram of its own to choose. Create one for it first."), &[("package", &package_name)]));
     let refused = uml(cx.notation_states).and_then(|u| u.default_refused.clone()).filter(|(of, _)| *of == id).map(|(_, why)| why);
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let label = tr("Default diagram");
@@ -650,9 +659,19 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
         if let Some(why) = &refused {
             node.set_description(why.as_str());
             node.set_invalid(egui::accesskit::Invalid::True);
+        } else if let Some(none) = &none_said {
+            node.set_description(none.as_str());
         }
     });
     let mut below = field.bottom() + 12.0;
+    if let Some(none) = &none_said {
+        let paint = ui.painter().clone();
+        let text = ux::galley_rows(&paint, none, types::CAPTION, p.text_muted, Some(width), 6);
+        let at = Rect::from_min_size(pos2(field.left(), field.bottom() + 6.0), text.size());
+        paint.galley(at.min, text, p.text_muted.into());
+        widgets::record_visible(ui, cx.registry, &format!("{DEFAULT_DIAGRAM_ID}.none"), "text", at);
+        below = at.bottom() + 12.0;
+    }
     if let Some(why) = &refused {
         let paint = ui.painter().clone();
         let text = ux::galley_rows(&paint, why, types::SMALL, p.text, Some((width - 42.0).max(0.0)), 8);

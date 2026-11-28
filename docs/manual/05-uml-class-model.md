@@ -549,7 +549,8 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   (see [Choose a package's default diagram](#choose-a-packages-default-diagram)). Going in never
   makes a diagram: a package with no UML structure diagram yet, or whose default diagram can't be
   read, stays closed, and a note under the path bar says why; for a default that can't be read, it
-  points to the package's **Default diagram** in Properties. A double click still renames the package, as it does a class.
+  points to the package's **Default diagram** in Properties, or, when the package has no UML
+  structure diagram of its own to choose there, says to create one for it first. A double click still renames the package, as it does a class.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
   least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
   diagram belongs to another branch of your model, as you left it, provided it has a card of the
@@ -599,7 +600,9 @@ package's own UML structure diagrams, each by its name with the package that own
 *Sales overview · Commerce platform › Sales*; choose one with the pointer, or with the arrow keys and
 Enter. The choice is one step you can undo. Every card of the package follows it at once, and
 nothing else changes: no diagram opens and no tab closes. Choosing the default it already has
-changes nothing. Making another diagram for the package leaves its default as it was. A name too
+changes nothing. Making another diagram for the package leaves its default as it was. With no UML
+structure diagram of its own to choose, the field says so under it and opens no menu: create one
+for the package first. A name too
 long for the field ends in "…" and shows whole when you point at it; a screen reader reads the
 diagram and the package. While you look at an earlier version, the field is read only.
 

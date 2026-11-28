@@ -715,8 +715,11 @@ What is UML's own, beside the shared rules above.
   package's own UML structure diagrams alone (`uml::defaults::eligible`), each by name with the
   owner's path as a muted note; a pick runs `uml.package.default.set` with the session's revision,
   one undo step that neither opens nor closes a tab, and the default picked again writes nothing. A
-  refusal is a danger-tinted card under it (`.refusal`) and the select's description. While a
-  version shows, no menu opens.
+  refusal is a danger-tinted card under it (`.refusal`) and the select's description. With none of
+  its own to choose (no diagram yet, or a binding naming another's), a muted caption under it
+  (`.none`, also its description) says to create one first, and no menu opens; entry refused for
+  an unsound binding says the same instead of pointing to the field. While a version shows, no
+  menu opens.
 - A package on a UML structure diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
   (AR-113) holds the name in 12 px SemiBold, 22 px high with 12 px padding, never narrower than
   56 px nor wider than the card (a longer name ends in "…", the tab's hover shows it whole); it

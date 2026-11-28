@@ -142,7 +142,8 @@ fn area(r: Rect) -> f32 {
 /// The default diagram of `package`, which entry opens, as the query `uml.package.diagram` gives it
 /// to agents too; none for a package with no UML structure diagram yet or an unsound binding, whose
 /// refusal the notice under the path bar says: what is wrong, and that a diagram has to be made
-/// or chosen first, an unsound binding's in the package's Properties, under Default diagram
+/// or chosen first. An unsound binding's points to the package's Default diagram in Properties
+/// when it has a diagram of its own to choose there, and says to create one first when it has none
 /// (AR-584). Nothing is made (AR-582).
 fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
     let session = cx.session.as_mut()?;
@@ -152,8 +153,19 @@ fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
             let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
             let unsound = matches!(&e, archforge_engine::EngineError::Failed { error, .. }
                 if matches!(error.reason, Some(archforge_engine::Reason::InvalidBinding(_))));
-            let pointed = fmt(&tr("{why} Select the package and choose the diagram in Properties, under Default diagram."), &[("why", &why)]);
-            cx.canvas.notice = Some(if unsound { pointed } else { why });
+            let doc = session.doc();
+            let none_own = doc.by_uuid(package).is_some_and(|o| archforge_uml::defaults::eligible(doc, o).is_empty());
+            let said = match (unsound, none_own) {
+                (false, _) => why,
+                (true, false) => fmt(&tr("{why} Select the package and choose the diagram in Properties, under Default diagram."), &[("why", &why)]),
+                (true, true) => fmt(
+                    &tr(
+                        "{why} The package has no UML structure diagram of its own to choose yet: create one for it first, then choose it in Properties, under Default diagram.",
+                    ),
+                    &[("why", &why)],
+                ),
+            };
+            cx.canvas.notice = Some(said);
             None
         }
     }
