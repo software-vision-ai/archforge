@@ -164,7 +164,11 @@ str		Owner	所有者
 str		Owner: {path}	所有者：{path}
 str		Diagram preview	图预览
 str		Diagram preview of {diagram}, owned by {path}	{diagram} 的图预览，所有者：{path}
-str		Diagram preview: no diagram	图预览：无图
+str		Diagram preview, owned by {path}: no diagram yet	图预览，所有者：{path}：还没有图
+str		Diagram preview, owned by {path}: {problem}	图预览，所有者：{path}：{problem}
+str		No diagram yet	还没有图
+str		No default diagram	没有默认图
+str		No valid default diagram	没有有效的默认图
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	所有者是包或分类器。更改它会保留 {name} 的标识、成员、关系以及使用它的每个类型。
 str		{kind} · nested in {owner} · model, in every diagram	{kind} · 嵌套于 {owner} · 模型，所有图中
 str		Nested classifiers · {n}	嵌套分类器 · {n}

@@ -38,6 +38,27 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
     })
 }
 
+/// What is wrong with a package's default-diagram binding, `fault`, and the choice that mends it,
+/// in the user's words: as a refusal says it, and as a package's Diagram preview says it in place
+/// of its thumbnail (AR-583).
+pub(crate) fn binding_fault(fault: BindingFault) -> String {
+    match fault {
+        BindingFault::Missing => tr("The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram."),
+        BindingFault::Duplicate => {
+            tr("The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.")
+        }
+        BindingFault::DeadTarget => {
+            tr("The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.")
+        }
+        BindingFault::WrongKind => {
+            tr("The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.")
+        }
+        BindingFault::WrongOwner => {
+            tr("The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.")
+        }
+    }
+}
+
 /// A refusal only UML's commands give, or the diagrams' commands give of a package's default
 /// diagram, in the user's words, a kind of element it names as the notations of `uis` name it; none
 /// for another reason or for a kind of element the catalogues don't name, which the engine's
@@ -74,21 +95,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first."),
             &[("what", &archforge_shell_api::panels::a_kind(uis, kind)?), ("name", name), ("types", types)],
         ),
-        Reason::InvalidBinding(BindingFault::Missing) => {
-            tr("The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.")
-        }
-        Reason::InvalidBinding(BindingFault::Duplicate) => {
-            tr("The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.")
-        }
-        Reason::InvalidBinding(BindingFault::DeadTarget) => {
-            tr("The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.")
-        }
-        Reason::InvalidBinding(BindingFault::WrongKind) => {
-            tr("The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.")
-        }
-        Reason::InvalidBinding(BindingFault::WrongOwner) => {
-            tr("The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.")
-        }
+        Reason::InvalidBinding(fault) => binding_fault(*fault),
         // The diagram commands give these, of the UML structure diagrams UML's packages take as defaults.
         Reason::DefaultDiagramOf { package, fault: None } => fmt(
             &tr("This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first."),

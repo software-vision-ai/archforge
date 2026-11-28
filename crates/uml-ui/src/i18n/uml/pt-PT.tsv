@@ -164,7 +164,11 @@ str		Owner	Proprietário
 str		Owner: {path}	Proprietário: {path}
 str		Diagram preview	Pré-visualização do diagrama
 str		Diagram preview of {diagram}, owned by {path}	Pré-visualização do diagrama {diagram}, pertencente a {path}
-str		Diagram preview: no diagram	Pré-visualização do diagrama: nenhum diagrama
+str		Diagram preview, owned by {path}: no diagram yet	Pré-visualização do diagrama, pertencente a {path}: ainda sem diagrama
+str		Diagram preview, owned by {path}: {problem}	Pré-visualização do diagrama, pertencente a {path}: {problem}
+str		No diagram yet	Ainda sem diagrama
+str		No default diagram	Sem diagrama predefinido
+str		No valid default diagram	Sem diagrama predefinido válido
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	O proprietário é um pacote ou um classificador. Alterá-lo mantém a identidade, os membros e as relações de {name} e cada tipo que o usa.
 str		{kind} · nested in {owner} · model, in every diagram	{kind} · aninhado em {owner} · modelo, em todos os diagramas
 str		Nested classifiers · {n}	Classificadores aninhados · {n}

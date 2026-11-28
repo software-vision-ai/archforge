@@ -688,9 +688,6 @@ pub struct Drawing<'a> {
     /// The nodes whose cards a kind drew itself this frame, each with that kind, written down by
     /// the canvas.
     pub kind_cards: std::cell::RefCell<Vec<(Uuid, &'static str)>>,
-    /// The diagram each element leads to, by the element (a diagram of it, the first in the
-    /// store's order): worked out once a frame, when a card its kind draws first asks.
-    pub led: std::cell::OnceCell<std::collections::HashMap<Obj, Obj>>,
     /// A label of the figures of no one node or line being dragged where no node holds it yet: the
     /// element it stands for and how far it moved.
     pub label_drag: Option<(Uuid, Vec2)>,

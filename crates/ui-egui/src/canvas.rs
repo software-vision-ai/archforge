@@ -650,7 +650,6 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         parts: std::cell::RefCell::new(Vec::new()),
         labels: std::cell::RefCell::new(Vec::new()),
         kind_cards: std::cell::RefCell::new(Vec::new()),
-        led: std::cell::OnceCell::new(),
         label_drag: live.label_drag,
     };
     let mut badges = Vec::new();
