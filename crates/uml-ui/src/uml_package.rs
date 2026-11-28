@@ -2,8 +2,9 @@
 //! (`DiagramKind::draw_card`): a card with a tab over its top left, as a folder's, that holds its
 //! name, and the name typed in place there, the tab growing with it (`DiagramKind::name_field`);
 //! the path of the packages that own it under the card, which a screen reader and the pointer read
-//! whole; and inside the card a thumbnail of the package's own diagram, its cards and lines scaled
-//! into it, or Empty diagram.
+//! whole; and inside the card its Diagram preview (AR-558): a labelled thumbnail of the package's
+//! own diagram, its cards and lines scaled into it, or Empty diagram, which says to a screen reader
+//! and the pointer the diagram it shows and the path of the package that owns it.
 
 use archforge_diagram::figure::Tone;
 use archforge_diagram::grid::bounds_of;
@@ -29,10 +30,11 @@ fn is_package(store: &Store, e: Obj) -> bool {
 /// Draws a package's card at `c.rect` (AR-113): its tab holding its name, the name as it is typed
 /// while it is renamed, its card joined to the tab, dimmed and dashed for a package of another
 /// scope, in the node's own look; the path of its owners under it (AR-565); and the thumbnail of
-/// its own diagram inside it, or its name alone below [`DETAIL_ZOOM`]. Records the tab, the path
-/// and the thumbnail in `registry`, the tab as a part of the card that takes a press and says the
-/// whole name where it shows it cut, and the path as a label. False for any other card, which the
-/// canvas draws.
+/// its own diagram inside it, labelled Diagram preview (AR-558), or its name alone below
+/// [`DETAIL_ZOOM`]. Records the tab, the path and the preview in `registry`, the tab as a part of
+/// the card that takes a press and says the whole name where it shows it cut, and the path and the
+/// preview as labels, the preview saying the diagram it shows and where it lives. False for any
+/// other card, which the canvas draws.
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
     if !is_package(d.store, c.element) {
         return false;
@@ -74,10 +76,16 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         d.labels.borrow_mut().push(badge);
     }
     if z >= DETAIL_ZOOM {
-        // The package's own diagram, scaled into its card.
-        let area = draw_preview(&inner, d, c.element, rect, z);
-        if let Some(id) = id {
-            widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.preview"), "image", area);
+        // The package's own diagram, scaled into its card, under its label.
+        let led = d.led.get_or_init(|| leads(d.store));
+        let target = led.get(&c.element).copied();
+        if let Some(area) = draw_preview(&inner, d, target, rect, z)
+            && let Some(id) = id
+        {
+            let preview = format!("workspace.canvas.node.{id}.preview");
+            widgets::record_visible(ui, registry, &preview, "image", area);
+            let whole = preview_said(d.store, target, &card.owner_path, &card.name);
+            d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
         }
     } else {
         name_from_afar(&inner, &card.name, rect, z, p.text);
@@ -104,6 +112,19 @@ const PREVIEW_MARGIN: f32 = 10.0;
 const PREVIEW_INSET: f32 = 8.0;
 /// The most a thumbnail enlarges its diagram, so a few small cards still read as a thumbnail.
 const PREVIEW_MOST: f32 = 0.5;
+/// The band at the top of a preview that holds its Diagram preview label, and how far the label is
+/// in from the preview's left edge (FigCraft 128058).
+const PREVIEW_LABEL_BAND: f32 = 16.0;
+const PREVIEW_LABEL_IN: f32 = 6.0;
+
+/// What a package's preview says to a screen reader and the pointer (AR-558): the diagram `target`
+/// it shows and the path of the package that owns it, `owners` down to `package` itself; that it
+/// shows no diagram where there is none.
+fn preview_said(store: &Store, target: Option<Obj>, owners: &[String], package: &str) -> String {
+    let Some(g) = target else { return tr("Diagram preview: no diagram") };
+    let path: Vec<&str> = owners.iter().map(String::as_str).chain([package]).collect();
+    fmt(&tr("Diagram preview of {diagram}, owned by {path}"), &[("diagram", &archforge_core::name_of(store, g)), ("path", &path.join(PATH_SEP))])
+}
 
 /// The tab over the top left of the package card at `rect` (AR-113): as wide as `name` and its
 /// padding, never narrower than [`PACKAGE_TAB_MIN`] nor wider than the card, with the name laid out to
@@ -236,22 +257,30 @@ pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj
     Some(Preview { cards, lines, scale })
 }
 
-/// The thumbnail of the package `package`'s own diagram on its card at `rect` (AR-113), on the
-/// page tint inside the card's margin; Empty diagram when the diagram shows nothing or there is
-/// none. Gives the thumbnail's area.
-fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, package: Obj, rect: Rect, z: f32) -> Rect {
+/// The Diagram preview on a package's card at `rect` (AR-113, AR-558): inside the card's margin, a
+/// surface on the page tint with a border, so it reads as a control and not as the package's
+/// members, labelled Diagram preview at its top left, with the diagram `target` scaled under the
+/// label, or Empty diagram when it shows nothing or there is none. Gives the preview's area; none,
+/// and nothing drawn, where the card has no room for the whole label with a thumbnail under it, so
+/// a thumbnail never shows without its label.
+fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, target: Option<Obj>, rect: Rect, z: f32) -> Option<Rect> {
     let p = d.p;
     let area = rect.shrink(PREVIEW_MARGIN * z);
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return area;
+    let label = ux::galley(paint, &tr("Diagram preview"), types::TINY.scaled(z), p.text_secondary, None);
+    let inside = Rect::from_min_max(area.min + vec2(PREVIEW_INSET, PREVIEW_LABEL_BAND) * z, area.max - vec2(PREVIEW_INSET, PREVIEW_INSET) * z);
+    if label.size().x + 2.0 * PREVIEW_LABEL_IN * z > area.width() || inside.width() <= 0.0 || inside.height() <= 0.0 {
+        return None;
     }
     paint.rect_filled(area, 4.0 * z, p.page);
-    let led = d.led.get_or_init(|| leads(d.store));
-    let shown = led.get(&package).and_then(|g| preview(d.store, d.notations, *g, area.shrink(PREVIEW_INSET * z)));
+    paint.rect_stroke(area, 4.0 * z, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    paint.galley(area.min + vec2(PREVIEW_LABEL_IN * z, 0.0), label, p.text_secondary.into());
+    let shown = target.and_then(|g| preview(d.store, d.notations, g, inside));
     let Some(shown) = shown else {
+        // In the middle of the preview, never over its label.
         let g = ux::galley(paint, &tr("Empty diagram"), types::CAPTION.scaled(z), p.text_muted, Some(area.width()));
-        paint.galley(area.center() - g.size() / 2.0, g, p.text_muted.into());
-        return area;
+        let at = area.center() - g.size() / 2.0;
+        paint.galley(pos2(at.x, at.y.max(area.top() + PREVIEW_LABEL_BAND * z)), g, p.text_muted.into());
+        return Some(area);
     };
     let clip = paint.with_clip_rect(area.intersect(paint.clip_rect()));
     for line in &shown.lines {
@@ -261,7 +290,7 @@ fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, package: Obj, rect: Rect
         // The preview's scale is already the screen's: the area it was fitted to is zoomed.
         mini_card(&clip, p, c, shown.scale);
     }
-    area
+    Some(area)
 }
 
 /// One card of a thumbnail drawn at `s` (its diagram's scale on screen): its outline, a bar for

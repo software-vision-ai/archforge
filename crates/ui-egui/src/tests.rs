@@ -17387,3 +17387,26 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
         assert_eq!(bounds(&h, package_node).x, package_was.x, "{theme:?}: Customer's drag leaves the package's card");
     }
 }
+
+/// What lies on top at a point is what was drawn last there (AR-558): a card's parts and labels lie
+/// over it and under every card drawn after it, of a part and a label of one card over each other
+/// the label, which was drawn later, and none where nothing is.
+#[test]
+fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
+    use crate::canvas::{CardLabel, CardPart, OnTop, on_top};
+    let id = |n: u8| archforge_mof::Uuid::parse(&format!("019a2bc3-2280-7000-8000-0000000000{n:02x}")).unwrap();
+    let (a, b) = (id(1), id(2));
+    let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
+    // Card a, then card b over its right half; a's part and label lie inside a, both across b too.
+    let cards = [(a, r(0.0, 0.0, 200.0, 100.0)), (b, r(100.0, 0.0, 200.0, 100.0))];
+    let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
+    let labels = [CardLabel { rect: r(10.0, 20.0, 180.0, 60.0), node: a, id: "a.label".into(), shown: "label".into(), whole: "label".into() }];
+    let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
+    assert_eq!(top(5.0, 5.0), Some(OnTop::Card), "a alone");
+    assert_eq!(top(50.0, 15.0), Some(OnTop::Part(&parts[0])), "a's part over a");
+    assert_eq!(top(50.0, 25.0), Some(OnTop::Label(&labels[0])), "a's label over a's part");
+    assert_eq!(top(50.0, 70.0), Some(OnTop::Label(&labels[0])), "a's label over a");
+    assert_eq!(top(150.0, 15.0), Some(OnTop::Card), "b over a's part");
+    assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "b over a's label");
+    assert_eq!(top(350.0, 50.0), None, "nothing");
+}
