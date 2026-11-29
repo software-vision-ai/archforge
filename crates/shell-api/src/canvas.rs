@@ -515,8 +515,8 @@ pub struct State {
     pub moved_ends: Vec<(Pos2, Pos2)>,
     /// The view each diagram was last left with, by diagram, kept for some ways back to it, not
     /// for every one: a diagram's kind may restore it as it moves between diagrams (into an
-    /// element's own diagram and back), and a tab taking over before the view of the tab left was
-    /// drawn shows it (the shell's `canvas::settle_view`).
+    /// element's own diagram and back), and an open tab taking over shows it, as does a new one
+    /// before the view of the tab left was drawn (the shell's `canvas::settle_view`).
     pub views: HashMap<Uuid, (Vec2, f32)>,
     /// The tab whose view the canvas has drawn since it was opened: none while the view is still
     /// the one of the tab before, to be fitted or centred on the next frame.
@@ -745,11 +745,12 @@ pub fn keep_left_view(state: &mut State) {
 }
 
 /// The view `next` opens with when it takes the active tab's place; the view is not drawn for it
-/// yet. A landing or a fit still pending was for the tab left, which navigation sets after opening,
-/// so it goes: the count of tabs opened moves on ([`State::settled`]). A view the canvas never
-/// drew for the tab left is half made, so `next` then shows as last left; after a drawn view an
-/// open tab keeps it, as a new one is fitted; a tab with no view kept, never drawn, is fitted
-/// (AR-758).
+/// yet, so a tab chosen after it in the same frame never inherits it. A landing or a fit still
+/// pending was for the tab left, which navigation sets after opening, so it goes: the count of tabs
+/// opened moves on ([`State::settled`]). A tab already open shows as it was last left
+/// ([`State::views`]), never at the view of the tab left (AR-746); so does a new tab when the
+/// canvas never drew the view of the tab left, which is half made (AR-758). A new tab otherwise,
+/// and any tab with no view kept, is fitted.
 pub fn settle_view(state: &mut State, next: Option<Uuid>) {
     let drawn = state.active.is_some() && state.shown == state.active;
     state.shown = None;
@@ -759,8 +760,7 @@ pub fn settle_view(state: &mut State, next: Option<Uuid>) {
     let new = next.is_some_and(|n| !state.tabs.contains(&n));
     state.settled = state.settled.wrapping_add(1);
     match next.and_then(|n| state.views.get(&n).copied()) {
-        Some((pan, zoom)) if !drawn => (state.pan, state.zoom, state.fit_pending) = (pan, zoom, false),
-        Some(_) if !new => state.fit_pending = false,
+        Some((pan, zoom)) if !new || !drawn => (state.pan, state.zoom, state.fit_pending) = (pan, zoom, false),
         _ => state.fit_pending = true,
     }
 }

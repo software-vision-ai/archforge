@@ -2377,6 +2377,109 @@ fn closing_a_diagram_tab_tells_the_notations_which_tab_closed() {
     assert_eq!(h.state().notation_states.own::<SketchState>().unwrap().closed, [a]);
 }
 
+/// A workspace in `theme` with three sketch diagrams A, B and C, each showing one class far from
+/// the origin, so a fitted view is none of the views a test sets; none is open.
+fn three_sketch_diagrams(theme: ThemeKind) -> (Harness<'static, Shell>, [archforge_mof::Uuid; 3]) {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let s = h.state_mut().session.as_mut().unwrap();
+    let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+    let pkg = id(s.execute("sketch.package.add", &serde_json::json!({ "name": "till" })).unwrap().value).to_string();
+    let ds = ["A", "B", "C"].map(|name| {
+        let d = id(s.execute("diagram.add", &serde_json::json!({ "kind": SKETCH, "element": pkg, "name": name })).unwrap().value);
+        let c = id(s.execute("sketch.class.add", &serde_json::json!({ "package": pkg, "name": name })).unwrap().value);
+        let p = serde_json::json!({ "diagram": d.to_string(), "element": c.to_string(), "x": 900, "y": 700, "width": 240, "height": 166 });
+        s.execute("diagram.place", &p).unwrap();
+        d
+    });
+    (h, ds)
+}
+
+/// The view the canvas shows, and the tab it shows it for.
+fn view_of(h: &Harness<'static, Shell>) -> (Option<archforge_mof::Uuid>, (egui::Vec2, f32)) {
+    let c = &h.state().canvas;
+    (c.active, (c.pan, c.zoom))
+}
+
+/// Each open tab shows the view it was last left with when the tab bar switches to it, never the
+/// view of the tab left (AR-746): A and B, each at a view of its own, switched A → B → A → B, each
+/// come back as left, A at the second view it was left with. A diagram opened in a new tab is
+/// fitted, as it is in a window with nothing open. In light and dark.
+#[test]
+fn each_open_tab_comes_back_at_the_view_it_was_left_with() {
+    in_both_appearances(|theme| {
+        let (mut fresh, [.., c]) = three_sketch_diagrams(theme);
+        crate::canvas::open(fresh.state_mut(), c);
+        fresh.run();
+        let fitted = view_of(&fresh).1;
+        let (mut h, [a, b, c]) = three_sketch_diagrams(theme);
+        let views = [(egui::vec2(-37.0, 52.0), 0.5), (egui::vec2(11.0, -7.0), 1.25), (egui::vec2(70.0, -20.0), 0.8)];
+        for (d, view) in [(a, views[0]), (b, views[1])] {
+            crate::canvas::open(h.state_mut(), d);
+            h.run();
+            (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = view;
+            h.run();
+        }
+        click_id(&mut h, &format!("workspace.tabs.{a}"));
+        assert_eq!(view_of(&h), (Some(a), views[0]), "{theme:?}: A as it was left, not at B's view");
+        (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = views[2];
+        h.run();
+        for (d, view, step) in [(b, views[1], "B"), (a, views[2], "A again"), (b, views[1], "B again")] {
+            click_id(&mut h, &format!("workspace.tabs.{d}"));
+            assert_eq!(view_of(&h), (Some(d), view), "{theme:?}: {step} as it was last left");
+        }
+        crate::canvas::open(h.state_mut(), c);
+        h.run();
+        assert_eq!(view_of(&h), (Some(c), fitted), "{theme:?}: C, opened in a new tab, fitted");
+    });
+}
+
+/// A view not yet drawn stays on its tab when another is chosen in the same frame (AR-746): C,
+/// opened new from B and left for A before its fit, keeps no view, so the tab bar later shows it
+/// fitted, not at B's view; A shows its own view. A tab whose view was never drawn hands over to a
+/// reopened tab at the view that tab was last left with; after a drawn view, a reopened tab is a
+/// new one, fitted. In light and dark.
+#[test]
+fn a_tab_chosen_in_the_same_frame_inherits_no_view() {
+    in_both_appearances(|theme| {
+        let (mut fresh, [a, ..]) = three_sketch_diagrams(theme);
+        crate::canvas::open(fresh.state_mut(), a);
+        fresh.run();
+        let fitted_a = view_of(&fresh).1;
+        let (mut h, [a, b, c]) = three_sketch_diagrams(theme);
+        let views = [(egui::vec2(-37.0, 52.0), 0.5), (egui::vec2(11.0, -7.0), 1.25)];
+        for (d, view) in [(a, views[0]), (b, views[1])] {
+            crate::canvas::open(h.state_mut(), d);
+            h.run();
+            (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = view;
+            h.run();
+        }
+        crate::canvas::open(h.state_mut(), c);
+        crate::canvas::open(h.state_mut(), a);
+        h.run();
+        assert_eq!(view_of(&h), (Some(a), views[0]), "{theme:?}: A's own view");
+        let fitted_c = {
+            let (mut fresh, [.., c]) = three_sketch_diagrams(theme);
+            crate::canvas::open(fresh.state_mut(), c);
+            fresh.run();
+            view_of(&fresh).1
+        };
+        click_id(&mut h, &format!("workspace.tabs.{c}"));
+        assert_eq!(view_of(&h), (Some(c), fitted_c), "{theme:?}: C fitted, not at B's view");
+        // A closed keeps its view; reopened from C never drawn, it shows as last left.
+        click_id(&mut h, &format!("workspace.tabs.{a}.close"));
+        click_id(&mut h, &format!("workspace.tabs.{b}"));
+        crate::canvas::open(h.state_mut(), c);
+        crate::canvas::open(h.state_mut(), a);
+        h.run();
+        assert_eq!(view_of(&h), (Some(a), views[0]), "{theme:?}: A reopened after a view never drawn, as last left");
+        click_id(&mut h, &format!("workspace.tabs.{a}.close"));
+        click_id(&mut h, &format!("workspace.tabs.{b}"));
+        crate::canvas::open(h.state_mut(), a);
+        h.run();
+        assert_eq!(view_of(&h), (Some(a), fitted_a), "{theme:?}: A reopened after B drawn, a new tab, fitted");
+    });
+}
+
 /// What the next opening of the project at `path` asks for, once its tab has closed.
 fn reopens_on(h: &mut Harness<'static, Shell>, host: &SavingHost, path: &std::path::Path) -> Option<String> {
     h.state_mut().close_tab_now(0);

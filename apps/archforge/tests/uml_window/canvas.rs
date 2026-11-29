@@ -2907,8 +2907,9 @@ fn a_switch_fades_in_over_the_canvas() {
 }
 
 /// The path bar restores a diagram as it was last left, however it was left (AR-666): First, left
-/// once by entering Sales, is shown again by its tab, zoomed out and left by a tab switch or by
-/// closing its tab; the path bar from Sales then opens First at that latest view.
+/// once by entering Sales, is shown again by its tab at the view it was left with (AR-746), zoomed
+/// out and left by a tab switch or by closing its tab; the path bar from Sales then opens First at
+/// that latest view.
 #[test]
 fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_or_close() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2917,14 +2918,14 @@ fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_o
             let (_, first, sales, sales_d) = first_and_sales(&mut h);
             archforge_ui_egui::canvas::open(h.state_mut(), first);
             h.run();
+            let left = (h.state().canvas.pan, h.state().canvas.zoom);
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, sales, 0.0));
             h.run();
             rest(&mut h);
-            let carried = (h.state().canvas.pan, h.state().canvas.zoom);
             let at = rect_of(&h, &format!("workspace.tabs.{first}")).center();
             click(&mut h, at);
             let c = &h.state().canvas;
-            assert_eq!((c.active, (c.pan, c.zoom)), (Some(first), carried), "{theme:?}: an ordinary switch keeps the view, as before");
+            assert_eq!((c.active, (c.pan, c.zoom)), (Some(first), left), "{theme:?}: a switch shows First as it was left, not at Sales' view");
             let latest = (egui::vec2(-37.0, 52.0), 0.5);
             (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = latest;
             h.run();
@@ -2939,6 +2940,83 @@ fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_o
             click(&mut h, at);
             assert_eq!(h.state().canvas.active, Some(first), "{theme:?} by close {by_close}");
             assert_eq!((h.state().canvas.pan, h.state().canvas.zoom), latest, "{theme:?} by close {by_close}: the view First was last left with");
+        }
+    }
+}
+
+/// A package's tab entered from First and First's own tab each keep their own view across tab
+/// switches (AR-746). Entered by Open or ⌘↓, First left at one view and Sales then at another,
+/// switched First → Sales → First → Sales with First changed on the way, each comes back as last
+/// left; the way back is untouched: zooming out of Sales still lands First at the view it was left
+/// with on entering, not the one a tab switch left (AR-668). Entered by zooming in, First keeps no
+/// view, where Sales covered enough to be entered: its tab shows it fitted, as it first opened,
+/// Sales' card covering less than [`uml_package_nav::ENTER_COVER`] of the canvas. In light and dark.
+#[test]
+fn a_package_tab_and_the_tab_it_was_entered_from_each_keep_their_own_view() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for way in ["Open", "⌘↓", "zoom"] {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let (_, first, sales, sales_d) = first_and_sales(&mut h);
+            let views = [(egui::vec2(40.0, 30.0), 0.8), (egui::vec2(11.0, -7.0), 1.25), (egui::vec2(-37.0, 52.0), 0.5)];
+            archforge_ui_egui::canvas::open(h.state_mut(), first);
+            h.run();
+            let fitted = (h.state().canvas.pan, h.state().canvas.zoom);
+            if way == "zoom" {
+                h.event(egui::Event::PointerMoved(rect_of(&h, "workspace.canvas").min + fitted.0 + egui::vec2(320.0, 234.0) * fitted.1));
+                for _ in 0..40 {
+                    if h.state().canvas.active != Some(first) {
+                        break;
+                    }
+                    h.event(egui::Event::Zoom(1.2));
+                    h.step();
+                }
+            } else {
+                (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = views[0];
+                h.run();
+                h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [sales.to_string()] })).unwrap();
+                h.state_mut().canvas.focused = true;
+                h.run();
+                if way == "Open" {
+                    let open =
+                        ids(&h).into_iter().find(|i| i.starts_with("workspace.canvas.node.") && i.ends_with(".enter")).expect("Open on Sales' card");
+                    let at = rect_of(&h, &open).center();
+                    click(&mut h, at);
+                } else {
+                    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
+                }
+            }
+            assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?} {way}: Sales entered");
+            h.run();
+            rest(&mut h);
+            (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = views[1];
+            h.run();
+            let view = |h: &Harness<'static, Shell>| (h.state().canvas.active, (h.state().canvas.pan, h.state().canvas.zoom));
+            let at = rect_of(&h, &format!("workspace.tabs.{first}")).center();
+            click(&mut h, at);
+            if way == "zoom" {
+                assert_eq!(view(&h), (Some(first), fitted), "{theme:?}: First fitted, not where zooming in entered Sales");
+                // Sales' card is 240 by 148 at (200, 160): its whole area on screen, the most it can cover.
+                let cover = 240.0 * 148.0 * fitted.1 * fitted.1 / rect_of(&h, "workspace.canvas").area();
+                assert!(cover < uml_package_nav::ENTER_COVER, "{theme:?}: Sales covers {cover}, so a zoom-in tick enters nothing");
+                let at = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
+                click(&mut h, at);
+                assert_eq!(view(&h), (Some(sales_d), views[1]), "{theme:?}: Sales as it was last left");
+                continue;
+            }
+            assert_eq!(view(&h), (Some(first), views[0]), "{theme:?} {way}: First as it was left");
+            for (d, kept, step) in [(sales_d, views[1], "Sales"), (first, views[0], "First again")] {
+                let at = rect_of(&h, &format!("workspace.tabs.{d}")).center();
+                click(&mut h, at);
+                assert_eq!(view(&h), (Some(d), kept), "{theme:?} {way}: {step} as it was last left");
+            }
+            (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = views[2];
+            h.run();
+            let at = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
+            click(&mut h, at);
+            assert_eq!(view(&h), (Some(sales_d), views[1]), "{theme:?} {way}: Sales again as it was last left");
+            rest(&mut h);
+            assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![sales_d, first], "{theme:?} {way}: the way back still leads to First");
+            assert_eq!(view(&h), (Some(first), views[0]), "{theme:?} {way}: First landed as entering Sales left it");
         }
     }
 }

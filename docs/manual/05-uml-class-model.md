@@ -551,6 +551,9 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   read, stays closed, and a note under the path bar says why; for a default that can't be read, it
   points to the package's **Default diagram** in Properties, or, when the package has no UML
   structure diagram of its own to choose there, to its **New diagram** there. A double click still renames the package, as it does a class.
+  The diagram you went in from keeps its tab, and switching back to that tab shows it as you left
+  it; after going in by zooming, it shows fitted to the view instead, since you left it zoomed in
+  so far that the next zoom would go in again.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
   least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
   diagram belongs to another branch of your model, as you left it, provided it has a card of the
@@ -583,7 +586,8 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
 - **Come back by the path bar.** The path bar at the canvas's top left names the packages from
   your project's root down to the one open: the packages that hold it, whichever diagram you went
   in from. Choose one of them, or press ⌘↑ (Ctrl+↑) for the parent: that package's default
-  diagram opens, as you last left it, however you left it. Coming back this way starts afresh:
+  diagram opens, as you last left it, however you left it, or fitted to the view when you left it
+  by zooming in on a package. Coming back this way starts afresh:
   zooming out from there goes to its parent package's default diagram, not back the way you came
   in before.
 

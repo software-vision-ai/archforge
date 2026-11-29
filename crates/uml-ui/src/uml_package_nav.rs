@@ -210,7 +210,9 @@ pub fn enter(cx: &mut Ctx, package: Uuid, now: f64) {
 /// [`enter`], `by_zoom` when zooming in made the entry. Such an entry keeps no view for the return:
 /// the package covered [`ENTER_COVER`] there, so coming back to it would let the next zoom-in tick
 /// enter again, and the canvas may have grown since, so the return can't tell by measuring alone
-/// ([`restorable`]); it centres the package at [`LANDING`] instead (AR-668).
+/// ([`restorable`]); it centres the package at [`LANDING`] instead (AR-668). Nor does the tab left
+/// keep that view ([`archforge_shell_api::canvas::State::views`]), which the shell stores on every
+/// way of leaving: its tab, or the path bar, then shows it fitted, as a diagram never left (AR-746).
 fn enter_by(cx: &mut Ctx, package: Uuid, now: f64, by_zoom: bool) {
     let Some(from) = cx.canvas.active else { return };
     let Some(d) = default_of(cx, package) else { return };
@@ -226,6 +228,9 @@ fn enter_by(cx: &mut Ctx, package: Uuid, now: f64, by_zoom: bool) {
         nav.routes.insert(d, route);
     }
     archforge_shell_api::canvas::open_cx(cx, d);
+    if by_zoom && d != from && cx.canvas.active == Some(d) {
+        cx.canvas.views.remove(&from);
+    }
     // At 100 %, its content centred on the next frame (AR-110).
     cx.canvas.fit_pending = false;
     cx.canvas.zoom = LANDING;
@@ -323,8 +328,8 @@ fn most_covered(store: &Store, d: Obj, view: archforge_shell_api::canvas::View, 
 /// no package card of `d` covering [`ENTER_COVER`] of it, the measure zooming in enters by
 /// ([`most_covered`]). A view that hides the package left, as a window narrowed since can, is no
 /// place to come back to, nor one some package covers more of, since the next zoom-in tick would
-/// take that package (delegated UX decision, AR-668); a zoom entry keeps no view at all
-/// ([`enter_by`]).
+/// take that package (delegated UX decision, AR-668); a zoom entry keeps no view at all, neither
+/// for the return nor for the tab left ([`enter_by`]).
 fn restorable(store: &Store, r: Rect, d: Obj, card: Obj, (pan, zoom): (Vec2, f32)) -> bool {
     let (least, most) = archforge_shell_api::canvas::ZOOM_RANGE;
     if !pan.is_finite() || !zoom.is_finite() || !(least..=most).contains(&zoom) {

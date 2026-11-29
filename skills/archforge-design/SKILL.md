@@ -54,7 +54,9 @@ search, Properties' panel and editors, skills, messages and saving) instead of m
   closes none of them. In a narrow window the tabs shrink, then turn into icons. A project whose
   changes cannot be written does not close; it stays open and says why.
 - Diagrams and skills open as tabs inside the project; the + that makes a new diagram sits in
-  that tab strip.
+  that tab strip. Switching to a tab shows its diagram at the pan and zoom it was last left with,
+  never the tab before's (AR-746); a diagram opened in a new tab, or one a notation kept no view
+  of (UML after a zoom entry), is fitted.
 - The left rail holds Diagrams, Models and Versions, in that order (owner, 2026-11-04: the
   diagrams are found first); the right rail, between the canvas and
   the panel, holds Chat, Appearance, Properties and Skills, each with a shape of its own (a
@@ -779,7 +781,8 @@ What is UML's own, beside the shared rules above.
   and shows
   no package card covering 60 % or more, the measure zoom entry uses (whether or not that package
   could open), both on the canvas as it is at the return, whether the entry was by zoom, ⌘↓ or
-  Open; a zoom entry keeps no view at all. Else it lands at 100 %, the package left centred, which
+  Open; a zoom entry keeps no view at all, neither for the return nor for the tab left, whose tab
+  and path bar then show it fitted (AR-746). Else it lands at 100 %, the package left centred, which
   makes no promise about the next zoom-in (a small window can let the card fill 60 % there)
   (AR-668, delegated UX decision). The return takes the newest step off the tab's route and adds
   none, since a return is no entry. Steps whose diagram was deleted are passed over to the nearest
@@ -794,7 +797,8 @@ What is UML's own, beside the shared rules above.
   says "No return destination is available. Open a diagram from Models." (N3), in place of why the
   parent's default can't open; nothing is made and no diagram is picked by its name. The path bar at the canvas's top
   left (root to here, ancestors as buttons) and ⌘↑ follow ownership, never the route: they open the
-  ancestor's default as it was last left (by navigation, a tab switch or a close), and start that
+  ancestor's default as it was last left (by navigation, a tab switch or a close; fitted after a
+  zoom entry), and start that
   tab's route empty, with no step made up from the package left (AR-666), so a later zoom out
   there falls back to ownership. One switch
   per gesture: a switch waits for the zoom to rest 0.3 s and for 0.6 s to pass since the last, so
