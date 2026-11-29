@@ -1169,7 +1169,12 @@ impl NotationUi for UmlUi {
     /// Diagram preview says it (396-K); what to do is said under its Default diagram.
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
-            let element = f.subjects.first().and_then(|u| store.by_uuid(*u));
+            // A binding that names no live owner comes first itself, which nothing selects or mends;
+            // no session holds one: opening refuses an owner that is no row or none
+            // (`check_bindings_in_rows`, `first_problem_by`), and `ownerElement` is required, so no
+            // removal leaves one behind (`Store::destroy`). The model's finding stays; none is shown.
+            let element =
+                f.subjects.first().and_then(|u| store.by_uuid(*u)).filter(|o| class(store, *o) != Some(archforge_diagram::DEFAULT_DIAGRAM_BINDING));
             if let (Some(fault), Some(element)) = (archforge_uml::defaults::fault_of_rule(f.rule), element) {
                 let said = if fault == archforge_engine::BindingFault::Missing {
                     tr("{package} has no default diagram")

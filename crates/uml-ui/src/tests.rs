@@ -1311,6 +1311,26 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
     }
 }
 
+/// A binding that names no owner, which no session holds since opening refuses it, is a finding of
+/// the model but no problem the interface shows: it would sit on the binding, which nothing selects
+/// or mends (396-K).
+#[test]
+fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let mut st = archforge_notations::NOTATIONS.store(test_ids()).unwrap();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
+    st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
+    let found = archforge_uml::defaults::findings(&st);
+    assert_eq!(found.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![st.uuid(binding).unwrap()]], "the model's finding");
+    // A revision no session has: nothing kept for it.
+    let mut out = Vec::new();
+    UmlUi.problems(UIS, &st, archforge_engine::Revision { history: u64::MAX, revision: 7 }, &mut out);
+    assert_eq!(out, [], "no problem on the binding");
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    assert!(archforge_notations::NOTATIONS.session_from_rows(&rows, test_ids()).is_err(), "no session holds one");
+}
+
 /// Each fix of a missing or unsound default changes the model only when chosen (396-K): frames go
 /// by without a write. Choose… opens the Default diagram menu, where a pick makes the default; New
 /// diagram makes a UML structure diagram for the package named like it and its default, one undo
