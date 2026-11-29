@@ -6591,6 +6591,52 @@ mod tests {
         assert_eq!(sales_binding(&read(1)), bound, "the version before it");
     }
 
+    /// A replaced default comes back from Dolt as it was written (397-K): Sales's default Overview,
+    /// removed with a replacement, Detail there already or a new empty diagram, is saved, closed
+    /// and opened again through the project host, and Sales's binding keeps its id and names the
+    /// replacement. Undone and saved again, it names Overview, back with the same id; the version
+    /// the first save made still names the replacement.
+    #[test]
+    fn a_replaced_default_diagram_binding_keeps_its_id_and_names_the_replacement_through_dolt() {
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let rows_of = |st: &archforge_mof::Store| archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap();
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        for create in [false, true] {
+            let sandbox = Sandbox::new(None);
+            let (path, host) = (sandbox.project(), &sandbox.host);
+            let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
+            let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
+            let [overview, detail] = ["Overview", "Detail"].map(|name| {
+                let add = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": name });
+                id(s.execute("diagram.add", &add).unwrap().value)
+            });
+            let bound = sales_binding(&rows_of(s.doc()));
+            assert_eq!(bound.1, overview, "{create}: the first diagram made is the default");
+            let at = s.token();
+            let mut remove =
+                serde_json::json!({ "diagram": overview.to_string(), "expected_revision": { "history": at.history, "revision": at.revision } });
+            remove[if create { "create_replacement" } else { "replacement_diagram" }] =
+                if create { serde_json::json!({ "name": "New" }) } else { serde_json::json!(detail.to_string()) };
+            let removed = s.execute("diagram.remove", &remove).unwrap().value;
+            let replacement = archforge_mof::Uuid::parse(removed["replacement"].as_str().unwrap()).unwrap();
+            assert_eq!(replacement == detail, !create, "{create}: Detail, or a new diagram");
+            let replaced = (bound.0, replacement);
+            let round_trip = |rows: Rows| {
+                host.write(&path, rows);
+                assert_eq!(saved(host, &path), Ok(true), "{create}");
+                close(host, &path).unwrap();
+                wait(&host.open(&path)).unwrap();
+                sales_binding(&rows_at(host, &path))
+            };
+            assert_eq!(round_trip(rows_of(s.doc())), replaced, "{create}: the binding names the replacement, opened again");
+            s.undo().unwrap();
+            assert_eq!(round_trip(rows_of(s.doc())), bound, "{create}: undone and saved, it names Overview again");
+            let made = version(host, 1);
+            let first = lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &made).unwrap();
+            assert_eq!(sales_binding(&first), replaced, "{create}: the version the first save made");
+        }
+    }
+
     /// AR-551: a saved project whose UML diagrams an earlier version stored as `uml.class` is
     /// refused, naming that kind as stored, before anything is written: no recovery, no upgrade of
     /// its earlier fingerprint, no tab. Stored as `uml.structure`, the same project opens.
