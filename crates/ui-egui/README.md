@@ -32,6 +32,7 @@ the Diagrams explorer (`diagrams`: the model's folders and diagrams, the model b
 diagram, the New diagram dialog from its `+` and the tab strip's, a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
+or a new empty one by its name,
 nothing written until it is confirmed, then the replacement and the deletion as one undo step), the
 centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style

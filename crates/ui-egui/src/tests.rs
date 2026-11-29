@@ -10151,7 +10151,13 @@ fn defaulted(theme: ThemeKind, foreign: bool) -> (Harness<'static, Shell>, [arch
     st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(first)).unwrap();
     st.push(home.0, home.1, archforge_mof::Value::Ref(binding)).unwrap();
     let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
-    let ids = Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [0xef; 10]));
+    // A counter apart from the model's ids, for the diagram a new replacement makes.
+    let n = std::sync::atomic::AtomicU64::new(1 << 32);
+    let ids = Box::new(move || {
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_670_800_000, r)
+    });
     h.state_mut().session = Some(NOTATIONS.session_from_rows(&rows, ids).unwrap());
     h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
     h.run();
@@ -10236,13 +10242,12 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
 /// The dialog offers the diagrams that may take the default's place, the others of its element and
 /// kind, never itself nor another element's, and keeps the one chosen; Replace default and delete
 /// diagram stays off until then, its reason said under the choice and to a screen reader, and a
-/// click on it writes nothing; with no other diagram to offer, the choice says none is available
-/// (AR-646).
+/// click on it writes nothing (AR-646). Create empty replacement… follows them (AR-649).
 #[test]
 fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason() {
     use egui_kittest::kittest::{NodeT, Queryable};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        let (mut h, [sales, _, notes, _]) = defaulted(theme, false);
         let before = written(&h);
         crate::diagram_delete::open(h.state_mut(), sales);
         h.run();
@@ -10260,22 +10265,18 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
         let select = rect_of(&h, &delete_default("replacement")).center();
         click(&mut h, select);
         let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&delete_default("replacement."))).collect();
-        assert_eq!(offered, [delete_default("replacement.0"), delete_default("replacement.1")], "{theme:?}");
+        assert_eq!(offered, ["replacement.0", "replacement.1", "replacement.2"].map(delete_default), "{theme:?}");
         assert_eq!(counted(&h), [sales_n, details_n + 1, notes_n + 1, elsewhere_n], "{theme:?}: {:?}", painted(&h));
+        assert_eq!(painted_times(&h, "Create empty replacement…"), 1, "{theme:?}: the last item");
         let item = rect_of(&h, &delete_default("replacement.1")).center();
         click(&mut h, item);
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(notes), "{theme:?}");
         assert_eq!(painted_times(&h, "Sales notes"), notes_n + 1, "{theme:?}: the choice shows, beside its row in the tree");
-        // With no other diagram of sales's kind, nothing is offered and the reason says so.
-        for gone in [details, notes] {
-            h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": gone.to_string() })).unwrap();
-        }
+        // A choice gone is no choice.
+        h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": notes.to_string() })).unwrap();
         h.run();
-        let why = "sales has no other diagram of this kind to take its place.";
-        assert_eq!((painted_times(&h, "None available"), painted_times(&h, why)), (1, 1), "{theme:?}");
-        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), None, "{theme:?}: the choice gone is no choice");
-        click(&mut h, select);
-        assert!(h.state().panels.menu.is_none() && confirm(&h).description() == Some(why), "{theme:?}: no menu opens");
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), None, "{theme:?}");
+        assert!(confirm(&h).is_disabled(), "{theme:?}");
     }
 }
 
@@ -10423,18 +10424,227 @@ fn a_refused_confirm_stays_in_the_dialog_with_its_choice() {
     }
 }
 
+/// Picks Create empty replacement…, the last of the open default-deletion dialog's `offered` items.
+fn choose_create(h: &mut Harness<'static, Shell>, offered: usize) {
+    choose_replacement(h, offered - 1);
+}
+
+/// The live diagrams named `name`.
+fn diagrams_named(h: &Harness<'static, Shell>, name: &str) -> usize {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let named = |d: &archforge_mof::Obj| st.class_of(*d).ok() == Some(archforge_diagram::DIAGRAM) && crate::diagrams::diagram_name(st, *d) == name;
+    st.alive().filter(named).count()
+}
+
+/// Create empty replacement…, the select's last item, shows the new diagram's name field with the
+/// keyboard in it; while the name is blank the line under it asks for one, Replace default and
+/// delete diagram is off with that reason, and a click on it makes nothing. A name typed is
+/// previewed as the new default, turns Confirm on and is kept while another choice is tried
+/// (AR-649).
+#[test]
+fn create_empty_replacement_asks_for_a_name_and_keeps_it_across_choices() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        assert!(!ids(&h).contains(&delete_default("newName")), "{theme:?}: no field before it is asked for");
+        choose_create(&mut h, 3);
+        assert!(ids(&h).contains(&delete_default("newName")), "{theme:?}");
+        assert_eq!(painted_times(&h, "Create empty replacement…"), 1, "{theme:?}: the select shows it");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(crate::widgets::egui_id(&delete_default("newName"))), "{theme:?}");
+        let why = "Enter a name for the replacement diagram.";
+        let confirm = |h: &Harness<'static, Shell>| h.get_by_label("Replace default and delete diagram").accesskit_node().data().clone();
+        assert_eq!(painted_times(&h, why), 1, "{theme:?}");
+        assert!(confirm(&h).is_disabled() && confirm(&h).description() == Some(why), "{theme:?}");
+        let field = rect_of(&h, &delete_default("newName"));
+        assert!(rect_of(&h, &delete_default("reason")).top() >= field.bottom(), "{theme:?}: the reason under the field");
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, at);
+        assert_eq!((written(&h), h.state().diagrams.delete.is_some()), (before.clone(), true), "{theme:?}: nothing made");
+        // Spaces alone are no name.
+        click(&mut h, field.center());
+        h.event(egui::Event::Text("  ".into()));
+        h.run();
+        assert!(confirm(&h).is_disabled(), "{theme:?}");
+        h.event(egui::Event::Text("Sales 2".into()));
+        h.run();
+        let preview = "A new diagram Sales 2 becomes the default diagram of sales. Sales will be deleted.";
+        assert_eq!(painted_times(&h, preview), 1, "{theme:?}: {:?}", painted(&h));
+        assert!(ids(&h).contains(&delete_default("preview")) && !confirm(&h).is_disabled(), "{theme:?}");
+        // Another choice hides the field; Create empty replacement… again shows the name kept.
+        choose_replacement(&mut h, 0);
+        assert!(!ids(&h).contains(&delete_default("newName")), "{theme:?}");
+        assert_eq!(painted_times(&h, "Sales details becomes the default diagram of sales. Sales will be deleted."), 1, "{theme:?}");
+        choose_create(&mut h, 3);
+        assert_eq!(painted_times(&h, preview), 1, "{theme:?}: the name typed is kept");
+        assert_eq!(h.state().diagrams.delete.as_ref().map(|d| d.name.as_str()), Some("  Sales 2"), "{theme:?}");
+        assert_eq!(written(&h), before, "{theme:?}: nothing made by trying");
+    }
+}
+
+/// With no other diagram to take its place, the dialog offers a new one at once: the select shows
+/// Create empty replacement…, its one item, and the name field shows with the keyboard in it,
+/// the line under it asking for a name (AR-649).
+#[test]
+fn with_no_other_diagram_a_new_one_is_offered_at_once() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        for gone in [details, notes] {
+            h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": gone.to_string() })).unwrap();
+        }
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        assert!(ids(&h).contains(&delete_default("newName")), "{theme:?}: {:?}", ids(&h));
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(crate::widgets::egui_id(&delete_default("newName"))), "{theme:?}");
+        let why = "Enter a name for the replacement diagram.";
+        assert_eq!((painted_times(&h, "Create empty replacement…"), painted_times(&h, why)), (1, 1), "{theme:?}");
+        let select = rect_of(&h, &delete_default("replacement")).center();
+        click(&mut h, select);
+        let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&delete_default("replacement."))).collect();
+        assert_eq!(offered, [delete_default("replacement.0")], "{theme:?}: Create empty replacement… alone");
+    }
+}
+
+/// The name field owns its keys: typed text, Backspace, Delete, the arrows and Enter edit the name
+/// and leave the keyboard in it, never reaching the select, the rows or the canvas behind the
+/// dialog (AR-649).
+#[test]
+fn the_new_name_field_keeps_its_keys() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 3);
+        let field = crate::widgets::egui_id(&delete_default("newName"));
+        h.event(egui::Event::Text("Salez".into()));
+        h.run();
+        let keys = [egui::Key::Backspace, egui::Key::ArrowLeft, egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowRight, egui::Key::Enter];
+        for k in keys {
+            key(&mut h, k, egui::Modifiers::NONE);
+            assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: {k:?} leaves the keyboard in the field");
+        }
+        // Sale, then Sales at its end, its last letter deleted before the caret and typed again.
+        key(&mut h, egui::Key::End, egui::Modifiers::NONE);
+        h.event(egui::Event::Text("s".into()));
+        h.run();
+        key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        h.event(egui::Event::Text("s".into()));
+        h.run();
+        let open = h.state().diagrams.delete.clone().expect("still open");
+        assert_eq!((open.name.as_str(), open.create, open.replacement), ("Sales", true, None), "{theme:?}");
+        assert!(h.state().panels.menu.is_none(), "{theme:?}: the select's menu stays shut");
+        assert_eq!(written(&h), before, "{theme:?}: nothing behind the dialog took a key");
+    }
+}
+
+/// Replace default and delete diagram with a name makes the new empty diagram, binds it and deletes
+/// the default in one undo step: the dialog closes and the toast says so; its Undo removes the new
+/// diagram and brings back the old one and its binding (AR-649).
+#[test]
+fn confirming_a_new_replacement_makes_binds_and_deletes_as_one_undo_step() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 3);
+        h.event(egui::Event::Text(" Sales 2 ".into()));
+        h.run();
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, at);
+        let alive = |h: &Harness<'static, Shell>, d| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.by_uuid(d).is_some_and(|o| st.is_alive(o))
+        };
+        assert!(h.state().diagrams.delete.is_none() && !alive(&h, sales), "{theme:?}: closed, Sales gone");
+        assert_eq!(diagrams_named(&h, "Sales 2"), 1, "{theme:?}: made under the name typed, trimmed as New diagram trims it");
+        let bound = bound_defaults(&h);
+        let made = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            bound.iter().filter_map(|d| st.by_uuid(*d)).map(|d| crate::diagrams::diagram_name(st, d)).collect::<Vec<_>>()
+        };
+        assert_eq!(made, ["Sales 2"], "{theme:?}: the binding names it");
+        assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales deleted"), "{theme:?}");
+        assert_eq!(written(&h).0, before.0 + 1, "{theme:?}: one step");
+        let undo = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, undo);
+        assert!(alive(&h, sales) && bound_defaults(&h) == [sales], "{theme:?}: Undo brings both back");
+        assert_eq!((diagrams_named(&h, "Sales 2"), written(&h).1), (0, before.1), "{theme:?}: and removes the new diagram");
+    }
+}
+
+/// A name the engine refuses, longer than a diagram's name may be, shows its refusal in the dialog,
+/// which stays open with the name and makes nothing; editing the name clears it (AR-649).
+#[test]
+fn a_refused_new_name_stays_in_the_dialog_and_makes_nothing() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 3);
+        // Longer than the field lets anyone type, as a name set from outside it may be.
+        let long = "n".repeat(archforge_diagram::rules::MAX_NAME + 1);
+        h.state_mut().diagrams.delete.as_mut().unwrap().name = long.clone();
+        h.run();
+        let confirm = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, confirm);
+        let open = h.state().diagrams.delete.clone().expect("still open");
+        let why = open.refused.clone().expect("the refusal");
+        assert!(ids(&h).contains(&delete_default("refusal")) && painted_times(&h, &why) == 1, "{theme:?}: {why}: {:?}", painted(&h));
+        assert_eq!((open.name, written(&h), diagrams_named(&h, &long)), (long, before.clone(), 0), "{theme:?}: nothing made");
+        assert_eq!(bound_defaults(&h), [sales], "{theme:?}");
+        let field = rect_of(&h, &delete_default("newName")).center();
+        click(&mut h, field);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.refused.clone()), None, "{theme:?}: another name clears it");
+    }
+}
+
+/// The new diagram's words are the user's language's: German here (AR-649).
+#[test]
+fn a_new_replacement_speaks_the_users_language() {
+    let (mut h, [sales, ..]) = defaulted(ThemeKind::Dark, false);
+    h.state_mut().state.language = "de".into();
+    crate::diagram_delete::open(h.state_mut(), sales);
+    h.run();
+    choose_create(&mut h, 3);
+    let blank = painted(&h);
+    h.event(egui::Event::Text("Sales 2".into()));
+    h.run();
+    let named = painted(&h);
+    crate::i18n::set_language("en");
+    for text in ["Leeren Ersatz anlegen…", "Name des neuen Diagramms", "Geben Sie einen Namen für das Ersatzdiagramm ein."] {
+        assert!(blank.iter().any(|t| t == text), "{text} in {blank:?}");
+    }
+    let preview = "Ein neues Diagramm Sales 2 wird das Standarddiagramm von sales. Sales wird gelöscht.";
+    assert!(named.iter().any(|t| t == preview), "{named:?}");
+}
+
 /// In the smallest window the shell allows, and in a narrow one, the default-deletion dialog with a
 /// refusal keeps its texts above its buttons: what does not fit scrolls above them, so once scrolled
 /// to its end the replacement's line, the refusal and what Undo does show whole, inside the window,
 /// and none of them runs under Cancel deletion and Replace default and delete diagram; in English
-/// and in the longer German (AR-648).
+/// and in the longer German (AR-648), with a diagram chosen and with a new one's name field, which
+/// makes the body taller (AR-649).
 #[test]
 fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() {
-    for (size, language) in [((640.0, 400.0), "en"), ((640.0, 400.0), "de"), ((400.0, 760.0), "de")] {
+    let sizes = [((640.0, 400.0), "en"), ((640.0, 400.0), "de"), ((400.0, 760.0), "de")];
+    for ((size, language), create) in sizes.into_iter().flat_map(|s| [(s, false), (s, true)]) {
         let (mut h, [sales, ..]) = defaulted(ThemeKind::Light, false);
         crate::diagram_delete::open(h.state_mut(), sales);
         h.run();
-        choose_replacement(&mut h, 0);
+        if create {
+            choose_create(&mut h, 3);
+            h.event(egui::Event::Text("Sales 2".into()));
+            h.run();
+        } else {
+            choose_replacement(&mut h, 0);
+        }
         h.state_mut().state.language = language.into();
         h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
         let confirm = rect_of(&h, &delete_default("confirm")).center();
@@ -10453,7 +10663,8 @@ fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() 
             });
             h.run_steps(30);
         }
-        let case = format!("{size:?} {language}");
+        let case = format!("{size:?} {language} {}", if create { "new" } else { "chosen" });
+        assert_eq!(ids(&h).contains(&delete_default("newName")), create, "{case}");
         // A text the dialog paints, starting with `start`: where it is drawn and the part shown.
         let text_at = |start: &str| {
             h.output().shapes.iter().find_map(|c| match &c.shape {

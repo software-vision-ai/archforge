@@ -2353,7 +2353,8 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         click(&mut h, undo);
         assert!(alive_in(&h, details) && boxes_of(&h, details) == 1, "{theme:?}: back with its box");
         // A package's default: Delete diagram opens the default-deletion dialog, which names it
-        // and Sales and offers Sales details alone, not the ER diagram nor the default itself.
+        // and Sales and offers Sales details alone, not the ER diagram nor the default itself, then
+        // a new empty diagram.
         let undo_label = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
         let before = undo_label(&h);
         let at = rect_of(&h, &format!("workspace.diagrams.row.{default}")).center();
@@ -2365,7 +2366,9 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         let select = rect_of(&h, "workspace.diagrams.delete.default.replacement").center();
         click(&mut h, select);
         let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.diagrams.delete.default.replacement.")).collect();
-        assert_eq!(offered, ["workspace.diagrams.delete.default.replacement.0"], "{theme:?}");
+        let item = |i: usize| format!("workspace.diagrams.delete.default.replacement.{i}");
+        assert_eq!(offered, [item(0), item(1)], "{theme:?}");
+        assert_eq!(painted_times(&h, "Create empty replacement…"), 1, "{theme:?}: the last item");
         let choice = rect_of(&h, "workspace.diagrams.delete.default.replacement.0").center();
         click(&mut h, choice);
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(details), "{theme:?}");
@@ -2477,6 +2480,66 @@ fn replacing_a_default_in_the_dialog_moves_the_packages_thumbnail_until_undone()
         let undo = rect_of(&h, "workspace.toast.undo").center();
         click(&mut h, undo);
         assert!(alive_in(&h, default) && previews(&mut h, "Sales"), "{theme:?}: Undo brings Sales back");
+    }
+}
+
+/// A package whose default is its one UML structure diagram (AR-649): the default-deletion dialog
+/// offers a new empty diagram at once, and Replace default and delete diagram with the name typed
+/// makes it Sales's default, so Sales's card on Top previews it, an empty diagram, as AR-583 shows
+/// one; the toast's Undo removes it and brings Sales back to the card. In light and dark.
+#[test]
+fn a_new_empty_replacement_made_in_the_dialog_is_previewed_empty_until_undone() {
+    use egui_kittest::kittest::Queryable;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [order, default, details, _]) = deletable_diagrams(theme);
+        let (top, path) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            // Sales's one diagram, its default, shows Order.
+            s.execute("diagram.remove", &serde_json::json!({ "diagram": details.to_string() })).unwrap();
+            let place =
+                serde_json::json!({ "diagram": default.to_string(), "element": order.to_string(), "x": 0, "y": 0, "width": 240, "height": 72 });
+            s.execute("diagram.place", &place).unwrap();
+            let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Top" });
+            let top = id(s.execute("diagram.add", &p).unwrap().value);
+            let st = s.doc();
+            let sales = st.uuid(archforge_ui_egui::diagrams::owner_of(st, st.by_uuid(default).unwrap()).unwrap()).unwrap();
+            let path = format!("{} › Sales", archforge_core::name_of(st, st.by_uuid(root).unwrap()));
+            let at = serde_json::json!({ "diagram": top.to_string(), "element": sales.to_string(), "x": 120, "y": 160, "width": 400, "height": 260 });
+            s.execute("diagram.place", &at).unwrap();
+            (top, path)
+        };
+        // What Sales's card on Top previews, as a screen reader hears it, and whether it says the
+        // diagram is empty.
+        let previews = |h: &mut Harness<'static, Shell>, d: &str| {
+            archforge_ui_egui::canvas::open(h.state_mut(), top);
+            h.state_mut().canvas.fit_pending = false;
+            (h.state_mut().canvas.zoom, h.state_mut().canvas.pan) = (1.0, egui::Vec2::ZERO);
+            h.run();
+            (h.query_all_by_label(&format!("Diagram preview of {d}, owned by {path}")).next().is_some(), painted_times(h, "Empty diagram"))
+        };
+        assert_eq!(previews(&mut h, "Sales"), (true, 0), "{theme:?}: the default first");
+        let at = rect_of(&h, &format!("workspace.diagrams.row.{default}")).center();
+        right_click(&mut h, at);
+        let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
+        click(&mut h, item);
+        assert!(ids(&h).contains(&"workspace.diagrams.delete.default.newName".to_string()), "{theme:?}: offered at once");
+        h.event(egui::Event::Text("Sales overview".into()));
+        h.run();
+        let confirm = rect_of(&h, "workspace.diagrams.delete.default.confirm").center();
+        click(&mut h, confirm);
+        assert!(h.state().diagrams.delete.is_none() && !alive_in(&h, default), "{theme:?}");
+        assert_eq!(previews(&mut h, "Sales overview"), (true, 1), "{theme:?}: the new default, empty");
+        let undo = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, undo);
+        assert!(alive_in(&h, default) && previews(&mut h, "Sales") == (true, 0), "{theme:?}: Undo brings Sales back");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let named = |d: &archforge_mof::Obj| archforge_ui_egui::diagrams::diagram_name(st, *d) == "Sales overview";
+        assert!(
+            !st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM)).any(|d| named(&d)),
+            "{theme:?}: and the new one goes"
+        );
     }
 }
 
