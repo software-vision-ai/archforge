@@ -761,7 +761,7 @@ fn each_notation_says_what_a_removal_of_its_own_does() {
         let st = h.state().session.as_ref().unwrap().doc();
         let o = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
         let said = uml_ui::UmlUi.before_removal(st, &[o(&gens[1])]);
-        let want = Removal { went: vec!["Kinds".into()], after: Some("settled now constrains Payment only".into()) };
+        let want = Removal { went: vec!["Kinds".into()], after: Some("settled now constrains Payment only".into()), handed_up: Vec::new() };
         assert_eq!(said, want, "{theme:?}");
         let text = uml_ui::UmlUi.removed_text("Generalization", &said);
         assert_eq!(text, "Generalization removed · Kinds had no other member and went too", "{theme:?}");

@@ -176,6 +176,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · aninhado e
 str		Nested classifiers · {n}	Classificadores aninhados · {n}
 str		Add nested classifier	Adicionar classificador aninhado
 plural		{n} nested classifier goes with it: {names}.	{n} classificador aninhado vai com ele: {names}.|{n} classificadores aninhados vão com ele: {names}.
+plural		{n} diagram moves to {parent}.	{n} diagrama passa para {parent}.|{n} diagramas passam para {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Nenhum ainda. Adicione um aqui ou em Modelos ▸ Novo dentro de {name}; ambos oferecem os mesmos tipos.
 str		New	Novo
 str		New in {name}	Novo em {name}

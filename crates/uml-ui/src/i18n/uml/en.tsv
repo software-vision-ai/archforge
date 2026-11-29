@@ -175,6 +175,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · nested in 
 str		Nested classifiers · {n}	Nested classifiers · {n}
 str		Add nested classifier	Add nested classifier
 plural		{n} nested classifier goes with it: {names}.	{n} nested classifier goes with it: {names}.|{n} nested classifiers go with it: {names}.
+plural		{n} diagram moves to {parent}.	{n} diagram moves to {parent}.|{n} diagrams move to {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.
 str		New	New
 str		New in {name}	New in {name}

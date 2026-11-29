@@ -1013,6 +1013,10 @@ fn counts(answer: &Json) -> (u64, u64, u64, u64) {
 /// diagrams, and the one binding that went, its own; the binding of a package it hands up stays
 /// and is not counted. Removed with one of its classes, the class is no longer counted as handed
 /// up, and its association is counted as gone. Each answer is the same after Undo and Redo (AR-675).
+/// What `diagrams_handed_up` works out before each removal is what it hands up (AR-677): Orders's
+/// two diagrams to Sales; with Lines removed too, its diagram to Sales as well, past Orders; with
+/// Sales removed too, all of them to the root package above Sales, once it has a diagram to be its
+/// default; a nested package with no diagram hands none up.
 #[test]
 fn a_nested_package_removed_reports_what_it_handed_up_and_its_one_binding() {
     let mut s = session();
@@ -1035,6 +1039,23 @@ fn a_nested_package_removed_reports_what_it_handed_up_and_its_one_binding() {
     let answer = removal(&mut s, &[&orders, &order]);
     assert_eq!(counts(&answer), (2, 2, 1, 1), "{answer}");
     assert_eq!(problems(s.doc()), []);
+    s.undo().unwrap();
+    // Worked out before, the diagrams handed up are those each removal moves, by the package that
+    // takes them.
+    let above = archforge_uml::commands::package_of(s.doc(), obj(&s, &sales)).expect("Sales sits in the root package");
+    let root = s.doc().uuid(above).unwrap().to_string();
+    run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": root, "name": "Model" }));
+    let empty = run(&mut s, "uml.package.add", json!({ "name": "Empty", "parent": sales }));
+    let at = obj(&s, &sales);
+    let cases =
+        [(vec![&orders], vec![(at, 2)]), (vec![&orders, &lines], vec![(at, 3)]), (vec![&orders, &sales], vec![(above, 3)]), (vec![&empty], vec![])];
+    for (ids, want) in cases {
+        let objs: Vec<_> = ids.iter().map(|id| obj(&s, id)).collect();
+        assert_eq!(archforge_uml::commands::diagrams_handed_up(s.doc(), &objs), want, "{ids:?}");
+        let answer = removal(&mut s, &ids.iter().map(|id| id.as_str()).collect::<Vec<_>>());
+        assert_eq!(answer["moved_diagrams"], want.iter().map(|(_, n)| n).sum::<usize>(), "{ids:?}: {answer}");
+        s.undo().unwrap();
+    }
 }
 
 /// A package with no parent removed hands nothing up and reports every binding in it and every

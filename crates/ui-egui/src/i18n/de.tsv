@@ -931,6 +931,8 @@ plural		{n} element	{n} Element|{n} Elemente
 str		{what} removed	{what} entfernt
 # Pakete
 str		{name} removed; what it held moved to {parent}	{name} entfernt; der Inhalt wurde nach {parent} verschoben
+plural		{n} diagram moved to {parent}	{n} Diagramm nach {parent} verschoben|{n} Diagramme nach {parent} verschoben
+plural		{n} relationship removed	{n} Beziehung entfernt|{n} Beziehungen entfernt
 # Wörter für das, was das Metamodell benennt
 str		Applies to	Gilt für
 str		Body	Text

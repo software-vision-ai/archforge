@@ -257,6 +257,107 @@ fn a_nested_package_s_delete_dialog_counts_only_what_goes_with_the_package() {
     }
 }
 
+/// A nested package's removal says what it handed up and what went (AR-677): from Models with
+/// nothing going along it goes at once, its toast counting the diagrams it handed up to its parent,
+/// one and then two, in English and German; with dependencies on it the dialog asks, previews the
+/// diagrams that move beside the relationships that go, and once confirmed the toast counts both.
+/// Each time one Undo brings the package back with what it held, its diagrams and the dependencies.
+/// In light and dark.
+#[test]
+fn a_nested_package_s_removal_counts_the_diagrams_it_hands_up_and_the_relationships_that_go() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        let [payment, order] = ["Payment", "Order"].map(|n| named(&h, archforge_uml::CLASS, n).to_string());
+        let (pkg, outer) = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let p = archforge_uml::commands::package_of(st, st.by_uuid(archforge_mof::Uuid::parse(&payment).unwrap()).unwrap()).unwrap();
+            (st.uuid(p).unwrap().to_string(), archforge_core::name_of(st, p))
+        };
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let billing = run("uml.package.add", serde_json::json!({ "parent": pkg, "name": "Billing" }));
+        let invoice = run("uml.class.add", serde_json::json!({ "package": billing, "name": "Invoice" }));
+        let diagram = |name: &str| serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": billing, "name": name });
+        let mut diagrams = vec![run("diagram.add", diagram("Billing"))];
+        let remove = |h: &mut Harness<'static, Shell>| {
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [billing] })).unwrap();
+            h.run();
+            archforge_ui_egui::explorer::remove_selection(h.state_mut());
+            h.run();
+        };
+        let toast = |h: &Harness<'static, Shell>| h.state().canvas.toast.as_ref().map(|t| (t.text.clone(), t.undo_label.is_some()));
+        // Billing holds Invoice and its diagrams again, which Undo brings back.
+        let back = |h: &mut Harness<'static, Shell>, diagrams: &[String], language: &str| {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.state_mut().canvas.toast = None;
+            h.run();
+            let st = h.state().session.as_ref().unwrap().doc();
+            let o = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+            assert_eq!(archforge_uml::commands::package_of(st, o(&invoice)), Some(o(&billing)), "{theme:?}, {language}: Invoice back in Billing");
+            let held: Vec<_> = diagrams.iter().map(|d| o(d)).collect();
+            assert_eq!(archforge_diagram::views_of(st, o(&billing)).0, held, "{theme:?}, {language}: its diagrams back with it");
+        };
+        for (language, one, two) in [("en", "1 diagram moved to", "2 diagrams moved to"), ("de", "1 Diagramm nach", "2 Diagramme nach")] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            let lead = archforge_ui_egui::i18n::fmt(
+                &archforge_ui_egui::i18n::tr("{name} removed; what it held moved to {parent}"),
+                &[("name", "Billing"), ("parent", &outer)],
+            );
+            let moved = |count: &str| if language == "de" { format!("{count} {outer} verschoben") } else { format!("{count} {outer}") };
+            for count in [one, two] {
+                if count == two {
+                    let s = h.state_mut().session.as_mut().unwrap();
+                    diagrams.push(s.execute("diagram.add", &diagram("Billing detail")).unwrap().value["id"].as_str().unwrap().to_string());
+                }
+                remove(&mut h);
+                assert!(h.state().explorer.delete.is_none(), "{theme:?}, {language}: nothing goes with it, so nothing is asked");
+                let want = format!("{lead} · {}", moved(count));
+                assert_eq!(toast(&h), Some((want.clone(), true)), "{theme:?}, {language}");
+                assert!(painted_has(&h, &want), "{theme:?}, {language}: {:?}", painted(&h));
+                back(&mut h, &diagrams, language);
+                if count == two {
+                    // The second diagram's adding undone too, for the next language.
+                    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+                    diagrams.pop();
+                }
+            }
+        }
+        // Two dependencies on Billing make Models ask: the dialog says they go and the two diagrams
+        // move, and the toast counts both once confirmed.
+        let s = h.state_mut().session.as_mut().unwrap();
+        diagrams.push(s.execute("diagram.add", &diagram("Billing detail")).unwrap().value["id"].as_str().unwrap().to_string());
+        let dependencies = [&payment, &order].map(|client| {
+            let p = serde_json::json!({ "client": client, "supplier": billing });
+            s.execute("uml.dependency.add", &p).unwrap().value["id"].as_str().unwrap().to_string()
+        });
+        for (language, preview, counts) in [
+            ("en", format!("2 diagrams move to {outer}."), format!("2 diagrams moved to {outer} · 2 relationships removed")),
+            ("de", format!("2 Diagramme werden nach {outer} verschoben."), format!("2 Diagramme nach {outer} verschoben · 2 Beziehungen entfernt")),
+        ] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            remove(&mut h);
+            let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}, {language}: the dependencies make Models ask"));
+            assert_eq!(asked.handed_up, [preview.as_str()], "{theme:?}, {language}");
+            assert!(painted_has(&h, &preview), "{theme:?}, {language}: {:?}", painted(&h));
+            let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
+            click(&mut h, at);
+            let lead = archforge_ui_egui::i18n::fmt(
+                &archforge_ui_egui::i18n::tr("{name} removed; what it held moved to {parent}"),
+                &[("name", "Billing"), ("parent", &outer)],
+            );
+            assert_eq!(toast(&h), Some((format!("{lead} · {counts}"), true)), "{theme:?}, {language}");
+            back(&mut h, &diagrams, language);
+            let st = h.state().session.as_ref().unwrap().doc();
+            let alive = |id: &String| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).is_some_and(|o| st.is_alive(o));
+            assert!(dependencies.iter().all(alive), "{theme:?}, {language}: both dependencies back");
+        }
+        h.state_mut().state.language = "en".into();
+        h.run();
+    }
+}
+
 /// A nested package removed from Models goes at once, what it holds moved up, only while nothing
 /// goes with it: with a dependency on it from Payment, Models asks first and says the dependency
 /// goes, as Delete from the model does, and nothing is removed unasked; an empty nested package

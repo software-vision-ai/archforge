@@ -176,6 +176,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · imbriqué 
 str		Nested classifiers · {n}	Classificateurs imbriqués · {n}
 str		Add nested classifier	Ajouter un classificateur imbriqué
 plural		{n} nested classifier goes with it: {names}.	{n} classificateur imbriqué part avec lui : {names}.|{n} classificateurs imbriqués partent avec lui : {names}.
+plural		{n} diagram moves to {parent}.	{n} diagramme est déplacé vers {parent}.|{n} diagrammes sont déplacés vers {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Aucun pour l’instant. Ajoutez-en un ici ou depuis Modèles ▸ Nouveau dans {name} ; les deux proposent les mêmes sortes.
 str		New	Nouveau
 str		New in {name}	Nouveau dans {name}

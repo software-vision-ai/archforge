@@ -176,6 +176,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · {owner} �
 str		Nested classifiers · {n}	入れ子の分類子 · {n}
 str		Add nested classifier	入れ子の分類子を追加
 plural		{n} nested classifier goes with it: {names}.	{n} 個の入れ子の分類子も一緒に削除されます：{names}。
+plural		{n} diagram moves to {parent}.	{n} 個の図が {parent} に移動します。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	まだありません。ここか、モデル ▸ {name} の中に新規作成から追加します。どちらも同じ種類を提供します。
 str		New	新規
 str		New in {name}	{name} に新規

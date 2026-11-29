@@ -359,7 +359,9 @@ fn renames(shell: &Shell, obj: Obj) -> bool {
 
 /// Removes the selection: at once when nothing else goes with it and no diagram shows it, else
 /// after the dialog, which counts the diagrams that show it as the canvas's Delete from the model
-/// does ([`crate::editing::diagrams_showing`]).
+/// does ([`crate::editing::diagrams_showing`]). An element that hands what it holds up goes at once
+/// when nothing goes with it, its toast saying where and counting what moved and went
+/// ([`handed_up_text`]).
 pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;
@@ -389,14 +391,8 @@ pub fn remove_selection(shell: &mut Shell) {
         let held = ui.is_some_and(|u| u.has_children(store, obj));
         let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
         match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
-            Ok(_) => {
-                let text = if held {
-                    fmt(&tr("{name} removed; what it held moved to {parent}"), &[("name", &name), ("parent", &to)])
-                } else {
-                    fmt(&tr("{name} removed"), &[("name", &name)])
-                };
-                let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
-                shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
+            Ok(answer) => {
+                handed_up_toast(shell, handed_up_text(&name, &to, held, &answer));
                 crate::notation_ui::say_after(shell, removal.after, &name);
             }
             Err(e) => shell.explorer.notice = Some(e),
@@ -424,7 +420,36 @@ pub fn remove_selection(shell: &mut Shell) {
         diagrams,
         node: None,
         hands_to,
+        handed_up: crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]).handed_up,
     });
+}
+
+/// The toast once `name` was removed and its notation handed what it held up to `parent`: that it
+/// went, and where what it held went when it `held` anything, then how many diagrams moved there
+/// and how many relationships went, as `element.remove` counted them in its `answer`
+/// (`moved_diagrams`, `relationships`), each said only when there is one.
+fn handed_up_text(name: &str, parent: &str, held: bool, answer: &serde_json::Value) -> String {
+    let count = |key: &str| answer[key].as_u64().unwrap_or_default();
+    let mut said = vec![if held {
+        fmt(&tr("{name} removed; what it held moved to {parent}"), &[("name", name), ("parent", parent)])
+    } else {
+        fmt(&tr("{name} removed"), &[("name", name)])
+    }];
+    let diagrams = count("moved_diagrams");
+    if diagrams > 0 {
+        said.push(fmt(&trn("{n} diagram moved to {parent}", "{n} diagrams moved to {parent}", diagrams), &[("parent", parent)]));
+    }
+    let relationships = count("relationships");
+    if relationships > 0 {
+        said.push(trn("{n} relationship removed", "{n} relationships removed", relationships));
+    }
+    said.join(" · ")
+}
+
+/// Shows `text`, what a removal that handed what it held up did, as the toast, with Undo.
+fn handed_up_toast(shell: &mut Shell, text: String) {
+    let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
+    shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
 }
 
 /// Drops what the store no longer has, so a rename or a dialog never points at a gone element.
@@ -1277,6 +1302,9 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     });
 }
 
+/// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
+/// goes with it, what happens to what it holds and what it hands up, then its buttons, which carry
+/// the removal out, or take it off the diagram alone, or close the dialog, as Escape does.
 fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, d: &Delete) {
     let mut lines: Vec<String> = Vec::new();
     if d.diagrams > 0 {
@@ -1288,6 +1316,8 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
         Some((parent, _)) => fmt(&tr("What it holds moves to {parent}."), &[("parent", parent)]),
         None => tr("What it holds goes with it."),
     });
+    // What it hands up, as its notation counts and words it.
+    lines.extend(d.handed_up.iter().cloned());
     let size = vec2(440.0_f32.min(window.width() - 32.0), 110.0 + lines.len() as f32 * 20.0);
     let dialog = Rect::from_center_size(window.center(), size);
     ux::shadow(paint, dialog, 10.0, p.shadow);
@@ -1320,17 +1350,11 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
                     crate::notation_ui::before_removal(shell.notation_uis, store, &objs)
                 });
                 match run(shell, "element.remove", json!({ "ids": ids })) {
-                    Ok(_) => match &d.hands_to {
+                    Ok(answer) => match &d.hands_to {
                         // What an element nested in another held moved up: the toast says where,
-                        // with Undo.
+                        // with the counts and Undo.
                         Some((parent, held)) => {
-                            let text = if *held {
-                                fmt(&tr("{name} removed; what it held moved to {parent}"), &[("name", &d.name), ("parent", parent)])
-                            } else {
-                                fmt(&tr("{name} removed"), &[("name", &d.name)])
-                            };
-                            let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
-                            shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
+                            handed_up_toast(shell, handed_up_text(&d.name, parent, *held, &answer));
                             crate::notation_ui::say_after(shell, removal.after, &d.name);
                         }
                         None => crate::notation_ui::say_after(shell, removal.after, &fmt(&tr("{name} deleted"), &[("name", &d.name)])),

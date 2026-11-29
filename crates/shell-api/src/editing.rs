@@ -235,8 +235,13 @@ pub fn ask_delete_cx(cx: &mut Ctx, node: Uuid, element: Uuid) {
 
 /// [`ask_delete_cx`] for an element selected on the diagram by its card `node`, or with none by a
 /// line alone (an element whose card is not on the diagram): the dialog then offers no removal
-/// from the diagram, as the line's own Delete does that. The shell opens the dialog once the call
-/// that asked returns ([`Request::AskDelete`]).
+/// from the diagram, as the line's own Delete does that. The dialog says what goes with it and
+/// what it hands up as its notation words them ([`NotationUi::consequences`],
+/// [`Removal::handed_up`]). The shell opens the dialog once the call that asked returns
+/// ([`Request::AskDelete`]).
+///
+/// [`NotationUi::consequences`]: crate::notation_ui::NotationUi::consequences
+/// [`Removal::handed_up`]: crate::notation_ui::Removal::handed_up
 pub fn ask_delete_of(cx: &mut Ctx, node: Option<Uuid>, element: Uuid) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(element) else { return };
@@ -261,6 +266,7 @@ pub fn ask_delete_of(cx: &mut Ctx, node: Option<Uuid>, element: Uuid) {
         diagrams,
         node,
         hands_to,
+        handed_up: crate::notation_ui::before_removal(cx.notation_uis, store, &[e]).handed_up,
     }));
     cx.canvas.menu = None;
 }

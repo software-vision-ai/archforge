@@ -638,7 +638,9 @@ Removed from **Models**, it goes at once unless something goes with the package 
 dependency on it or a stereotype applied to it; then Archforge asks first. It counts only the
 relationships that go with the package itself; the relationships of what it hands up stay.
 Its UML structure diagrams go up too, as more diagrams of the package around it, whose default
-diagram stays. When packages around it are removed at the same time, its UML structure diagrams go
+diagram stays. The message after the removal counts the diagrams that moved up and the
+relationships that went, and its **Undo** brings all of it back; when Archforge asks first, it
+counts the diagrams that will move up as well. When packages around it are removed at the same time, its UML structure diagrams go
 to the first package above all of them that stays, even past a package that is only moved up. When
 the package that would take them has no diagram yet, or no valid default diagram, the package is
 kept and the message names that package: create a UML structure diagram for it, which becomes its
