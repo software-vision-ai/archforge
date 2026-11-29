@@ -622,6 +622,42 @@ fn removing_an_element_takes_its_views_and_undo_brings_them_back() {
     assert_eq!(problems(&st), Vec::<String>::new());
 }
 
+/// The diagrams `defaults::replacements` offers for a default are exactly those `diagram.remove`
+/// takes as its `replacement_diagram`: of the same element and kind, alive, other than the default;
+/// not one of another kind, of another element or of none, nor the default itself.
+#[test]
+fn the_replacements_offered_are_exactly_those_the_removal_takes() {
+    let mut st = store();
+    let m = model(&mut st);
+    let other = st.create(PACKAGE).unwrap();
+    let default = defaults::new_diagram_bound(&mut st, "toy.class", "first", Some(m.package), None, true).unwrap();
+    let mut made = |kind: &str, name: &str, of: Option<Obj>| commands::new_diagram(&mut st, kind, name, of, None).unwrap();
+    let (second, third) = (made("toy.class", "second", Some(m.package)), made("toy.class", "third", Some(m.package)));
+    let others =
+        [made("toy.other", "of another kind", Some(m.package)), made("toy.class", "of another", Some(other)), made("toy.class", "of none", None)];
+    let gone = made("toy.class", "gone", Some(m.package));
+    st.destroy(gone).unwrap();
+    assert_eq!(defaults::replacements(&st, default), vec![second, third]);
+    assert_eq!(defaults::replacements(&st, others[2]), Vec::<Obj>::new(), "a diagram of no element has none");
+    let mut s: S = Session::new(registry(), st, 1, Options::default());
+    let offered = defaults::replacements(s.doc(), default);
+    let diagrams: Vec<Obj> = s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(DIAGRAM)).collect();
+    assert_eq!(diagrams.len(), 6);
+    for r in diagrams {
+        let at = s.token();
+        let p = json!({
+            "diagram": id(s.doc(), default),
+            "replacement_diagram": id(s.doc(), r),
+            "expected_revision": { "history": at.history, "revision": at.revision },
+        });
+        let taken = s.execute("diagram.remove", &p).is_ok();
+        assert_eq!(taken, offered.contains(&r), "{p}");
+        if taken {
+            s.undo().unwrap();
+        }
+    }
+}
+
 #[test]
 fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() {
     let (mut s, m) = session();

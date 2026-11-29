@@ -25,6 +25,7 @@ mod clock;
 pub mod close_ask;
 pub mod control;
 mod cx;
+pub mod diagram_delete;
 pub mod diagrams;
 mod edit_menu;
 pub mod editing;

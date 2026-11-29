@@ -158,10 +158,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         }
         right_rail(shell, ui, &p, cols.rail);
         status_bar(shell, ui, &p, status);
-        // Over everything: the explorer's dialog and the New diagram dialog, when they ask.
+        // Over everything: the explorer's dialog, the New diagram dialog and the default-deletion
+        // dialog, when they ask.
         crate::explorer::delete_dialog(shell, ui, &p);
         crate::chat_delete::dialog(shell, ui, &p);
         crate::diagrams::new_dialog(shell, ui, &p);
+        crate::diagram_delete::dialog(shell, ui, &p);
     });
 }
 

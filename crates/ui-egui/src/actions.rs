@@ -347,7 +347,7 @@ pub(crate) fn free(shell: &Shell) -> bool {
         && shell.generate.is_none()
         && shell.new_project.is_none()
         && shell.versions.dialog.is_none();
-    window && shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && shell.diagrams.new.is_none()
+    window && shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && !shell.diagrams.dialog_open()
 }
 
 /// Redo's second key, ⌘Y (Ctrl Y), which no menu shows.

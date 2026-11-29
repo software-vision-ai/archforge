@@ -925,6 +925,17 @@ str		Show in diagram	Show in diagram
 str		No diagram shows it yet	No diagram shows it yet
 str		Delete from model	Delete from model
 str		Delete diagram	Delete diagram
+str		Delete {name}?	Delete {name}?
+str		This is the default diagram of {owner}.	This is the default diagram of {owner}.
+str		Choose its replacement before deleting it. {owner} and its model elements stay.	Choose its replacement before deleting it. {owner} and its model elements stay.
+str		Replacement	Replacement
+str		Choose a diagram	Choose a diagram
+str		None available	None available
+str		Choose the diagram that takes its place.	Choose the diagram that takes its place.
+str		{owner} has no other diagram of this kind to take its place.	{owner} has no other diagram of this kind to take its place.
+str		Replacement and deletion are one action. Undo restores {name} and its default.	Replacement and deletion are one action. Undo restores {name} and its default.
+str		Cancel deletion	Cancel deletion
+str		Replace default and delete diagram	Replace default and delete diagram
 str		A skill is removed from its tab	A skill is removed from its tab
 plural		{n} element	{n} element|{n} elements
 str		{what} removed	{what} removed
