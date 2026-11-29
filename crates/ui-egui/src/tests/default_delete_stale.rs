@@ -45,6 +45,11 @@ fn model(h: &Harness<'static, Shell>) -> (std::sync::Arc<archforge_mof::rows::Ro
 /// The project read again, as after another hand wrote it, with the diagram `d` of the package
 /// named `of` and the default binding's owner the one named `owner`; no frame drawn yet.
 fn reread(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, owner: &str) {
+    reread_and(h, d, of, owner, |_| {});
+}
+
+/// [`reread`], with `edit` written too, after the moves.
+fn reread_and(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, owner: &str, edit: impl FnOnce(&mut archforge_mof::Store)) {
     use archforge_diagram::default_diagram_binding::OWNER_ELEMENT;
     let (tables, junctions) = NOTATIONS.storage();
     let mut st = NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [0xdd; 10]))).unwrap();
@@ -54,6 +59,7 @@ fn reread(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, own
     st.set(diagram, archforge_diagram::diagram::ELEMENT, archforge_mof::Value::Ref(of)).unwrap();
     let binding = archforge_diagram::defaults::bindings(&st)[0];
     st.set(binding, OWNER_ELEMENT, archforge_mof::Value::Ref(owner)).unwrap();
+    edit(&mut st);
     let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
     let n = std::sync::atomic::AtomicU64::new(2 << 32);
     let ids = Box::new(move || {
@@ -66,8 +72,8 @@ fn reread(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, own
 
 /// The replacement chosen, removed by an agent before Confirm, is cleared and the line under the
 /// select says so, as Confirm's reason and to a screen reader; the dialog stays open on Sales, the
-/// keyboard back on the select, also when no other diagram is left and the name field would take it,
-/// and the dialog writes nothing (AR-652).
+/// keyboard back on the select, also when the name field was about to take it, and the dialog
+/// writes nothing (AR-652).
 #[test]
 fn a_replacement_removed_before_confirm_is_cleared_and_said() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -94,40 +100,43 @@ fn a_replacement_removed_before_confirm_is_cleared_and_said() {
         click(&mut h, select);
         assert_eq!(offered(&h), 2, "{theme:?}: Sales notes and Create empty replacement… are left");
         assert!(alive(&h, sales) && model(&h) == after, "{theme:?}: Sales stays, nothing written");
-        // Opened again on Sales notes chosen, which goes before the first frame: none is left.
+        // Opened again with no other diagram, the name field about to take the keyboard, and Sales
+        // moved before the first frame: the select takes it.
         key(&mut h, Key::Escape, Modifiers::NONE);
-        crate::diagram_delete::open(h.state_mut(), sales);
-        h.state_mut().diagrams.delete.as_mut().unwrap().replacement = Some(notes);
         agent(&mut h, "diagram.remove", json!({ "diagram": notes.to_string() }));
+        crate::diagram_delete::open(h.state_mut(), sales);
+        reread(&mut h, sales, "other", "other");
         h.run();
-        let why = "Sales notes is no longer available. Choose another owned diagram or create an empty replacement.";
-        assert!(ids(&h).contains(&delete_default("newName")) && painted_times(&h, why) == 1, "{theme:?}: {:?}", painted(&h));
+        assert!(ids(&h).contains(&delete_default("newName")), "{theme:?}: {:?}", ids(&h));
         assert_eq!(on(&h).as_deref(), Some("replacement"), "{theme:?}: the select keeps the keyboard");
     }
 }
 
 /// When the diagram is no longer anyone's default by Confirm, as an agent's Undo leaves Sales
-/// details, the dialog stays open and says so: a Confirm in that frame does nothing, the select
-/// goes and Delete diagram deletes it alone once pressed again, as one undo step (AR-652).
+/// details, the dialog stays open and says so: an Enter in that frame presses nothing, the select
+/// goes and its open menu with it, and Delete diagram deletes it alone once pressed again, as one
+/// undo step (AR-652).
 #[test]
 fn a_diagram_no_longer_default_is_offered_a_plain_delete() {
     use egui_kittest::kittest::{NodeT, Queryable};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, [sales, details, ..]) = defaulted(theme, false);
+        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        agent(&mut h, "diagram.remove", json!({ "diagram": notes.to_string() }));
         let at = token(&h);
         agent(&mut h, "diagram.remove", json!({ "diagram": sales.to_string(), "replacement_diagram": details.to_string(), "expected_revision": at }));
         crate::diagram_delete::open(h.state_mut(), details);
         h.run();
-        choose_replacement(&mut h, 0);
-        for _ in 0..2 {
-            key(&mut h, Key::Tab, Modifiers::NONE);
-        }
-        assert_eq!(on(&h).as_deref(), Some("confirm"), "{theme:?}");
+        h.event(egui::Event::Text("Sales 3".into()));
+        h.run();
+        let select = rect_of(&h, &delete_default("replacement")).center();
+        click(&mut h, select);
+        assert!(h.state().panels.menu.is_some(), "{theme:?}: Create empty replacement… alone in it");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         let after = model(&h);
         // Enter in the frame that finds the change presses nothing.
         enter_now(&mut h);
         assert_eq!(h.state().diagrams.delete.as_ref().map(|d| d.diagram), Some(details), "{theme:?}: still open");
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: no menu left of a select not drawn");
         assert!(alive(&h, details) && model(&h) == after, "{theme:?}: nothing written");
         let said = "Sales details is no longer the default diagram of any element. It can be deleted without a replacement.";
         assert_eq!(painted_times(&h, said), 1, "{theme:?}: {:?}", painted(&h));
@@ -273,5 +282,86 @@ fn an_owner_moved_while_open_refreshes_the_dialog_and_keeps_the_name() {
         click(&mut h, confirm);
         assert!(!alive(&h, sales) && [details, notes, elsewhere].iter().all(|d| alive(&h, *d)), "{theme:?}: Sales alone goes");
         assert_eq!((diagrams_named(&h, "Sales 2"), written(&h).0), (1, after.1.0 + 1), "{theme:?}: one step");
+    }
+}
+
+/// A click on a row of the open menu let go after an agent removed the row before it picks
+/// nothing: the menu of rows no longer shown goes with its pending pick, and the dialog stays open
+/// with nothing chosen and nothing written (AR-652).
+#[test]
+fn a_menu_row_let_go_after_the_list_changed_picks_nothing() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        let select = rect_of(&h, &delete_default("replacement")).center();
+        click(&mut h, select);
+        let (at, primary, none) = (rect_of(&h, &delete_default("replacement.0")).center(), egui::PointerButton::Primary, Modifiers::NONE);
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: true, modifiers: none });
+        h.run();
+        agent(&mut h, "diagram.remove", json!({ "diagram": details.to_string() }));
+        let after = model(&h);
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: false, modifiers: none });
+        h.run();
+        let open = h.state().diagrams.delete.clone().expect("still open");
+        assert_eq!((open.replacement, open.create, h.state().panels.menu), (None, false, None), "{theme:?}: Sales notes not taken");
+        assert_eq!(model(&h), after, "{theme:?}: nothing written");
+    }
+}
+
+/// Sales moved, with its default, to another package now of the name its own had, its own renamed:
+/// the dialog tells the two apart by their identity, says so and offers the new owner's diagrams
+/// (AR-652).
+#[test]
+fn an_owner_of_the_same_name_is_another_owner() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        reread_and(&mut h, sales, "other", "other", |st| {
+            let named = |st: &archforge_mof::Store, name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
+            let (sales, other) = (named(st, "sales"), named(st, "other"));
+            st.set(sales, archforge_mof::toy::NAMED_ELEMENT_NAME, archforge_mof::Value::str("sales old")).unwrap();
+            st.set(other, archforge_mof::toy::NAMED_ELEMENT_NAME, archforge_mof::Value::str("sales")).unwrap();
+        });
+        h.run();
+        let said = "Sales is now the default diagram of sales. Check its replacement before confirming.";
+        assert_eq!(painted_times(&h, said), 1, "{theme:?}: {:?}", painted(&h));
+        let select = rect_of(&h, &delete_default("replacement")).center();
+        click(&mut h, select);
+        let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&delete_default("replacement."))).collect();
+        assert_eq!(offered, ["replacement.0", "replacement.1"].map(delete_default), "{theme:?}: Elsewhere, then a new one");
+    }
+}
+
+/// A name typed, then the last other diagram chosen and removed by an agent: the choice is
+/// cleared and said, Confirm stays off and no new diagram is asked for in the user's stead; the
+/// name is kept, and picking Create empty replacement… asks for it with that name (AR-652).
+#[test]
+fn the_last_choice_gone_asks_for_a_choice_not_a_new_diagram() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        agent(&mut h, "diagram.remove", json!({ "diagram": details.to_string() }));
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 2);
+        h.event(egui::Event::Text("Sales 2".into()));
+        h.run();
+        choose_replacement(&mut h, 0);
+        agent(&mut h, "diagram.remove", json!({ "diagram": notes.to_string() }));
+        let after = model(&h);
+        h.run();
+        let open = h.state().diagrams.delete.clone().expect("still open");
+        assert_eq!((open.replacement, open.create, open.name.as_str()), (None, false, "Sales 2"), "{theme:?}");
+        let why = "Sales notes is no longer available. Choose another owned diagram or create an empty replacement.";
+        let confirm = h.get_by_label("Replace default and delete diagram").accesskit_node().data().clone();
+        assert!(confirm.is_disabled() && confirm.description() == Some(why), "{theme:?}: {confirm:?}");
+        assert!(!ids(&h).contains(&delete_default("newName")), "{theme:?}: no new diagram asked for");
+        choose_create(&mut h, 1);
+        let preview = "A new diagram Sales 2 becomes the default diagram of sales. Sales will be deleted.";
+        assert_eq!(painted_times(&h, preview), 1, "{theme:?}: {:?}", painted(&h));
+        assert_eq!(model(&h), after, "{theme:?}: nothing written");
     }
 }
