@@ -1347,6 +1347,65 @@ fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clic
     assert_eq!(open_package(&h), chain[first_shown - 2], "… leads to the nearest folded ancestor");
 }
 
+/// The path bar's buttons and a package card's Open are read out by where they lead: each ancestor
+/// by its package's name, … as the packages it folds, Open with its package's name, and each one's
+/// hover text describes it. Six packages deep with long names, Orders selected on the deepest one's
+/// diagram; in English and German, light and dark.
+#[test]
+fn the_path_bar_and_open_say_their_packages_to_a_screen_reader() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1400.0, 900.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (names, deepest, orders, card) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let mut names = vec![archforge_core::name_of(s.doc(), s.doc().by_uuid(root).unwrap())];
+            let mut parent = String::new();
+            for i in 0..6 {
+                let name = format!("Package with a long name {i}");
+                parent = id(s.execute("uml.package.add", &serde_json::json!({ "name": name, "parent": parent })).unwrap().value).to_string();
+                names.push(name);
+            }
+            let deepest = own_diagram(s, archforge_mof::Uuid::parse(&parent).unwrap());
+            let orders = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Orders", "parent": parent })).unwrap().value);
+            let place =
+                serde_json::json!({ "diagram": deepest.to_string(), "element": orders.to_string(), "x": 200, "y": 200, "width": 240, "height": 148 });
+            let card = id(s.execute("diagram.place", &place).unwrap().value);
+            (names, deepest, orders, card)
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), deepest);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [orders.to_string()] })).unwrap();
+        for (language, more, ancestor, open, enter) in [
+            ("en", "Folded packages", "Open this package's diagram", "Open Orders", "Open this package's diagram (⌘↓)"),
+            ("de", "Eingeklappte Pakete", "Diagramm dieses Pakets öffnen", "Orders öffnen", "Diagramm dieses Pakets öffnen (⌘↓)"),
+        ] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            let found = ids(&h);
+            let first_shown = (1..names.len()).find(|i| found.iter().any(|f| f == &format!("workspace.canvas.path.{i}"))).unwrap();
+            assert!((2..names.len() - 1).contains(&first_shown), "{theme:?} {language}: some ancestors folded, the parent shown: {found:?}");
+            let folded = &names[..first_shown];
+            let said = format!("{more}: {}", folded.join(", "));
+            assert_eq!(read_as(&h, "workspace.canvas.path.more", &said), folded.join(" › "), "{theme:?} {language}: … names what it folds");
+            for (i, name) in names.iter().enumerate().take(names.len() - 1).skip(first_shown) {
+                let what = format!("workspace.canvas.path.{i}");
+                assert_eq!(read_as(&h, &what, name), ancestor, "{theme:?} {language}: {what} by its package");
+            }
+            assert_eq!(read_as(&h, &format!("workspace.canvas.node.{card}.enter"), open), enter, "{theme:?} {language}: Open with its package");
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// The description of the control recorded as `id`, which a screen reader finds by its name `label`.
+fn read_as(h: &Harness<'static, Shell>, id: &str, label: &str) -> String {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let node = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
+    let found = h.query_all_by_label(label).find(|n| n.accesskit_node().locate().0 == node);
+    let found = found.unwrap_or_else(|| panic!("{id} is not read out as {label:?}"));
+    found.accesskit_node().description().unwrap_or_default()
+}
+
 /// ⇧⌫ on a selected package card, with the canvas holding the keys, opens the delete dialog for the
 /// package.
 #[test]
