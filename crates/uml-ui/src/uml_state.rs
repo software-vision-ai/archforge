@@ -289,6 +289,11 @@ impl NotationState for UmlState {
         self.nav.forget();
     }
 
+    /// The closed tab's route goes with it ([`crate::uml_package_nav::Nav::closed`]).
+    fn tab_closed(&mut self, diagram: Uuid) {
+        self.nav.closed(diagram);
+    }
+
     /// The menus of generalization lines and of an n-ary association close with any press on the
     /// canvas (AR-128, AR-129).
     fn canvas_pressed(&mut self) {

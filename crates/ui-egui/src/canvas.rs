@@ -78,8 +78,8 @@ pub fn open(shell: &mut Shell, id: Uuid) {
 }
 
 /// Closes a tab; when it was the active one, the tab before it (else after it) takes over and
-/// what was said about it ends. A skill's tab whose text the store refused stays open on it,
-/// showing why, so nothing typed is lost.
+/// what was said about it ends, and the notations drop what of theirs belonged to the tab. A
+/// skill's tab whose text the store refused stays open on it, showing why, so nothing typed is lost.
 pub fn close_tab(shell: &mut Shell, id: Uuid) {
     let Some(i) = shell.canvas.tabs.iter().position(|t| *t == id) else { return };
     keep_left_view(&mut shell.canvas);
@@ -89,6 +89,7 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
         return;
     }
     shell.canvas.tabs.remove(i);
+    shell.notation_states.tab_closed(id);
     if shell.canvas.active == Some(id) {
         let next = shell.canvas.tabs.get(i.saturating_sub(1)).or_else(|| shell.canvas.tabs.get(i)).copied();
         shell.canvas.active = None;

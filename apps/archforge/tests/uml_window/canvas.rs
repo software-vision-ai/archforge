@@ -971,10 +971,11 @@ fn model_and_undo(h: &Harness<'static, Shell>) -> (u64, bool, bool, bool) {
     (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty())
 }
 
-/// Closing a tab drops its route and leaves another tab's (Decision 27): Sales' tab closed, Orders'
-/// keeps both its steps; Sales' diagram opened again has no way back, so zooming out goes up by
-/// ownership to the root's default, First, not to Second it was entered from. Nothing changes in
-/// the model or its undo history.
+/// Closing a tab drops its route at once and leaves another tab's (Decision 27): Sales' tab closed
+/// and opened again in the same frame has no way back, so zooming out goes up by ownership to the
+/// root's default, First, not to Second it was entered from, while Orders' tab keeps both its
+/// steps. A tab the canvas drops as its diagram is deleted loses its route too: Orders' diagram,
+/// back by Undo and opened again, has none. Closing changes nothing in the model or its undo.
 #[test]
 fn closing_a_tab_drops_its_route_and_the_diagram_opened_again_has_no_way_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -982,15 +983,23 @@ fn closing_a_tab_drops_its_route_and_the_diagram_opened_again_has_no_way_back() 
         let [first, second, sales_d, orders_d] = three_tabs_with_routes(&mut h);
         let before = model_and_undo(&h);
         archforge_ui_egui::canvas::close_tab(h.state_mut(), sales_d);
-        h.run();
-        assert!(!uml_of(h.state()).nav.routes.contains_key(&sales_d), "{theme:?}: the closed tab's route is gone");
-        assert_eq!(route_of(&h, orders_d), vec![(second, sales_d), (sales_d, orders_d)], "{theme:?}: another tab's stays");
         archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
         h.run();
-        assert_eq!(route_of(&h, sales_d), vec![], "{theme:?}: opened again with no way back");
+        assert_eq!(route_of(&h, sales_d), vec![], "{theme:?}: closed and opened again, no frame between: no way back");
+        assert_eq!(route_of(&h, orders_d), vec![(second, sales_d), (sales_d, orders_d)], "{theme:?}: another tab's stays");
+        assert_eq!(model_and_undo(&h), before, "{theme:?}: no change, no undo step");
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![sales_d, first], "{theme:?}: up by ownership, not to Second");
-        assert_eq!(model_and_undo(&h), before, "{theme:?}: no change, no undo step");
+        let s = h.state_mut().session.as_mut().unwrap();
+        let at = s.token();
+        let p = serde_json::json!({ "diagram": orders_d.to_string(), "create_replacement": { "name": "Orders" }, "expected_revision": { "history": at.history, "revision": at.revision } });
+        s.execute("diagram.remove", &p).unwrap();
+        h.run();
+        assert!(!uml_of(h.state()).nav.routes.contains_key(&orders_d), "{theme:?}: a deleted diagram's tab drops its route");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
+        h.run();
+        assert_eq!(route_of(&h, orders_d), vec![], "{theme:?}: back by Undo, with no way back");
     }
 }
 

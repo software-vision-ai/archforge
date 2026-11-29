@@ -687,6 +687,11 @@ pub trait NotationState: Any {
     /// replaced, whose diagrams are of another revision. A project set aside or a version shown
     /// takes its state along instead, and never calls this. Nothing by default.
     fn history_replaced(&mut self) {}
+    /// The tab of `diagram` was closed: drops what of its own belonged to that tab, at once, so the
+    /// diagram opened again, even in the same frame, starts without it. Nothing by default.
+    fn tab_closed(&mut self, diagram: Uuid) {
+        let _ = diagram;
+    }
     /// Closes what of its own a press on the canvas closes, whatever diagram it shows (its menus
     /// over the canvas); nothing by default.
     fn canvas_pressed(&mut self) {}
@@ -762,6 +767,11 @@ impl NotationStates {
     /// ([`NotationState::history_replaced`]).
     pub fn history_replaced(&mut self) {
         self.0.iter_mut().for_each(|s| s.history_replaced());
+    }
+
+    /// Tells every notation the tab of `diagram` was closed ([`NotationState::tab_closed`]).
+    pub fn tab_closed(&mut self, diagram: Uuid) {
+        self.0.iter_mut().for_each(|s| s.tab_closed(diagram));
     }
 
     /// Closes what of each notation's own a press on the canvas closes.
