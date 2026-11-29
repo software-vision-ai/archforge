@@ -200,9 +200,9 @@ fn unsound_note(why: &str, none_own: bool) -> String {
     fmt(&then, &[("why", why)])
 }
 
-/// Opens the diagram of `package`, fitted, keeping the view of the diagram left. The diagram's tab
-/// takes the route of the tab left plus this entry; entering the diagram already open records
-/// nothing.
+/// Opens the diagram of `package` at [`LANDING`], its content centred, keeping the view of the
+/// diagram left. The diagram's tab takes the route of the tab left plus this entry; entering the
+/// diagram already open records nothing.
 pub fn enter(cx: &mut Ctx, package: Uuid, now: f64) {
     enter_by(cx, package, now, false);
 }
@@ -582,10 +582,13 @@ fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f
     let chevron =
         |x: f32, y: f32| ux::icon_in(&clip, Rect::from_center_size(pos2(x + 9.0, y), Vec2::splat(12.0)), &icons::CHEVRON_RIGHT, p.text_muted);
     if start > 0 {
-        // "…" stands for the ancestors folded away and leads to the nearest of them.
+        // "…" stands for the ancestors folded away and leads to the nearest of them; a screen reader
+        // hears which they are, and the hover text, their path, describes it.
         let b = Rect::from_min_size(pos2(x, bar.top() + 4.0), vec2(MORE, 22.0));
         let hidden: Vec<&str> = path[..start].iter().map(|(_, n)| n.as_str()).collect();
-        let resp = control_cx(cx, ui, "workspace.canvas.path.more", "button", b, true).on_hover_text(hidden.join(" › "));
+        let resp = control_cx(cx, ui, "workspace.canvas.path.more", "button", b, true)
+            .accessible_name(fmt(&tr("Folded packages: {names}"), &[("names", &hidden.join(", "))]))
+            .on_hover_text(hidden.join(" › "));
         clip.rect_filled(b, 5.0, if resp.hovered() { p.accent_tint } else { p.field });
         if resp.has_focus() {
             clip.rect_stroke(b, 5.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
@@ -598,11 +601,13 @@ fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f
         chevron(x, b.center().y);
         x += CHEVRON;
     }
-    for (i, ((id, _), g)) in path.iter().zip(galleys).enumerate().skip(start) {
+    for (i, ((id, name), g)) in path.iter().zip(galleys).enumerate().skip(start) {
         let last = i + 1 == path.len();
         let b = Rect::from_min_size(pos2(x, bar.top() + 4.0), vec2(g.size().x + 20.0, 22.0));
         if !last {
+            // Named by its package, as it reads; the hover text describes it.
             let resp = control_cx(cx, ui, &format!("workspace.canvas.path.{i}"), "button", b.intersect(bar), true)
+                .accessible_name(name.as_str())
                 .on_hover_text(tr("Open this package's diagram"));
             clip.rect_filled(b, 5.0, if resp.hovered() { p.accent_tint } else { p.field });
             if resp.has_focus() {
@@ -637,7 +642,8 @@ fn widgets_record(cx: &mut Ctx, ui: &egui::Ui, bar: Rect) {
 fn open_control(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, now: f64) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(package) = selected_package(cx, store, d) else { return };
-    let Some(n) = store.by_uuid(package).and_then(|o| nodes(store, d).into_iter().find(|n| element(store, *n) == Some(o))) else { return };
+    let Some(o) = store.by_uuid(package) else { return };
+    let Some(n) = nodes(store, d).into_iter().find(|n| element(store, *n) == Some(o)) else { return };
     let Ok(node_id) = store.uuid(n) else { return };
     let view = archforge_shell_api::canvas::View { origin: r.min, pan: cx.canvas.pan, zoom: cx.canvas.zoom };
     let card = screen(view, store, n);
@@ -652,7 +658,10 @@ fn open_control(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, now: 
     if !r.contains_rect(b) {
         return;
     }
+    // Read out with the package it opens; the hover text describes it.
+    let named = fmt(&tr("Open {package}"), &[("package", &archforge_core::name_of(store, o))]);
     let resp = control_cx(cx, ui, &format!("workspace.canvas.node.{node_id}.enter"), "button", b, true)
+        .accessible_name(named)
         .on_hover_text(tr("Open this package's diagram (⌘↓)"));
     paint.rect_filled(b, 6.0, p.accent_fill);
     if resp.has_focus() {
