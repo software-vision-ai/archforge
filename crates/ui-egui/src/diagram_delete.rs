@@ -95,11 +95,16 @@ impl DeleteDefault {
 }
 
 /// What the dialog last drew and the revision it was read on, which Confirm sends: a change made
-/// after the user saw it is refused by the engine (AR-652).
+/// after the user saw it is refused by the engine; and whether a press on Confirm began on what it
+/// shows now (AR-652).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shown {
     at: Revision,
     facts: Facts,
+    /// How many times the facts changed while the dialog was open, and the count a press on
+    /// Confirm began at: only a press begun on the facts shown now confirms (AR-652).
+    changes: u32,
+    pressed_at: Option<u32>,
 }
 
 /// The name of the element whose default the diagram `d` is, by its own element's binding, when
@@ -121,7 +126,7 @@ pub fn open(shell: &mut Shell, id: Uuid) {
     // With no other diagram to take its place, a new one is asked for at once; only as it opens, so
     // the choices going later never asks for one in the user's stead (AR-652).
     let create = facts.choices.is_empty();
-    let shown = Shown { at, facts };
+    let shown = Shown { at, facts, changes: 0, pressed_at: None };
     let state = DeleteDefault { diagram: id, replacement: None, create, name: String::new(), opened: true, refused: None, stale: None, shown };
     shell.diagrams.delete = Some(state);
     shell.diagrams.menu = None;
@@ -257,7 +262,8 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         if changed {
             (state.stale, state.refused, state.opened) = (stale, None, false);
         }
-        state.shown = Shown { at, facts: facts.clone() };
+        let changes = state.shown.changes.wrapping_add(u32::from(changed));
+        state.shown = Shown { at, facts: facts.clone(), changes, pressed_at: state.shown.pressed_at };
     }
     // The keyboard goes back to the choice, or with none to make to Cancel deletion; Enter or Space
     // pressed for what was shown presses nothing of what is shown now.
@@ -289,7 +295,8 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
 /// Cancel, Escape with no menu open and a click on `veil` outside the card close it. A diagram no
 /// longer anyone's default shows no select and Delete diagram deletes it alone; one another
 /// element's binding keeps says why, Delete diagram off (AR-652). `confirm` holds the revision
-/// Confirm sends and whether the facts changed in this frame, which takes no Confirm.
+/// Confirm sends and whether the facts changed in this frame, in which no press on Confirm begins;
+/// a click on it confirms only when its press began on the facts shown now.
 #[allow(clippy::too_many_arguments, reason = "the card is drawn from the facts read once, into the layer the dialog opened")]
 fn body(
     shell: &mut Shell,
@@ -449,6 +456,23 @@ fn body(
     let cancelled = icon_button(shell, ui, p, paint, cancel, &cancel_id, &icons::CLOSE, &tr("Cancel deletion"), None);
     let confirm_name = if replacing { tr("Replace default and delete diagram") } else { tr("Delete diagram") };
     let (seen, settling) = confirm;
+    // A press on Confirm, by the pointer, a key pressed (not repeated) while it has the keyboard, or
+    // a screen reader, counts from the facts it began on; none begins in the frame that finds a
+    // change, whose input was meant for what was shown before.
+    let confirm_key = widgets::egui_id(&confirm_id);
+    let focused = ui.memory(|m| m.has_focus(confirm_key));
+    let began = ui.input(|i| {
+        let pointer = i.pointer.primary_pressed() && i.pointer.press_origin().is_some_and(|at| confirm_at.contains(at));
+        let key = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat: false, .. });
+        pointer || (focused && i.events.iter().any(key)) || i.has_accesskit_action_request(confirm_key, egui::accesskit::Action::Click)
+    });
+    if let Some(state) = shell.diagrams.delete.as_mut()
+        && began
+        && !settling
+    {
+        state.shown.pressed_at = Some(state.shown.changes);
+    }
+    let current = shell.diagrams.delete.as_ref().is_some_and(|d| d.shown.pressed_at == Some(d.shown.changes));
     let confirmed = icon_button(shell, ui, p, paint, confirm_at, &confirm_id, &icons::TICK, &confirm_name, off.then_some(line.as_str()));
     // The select's menu over the rest: the diagrams, then Create empty replacement….
     if shell.panels.menu == Some(MENU) && replacing {
@@ -477,7 +501,7 @@ fn body(
         _ => None,
     };
     if confirmed
-        && !settling
+        && current
         && let (Some(with), Some(d)) = (with, d)
     {
         if confirm_removal(shell, d, with, seen, &facts.name) && replacing {

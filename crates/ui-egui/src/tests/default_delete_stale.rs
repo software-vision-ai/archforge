@@ -365,3 +365,64 @@ fn the_last_choice_gone_asks_for_a_choice_not_a_new_diagram() {
         assert_eq!(model(&h), after, "{theme:?}: nothing written");
     }
 }
+
+/// A press on Confirm held while an agent moves Sales to another package, and let go once the
+/// dialog shows the new owner, confirms nothing: the press began on the facts shown before. Nor
+/// does a press in the frame that finds a change, nor Enter held down from the name field to
+/// Confirm, which only repeats there. A press begun after the change confirms, for the owner now
+/// shown, a screen reader's too (AR-652).
+#[test]
+fn a_press_held_across_a_change_confirms_nothing() {
+    use egui_kittest::kittest::Queryable;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 3);
+        h.event(egui::Event::Text("Sales 2".into()));
+        h.run();
+        let (at, primary, none) = (rect_of(&h, &delete_default("confirm")).center(), egui::PointerButton::Primary, Modifiers::NONE);
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: true, modifiers: none });
+        h.run();
+        reread(&mut h, sales, "other", "other");
+        h.run();
+        let after = model(&h);
+        assert_eq!(painted_times(&h, "This is the default diagram of other."), 1, "{theme:?}: refreshed before the release");
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: false, modifiers: none });
+        h.run();
+        assert_eq!((alive(&h, sales), diagrams_named(&h, "Sales 2"), model(&h)), (true, 0, after.clone()), "{theme:?}: nothing made");
+        // A press in the frame that finds Sales back with sales was meant for other.
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        h.event(egui::Event::PointerMoved(at));
+        h.run();
+        reread(&mut h, sales, "sales", "sales");
+        let after = model(&h);
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: true, modifiers: none });
+        h.step();
+        h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: false, modifiers: none });
+        h.run();
+        assert_eq!(painted_times(&h, "This is the default diagram of sales."), 1, "{theme:?}");
+        assert_eq!((alive(&h, sales), diagrams_named(&h, "Sales 2"), model(&h)), (true, 0, after.clone()), "{theme:?}: nothing made");
+        // Enter held down from the name field to Confirm repeats there, which is no new press.
+        let enter = |pressed: bool| egui::Event::Key { key: Key::Enter, pressed, repeat: false, modifiers: none, physical_key: None };
+        key(&mut h, Key::Tab, Modifiers::NONE);
+        assert_eq!(on(&h).as_deref(), Some("newName"), "{theme:?}");
+        h.event(enter(true));
+        h.run();
+        for _ in 0..2 {
+            key(&mut h, Key::Tab, Modifiers::NONE);
+        }
+        assert_eq!(on(&h).as_deref(), Some("confirm"), "{theme:?}");
+        h.event(enter(true));
+        h.run();
+        assert_eq!((h.state().diagrams.delete.is_some(), model(&h)), (true, after.clone()), "{theme:?}: nothing made");
+        h.event(enter(false));
+        h.run();
+        // A fresh press confirms, a screen reader's among them.
+        h.get_by_label("Replace default and delete diagram").click_accesskit();
+        h.run();
+        assert!(!alive(&h, sales) && diagrams_named(&h, "Sales 2") == 1, "{theme:?}: a fresh press confirms");
+        assert_eq!(bound_defaults(&h).len(), 1, "{theme:?}");
+    }
+}
