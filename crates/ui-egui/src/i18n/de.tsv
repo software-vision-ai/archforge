@@ -931,13 +931,15 @@ str		This is the default diagram of {owner}.	Dies ist das Standarddiagramm von {
 str		Choose its replacement before deleting it. {owner} and its model elements stay.	Wählen Sie vor dem Löschen einen Ersatz. {owner} und seine Modellelemente bleiben erhalten.
 str		Replacement	Ersatz
 str		Choose a diagram	Diagramm wählen
-str		None available	Keines verfügbar
+str		Create empty replacement…	Leeren Ersatz anlegen…
+str		New diagram name	Name des neuen Diagramms
 str		Choose the diagram that takes its place.	Wählen Sie das Diagramm, das an seine Stelle tritt.
-str		{owner} has no other diagram of this kind to take its place.	{owner} hat kein anderes Diagramm dieser Art, das an seine Stelle treten kann.
+str		Enter a name for the replacement diagram.	Geben Sie einen Namen für das Ersatzdiagramm ein.
 str		Replacement and deletion are one action. Undo restores {name} and its default.	Ersetzen und Löschen sind ein Schritt. Rückgängig stellt {name} und seine Standardzuordnung wieder her.
 str		Cancel deletion	Löschen abbrechen
 str		Replace default and delete diagram	Standard ersetzen und Diagramm löschen
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} wird das Standarddiagramm von {owner}. {diagram} wird gelöscht.
+str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	Ein neues Diagramm {name} wird das Standarddiagramm von {owner}. {diagram} wird gelöscht.
 str		A skill is removed from its tab	Ein Skill wird in seinem Tab entfernt
 plural		{n} element	{n} Element|{n} Elemente
 str		{what} removed	{what} entfernt

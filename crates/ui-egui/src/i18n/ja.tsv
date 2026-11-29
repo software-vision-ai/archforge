@@ -931,13 +931,15 @@ str		This is the default diagram of {owner}.	これは {owner} の既定の図�
 str		Choose its replacement before deleting it. {owner} and its model elements stay.	削除する前に代わりの図を選んでください。{owner} とそのモデル要素は残ります。
 str		Replacement	代わりの図
 str		Choose a diagram	図を選択
-str		None available	選べる図がありません
+str		Create empty replacement…	空の代わりの図を作成…
+str		New diagram name	新しい図の名前
 str		Choose the diagram that takes its place.	代わりになる図を選んでください。
-str		{owner} has no other diagram of this kind to take its place.	{owner} には、代わりになる同じ種類の図がほかにありません。
+str		Enter a name for the replacement diagram.	代わりの図の名前を入力してください。
 str		Replacement and deletion are one action. Undo restores {name} and its default.	置き換えと削除は1つの操作です。元に戻すと {name} と既定の設定が戻ります。
 str		Cancel deletion	削除をキャンセル
 str		Replace default and delete diagram	既定を置き換えて図を削除
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} が {owner} の既定の図になります。{diagram} は削除されます。
+str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	新しい図 {name} が {owner} の既定の図になります。{diagram} は削除されます。
 str		A skill is removed from its tab	スキルはそのタブから削除します
 plural		{n} element	{n} 個の要素
 str		{what} removed	{what}を削除しました

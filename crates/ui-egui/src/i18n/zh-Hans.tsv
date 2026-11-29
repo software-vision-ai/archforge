@@ -931,13 +931,15 @@ str		This is the default diagram of {owner}.	这是 {owner} 的默认图。
 str		Choose its replacement before deleting it. {owner} and its model elements stay.	删除前请选择替代图。{owner} 及其模型元素会保留。
 str		Replacement	替代图
 str		Choose a diagram	选择一个图
-str		None available	没有可用的图
+str		Create empty replacement…	创建空的替代图…
+str		New diagram name	新图名称
 str		Choose the diagram that takes its place.	请选择替代它的图。
-str		{owner} has no other diagram of this kind to take its place.	{owner} 没有其他同类图可以替代它。
+str		Enter a name for the replacement diagram.	请输入替代图的名称。
 str		Replacement and deletion are one action. Undo restores {name} and its default.	替换和删除是同一个操作。撤销会恢复 {name} 及其默认设置。
 str		Cancel deletion	取消删除
 str		Replace default and delete diagram	替换默认图并删除图
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} 将成为 {owner} 的默认图。{diagram} 将被删除。
+str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	新图 {name} 将成为 {owner} 的默认图。{diagram} 将被删除。
 str		A skill is removed from its tab	技能在其标签页中删除
 plural		{n} element	{n} 个元素
 str		{what} removed	已移除{what}

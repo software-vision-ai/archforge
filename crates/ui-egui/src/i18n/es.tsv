@@ -931,13 +931,15 @@ str		This is the default diagram of {owner}.	Este es el diagrama predeterminado 
 str		Choose its replacement before deleting it. {owner} and its model elements stay.	Elija su sustituto antes de eliminarlo. {owner} y sus elementos del modelo se conservan.
 str		Replacement	Sustituto
 str		Choose a diagram	Elija un diagrama
-str		None available	Ninguno disponible
+str		Create empty replacement…	Crear sustituto vacío…
+str		New diagram name	Nombre del nuevo diagrama
 str		Choose the diagram that takes its place.	Elija el diagrama que ocupará su lugar.
-str		{owner} has no other diagram of this kind to take its place.	{owner} no tiene otro diagrama de este tipo que pueda ocupar su lugar.
+str		Enter a name for the replacement diagram.	Escriba un nombre para el diagrama sustituto.
 str		Replacement and deletion are one action. Undo restores {name} and its default.	La sustitución y la eliminación son una sola acción. Deshacer restaura {name} y su condición de predeterminado.
 str		Cancel deletion	Cancelar eliminación
 str		Replace default and delete diagram	Sustituir el predeterminado y eliminar el diagrama
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} pasa a ser el diagrama predeterminado de {owner}. {diagram} se eliminará.
+str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	Un nuevo diagrama {name} pasa a ser el diagrama predeterminado de {owner}. {diagram} se eliminará.
 str		A skill is removed from its tab	Una habilidad se elimina desde su pestaña
 plural		{n} element	{n} elemento|{n} elementos
 str		{what} removed	Eliminado: {what}

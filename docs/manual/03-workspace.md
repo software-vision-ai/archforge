@@ -136,10 +136,14 @@ diagram goes at once, its tab with it, and a message at the bottom of the canvas
 which brings it back with everything it showed. The elements it showed stay in the model and in
 **Models**. A package's default diagram is not deleted at once: **Delete diagram**, or Delete on its
 row, opens a dialog that names the diagram and its package, says that the package and its model
-elements stay, and lists the package's other diagrams of the same kind that can take its place.
-Once you choose one, the dialog says what will happen, and **Replace default and delete diagram**
-makes it the package's default and deletes the diagram in one step, which the message at the bottom
-of the canvas offers to **Undo**. If the change is refused, the reason shows in the dialog, which
+elements stay, and lists the package's other diagrams of the same kind that can take its place,
+then **Create empty replacement…**. That last choice, which the dialog offers at once when the
+package has no other diagram of the kind, asks for the new diagram's name; it is kept while you
+try the other choices, and nothing is made until you confirm. Once you choose a diagram or type a
+name, the dialog says what will happen, and **Replace default and delete diagram** makes the
+chosen diagram, or the new empty one, the package's default and deletes the diagram in one step,
+which the message at the bottom of the canvas offers to **Undo**; Undo also removes a diagram the
+step made. If the change is refused, the reason shows in the dialog, which
 stays open with your choice. **Cancel deletion**, Escape or a click outside the dialog closes it
 with nothing changed. A diagram named as the default of a
 package it does not belong to is not deleted either: its **Delete diagram** is off and says why,
