@@ -737,9 +737,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   to what imports the importing package) or `private` («access»: they stay with it); protected,
   package or any other word is refused before anything runs. It needs `expected_revision`, as
   `inspect_document` gives it, and is refused without it, with null or with another revision.
-  Both ends are packages of the model: a classifier, a profile, a diagram, a package outside the
-  model and UML's own library or metaclasses are refused as the wrong end, as for a dependency,
-  and a package cannot import itself. The importing package holds the import; the new import is
+  Both ends are packages of the model: a classifier, a profile or a diagram is refused as the
+  wrong end; a package outside the model, a removed package or an id of nothing is refused
+  naming its parameter, as for a dependency; UML's own library and its metaclasses are refused
+  as UML's own; and a package cannot import itself. The importing package holds the import; the new import is
   selected and is one undo step. It answers the import's `id`, `importing_package`,
   `imported_package` and `visibility`. Each call adds an import, also between two packages one
   import joins already.
