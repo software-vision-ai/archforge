@@ -1,4 +1,5 @@
-//! Two states of a project classified and named, built with the real commands.
+//! Two states of a project classified and named, built with the real commands; a package's default
+//! diagram kept across them, Decision 10's verification cases as one run at model level (396-M1).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::EngineError;
@@ -936,6 +937,134 @@ fn a_replaced_default_reads_back_compares_and_stays_in_an_earlier_version() {
         assert!(state(&earlier) == before, "{form}: the version as it was");
         assert_eq!((earlier.token(), earlier.can_undo(), earlier.can_redo()), (own, false, false), "{form}: and its history");
     }
+}
+
+/// The revision the session is at, as `expected_revision` takes it.
+fn token(s: &Session) -> Json {
+    let at = s.token();
+    json!({ "history": at.history, "revision": at.revision })
+}
+
+/// The default of `package` as every reader gets it, checked to agree and to change nothing: the
+/// resolver, `uml.package.default.get` and `uml.package.diagram`, which entry asks: (the binding's
+/// id, the diagram's).
+fn default_of(s: &mut Session, package: &str) -> (String, String) {
+    let at = (s.token(), s.undo_label().map(str::to_string), s.can_redo());
+    let get = s.execute("uml.package.default.get", &json!({ "package": package })).unwrap().value;
+    let entry = s.execute("uml.package.diagram", &json!({ "package": package })).unwrap().value;
+    let st = s.doc();
+    let Ok(DefaultDiagram::Bound(d)) = resolve(st, st.by_uuid(uuid(package)).unwrap()) else { panic!("{package} is bound") };
+    let resolved = st.uuid(d).unwrap().to_string();
+    assert_eq!((get["state"].as_str(), get["diagram"].as_str(), entry["id"].as_str()), (Some("bound"), Some(&*resolved), Some(&*resolved)));
+    assert_eq!(at, (s.token(), s.undo_label().map(str::to_string), s.can_redo()), "reading the default changed nothing");
+    (get["binding"].as_str().unwrap().to_string(), resolved)
+}
+
+/// Decision 10's cases in one run: (1) a second diagram leaves the first the default; (2) choosing
+/// another is one undo step, undone and redone; (3) the default renamed and its package moved keep
+/// the binding, which the comparison leaves alone, and no finding comes; (4) an ER diagram, another
+/// package's or a missing id is refused typed with nothing changed; (5) read back from its rows the
+/// project opens to the same default, an earlier revision to the default it stored, read only and
+/// repairing nothing, and one stored with no binding reports it under the moved path and opens to no
+/// first-found diagram; (6) a default showing its own package is entered as itself, nothing changed.
+#[test]
+fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let add = |s: &mut Session, kind: &str, of: &str, name: &str| run(s, "diagram.add", json!({ "kind": kind, "element": of, "name": name }));
+    let invoices = add(&mut s, archforge_uml::STRUCTURE_DIAGRAM, &billing, "Invoices");
+    let overview = add(&mut s, archforge_uml::STRUCTURE_DIAGRAM, &sales, "Sales overview");
+    let (binding, first) = default_of(&mut s, &sales);
+    let detail = add(&mut s, archforge_uml::STRUCTURE_DIAGRAM, &sales, "Sales detail");
+    let earlier = state(&s);
+    assert_eq!((first.as_str(), default_of(&mut s, &sales)), (overview.as_str(), (binding.clone(), overview.clone())), "case 1");
+    let chosen = s.execute("uml.package.default.set", &json!({ "package": sales, "diagram": detail, "expected_revision": token(&s) }));
+    assert_eq!(chosen.unwrap().value["binding"], json!(binding), "case 2: the same binding names the detail");
+    let after = state(&s);
+    s.undo().unwrap();
+    assert_eq!((state(&s) == earlier, default_of(&mut s, &sales)), (true, (binding.clone(), overview.clone())), "case 2: undone");
+    s.redo().unwrap();
+    assert_eq!((state(&s) == after, default_of(&mut s, &sales)), (true, (binding.clone(), detail.clone())), "case 2: redone");
+    run(&mut s, "diagram.rename", json!({ "diagram": detail, "name": "Sales map" }));
+    let unmoved = state(&s);
+    run(&mut s, "uml.package.move", json!({ "package": sales, "to": billing }));
+    assert_eq!(default_of(&mut s, &sales), (binding.clone(), detail.clone()), "case 3: renamed and moved");
+    let moved = differences(&unmoved, &state(&s));
+    assert!(moved.iter().all(|d| d.id.to_string() != binding), "case 3: the move leaves the binding: {moved:?}");
+    assert_eq!(archforge_uml::findings::collect(s.doc(), archforge_uml::findings::CONTRIBUTORS), [], "case 3: no finding");
+    let schema = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
+    let er = add(&mut s, archforge_er::DIAGRAM_KIND, &schema, "Shop");
+    let missing = Uuid([0x77; 16]).to_string();
+    let structure = archforge_engine::Reason::NotA { kind: "UML structure diagram", name: "Shop".into() };
+    let foreign = archforge_engine::Reason::NotOwnDiagram { diagram: "Invoices".into(), package: "Sales".into() };
+    for (diagram, reason) in [(&er, structure), (&invoices, foreign), (&missing, archforge_engine::Reason::NoElement { id: missing.clone() })] {
+        let (rows, at, undo) = (state(&s), s.token(), s.undo_label().map(str::to_string));
+        let p = json!({ "package": sales, "diagram": diagram, "expected_revision": token(&s) });
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package.default.set", &p) else { panic!("case 4: {diagram} chosen") };
+        assert_eq!((error.key.as_deref(), error.reason), (Some("diagram"), Some(reason)), "case 4: {}", error.message);
+        assert!(state(&s) == rows && (s.token(), s.undo_label().map(str::to_string)) == (at, undo), "case 4: nothing changed");
+    }
+    let saved = state(&s);
+    let mut reopened = NOTATIONS.session_from_rows(&saved, ids()).unwrap();
+    assert_eq!(default_of(&mut reopened, &sales), (binding.clone(), detail.clone()), "case 5: reopened");
+    let mut version = NOTATIONS.session_from_rows_diagnosed(&earlier, ids(), |_| {}).unwrap();
+    assert_eq!(version.problems, [], "case 5: the earlier revision is sound");
+    version.session.set_read_only(true).unwrap();
+    assert_eq!(default_of(&mut version.session, &sales), (binding.clone(), overview.clone()), "case 5: the default it stored");
+    let p = json!({ "package": sales, "diagram": detail, "expected_revision": token(&version.session) });
+    assert!(matches!(version.session.execute("uml.package.default.set", &p), Err(EngineError::ReadOnly)), "case 5: read only");
+    assert!(state(&version.session) == earlier && !version.session.is_dirty(), "case 5: the version repairs nothing");
+    // Stored with Sales's binding lost, before the move and after it.
+    for (rows, path) in [(&unmoved, "Commerce::Sales"), (&saved, "Commerce::Billing::Sales")] {
+        let unbound = edited(rows, |st| {
+            let package = st.by_uuid(uuid(&sales)).unwrap();
+            for b in archforge_diagram::defaults::bindings_of(st, package) {
+                st.destroy(b).unwrap();
+            }
+        });
+        let opened = NOTATIONS.session_from_rows_diagnosed(&unbound, ids(), |_| {}).unwrap();
+        let (mut lost, problems) = (opened.session, opened.problems);
+        assert_eq!(problems.iter().map(|p| p.code).collect::<Vec<_>>(), ["default_diagram_missing"], "case 5: reported");
+        let found: Vec<_> = archforge_uml::findings::collect(lost.doc(), archforge_uml::findings::CONTRIBUTORS)
+            .iter()
+            .map(|f| (f.rule, f.paths[0].to_string()))
+            .collect();
+        assert_eq!(found, [("default_diagram_missing", path.to_string())], "case 3: the finding under the owning path");
+        let Err(EngineError::Failed { error, .. }) = lost.execute("uml.package.diagram", &json!({ "package": sales })) else { panic!("{path}") };
+        assert_eq!(
+            error.reason,
+            Some(archforge_engine::Reason::InvalidBinding(archforge_engine::BindingFault::Missing)),
+            "case 5: no first-found diagram"
+        );
+        assert!(state(&lost) == unbound && !lost.is_dirty(), "case 5: reported, not repaired");
+    }
+    s.execute("diagram.place", &json!({ "diagram": detail, "element": sales, "x": 40, "y": 40 })).unwrap();
+    assert_eq!(default_of(&mut s, &sales), (binding.clone(), detail.clone()), "case 6: shown on its own default");
+    assert!(s.execute("diagram.get", &json!({ "diagram": detail })).is_ok(), "case 6: read back, it ends");
+}
+
+/// Decision 12's comparison check: a default chosen again while its package shows on diagrams, its
+/// own default and another package's, is one changed model element, the binding, and no layout
+/// change on any appearance.
+#[test]
+fn a_default_chosen_again_is_one_model_change_and_no_change_to_its_appearances() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let add = |s: &mut Session, of: &str, name: &str| {
+        run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": name }))
+    };
+    let (invoices, overview, detail) =
+        (add(&mut s, &billing, "Invoices"), add(&mut s, &sales, "Sales overview"), add(&mut s, &sales, "Sales detail"));
+    for on in [&invoices, &overview] {
+        s.execute("diagram.place", &json!({ "diagram": on, "element": sales, "x": 0, "y": 0 })).unwrap();
+    }
+    let (before, (binding, _)) = (state(&s), default_of(&mut s, &sales));
+    s.execute("uml.package.default.set", &json!({ "package": sales, "diagram": detail, "expected_revision": token(&s) })).unwrap();
+    let found = differences(&before, &state(&s));
+    let seen: Vec<_> = found.iter().map(|d| (d.id.to_string(), d.area, d.kind, d.name.as_deref())).collect();
+    assert_eq!(seen, [(binding, Area::Model, ChangeKind::Changed, Some("Sales → Sales detail"))]);
 }
 
 /// A project with a diagram of its schema, the tables customer and invoice placed on it.
