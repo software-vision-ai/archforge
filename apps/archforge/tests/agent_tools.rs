@@ -159,3 +159,99 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
     }
     assert!(scopes.iter().all(|s| *s == scopes[0]), "every mode describes the same scope and the same access");
 }
+
+/// A stand-in for the window's control channel over a real project: `engine.execute`, the one method
+/// a command's tool sends, runs the command on the session and answers `{"result": …}`, or refuses
+/// with the engine's own words, as the window's channel does.
+struct Live(std::cell::RefCell<archforge_notations::Session>);
+
+impl archforge_mcp::Backend for Live {
+    /// Runs the command the request names on the session.
+    fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
+        assert_eq!(method, "engine.execute");
+        let out = self.0.borrow_mut().execute(params["command"].as_str().unwrap(), &params["params"]);
+        out.map(|o| json!({ "result": o.value })).map_err(|e| CallError::Refused(e.to_string()))
+    }
+}
+
+/// A project of the app's notations with the UML package Sales and its first and second structure
+/// diagrams, each made under the same ids: (session, Sales, the first, the second, a diagram of
+/// Billing).
+fn sales_project() -> (archforge_notations::Session, String, String, String, String) {
+    let mut n: u128 = 0;
+    let ids = Box::new(move || {
+        n = n.wrapping_add(1);
+        archforge_mof::Uuid(n.to_le_bytes())
+    });
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Model", ids).unwrap();
+    let mut run = |cmd: &str, p: Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+    let (sales, billing) = (run("uml.package.add", json!({ "name": "Sales" })), run("uml.package.add", json!({ "name": "Billing" })));
+    let diagram = |of: &str, name: &str| json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": name });
+    let (overview, detail) = (run("diagram.add", diagram(&sales, "Sales overview")), run("diagram.add", diagram(&sales, "Sales detail")));
+    let invoices = run("diagram.add", diagram(&billing, "Invoices"));
+    (s, sales, overview, detail, invoices)
+}
+
+/// 396-M1: the agent's default-diagram tools, called by the names the MCP server lists, answer as
+/// the model does: `uml_package_default_get` and `uml_package_diagram`, which entry asks, give the
+/// resolver's diagram before and after `uml_package_default_set` chooses another, a refused choice
+/// carries the engine's own words, and the project ends as the same commands run on the model leave
+/// it. A read-only server offers the two reads and refuses the choice before it runs.
+#[test]
+fn the_default_diagram_tools_answer_as_the_model_does() {
+    let (mut model, sales, overview, detail, invoices) = sales_project();
+    let agent = Live(std::cell::RefCell::new(sales_project().0));
+    let all = infos().unwrap();
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: &Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let resolved = |s: &archforge_notations::Session| {
+        let st = s.doc();
+        let Ok(archforge_uml::defaults::DefaultDiagram::Bound(d)) = archforge_uml::defaults::resolve(st, st.by_uuid(uuid(&sales)).unwrap()) else {
+            panic!("Sales is bound")
+        };
+        st.uuid(d).unwrap().to_string()
+    };
+    let token = |s: &archforge_notations::Session| json!({ "history": s.token().history, "revision": s.token().revision });
+    for (command, diagram, default) in [
+        ("uml.package.default.get", None, &overview),
+        ("uml.package.diagram", None, &overview),
+        ("uml.package.default.set", Some(&invoices), &overview),
+        ("uml.package.default.set", Some(&detail), &detail),
+        ("uml.package.default.get", None, &detail),
+        ("uml.package.diagram", None, &detail),
+    ] {
+        // Each session reads its own revision, as each caller does.
+        let args = |s: &archforge_notations::Session| match diagram {
+            Some(d) => json!({ "package": sales, "diagram": d, "expected_revision": token(s) }),
+            None => json!({ "package": sales }),
+        };
+        let (args, theirs) = (args(&model), args(&agent.0.borrow()));
+        let direct = model.execute(command, &args).map(|o| o.value).map_err(|e| e.to_string());
+        let reply = call(&catalog, &archforge_mcp::tool_name(command), &theirs);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        let through = if reply["result"]["isError"] == json!(true) {
+            Err(text.to_string())
+        } else {
+            Ok(serde_json::from_str::<Value>(text).unwrap()["result"].clone())
+        };
+        assert_eq!(through, direct, "{command} {args}");
+        assert_eq!((resolved(&model), resolved(&agent.0.borrow())), (default.clone(), default.clone()), "{command} {args}");
+    }
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let rows = |s: &archforge_notations::Session| archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    assert!(rows(&model) == rows(&agent.0.borrow()), "the agent's project is the model's");
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    let get = call(&read_only, "uml_package_default_get", &json!({ "package": sales }));
+    assert_eq!(get["result"]["isError"], json!(false), "{get}");
+    let set = json!({ "package": sales, "diagram": overview, "expected_revision": token(&model) });
+    assert_eq!(call(&read_only, "uml_package_default_set", &set)["error"]["code"], json!(archforge_mcp::READ_ONLY));
+    assert_eq!(resolved(&agent.0.borrow()), detail, "refused before it ran");
+}
+
+/// The id a command gave back, as the store keys it.
+fn uuid(text: &str) -> archforge_mof::Uuid {
+    archforge_mof::Uuid::parse(text).unwrap()
+}
