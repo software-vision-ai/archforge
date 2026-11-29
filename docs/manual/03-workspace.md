@@ -143,7 +143,12 @@ try the other choices, and nothing is made until you confirm. Once you choose a 
 name, the dialog says what will happen, and **Replace default and delete diagram** makes the
 chosen diagram, or the new empty one, the package's default and deletes the diagram in one step,
 which the message at the bottom of the canvas offers to **Undo**; Undo also removes a diagram the
-step made. If the change is refused, the reason shows in the dialog, which
+step made. When the deleted diagram was the one shown, its replacement shows in its place: in its
+own tab if it was open, else in a new tab where the deleted one was, which starts with no way back,
+so zooming out goes up to the default diagram of the package above; the canvas gets the keyboard.
+Deleting a diagram that was not shown leaves the tabs and the selection as they were. Either way,
+⌘Z (Ctrl Z) undoes the deletion at once, and Undo brings the old default back without opening it.
+If the change is refused, the reason shows in the dialog, which
 stays open with your choice. If an agent changes the model while the dialog is open, the dialog
 follows it and says what changed: a chosen replacement that is gone is cleared, a package that
 changed is named with its own diagrams, and the name you typed stays; the keyboard goes back to

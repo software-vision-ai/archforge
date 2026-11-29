@@ -2099,6 +2099,65 @@ fn thumbnail_open_keys_and_zoom_reach_a_removed_defaults_replacement_until_undon
     }
 }
 
+/// The default shown deleted in the dialog with its replacement (397-H): Sales's Overview, entered
+/// from the root's Second, replaced by Detail, not open, which opens in Overview's tab, before
+/// Top's, with no way back, so zooming out goes up by ownership to the root's default, Top, not to Second. Sales's
+/// Default diagram in Properties says Detail, and after Undo Overview again, with no tab opened for
+/// it. In light and dark.
+#[test]
+fn the_replacement_of_the_default_shown_has_no_way_back_and_properties_follow() {
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (top, second, sales, [overview, detail]) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut run = |c: &str, p: serde_json::Value| id(s.execute(c, &p).unwrap().value);
+            let kind = archforge_uml::STRUCTURE_DIAGRAM;
+            let root = run("uml.model.root", json!({})).to_string();
+            let [top, second] = ["Top", "Second"].map(|name| run("diagram.add", json!({ "kind": kind, "element": root, "name": name })));
+            let sales = run("uml.package.add", json!({ "name": "Sales" }));
+            let made = ["Overview", "Detail"].map(|name| run("diagram.add", json!({ "kind": kind, "element": sales.to_string(), "name": name })));
+            run(
+                "diagram.place",
+                json!({ "diagram": second.to_string(), "element": sales.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 }),
+            );
+            (top, second, sales, made)
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), second);
+        h.run();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, sales, 0.0));
+        h.run();
+        rest(&mut h);
+        // Top open after it, Overview shown again with its way back.
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        archforge_ui_egui::canvas::open(h.state_mut(), overview);
+        h.run();
+        assert_eq!(route_of(&h, overview), vec![(second, overview)], "{theme:?}: entered from Second");
+        assert_eq!(h.state().canvas.tabs.last(), Some(&top), "{theme:?}");
+        let placed: Vec<_> = h.state().canvas.tabs.iter().map(|t| if *t == overview { detail } else { *t }).collect();
+        archforge_ui_egui::diagram_delete::open(h.state_mut(), overview);
+        h.run();
+        for part in ["replacement", "replacement.0", "confirm"] {
+            let at = rect_of(&h, &format!("workspace.diagrams.delete.default.{part}")).center();
+            click(&mut h, at);
+        }
+        assert_eq!((h.state().canvas.active, h.state().canvas.tabs.clone()), (Some(detail), placed), "{theme:?}: in Overview's place");
+        assert_eq!(route_of(&h, detail), vec![], "{theme:?}: no way back");
+        rest(&mut h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![detail, top], "{theme:?}: up by ownership, not to Second");
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [sales.to_string()] })).unwrap();
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        assert!(h.query_by_label("Default diagram of Sales: Detail").is_some(), "{theme:?}: Properties names the replacement");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert!(h.query_by_label("Default diagram of Sales: Overview").is_some(), "{theme:?}: and after Undo the old default");
+        assert!(!h.state().canvas.tabs.contains(&overview), "{theme:?}: Undo opens no tab for it");
+    }
+}
+
 /// A package's name is in its card's body, under a short empty tab, wherever no Diagram preview
 /// shows (AR-559): on a card too narrow for the preview's label or too flat for a thumbnail under
 /// it, and on every card below the readable zoom. Where the preview shows, its diagram's or No

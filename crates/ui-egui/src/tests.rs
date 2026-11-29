@@ -18,6 +18,7 @@ pub(crate) static SCREENS: archforge_shell_api::screens::ScreensRegistry =
 pub(crate) static NOTATIONS: &archforge_notations::Notations = &archforge_notations::fake::NOTATIONS;
 
 mod branches;
+mod default_delete_focus;
 mod default_delete_keys;
 mod default_delete_stale;
 mod edit_menu;

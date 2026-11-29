@@ -100,6 +100,27 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
     }
 }
 
+/// Opens the diagram `id` in place of the tab of `old`, a default deleted for it (AR-654): one
+/// already open is shown in its own tab, where it is; one not open takes `old`'s place in the strip,
+/// not the end, and starts as any tab opened anew, with no way back. `old`'s tab goes at once, and
+/// what the notations kept for it with it. Nothing changes when opening `id` is refused.
+pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
+    let was_open = shell.canvas.tabs.contains(&id);
+    open(shell, id);
+    if shell.canvas.active != Some(id) {
+        return;
+    }
+    let tabs = &mut shell.canvas.tabs;
+    match tabs.iter().position(|t| *t == old).filter(|_| !was_open) {
+        Some(i) => {
+            tabs.retain(|t| *t != id);
+            tabs[i] = id;
+        }
+        None => tabs.retain(|t| *t != old),
+    }
+    shell.notation_states.tab_closed(old);
+}
+
 /// Drops the tabs of diagrams the store no longer has; what was said about the one showing goes
 /// with it.
 pub fn retain_valid(state: &mut State, store: &Store) {
