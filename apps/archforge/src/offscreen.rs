@@ -129,6 +129,9 @@ screens! {
     "workspace-package-default" => WorkspacePackageDefault,
     /// The root's diagram zoomed out to 10 %, its notice saying no package is above (AR-110).
     "workspace-package-top" => WorkspacePackageTop,
+    /// Inside Sales after a zoom out passed over a deleted diagram, Sales overview, the way in: the
+    /// notice says which was deleted and where the return went (AR-670).
+    "workspace-package-returned" => WorkspacePackageReturned,
     /// The root's diagram with packages of other branches beside Sales and Billing, each with its
     /// owning path under its card, a long one folded at its front (AR-565).
     "workspace-package-paths" => WorkspacePackagePaths,
@@ -862,6 +865,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         shell.canvas.zoom = testing::ZOOM_RANGE.0;
         shell.canvas.pan = egui::vec2(420.0, 380.0);
         shell.canvas.notice = Some(archforge_ui_egui::i18n::tr("This is the top package: zooming out goes no further"));
+    }
+    if screen == Screen::WorkspacePackageReturned {
+        testing::adopt_project(&mut shell);
+        sample_packages(&mut shell, true)?;
+        let said = archforge_ui_egui::i18n::tr("{deleted} was deleted. Returned to {reached}.");
+        shell.canvas.notice = Some(archforge_ui_egui::i18n::fmt(&said, &[("deleted", "Sales overview"), ("reached", "Sales")]));
     }
     if screen == Screen::WorkspaceDiagrams {
         testing::adopt_project(&mut shell);

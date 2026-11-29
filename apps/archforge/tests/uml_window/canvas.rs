@@ -2421,7 +2421,8 @@ fn zooming_out_walks_repeated_visits_back_one_step_a_gesture_then_follows_owners
 }
 
 /// A zoom out whose way in leads only to a removed diagram spends the route and opens the owning
-/// parent's default instead of staying put on a diagram that is gone.
+/// parent's default instead of staying put on a diagram that is gone, and says under the path bar
+/// which was deleted, by its name when left, and where the return went (AR-670, N2).
 #[test]
 fn zooming_out_past_a_removed_way_in_opens_the_owning_parents_default() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2451,6 +2452,210 @@ fn zooming_out_past_a_removed_way_in_opens_the_owning_parents_default() {
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![archive_d, operations_d], "{theme:?}: Operations' default");
         assert_eq!(route_of(&h, archive_d), vec![], "{theme:?}: the route spent");
+        let said = "Commerce overview was deleted. Returned to Operations.";
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t == said), "{theme:?}: shown");
+    }
+}
+
+/// What browsing must leave as it was: the session's revision, its undo and redo, whether it has
+/// anything to save, and its packages, diagrams and default-diagram bindings, counted.
+fn untouched(h: &Harness<'static, Shell>) -> (u64, bool, bool, bool, [usize; 3]) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty(), packages_diagrams_bindings(h))
+}
+
+/// Zooming out passes over the deleted diagrams a package was entered from to the nearest one still
+/// there (AR-670, Decision 24, N2): Alpha → Beta → Gamma → Delta, each entered by its card on the
+/// diagram before. With Gamma deleted, the return lands on Beta, the nearest left; with Beta and
+/// Gamma deleted and Alpha renamed since, on Alpha, called by its name now. The notice names the
+/// diagram deleted as it was called when left, Gamma, though renamed before it went, or as the tabs
+/// call one unnamed then. One gesture makes one switch, the steps passed over are spent, and
+/// nothing in the model, its undo history or what is saved changes. In English and German, light
+/// and dark.
+#[test]
+fn zooming_out_passes_over_deleted_ways_in_to_the_nearest_one_left_and_says_so() {
+    let cases = [(&[2_usize][..], None, "Gamma"), (&[1, 2][..], Some("Alpha renamed"), "")];
+    for (language, theme) in [("en", ThemeKind::Light), ("en", ThemeKind::Dark), ("de", ThemeKind::Light), ("de", ThemeKind::Dark)] {
+        for (gone, renamed, gamma) in cases {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            h.state_mut().state.language = language.into();
+            let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+            // Four packages, each with its own diagram showing the next one's card.
+            let (packages, d) = {
+                let s = h.state_mut().session.as_mut().unwrap();
+                let packages: Vec<_> = ["Alpha", "Beta", "Gamma", "Delta"]
+                    .into_iter()
+                    .map(|name| id(s.execute("uml.package.add", &serde_json::json!({ "name": name })).unwrap().value))
+                    .collect();
+                let d: Vec<_> = packages.iter().map(|p| own_diagram(s, *p)).collect();
+                for (on, what) in d.iter().zip(&packages[1..]) {
+                    let p = serde_json::json!({ "diagram": on.to_string(), "element": what.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 });
+                    s.execute("diagram.place", &p).unwrap();
+                }
+                s.execute("diagram.rename", &serde_json::json!({ "diagram": d[2].to_string(), "name": gamma })).unwrap();
+                (packages, d)
+            };
+            archforge_ui_egui::canvas::open(h.state_mut(), d[0]);
+            h.run();
+            for package in &packages[1..] {
+                archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, *package, 0.0));
+                h.run();
+                rest(&mut h);
+            }
+            assert_eq!(route_of(&h, d[3]), vec![(d[0], d[1]), (d[1], d[2]), (d[2], d[3])], "{theme:?}");
+            // Each renamed, then deleted as its package's default, a new empty one taking its
+            // place: the notice keeps the name it had when it was left.
+            {
+                let s = h.state_mut().session.as_mut().unwrap();
+                for i in gone {
+                    s.execute("diagram.rename", &serde_json::json!({ "diagram": d[*i].to_string(), "name": "Renamed since" })).unwrap();
+                    let at = s.token();
+                    let p = serde_json::json!({ "diagram": d[*i].to_string(), "create_replacement": { "name": "Replacement" }, "expected_revision": { "history": at.history, "revision": at.revision } });
+                    s.execute("diagram.remove", &p).unwrap();
+                }
+                if let Some(name) = renamed {
+                    s.execute("diagram.rename", &serde_json::json!({ "diagram": d[0].to_string(), "name": name })).unwrap();
+                }
+            }
+            h.run();
+            rest(&mut h);
+            let before = untouched(&h);
+            let (reached, left) = if gone.len() == 1 { (1, vec![(d[0], d[1])]) } else { (0, vec![]) };
+            let case = format!("{language} {theme:?} {gone:?}");
+            assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![d[3], d[reached]], "{case}: one switch, to the nearest left");
+            let reached_name = renamed.unwrap_or("Beta");
+            let said = match (language, gamma) {
+                ("en", "") => format!("Unnamed diagram was deleted. Returned to {reached_name}."),
+                ("en", _) => format!("{gamma} was deleted. Returned to {reached_name}."),
+                (_, "") => format!("Unbenanntes Diagramm wurde gelöscht. Zurückgekehrt zu {reached_name}."),
+                _ => format!("{gamma} wurde gelöscht. Zurückgekehrt zu {reached_name}."),
+            };
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(said.as_str()), "{case}");
+            assert!(painted(&h).contains(&said), "{case}: shown under the path bar");
+            assert_eq!(route_of(&h, d[reached]), left, "{case}: the steps passed over spent");
+            assert_eq!(route_of(&h, d[3]), vec![], "{case}");
+            assert_eq!(untouched(&h), before, "{case}: no change, no undo step, nothing to save");
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// With no way in left and no parent's default to fall back on, zooming out stays and points to
+/// Models (AR-670, Decision 24, N3), in place of why the parent's default can't open. Archive,
+/// owned by Operations, which has no UML structure diagram and so no default, was entered from the
+/// Commerce overview, deleted since: the gesture passes over it, spends the route and stays on
+/// Archive; the next, with no route at all, says the same. The root's diagram entered from a
+/// diagram deleted since stays too, saying the same rather than that it is the top package; with
+/// nothing left to pass over, the next gesture says it is the top again. Nothing is made: no
+/// diagram, no binding and no undo step. In English and German, light and dark.
+#[test]
+fn zooming_out_with_nowhere_to_return_stays_and_points_to_models() {
+    for (language, theme) in [("en", ThemeKind::Light), ("en", ThemeKind::Dark), ("de", ThemeKind::Light), ("de", ThemeKind::Dark)] {
+        let (said, top_note) = if language == "en" {
+            ("No return destination is available. Open a diagram from Models.", "This is the top package: zooming out goes no further")
+        } else {
+            (
+                "Kein Rückkehrziel verfügbar. Öffnen Sie ein Diagramm über Modelle.",
+                "Dies ist das oberste Paket: weiter hinauszoomen führt nirgendwohin",
+            )
+        };
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().state.language = language.into();
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (overview, operations, archive, archive_d) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let commerce = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Commerce" })).unwrap().value);
+            let operations = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Operations" })).unwrap().value);
+            let archive =
+                id(s.execute("uml.package.add", &serde_json::json!({ "name": "Archive", "parent": operations.to_string() })).unwrap().value);
+            own_diagram(s, commerce);
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce.to_string(), "name": "Commerce overview" });
+            let overview = id(s.execute("diagram.add", &p).unwrap().value);
+            let archive_d = own_diagram(s, archive);
+            let p = serde_json::json!({ "diagram": overview.to_string(), "element": archive.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &p).unwrap();
+            (overview, operations, archive, archive_d)
+        };
+        {
+            let st = h.state().session.as_ref().unwrap().doc();
+            assert_eq!(default_of(st, st.by_uuid(operations).unwrap()), None, "{language} {theme:?}: Operations has no default");
+        }
+        archforge_ui_egui::canvas::open(h.state_mut(), overview);
+        h.run();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, archive, 0.0));
+        h.run();
+        h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": overview.to_string() })).unwrap();
+        h.run();
+        rest(&mut h);
+        let before = untouched(&h);
+        for case in ["the way in deleted", "no way in"] {
+            h.state_mut().canvas.notice = None;
+            assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![archive_d], "{language} {theme:?} {case}: stays");
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{language} {theme:?} {case}");
+            assert!(painted(&h).iter().any(|t| t == said), "{language} {theme:?} {case}: shown under the path bar");
+            assert_eq!(route_of(&h, archive_d), vec![], "{language} {theme:?} {case}: the route spent");
+            assert_eq!(untouched(&h), before, "{language} {theme:?} {case}: nothing made, no undo step");
+            rest(&mut h);
+        }
+        // The root's diagram, entered from Sales' second diagram, the overview, which shows the
+        // root's card and is deleted since.
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().state.language = language.into();
+        let (top, sales, _, _) = top_with_sales(&mut h, (240, 148), &[]);
+        let (root, overview) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales overview" });
+            let overview = id(s.execute("diagram.add", &p).unwrap().value);
+            let p =
+                serde_json::json!({ "diagram": overview.to_string(), "element": root.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &p).unwrap();
+            (root, overview)
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), overview);
+        h.run();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, root, 0.0));
+        h.run();
+        assert_eq!(route_of(&h, top), vec![(overview, top)], "{language} {theme:?}: the root's diagram entered from Sales overview");
+        h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": overview.to_string() })).unwrap();
+        h.run();
+        rest(&mut h);
+        let before = untouched(&h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![top], "{language} {theme:?}: the root stays");
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{language} {theme:?}: not the top package's note");
+        assert_eq!(untouched(&h), before, "{language} {theme:?}");
+        rest(&mut h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![top], "{language} {theme:?}: the root still stays");
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(top_note), "{language} {theme:?}: the top package's note");
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// A way in made in another history is passed over without saying it was deleted (AR-670): its
+/// diagram, Elsewhere, belongs to another revision, though a diagram of that id is here. The route
+/// spent, the owning parent's default, Top, opens instead, and nothing is said.
+#[test]
+fn zooming_out_passes_over_a_way_in_of_another_history_without_saying_it_was_deleted() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let (top, _, _, sales_d) = top_with_sales(&mut h, (240, 148), &[]);
+        // The root's second diagram, no default, alive here.
+        let elsewhere = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root, "name": "Elsewhere" });
+            archforge_mof::Uuid::parse(s.execute("diagram.add", &p).unwrap().value["id"].as_str().unwrap()).unwrap()
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        h.run();
+        let mut route = uml_nav_route::Route::default();
+        let history = h.state().session.as_ref().unwrap().history().wrapping_add(1);
+        route.push(uml_nav_route::Step { source: elsewhere, destination: sales_d, source_name: "Elsewhere".into(), view: None, history });
+        uml_of_mut(h.state_mut()).nav.routes.insert(sales_d, route);
+        rest(&mut h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![sales_d, top], "{theme:?}: the root's default, not Elsewhere");
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}: nothing deleted, nothing said");
     }
 }
 

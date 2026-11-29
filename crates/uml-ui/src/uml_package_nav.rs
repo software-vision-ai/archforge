@@ -12,8 +12,13 @@
 //!   again, even when that diagram is in another branch (Decision 4): fitted, down to 10 %, when it
 //!   no longer has a card of the package; else as it was left when that view is still sound
 //!   ([`restorable`]); else at 100 %, the package left centred (AR-668). The return takes its step
-//!   off the tab's route and makes none. With no way in left, the parent's default opens instead,
-//!   landing as a return with no view kept does; at the root, 10 % stays put and says so.
+//!   off the tab's route and makes none. A step whose diagram was deleted is passed over to the
+//!   nearest one still there, and the notice under the path bar says which was deleted and where
+//!   the return went (Decision 24, AR-670). With no way in left, the parent's default opens
+//!   instead, landing as a return with no view kept does, with the same notice when a deleted step
+//!   was passed over; at the root, 10 % stays put and says it is the top. With no parent's default
+//!   either, or at the root on the zoom out that passed over the last way in because its diagram
+//!   was deleted, it stays and points to Models. Nothing is made and no diagram is picked by name.
 //! - **Out by the path bar or ⌘↑**: the owning ancestor's default diagram as it was last left, by
 //!   ownership and never the way in; its tab starts a new route.
 //! - One switch per gesture: after a switch the zoom must rest [`QUIET`] seconds, and [`REST`]
@@ -88,8 +93,8 @@ fn nav<'a>(cx: &'a mut Ctx<'_>) -> Option<&'a mut Nav> {
     uml_mut(cx.notation_states).map(|uml| &mut uml.nav)
 }
 
-/// Marks a switch made `now`, or a zoom out at the top package that went no further: the canvas
-/// fades in, and the thresholds rest until the gesture that made it has ended.
+/// Marks a switch made `now`, or a zoom out that went no further ([`stay`]): the canvas fades in,
+/// and the thresholds rest until the gesture that made it has ended.
 fn switched(cx: &mut Ctx, now: f64) {
     cx.canvas.switched = Some(now);
     if let Some(nav) = nav(cx) {
@@ -224,8 +229,8 @@ pub fn leave(cx: &mut Ctx, package: Uuid, now: f64) {
 
 /// Opens the diagram `d` on the way out of the open one, keeping the view of the diagram left: after a zoom
 /// out (`reveal`) as its next frame lands it ([`land`]); else as `d` was left, or fitted when it
-/// never was.
-fn switch_out(cx: &mut Ctx, d: Uuid, reveal: Option<Landing>, now: f64) {
+/// never was. Gives whether `d` opened; when the session refused it, the notice says why.
+fn switch_out(cx: &mut Ctx, d: Uuid, reveal: Option<Landing>, now: f64) -> bool {
     archforge_shell_api::canvas::open_cx(cx, d);
     match (reveal, cx.canvas.views.get(&d).copied()) {
         (Some(_), _) => {
@@ -244,24 +249,40 @@ fn switch_out(cx: &mut Ctx, d: Uuid, reveal: Option<Landing>, now: f64) {
         (nav.reveal, nav.centre, nav.settled) = (reveal, false, settled);
     }
     switched(cx, now);
+    cx.canvas.active == Some(d)
+}
+
+/// What a return by zoom took off the open diagram's route ([`take_return`]).
+#[derive(Debug, Default)]
+struct Back {
+    /// The source the return opens, which may be in another branch than the open diagram, and the
+    /// view it was left with; none when no step leads anywhere.
+    to: Option<(Uuid, Option<(Vec2, f32)>)>,
+    /// The name, when it was left, of the newest diagram passed over because it was deleted: the
+    /// one the return would have opened. A step of another history is passed over without one,
+    /// since its diagrams belong to another revision rather than being gone.
+    deleted: Option<String>,
 }
 
 /// The way back from the open diagram by zoom: the newest step on its tab's route made in this
 /// session's history whose source is still a diagram, taken off the route with every newer one
-/// passed over. Gives that source, which may be in another branch than the open diagram, and the
-/// view it was left with; the tab of the source keeps what is left of the route, the one left
-/// keeps none, and nothing is added, since a return is no entry. Gives none, the route spent,
-/// when no step leads anywhere.
-fn take_return(cx: &mut Ctx) -> Option<(Uuid, Option<(Vec2, f32)>)> {
-    let from = cx.canvas.active?;
-    let session = cx.session.as_ref()?;
-    let store = session.doc();
-    let nav = uml_mut(cx.notation_states).map(|uml| &mut uml.nav)?;
-    let mut route = nav.routes.remove(&from)?;
+/// passed over (Decision 24), with the name of the newest one passed over because its diagram was
+/// deleted. The tab of the source keeps what is left of the route, the one left keeps none, and
+/// nothing is added, since a return is no entry. No step leading anywhere spends the route. Never
+/// picks a diagram by its name.
+fn take_return(cx: &mut Ctx) -> Back {
+    let (Some(from), Some(session)) = (cx.canvas.active, cx.session.as_ref()) else { return Back::default() };
+    let Some(nav) = uml_mut(cx.notation_states).map(|uml| &mut uml.nav) else { return Back::default() };
+    let Some(mut route) = nav.routes.remove(&from) else { return Back::default() };
+    let (store, history) = (session.doc(), session.history());
     let shown = |s: Uuid| store.by_uuid(s).is_some_and(|d| store.is_alive(d) && store.class_of(d).ok() == Some(archforge_diagram::DIAGRAM));
-    let step = route.take_return(session.history(), shown).reached?;
-    nav.routes.insert(step.source, route);
-    Some((step.source, step.view))
+    let taken = route.take_return(history, shown);
+    let deleted = taken.skipped.into_iter().find(|s| s.history == history).map(|s| s.source_name);
+    let to = taken.reached.map(|step| {
+        nav.routes.insert(step.source, route);
+        (step.source, step.view)
+    });
+    Back { to, deleted }
 }
 
 /// The package whose card on diagram `d` covers the most of canvas `r` at `view`, with the share of
@@ -383,25 +404,53 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
         }
     } else if cx.canvas.zoom <= archforge_shell_api::canvas::ZOOM_RANGE.0 + f32::EPSILON {
         // Out: the zoom has reached its least, 10 %: back the way in came, even into another
-        // branch; with no way in, one level up; at the root, no further.
+        // branch, past diagrams deleted since; with no way in, one level up; at the root, or with
+        // no parent's default, no further.
         let Ok(left) = store.uuid(here) else { return };
         let parent = archforge_uml::commands::package_of(store, here).map(|p| store.uuid(p));
-        match (take_return(cx), parent) {
-            (Some((back, view)), _) => switch_out(cx, back, Some(Landing { package: left, view }), now),
-            (None, Some(Ok(parent))) => {
-                // The owning parent's default; its tab keeps its own route.
-                if let Some(d) = default_of(cx, parent) {
-                    switch_out(cx, d, Some(Landing { package: left, view: None }), now);
-                }
+        let back = take_return(cx);
+        let target = match (back.to, parent) {
+            (Some(way_in), _) => Some(way_in),
+            // The owning parent's default; its tab keeps its own route.
+            (None, Some(Ok(parent))) => default_of(cx, parent).map(|d| (d, None)),
+            (None, None) if back.deleted.is_none() => {
+                stay(cx, tr("This is the top package: zooming out goes no further"), now);
+                return;
             }
-            (None, Some(Err(_))) => {}
-            (None, None) => {
-                // Said under the path bar until the next action.
-                cx.canvas.notice = Some(tr("This is the top package: zooming out goes no further"));
-                switched(cx, now);
-            }
+            (None, _) => None,
+        };
+        // Nowhere to go: stay, pointing to Models, in place of why the parent's default can't
+        // open (Decision 24, N3); nothing is made and no diagram picked by name.
+        let Some((to, view)) = target else {
+            stay(cx, tr("No return destination is available. Open a diagram from Models."), now);
+            return;
+        };
+        if switch_out(cx, to, Some(Landing { package: left, view }), now)
+            && let Some(deleted) = back.deleted
+        {
+            say_returned(cx, &deleted, to);
         }
     }
+}
+
+/// Says under the path bar, until the next action, that a zoom out passed over a deleted diagram
+/// and opened `reached` instead (Decision 24, N2): `deleted` is the name the diagram it would have
+/// opened had when it was left, `reached` is called by its name now; either unnamed is called as
+/// the tabs call it.
+fn say_returned(cx: &mut Ctx, deleted: &str, reached: Uuid) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let called = |name: String| if name.is_empty() { tr("Unnamed diagram") } else { name };
+    let deleted = called(deleted.to_string());
+    let reached = called(store.by_uuid(reached).map(|d| archforge_core::name_of(store, d)).unwrap_or_default());
+    let said = tr("{deleted} was deleted. Returned to {reached}.");
+    cx.canvas.notice = Some(fmt(&said, &[("deleted", deleted.as_str()), ("reached", reached.as_str())]));
+}
+
+/// Stays on the open diagram at the end of a zoom out and says `why` under the path bar until the
+/// next action; the gesture that got here makes no switch after ([`switched`]).
+fn stay(cx: &mut Ctx, why: String, now: f64) {
+    cx.canvas.notice = Some(why);
+    switched(cx, now);
 }
 
 /// ⌘↓ opens the selected package, ⌘↑ the parent; +, = and − zoom about the canvas's centre. Only
