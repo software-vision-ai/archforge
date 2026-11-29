@@ -732,6 +732,17 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   dependency: the two are never merged into one, so select that one instead. Like the two ends and no dependency on itself,
   this is Archforge's rule, not UML's. `uml_relationship_rename` renames a dependency between packages in a project with no
   classifier.
+- **Package imports**: `uml_package_import_add` makes the package `importing_package` import the
+  package `imported_package`, with `visibility` `public` («import»: the imported members pass on
+  to what imports the importing package) or `private` («access»: they stay with it); protected,
+  package or any other word is refused before anything runs. It needs `expected_revision`, as
+  `inspect_document` gives it, and is refused without it, with null or with another revision.
+  Both ends are packages of the model: a classifier, a profile, a diagram, a package outside the
+  model and UML's own library or metaclasses are refused as the wrong end, as for a dependency,
+  and a package cannot import itself. The importing package holds the import; the new import is
+  selected and is one undo step. It answers the import's `id`, `importing_package`,
+  `imported_package` and `visibility`. Each call adds an import, also between two packages one
+  import joins already.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

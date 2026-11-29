@@ -480,6 +480,7 @@ str		Aggregation	聚合
 str		Association	关联
 str		Composite	组合
 str		Dependency	依赖
+str		Package import	包导入
 str		The other end has an aggregation already: only the part's end has one.	另一端已有聚合：只有部分一端才有聚合。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	组合的整体一端最多只允许一个：请先把另一端的多重性设为 1 或 0..1。
 str		This end is a composition's whole, which allows one at most.	此端是组合的整体，最多只允许一个。

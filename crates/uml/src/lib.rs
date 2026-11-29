@@ -53,6 +53,7 @@ pub mod modifiers;
 pub mod names;
 pub mod nary;
 pub mod nesting;
+pub mod package_relationships;
 pub mod profiles;
 pub mod qualifiers;
 pub mod relations;
@@ -100,6 +101,11 @@ pub fn is_classifier(class: ClassId) -> bool {
 /// (AR-125): one element shown twice on a diagram, a node and an edge, so no view record is new;
 /// and template bindings (AR-131), from the bound element to its template.
 pub const RELATIONSHIPS: [ClassId; 6] = [ASSOCIATION, GENERALIZATION, DEPENDENCY, INTERFACE_REALIZATION, ASSOCIATION_CLASS, TEMPLATE_BINDING];
+
+/// The relationships between packages alone: package imports, public and private (AR-589). They
+/// are kept apart from the [`RELATIONSHIPS`], whose commands (`uml.relationship.reconnect` among
+/// them) move a classifier's relationships and take no import.
+pub const PACKAGE_RELATIONSHIPS: [ClassId; 1] = [PACKAGE_IMPORT];
 
 /// Whether `class` is an association or an association class: what has ends to set, roles,
 /// multiplicities, navigability and aggregation.
@@ -419,6 +425,7 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(commands::specs());
     specs.extend(members::specs());
     specs.extend(relations::specs());
+    specs.extend(package_relationships::specs());
     specs.extend(constraints::specs());
     specs.extend(generalization_sets::specs());
     specs.extend(qualifiers::specs());

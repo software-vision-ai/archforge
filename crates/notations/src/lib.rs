@@ -108,6 +108,7 @@ fn er_and_uml_commands() -> Vec<archforge_engine::CommandSpec<Store, ProjectView
     specs.extend(archforge_uml::commands::specs());
     specs.extend(archforge_uml::members::specs());
     specs.extend(archforge_uml::relations::specs());
+    specs.extend(archforge_uml::package_relationships::specs());
     specs.extend(archforge_uml::constraints::specs());
     specs.extend(archforge_uml::generalization_sets::specs());
     specs.extend(archforge_uml::qualifiers::specs());

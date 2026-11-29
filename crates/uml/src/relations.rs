@@ -683,17 +683,34 @@ fn has_reconnect_ends(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static 
 /// UML library or one of its metaclasses; anything else is refused as the wrong `end`. Joining
 /// two elements of one model is Archforge's rule, not UML's.
 fn dependency_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj, CommandError> {
+    model_end(store, p, key, end, "dependency", |c| crate::is_classifier(c) || c == PACKAGE, "packages and classifiers")
+}
+
+/// The `end` of a `relationship` under `key`: an element of the project's model whose metaclass
+/// `fits`, never the UML library or one of its metaclasses. One of another metaclass is refused
+/// as the wrong end, typed, the sentence saying the relationship joins `joins` only; one outside
+/// the model is refused, as joining two elements of one model is Archforge's rule, not UML's.
+/// A dependency's ends and a package import's are checked alike.
+pub(crate) fn model_end(
+    store: &Store,
+    p: &Params,
+    key: &str,
+    end: End,
+    relationship: &'static str,
+    fits: fn(archforge_mof::ClassId) -> bool,
+    joins: &str,
+) -> Result<Obj, CommandError> {
     let o = crate::commands::element_of(store, p, key)?;
     if let Some(refused) = crate::profiles::library_refusal(store, key, o) {
         return Err(refused);
     }
-    if !store.class_of(o).is_ok_and(|c| crate::is_classifier(c) || c == PACKAGE) {
-        let why = Reason::WrongEnd { relationship: "dependency", end, kind: what(store, o) };
-        let message = format!("{} is {}; a dependency here joins packages and classifiers only", text(p, key), a_what(store, o));
+    if !store.class_of(o).is_ok_and(fits) {
+        let why = Reason::WrongEnd { relationship, end, kind: what(store, o) };
+        let message = format!("{} is {}; a {relationship} here joins {joins} only", text(p, key), a_what(store, o));
         return Err(refuse(key, message).because(why));
     }
     if !crate::constraints::in_model(store, o) {
-        return Err(refuse(key, format!("{} is outside this project's model; a dependency here joins elements of one model", text(p, key))));
+        return Err(refuse(key, format!("{} is outside this project's model; a {relationship} here joins elements of one model", text(p, key))));
     }
     Ok(o)
 }
