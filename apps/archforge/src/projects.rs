@@ -6524,6 +6524,39 @@ mod tests {
         archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()
     }
 
+    /// The default-diagram binding the rows hold for the package `Sales`: the binding's id and the
+    /// id of the diagram it names, as UML's resolver reads it.
+    fn sales_binding(rows: &Rows) -> (archforge_mof::Uuid, archforge_mof::Uuid) {
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let mut st = archforge_notations::NOTATIONS.store(counted_ids()).unwrap();
+        archforge_mof::rows::restore(&mut st, rows, &tables, &junctions).unwrap();
+        let named = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(&st, *o) == "Sales";
+        let sales = st.alive().find(named).expect("Sales");
+        let [binding] = archforge_diagram::defaults::bindings_of(&st, sales)[..] else { panic!("Sales has one binding") };
+        let Ok(archforge_uml::defaults::DefaultDiagram::Bound(d)) = archforge_uml::defaults::resolve(&st, sales) else { panic!("Sales is bound") };
+        (st.uuid(binding).unwrap(), st.uuid(d).unwrap())
+    }
+
+    /// A package's default-diagram binding comes back from Dolt as it was written (Decision 12,
+    /// 396-M2): saved, closed and opened again, Sales's binding keeps its id and names the same
+    /// diagram, in the working set and in the version the save made.
+    #[test]
+    fn a_saved_default_diagram_binding_keeps_its_id_and_its_diagram_through_dolt() {
+        let sandbox = Sandbox::new(None);
+        let path = sandbox.project();
+        let host = &sandbox.host;
+        let written = structure_diagram();
+        let bound = sales_binding(&written);
+        host.write(&path, written);
+        assert_eq!(saved(host, &path), Ok(true));
+        close(host, &path).unwrap();
+        wait(&host.open(&path)).unwrap();
+        assert_eq!(sales_binding(&rows_at(host, &path)), bound, "the working set, opened again");
+        let made = version(host, 0);
+        let at = lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &made).unwrap();
+        assert_eq!(sales_binding(&at), bound, "the version the save made");
+    }
+
     /// AR-551: a saved project whose UML diagrams an earlier version stored as `uml.class` is
     /// refused, naming that kind as stored, before anything is written: no recovery, no upgrade of
     /// its earlier fingerprint, no tab. Stored as `uml.structure`, the same project opens.
