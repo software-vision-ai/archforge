@@ -1235,3 +1235,62 @@ fn choosing_a_default_removes_a_duplicate_binding_with_its_trace_link() {
     s.execute("edit.undo", &json!({})).unwrap();
     assert!(rows_of(s.doc()) == before, "one undo step brings the bindings and the link back");
 }
+
+/// 396-K: the default-diagram bindings feed UML's one findings source. Each problem is a violation
+/// of its code's rule about the package it concerns, then the bindings and the diagram it names,
+/// each with its display path, the package's first; a finding's rule gives back its fault. A sound
+/// store has none.
+#[test]
+fn binding_problems_are_violations_in_uml_s_findings() {
+    use archforge_uml::defaults::{fault_of_rule, findings};
+    use archforge_uml::findings::{CONTRIBUTORS, FindingStatus, collect};
+    let (mut st, model) = store();
+    let commerce = add(&mut st, model, PACKAGE, 0x10);
+    st.set(commerce, archforge_uml::named_element::NAME, Value::str("Commerce")).unwrap();
+    let sales = nested(&mut st, commerce, 0x20, "Sales");
+    let overview = diagram(&mut st, model, 0x21, STRUCTURE_DIAGRAM, sales);
+    st.set(overview, archforge_diagram::diagram::NAME, Value::str("Overview")).unwrap();
+    let twice = nested(&mut st, commerce, 0x30, "Twice");
+    let own = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, twice);
+    let (first, second) = (bind(&mut st, model, 0x32, twice, own), bind(&mut st, model, 0x33, twice, own));
+    let stray = nested(&mut st, commerce, 0x40, "Stray");
+    let wrong = bind(&mut st, model, 0x41, stray, overview);
+    let u = |o: Obj| st.uuid(o).unwrap();
+    let said: Vec<_> = collect(&st, CONTRIBUTORS)
+        .into_iter()
+        .map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>()))
+        .collect();
+    let path = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        said,
+        [
+            ("default_diagram_missing", FindingStatus::Violation, vec![u(sales)], path(&["Commerce::Sales"])),
+            (
+                "default_diagram_wrong_owner",
+                FindingStatus::Violation,
+                vec![u(stray), u(wrong), u(overview)],
+                path(&["Commerce::Stray", "Commerce::Stray", "Commerce::Sales::Overview"])
+            ),
+            (
+                "default_diagram_duplicate",
+                FindingStatus::Violation,
+                vec![u(twice), u(first), u(second)],
+                path(&["Commerce::Twice", "Commerce::Twice", "Commerce::Twice"])
+            ),
+        ],
+        "by the owning path"
+    );
+    assert_eq!(collect(&st, CONTRIBUTORS).len(), findings(&st).len(), "the bindings' findings are UML's");
+    for (rule, fault) in [
+        ("default_diagram_missing", BindingFault::Missing),
+        ("default_diagram_duplicate", BindingFault::Duplicate),
+        ("default_diagram_dead_target", BindingFault::DeadTarget),
+        ("default_diagram_wrong_kind", BindingFault::WrongKind),
+        ("default_diagram_wrong_owner", BindingFault::WrongOwner),
+    ] {
+        assert_eq!(fault_of_rule(rule), Some(fault), "{rule}");
+    }
+    assert_eq!(fault_of_rule("ns.shadowing"), None);
+    let (sound, ..) = bound_sales();
+    assert_eq!(findings(&sound), []);
+}

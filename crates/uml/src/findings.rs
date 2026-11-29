@@ -43,7 +43,7 @@ pub type Contributor = fn(&Store) -> Vec<Finding>;
 
 /// UML's contributors, in the order they are asked. Each rule family adds its own here: the
 /// default-diagram bindings (396-K), the imports (400-10a2) and the merges later.
-pub const CONTRIBUTORS: &[Contributor] = &[];
+pub const CONTRIBUTORS: &[Contributor] = &[crate::defaults::findings];
 
 /// Every finding of `contributors` in `store`, each key once (an earlier contributor's kept), ordered
 /// by the owning path, then by the sources' UUIDs as named, then by the rule.

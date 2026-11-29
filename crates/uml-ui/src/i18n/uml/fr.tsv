@@ -29,7 +29,7 @@ str		There is no stereotype yet.	Il n’y a pas encore de stéréotype.
 str		No stereotype is applied yet.	Aucun stéréotype n’est encore appliqué.
 str		The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.	Le paquetage a des diagrammes de structure UML, mais aucun n’est son diagramme par défaut. Choisissez-en un comme diagramme par défaut.
 str		{why} Select the package and choose the diagram in Properties, under Default diagram.	{why} Sélectionnez le paquetage, puis choisissez le diagramme dans Propriétés, sous Diagramme par défaut.
-str		{why} The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.	{why} Le paquetage n’a encore aucun diagramme de structure UML à lui : créez-en d’abord un, puis choisissez-le dans Propriétés, sous Diagramme par défaut.
+str		{why} The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.	{why} Le paquetage n’a encore aucun diagramme de structure UML à lui : sélectionnez-le et choisissez Nouveau diagramme dans Propriétés, sous Diagramme par défaut.
 str		The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.	Le paquetage a plus d’un diagramme par défaut. Choisissez celui de ses diagrammes de structure UML qui reste son diagramme par défaut.
 str		The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.	Le diagramme par défaut du paquetage n’existe plus. Choisissez l’un de ses diagrammes de structure UML comme diagramme par défaut.
 str		The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.	Le diagramme par défaut du paquetage n’est pas un diagramme de structure UML. Choisissez l’un de ses diagrammes de structure UML comme diagramme par défaut.
@@ -428,6 +428,10 @@ str		Add package	Ajouter un paquetage
 str		Place package	Placer le paquetage
 str		Parent package	Paquetage parent
 str		Default diagram of {package}: {diagram}	Diagramme par défaut de {package} : {diagram}
+str		Choose…	Choisir…
+str		New default diagram	Nouveau diagramme par défaut
+str		{package} has no default diagram	{package} n’a aucun diagramme par défaut
+str		{package} has no valid default diagram	{package} n’a aucun diagramme par défaut valide
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} n’a aucun diagramme de structure UML à lui à choisir. Créez-en d’abord un pour lui.
 str		Move package	Déplacer le paquetage
 str		{what} moved into {where}	{what} déplacé dans {where}

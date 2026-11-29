@@ -1162,8 +1162,9 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
 }
 
 /// A package whose binding names another package's diagram, with none of its own (AR-584): its
-/// Default diagram is disabled, says why under it and in its description, opens no menu on a click,
-/// and no list of choices is built for it, the field's check stopping at whether any exists.
+/// Default diagram is disabled, says why in its description, opens no menu on a click, and no list
+/// of choices is built for it, the field's check stopping at whether any exists. Under it, New
+/// diagram is its one fix, with no Choose… (396-K).
 #[test]
 fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
@@ -1199,12 +1200,216 @@ fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
     let node = h.get_by_label("Default diagram of Stray: No valid default diagram");
     assert!(node.accesskit_node().is_disabled(), "disabled");
     assert_eq!(node.accesskit_node().description().as_deref(), Some(why));
-    assert!(painted(&h).iter().any(|t| t == why), "said under it");
+    assert!(rect_of(&h, &format!("{field}.new")).top() >= rect_of(&h, field).bottom(), "New diagram under it");
+    assert!(!ids(&h).iter().any(|i| *i == format!("{field}.choose") || *i == format!("{field}.none")), "no Choose…, no caption");
     let at = rect_of(&h, field).center();
     click(&mut h, at);
     h.run();
     assert_eq!(h.state().panels.menu, None, "no menu");
     assert_eq!(crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get), 0, "no list of choices built");
+}
+
+/// Lost, whose binding is gone (Missing), Twice, bound twice to its own diagram (Duplicate), and
+/// Stray, with no diagram of its own, bound to Lost's (WrongOwner), as no command leaves them (396-K):
+/// the context opened from them, and their ids.
+fn unsound_defaults() -> (TestContext, [Uuid; 3]) {
+    use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
+    let mut tc = context();
+    let packages = {
+        let s = tc.session.as_mut().unwrap();
+        let id = |v: serde_json::Value| Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let packages = ["Lost", "Twice", "Stray"].map(|n| id(s.execute("uml.package.add", &serde_json::json!({ "name": n })).unwrap().value));
+        own_diagram(s, packages[0]);
+        own_diagram(s, packages[1]);
+        packages
+    };
+    let rows = {
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
+        let now = archforge_mof::rows::snapshot(tc.session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
+        archforge_mof::rows::restore(&mut st, &now, &tables, &junctions).unwrap();
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let [lost, twice, stray] = packages.map(|p| st.by_uuid(p).unwrap());
+        let [lost_diagram, twice_diagram] = [lost, twice].map(|p| archforge_diagram::views_of(&st, p).0[0]);
+        st.destroy(archforge_diagram::defaults::bindings_of(&st, lost)[0]).unwrap();
+        for (n, owner, target) in [(1u8, twice, twice_diagram), (2, stray, lost_diagram)] {
+            let binding = st.create_with_uuid(archforge_diagram::DEFAULT_DIAGRAM_BINDING, Uuid::v7(1_761_670_800_000, [n; 10])).unwrap();
+            st.set(binding, OWNER_ELEMENT, archforge_mof::Value::Ref(owner)).unwrap();
+            st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(target)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
+        }
+        archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+    };
+    let mut n: u64 = 0;
+    let ids = Box::new(move || {
+        n += 1;
+        let mut r = [0xdd; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_900_000, r)
+    });
+    tc.session = Some(archforge_notations::NOTATIONS.session_from_rows(&rows, ids).unwrap());
+    (tc, packages)
+}
+
+/// What UML finds in the context's model at its session's revision, by the element each sits on,
+/// as the shell reads it for the canvas's badges and Properties' Problems.
+fn uml_problems(tc: &TestContext) -> std::collections::BTreeMap<archforge_mof::Obj, Vec<String>> {
+    let s = tc.session.as_ref().unwrap();
+    let mut out = Vec::new();
+    UmlUi.problems(UIS, s.doc(), s.token(), &mut out);
+    let mut map: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>> = std::collections::BTreeMap::new();
+    for p in out {
+        map.entry(p.element).or_default().push(p.text);
+    }
+    map
+}
+
+/// A missing default, a duplicate one and one of another package's are each a problem on their
+/// package, naming it in the words its Diagram preview uses, listed under Problems in its
+/// Properties (396-K). What UML found is kept for the revision it was asked at: asked at that
+/// revision again it is the same, whatever the store; at the next it is found again. In light and
+/// dark.
+#[test]
+fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision() {
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (mut tc, [lost, twice, stray]) = unsound_defaults();
+        let said = ["Lost has no default diagram", "Twice has no valid default diagram", "Stray has no valid default diagram"].map(String::from);
+        let found = uml_problems(&tc);
+        let st = tc.session.as_ref().unwrap().doc();
+        let on: Vec<(Uuid, Vec<String>)> = found.iter().map(|(o, t)| (st.uuid(*o).unwrap(), t.clone())).collect();
+        let mut expected = vec![(lost, vec![said[0].clone()]), (twice, vec![said[1].clone()]), (stray, vec![said[2].clone()])];
+        expected.sort();
+        let mut on_sorted = on.clone();
+        on_sorted.sort();
+        assert_eq!(on_sorted, expected, "{theme:?}: one on each package");
+        // Kept for its revision: Lost mended, the revision first asked at still gives all three.
+        let at = tc.session.as_ref().unwrap().token();
+        let lost_diagram = {
+            let st = tc.session.as_ref().unwrap().doc();
+            st.uuid(archforge_diagram::views_of(st, st.by_uuid(lost).unwrap()).0[0]).unwrap()
+        };
+        let token = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let p = serde_json::json!({ "package": lost.to_string(), "diagram": lost_diagram.to_string(), "expected_revision": token });
+        run(&mut tc, "uml.package.default.set", p).unwrap();
+        let s = tc.session.as_ref().unwrap();
+        let mut kept = Vec::new();
+        UmlUi.problems(UIS, s.doc(), at, &mut kept);
+        assert_eq!(kept.len(), 3, "{theme:?}: kept for the revision asked at");
+        assert_eq!(uml_problems(&tc).len(), 2, "{theme:?}: found again at the next");
+        // Properties lists each package's own under Problems.
+        for (package, words) in [(twice, &said[1]), (stray, &said[2])] {
+            let mut tc = unsound_defaults().0;
+            tc.problems = uml_problems(&tc);
+            select(&mut tc, &package.to_string());
+            let h = properties(tc, theme, egui::vec2(1600.0, 1000.0));
+            let shown = painted(&h);
+            assert!(shown.iter().any(|t| t == "Problems · 1"), "{theme:?}: {shown:?}");
+            assert!(shown.iter().any(|t| t == words), "{theme:?}: {words} in {shown:?}");
+            assert!(ids(&h).contains(&"workspace.properties.problem.0".to_string()), "{theme:?}");
+            assert!(rect_of(&h, "workspace.properties.problem.0").top() > rect_of(&h, crate::uml_panel::DEFAULT_DIAGRAM_ID).bottom());
+        }
+    }
+}
+
+/// A binding that names no owner, which no session holds since opening refuses it, is a finding of
+/// the model but no problem the interface shows: it would sit on the binding, which nothing selects
+/// or mends (396-K).
+#[test]
+fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let mut st = archforge_notations::NOTATIONS.store(test_ids()).unwrap();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
+    st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
+    let found = archforge_uml::defaults::findings(&st);
+    assert_eq!(found.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![st.uuid(binding).unwrap()]], "the model's finding");
+    // A revision no session has: nothing kept for it.
+    let mut out = Vec::new();
+    UmlUi.problems(UIS, &st, archforge_engine::Revision { history: u64::MAX, revision: 7 }, &mut out);
+    assert_eq!(out, [], "no problem on the binding");
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    assert!(archforge_notations::NOTATIONS.session_from_rows(&rows, test_ids()).is_err(), "no session holds one");
+}
+
+/// Each fix of a missing or unsound default changes the model only when chosen (396-K): frames go
+/// by without a write. Choose… opens the Default diagram menu, where a pick makes the default; New
+/// diagram makes a UML structure diagram for the package named like it and its default, one undo
+/// step that Undo takes back, and opens no tab. A package with none of its own has no Choose…. In
+/// light and dark.
+#[test]
+fn each_fix_of_an_unsound_default_changes_the_model_only_when_chosen() {
+    let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
+    for theme in [Appearance::Light, Appearance::Dark] {
+        for (i, fix, shown) in [(0, "choose", "No default diagram"), (1, "new", "No valid default diagram"), (2, "new", "No valid default diagram")] {
+            let (mut tc, packages) = unsound_defaults();
+            let package = packages[i];
+            select(&mut tc, &package.to_string());
+            let mut h = properties(tc, theme, egui::vec2(1600.0, 1000.0));
+            let name = ["Lost", "Twice", "Stray"][i];
+            assert!(
+                egui_kittest::kittest::Queryable::query_by_label(&h, &format!("Default diagram of {name}: {shown}")).is_some(),
+                "{theme:?} {name}"
+            );
+            assert_eq!(ids(&h).contains(&format!("{field}.choose")), i < 2, "{theme:?} {name}: Choose… with one of its own to choose");
+            assert!(rect_of(&h, &format!("{field}.new")).top() >= rect_of(&h, field).bottom(), "{theme:?} {name}: New diagram under it");
+            // Nothing is mended without a choice.
+            let before = revision(h.state());
+            h.run_steps(3);
+            assert_eq!((revision(h.state()), bound_default(&h, package)), (before, None), "{theme:?} {name}: nothing written");
+            let tabs = h.state().canvas.tabs.clone();
+            let at = rect_of(&h, &format!("{field}.{fix}")).center();
+            click(&mut h, at);
+            if fix == "choose" {
+                assert_eq!(h.state().panels.menu, Some(crate::uml_state::menus::PACKAGE_DEFAULT), "{theme:?} {name}: Choose… opens the menu");
+                assert_eq!(revision(h.state()), before, "{theme:?} {name}: opening writes nothing");
+                let at = rect_of(&h, &format!("{field}.0")).center();
+                click(&mut h, at);
+                let st = h.state().session.as_ref().unwrap().doc();
+                let own = st.uuid(archforge_diagram::views_of(st, st.by_uuid(package).unwrap()).0[0]).ok();
+                assert_eq!(bound_default(&h, package), own, "{theme:?} {name}: its own, picked");
+            } else {
+                let st = h.state().session.as_ref().unwrap().doc();
+                let made = bound_default(&h, package).and_then(|d| st.by_uuid(d)).expect("a new default");
+                assert_eq!(archforge_core::name_of(st, made), name, "{theme:?}: named like its package");
+                assert_eq!(archforge_diagram::views_of(st, st.by_uuid(package).unwrap()).0.len(), if i == 2 { 1 } else { 2 }, "{theme:?}: one made");
+                assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("New default diagram"), "{theme:?} {name}");
+                assert_eq!(h.state().canvas.tabs, tabs, "{theme:?} {name}: no tab opened");
+                h.state_mut().session.as_mut().unwrap().undo().unwrap();
+                h.run();
+                assert_eq!((revision(h.state()), bound_default(&h, package)), (before, None), "{theme:?} {name}: one undo step");
+                continue;
+            }
+            assert!(
+                !ids(&h).iter().any(|c| c.starts_with(&format!("{field}.")) && c != &format!("{field}.refusal")),
+                "{theme:?} {name}: mended, no fixes"
+            );
+        }
+    }
+}
+
+/// While a version shows, a package's Default diagram is disabled and says why, on hover and in its
+/// description, in the shell's words; it offers no fix, opens no menu and nothing is written, sound
+/// or not (396-K).
+#[test]
+fn a_version_shows_the_default_diagram_read_only_and_mends_nothing() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
+    let (mut tc, [lost, ..]) = unsound_defaults();
+    tc.looking_only = true;
+    select(&mut tc, &lost.to_string());
+    let mut h = properties(tc, Appearance::Light, egui::vec2(1600.0, 1000.0));
+    let why = archforge_shell_api::panels::off_words_cx(&h.state_mut().cx_ref());
+    assert_eq!(why, "Read only while viewing a version");
+    let node = h.get_by_label("Default diagram of Lost: No default diagram");
+    assert!(node.accesskit_node().is_disabled(), "disabled");
+    assert_eq!(node.accesskit_node().description().as_deref(), Some(why.as_str()));
+    assert!(!ids(&h).iter().any(|i| *i == format!("{field}.choose") || *i == format!("{field}.new")), "no fix offered");
+    let before = revision(h.state());
+    let at = rect_of(&h, field).center();
+    click(&mut h, at);
+    h.run_steps(3);
+    assert_eq!(h.state().panels.menu, None, "no menu");
+    assert_eq!((revision(h.state()), bound_default(&h, lost)), (before, None), "nothing written");
 }
 
 /// Properties lists an enumeration's literals under `Literals · n`, each with its pencil: `+` and

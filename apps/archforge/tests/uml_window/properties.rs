@@ -1540,12 +1540,12 @@ fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
 }
 
 /// A package whose default names another package's diagram, with no UML structure diagram of its
-/// own, has nothing to choose (AR-584). Going in opens nothing, and its note says to create a
-/// diagram for it first and then choose it in Properties, not to pick from an empty menu. Its
-/// Default diagram says the same under the field and opens no menu. In light English and dark
-/// German.
+/// own, has nothing to choose (AR-584). Going in opens nothing, and its note points to New diagram
+/// in Properties, not to an empty menu. Its Default diagram opens no menu and offers New diagram,
+/// its one fix, under it; chosen, it makes the package's own diagram its default in one undo step
+/// and the card's problem badge goes (396-K). In light English and dark German.
 #[test]
-fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
+fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
     use serde_json::json;
     let field = uml_panel::DEFAULT_DIAGRAM_ID;
@@ -1553,19 +1553,19 @@ fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
         (
             ThemeKind::Light,
             "en",
-            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own yet: create one first, then choose it in Properties, under Default diagram.",
-            "Stray has no UML structure diagram of its own to choose. Create one for it first.",
+            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.",
+            "New diagram",
         ),
         (
             ThemeKind::Dark,
             "de",
-            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm: Erstellen Sie zuerst eines und wählen Sie es dann in den Eigenschaften unter Standarddiagramm.",
-            "Stray hat kein eigenes UML-Strukturdiagramm zur Auswahl. Erstellen Sie zuerst eines dafür.",
+            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm: Wählen Sie es aus und wählen Sie in den Eigenschaften unter Standarddiagramm Neues Diagramm.",
+            "Neues Diagramm",
         ),
     ] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        let (top, lost, stray) = {
+        let (top, lost, stray, card) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &json!({})).unwrap().value);
             let top = own_diagram(s, root);
@@ -1573,8 +1573,8 @@ fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
             own_diagram(s, lost);
             let stray = id(s.execute("uml.package.add", &json!({ "name": "Stray" })).unwrap().value);
             let at = json!({ "diagram": top.to_string(), "element": stray.to_string(), "x": 120, "y": 160, "width": 240, "height": 148 });
-            s.execute("diagram.place", &at).unwrap();
-            (top, lost, stray)
+            let card = id(s.execute("diagram.place", &at).unwrap().value);
+            (top, lost, stray, card)
         };
         // As no command leaves it: a binding of Stray naming Lost's diagram.
         let rows = {
@@ -1605,15 +1605,32 @@ fn a_package_with_no_diagram_of_its_own_to_choose_says_to_create_one_first() {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?} {language}");
         assert_eq!(h.state().canvas.active, Some(top), "{theme:?} {language}: nothing opened");
-        // Properties says the same under its Default diagram, which opens no menu.
+        // Properties offers New diagram under its Default diagram, which opens no menu.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
         assert!(painted(&h).iter().any(|t| t == under), "{theme:?} {language}: {under}");
-        assert!(rect_of(&h, &format!("{field}.none")).top() >= rect_of(&h, field).bottom(), "{theme:?}: under the field");
+        let new = format!("{field}.new");
+        assert!(rect_of(&h, &new).top() >= rect_of(&h, field).bottom(), "{theme:?}: under the field");
+        assert!(!ids(&h).contains(&format!("{field}.choose")), "{theme:?}: nothing to choose");
         let at = rect_of(&h, field).center();
         click(&mut h, at);
         assert_eq!(h.state().panels.menu, None, "{theme:?} {language}: no menu");
         assert!(!ids(&h).iter().any(|i| i.starts_with(&format!("{field}.0"))), "{theme:?} {language}: no rows");
+        // The card is badged until New diagram, chosen, mends it in one undo step.
+        let badge = format!("workspace.canvas.problem.{card}");
+        assert!(ids(&h).contains(&badge), "{theme:?} {language}: badged");
+        let at = rect_of(&h, &new).center();
+        click(&mut h, at);
+        h.run();
+        let st = h.state().session.as_ref().unwrap().doc();
+        let stray_obj = st.by_uuid(stray).unwrap();
+        let made = default_of(st, stray_obj).expect("a default of its own");
+        assert_eq!(st.get(made, archforge_diagram::diagram::ELEMENT).ok().and_then(|v| v.as_ref()), Some(stray_obj), "{theme:?}: Stray's own");
+        assert!(!ids(&h).contains(&badge), "{theme:?} {language}: the badge goes");
+        assert_eq!(h.state().canvas.active, Some(top), "{theme:?} {language}: nothing opened");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert!(ids(&h).contains(&badge), "{theme:?} {language}: undone, badged again");
         archforge_ui_egui::i18n::set_language("en");
     }
 }

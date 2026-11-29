@@ -315,7 +315,7 @@ impl NotationUi for ErUi {
     /// a foreign key, an enum type's literals) is said by its reason in the words of the notations of
     /// `uis`, the English only for a reason the interface doesn't say; a domain's problem is not typed
     /// yet.
-    fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, out: &mut Vec<Problem>) {
+    fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, _at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for o in store.alive() {
             let Ok(class) = store.class_of(o) else { continue };
             if class == archforge_er::ENTITY {

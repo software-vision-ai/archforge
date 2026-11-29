@@ -11303,6 +11303,7 @@ impl crate::notation_ui::NotationUi for WordsUi {
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
         _: &archforge_mof::Store,
+        _: archforge_engine::Revision,
         _: &mut Vec<archforge_shell_api::notation_ui::Problem>,
     ) {
         words_asked("problems");

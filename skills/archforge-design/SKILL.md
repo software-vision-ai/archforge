@@ -718,10 +718,16 @@ What is UML's own, beside the shared rules above.
   refusal is a danger-tinted card under it (`.refusal`) and the select's description. With none of
   its own to choose (no diagram yet, or a binding naming another's; `uml::defaults::has_eligible`,
   which stops at the first), the select is disabled as the shell draws one that does not change
-  (chevron muted, no click, accessible state disabled) and a muted caption under it (`.none`, also
-  its description and hover) says to create one first; entry refused for
-  an unsound binding says the same instead of pointing to the field. While a version shows, no
-  menu opens.
+  (chevron muted, no click, accessible state disabled) and, for no diagram yet, a muted caption
+  under it (`.none`, also its description and hover) says to create one first. A missing or
+  unsound default (396-K) is a problem from UML's one findings source, cached per revision
+  (`UmlUi::problems`): a badge on each of the package's cards and a row under Problems in its
+  Properties. Under the select it offers its fixes as ghost buttons: Choose… (`.choose`, opens the
+  menu; only with one of its own to choose) and New diagram (`.new`, `diagram.add` named like the
+  package then `uml.package.default.set`, one undo step "New default diagram", no tab opened);
+  nothing is mended without one. Entry refused for an unsound binding with none of its own points
+  to New diagram. While a version shows, the select is disabled, its hover and description the
+  shell's "Read only while viewing a version", and no fix or menu is offered.
 - A package on a UML structure diagram (AR-95, owner decisions 2026-11-04) is a tabbed card. Its tab
   (AR-113) holds the name in 12 px SemiBold, 22 px high with 12 px padding, never narrower than
   56 px nor wider than the card (a longer name ends in "…", the tab's hover shows it whole); it

@@ -452,8 +452,10 @@ pub trait NotationUi: Sync {
 
     /// Its problems in the store, each on the element the user would fix it on, a typed rule's
     /// problem in the words of the notations the shell was given, `uis` ([`crate::panels::said`]).
-    fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, out: &mut Vec<Problem>) {
-        let _ = (uis, store, out);
+    /// `at` is the store's revision (its session's `token()`), so what a notation finds can be
+    /// kept for that revision and not looked for again every frame.
+    fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
+        let _ = (uis, store, at, out);
     }
     /// The element whose problems a selection of `obj` shows (the element a part belongs to).
     fn problem_holder(&self, store: &Store, obj: Obj) -> Obj {

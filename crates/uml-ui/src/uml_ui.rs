@@ -25,7 +25,7 @@ use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
-    Added, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Removal, Row, Subject, Tree, Words,
+    Added, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
 
 fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
@@ -785,6 +785,22 @@ pub const UML: ScreensPart = ScreensPart { ui: &UmlUi, kinds: &[&UmlKind] };
 /// UML in the shell's explorers, search and panels.
 pub struct UmlUi;
 
+thread_local! {
+    /// UML's one findings source on this thread, the shell's: what it found at the revision last
+    /// asked.
+    static FINDINGS: std::cell::RefCell<archforge_uml::findings::Source> = std::cell::RefCell::new(archforge_uml::findings::Source::default());
+}
+
+/// The findings of UML's one source in `store` at `at` (its session's `token()`), kept for that
+/// revision, so a frame at the same revision collects none again (the AR-400 judge's item 3).
+pub(crate) fn findings_at(store: &Store, at: archforge_engine::Revision) -> std::sync::Arc<[archforge_uml::findings::Finding]> {
+    FINDINGS.with(|source| match source.try_borrow_mut() {
+        Ok(mut source) => source.at(store, at),
+        // Asked again while it collects, which no contributor does: collected now, kept nowhere.
+        Err(_) => archforge_uml::findings::collect(store, archforge_uml::findings::CONTRIBUTORS).into(),
+    })
+}
+
 /// UML's own catalogue of each language, in the order of `LANGUAGES`, embedded: the rows only
 /// UML's screens name ([`NotationUi::catalogues`]).
 static CATALOGUES: &[Rows] = &[
@@ -1148,6 +1164,28 @@ impl NotationUi for UmlUi {
         Some(owner_of(store, o).unwrap_or(o))
     }
 
+    /// The findings of UML's one source at `at` ([`findings_at`]), each on the element it concerns
+    /// first, in the user's words: a default-diagram binding's on its package, named, as its
+    /// Diagram preview says it (396-K); what to do is said under its Default diagram.
+    fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
+        for f in findings_at(store, at).iter() {
+            // A binding that names no live owner comes first itself, which nothing selects or mends;
+            // no session holds one: opening refuses an owner that is no row or none
+            // (`check_bindings_in_rows`, `first_problem_by`), and `ownerElement` is required, so no
+            // removal leaves one behind (`Store::destroy`). The model's finding stays; none is shown.
+            let element =
+                f.subjects.first().and_then(|u| store.by_uuid(*u)).filter(|o| class(store, *o) != Some(archforge_diagram::DEFAULT_DIAGRAM_BINDING));
+            if let (Some(fault), Some(element)) = (archforge_uml::defaults::fault_of_rule(f.rule), element) {
+                let said = if fault == archforge_engine::BindingFault::Missing {
+                    tr("{package} has no default diagram")
+                } else {
+                    tr("{package} has no valid default diagram")
+                };
+                out.push(Problem { element, text: fmt(&said, &[("package", &name(store, element))]) });
+            }
+        }
+    }
+
     /// A member's problems show on its classifier, a literal's on its enumeration.
     fn problem_holder(&self, store: &Store, o: Obj) -> Obj {
         owner_of(store, o).unwrap_or(o)
@@ -1348,9 +1386,12 @@ impl NotationUi for UmlUi {
             below = crate::uml_stereotypes::section_for(cx, ui, p, r, below, o);
             below = crate::uml_profiles::applied_section(cx, ui, p, r, below, o, id);
         }
-        // The root package's constraints hold for the whole model (AR-133).
+        // The root package's constraints hold for the whole model (AR-133); then its problems (396-K).
         if let Some(id) = root {
-            crate::uml_constraints::section_of(cx, ui, p, r, below, o, id);
+            below = crate::uml_constraints::section_of(cx, ui, p, r, below, o, id);
+        }
+        if is_package {
+            archforge_shell_api::panels::problems_section_cx(cx, ui, p, r, below + 4.0, o);
         }
     }
 
