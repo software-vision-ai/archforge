@@ -1478,11 +1478,13 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
 /// Decision 10's cases 1, 2, 5 and 6 in the window (396-M2): a package's thumbnail, Open, ⌘↓ and
 /// zooming in all reach one diagram, the default its binding names. Sales's first diagram Overview
 /// is its default and Detail is made second: all four reach Overview until Detail is chosen, then
-/// Detail; one Undo brings Overview back to all four, and Redo Detail. Saved and opened again they
-/// reach Detail, and the version saved before the choice, shown, reaches Overview, the default it
-/// stored, and changes nothing. Opened without Sales's binding, the thumbnail says No default
-/// diagram and the three entries open nothing, never Overview, the first found (396-K). On Detail,
-/// which shows Sales, entering Sales stays there and adds no step to the way back. In light and dark.
+/// Detail; one Undo brings Overview back to all four, and Redo Detail. Its rows opened again as a
+/// project (in memory; the Dolt round trip of the changed binding is proven in `projects.rs`) reach
+/// Detail, and the version saved before the choice, shown, reaches Overview, the default it stored,
+/// and changes nothing. Opened without Sales's binding, the thumbnail says No default diagram and
+/// the three entries open nothing and leave Top shown, never Overview, the first found (396-K). On
+/// Detail, which shows Sales, entering Sales by Open and by ⌘↓, each tried on its own, stays there
+/// and adds no step to the way back. In light and dark.
 #[test]
 fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_and_a_lost_binding() {
     use egui_kittest::kittest::Queryable;
@@ -1523,27 +1525,35 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         };
         // What Sales's thumbnail on Top shows and where Open, ⌘↓ and zooming in on it go.
         let reached = |h: &mut Harness<'static, Shell>| -> Reached {
-            let went = |h: &Harness<'static, Shell>| h.state().canvas.active.filter(|d| *d != top);
+            // The diagram an entry opened; none when it opened nothing, and then Top is still shown,
+            // never cleared or swapped for another.
+            let went = |h: &Harness<'static, Shell>, how: &str| match h.state().canvas.active {
+                Some(d) if d != top => Some(d),
+                shown => {
+                    assert_eq!(shown, Some(top), "{theme:?}: {how} entering nothing leaves Top shown");
+                    None
+                }
+            };
             select_sales(h, top);
             // Read out, and on hover in its tooltip as well.
             let shown = |d: &str| h.query_all_by_label(&format!("Diagram preview of {d}, owned by {root} › Sales")).next().is_some();
             let thumbnail = [(overview, "Overview"), (detail, "Detail")].into_iter().find(|(_, d)| shown(d)).map(|(d, _)| d);
             let at = rect_of(h, &format!("workspace.canvas.node.{card}.enter")).center();
             click(h, at);
-            let open = went(h);
+            let open = went(h, "Open");
             select_sales(h, top);
             key(h, egui::Key::ArrowDown, down);
-            let keys = went(h);
+            let keys = went(h, "⌘↓");
             select_sales(h, top);
             h.event(egui::Event::PointerMoved(rect_of(h, &format!("workspace.canvas.node.{card}")).center()));
             for _ in 0..40 {
-                if went(h).is_some() {
+                if went(h, "zooming in").is_some() {
                     break;
                 }
                 h.event(egui::Event::Zoom(1.2));
                 h.step();
             }
-            let zoom = went(h);
+            let zoom = went(h, "zooming in");
             h.run();
             [thumbnail, open, keys, zoom]
         };
@@ -1559,13 +1569,16 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         assert_eq!(reached(&mut h), all(overview), "{theme:?}: one Undo brings all four back");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert_eq!(reached(&mut h), all(detail), "{theme:?}: and Redo the choice");
-        // Already on Sales's default, entering Sales stays and makes no step back to Detail itself.
+        // Already on Sales's default, entering Sales stays and makes no step back to Detail itself:
+        // by Open, then by ⌘↓ with Sales selected again and the canvas focused, as on Top.
         select_sales(&mut h, detail);
         let way_back = route_of(&h, detail);
         let at = rect_of(&h, &format!("workspace.canvas.node.{own_card}.enter")).center();
         click(&mut h, at);
+        assert_eq!((h.state().canvas.active, route_of(&h, detail)), (Some(detail), way_back.clone()), "{theme:?}: Open makes no loop");
+        select_sales(&mut h, detail);
         key(&mut h, egui::Key::ArrowDown, down);
-        assert_eq!((h.state().canvas.active, route_of(&h, detail)), (Some(detail), way_back), "{theme:?}: no loop");
+        assert_eq!((h.state().canvas.active, route_of(&h, detail)), (Some(detail), way_back), "{theme:?}: ⌘↓ makes no loop");
         let open = |h: &mut Harness<'static, Shell>, rows, name: &str| {
             let path = format!("/tmp/{name}.archforge").into();
             h.state_mut().open_project(archforge_ui_egui::Opened { name: "Commerce platform".into(), path, model: Some(rows), ..Default::default() });
@@ -1573,7 +1586,7 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         };
         let rows = rows_now(&h);
         open(&mut h, rows, "Again");
-        assert_eq!(reached(&mut h), all(detail), "{theme:?}: saved and opened again");
+        assert_eq!(reached(&mut h), all(detail), "{theme:?}: its rows opened again");
         start_viewing(&mut h, "c1");
         answer_read(&mut h, &host, Ok(before_the_choice.clone()));
         assert_eq!(h.state().viewing(), Some("c1"), "{theme:?}");

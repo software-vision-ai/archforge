@@ -6539,7 +6539,9 @@ mod tests {
 
     /// A package's default-diagram binding comes back from Dolt as it was written (Decision 12,
     /// 396-M2): saved, closed and opened again, Sales's binding keeps its id and names the same
-    /// diagram, in the working set and in the version the save made.
+    /// diagram, in the working set and in the version the save made. Then a second diagram, Detail,
+    /// is chosen as Sales's default and saved: opened again, the binding keeps its id and names
+    /// Detail, the version this save made names Detail, and the version before names the first.
     #[test]
     fn a_saved_default_diagram_binding_keeps_its_id_and_its_diagram_through_dolt() {
         let sandbox = Sandbox::new(None);
@@ -6555,6 +6557,38 @@ mod tests {
         let made = version(host, 0);
         let at = lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &made).unwrap();
         assert_eq!(sales_binding(&at), bound, "the version the save made");
+        // Detail made and chosen on the rows read back, with ids apart from the counted ones.
+        let mut n = 0u64;
+        let later = Box::new(move || {
+            n += 1;
+            let mut r = [1u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            archforge_mof::Uuid::v7(1_761_670_800_000, r)
+        });
+        let mut s = archforge_notations::NOTATIONS.session_from_rows(&rows_at(host, &path), later).unwrap();
+        let st = s.doc();
+        let named = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Sales";
+        let sales = st.uuid(st.alive().find(named).unwrap()).unwrap().to_string();
+        let add = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Detail" });
+        let detail = s.execute("diagram.add", &add).unwrap().value["id"].as_str().unwrap().to_string();
+        let at = s.token();
+        let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+        s.execute("uml.package.default.set", &serde_json::json!({ "package": sales, "diagram": detail, "expected_revision": revision })).unwrap();
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let changed = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+        let rebound = sales_binding(&changed);
+        assert_eq!((rebound.0, rebound.1.to_string()), (bound.0, detail), "the choice names Detail on the same binding");
+        host.write(&path, changed);
+        assert_eq!(saved(host, &path), Ok(true));
+        close(host, &path).unwrap();
+        wait(&host.open(&path)).unwrap();
+        assert_eq!(sales_binding(&rows_at(host, &path)), rebound, "the changed binding, opened again");
+        let read = |n: usize| {
+            let made = version(host, n);
+            lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &made).unwrap()
+        };
+        assert_eq!(sales_binding(&read(0)), rebound, "the version the second save made");
+        assert_eq!(sales_binding(&read(1)), bound, "the version before it");
     }
 
     /// AR-551: a saved project whose UML diagrams an earlier version stored as `uml.class` is
