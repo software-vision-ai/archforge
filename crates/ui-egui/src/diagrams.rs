@@ -737,14 +737,18 @@ pub(crate) fn delete_diagram(shell: &mut Shell, id: Uuid) {
         crate::diagram_delete::open(shell, id);
         return;
     }
-    let text = crate::i18n::fmt(&tr("{name} deleted"), &[("name", &subject_name(store, d))]);
+    let name = subject_name(store, d);
     match run(shell, "diagram.remove", json!({ "diagram": id.to_string() })) {
-        Ok(_) => {
-            let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
-            shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
-        }
+        Ok(_) => deleted(shell, &name),
         Err(e) => shell.diagrams.notice = Some(e),
     }
+}
+
+/// Says that the diagram `name` was deleted, in the toast with Undo for the step just taken.
+pub(crate) fn deleted(shell: &mut Shell, name: &str) {
+    let text = crate::i18n::fmt(&tr("{name} deleted"), &[("name", name)]);
+    let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
+    shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
 }
 
 /// The open row menu, at the place it was asked for and inside the window: Delete diagram, with

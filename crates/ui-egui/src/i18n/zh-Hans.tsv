@@ -937,6 +937,7 @@ str		{owner} has no other diagram of this kind to take its place.	{owner} 没有
 str		Replacement and deletion are one action. Undo restores {name} and its default.	替换和删除是同一个操作。撤销会恢复 {name} 及其默认设置。
 str		Cancel deletion	取消删除
 str		Replace default and delete diagram	替换默认图并删除图
+str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} 将成为 {owner} 的默认图。{diagram} 将被删除。
 str		A skill is removed from its tab	技能在其标签页中删除
 plural		{n} element	{n} 个元素
 str		{what} removed	已移除{what}

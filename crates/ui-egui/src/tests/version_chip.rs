@@ -157,9 +157,7 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
         &crate::settings::open,
         &|s| s.explorer.delete = Some(Default::default()),
         &|s| s.diagrams.new = Some(NewDiagram { step: Step::Kind, name: "".into(), kind: "", owner: None, menu: None, refused: None, opened: false }),
-        &|s| {
-            s.diagrams.delete = Some(crate::diagram_delete::DeleteDefault { diagram: archforge_mof::Uuid([0; 16]), replacement: None, opened: false })
-        },
+        &|s| crate::diagram_delete::open(s, archforge_mof::Uuid([0; 16])),
         &|s| s.chat_panel.ask = Some(Ask { chat: archforge_mof::Uuid([0; 16]), row: 0, summary: "".into(), running: false, focused: false }),
     ];
     for block in blocks {

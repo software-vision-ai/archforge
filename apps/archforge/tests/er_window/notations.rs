@@ -2434,6 +2434,52 @@ fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_repl
     }
 }
 
+/// A package's default replaced in the default-deletion dialog by its second diagram (AR-648):
+/// Sales's card on Top previews Sales until Replace default and delete diagram, then Sales details,
+/// and the toast's Undo brings Sales back to it. In light and dark.
+#[test]
+fn replacing_a_default_in_the_dialog_moves_the_packages_thumbnail_until_undone() {
+    use egui_kittest::kittest::Queryable;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [_, default, details, _]) = deletable_diagrams(theme);
+        let (top, path) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Top" });
+            let top = id(s.execute("diagram.add", &p).unwrap().value);
+            let st = s.doc();
+            let sales = st.uuid(archforge_ui_egui::diagrams::owner_of(st, st.by_uuid(default).unwrap()).unwrap()).unwrap();
+            let path = format!("{} › Sales", archforge_core::name_of(st, st.by_uuid(root).unwrap()));
+            let at = serde_json::json!({ "diagram": top.to_string(), "element": sales.to_string(), "x": 120, "y": 160, "width": 400, "height": 260 });
+            s.execute("diagram.place", &at).unwrap();
+            (top, path)
+        };
+        // What Sales's card on Top previews, as a screen reader hears it.
+        let previews = |h: &mut Harness<'static, Shell>, d: &str| {
+            archforge_ui_egui::canvas::open(h.state_mut(), top);
+            h.state_mut().canvas.fit_pending = false;
+            (h.state_mut().canvas.zoom, h.state_mut().canvas.pan) = (1.0, egui::Vec2::ZERO);
+            h.run();
+            h.query_all_by_label(&format!("Diagram preview of {d}, owned by {path}")).next().is_some()
+        };
+        assert!(previews(&mut h, "Sales"), "{theme:?}: the default first");
+        let at = rect_of(&h, &format!("workspace.diagrams.row.{default}")).center();
+        right_click(&mut h, at);
+        let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
+        click(&mut h, item);
+        for part in ["replacement", "replacement.0", "confirm"] {
+            let at = rect_of(&h, &format!("workspace.diagrams.delete.default.{part}")).center();
+            click(&mut h, at);
+        }
+        assert!(h.state().diagrams.delete.is_none() && !alive_in(&h, default) && alive_in(&h, details), "{theme:?}");
+        assert!(previews(&mut h, "Sales details"), "{theme:?}: the replacement once it is confirmed");
+        let undo = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, undo);
+        assert!(alive_in(&h, default) && previews(&mut h, "Sales"), "{theme:?}: Undo brings Sales back");
+    }
+}
+
 /// What a notation says inside its own refusals, a reason it holds or a kind it names, is said by
 /// the notations the shell registered, not the app's own list: with the worded notation registered
 /// before ER and UML, ER's sentences say why a key, a foreign key, a column, a table or a literal

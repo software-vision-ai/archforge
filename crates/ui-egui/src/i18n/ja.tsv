@@ -937,6 +937,7 @@ str		{owner} has no other diagram of this kind to take its place.	{owner} には
 str		Replacement and deletion are one action. Undo restores {name} and its default.	置き換えと削除は1つの操作です。元に戻すと {name} と既定の設定が戻ります。
 str		Cancel deletion	削除をキャンセル
 str		Replace default and delete diagram	既定を置き換えて図を削除
+str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} が {owner} の既定の図になります。{diagram} は削除されます。
 str		A skill is removed from its tab	スキルはそのタブから削除します
 plural		{n} element	{n} 個の要素
 str		{what} removed	{what}を削除しました
