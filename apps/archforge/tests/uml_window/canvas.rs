@@ -1890,6 +1890,57 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
     }
 }
 
+/// Shows `on`, at rest, with `package` selected and the canvas focused, as before Open or ⌘↓.
+fn select_package(h: &mut Harness<'static, Shell>, on: archforge_mof::Uuid, package: archforge_mof::Uuid) {
+    show_diagram(h, on);
+    rest(h);
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [package.to_string()] })).unwrap();
+    h.state_mut().canvas.focused = true;
+    h.run();
+}
+
+/// Where a package's four ways in go from `top`, its `card` there (396-M2): the one of `diagrams`
+/// its thumbnail previews, read out under its owner's `path` (and on hover in its tooltip as
+/// well), then the diagram that Open, ⌘↓ and zooming in each opened; none when one opened nothing,
+/// and then `top` is still shown, never cleared or swapped for another.
+fn package_entries(
+    h: &mut Harness<'static, Shell>,
+    theme: ThemeKind,
+    (top, package, card): (archforge_mof::Uuid, archforge_mof::Uuid, archforge_mof::Uuid),
+    path: &str,
+    diagrams: &[(archforge_mof::Uuid, &str)],
+) -> [Option<archforge_mof::Uuid>; 4] {
+    use egui_kittest::kittest::Queryable;
+    let went = |h: &Harness<'static, Shell>, how: &str| match h.state().canvas.active {
+        Some(d) if d != top => Some(d),
+        shown => {
+            assert_eq!(shown, Some(top), "{theme:?}: {how} entering nothing leaves Top shown");
+            None
+        }
+    };
+    select_package(h, top, package);
+    let shown = |d: &str| h.query_all_by_label(&format!("Diagram preview of {d}, owned by {path}")).next().is_some();
+    let thumbnail = diagrams.iter().find(|(_, d)| shown(d)).map(|(d, _)| *d);
+    let at = rect_of(h, &format!("workspace.canvas.node.{card}.enter")).center();
+    click(h, at);
+    let open = went(h, "Open");
+    select_package(h, top, package);
+    key(h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
+    let keys = went(h, "⌘↓");
+    select_package(h, top, package);
+    h.event(egui::Event::PointerMoved(rect_of(h, &format!("workspace.canvas.node.{card}")).center()));
+    for _ in 0..40 {
+        if went(h, "zooming in").is_some() {
+            break;
+        }
+        h.event(egui::Event::Zoom(1.2));
+        h.step();
+    }
+    let zoom = went(h, "zooming in");
+    h.run();
+    [thumbnail, open, keys, zoom]
+}
+
 /// Decision 10's cases 1, 2, 5 and 6 in the window (396-M2): a package's thumbnail, Open, ⌘↓ and
 /// zooming in all reach one diagram, the default its binding names. Sales's first diagram Overview
 /// is its default and Detail is made second: all four reach Overview until Detail is chosen, then
@@ -1902,7 +1953,6 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
 /// and adds no step to the way back. In light and dark.
 #[test]
 fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_and_a_lost_binding() {
-    use egui_kittest::kittest::Queryable;
     use serde_json::json;
     type Reached = [Option<archforge_mof::Uuid>; 4];
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1931,46 +1981,10 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
             archforge_core::name_of(st, st.by_uuid(root).unwrap())
         };
         let down = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
-        let select_sales = |h: &mut Harness<'static, Shell>, on: archforge_mof::Uuid| {
-            show_diagram(h, on);
-            rest(h);
-            h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [sales.to_string()] })).unwrap();
-            h.state_mut().canvas.focused = true;
-            h.run();
-        };
-        // What Sales's thumbnail on Top shows and where Open, ⌘↓ and zooming in on it go.
+        let select_sales = |h: &mut Harness<'static, Shell>, on: archforge_mof::Uuid| select_package(h, on, sales);
+        let path = format!("{root} › Sales");
         let reached = |h: &mut Harness<'static, Shell>| -> Reached {
-            // The diagram an entry opened; none when it opened nothing, and then Top is still shown,
-            // never cleared or swapped for another.
-            let went = |h: &Harness<'static, Shell>, how: &str| match h.state().canvas.active {
-                Some(d) if d != top => Some(d),
-                shown => {
-                    assert_eq!(shown, Some(top), "{theme:?}: {how} entering nothing leaves Top shown");
-                    None
-                }
-            };
-            select_sales(h, top);
-            // Read out, and on hover in its tooltip as well.
-            let shown = |d: &str| h.query_all_by_label(&format!("Diagram preview of {d}, owned by {root} › Sales")).next().is_some();
-            let thumbnail = [(overview, "Overview"), (detail, "Detail")].into_iter().find(|(_, d)| shown(d)).map(|(d, _)| d);
-            let at = rect_of(h, &format!("workspace.canvas.node.{card}.enter")).center();
-            click(h, at);
-            let open = went(h, "Open");
-            select_sales(h, top);
-            key(h, egui::Key::ArrowDown, down);
-            let keys = went(h, "⌘↓");
-            select_sales(h, top);
-            h.event(egui::Event::PointerMoved(rect_of(h, &format!("workspace.canvas.node.{card}")).center()));
-            for _ in 0..40 {
-                if went(h, "zooming in").is_some() {
-                    break;
-                }
-                h.event(egui::Event::Zoom(1.2));
-                h.step();
-            }
-            let zoom = went(h, "zooming in");
-            h.run();
-            [thumbnail, open, keys, zoom]
+            package_entries(h, theme, (top, sales, card), &path, &[(overview, "Overview"), (detail, "Detail")])
         };
         let all = |d| [Some(d); 4];
         assert_eq!(reached(&mut h), all(overview), "{theme:?}: the first diagram, bound as it was made, not the second");
@@ -2025,6 +2039,63 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         show_diagram(&mut h, top);
         let said = vec![archforge_ui_egui::i18n::tr("Diagram preview"), "No default diagram".to_string()];
         assert_eq!(preview_drawn(&h, card, theme), (0, said), "{theme:?}: its problem shows in place of the thumbnail");
+    }
+}
+
+/// A removed default's replacement is what a package's four ways in reach (397-K): Sales's default
+/// Overview removed by `diagram.remove`, once with Detail, there already, as its replacement and
+/// once with a new empty diagram, New. After each, Sales's thumbnail on Top previews the
+/// replacement, and Open, ⌘↓ and zooming in open it; one Undo brings Overview back to all four,
+/// and Redo the replacement. In light and dark.
+#[test]
+fn thumbnail_open_keys_and_zoom_reach_a_removed_defaults_replacement_until_undone() {
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for create in [false, true] {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let id = |v: &serde_json::Value| archforge_mof::Uuid::parse(v.as_str().unwrap()).unwrap();
+            let (root, top, sales, [overview, detail], card) = {
+                let s = h.state_mut().session.as_mut().unwrap();
+                let mut run = |c: &str, p: serde_json::Value| id(&s.execute(c, &p).unwrap().value["id"]);
+                let kind = archforge_uml::STRUCTURE_DIAGRAM;
+                let root = run("uml.model.root", json!({}));
+                let top = run("diagram.add", json!({ "kind": kind, "element": root.to_string(), "name": "Top" }));
+                let sales = run("uml.package.add", json!({ "name": "Sales" }));
+                let made = ["Overview", "Detail"].map(|name| run("diagram.add", json!({ "kind": kind, "element": sales.to_string(), "name": name })));
+                let class = run("uml.class.add", json!({ "package": sales.to_string(), "name": "Order" }));
+                run("diagram.place", json!({ "diagram": made[0].to_string(), "element": class.to_string(), "x": 0, "y": 0 }));
+                let at = json!({ "diagram": top.to_string(), "element": sales.to_string(), "x": 120, "y": 160, "width": 400, "height": 260 });
+                (root, top, sales, made, run("diagram.place", at))
+            };
+            let path = {
+                let st = h.state().session.as_ref().unwrap().doc();
+                format!("{} › Sales", archforge_core::name_of(st, st.by_uuid(root).unwrap()))
+            };
+            let case = format!("{theme:?} {}", if create { "a new replacement" } else { "Detail as replacement" });
+            let all = |d| [Some(d); 4];
+            assert_eq!(
+                package_entries(&mut h, theme, (top, sales, card), &path, &[(overview, "Overview"), (detail, "Detail")]),
+                all(overview),
+                "{case}"
+            );
+            let s = h.state_mut().session.as_mut().unwrap();
+            let at = s.token();
+            let mut remove = json!({ "diagram": overview.to_string(), "expected_revision": { "history": at.history, "revision": at.revision } });
+            remove[if create { "create_replacement" } else { "replacement_diagram" }] =
+                if create { json!({ "name": "New" }) } else { json!(detail.to_string()) };
+            let replacement = id(&s.execute("diagram.remove", &remove).unwrap().value["replacement"]);
+            assert_eq!(replacement == detail, !create, "{case}");
+            let mut diagrams = vec![(overview, "Overview"), (detail, "Detail")];
+            if create {
+                diagrams.push((replacement, "New"));
+            }
+            let reached = |h: &mut Harness<'static, Shell>| package_entries(h, theme, (top, sales, card), &path, &diagrams);
+            assert_eq!(reached(&mut h), all(replacement), "{case}: all four reach the replacement");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            assert_eq!(reached(&mut h), all(overview), "{case}: one Undo brings Overview back to all four");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            assert_eq!(reached(&mut h), all(replacement), "{case}: and Redo the replacement");
+        }
     }
 }
 
