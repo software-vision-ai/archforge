@@ -107,6 +107,42 @@ fn a_package_whose_diagrams_cannot_move_up_stays_and_models_says_why() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
+/// Removing a nested package whose class would clash by name with one in the parent is refused in
+/// Models with the reason read out, and nothing changes: the model, its undo, the tabs and the one
+/// shown (criterion 8, the name refusal).
+#[test]
+fn a_hand_up_that_would_clash_by_name_is_refused_in_models_and_changes_nothing() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (orders, orders_d) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
+            let orders = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Orders", "parent": sales.to_string() })).unwrap().value);
+            own_diagram(s, sales);
+            let orders_d = own_diagram(s, orders);
+            for (package, name) in [(sales, "Customer"), (orders, "customer")] {
+                s.execute("uml.class.add", &serde_json::json!({ "package": package.to_string(), "name": name })).unwrap();
+            }
+            (orders, orders_d)
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
+        h.run();
+        let state = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.token(), s.can_undo(), s.can_redo(), s.is_dirty(), h.state().canvas.tabs.clone())
+        };
+        let before = state(&h);
+        delete_in_models(&mut h, orders);
+        let said = h.state().explorer.notice.clone().unwrap_or_default();
+        assert!(said.contains("named Customer already"), "{theme:?}: {said}");
+        read_out(&h, &said, "workspace.explorer.notice");
+        assert_eq!(state(&h), before, "{theme:?}: nothing changed");
+        assert_eq!(h.state().canvas.active, Some(orders_d), "{theme:?}: still shown");
+        assert!(h.state().canvas.toast.is_none(), "{theme:?}: no Undo offered");
+    }
+}
+
 /// The Diagrams panel's notice is read out as a status under its tree until a diagram is opened
 /// from it. In light and dark (AR-425).
 #[test]
