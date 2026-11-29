@@ -33,7 +33,8 @@ diagram, the New diagram dialog from its `+` and the tab strip's, a diagram row'
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
 or a new empty one by its name,
-nothing written until it is confirmed, then the replacement and the deletion as one undo step), the
+nothing written until it is confirmed, then the replacement and the deletion as one undo step, and
+the keyboard kept in it, Tab going round its own controls alone), the
 centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's

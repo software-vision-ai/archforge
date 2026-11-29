@@ -145,7 +145,9 @@ chosen diagram, or the new empty one, the package's default and deletes the diag
 which the message at the bottom of the canvas offers to **Undo**; Undo also removes a diagram the
 step made. If the change is refused, the reason shows in the dialog, which
 stays open with your choice. **Cancel deletion**, Escape or a click outside the dialog closes it
-with nothing changed. A diagram named as the default of a
+with nothing changed. The keyboard stays in the dialog: Tab and Shift+Tab go round its controls
+alone, and keys reach nothing behind it. Enter or Space opens the replacement list, the arrow keys
+move in it and Enter picks, without confirming; Escape closes the list first, then the dialog. A diagram named as the default of a
 package it does not belong to is not deleted either: its **Delete diagram** is off and says why,
 and Delete leaves the same reason under the list. While you look at a saved version, no diagram
 can be deleted.

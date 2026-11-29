@@ -13,11 +13,16 @@
 //! select, following the New diagram dialog's rules, kept while the choice changes, and Confirm
 //! runs `diagram.remove` with `create_replacement`. Cancel deletion, Escape and a click on the veil
 //! close the dialog and write nothing. It names no notation: the owner by its name alone.
+//!
+//! The keyboard stays in it (AR-656): Tab and Shift+Tab go round its own controls alone, the
+//! select, the name field when it shows, Cancel deletion and Replace default and delete diagram
+//! when it is on; Enter in the select's open menu picks and never confirms, and Escape closes that
+//! menu before it closes the dialog. No key reaches the canvas or the Diagrams explorer behind it.
 
 use archforge_diagram::DIAGRAM;
 use archforge_engine::Reason;
 use archforge_mof::{Obj, Store, Uuid};
-use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
 use crate::diagrams::subject_name;
@@ -199,6 +204,11 @@ fn body(
     let undo = fmt(&tr("Replacement and deletion are one action. Undo restores {name} and its default."), &name);
     let undo = ux::galley_rows(paint, &undo, types::SMALL, p.text_secondary, inner, ROWS);
     let select = format!("{ID}.replacement");
+    let (new_name_id, cancel_id, confirm_id) = (format!("{ID}.newName"), format!("{ID}.cancel"), format!("{ID}.confirm"));
+    let stops = [Some(&select), creating.then_some(&new_name_id), Some(&cancel_id), (!off).then_some(&confirm_id)];
+    let stops: Vec<egui::Id> = stops.into_iter().flatten().map(|id| widgets::egui_id(id)).collect();
+    let pending = shell.diagrams.delete.as_ref().is_some_and(|d| d.opened);
+    keep_keyboard(shell, ui, &stops, pending);
     // The card's rows from its top: each block and the gap after it.
     let select_at = INSET + heading.size().y + 12.0 + of.size().y + 16.0 + stays.size().y + 24.0;
     let name_at = select_at + 17.0 + 28.0 + 16.0;
@@ -240,6 +250,15 @@ fn body(
         let label = tr("Replacement");
         let inner_w = width - 2.0 * INSET;
         field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), inner_w, &select, &label, &value, MENU));
+        // Ringed while it holds the keyboard or its menu is open, as the shared select is; a combo
+        // box to a screen reader, open or shut with its menu.
+        if menu_open || ui.memory(|m| m.has_focus(widgets::egui_id(&select))) {
+            paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
+        }
+        ui.ctx().accesskit_node_builder(widgets::egui_id(&select), |node| {
+            node.set_role(egui::accesskit::Role::ComboBox);
+            node.set_expanded(menu_open);
+        });
         let take = shell.diagrams.delete.as_mut().is_some_and(|d| std::mem::take(&mut d.opened));
         if take && !creating {
             ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
@@ -264,9 +283,9 @@ fn body(
     let y = dialog.bottom() - INSET - BUTTON;
     let confirm = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, y), Vec2::splat(BUTTON));
     let cancel = confirm.translate(vec2(-(BUTTON + 16.0), 0.0));
-    let cancelled = icon_button(shell, ui, p, paint, cancel, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel deletion"), None);
+    let cancelled = icon_button(shell, ui, p, paint, cancel, &cancel_id, &icons::CLOSE, &tr("Cancel deletion"), None);
     let confirm_name = tr("Replace default and delete diagram");
-    let confirmed = icon_button(shell, ui, p, paint, confirm, &format!("{ID}.confirm"), &icons::TICK, &confirm_name, off.then_some(line.as_str()));
+    let confirmed = icon_button(shell, ui, p, paint, confirm, &confirm_id, &icons::TICK, &confirm_name, off.then_some(line.as_str()));
     // The select's menu over the rest: the diagrams, then Create empty replacement….
     if shell.panels.menu == Some(MENU) {
         let mut items: Vec<String> = facts.choices.iter().map(|(_, n)| n.clone()).collect();
@@ -304,6 +323,49 @@ fn body(
         if let Some(row) = row {
             ui.memory_mut(|m| m.request_focus(row));
         }
+    }
+}
+
+/// Keeps the keyboard in the dialog, before any of its controls is drawn: Tab and Shift+Tab go
+/// round `stops`, its own controls in order, from the last to the first and back, and close the
+/// select's menu, from which they go on as from the select; the toolkit's own Tab and arrow walk,
+/// which would reach the controls behind the dialog, goes nowhere. While the menu is open no
+/// control holds the keyboard, so Enter reaches the menu alone and never Confirm. Once it is shut,
+/// a keyboard left nowhere, as Escape leaves it, or behind the dialog comes back to the select,
+/// unless `pending` says the dialog is about to place it itself.
+fn keep_keyboard(shell: &mut Shell, ui: &egui::Ui, stops: &[egui::Id], pending: bool) {
+    let menu_open = shell.panels.menu == Some(MENU);
+    let n = stops.len();
+    // Shift+Tab first: Tab alone would match it too, as the toolkit ignores Shift unless asked.
+    let forward = ui.input_mut(|i| {
+        if i.consume_key(Modifiers::SHIFT, Key::Tab) {
+            Some(false)
+        } else if i.consume_key(Modifiers::NONE, Key::Tab) {
+            Some(true)
+        } else {
+            None
+        }
+    });
+    ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    let focused = ui.memory(|m| m.focused());
+    let at = if menu_open { Some(0) } else { stops.iter().position(|s| Some(*s) == focused) };
+    if let Some(forward) = forward {
+        if menu_open {
+            shell.panels.menu = None;
+        }
+        let next = match (at, forward) {
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+            (None, true) => 0,
+            (None, false) => n - 1,
+        };
+        ui.memory_mut(|m| m.request_focus(stops[next]));
+    } else if menu_open {
+        if let Some(f) = focused {
+            ui.memory_mut(|m| m.surrender_focus(f));
+        }
+    } else if at.is_none() && !pending {
+        ui.memory_mut(|m| m.request_focus(stops[0]));
     }
 }
 
