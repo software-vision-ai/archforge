@@ -27,8 +27,10 @@ An open project fills the window with its workspace.
   Clicking a model element or a diagram under Working changes opens it in the centre beside your
   last version: see [An element side by side](09-versions.md#an-element-side-by-side) and
   [A diagram side by side](09-versions.md#a-diagram-side-by-side).
-- **The centre** shows the open diagrams and skills, each in a tab. The **+** at the start of the
-  tab strip makes a new diagram (see *New diagram* below).
+- **The centre** shows the open diagrams and skills, each in a tab. Switching to a tab shows its
+  diagram as you last left it, with its own pan and zoom; a diagram opened in a new tab is fitted
+  into the canvas. The **+** at the start of the tab strip makes a new diagram (see *New diagram*
+  below).
 - **The right rail** opens the right panel on **Chat**, **Appearance**, **Properties** or
   **Skills**. Clicking the rail icon of the open column folds it away; clicking any icon opens it
   again.
