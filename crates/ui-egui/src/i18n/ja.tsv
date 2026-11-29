@@ -940,6 +940,14 @@ str		Cancel deletion	削除をキャンセル
 str		Replace default and delete diagram	既定を置き換えて図を削除
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} が {owner} の既定の図になります。{diagram} は削除されます。
 str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	新しい図 {name} が {owner} の既定の図になります。{diagram} は削除されます。
+str		{name} is no longer available. Choose another owned diagram or create an empty replacement.	{name} はもう使えません。別の自分の図を選ぶか、空の代わりの図を作成してください。
+str		{diagram} is now the default diagram of {owner}. Check its replacement before confirming.	{diagram} は現在 {owner} の既定の図です。確定する前に代わりの図を確認してください。
+str		{name} is no longer the default diagram of any element. It can be deleted without a replacement.	{name} はもうどの要素の既定の図でもありません。代わりの図なしで削除できます。
+str		{name} can no longer be deleted here.	{name} はここではもう削除できません。
+str		The model elements it shows stay.	この図が表示しているモデル要素は残ります。
+str		{name} will be deleted.	{name} は削除されます。
+str		Undo restores {name}.	元に戻すと {name} が戻ります。
+str		{name} was already deleted.	{name} はすでに削除されています。
 str		A skill is removed from its tab	スキルはそのタブから削除します
 plural		{n} element	{n} 個の要素
 str		{what} removed	{what}を削除しました

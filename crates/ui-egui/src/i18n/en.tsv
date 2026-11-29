@@ -939,6 +939,14 @@ str		Cancel deletion	Cancel deletion
 str		Replace default and delete diagram	Replace default and delete diagram
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.
 str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.
+str		{name} is no longer available. Choose another owned diagram or create an empty replacement.	{name} is no longer available. Choose another owned diagram or create an empty replacement.
+str		{diagram} is now the default diagram of {owner}. Check its replacement before confirming.	{diagram} is now the default diagram of {owner}. Check its replacement before confirming.
+str		{name} is no longer the default diagram of any element. It can be deleted without a replacement.	{name} is no longer the default diagram of any element. It can be deleted without a replacement.
+str		{name} can no longer be deleted here.	{name} can no longer be deleted here.
+str		The model elements it shows stay.	The model elements it shows stay.
+str		{name} will be deleted.	{name} will be deleted.
+str		Undo restores {name}.	Undo restores {name}.
+str		{name} was already deleted.	{name} was already deleted.
 str		A skill is removed from its tab	A skill is removed from its tab
 plural		{n} element	{n} element|{n} elements
 str		{what} removed	{what} removed
