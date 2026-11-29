@@ -682,6 +682,16 @@ pub trait NotationState: Any {
     /// Ends a drawing under way as the project it is on is set aside: it never outlives that
     /// project.
     fn set_aside(&mut self) {}
+    /// The session was replaced by another of the same project, with an undo history of its own
+    /// (a branch switch, a restore, a replace): drops the browsing state that belonged to the one
+    /// replaced, whose diagrams are of another revision. A project set aside or a version shown
+    /// takes its state along instead, and never calls this. Nothing by default.
+    fn history_replaced(&mut self) {}
+    /// The tab of `diagram` was closed: drops what of its own belonged to that tab, at once, so the
+    /// diagram opened again, even in the same frame, starts without it. Nothing by default.
+    fn tab_closed(&mut self, diagram: Uuid) {
+        let _ = diagram;
+    }
     /// Closes what of its own a press on the canvas closes, whatever diagram it shows (its menus
     /// over the canvas); nothing by default.
     fn canvas_pressed(&mut self) {}
@@ -751,6 +761,17 @@ impl NotationStates {
     /// Ends every notation's drawing under way, as the project is set aside.
     pub fn set_aside(&mut self) {
         self.0.iter_mut().for_each(|s| s.set_aside());
+    }
+
+    /// Tells every notation the session was replaced by one with a history of its own
+    /// ([`NotationState::history_replaced`]).
+    pub fn history_replaced(&mut self) {
+        self.0.iter_mut().for_each(|s| s.history_replaced());
+    }
+
+    /// Tells every notation the tab of `diagram` was closed ([`NotationState::tab_closed`]).
+    pub fn tab_closed(&mut self, diagram: Uuid) {
+        self.0.iter_mut().for_each(|s| s.tab_closed(diagram));
     }
 
     /// Closes what of each notation's own a press on the canvas closes.

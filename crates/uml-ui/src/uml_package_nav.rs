@@ -88,6 +88,27 @@ pub struct Nav {
     pub disarmed: bool,
 }
 
+impl Nav {
+    /// Drops the route of each tab no longer open among `tabs`, such as one the canvas dropped as
+    /// its diagram was deleted, or one whose opening was refused: a diagram opened again starts with
+    /// no way back (Decision 27). A tab the user closes drops its route at once ([`Nav::closed`]).
+    pub(crate) fn keep_open(&mut self, tabs: &[Uuid]) {
+        self.routes.retain(|tab, _| tabs.contains(tab));
+    }
+
+    /// Drops the route of the tab of `diagram` as it closes.
+    pub(crate) fn closed(&mut self, diagram: Uuid) {
+        self.routes.remove(&diagram);
+    }
+
+    /// Forgets every tab's route and the landing still to be shown, which belong to a session
+    /// replaced by one of another history: its diagrams are of another revision (Decision 27).
+    pub(crate) fn forget(&mut self) {
+        self.routes.clear();
+        (self.reveal, self.centre) = (None, false);
+    }
+}
+
 /// Package navigation's state, UML's own; none while UML is not one of the shell's notations.
 fn nav<'a>(cx: &'a mut Ctx<'_>) -> Option<&'a mut Nav> {
     uml_mut(cx.notation_states).map(|uml| &mut uml.nav)

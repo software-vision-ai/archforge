@@ -931,6 +931,151 @@ fn each_tab_keeps_the_route_it_was_entered_by_and_browsing_changes_nothing() {
     }
 }
 
+/// Root > Sales > Orders, the root's First its default and its Second showing Sales, Sales' own
+/// diagram showing Orders: Sales is entered from Second, then Orders from Sales, so Sales' tab has
+/// one step and Orders' two. Gives (First, Second, Sales' diagram, Orders' diagram).
+fn three_tabs_with_routes(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 4] {
+    let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+    let (first, second, sales, orders, sales_d, orders_d) = {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+        let add = |s: &mut archforge_notations::Session, name: &str| {
+            let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": name });
+            id(s.execute("diagram.add", &p).unwrap().value)
+        };
+        let (first, second) = (add(s, "First"), add(s, "Second"));
+        let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
+        let orders = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Orders", "parent": sales.to_string() })).unwrap().value);
+        let (sales_d, orders_d) = (own_diagram(s, sales), own_diagram(s, orders));
+        for (on, what) in [(second, sales), (sales_d, orders)] {
+            let p = serde_json::json!({ "diagram": on.to_string(), "element": what.to_string(), "x": 200, "y": 160, "width": 240, "height": 148 });
+            s.execute("diagram.place", &p).unwrap();
+        }
+        s.mark_saved().unwrap();
+        (first, second, sales, orders, sales_d, orders_d)
+    };
+    archforge_ui_egui::canvas::open(h.state_mut(), second);
+    h.run();
+    for package in [sales, orders] {
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, package, 0.0));
+        h.run();
+        rest(h);
+    }
+    assert_eq!(route_of(h, orders_d), vec![(second, sales_d), (sales_d, orders_d)]);
+    [first, second, sales_d, orders_d]
+}
+
+/// The model's revision, its undo and redo, and whether it is unsaved.
+fn model_and_undo(h: &Harness<'static, Shell>) -> (u64, bool, bool, bool) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty())
+}
+
+/// Closing a tab drops its route at once and leaves another tab's (Decision 27): Sales' tab closed
+/// and opened again in the same frame has no way back, so zooming out goes up by ownership to the
+/// root's default, First, not to Second it was entered from, while Orders' tab keeps both its
+/// steps. A tab the canvas drops as its diagram is deleted loses its route too: Orders' diagram,
+/// back by Undo and opened again, has none. Closing changes nothing in the model or its undo.
+#[test]
+fn closing_a_tab_drops_its_route_and_the_diagram_opened_again_has_no_way_back() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let [first, second, sales_d, orders_d] = three_tabs_with_routes(&mut h);
+        let before = model_and_undo(&h);
+        archforge_ui_egui::canvas::close_tab(h.state_mut(), sales_d);
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        h.run();
+        assert_eq!(route_of(&h, sales_d), vec![], "{theme:?}: closed and opened again, no frame between: no way back");
+        assert_eq!(route_of(&h, orders_d), vec![(second, sales_d), (sales_d, orders_d)], "{theme:?}: another tab's stays");
+        assert_eq!(model_and_undo(&h), before, "{theme:?}: no change, no undo step");
+        rest(&mut h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![sales_d, first], "{theme:?}: up by ownership, not to Second");
+        let s = h.state_mut().session.as_mut().unwrap();
+        let at = s.token();
+        let p = serde_json::json!({ "diagram": orders_d.to_string(), "create_replacement": { "name": "Orders" }, "expected_revision": { "history": at.history, "revision": at.revision } });
+        s.execute("diagram.remove", &p).unwrap();
+        h.run();
+        assert!(!uml_of(h.state()).nav.routes.contains_key(&orders_d), "{theme:?}: a deleted diagram's tab drops its route");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
+        h.run();
+        assert_eq!(route_of(&h, orders_d), vec![], "{theme:?}: back by Undo, with no way back");
+    }
+}
+
+/// A session of another history taking the work's place, as a branch switch, a restore and a
+/// replace install one, clears every tab's route and a landing still to come, while the tabs stay
+/// open; the session installed is as it was built, nothing changed and nothing to undo.
+#[test]
+fn a_session_of_another_history_installed_clears_every_route() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let [_, second, sales_d, orders_d] = three_tabs_with_routes(&mut h);
+        uml_of_mut(h.state_mut()).nav.centre = true;
+        let built = archforge_ui_egui::testing::build_session(h.state(), &rows_now(&h)).unwrap();
+        let as_built = (built.revision(), built.can_undo(), built.can_redo(), built.is_dirty());
+        archforge_ui_egui::testing::install_session(h.state_mut(), built, false);
+        // Read before a frame, which would land and so end the landing anyway.
+        let nav = &uml_of(h.state()).nav;
+        assert!(nav.routes.is_empty() && !nav.centre, "{theme:?}: every route and the landing cleared: {nav:?}");
+        h.run();
+        assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: and stay cleared");
+        assert_eq!(h.state().canvas.tabs, vec![second, sales_d, orders_d], "{theme:?}: the tabs stay");
+        assert_eq!(model_and_undo(&h), as_built, "{theme:?}: as built");
+    }
+}
+
+/// Routes are browsing state of the project session (Decision 27): an undo, a save, a version shown
+/// and the project set aside behind another keep every route, and the session's history with
+/// them. While the version shows it has none, nor does the other project, opened with the same
+/// tabs restored; back on current work and on the project, the routes are as they were.
+#[test]
+fn routes_outlast_an_undo_a_save_a_version_shown_and_the_project_set_aside() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let earlier = rows_now(&h);
+        let tabs = three_tabs_with_routes(&mut h)[1..].to_vec();
+        let routes = uml_of(h.state()).nav.routes.clone();
+        let history = h.state().session.as_ref().unwrap().history();
+        let kept = |h: &Harness<'static, Shell>, after: &str| {
+            assert_eq!(uml_of(h.state()).nav.routes, routes, "{theme:?}: {after} keeps every route");
+            assert_eq!(h.state().session.as_ref().unwrap().history(), history, "{theme:?}: {after} keeps the history");
+        };
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.execute("uml.package.add", &serde_json::json!({ "name": "Billing" })).unwrap();
+        h.state_mut().save();
+        h.run();
+        host.saves.lock().unwrap().pop().expect("a save").0.send(Ok(archforge_ui_egui::Saved::Version { hash: Some("c2".into()) })).unwrap();
+        h.run_steps(3);
+        assert!(!h.state().session.as_ref().unwrap().is_dirty(), "{theme:?}: saved");
+        kept(&h, "a save");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        kept(&h, "an undo");
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        assert_eq!(h.state().viewing(), Some("c1"), "{theme:?}");
+        assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: none while the version shows");
+        h.state_mut().back_to_current_work();
+        h.run();
+        kept(&h, "a version shown");
+        let again = std::path::PathBuf::from("/tmp/Again.archforge");
+        let view = h.state().state.view_of(std::path::Path::new("/tmp/Commerce platform.archforge")).cloned().unwrap();
+        let rows = rows_now(&h);
+        h.state_mut().open_project(archforge_ui_egui::Opened { name: "Again".into(), path: again.clone(), model: Some(rows), ..Default::default() });
+        // Listed among the recent projects once opened, it is given the view to resume in.
+        h.state_mut().state.keep_view(&again, view);
+        h.run();
+        assert_eq!(h.state().canvas.tabs, tabs, "{theme:?}: the other project opens with the tabs restored");
+        assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: and no route");
+        h.state_mut().activate(0);
+        h.run();
+        kept(&h, "the project set aside and shown again");
+    }
+}
+
 /// A path bar six packages deep keeps within the canvas: its first ancestors fold into …, the open
 /// package and its parent show whole, and both the parent and … lead where they say.
 #[test]

@@ -2328,6 +2328,55 @@ fn a_finished_switch_installs_the_branch_and_undo_starts_fresh() {
     }
 }
 
+/// A finished branch switch, restore and replace each tell every notation once, as the session they
+/// built takes the place of the work and not before, that the session was replaced by one of
+/// another history, so it drops the browsing state of the one replaced.
+#[test]
+fn a_switch_a_restore_and_a_replace_tell_the_notations_the_history_was_replaced() {
+    let replaced = |h: &Harness<'static, Shell>| h.state().notation_states.own::<SketchState>().unwrap().replaced;
+    let (mut h, host, earlier) = work_and_earlier();
+    let ends = switch_asked(&mut h, &host);
+    switch_checked(&mut h, &ends, earlier);
+    assert_eq!(replaced(&h), 0, "not before the move");
+    switch_moved(&mut h, &ends);
+    assert_eq!(replaced(&h), 1, "the branch switch");
+
+    let (mut h, host, earlier) = work_and_earlier();
+    let (answer, _reading) = restore_under_way(&mut h, &host, earlier);
+    assert_eq!(replaced(&h), 0, "not before the job");
+    answer.send(Ok(())).unwrap();
+    h.steps(4);
+    the_version_is_installed(&h);
+    assert_eq!(replaced(&h), 1, "the restore");
+
+    let (mut h, _, earlier) = work_and_earlier();
+    let read = start_replacing(&mut h, None);
+    assert_eq!(replaced(&h), 0, "not before the read");
+    read.send(Ok(earlier)).unwrap();
+    h.steps(4);
+    assert!(!h.state().is_held() && !schema_names(&h).contains(&"shop".to_string()), "installed");
+    assert_eq!(replaced(&h), 1, "the replace");
+}
+
+/// A diagram's tab closed by its × tells every notation, then and there, which tab closed; the other
+/// tab is not named.
+#[test]
+fn closing_a_diagram_tab_tells_the_notations_which_tab_closed() {
+    let (mut h, _, _) = work_and_earlier();
+    let s = h.state_mut().session.as_mut().unwrap();
+    let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+    let till = id(s.execute("sketch.package.add", &serde_json::json!({ "name": "till" })).unwrap().value).to_string();
+    let [a, b] =
+        ["A", "B"].map(|name| id(s.execute("diagram.add", &serde_json::json!({ "kind": SKETCH, "element": till, "name": name })).unwrap().value));
+    for d in [a, b] {
+        crate::canvas::open(h.state_mut(), d);
+    }
+    h.run_steps(2);
+    click_id(&mut h, &format!("workspace.tabs.{a}.close"));
+    assert_eq!(h.state().canvas.tabs, [b]);
+    assert_eq!(h.state().notation_states.own::<SketchState>().unwrap().closed, [a]);
+}
+
 /// What the next opening of the project at `path` asks for, once its tab has closed.
 fn reopens_on(h: &mut Harness<'static, Shell>, host: &SavingHost, path: &std::path::Path) -> Option<String> {
     h.state_mut().close_tab_now(0);
@@ -10452,8 +10501,9 @@ fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
 /// ([`NotationUi::selection_moved`](crate::notation_ui::NotationUi::selection_moved)), so a test
 /// sees it asked, and whether an editor card of its own is open or a drawing of its own is under
 /// way, which a test sets to see the shell ask whether the notation is editing, whether a menu of
-/// its own is open on the canvas, which holds the keys, and a mark a test leaves to see whose state
-/// it is reading.
+/// its own is open on the canvas, which holds the keys, a mark a test leaves to see whose state
+/// it is reading, how often it was told the session's history was replaced, and the tabs it was
+/// told closed.
 #[derive(Default)]
 struct SketchState {
     told: Option<Option<archforge_mof::Uuid>>,
@@ -10461,9 +10511,19 @@ struct SketchState {
     drawing: bool,
     menu: bool,
     mark: u8,
+    replaced: u8,
+    closed: Vec<archforge_mof::Uuid>,
 }
 
 impl archforge_shell_api::notation_ui::NotationState for SketchState {
+    /// Counts it, so a test sees it told.
+    fn history_replaced(&mut self) {
+        self.replaced += 1;
+    }
+    /// Keeps it, so a test sees it told.
+    fn tab_closed(&mut self, diagram: archforge_mof::Uuid) {
+        self.closed.push(diagram);
+    }
     /// While its card is open or its drawing under way.
     fn editing(&self) -> bool {
         self.card || self.drawing

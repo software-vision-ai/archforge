@@ -10,7 +10,9 @@
 //!   tab it opens anew (AR-666).
 //!
 //! A route is browsing state of the project session only: it is never written into the model, the
-//! project or its versions, and makes no undo step.
+//! project or its versions, and makes no undo step. A tab closed drops its route, and a session of
+//! another history (a branch switch, a restore, a replace) clears every route
+//! ([`crate::uml_package_nav::Nav`]).
 
 use std::collections::VecDeque;
 
@@ -87,12 +89,6 @@ impl Route {
     #[cfg(feature = "snapshot")]
     pub fn steps(&self) -> impl DoubleEndedIterator<Item = &Step> {
         self.steps.iter()
-    }
-
-    /// Forgets every step.
-    #[cfg_attr(not(test), expect(dead_code, reason = "AR-671 (408-F) clears routes when the revision changes"))]
-    pub(crate) fn clear(&mut self) {
-        self.steps.clear();
     }
 
     /// How many steps the route holds.
@@ -252,16 +248,5 @@ mod tests {
         let back = other.take_return(7, |_| true);
         assert_eq!(back.reached, None);
         assert_eq!(back.skipped, vec![step(1, 2)]);
-    }
-
-    /// Clearing a route leaves nothing for a return to take.
-    #[test]
-    fn clear_forgets_every_step() {
-        let mut route = Route::default();
-        route.push(step(1, 2));
-        route.push(step(2, 3));
-        route.clear();
-        assert!(route.is_empty());
-        assert_eq!(route.take_return(1, |_| true), Return::default());
     }
 }

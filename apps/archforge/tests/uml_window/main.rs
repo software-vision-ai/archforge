@@ -1324,7 +1324,6 @@ impl archforge_ui_egui::ProjectHost for FakeHost {
 }
 
 /// Where a test answers a save.
-#[expect(dead_code, reason = "the host keeps each save's sender; no test here answers a save")]
 struct SaveAnswer(std::sync::mpsc::Sender<Result<archforge_ui_egui::Saved, archforge_ui_egui::SaveError>>);
 
 /// A host that writes and saves: it keeps every hand-over of rows, and each
