@@ -20,7 +20,8 @@ project, starts fresh with each project opened and each version shown, and asks 
 trait: whether something is being edited, which editors are open, what to drop, what to close,
 whether something of its own holds the canvas's keys (an open menu holds them without being an
 edit), whether a menu of its own takes the keys, to end a drawing under way when its project
-is set aside, what of its own a press or Escape on the canvas closes, and the row typed in place
+is set aside, to drop its browsing state when the session is replaced by one of another history
+(a branch switch, a restore, a replace: `history_replaced`), what of its own a press or Escape on the canvas closes, and the row typed in place
 on a card that the card is drawn with; the shell keeps one open-menu slot, which holds a `panels::MenuId` (`archforge-shell-api`'s
 `notation_ui::MenuId`, re-exported under its old path): the shell's own
 menus (Home's, the Versions panel's) in their scope, each notation's by its metamodel in its own,

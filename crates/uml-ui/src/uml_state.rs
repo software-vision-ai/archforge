@@ -175,8 +175,8 @@ pub fn uml_mut(states: &mut NotationStates) -> Option<&mut UmlState> {
 
 impl NotationState for UmlState {
     /// Drops an editor, a draft or a refusal whose element is gone, an association's ends once the
-    /// association is, and a drawing that no longer holds on the diagram `canvas` shows
-    /// ([`crate::uml_nary::retain`]).
+    /// association is, a drawing that no longer holds on the diagram `canvas` shows
+    /// ([`crate::uml_nary::retain`]), and the route of a tab `canvas` no longer has.
     fn retain_valid(&mut self, store: &Store, canvas: &archforge_shell_api::canvas::State) {
         crate::uml_panel::retain_valid(&mut self.member, store);
         crate::uml_constraints::retain_valid(&mut self.constraint, store);
@@ -196,6 +196,7 @@ impl NotationState for UmlState {
         }
         crate::uml_nary::retain(self, canvas, store);
         crate::uml_inline::retain_valid(&mut self.inline, store);
+        self.nav.keep_open(&canvas.tabs);
     }
 
     /// An editor card open, a binding drafted, the question removing an n-ary end asks, a
@@ -280,6 +281,12 @@ impl NotationState for UmlState {
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
+    }
+
+    /// Package navigation's routes and landing go with the session replaced
+    /// ([`crate::uml_package_nav::Nav::forget`]).
+    fn history_replaced(&mut self) {
+        self.nav.forget();
     }
 
     /// The menus of generalization lines and of an n-ary association close with any press on the
