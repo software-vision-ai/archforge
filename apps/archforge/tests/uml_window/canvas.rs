@@ -1076,6 +1076,217 @@ fn routes_outlast_an_undo_a_save_a_version_shown_and_the_project_set_aside() {
     }
 }
 
+/// ⌘↓ on `package`, selected alone on the open diagram with the canvas holding the keys.
+fn enter_by_keys(h: &mut Harness<'static, Shell>, package: archforge_mof::Uuid) {
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [package.to_string()] })).unwrap();
+    h.state_mut().canvas.focused = true;
+    key(h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
+}
+
+/// Zooms out one gesture at a time, resting between, until `until` shows or a zoom out goes nowhere:
+/// the diagrams shown in turn.
+fn zoom_out_until(h: &mut Harness<'static, Shell>, until: archforge_mof::Uuid) -> Vec<archforge_mof::Uuid> {
+    let mut shown: Vec<archforge_mof::Uuid> = h.state().canvas.active.into_iter().collect();
+    while shown.last() != Some(&until) {
+        rest(h);
+        match zoom_out_gesture(h, 40, true)[..] {
+            [_, to] => shown.push(to),
+            _ => break,
+        }
+    }
+    shown
+}
+
+/// The names the path bar shows, from the root down.
+fn path_names(h: &Harness<'static, Shell>) -> Vec<String> {
+    texts_in(h, rect_of(h, "workspace.canvas.path")).into_iter().map(|(t, _)| t).collect()
+}
+
+/// The 257th entry in one tab drops the oldest step and only it: Alpha and Beta enter each other by
+/// their defaults, the first entry made from the root's Second. Zooming out returns exactly 256
+/// times, back and forth, and the next goes up by ownership to the root's default, First, not to
+/// Second, which the dropped step led to. Gamma's tab, entered from Second before, keeps its route.
+#[test]
+fn a_route_past_its_bound_drops_its_oldest_entry_and_then_goes_by_ownership() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (first, second, [alpha, beta, gamma], [da, db, dc]) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let [first, second] = ["First", "Second"].map(|name| {
+                let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": name });
+                id(s.execute("diagram.add", &p).unwrap().value)
+            });
+            let packages =
+                ["Alpha", "Beta", "Gamma"].map(|name| id(s.execute("uml.package.add", &serde_json::json!({ "name": name })).unwrap().value));
+            let diagrams = packages.map(|p| own_diagram(s, p));
+            let [alpha, beta, gamma] = packages;
+            for (on, what, x) in [(second, alpha, 200), (second, gamma, 600), (diagrams[0], beta, 200), (diagrams[1], alpha, 200)] {
+                let p = serde_json::json!({ "diagram": on.to_string(), "element": what.to_string(), "x": x, "y": 160, "width": 240, "height": 148 });
+                s.execute("diagram.place", &p).unwrap();
+            }
+            (first, second, packages, diagrams)
+        };
+        archforge_ui_egui::canvas::open(h.state_mut(), second);
+        h.run();
+        enter_by_keys(&mut h, gamma);
+        assert_eq!(route_of(&h, dc), vec![(second, dc)], "{theme:?}");
+        archforge_ui_egui::canvas::open(h.state_mut(), second);
+        h.run();
+        for n in 1..=257 {
+            enter_by_keys(&mut h, if n % 2 == 0 { beta } else { alpha });
+        }
+        assert_eq!(h.state().canvas.active, Some(da), "{theme:?}: the 257th entry opened Alpha's diagram");
+        let route = route_of(&h, da);
+        let ends = (route.len(), route.first().copied(), route.last().copied());
+        assert_eq!(ends, (256, Some((da, db)), Some((db, da))), "{theme:?}: the entry from Second dropped, and only it");
+        let mut back: Vec<archforge_mof::Uuid> = (0..=256).map(|i| if i % 2 == 0 { da } else { db }).collect();
+        back.push(first);
+        assert_eq!(zoom_out_until(&mut h, first), back, "{theme:?}: 256 returns, then up by ownership");
+        assert_eq!(route_of(&h, dc), vec![(second, dc)], "{theme:?}: another tab's route untouched");
+    }
+}
+
+/// A nested package removed from Models hands its diagram up and the diagram stays open (criterion
+/// 7): active in its tab, it stays shown with its class's card, and the path bar ends at the
+/// parent; inactive in its tab, the active tab stays. One Undo brings the package and the path back
+/// and opens, closes and switches no tab.
+#[test]
+fn a_handed_up_diagram_stays_open_with_its_new_path_and_undo_forces_no_tab() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
+        let (root, orders, sales_d, orders_d, card) = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
+            let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
+            let orders = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Orders", "parent": sales.to_string() })).unwrap().value);
+            let (sales_d, orders_d) = (own_diagram(s, sales), own_diagram(s, orders));
+            let line = id(s.execute("uml.class.add", &serde_json::json!({ "package": orders.to_string(), "name": "Line" })).unwrap().value);
+            let p = serde_json::json!({ "diagram": orders_d.to_string(), "element": line.to_string(), "x": 200, "y": 160 });
+            let card = id(s.execute("diagram.place", &p).unwrap().value);
+            let st = s.doc();
+            (archforge_core::name_of(st, st.by_uuid(root).unwrap()), orders, sales_d, orders_d, card)
+        };
+        let card = format!("workspace.canvas.node.{card}");
+        for shown in [orders_d, sales_d] {
+            for d in [sales_d, orders_d, shown] {
+                archforge_ui_egui::canvas::open(h.state_mut(), d);
+            }
+            h.run();
+            let tabs = h.state().canvas.tabs.clone();
+            let unforced = |h: &Harness<'static, Shell>, after: &str| {
+                assert_eq!((&h.state().canvas.tabs, h.state().canvas.active), (&tabs, Some(shown)), "{theme:?}: {after} forces no tab");
+            };
+            delete_in_models(&mut h, orders);
+            assert!(!alive_in(&h, orders), "{theme:?}: Orders removed");
+            unforced(&h, "the removal");
+            archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
+            h.run();
+            assert_eq!(path_names(&h), [root.as_str(), "Sales"], "{theme:?}: the handed-up diagram's new path");
+            assert!(node_ids(&h).contains(&card), "{theme:?}: and its content still shown");
+            archforge_ui_egui::canvas::open(h.state_mut(), shown);
+            h.run();
+            key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+            assert!(alive_in(&h, orders), "{theme:?}: one Undo brings Orders back");
+            unforced(&h, "Undo");
+            archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
+            h.run();
+            assert_eq!(path_names(&h), [root.as_str(), "Sales", "Orders"], "{theme:?}: and the path");
+        }
+    }
+}
+
+/// No route outlives a revision change (criterion 2), as zooming out shows: Sales' tab, entered from
+/// Second, goes back to Second; after a branch switch through the host it goes up by ownership to
+/// First, and so it does after a new entry on that branch and the switch back. While a version
+/// shows, Sales' diagram there has no way back either; back on current work, the route made before
+/// leads to Second again.
+#[test]
+fn no_route_outlives_a_branch_switch_and_a_version_shown_has_none_of_its_own() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        *host.branch_now.lock().unwrap() = Some("main".into());
+        let [first, second, sales_d, _] = three_tabs_with_routes(&mut h);
+        let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+        let zoomed_out_of_sales = |h: &mut Harness<'static, Shell>| {
+            archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+            h.run();
+            rest(h);
+            zoom_out_gesture(h, 40, true)
+        };
+        for branch in ["elsewhere", "main"] {
+            if branch == "main" {
+                archforge_ui_egui::canvas::open(h.state_mut(), second);
+                h.run();
+                enter_by_keys(&mut h, sales);
+            }
+            assert_eq!(route_of(&h, sales_d), vec![(second, sales_d)], "{theme:?}: a way back before the switch to {branch}");
+            let rows = rows_now(&h);
+            h.state_mut().switch_branch(branch.into()).unwrap();
+            h.run_steps(4);
+            let ends = host.switches.lock().unwrap().remove(0);
+            assert_eq!(ends.branch, branch, "{theme:?}");
+            ends.check.send(Ok(rows)).unwrap();
+            h.steps(4);
+            ends.moved.0.send(Ok(())).unwrap();
+            h.steps(8);
+            assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: the switch to {branch} keeps no route");
+            assert_eq!(zoomed_out_of_sales(&mut h), vec![sales_d, first], "{theme:?}: on {branch}, up by ownership");
+        }
+        // A route on current work, then a version shown and left.
+        let earlier = rows_now(&h);
+        archforge_ui_egui::canvas::open(h.state_mut(), second);
+        h.run();
+        enter_by_keys(&mut h, sales);
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        assert_eq!(zoomed_out_of_sales(&mut h), vec![sales_d, first], "{theme:?}: the version shown has no way back");
+        h.state_mut().back_to_current_work();
+        h.run();
+        assert_eq!(zoomed_out_of_sales(&mut h), vec![sales_d, second], "{theme:?}: current work's route is back");
+    }
+}
+
+/// Routes last only as long as the project is open (criterion 3): closed and opened again through
+/// the host, with its tabs restored, no tab has a way back, so zooming out of Sales' diagram, entered
+/// from Second before, goes up by ownership to First. 408-F's tests cover the save, the undo, a
+/// version shown and the project set aside; this adds the same project closed and opened again.
+#[test]
+fn a_project_closed_and_opened_again_restores_its_tabs_with_no_way_back() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let [first, _, sales_d, _] = three_tabs_with_routes(&mut h);
+        let tabs = h.state().canvas.tabs.clone();
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        h.run();
+        let rows = rows_now(&h);
+        let path = std::path::PathBuf::from("/tmp/Commerce platform.archforge");
+        h.state_mut().close_project();
+        h.run();
+        host.closings.lock().unwrap().remove(0).send(Ok(())).unwrap();
+        h.run();
+        assert!(h.state().session.is_none(), "{theme:?}: closed");
+        h.state_mut().open_path(&path);
+        h.run();
+        let (asked, answer) = host.opens.lock().unwrap().remove(0);
+        assert_eq!(asked, path, "{theme:?}");
+        answer.send(Ok(archforge_ui_egui::Opened { name: "Commerce platform".into(), path, model: Some(rows), ..Default::default() })).unwrap();
+        h.run();
+        assert_eq!(h.state().canvas.tabs, tabs, "{theme:?}: its tabs restored");
+        assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: with no route");
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        h.run();
+        rest(&mut h);
+        assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![sales_d, first], "{theme:?}: up by ownership, not to Second");
+    }
+}
+
 /// A path bar six packages deep keeps within the canvas: its first ancestors fold into …, the open
 /// package and its parent show whole, and both the parent and … lead where they say.
 #[test]

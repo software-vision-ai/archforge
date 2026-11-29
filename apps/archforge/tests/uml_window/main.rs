@@ -113,6 +113,13 @@ fn delete_title(h: &Harness<'static, Shell>) -> String {
     titles[0].clone()
 }
 
+/// Selects `package` and presses Delete in Models.
+fn delete_in_models(h: &mut Harness<'static, Shell>, package: archforge_mof::Uuid) {
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [package.to_string()] })).unwrap();
+    h.state_mut().explorer.focused = true;
+    key(h, egui::Key::Delete, egui::Modifiers::NONE);
+}
+
 /// A drag with the primary button from `from` to `to`, a frame at each step.
 fn drag(h: &mut Harness<'static, Shell>, from: egui::Pos2, to: egui::Pos2) {
     h.event(egui::Event::PointerMoved(from));
@@ -1383,7 +1390,7 @@ struct SavingHost {
 }
 
 /// Where a branch switch is answered: the branch, its check, the unsaved mark, and its move.
-#[expect(dead_code, reason = "the host keeps each branch switch's ends; no test here answers a switch")]
+#[expect(dead_code, reason = "the host keeps each branch switch's ends; the tests answer its check and move, not its unsaved mark")]
 struct SwitchEnds {
     branch: String,
     check: ReadAnswer,
