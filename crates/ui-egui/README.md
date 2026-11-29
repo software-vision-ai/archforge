@@ -34,7 +34,9 @@ key, which delete a diagram that is no package's default and on a default open t
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
 or a new empty one by its name,
 nothing written until it is confirmed, then the replacement and the deletion as one undo step, and
-the keyboard kept in it, Tab going round its own controls alone), the
+the keyboard kept in it, Tab going round its own controls alone; its facts read again each frame
+and at Confirm, which sends the revision shown, so an agent's change keeps it open and says why, and
+a diagram deleted meanwhile closes it with a notice), the
 centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's

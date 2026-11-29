@@ -940,6 +940,14 @@ str		Cancel deletion	Cancelar eliminação
 str		Replace default and delete diagram	Substituir o predefinido e eliminar o diagrama
 str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} passa a ser o diagrama predefinido de {owner}. {diagram} será eliminado.
 str		A new diagram {name} becomes the default diagram of {owner}. {diagram} will be deleted.	Um novo diagrama {name} passa a ser o diagrama predefinido de {owner}. {diagram} será eliminado.
+str		{name} is no longer available. Choose another owned diagram or create an empty replacement.	{name} já não está disponível. Escolha outro diagrama próprio ou crie um substituto vazio.
+str		{diagram} is now the default diagram of {owner}. Check its replacement before confirming.	{diagram} é agora o diagrama predefinido de {owner}. Verifique o substituto antes de confirmar.
+str		{name} is no longer the default diagram of any element. It can be deleted without a replacement.	{name} já não é o diagrama predefinido de nenhum elemento. Pode ser eliminado sem substituto.
+str		{name} can no longer be deleted here.	{name} já não pode ser eliminado aqui.
+str		The model elements it shows stay.	Os elementos do modelo que mostra mantêm-se.
+str		{name} will be deleted.	{name} será eliminado.
+str		Undo restores {name}.	Anular repõe {name}.
+str		{name} was already deleted.	{name} já tinha sido eliminado.
 str		A skill is removed from its tab	Uma competência é removida no seu separador
 plural		{n} element	{n} elemento|{n} elementos
 str		{what} removed	Removido: {what}

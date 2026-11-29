@@ -144,7 +144,13 @@ name, the dialog says what will happen, and **Replace default and delete diagram
 chosen diagram, or the new empty one, the package's default and deletes the diagram in one step,
 which the message at the bottom of the canvas offers to **Undo**; Undo also removes a diagram the
 step made. If the change is refused, the reason shows in the dialog, which
-stays open with your choice. **Cancel deletion**, Escape or a click outside the dialog closes it
+stays open with your choice. If an agent changes the model while the dialog is open, the dialog
+follows it and says what changed: a chosen replacement that is gone is cleared, a package that
+changed is named with its own diagrams, and the name you typed stays; the keyboard goes back to
+the replacement list, and nothing is deleted until you confirm again. A diagram that is no longer
+any package's default can then be deleted on its own with **Delete diagram**. If the diagram itself
+was deleted meanwhile, the dialog closes and a line under **Diagrams** says it was already
+deleted. **Cancel deletion**, Escape or a click outside the dialog closes it
 with nothing changed. The keyboard stays in the dialog: Tab and Shift+Tab go round its controls
 alone, and keys reach nothing behind it. Enter or Space opens the replacement list, the arrow keys
 move in it and Enter picks, without confirming; Escape closes the list first, then the dialog. A diagram named as the default of a

@@ -157,7 +157,15 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
         &crate::settings::open,
         &|s| s.explorer.delete = Some(Default::default()),
         &|s| s.diagrams.new = Some(NewDiagram { step: Step::Kind, name: "".into(), kind: "", owner: None, menu: None, refused: None, opened: false }),
-        &|s| crate::diagram_delete::open(s, archforge_mof::Uuid([0; 16])),
+        &|s| {
+            // The dialog opens on a diagram the project holds.
+            let session = s.session.as_mut().unwrap();
+            let mut run = |cmd: &str, p: serde_json::Value| session.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+            let package = run("sketch.package.add", serde_json::json!({ "name": "sales" }));
+            let d = run("diagram.add", serde_json::json!({ "kind": SKETCH, "element": package, "name": "Sales" }));
+            crate::diagram_delete::open(s, archforge_mof::Uuid::parse(&d).unwrap());
+            assert!(s.diagrams.delete.is_some());
+        },
         &|s| s.chat_panel.ask = Some(Ask { chat: archforge_mof::Uuid([0; 16]), row: 0, summary: "".into(), running: false, focused: false }),
     ];
     for block in blocks {

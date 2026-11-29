@@ -462,13 +462,25 @@ fn create(shell: &mut Shell) {
     }
 }
 
-/// Drops what the store no longer has.
+/// Drops what the store no longer has: the default-deletion dialog of a diagram gone closes, and
+/// says so under the tree (AR-652).
 pub fn retain_valid(state: &mut State, store: &Store) {
     state.collapsed.retain(|id| store.by_uuid(*id).is_some());
     if let Some(n) = state.new.as_mut()
         && n.owner.is_some_and(|s| store.by_uuid(s).is_none())
     {
         n.owner = None;
+    }
+    if state.delete.as_ref().is_some_and(|d| !store.by_uuid(d.diagram).is_some_and(|o| store.is_alive(o))) {
+        already_deleted(state);
+    }
+}
+
+/// Closes the default-deletion dialog, its diagram deleted by another hand while it was open, and
+/// says under the tree that it was already deleted (AR-652).
+pub(crate) fn already_deleted(state: &mut State) {
+    if let Some(open) = state.delete.take() {
+        state.notice = Some(crate::i18n::fmt(&tr("{name} was already deleted."), &[("name", open.shown_name())]));
     }
 }
 
@@ -716,7 +728,7 @@ fn row_keys(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, id: Uuid, h
 /// `uis` say a refusal: another element's binding names it as its default, which no replacement
 /// mends ([`archforge_diagram::defaults`]). Its own element's default is no such diagram: the
 /// default-deletion dialog asks for its replacement (AR-646).
-fn kept_because(uis: &[&'static dyn NotationUi], store: &Store, d: Obj) -> Option<String> {
+pub(crate) fn kept_because(uis: &[&'static dyn NotationUi], store: &Store, d: Obj) -> Option<String> {
     if crate::diagram_delete::owner_of_default(store, d).is_some() {
         return None;
     }
