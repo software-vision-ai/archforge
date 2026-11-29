@@ -937,6 +937,7 @@ str		{owner} has no other diagram of this kind to take its place.	{owner} hat ke
 str		Replacement and deletion are one action. Undo restores {name} and its default.	Ersetzen und Löschen sind ein Schritt. Rückgängig stellt {name} und seine Standardzuordnung wieder her.
 str		Cancel deletion	Löschen abbrechen
 str		Replace default and delete diagram	Standard ersetzen und Diagramm löschen
+str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} wird das Standarddiagramm von {owner}. {diagram} wird gelöscht.
 str		A skill is removed from its tab	Ein Skill wird in seinem Tab entfernt
 plural		{n} element	{n} Element|{n} Elemente
 str		{what} removed	{what} entfernt

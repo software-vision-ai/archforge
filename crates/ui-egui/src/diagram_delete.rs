@@ -4,13 +4,18 @@
 //! diagram and the element it is the default of, says that the model elements stay and that Undo
 //! restores the diagram, and offers the diagrams that may take its place, the ones `diagram.remove`
 //! takes ([`archforge_diagram::defaults::replacements`]). Replace default and delete diagram stays
-//! off, its reason in text under the choice; Cancel deletion, Escape and a click on the veil close
-//! the dialog and write nothing. It names no notation: the owner by its name alone.
+//! off, its reason in text under the choice, until one is chosen; then the line under the choice
+//! says what confirming does (AR-648), and Replace default and delete diagram runs `diagram.remove`
+//! with the replacement on the revision shown, one undo step: done, the dialog closes and the toast
+//! offers Undo; refused, the refusal shows in the dialog, which keeps its choice. Cancel deletion,
+//! Escape and a click on the veil close the dialog and write nothing. It names no notation: the
+//! owner by its name alone.
 
 use archforge_diagram::DIAGRAM;
 use archforge_engine::Reason;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use serde_json::json;
 
 use crate::diagrams::subject_name;
 use crate::i18n::{fmt, tr};
@@ -30,13 +35,15 @@ const BUTTON: f32 = 28.0;
 /// The most rows a text of the card wraps to; a name too long for them is cut at their end.
 const ROWS: usize = 4;
 
-/// The open dialog: the default it deletes, the replacement chosen, and whether the choice has yet
-/// to take the keyboard, as it does once when the dialog opens.
+/// The open dialog: the default it deletes, the replacement chosen, whether the choice has yet to
+/// take the keyboard, as it does once when the dialog opens, and the refusal of the last Confirm,
+/// until another choice is made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteDefault {
     pub diagram: Uuid,
     pub replacement: Option<Uuid>,
     pub opened: bool,
+    pub refused: Option<String>,
 }
 
 /// The name of the element whose default the diagram `d` is, by its own element's binding, when
@@ -52,7 +59,7 @@ pub(crate) fn owner_of_default(store: &Store, d: Obj) -> Option<String> {
 
 /// Opens the dialog on the diagram `id`, nothing chosen yet; an open select's menu closes.
 pub fn open(shell: &mut Shell, id: Uuid) {
-    shell.diagrams.delete = Some(DeleteDefault { diagram: id, replacement: None, opened: true });
+    shell.diagrams.delete = Some(DeleteDefault { diagram: id, replacement: None, opened: true, refused: None });
     shell.diagrams.menu = None;
     shell.panels.menu = None;
 }
@@ -62,6 +69,23 @@ fn close(shell: &mut Shell) {
     shell.diagrams.delete = None;
     if shell.panels.menu == Some(MENU) {
         shell.panels.menu = None;
+    }
+}
+
+/// Replaces the default `diagram` with `replacement` and deletes it, one undo step on the revision
+/// the session shows: done, the toast says `name` was deleted, with Undo, and the dialog closes on
+/// the next frame, its diagram gone; refused, the refusal stays in the dialog with its choice.
+fn confirm_removal(shell: &mut Shell, diagram: Uuid, replacement: Uuid, name: &str) {
+    let Some(at) = shell.session.as_ref().map(|s| s.token()) else { return };
+    let revision = json!({ "history": at.history, "revision": at.revision });
+    let params = json!({ "diagram": diagram.to_string(), "replacement_diagram": replacement.to_string(), "expected_revision": revision });
+    match crate::panels::run(shell, "diagram.remove", params) {
+        Ok(_) => crate::diagrams::deleted(shell, name),
+        Err(why) => {
+            if let Some(state) = shell.diagrams.delete.as_mut() {
+                state.refused = Some(why);
+            }
+        }
     }
 }
 
@@ -105,13 +129,17 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         paint.rect_filled(window, 0.0, p.scrim);
         let veil = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag());
         body(shell, ui, &p, &paint, window, &facts, chosen, &veil);
+        // The layer covers the window, so the wheel over the card reaches the card's body.
+        ui.expand_to_include_rect(window);
     });
 }
 
 /// The dialog's card in `window`: the question naming the diagram, whose default it is, what stays,
-/// the replacement select with Confirm's reason under it, what Undo does, then Cancel deletion and
-/// Replace default and delete diagram, off. Cancel, Escape with no menu open and a click on `veil`
-/// outside the card close it.
+/// the replacement select with Confirm's reason under it, or what confirming does once a choice is
+/// made, the last refusal, what Undo does, then Cancel deletion and Replace default and delete
+/// diagram, off until a choice is made, at its foot; in a window too short for it all, what is above
+/// the buttons scrolls, so no text runs under them. Cancel, Escape with no menu open and a click on
+/// `veil` outside the card close it.
 #[allow(clippy::too_many_arguments, reason = "the card is drawn from the facts read once, into the layer the dialog opened")]
 fn body(
     shell: &mut Shell,
@@ -132,59 +160,90 @@ fn body(
     let of = ux::galley_rows(paint, &fmt(&tr("This is the default diagram of {owner}."), &owner), types::UI, p.text, inner, ROWS);
     let stays = fmt(&tr("Choose its replacement before deleting it. {owner} and its model elements stay."), &owner);
     let stays = ux::galley_rows(paint, &stays, types::SMALL, p.text_secondary, inner, ROWS);
-    let why = match (facts.choices.is_empty(), chosen) {
-        (true, _) => fmt(&tr("{owner} has no other diagram of this kind to take its place."), &owner),
-        (false, None) => tr("Choose the diagram that takes its place."),
-        (false, Some(_)) => tr("Not available yet"),
+    // Under the choice: Confirm's reason while it is off, else what confirming does.
+    let replacement = chosen.and_then(|i| facts.choices.get(i));
+    let (line, part, off) = match (facts.choices.is_empty(), replacement) {
+        (true, _) => (fmt(&tr("{owner} has no other diagram of this kind to take its place."), &owner), "reason", true),
+        (false, None) => (tr("Choose the diagram that takes its place."), "reason", true),
+        (false, Some((_, r))) => {
+            let words = [("replacement", r.as_str()), ("owner", facts.owner.as_str()), ("diagram", facts.name.as_str())];
+            (fmt(&tr("{replacement} becomes the default diagram of {owner}. {diagram} will be deleted."), &words), "preview", false)
+        }
     };
-    let reason = ux::galley_rows(paint, &why, types::CAPTION, p.text_secondary, inner, ROWS);
+    let ink = if off { p.text_secondary } else { p.text };
+    let reason = ux::galley_rows(paint, &line, types::CAPTION, ink, inner, ROWS);
+    let refused = shell.diagrams.delete.as_ref().and_then(|d| d.refused.clone());
+    let refusal = refused.as_ref().map(|r| ux::galley_rows(paint, r, types::CAPTION, p.amber, inner.map(|w| w - 20.0), ROWS));
+    let refusal_height = refusal.as_ref().map_or(0.0, |r| r.size().y + 12.0 + 12.0);
     let undo = fmt(&tr("Replacement and deletion are one action. Undo restores {name} and its default."), &name);
     let undo = ux::galley_rows(paint, &undo, types::SMALL, p.text_secondary, inner, ROWS);
+    let select = format!("{ID}.replacement");
     // The card's rows from its top: each block and the gap after it.
     let select_at = INSET + heading.size().y + 12.0 + of.size().y + 16.0 + stays.size().y + 24.0;
     let reason_at = select_at + 17.0 + 28.0 + 8.0;
-    let undo_at = reason_at + reason.size().y + 20.0;
-    let height = undo_at + undo.size().y + 24.0 + BUTTON + INSET;
+    let undo_at = reason_at + reason.size().y + refusal_height + 20.0;
+    let content = undo_at + undo.size().y;
+    let height = content + 24.0 + BUTTON + INSET;
     let dialog = Rect::from_center_size(window.center(), vec2(width, height.min(window.height() - 16.0)));
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    let at = |y: f32| dialog.min + vec2(INSET, y);
-    let drawn = Rect::from_min_size(at(INSET), heading.size());
-    paint.galley(drawn.min, heading, p.text.into());
-    ui.interact(drawn, widgets::egui_id(&format!("{ID}.title")), Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.as_str()));
-    let of_at = INSET + drawn.height() + 12.0;
-    let stays_at = of_at + of.size().y + 16.0;
-    paint.galley(at(of_at), of, p.text.into());
-    paint.galley(at(stays_at), stays, p.text_secondary.into());
-    // The replacement: the diagrams that may take its place, by name.
-    let select = format!("{ID}.replacement");
-    let value = match (facts.choices.is_empty(), chosen.and_then(|i| facts.choices.get(i))) {
-        (true, _) => tr("None available"),
-        (false, Some((_, n))) => n.clone(),
-        (false, None) => tr("Choose a diagram"),
-    };
-    let label = tr("Replacement");
-    let field =
-        shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), width - 2.0 * INSET, &select, &label, &value, MENU));
-    if shell.diagrams.delete.as_ref().is_some_and(|d| d.opened) {
-        ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
-        if let Some(d) = shell.diagrams.delete.as_mut() {
-            d.opened = false;
+    // Above the buttons, the body: it scrolls when the window is too short to show it all, so no
+    // text runs under the buttons.
+    let body = Rect::from_min_max(dialog.min, pos2(dialog.right(), dialog.bottom() - INSET - BUTTON - 24.0));
+    let mut card = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+    card.set_clip_rect(body.intersect(ui.clip_rect()));
+    card.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+    let mut field = Rect::NOTHING;
+    let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
+    scroll.show_viewport(&mut card, |ui, viewport| {
+        // From the card's own top, not the scrolled area's, which is rounded to a pixel.
+        let top = body.min - viewport.min.to_vec2();
+        let paint = ui.painter().clone();
+        let at = |y: f32| top + vec2(INSET, y);
+        let drawn = Rect::from_min_size(at(INSET), heading.size());
+        paint.galley(drawn.min, heading, p.text.into());
+        ui.interact(drawn, widgets::egui_id(&format!("{ID}.title")), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.as_str()));
+        let of_at = INSET + drawn.height() + 12.0;
+        let stays_at = of_at + of.size().y + 16.0;
+        paint.galley(at(of_at), of, p.text.into());
+        paint.galley(at(stays_at), stays, p.text_secondary.into());
+        // The replacement: the diagrams that may take its place, by name.
+        let value = match (facts.choices.is_empty(), chosen.and_then(|i| facts.choices.get(i))) {
+            (true, _) => tr("None available"),
+            (false, Some((_, n))) => n.clone(),
+            (false, None) => tr("Choose a diagram"),
+        };
+        let label = tr("Replacement");
+        let inner_w = width - 2.0 * INSET;
+        field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), inner_w, &select, &label, &value, MENU));
+        if shell.diagrams.delete.as_ref().is_some_and(|d| d.opened) {
+            ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
+            if let Some(d) = shell.diagrams.delete.as_mut() {
+                d.opened = false;
+            }
         }
-    }
-    let reason_area = Rect::from_min_size(at(reason_at), reason.size());
-    paint.galley(reason_area.min, reason, p.text_secondary.into());
-    widgets::announce(ui, &mut shell.registry, &format!("{ID}.reason"), reason_area, &why);
-    paint.galley(at(undo_at), undo, p.text_secondary.into());
-    // Cancel deletion, then Replace default and delete diagram, off, at the card's foot.
+        let reason_area = Rect::from_min_size(at(reason_at), reason.size());
+        paint.galley(reason_area.min, reason, ink.into());
+        widgets::announce(ui, &mut shell.registry, &format!("{ID}.{part}"), reason_area, &line);
+        // The last Confirm's refusal, on its tint under the line.
+        if let (Some(galley), Some(words)) = (refusal, refused.as_deref()) {
+            let r = Rect::from_min_size(at(reason_at + reason_area.height() + 12.0), vec2(inner_w, galley.size().y + 12.0));
+            paint.rect_filled(r, 6.0, p.amber_tint);
+            paint.galley(r.min + vec2(10.0, 6.0), galley, p.amber.into());
+            widgets::announce(ui, &mut shell.registry, &format!("{ID}.refusal"), r, words);
+        }
+        paint.galley(at(undo_at), undo, p.text_secondary.into());
+        ui.allocate_rect(Rect::from_min_size(ui.max_rect().min, vec2(width, content)), Sense::hover());
+    });
+    // Cancel deletion, then Replace default and delete diagram, off until a choice, at the card's foot.
     let y = dialog.bottom() - INSET - BUTTON;
     let confirm = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, y), Vec2::splat(BUTTON));
     let cancel = confirm.translate(vec2(-(BUTTON + 16.0), 0.0));
     let cancelled = icon_button(shell, ui, p, paint, cancel, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel deletion"), None);
     let confirm_name = tr("Replace default and delete diagram");
-    icon_button(shell, ui, p, paint, confirm, &format!("{ID}.confirm"), &icons::TICK, &confirm_name, Some(&why));
+    let confirmed = icon_button(shell, ui, p, paint, confirm, &format!("{ID}.confirm"), &icons::TICK, &confirm_name, off.then_some(line.as_str()));
     // The select's menu over the rest; a choice offered with nothing is no menu.
     if shell.panels.menu == Some(MENU) {
         if facts.choices.is_empty() {
@@ -194,9 +253,18 @@ fn body(
             if let Some(i) = crate::panels::menu(shell, ui, p, field, &select, &items)
                 && let Some(state) = shell.diagrams.delete.as_mut()
             {
-                state.replacement = facts.choices.get(i).map(|(id, _)| *id);
+                let picked = facts.choices.get(i).map(|(id, _)| *id);
+                // Another choice is another request: the last refusal was not about it.
+                if picked != state.replacement {
+                    state.refused = None;
+                }
+                state.replacement = picked;
             }
         }
+    }
+    if confirmed && let (Some((r, _)), Some(d)) = (replacement, shell.diagrams.delete.as_ref().map(|d| d.diagram)) {
+        confirm_removal(shell, d, *r, &facts.name);
+        ui.ctx().request_repaint();
     }
     // Escape closes the open menu first, which takes it itself; then the dialog.
     let escape = !menu_open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

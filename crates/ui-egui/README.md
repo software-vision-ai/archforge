@@ -32,7 +32,8 @@ the Diagrams explorer (`diagrams`: the model's folders and diagrams, the model b
 diagram, the New diagram dialog from its `+` and the tab strip's, a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
-nothing written until it is confirmed), the centre (`canvas`: the
+nothing written until it is confirmed, then the replacement and the deletion as one undo step), the
+centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's
 table cards and crow's foot lines; its geometry that names no shell, the view's mapping and where lines, marks, handles and end texts sit, is `archforge-shell-api`'s `canvas`), notes, links and labels, pan and zoom, the minimap with the zoom control, the canvas

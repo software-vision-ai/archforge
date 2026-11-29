@@ -937,6 +937,7 @@ str		{owner} has no other diagram of this kind to take its place.	{owner} no tie
 str		Replacement and deletion are one action. Undo restores {name} and its default.	La sustitución y la eliminación son una sola acción. Deshacer restaura {name} y su condición de predeterminado.
 str		Cancel deletion	Cancelar eliminación
 str		Replace default and delete diagram	Sustituir el predeterminado y eliminar el diagrama
+str		{replacement} becomes the default diagram of {owner}. {diagram} will be deleted.	{replacement} pasa a ser el diagrama predeterminado de {owner}. {diagram} se eliminará.
 str		A skill is removed from its tab	Una habilidad se elimina desde su pestaña
 plural		{n} element	{n} elemento|{n} elementos
 str		{what} removed	Eliminado: {what}

@@ -10235,8 +10235,9 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
 
 /// The dialog offers the diagrams that may take the default's place, the others of its element and
 /// kind, never itself nor another element's, and keeps the one chosen; Replace default and delete
-/// diagram stays off, its reason said under the choice and to a screen reader, and a click on it
-/// writes nothing; with no other diagram to offer, the choice says none is available (AR-646).
+/// diagram stays off until then, its reason said under the choice and to a screen reader, and a
+/// click on it writes nothing; with no other diagram to offer, the choice says none is available
+/// (AR-646).
 #[test]
 fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -10249,6 +10250,10 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
         let why = "Choose the diagram that takes its place.";
         assert_eq!(painted_times(&h, why), 1, "{theme:?}");
         assert!(confirm(&h).is_disabled() && confirm(&h).description() == Some(why), "{theme:?}");
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, at);
+        assert_eq!(written(&h), before, "{theme:?}: nothing written");
+        assert!(h.state().diagrams.delete.is_some(), "{theme:?}: still open");
         // The menu adds Sales details and Sales notes to what the tree paints, never Elsewhere.
         let counted = |h: &Harness<'static, Shell>| ["Sales", "Sales details", "Sales notes", "Elsewhere"].map(|t| painted_times(h, t));
         let [sales_n, details_n, notes_n, elsewhere_n] = counted(&h);
@@ -10261,12 +10266,6 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
         click(&mut h, item);
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(notes), "{theme:?}");
         assert_eq!(painted_times(&h, "Sales notes"), notes_n + 1, "{theme:?}: the choice shows, beside its row in the tree");
-        let off = "Not available yet";
-        assert!(painted_times(&h, off) == 1 && confirm(&h).is_disabled() && confirm(&h).description() == Some(off), "{theme:?}");
-        let at = rect_of(&h, &delete_default("confirm")).center();
-        click(&mut h, at);
-        assert_eq!(written(&h), before, "{theme:?}: nothing written");
-        assert!(h.state().diagrams.delete.is_some(), "{theme:?}: still open");
         // With no other diagram of sales's kind, nothing is offered and the reason says so.
         for gone in [details, notes] {
             h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": gone.to_string() })).unwrap();
@@ -10319,6 +10318,170 @@ fn a_default_of_another_elements_binding_stays_off() {
         let off = h.get_by_label("Delete diagram").accesskit_node().data().clone();
         assert!(off.is_disabled() && off.description().is_some_and(|d| d.contains("another element's")), "{theme:?}: {off:?}");
         assert!(h.state().diagrams.delete.is_none() && written(&h) == before, "{theme:?}");
+    }
+}
+
+/// The diagrams the default bindings name.
+fn bound_defaults(h: &Harness<'static, Shell>) -> Vec<archforge_mof::Uuid> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let named = |b| st.get(b, archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM).ok()?.as_ref().and_then(|d| st.uuid(d).ok());
+    archforge_diagram::defaults::bindings(st).into_iter().filter_map(named).collect()
+}
+
+/// Chooses the replacement at `index` in the open default-deletion dialog's select.
+fn choose_replacement(h: &mut Harness<'static, Shell>, index: usize) {
+    let select = rect_of(h, &delete_default("replacement")).center();
+    click(h, select);
+    let item = rect_of(h, &delete_default(&format!("replacement.{index}"))).center();
+    click(h, item);
+}
+
+/// Once a replacement is chosen the line under the choice says what confirming does, naming the
+/// replacement, the owner and the diagram, and follows another choice; Replace default and delete
+/// diagram turns on with it. In English and in German (AR-648).
+#[test]
+fn a_chosen_replacement_is_previewed_and_turns_confirm_on() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        assert!(!ids(&h).contains(&delete_default("preview")), "{theme:?}: nothing chosen, nothing previewed");
+        choose_replacement(&mut h, 0);
+        let preview = "Sales details becomes the default diagram of sales. Sales will be deleted.";
+        assert_eq!(painted_times(&h, preview), 1, "{theme:?}: {:?}", painted(&h));
+        assert!(ids(&h).contains(&delete_default("preview")) && !ids(&h).contains(&delete_default("reason")), "{theme:?}");
+        let name = "Replace default and delete diagram";
+        let confirm = h.get_by_label(name).accesskit_node().data().clone();
+        assert!(!confirm.is_disabled() && confirm.description() == Some(name), "{theme:?}: on, its tooltip no reason: {confirm:?}");
+        choose_replacement(&mut h, 1);
+        let preview = "Sales notes becomes the default diagram of sales. Sales will be deleted.";
+        assert_eq!(painted_times(&h, preview), 1, "{theme:?}: it follows the choice");
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let texts = painted(&h);
+        crate::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        let german = "Sales notes wird das Standarddiagramm von sales. Sales wird gelöscht.";
+        assert!(texts.iter().any(|t| t == german), "{theme:?}: {texts:?}");
+    }
+}
+
+/// Replace default and delete diagram deletes the default and binds the replacement in one undo
+/// step: the dialog closes and the toast says so; its Undo brings the diagram and the old binding
+/// back (AR-648).
+#[test]
+fn confirming_replaces_the_default_and_deletes_it_as_one_undo_step() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, ..]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_replacement(&mut h, 0);
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, at);
+        let alive = |h: &Harness<'static, Shell>, d| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.by_uuid(d).is_some_and(|o| st.is_alive(o))
+        };
+        assert!(h.state().diagrams.delete.is_none() && !alive(&h, sales), "{theme:?}: closed, Sales gone");
+        assert_eq!(bound_defaults(&h), [details], "{theme:?}: the binding names Sales details");
+        assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales deleted"), "{theme:?}");
+        assert_eq!(written(&h).0, before.0 + 1, "{theme:?}: one step");
+        let undo = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, undo);
+        assert!(alive(&h, sales) && bound_defaults(&h) == [sales], "{theme:?}: Undo brings both back");
+        assert_eq!(written(&h).1, before.1, "{theme:?}: nothing more to undo");
+    }
+}
+
+/// A refused Replace default and delete diagram shows the refusal in the dialog, which stays open
+/// with its choice and writes nothing; another choice clears it, and confirming once the model may
+/// change again deletes (AR-648).
+#[test]
+fn a_refused_confirm_stays_in_the_dialog_with_its_choice() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_replacement(&mut h, 0);
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        let confirm = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, confirm);
+        let why = "The model cannot be changed at the moment; nothing was changed.";
+        let open = h.state().diagrams.delete.clone().expect("still open");
+        assert_eq!((open.replacement, open.refused.as_deref()), (Some(details), Some(why)), "{theme:?}");
+        assert!(ids(&h).contains(&delete_default("refusal")) && painted_times(&h, why) == 1, "{theme:?}: {:?}", painted(&h));
+        assert_eq!((written(&h), bound_defaults(&h)), (before.clone(), vec![sales]), "{theme:?}: nothing written");
+        choose_replacement(&mut h, 1);
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.refused.clone()), None, "{theme:?}: another choice clears it");
+        h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+        let confirm = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, confirm);
+        assert_eq!((h.state().diagrams.delete.clone(), bound_defaults(&h)), (None, vec![notes]), "{theme:?}");
+    }
+}
+
+/// In the smallest window the shell allows, and in a narrow one, the default-deletion dialog with a
+/// refusal keeps its texts above its buttons: what does not fit scrolls above them, so once scrolled
+/// to its end the replacement's line, the refusal and what Undo does show whole, inside the window,
+/// and none of them runs under Cancel deletion and Replace default and delete diagram; in English
+/// and in the longer German (AR-648).
+#[test]
+fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() {
+    for (size, language) in [((640.0, 400.0), "en"), ((640.0, 400.0), "de"), ((400.0, 760.0), "de")] {
+        let (mut h, [sales, ..]) = defaulted(ThemeKind::Light, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_replacement(&mut h, 0);
+        h.state_mut().state.language = language.into();
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        let confirm = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, confirm);
+        h.set_size(egui::vec2(size.0, size.1));
+        h.run();
+        // The wheel over the body takes it to its end.
+        h.event(egui::Event::PointerMoved(egui::pos2(size.0 / 2.0, size.1 / 2.0 - 60.0)));
+        for _ in 0..4 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -600.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(30);
+        }
+        let case = format!("{size:?} {language}");
+        // A text the dialog paints, starting with `start`: where it is drawn and the part shown.
+        let text_at = |start: &str| {
+            h.output().shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with(start) => {
+                    let drawn = egui::Rect::from_min_size(t.pos, t.galley.size());
+                    Some((drawn, drawn.intersect(c.clip_rect)))
+                }
+                _ => None,
+            })
+        };
+        let (undo_start, refusal_start) =
+            if language == "de" { ("Ersetzen und Löschen", "Das Modell") } else { ("Replacement and deletion", "The model") };
+        let (refusal, _) = text_at(refusal_start).unwrap_or_else(|| panic!("{case}: the refusal is drawn"));
+        let (undo, undo_shown) = text_at(undo_start).unwrap_or_else(|| panic!("{case}: the Undo line is drawn"));
+        // Whole but for the clip's rounding to a pixel.
+        let whole = undo_shown.min == undo.min && undo_shown.height() >= undo.height() - 1.0;
+        assert!(whole, "{case}: the Undo line at {undo:?} shows whole once scrolled to the end, not {undo_shown:?}");
+        let buttons = rect_of(&h, &delete_default("cancel")).union(rect_of(&h, &delete_default("confirm")));
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0, size.1));
+        crate::i18n::set_language("en");
+        let order = [("the refusal", refusal), ("the Undo line", undo), ("the buttons", buttons)];
+        for (what, r) in order {
+            assert!(r.is_positive() && window.contains_rect(r), "{case}: {what} at {r:?} leaves the window");
+        }
+        for pair in order.windows(2) {
+            let ((a, ra), (b, rb)) = (pair[0], pair[1]);
+            assert!(ra.bottom() <= rb.top(), "{case}: {a} at {ra:?} runs into {b} at {rb:?}");
+        }
     }
 }
 
