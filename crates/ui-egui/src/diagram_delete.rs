@@ -129,14 +129,17 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         paint.rect_filled(window, 0.0, p.scrim);
         let veil = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag());
         body(shell, ui, &p, &paint, window, &facts, chosen, &veil);
+        // The layer covers the window, so the wheel over the card reaches the card's body.
+        ui.expand_to_include_rect(window);
     });
 }
 
 /// The dialog's card in `window`: the question naming the diagram, whose default it is, what stays,
 /// the replacement select with Confirm's reason under it, or what confirming does once a choice is
 /// made, the last refusal, what Undo does, then Cancel deletion and Replace default and delete
-/// diagram, off until a choice is made. Cancel, Escape with no menu open and a click on `veil`
-/// outside the card close it.
+/// diagram, off until a choice is made, at its foot; in a window too short for it all, what is above
+/// the buttons scrolls, so no text runs under them. Cancel, Escape with no menu open and a click on
+/// `veil` outside the card close it.
 #[allow(clippy::too_many_arguments, reason = "the card is drawn from the facts read once, into the layer the dialog opened")]
 fn body(
     shell: &mut Shell,
@@ -174,51 +177,66 @@ fn body(
     let refusal_height = refusal.as_ref().map_or(0.0, |r| r.size().y + 12.0 + 12.0);
     let undo = fmt(&tr("Replacement and deletion are one action. Undo restores {name} and its default."), &name);
     let undo = ux::galley_rows(paint, &undo, types::SMALL, p.text_secondary, inner, ROWS);
+    let select = format!("{ID}.replacement");
     // The card's rows from its top: each block and the gap after it.
     let select_at = INSET + heading.size().y + 12.0 + of.size().y + 16.0 + stays.size().y + 24.0;
     let reason_at = select_at + 17.0 + 28.0 + 8.0;
     let undo_at = reason_at + reason.size().y + refusal_height + 20.0;
-    let height = undo_at + undo.size().y + 24.0 + BUTTON + INSET;
+    let content = undo_at + undo.size().y;
+    let height = content + 24.0 + BUTTON + INSET;
     let dialog = Rect::from_center_size(window.center(), vec2(width, height.min(window.height() - 16.0)));
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    let at = |y: f32| dialog.min + vec2(INSET, y);
-    let drawn = Rect::from_min_size(at(INSET), heading.size());
-    paint.galley(drawn.min, heading, p.text.into());
-    ui.interact(drawn, widgets::egui_id(&format!("{ID}.title")), Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.as_str()));
-    let of_at = INSET + drawn.height() + 12.0;
-    let stays_at = of_at + of.size().y + 16.0;
-    paint.galley(at(of_at), of, p.text.into());
-    paint.galley(at(stays_at), stays, p.text_secondary.into());
-    // The replacement: the diagrams that may take its place, by name.
-    let select = format!("{ID}.replacement");
-    let value = match (facts.choices.is_empty(), chosen.and_then(|i| facts.choices.get(i))) {
-        (true, _) => tr("None available"),
-        (false, Some((_, n))) => n.clone(),
-        (false, None) => tr("Choose a diagram"),
-    };
-    let label = tr("Replacement");
-    let field =
-        shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), width - 2.0 * INSET, &select, &label, &value, MENU));
-    if shell.diagrams.delete.as_ref().is_some_and(|d| d.opened) {
-        ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
-        if let Some(d) = shell.diagrams.delete.as_mut() {
-            d.opened = false;
+    // Above the buttons, the body: it scrolls when the window is too short to show it all, so no
+    // text runs under the buttons.
+    let body = Rect::from_min_max(dialog.min, pos2(dialog.right(), dialog.bottom() - INSET - BUTTON - 24.0));
+    let mut card = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+    card.set_clip_rect(body.intersect(ui.clip_rect()));
+    card.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+    let mut field = Rect::NOTHING;
+    let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
+    scroll.show_viewport(&mut card, |ui, viewport| {
+        // From the card's own top, not the scrolled area's, which is rounded to a pixel.
+        let top = body.min - viewport.min.to_vec2();
+        let paint = ui.painter().clone();
+        let at = |y: f32| top + vec2(INSET, y);
+        let drawn = Rect::from_min_size(at(INSET), heading.size());
+        paint.galley(drawn.min, heading, p.text.into());
+        ui.interact(drawn, widgets::egui_id(&format!("{ID}.title")), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title.as_str()));
+        let of_at = INSET + drawn.height() + 12.0;
+        let stays_at = of_at + of.size().y + 16.0;
+        paint.galley(at(of_at), of, p.text.into());
+        paint.galley(at(stays_at), stays, p.text_secondary.into());
+        // The replacement: the diagrams that may take its place, by name.
+        let value = match (facts.choices.is_empty(), chosen.and_then(|i| facts.choices.get(i))) {
+            (true, _) => tr("None available"),
+            (false, Some((_, n))) => n.clone(),
+            (false, None) => tr("Choose a diagram"),
+        };
+        let label = tr("Replacement");
+        let inner_w = width - 2.0 * INSET;
+        field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), inner_w, &select, &label, &value, MENU));
+        if shell.diagrams.delete.as_ref().is_some_and(|d| d.opened) {
+            ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
+            if let Some(d) = shell.diagrams.delete.as_mut() {
+                d.opened = false;
+            }
         }
-    }
-    let reason_area = Rect::from_min_size(at(reason_at), reason.size());
-    paint.galley(reason_area.min, reason, ink.into());
-    widgets::announce(ui, &mut shell.registry, &format!("{ID}.{part}"), reason_area, &line);
-    // The last Confirm's refusal, on its tint under the line.
-    if let (Some(galley), Some(words)) = (refusal, refused.as_deref()) {
-        let r = Rect::from_min_size(at(reason_at + reason_area.height() + 12.0), vec2(width - 2.0 * INSET, galley.size().y + 12.0));
-        paint.rect_filled(r, 6.0, p.amber_tint);
-        paint.galley(r.min + vec2(10.0, 6.0), galley, p.amber.into());
-        widgets::announce(ui, &mut shell.registry, &format!("{ID}.refusal"), r, words);
-    }
-    paint.galley(at(undo_at), undo, p.text_secondary.into());
+        let reason_area = Rect::from_min_size(at(reason_at), reason.size());
+        paint.galley(reason_area.min, reason, ink.into());
+        widgets::announce(ui, &mut shell.registry, &format!("{ID}.{part}"), reason_area, &line);
+        // The last Confirm's refusal, on its tint under the line.
+        if let (Some(galley), Some(words)) = (refusal, refused.as_deref()) {
+            let r = Rect::from_min_size(at(reason_at + reason_area.height() + 12.0), vec2(inner_w, galley.size().y + 12.0));
+            paint.rect_filled(r, 6.0, p.amber_tint);
+            paint.galley(r.min + vec2(10.0, 6.0), galley, p.amber.into());
+            widgets::announce(ui, &mut shell.registry, &format!("{ID}.refusal"), r, words);
+        }
+        paint.galley(at(undo_at), undo, p.text_secondary.into());
+        ui.allocate_rect(Rect::from_min_size(ui.max_rect().min, vec2(width, content)), Sense::hover());
+    });
     // Cancel deletion, then Replace default and delete diagram, off until a choice, at the card's foot.
     let y = dialog.bottom() - INSET - BUTTON;
     let confirm = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, y), Vec2::splat(BUTTON));

@@ -10423,6 +10423,68 @@ fn a_refused_confirm_stays_in_the_dialog_with_its_choice() {
     }
 }
 
+/// In the smallest window the shell allows, and in a narrow one, the default-deletion dialog with a
+/// refusal keeps its texts above its buttons: what does not fit scrolls above them, so once scrolled
+/// to its end the replacement's line, the refusal and what Undo does show whole, inside the window,
+/// and none of them runs under Cancel deletion and Replace default and delete diagram; in English
+/// and in the longer German (AR-648).
+#[test]
+fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() {
+    for (size, language) in [((640.0, 400.0), "en"), ((640.0, 400.0), "de"), ((400.0, 760.0), "de")] {
+        let (mut h, [sales, ..]) = defaulted(ThemeKind::Light, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_replacement(&mut h, 0);
+        h.state_mut().state.language = language.into();
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        let confirm = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, confirm);
+        h.set_size(egui::vec2(size.0, size.1));
+        h.run();
+        // The wheel over the body takes it to its end.
+        h.event(egui::Event::PointerMoved(egui::pos2(size.0 / 2.0, size.1 / 2.0 - 60.0)));
+        for _ in 0..4 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -600.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(30);
+        }
+        let case = format!("{size:?} {language}");
+        // A text the dialog paints, starting with `start`: where it is drawn and the part shown.
+        let text_at = |start: &str| {
+            h.output().shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with(start) => {
+                    let drawn = egui::Rect::from_min_size(t.pos, t.galley.size());
+                    Some((drawn, drawn.intersect(c.clip_rect)))
+                }
+                _ => None,
+            })
+        };
+        let (undo_start, refusal_start) =
+            if language == "de" { ("Ersetzen und Löschen", "Das Modell") } else { ("Replacement and deletion", "The model") };
+        let (refusal, _) = text_at(refusal_start).unwrap_or_else(|| panic!("{case}: the refusal is drawn"));
+        let (undo, undo_shown) = text_at(undo_start).unwrap_or_else(|| panic!("{case}: the Undo line is drawn"));
+        // Whole but for the clip's rounding to a pixel.
+        let whole = undo_shown.min == undo.min && undo_shown.height() >= undo.height() - 1.0;
+        assert!(whole, "{case}: the Undo line at {undo:?} shows whole once scrolled to the end, not {undo_shown:?}");
+        let buttons = rect_of(&h, &delete_default("cancel")).union(rect_of(&h, &delete_default("confirm")));
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.0, size.1));
+        crate::i18n::set_language("en");
+        let order = [("the refusal", refusal), ("the Undo line", undo), ("the buttons", buttons)];
+        for (what, r) in order {
+            assert!(r.is_positive() && window.contains_rect(r), "{case}: {what} at {r:?} leaves the window");
+        }
+        for pair in order.windows(2) {
+            let ((a, ra), (b, rb)) = (pair[0], pair[1]);
+            assert!(ra.bottom() <= rb.top(), "{case}: {a} at {ra:?} runs into {b} at {rb:?}");
+        }
+    }
+}
+
 /// A class held over a Models row is ringed as the row's own notation answers, not the notation
 /// registered before it: in the amber over the package it is in already, which refuses it, in the
 /// accent over another.
