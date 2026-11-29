@@ -28,6 +28,12 @@
 //! name typed stays. Confirm sends the revision of the frame the user saw, so a change in between
 //! is refused by the engine and handled alike. A diagram deleted by another hand closes the dialog,
 //! a notice under the tree saying so ([`crate::diagrams::retain_valid`]).
+//!
+//! Deleting the diagram shown hands its tab to the replacement (AR-654): one already open is shown
+//! where it is, one not open takes the deleted tab's place in the strip, with no way back, as any
+//! tab opened anew; its canvas takes the keys. Deleting another diagram leaves the tabs and the
+//! selection as they were. Either way the dialog lets go of the keyboard, so ⌘Z undoes the step at
+//! once; Undo brings the diagram back without opening it.
 
 use archforge_diagram::DIAGRAM;
 use archforge_engine::{EngineError, Reason, cmd::Revision};
@@ -146,7 +152,11 @@ fn close(shell: &mut Shell) {
 /// toast says `name` was deleted, with Undo, and the dialog closes; refused, the refusal stays in
 /// the dialog with its choice. Gives whether the refusal is the engine's for a model changed since
 /// `at`, which sends the keyboard back to the choice (AR-652).
-fn confirm_removal(shell: &mut Shell, diagram: Uuid, with: Option<(&str, serde_json::Value)>, at: Revision, name: &str) -> bool {
+///
+/// Done on the diagram shown, its replacement opens in its tab's place, or is shown where it is
+/// already open, and its canvas takes the keys (AR-654); else the tabs and the selection stay. Either
+/// way the dialog lets go of the keyboard, so the model's Undo reaches the step at once.
+fn confirm_removal(shell: &mut Shell, ui: &egui::Ui, diagram: Uuid, with: Option<(&str, serde_json::Value)>, at: Revision, name: &str) -> bool {
     let revision = json!({ "history": at.history, "revision": at.revision });
     let mut params = json!({ "diagram": diagram.to_string(), "expected_revision": revision });
     if let Some((key, value)) = with {
@@ -154,9 +164,21 @@ fn confirm_removal(shell: &mut Shell, diagram: Uuid, with: Option<(&str, serde_j
     }
     let Some(session) = shell.session.as_mut() else { return false };
     match session.execute("diagram.remove", &params) {
-        Ok(_) => {
+        Ok(done) => {
+            let shown = shell.canvas.active == Some(diagram);
+            let replacement = done.value["replacement"].as_str().and_then(Uuid::parse).filter(|_| shown);
+            if let Some(r) = replacement {
+                crate::canvas::open_in_place_of(shell, diagram, r);
+            }
             crate::diagrams::deleted(shell, name);
             close(shell);
+            // The dialog lets go of the keyboard, so the model's Undo is at hand at once.
+            if let Some(f) = ui.memory(|m| m.focused()) {
+                ui.memory_mut(|m| m.surrender_focus(f));
+            }
+            if replacement.is_some() && shell.canvas.active == replacement {
+                (shell.canvas.focused, shell.explorer.focused) = (true, false);
+            }
             false
         }
         Err(e) => {
@@ -504,7 +526,7 @@ fn body(
         && current
         && let (Some(with), Some(d)) = (with, d)
     {
-        if confirm_removal(shell, d, with, seen, &facts.name) && replacing {
+        if confirm_removal(shell, ui, d, with, seen, &facts.name) && replacing {
             ui.memory_mut(|m| m.request_focus(widgets::egui_id(&select)));
         }
         ui.ctx().request_repaint();
