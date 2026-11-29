@@ -823,6 +823,24 @@ fn receiver(store: &Store, objs: &[Obj], parent: Obj) -> Option<Obj> {
     taker
 }
 
+/// The diagrams the removal of `objs` will hand up, worked out before it runs, as
+/// [`remove_elements`] moves them and counts them in `moved_diagrams` (AR-677): each nested package
+/// among `objs` hands its diagrams to its [`receiver`], and none when the topmost package above goes,
+/// taking everything below along. Each package that takes any once, in the order the first package
+/// handing it some is named, with how many it takes.
+pub fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<(Obj, usize)> {
+    let mut out: Vec<(Obj, usize)> = Vec::new();
+    for o in objs.iter().copied().filter(|o| store.is_alive(*o) && store.class_of(*o).ok() == Some(PACKAGE)) {
+        let diagrams = archforge_diagram::views_of(store, o).0.len();
+        let Some(to) = package_of(store, o).and_then(|parent| receiver(store, objs, parent)).filter(|_| diagrams > 0) else { continue };
+        match out.iter_mut().find(|(taker, _)| *taker == to) {
+            Some((_, n)) => *n += diagrams,
+            None => out.push((to, diagrams)),
+        }
+    }
+    out
+}
+
 /// Why `o` is not removed yet, as "{id} cannot be removed yet", typed with its name, or its id
 /// when it has none ([`Reason::ElementNotRemovable`]): an association's end, an element of a kind
 /// UML does not remove yet, or a classifier template parameter that is no template's parameter.

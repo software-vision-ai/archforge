@@ -140,6 +140,10 @@ pub struct Removal {
     /// What it says after the toast of any removal, of what else the removal changes: its elements
     /// that name what goes (`say_after`); none when it changes nothing else.
     pub after: Option<String>,
+    /// What the removal hands up rather than takes along, one finished sentence each in the user's
+    /// language (`2 diagrams move to Commerce.`), which the delete dialog lists after what it holds
+    /// when it asks for another reason; never a reason to ask on its own.
+    pub handed_up: Vec<String>,
 }
 
 /// Where among the canvas's own overlays a notation's go (`NotationUi::canvas_overlay`), each
@@ -778,6 +782,7 @@ pub fn before_removal(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Ob
         }
         let said = ui.before_removal(store, &own);
         out.went.extend(said.went);
+        out.handed_up.extend(said.handed_up);
         out.after = match (out.after, said.after) {
             (Some(first), Some(next)) => Some(format!("{first} · {next}")),
             (first, next) => first.or(next),

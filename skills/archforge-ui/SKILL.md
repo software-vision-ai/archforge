@@ -101,8 +101,9 @@ yet gets a new hook there, which every notation answers for itself.
   exists: a shell takes its own from the screens parts it is given, and the shell's tests ask
   the fake notation's screens part they register (`SCREENS` in `crates/ui-egui/src/tests.rs`). The delete dialog says what goes with a
   removal as the element's notation counts and words it (`NotationUi::consequences`, one finished
-  sentence each, carried in `explorer::Delete`); the shell adds only the diagrams it disappears
-  from and what happens to what it holds, and asks only when there is something to say.
+  sentence each, carried in `explorer::Delete`), and what it hands up likewise
+  (`Removal::handed_up`, listed but never a reason to ask); the shell adds only the diagrams it
+  disappears from and what happens to what it holds, and asks only when there is something to say.
 - A control whose screen does not exist yet says "Not available yet" on hover. A canvas tool that
   is not built is left out of the toolbar instead.
 - The interface never touches the file system: what it needs from the host comes through

@@ -931,6 +931,8 @@ plural		{n} element	{n} élément|{n} éléments
 str		{what} removed	Supprimé : {what}
 # Paquetages
 str		{name} removed; what it held moved to {parent}	{name} supprimé ; son contenu a été déplacé vers {parent}
+plural		{n} diagram moved to {parent}	{n} diagramme déplacé vers {parent}|{n} diagrammes déplacés vers {parent}
+plural		{n} relationship removed	{n} relation supprimée|{n} relations supprimées
 # Mots pour ce que nomme le métamodèle
 str		Applies to	S’applique à
 str		Body	Texte

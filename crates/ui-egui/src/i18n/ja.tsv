@@ -931,6 +931,8 @@ plural		{n} element	{n} 個の要素
 str		{what} removed	{what}を削除しました
 # パッケージ
 str		{name} removed; what it held moved to {parent}	{name} を削除しました。中身は {parent} に移動しました
+plural		{n} diagram moved to {parent}	{n} 個の図を {parent} に移動しました
+plural		{n} relationship removed	{n} 件のリレーションシップを削除しました
 # メタモデルが名付けるものの言葉
 str		Applies to	適用先
 str		Body	本文

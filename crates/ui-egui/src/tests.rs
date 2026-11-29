@@ -10439,6 +10439,10 @@ fn sketch_classes(store: &archforge_mof::Store, pkg: archforge_mof::Obj) -> Vec<
 /// The name of an element whose Delete and K the sketch takes on the canvas itself.
 const SKETCH_HELD: &str = "Held by the sketch";
 
+/// The name of a class the sketch hands up to its package when it is removed, as a nested package
+/// hands what it holds up in a notation that does.
+const SKETCH_HANDS_UP: &str = "Hands up";
+
 /// Whether the selection is one element named [`SKETCH_HELD`].
 fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
     cx.session.as_ref().is_some_and(|s| matches!(s.view().selection.as_slice(), [o] if archforge_core::name_of(s.doc(), *o) == SKETCH_HELD))
@@ -10732,12 +10736,20 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let class = store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS);
         (class && attributes > 0).then(|| format!("{attributes} attributes go with it in the {}.", self.0)).into_iter().collect()
     }
+    /// A class named [`SKETCH_HANDS_UP`] hands itself up to its package.
+    fn hands_up(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
+        let hands = store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(store, obj) == SKETCH_HANDS_UP;
+        hands.then(|| store.container(obj).ok().flatten().map(|(p, _)| p)).flatten()
+    }
     /// Names each element it is asked about and counts them, signed with its name, so a test sees
-    /// what reached it and which of two answered.
+    /// what reached it and which of two answered, and says that each one named [`SKETCH_HANDS_UP`]
+    /// hands up.
     fn before_removal(&self, store: &archforge_mof::Store, objs: &[archforge_mof::Obj]) -> crate::notation_ui::Removal {
+        let name = |o: &archforge_mof::Obj| archforge_core::name_of(store, *o);
         crate::notation_ui::Removal {
-            went: objs.iter().map(|o| format!("{} in the {}", archforge_core::name_of(store, *o), self.0)).collect(),
+            went: objs.iter().map(|o| format!("{} in the {}", name(o), self.0)).collect(),
             after: Some(format!("the {} saw {} go", self.0, objs.len())),
+            handed_up: objs.iter().filter(|o| name(o) == SKETCH_HANDS_UP).map(|o| format!("{} hands up in the {}.", name(o), self.0)).collect(),
         }
     }
     /// Says the word and how many names its removal gave, in its own words.
@@ -11241,7 +11253,7 @@ impl crate::notation_ui::NotationUi for WordsUi {
     /// Its own word for what goes.
     fn before_removal(&self, _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> crate::notation_ui::Removal {
         words_asked("before_removal");
-        crate::notation_ui::Removal { went: vec!["a worded thing".into()], after: Some("the words saw it go".into()) }
+        crate::notation_ui::Removal { went: vec!["a worded thing".into()], after: Some("the words saw it go".into()), handed_up: Vec::new() }
     }
     /// The word in its own sentence.
     fn removed_text(&self, what: &str, _: &crate::notation_ui::Removal) -> String {
@@ -11868,6 +11880,7 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
         let want = crate::notation_ui::Removal {
             went: vec!["Order in the sketch".into(), "Payment in the sketch".into()],
             after: Some("the sketch saw 2 go".into()),
+            handed_up: Vec::new(),
         };
         assert_eq!(said, want, "{theme:?}: the sketch is asked of its own two, the diagram of none");
         let none = crate::notation_ui::before_removal(SKETCH_UIS, st, &[diagram]);
@@ -11969,6 +11982,93 @@ fn the_delete_dialog_says_what_the_notation_says_goes_with_it() {
         h.run();
         let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: Delete from the model asks"));
         assert_eq!(asked.consequences, [format!("{attributes} attributes go with it in the sketch.")], "{theme:?}");
+        only_what_every_notation_is_asked();
+    }
+}
+
+/// An element its notation hands up goes at once from Models when nothing goes with it, its toast
+/// counting the relationships `element.remove` took along, two or one, in English and German, with
+/// Undo; with something going, the dialog lists what the notation says it hands up, and the toast
+/// after it counts them too, and the canvas's Delete from the model lists it as well. One Undo
+/// brings everything back (AR-677). The fake notation hands no
+/// diagram up, so the shell's counts are proven on its relationships; UML's diagrams are proven in
+/// the app. In light and dark.
+#[test]
+fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().notation_uis = SKETCH_UIS;
+        h.run();
+        let [order, payment] = ["Order", "Payment"].map(|n| named(&h, archforge_mof::toy::CLASS, n).to_string());
+        let pkg = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let p = st.container(st.by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap()).unwrap().unwrap().0;
+            st.uuid(p).unwrap().to_string()
+        };
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut id = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+        let hands = id("sketch.class.add", serde_json::json!({ "package": pkg, "name": SKETCH_HANDS_UP }));
+        let gens = [&order, &payment].map(|general| id("sketch.inherit.add", serde_json::json!({ "specific": hands, "general": general })));
+        let remove = |h: &mut Harness<'static, Shell>| {
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [hands] })).unwrap();
+            h.run();
+            crate::explorer::remove_selection(h.state_mut());
+            h.run();
+        };
+        let alive = |h: &Harness<'static, Shell>, id: &str| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).is_some_and(|o| st.is_alive(o))
+        };
+        let toast = |h: &Harness<'static, Shell>| h.state().canvas.toast.as_ref().map(|t| (t.text.clone(), t.undo_label.is_some()));
+        let undo = |h: &mut Harness<'static, Shell>| {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.state_mut().canvas.toast = None;
+            h.run();
+        };
+        for (language, want) in [
+            ("en", "Hands up removed · 2 relationships removed · the sketch saw 1 go"),
+            ("de", "Hands up entfernt · 2 Beziehungen entfernt · the sketch saw 1 go"),
+        ] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            remove(&mut h);
+            assert!(h.state().explorer.delete.is_none(), "{theme:?}, {language}: nothing goes with it, so nothing is asked");
+            assert_eq!(toast(&h), Some((want.to_string(), true)), "{theme:?}, {language}");
+            assert!(painted_has(&h, want), "{theme:?}, {language}: {:?}", painted(&h));
+            assert!(!alive(&h, &hands) && gens.iter().all(|g| !alive(&h, g)), "{theme:?}, {language}: it went with both generalizations");
+            undo(&mut h);
+            assert!(alive(&h, &hands) && gens.iter().all(|g| alive(&h, g)), "{theme:?}, {language}: one Undo brings all three back");
+        }
+        h.state_mut().state.language = "en".into();
+        h.run();
+        // With one generalization gone first, the one left is counted alone.
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [gens[1]] })).unwrap();
+        remove(&mut h);
+        assert_eq!(toast(&h), Some(("Hands up removed · 1 relationship removed · the sketch saw 1 go".into(), true)), "{theme:?}");
+        undo(&mut h);
+        undo(&mut h);
+        // With an attribute going too, the dialog asks and lists what the sketch says it hands up.
+        let s = h.state_mut().session.as_mut().unwrap();
+        let attribute = s.execute("sketch.attribute.add", &serde_json::json!({ "class": hands, "name": "kept" })).unwrap().value["id"].clone();
+        let attribute = attribute.as_str().unwrap().to_string();
+        remove(&mut h);
+        let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: its attribute goes with it, so the dialog asks"));
+        assert_eq!(asked.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
+        assert!(painted_has(&h, "Hands up hands up in the sketch."), "{theme:?}: {:?}", painted(&h));
+        let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
+        click(&mut h, at);
+        assert_eq!(toast(&h), Some(("Hands up removed · 2 relationships removed · the sketch saw 1 go".into(), true)), "{theme:?}");
+        undo(&mut h);
+        assert!([&hands, &attribute].into_iter().chain(&gens).all(|o| alive(&h, o)), "{theme:?}: one Undo brings everything back");
+        // The canvas's Delete from the model lists it too.
+        let d = h.state().canvas.active.unwrap().to_string();
+        let p = serde_json::json!({ "diagram": d, "element": hands, "x": 900, "y": 600 });
+        let node = h.state_mut().session.as_mut().unwrap().execute("diagram.place", &p).unwrap().value["id"].as_str().unwrap().to_string();
+        let [node, element] = [&node, &hands].map(|id| archforge_mof::Uuid::parse(id).unwrap());
+        crate::editing::ask_delete(h.state_mut(), node, element);
+        h.run();
+        let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: Delete from the model asks"));
+        assert_eq!(asked.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
         only_what_every_notation_is_asked();
     }
 }

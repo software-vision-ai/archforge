@@ -25,6 +25,11 @@ pub struct Delete {
     /// another), and whether it holds anything: the dialog says so instead of saying what it holds
     /// goes with it, and the toast says where it went, as a removal without the dialog does.
     pub hands_to: Option<(String, bool)>,
+    /// What the removal hands up, as its notation counts and words it, one finished sentence each
+    /// ([`Removal::handed_up`]), listed after what happens to what it holds.
+    ///
+    /// [`Removal::handed_up`]: crate::notation_ui::Removal::handed_up
+    pub handed_up: Vec<String>,
 }
 
 /// A default name no sibling has, its stem and a number: `Note 2`, or `note_2` when `snake`; none

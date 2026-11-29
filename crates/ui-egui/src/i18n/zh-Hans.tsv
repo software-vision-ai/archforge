@@ -931,6 +931,8 @@ plural		{n} element	{n} 个元素
 str		{what} removed	已移除{what}
 # 包
 str		{name} removed; what it held moved to {parent}	已移除 {name}；其内容已移至 {parent}
+plural		{n} diagram moved to {parent}	已将 {n} 个图移至 {parent}
+plural		{n} relationship removed	已删除 {n} 个关系
 # 元模型所命名之物的词语
 str		Applies to	适用于
 str		Body	正文

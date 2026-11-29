@@ -931,6 +931,8 @@ plural		{n} element	{n} elemento|{n} elementos
 str		{what} removed	Removido: {what}
 # Pacotes
 str		{name} removed; what it held moved to {parent}	{name} removido; o conteúdo foi movido para {parent}
+plural		{n} diagram moved to {parent}	{n} diagrama movido para {parent}|{n} diagramas movidos para {parent}
+plural		{n} relationship removed	{n} relação removida|{n} relações removidas
 # Palavras para o que o metamodelo nomeia
 str		Applies to	Aplica-se a
 str		Body	Texto

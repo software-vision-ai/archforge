@@ -930,6 +930,8 @@ plural		{n} element	{n} element|{n} elements
 str		{what} removed	{what} removed
 # Packages
 str		{name} removed; what it held moved to {parent}	{name} removed; what it held moved to {parent}
+plural		{n} diagram moved to {parent}	{n} diagram moved to {parent}|{n} diagrams moved to {parent}
+plural		{n} relationship removed	{n} relationship removed|{n} relationships removed
 # Words for what the metamodel names
 str		Applies to	Applies to
 str		Body	Body

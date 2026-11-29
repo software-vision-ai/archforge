@@ -76,6 +76,17 @@ fn constraint_context(store: &Store, o: Obj) -> Option<Obj> {
     archforge_uml::constraints::is_constraint(store, o).then(|| archforge_uml::constraints::context_of(store, o)).flatten()
 }
 
+/// The diagrams the removal of `objs` hands up, a sentence for each package that takes some, as
+/// `element.remove` moves them (`archforge_uml::commands::diagrams_handed_up`, AR-677):
+/// `2 diagrams move to Commerce.`
+fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<String> {
+    let said = |(to, n): (Obj, usize)| {
+        let line = trn("{n} diagram moves to {parent}.", "{n} diagrams move to {parent}.", u64::try_from(n).unwrap_or(u64::MAX));
+        fmt(&line, &[("parent", &name(store, to))])
+    };
+    archforge_uml::commands::diagrams_handed_up(store, objs).into_iter().map(said).collect()
+}
+
 /// The UML structure diagram in the shell.
 pub struct UmlKind;
 
@@ -1045,10 +1056,15 @@ impl NotationUi for UmlUi {
         if class(store, obj) == Some(archforge_uml::PACKAGE) { package_of(store, obj) } else { None }
     }
 
-    /// The generalization sets `objs` alone made up, which go with them (AR-129), and what the
-    /// removal does to the constraints that name what goes (AR-133).
+    /// The generalization sets `objs` alone made up, which go with them (AR-129), what the removal
+    /// does to the constraints that name what goes (AR-133), and the diagrams nested packages
+    /// among them hand up, a sentence for each package that takes some (AR-677).
     fn before_removal(&self, store: &Store, objs: &[Obj]) -> Removal {
-        Removal { went: crate::uml_sets::emptied_names(store, objs), after: crate::uml_constraints::said_of_removal(store, objs) }
+        Removal {
+            went: crate::uml_sets::emptied_names(store, objs),
+            after: crate::uml_constraints::said_of_removal(store, objs),
+            handed_up: diagrams_handed_up(store, objs),
+        }
     }
 
     /// `{what} removed`, naming the generalization sets that went with it, left with no member.

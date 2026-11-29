@@ -176,6 +176,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · verschacht
 str		Nested classifiers · {n}	Verschachtelte Klassifizierer · {n}
 str		Add nested classifier	Verschachtelten Klassifizierer hinzufügen
 plural		{n} nested classifier goes with it: {names}.	{n} verschachtelter Klassifizierer geht mit: {names}.|{n} verschachtelte Klassifizierer gehen mit: {names}.
+plural		{n} diagram moves to {parent}.	{n} Diagramm wird nach {parent} verschoben.|{n} Diagramme werden nach {parent} verschoben.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Noch keine. Hier oder über Modelle ▸ Neu in {name} hinzufügen; beide bieten dieselben Arten.
 str		New	Neu
 str		New in {name}	Neu in {name}

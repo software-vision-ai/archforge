@@ -176,6 +176,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · 嵌套于 
 str		Nested classifiers · {n}	嵌套分类器 · {n}
 str		Add nested classifier	添加嵌套分类器
 plural		{n} nested classifier goes with it: {names}.	{n} 个嵌套分类器将一并删除：{names}。
+plural		{n} diagram moves to {parent}.	{n} 个图将移至 {parent}。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加；两者提供相同的种类。
 str		New	新建
 str		New in {name}	在 {name} 中新建
