@@ -2304,7 +2304,9 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
 
 /// A diagram row's menu deletes a diagram that is no package's default at once, as one undo step:
 /// the class it showed stays, its tab goes to the one before, and the toast's Undo brings it back
-/// with its boxes. A package's default stays: its row is off (AR-644).
+/// with its boxes (AR-644). On a package's default it opens the default-deletion dialog, which
+/// offers the package's other UML structure diagram alone, and Cancel deletion writes nothing
+/// (AR-646).
 #[test]
 fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2326,6 +2328,19 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.state_mut().state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
         h.run();
+        // Nor while the default-deletion dialog is open, with nothing holding the keyboard.
+        click(&mut h, node);
+        archforge_ui_egui::diagram_delete::open(h.state_mut(), default);
+        h.run();
+        h.ctx.memory_mut(|m| {
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f);
+            }
+        });
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        assert_eq!(boxes_of(&h, details), 1, "{theme:?}: the box stays behind the dialog");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(h.state().diagrams.delete.is_none(), "{theme:?}");
         right_click(&mut h, at);
         let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
         click(&mut h, item);
@@ -2337,34 +2352,37 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         let undo = rect_of(&h, "workspace.toast.undo").center();
         click(&mut h, undo);
         assert!(alive_in(&h, details) && boxes_of(&h, details) == 1, "{theme:?}: back with its box");
-        // A package's default: the row is there, off, and a click on it deletes nothing.
+        // A package's default: Delete diagram opens the default-deletion dialog, which names it
+        // and Sales and offers Sales details alone, not the ER diagram nor the default itself.
         let undo_label = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
         let before = undo_label(&h);
         let at = rect_of(&h, &format!("workspace.diagrams.row.{default}")).center();
         right_click(&mut h, at);
         let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
         click(&mut h, item);
-        assert!(alive_in(&h, default), "{theme:?}: the default stays");
+        assert_eq!(h.state().diagrams.delete.as_ref().map(|d| d.diagram), Some(default), "{theme:?}: the dialog opens");
+        assert_eq!((painted_times(&h, "Delete Sales?"), painted_times(&h, "This is the default diagram of Sales.")), (1, 1), "{theme:?}");
+        let select = rect_of(&h, "workspace.diagrams.delete.default.replacement").center();
+        click(&mut h, select);
+        let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.diagrams.delete.default.replacement.")).collect();
+        assert_eq!(offered, ["workspace.diagrams.delete.default.replacement.0"], "{theme:?}");
+        let choice = rect_of(&h, "workspace.diagrams.delete.default.replacement.0").center();
+        click(&mut h, choice);
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(details), "{theme:?}");
+        // Cancel deletion closes it: the default, its class and the history are as they were.
+        let cancel = rect_of(&h, "workspace.diagrams.delete.default.cancel").center();
+        click(&mut h, cancel);
+        assert!(h.state().diagrams.delete.is_none() && alive_in(&h, default) && alive_in(&h, details), "{theme:?}");
         assert_eq!(undo_label(&h), before, "{theme:?}: nothing new to undo");
-        assert_eq!(h.state().diagrams.menu.as_ref().map(|m| m.diagram), Some(default), "{theme:?}: still open");
-        // It says why, to a screen reader too: the engine's reason for keeping a default.
-        let why = archforge_shell_api::panels::said(
-            SCREENS.notation_uis(),
-            &archforge_engine::Reason::DefaultDiagramOf { package: "Sales".into(), fault: None },
-        );
-        let off = {
-            use egui_kittest::kittest::{NodeT, Queryable};
-            h.get_by_label("Delete diagram").accesskit_node().data().clone()
-        };
-        assert!(off.is_disabled() && off.description() == why.as_deref(), "{theme:?}");
     }
 }
 
 /// On a focused diagram row Delete or Backspace deletes the diagram, an ER one alike, and ⇧F10
-/// opens the menu with its row reached for Enter; Escape gives the row the keyboard back. A
-/// package's default stays and the notice says why, as the engine does (AR-644).
+/// opens the menu with its row reached for Enter; Escape gives the row the keyboard back (AR-644).
+/// On a package's default Backspace opens the default-deletion dialog, in English and in German,
+/// and Escape closes it with nothing written (AR-646).
 #[test]
-fn a_focused_diagram_row_deletes_its_diagram_by_key_and_says_why_a_default_stays() {
+fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_replacement() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, [order, default, details, shop]) = deletable_diagrams(theme);
         let row = |d: archforge_mof::Uuid| archforge_ui_egui::widgets::egui_id(&format!("workspace.diagrams.row.{d}"));
@@ -2397,19 +2415,22 @@ fn a_focused_diagram_row_deletes_its_diagram_by_key_and_says_why_a_default_stays
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.state().diagrams.menu.is_none(), "{theme:?}");
         assert_eq!(h.ctx.memory(|m| m.focused()), Some(row(default)), "{theme:?}");
-        // Backspace on a package's default deletes nothing and says why.
+        // Backspace on a package's default opens the dialog; Escape closes it, nothing written.
         let undo = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
-        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
-        assert!(alive_in(&h, default), "{theme:?}");
-        assert_eq!(h.state().session.as_ref().unwrap().undo_label().map(str::to_string), undo, "{theme:?}");
-        let why = archforge_shell_api::panels::said(
-            SCREENS.notation_uis(),
-            &archforge_engine::Reason::DefaultDiagramOf { package: "Sales".into(), fault: None },
-        );
-        assert_eq!(h.state().diagrams.notice, why, "{theme:?}");
-        let why = why.unwrap();
-        let whole = h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == why && !t.galley.elided));
-        assert!(whole, "{theme:?}: the reason reads whole, not cut");
+        for (language, heading) in [("en", "Delete Sales?"), ("de", "Sales löschen?")] {
+            h.state_mut().state.language = language.into();
+            h.ctx.memory_mut(|m| m.request_focus(row(default)));
+            h.run();
+            key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+            assert_eq!(h.state().diagrams.delete.as_ref().map(|d| d.diagram), Some(default), "{theme:?} {language}");
+            assert_eq!(painted_times(&h, heading), 1, "{theme:?} {language}: {:?}", painted(&h));
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.state().diagrams.delete.is_none() && alive_in(&h, default), "{theme:?} {language}");
+            assert_eq!(h.state().session.as_ref().unwrap().undo_label().map(str::to_string), undo, "{theme:?} {language}");
+            assert_eq!(h.state().diagrams.notice, None, "{theme:?} {language}: no refusal said");
+        }
+        h.state_mut().state.language = "en".into();
+        archforge_ui_egui::i18n::set_language("en");
     }
 }
 

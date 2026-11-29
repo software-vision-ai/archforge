@@ -89,7 +89,7 @@ enum Pick {
 /// Whether a dialog or question is open over the window.
 pub(crate) fn dialog_open(shell: &Shell) -> bool {
     let dialog = shell.ask.is_some() || shell.about.is_some() || shell.generate.is_some() || shell.new_project.is_some() || shell.settings.is_some();
-    dialog || shell.explorer.delete.is_some() || shell.chat_panel.ask.is_some() || shell.diagrams.new.is_some() || shell.versions.dialog.is_some()
+    dialog || shell.explorer.delete.is_some() || shell.chat_panel.ask.is_some() || shell.diagrams.dialog_open() || shell.versions.dialog.is_some()
 }
 
 /// Whether the list can be asked for: a model shows, and no hold or dialog is up.

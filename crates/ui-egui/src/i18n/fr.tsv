@@ -926,6 +926,17 @@ str		Show in diagram	Afficher dans le diagramme
 str		No diagram shows it yet	Aucun diagramme ne l’affiche encore
 str		Delete from model	Supprimer du modèle
 str		Delete diagram	Supprimer le diagramme
+str		Delete {name}?	Supprimer {name} ?
+str		This is the default diagram of {owner}.	C’est le diagramme par défaut de {owner}.
+str		Choose its replacement before deleting it. {owner} and its model elements stay.	Choisissez son remplaçant avant de le supprimer. {owner} et ses éléments du modèle restent.
+str		Replacement	Remplaçant
+str		Choose a diagram	Choisir un diagramme
+str		None available	Aucun disponible
+str		Choose the diagram that takes its place.	Choisissez le diagramme qui prend sa place.
+str		{owner} has no other diagram of this kind to take its place.	{owner} n’a aucun autre diagramme de ce type pour prendre sa place.
+str		Replacement and deletion are one action. Undo restores {name} and its default.	Le remplacement et la suppression forment une seule action. Annuler rétablit {name} et son rôle par défaut.
+str		Cancel deletion	Annuler la suppression
+str		Replace default and delete diagram	Remplacer le diagramme par défaut et supprimer le diagramme
 str		A skill is removed from its tab	Une compétence se supprime depuis son onglet
 plural		{n} element	{n} élément|{n} éléments
 str		{what} removed	Supprimé : {what}

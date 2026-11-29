@@ -147,7 +147,7 @@ fn the_list_keys_act_only_alone() {
 fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
     use crate::chat_delete::Ask;
     use crate::diagrams::{NewDiagram, Step};
-    let blocks: [&dyn Fn(&mut Shell); 10] = [
+    let blocks: [&dyn Fn(&mut Shell); 11] = [
         &|s| s.begin_hold().unwrap(),
         &|s| s.session = None,
         &|s| s.ask = Some(crate::close_ask::Ask::Unsaved { path: "/p".into() }),
@@ -157,6 +157,9 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
         &crate::settings::open,
         &|s| s.explorer.delete = Some(Default::default()),
         &|s| s.diagrams.new = Some(NewDiagram { step: Step::Kind, name: "".into(), kind: "", owner: None, menu: None, refused: None, opened: false }),
+        &|s| {
+            s.diagrams.delete = Some(crate::diagram_delete::DeleteDefault { diagram: archforge_mof::Uuid([0; 16]), replacement: None, opened: false })
+        },
         &|s| s.chat_panel.ask = Some(Ask { chat: archforge_mof::Uuid([0; 16]), row: 0, summary: "".into(), running: false, focused: false }),
     ];
     for block in blocks {

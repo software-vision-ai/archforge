@@ -926,6 +926,17 @@ str		Show in diagram	Mostrar no diagrama
 str		No diagram shows it yet	Nenhum diagrama o mostra ainda
 str		Delete from model	Eliminar do modelo
 str		Delete diagram	Eliminar diagrama
+str		Delete {name}?	Eliminar {name}?
+str		This is the default diagram of {owner}.	Este é o diagrama predefinido de {owner}.
+str		Choose its replacement before deleting it. {owner} and its model elements stay.	Escolha o substituto antes de o eliminar. {owner} e os seus elementos do modelo mantêm-se.
+str		Replacement	Substituto
+str		Choose a diagram	Escolher um diagrama
+str		None available	Nenhum disponível
+str		Choose the diagram that takes its place.	Escolha o diagrama que fica no seu lugar.
+str		{owner} has no other diagram of this kind to take its place.	{owner} não tem outro diagrama deste tipo que possa ficar no seu lugar.
+str		Replacement and deletion are one action. Undo restores {name} and its default.	A substituição e a eliminação são uma só ação. Anular repõe {name} e a sua condição de predefinido.
+str		Cancel deletion	Cancelar eliminação
+str		Replace default and delete diagram	Substituir o predefinido e eliminar o diagrama
 str		A skill is removed from its tab	Uma competência é removida no seu separador
 plural		{n} element	{n} elemento|{n} elementos
 str		{what} removed	Removido: {what}

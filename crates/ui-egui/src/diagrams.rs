@@ -6,7 +6,9 @@
 //! the one in the tab strip, opens the New diagram dialog: a name, the kind and the element the
 //! diagram is of, or a new one when the model has none yet (owner decision).
 //! A diagram row's menu, or Delete on the row, deletes a diagram that is no element's default at
-//! once, with Undo in a toast; a default's row says why it stays (AR-644).
+//! once, with Undo in a toast (AR-644); on its own element's default it opens the default-deletion
+//! dialog ([`crate::diagram_delete`], AR-646), and on a default another element's binding names,
+//! which no replacement mends, the row says why it stays.
 //! Every change goes through the engine, so undo and redo cover it.
 //!
 //! The geometry is the Models tree's: rows 34 px apart from y 119, a level 13 px deeper than its
@@ -63,6 +65,16 @@ pub struct State {
     pub scroll: crate::explorer::TreeScroll,
     /// A diagram row's menu, while it is open (AR-644).
     pub menu: Option<RowMenu>,
+    /// The default-deletion dialog, while it is open (AR-646).
+    pub delete: Option<crate::diagram_delete::DeleteDefault>,
+}
+
+impl State {
+    /// Whether one of the explorer's dialogs is open over the window, New diagram or the
+    /// default-deletion dialog, which take the keys and clicks from what is behind them.
+    pub fn dialog_open(&self) -> bool {
+        self.new.is_some() || self.delete.is_some()
+    }
 }
 
 /// A diagram row's menu: the diagram, where it opens, and whether the keyboard has reached its one
@@ -489,7 +501,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // The rows scroll under the filter; the diagram newly opened is brought into view.
     let follow = active.and_then(|a| rows.iter().position(|row| row.id == a).zip(Some(a)));
     let tail = if cut { 40.0 } else { 12.0 };
-    let wheel = shell.diagrams.new.is_none();
+    let wheel = !shell.diagrams.dialog_open();
     // The rows and a group's + take the keyboard, and the tree follows it (AR-478).
     let ids = rows.iter().map(|row| widgets::egui_id(&row_id(row))).collect::<Vec<_>>();
     let parts =
@@ -645,7 +657,8 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         open_new_of(shell, Some(k));
         return;
     }
-    if row.kind == Kind::Diagram && !shell.looking_only() {
+    // A dialog over the window takes the keys from the rows behind it.
+    if row.kind == Kind::Diagram && !shell.looking_only() && !shell.diagrams.dialog_open() {
         row_keys(shell, ui, &resp, row.id, hit);
     }
     if resp.clicked() {
@@ -700,21 +713,30 @@ fn row_keys(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, id: Uuid, h
 }
 
 /// Why the diagram `d` is not deleted from the explorer, in the user's words, as the notations of
-/// `uis` say a refusal: it is an element's default, which only the default-deletion dialog replaces
-/// ([`archforge_diagram::defaults`]).
+/// `uis` say a refusal: another element's binding names it as its default, which no replacement
+/// mends ([`archforge_diagram::defaults`]). Its own element's default is no such diagram: the
+/// default-deletion dialog asks for its replacement (AR-646).
 fn kept_because(uis: &[&'static dyn NotationUi], store: &Store, d: Obj) -> Option<String> {
+    if crate::diagram_delete::owner_of_default(store, d).is_some() {
+        return None;
+    }
     let refused = archforge_diagram::defaults::diagram_removal_problem(store, d, "diagram", |_| false)?;
     Some(refused.reason.as_ref().and_then(|r| crate::panels::said(uis, r)).unwrap_or(refused.message))
 }
 
 /// Deletes the diagram `id` at once, as one undo step, and says so in a toast with Undo; what it
-/// showed stays in the model. An element's default is kept: the engine refuses it, and its reason
-/// is said under the tree.
+/// showed stays in the model. Its own element's default opens the default-deletion dialog instead
+/// (AR-646); a default another element's binding names is kept: the engine refuses it, and its
+/// reason is said under the tree.
 pub(crate) fn delete_diagram(shell: &mut Shell, id: Uuid) {
     shell.diagrams.menu = None;
     shell.diagrams.notice = None;
     let Some(store) = shell.session.as_ref().map(|s| s.doc()).filter(|_| !shell.looking_only()) else { return };
     let Some(d) = store.by_uuid(id).filter(|d| store.is_alive(*d) && store.class_of(*d).ok() == Some(DIAGRAM)) else { return };
+    if crate::diagram_delete::owner_of_default(store, d).is_some() {
+        crate::diagram_delete::open(shell, id);
+        return;
+    }
     let text = crate::i18n::fmt(&tr("{name} deleted"), &[("name", &subject_name(store, d))]);
     match run(shell, "diagram.remove", json!({ "diagram": id.to_string() })) {
         Ok(_) => {

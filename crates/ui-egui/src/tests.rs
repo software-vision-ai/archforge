@@ -10125,6 +10125,203 @@ fn each_kinds_group_has_its_own_icon() {
     assert_ne!(alone(&crate::ux::icons::CUBE), alone(&crate::ux::icons::FOLDER), "both");
 }
 
+/// A workspace in `theme` with the Diagrams explorer shown on the sketches Sales, Sales details and
+/// Sales notes of the package sales and Elsewhere of the package other, Sales named a default by a
+/// binding row the test writes itself, as the fake notation binds none: sales's own, or, when
+/// `foreign`, other's, which names another element's diagram. Read back from its rows, as an
+/// opening reads a project: saved, with nothing to undo. Gives the four diagrams in that order.
+fn defaulted(theme: ThemeKind, foreign: bool) -> (Harness<'static, Shell>, [archforge_mof::Uuid; 4]) {
+    use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+    let (sales, other) =
+        (run("sketch.package.add", serde_json::json!({ "name": "sales" })), run("sketch.package.add", serde_json::json!({ "name": "other" })));
+    let mut sketch = |of: &str, name: &str| run("diagram.add", serde_json::json!({ "kind": SKETCH, "element": of, "name": name }));
+    let made = [sketch(&sales, "Sales"), sketch(&sales, "Sales details"), sketch(&sales, "Sales notes"), sketch(&other, "Elsewhere")];
+    let made = made.map(|d| archforge_mof::Uuid::parse(&d).unwrap());
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut st = NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
+    archforge_mof::rows::restore(&mut st, &archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let at = |st: &archforge_mof::Store, id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let (first, owner) = (st.by_uuid(made[0]).unwrap(), at(&st, if foreign { &other } else { &sales }));
+    let home = st.container(first).unwrap().unwrap();
+    let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
+    st.set(binding, OWNER_ELEMENT, archforge_mof::Value::Ref(owner)).unwrap();
+    st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(first)).unwrap();
+    st.push(home.0, home.1, archforge_mof::Value::Ref(binding)).unwrap();
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    let ids = Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [0xef; 10]));
+    h.state_mut().session = Some(NOTATIONS.session_from_rows(&rows, ids).unwrap());
+    h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
+    h.run();
+    (h, made)
+}
+
+/// What the default-deletion dialog leaves written: the revision, the step to undo and whether the
+/// project holds unsaved work.
+fn written(h: &Harness<'static, Shell>) -> (u64, Option<String>, bool) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.revision(), s.undo_label().map(str::to_string), s.is_dirty())
+}
+
+/// The automation id of the default-deletion dialog's `part`.
+fn delete_default(part: &str) -> String {
+    format!("workspace.diagrams.delete.default.{part}")
+}
+
+/// Delete on a default of its own element, by the row's key or its menu, opens the default-deletion
+/// dialog in place of deleting: it names the diagram and its owner, says what stays and what Undo
+/// does, and Cancel deletion, Escape and a click on the veil close it with nothing written; a click
+/// on the card keeps it, and while it is open the row's keys, the canvas's and the shell's menu
+/// actions reach nothing behind it (AR-646).
+#[test]
+fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, ..]) = defaulted(theme, false);
+        let row = |d: archforge_mof::Uuid| crate::widgets::egui_id(&format!("workspace.diagrams.row.{d}"));
+        let before = written(&h);
+        let open = |h: &Harness<'static, Shell>| h.state().diagrams.delete.as_ref().map(|d| d.diagram);
+        // By the row's key.
+        h.ctx.memory_mut(|m| m.request_focus(row(sales)));
+        h.run();
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        assert_eq!(open(&h), Some(sales), "{theme:?}");
+        let found = ids(&h);
+        for part in ["replacement", "reason", "cancel", "confirm"] {
+            assert!(found.contains(&delete_default(part)), "{theme:?}: {part} in {found:?}");
+        }
+        for text in ["Delete Sales?", "This is the default diagram of sales.", "Choose a diagram"] {
+            assert_eq!(painted_times(&h, text), 1, "{theme:?}: {text} in {:?}", painted(&h));
+        }
+        let all = painted(&h).concat();
+        assert!(all.contains("sales and its model elements stay") && all.contains("Undo restores Sales"), "{theme:?}: {all}");
+        assert_eq!(
+            h.ctx.memory(|m| m.focused()),
+            Some(crate::widgets::egui_id(&delete_default("replacement"))),
+            "{theme:?}: the choice has the keyboard"
+        );
+        // The keys reach nothing behind it: not the rows, the canvas nor the shell's actions.
+        h.ctx.memory_mut(|m| m.request_focus(row(details)));
+        h.run();
+        for k in [egui::Key::Delete, egui::Key::Backspace] {
+            key(&mut h, k, egui::Modifiers::NONE);
+        }
+        assert!(!crate::actions::free(h.state()) && !crate::version_chip::available(h.state()), "{theme:?}");
+        assert_eq!((open(&h), written(&h)), (Some(sales), before.clone()), "{theme:?}: Sales details is not deleted behind it");
+        // Cancel deletion closes it and gives the row the keyboard back.
+        let cancel = rect_of(&h, &delete_default("cancel")).center();
+        click(&mut h, cancel);
+        assert_eq!((open(&h), written(&h)), (None, before.clone()), "{theme:?}");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(row(sales)), "{theme:?}");
+        // By the row's menu; Escape closes it.
+        let at = rect_of(&h, &format!("workspace.diagrams.row.{sales}")).center();
+        right_click(&mut h, at);
+        let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
+        click(&mut h, item);
+        assert_eq!(open(&h), Some(sales), "{theme:?}: the menu's Delete diagram opens it too");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((open(&h), written(&h)), (None, before.clone()), "{theme:?}");
+        // A click on the card keeps it; one on the veil closes it.
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        let card = rect_of(&h, &delete_default("reason")).right_center() + egui::vec2(12.0, 0.0);
+        click(&mut h, card);
+        assert_eq!(open(&h), Some(sales), "{theme:?}");
+        click(&mut h, egui::pos2(8.0, 990.0));
+        assert_eq!((open(&h), written(&h)), (None, before.clone()), "{theme:?}");
+    }
+}
+
+/// The dialog offers the diagrams that may take the default's place, the others of its element and
+/// kind, never itself nor another element's, and keeps the one chosen; Replace default and delete
+/// diagram stays off, its reason said under the choice and to a screen reader, and a click on it
+/// writes nothing; with no other diagram to offer, the choice says none is available (AR-646).
+#[test]
+fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, notes, _]) = defaulted(theme, false);
+        let before = written(&h);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        let confirm = |h: &Harness<'static, Shell>| h.get_by_label("Replace default and delete diagram").accesskit_node().data().clone();
+        let why = "Choose the diagram that takes its place.";
+        assert_eq!(painted_times(&h, why), 1, "{theme:?}");
+        assert!(confirm(&h).is_disabled() && confirm(&h).description() == Some(why), "{theme:?}");
+        // The menu adds Sales details and Sales notes to what the tree paints, never Elsewhere.
+        let counted = |h: &Harness<'static, Shell>| ["Sales", "Sales details", "Sales notes", "Elsewhere"].map(|t| painted_times(h, t));
+        let [sales_n, details_n, notes_n, elsewhere_n] = counted(&h);
+        let select = rect_of(&h, &delete_default("replacement")).center();
+        click(&mut h, select);
+        let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&delete_default("replacement."))).collect();
+        assert_eq!(offered, [delete_default("replacement.0"), delete_default("replacement.1")], "{theme:?}");
+        assert_eq!(counted(&h), [sales_n, details_n + 1, notes_n + 1, elsewhere_n], "{theme:?}: {:?}", painted(&h));
+        let item = rect_of(&h, &delete_default("replacement.1")).center();
+        click(&mut h, item);
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(notes), "{theme:?}");
+        assert_eq!(painted_times(&h, "Sales notes"), notes_n + 1, "{theme:?}: the choice shows, beside its row in the tree");
+        let off = "Not available yet";
+        assert!(painted_times(&h, off) == 1 && confirm(&h).is_disabled() && confirm(&h).description() == Some(off), "{theme:?}");
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        click(&mut h, at);
+        assert_eq!(written(&h), before, "{theme:?}: nothing written");
+        assert!(h.state().diagrams.delete.is_some(), "{theme:?}: still open");
+        // With no other diagram of sales's kind, nothing is offered and the reason says so.
+        for gone in [details, notes] {
+            h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": gone.to_string() })).unwrap();
+        }
+        h.run();
+        let why = "sales has no other diagram of this kind to take its place.";
+        assert_eq!((painted_times(&h, "None available"), painted_times(&h, why)), (1, 1), "{theme:?}");
+        assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), None, "{theme:?}: the choice gone is no choice");
+        click(&mut h, select);
+        assert!(h.state().panels.menu.is_none() && confirm(&h).description() == Some(why), "{theme:?}: no menu opens");
+    }
+}
+
+/// The dialog's words are the user's language's: German here.
+#[test]
+fn the_default_deletion_dialog_speaks_the_users_language() {
+    let (mut h, [sales, ..]) = defaulted(ThemeKind::Light, false);
+    h.state_mut().state.language = "de".into();
+    crate::diagram_delete::open(h.state_mut(), sales);
+    h.run();
+    let texts = painted(&h);
+    crate::i18n::set_language("en");
+    for text in
+        ["Sales löschen?", "Dies ist das Standarddiagramm von sales.", "Diagramm wählen", "Wählen Sie das Diagramm, das an seine Stelle tritt."]
+    {
+        assert!(texts.iter().any(|t| t == text), "{text} in {texts:?}");
+    }
+}
+
+/// A default another element's binding names is not offered the dialog, as no replacement mends
+/// it: Delete deletes nothing and says why under the tree, and the row's menu item is off with the
+/// same reason (AR-646).
+#[test]
+fn a_default_of_another_elements_binding_stays_off() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, true);
+        let before = written(&h);
+        h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(&format!("workspace.diagrams.row.{sales}"))));
+        h.run();
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        assert!(h.state().diagrams.delete.is_none(), "{theme:?}: no dialog");
+        assert_eq!(written(&h), before, "{theme:?}");
+        let why = h.state().diagrams.notice.clone().expect("the reason under the tree");
+        assert!(why.contains("another element's"), "{theme:?}: {why}");
+        let at = rect_of(&h, &format!("workspace.diagrams.row.{sales}")).center();
+        right_click(&mut h, at);
+        let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
+        click(&mut h, item);
+        let off = h.get_by_label("Delete diagram").accesskit_node().data().clone();
+        assert!(off.is_disabled() && off.description().is_some_and(|d| d.contains("another element's")), "{theme:?}: {off:?}");
+        assert!(h.state().diagrams.delete.is_none() && written(&h) == before, "{theme:?}");
+    }
+}
+
 /// A class held over a Models row is ringed as the row's own notation answers, not the notation
 /// registered before it: in the amber over the package it is in already, which refuses it, in the
 /// accent over another.

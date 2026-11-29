@@ -134,9 +134,16 @@ To delete a diagram, right-click its row in **Diagrams** and choose **Delete dia
 Delete or Backspace while its row has the keyboard (the menu key or ⇧F10 opens the same menu). The
 diagram goes at once, its tab with it, and a message at the bottom of the canvas offers **Undo**,
 which brings it back with everything it showed. The elements it showed stay in the model and in
-**Models**. A package's default diagram is not deleted here: its **Delete diagram** is off and says
-why, and Delete leaves the same reason under the list. While you look at a saved version, no
-diagram can be deleted.
+**Models**. A package's default diagram is not deleted at once: **Delete diagram**, or Delete on its
+row, opens a dialog that names the diagram and its package, says that the package and its model
+elements stay, and lists the package's other diagrams of the same kind that can take its place.
+Replacing the default and deleting the diagram is not available yet; **Cancel deletion**, Escape or
+a click outside the dialog closes it with nothing changed. A diagram named as the default of a
+package it does not belong to is not deleted either: its **Delete diagram** is off and says why,
+and Delete leaves the same reason under the list. While you look at a saved version, no diagram
+can be deleted.
+
+<!-- picture: workspace-diagram-delete-default light | The default-deletion dialog over the Diagrams explorer, its replacement not chosen yet -->
 
 **Models** lists the model's elements: an ER model's schemas with their tables and columns, a UML
 model's packages with their classes, attributes and operations. It starts folded; open a row with

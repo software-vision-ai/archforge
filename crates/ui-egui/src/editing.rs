@@ -1565,7 +1565,7 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         || shell.about.is_some()
         || canvas_busy(shell)
         || shell.explorer.delete.is_some()
-        || shell.diagrams.new.is_some()
+        || shell.diagrams.dialog_open()
         // A Chat history row's menu or the confirmation of a deletion takes the keys (AR-217).
         || shell.chat_panel.row_menu.is_some()
         || shell.chat_panel.ask.is_some()

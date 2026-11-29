@@ -56,6 +56,20 @@ pub fn new_diagram_bound(
     })
 }
 
+/// The diagrams that may take the default `d`'s place as it is removed: the live diagrams of its
+/// element and kind other than `d`, in handle order, exactly those `diagram.remove` takes as its
+/// `replacement_diagram`; none for a diagram of no element.
+pub fn replacements(store: &Store, d: Obj) -> Vec<Obj> {
+    let of = |o: Obj| store.get(o, crate::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let Some(element) = store.get(d, crate::diagram::ELEMENT).ok().and_then(|v| v.as_ref()) else { return Vec::new() };
+    let kind = of(d);
+    let mut found = crate::views_of(store, element).0;
+    found.retain(|r| *r != d && store.is_alive(*r) && store.class_of(*r).ok() == Some(crate::DIAGRAM) && of(*r) == kind);
+    found.sort();
+    found.dedup();
+    found
+}
+
 /// Every live binding in the store, in handle order, whatever its ends hold.
 pub fn bindings(store: &Store) -> Vec<Obj> {
     store.alive().filter(|o| store.class_of(*o).ok() == Some(crate::DEFAULT_DIAGRAM_BINDING)).collect()

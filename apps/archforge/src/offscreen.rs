@@ -149,6 +149,9 @@ screens! {
     /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
     /// open, and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
+    /// The same with Sales details added beside Sales, Sales's default, and Delete pressed on
+    /// Sales: the default-deletion dialog, its replacement not chosen yet (AR-646).
+    "workspace-diagram-delete-default" => WorkspaceDiagramDeleteDefault,
     /// The sample class model with Chat ready (B2): the intro, the context chips, the composer
     /// with Claude's badge, Allow changes off.
     "workspace-chat" => WorkspaceChat,
@@ -872,9 +875,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         let said = archforge_ui_egui::i18n::tr("{deleted} was deleted. Returned to {reached}.");
         shell.canvas.notice = Some(archforge_ui_egui::i18n::fmt(&said, &[("deleted", "Sales overview"), ("reached", "Sales")]));
     }
-    if screen == Screen::WorkspaceDiagrams {
+    if matches!(screen, Screen::WorkspaceDiagrams | Screen::WorkspaceDiagramDeleteDefault) {
         testing::adopt_project(&mut shell);
         sample_diagrams(&mut shell)?;
+        if screen == Screen::WorkspaceDiagramDeleteDefault {
+            sample_default_delete(&mut shell)?;
+        }
     }
     if screen == Screen::WorkspaceClassSizing {
         testing::adopt_project(&mut shell);
@@ -2071,6 +2077,26 @@ fn sample_diagrams(shell: &mut Shell) -> Result<(), String> {
     let d = archforge_mof::Uuid::parse(&diagram).ok_or_else(|| "the diagram's id does not parse".to_string())?;
     archforge_ui_egui::canvas::open(shell, d);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
+    Ok(())
+}
+
+/// Over the Diagrams explorer's sample, a second diagram of Sales, Sales details, and the
+/// default-deletion dialog opened on Sales, Sales's default, as Delete on its row opens it.
+fn sample_default_delete(shell: &mut Shell) -> Result<(), String> {
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let st = session.doc();
+    let is_sales = |o: &archforge_mof::Obj| {
+        st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM) && archforge_ui_egui::diagrams::diagram_name(st, *o) == "Sales"
+    };
+    let sales = st.alive().find(is_sales).ok_or_else(|| "the sample needs the diagram Sales".to_string())?;
+    let element = archforge_ui_egui::diagrams::owner_of(st, sales).ok_or_else(|| "the diagram Sales needs its package".to_string())?;
+    let (diagram, element) = (st.uuid(sales).map_err(|e| format!("{e:?}"))?, st.uuid(element).map_err(|e| format!("{e:?}"))?);
+    let p = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": element.to_string(), "name": "Sales details" });
+    let kept: Vec<String> = session.view().selection.iter().filter_map(|o| session.doc().uuid(*o).ok()).map(|u| u.to_string()).collect();
+    session.execute("diagram.add", &p).map_err(|e| format!("diagram.add: {e:?}"))?;
+    session.execute("view.select", &serde_json::json!({ "ids": kept })).map_err(|e| format!("view.select: {e:?}"))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    archforge_ui_egui::diagram_delete::open(shell, diagram);
     Ok(())
 }
 
