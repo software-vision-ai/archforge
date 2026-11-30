@@ -190,12 +190,13 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Option<Obj>, visibility: Vis
 ///   by `38`, and holds an import `34` of nothing and an element import `35` of nothing;
 /// - Billing::Order, a class, imports Shared by `36`;
 /// - an element import `37` of Shared::Order, and a package import `39` of nothing, are held by
-///   nothing.
+///   nothing;
+/// - Orders `15` imports Shared::Order by the element import `3a` and Billing::Order by `3b`.
 fn imports_project() -> Store {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
-    let [sales, shared, billing, reports] =
-        [(0x10, "Sales"), (0x11, "Shared"), (0x12, "Billing"), (0x13, "Reports")].map(|(n, name)| package_in(&mut st, model, n, name));
+    let packages = [(0x10, "Sales"), (0x11, "Shared"), (0x12, "Billing"), (0x13, "Reports"), (0x15, "Orders")];
+    let [sales, shared, billing, reports, orders] = packages.map(|(n, name)| package_in(&mut st, model, n, name));
     class_in(&mut st, shared, 0x20, "Order", VisibilityKind::Public);
     class_in(&mut st, shared, 0x21, "Money", VisibilityKind::Public);
     let order = class_in(&mut st, billing, 0x22, "Order", VisibilityKind::Public);
@@ -215,6 +216,11 @@ fn imports_project() -> Store {
     let shared_order = st.by_uuid(id(0x20)).unwrap();
     st.set(held_by_nothing, archforge_uml::element_import::IMPORTED_ELEMENT, Value::Ref(shared_order)).unwrap();
     st.create_with_uuid(PACKAGE_IMPORT, id(0x39)).unwrap();
+    for (n, element) in [(0x3a, shared_order), (0x3b, order)] {
+        let i = st.create_with_uuid(ELEMENT_IMPORT, id(n)).unwrap();
+        st.set(i, archforge_uml::element_import::IMPORTED_ELEMENT, Value::Ref(element)).unwrap();
+        st.push(orders, namespace::ELEMENT_IMPORT, Value::Ref(i)).unwrap();
+    }
     st
 }
 
@@ -240,6 +246,8 @@ fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
             ("ns.import.endpoint", Violation, vec![0x37, 0x20], id(0x37).to_string()),
             ("ns.import.endpoint", Violation, vec![0x39], id(0x39).to_string()),
             ("ns.import.endpoint", Violation, vec![0x36, 0x22, 0x11], "Billing::Order → Shared".into()),
+            ("ns.members-distinguishable", Diagnostic, vec![0x15, 0x20, 0x22, 0x3a], "Orders".into()),
+            ("ns.members-distinguishable", Diagnostic, vec![0x15, 0x22, 0x20, 0x3b], "Orders".into()),
             ("ns.import.visibility", Violation, vec![0x33, 0x13, 0x12], "Reports → Billing".into()),
             ("ns.import.endpoint", Violation, vec![0x38, 0x13, 0x14], "Reports → Loose".into()),
             ("ns.import.endpoint", Violation, vec![0x34, 0x13], dangling),
@@ -303,7 +311,11 @@ fn a_namespace_past_the_work_budget_is_unresolved() {
     let found = findings_within(&st, &HERE, &mut spent);
     let unresolved: Vec<_> = said(&found).into_iter().filter(|f| f.1 == FindingStatus::Unresolved).map(|(rule, _, ids, _)| (rule, ids)).collect();
     let both = |n: u8| [("ns.members-distinguishable", vec![n]), ("ns.shadowing", vec![n])];
-    assert_eq!(unresolved, [both(0x10), both(0x13), both(0x22)].concat(), "Sales, Reports and Billing::Order, each holding an import");
+    assert_eq!(
+        unresolved,
+        [both(0x10), both(0x13), both(0x15), both(0x22)].concat(),
+        "Sales, Reports, Orders and Billing::Order, each holding an import"
+    );
     assert!(found.iter().all(|f| f.status != FindingStatus::Diagnostic), "nothing passes for checked");
     assert_eq!(found.iter().filter(|f| f.status == FindingStatus::Violation).count(), 8, "the stored imports and visibilities still");
     let unresolved = found.iter().find(|f| f.status == FindingStatus::Unresolved).unwrap();
