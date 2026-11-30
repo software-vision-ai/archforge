@@ -5300,6 +5300,79 @@ fn a_dependencys_end_moves_between_classes_and_packages_as_one_step_its_line_fol
     }
 }
 
+/// A dependency drawn again between the two a dependency joins already reuses it (AR-706): with the
+/// diagram showing it, its line is selected and Properties shows it, its route untouched, nothing
+/// said, no undo step and the session still saved; with the line gone from this diagram, its line
+/// alone is added and selected, one undo step that Undo takes back alone, its line on the other
+/// diagram and the dependency kept. No dependency is added either way. In light and dark.
+#[test]
+fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made, [uses, _]) = reconnect_sample(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let uses_id = archforge_mof::Uuid::parse(&uses).unwrap();
+        // The line of `uses` on the open diagram, if any, and on every diagram.
+        let lines = |h: &Harness<'static, Shell>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let (d, u) = (st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), st.by_uuid(uses_id).unwrap());
+            (archforge_diagram::commands::edges_showing(st, d, u).first().copied(), archforge_diagram::views_of(st, u).1.len())
+        };
+        // A line's ends and its waypoints, each with its place.
+        let route = |h: &Harness<'static, Shell>, e: archforge_mof::Obj| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let at = |o, p| format!("{:?}", st.get(o, p).unwrap());
+            let points = st.list(e, archforge_diagram::edge::WAYPOINT).unwrap();
+            let points = points.iter().filter_map(|v| v.as_ref()).map(|w| (at(w, archforge_diagram::point::X), at(w, archforge_diagram::point::Y)));
+            (at(e, archforge_diagram::edge::SOURCE), at(e, archforge_diagram::edge::TARGET), points.collect::<Vec<_>>())
+        };
+        let history = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.undo_label().map(str::to_string), s.undo_revision(), s.can_redo(), s.revision(), s.is_dirty())
+        };
+        let (Some(line), 2) = lines(&h) else { panic!("{theme:?}: uses drawn on both diagrams") };
+        let s = h.state_mut().session.as_mut().unwrap();
+        let edge = s.doc().uuid(line).unwrap().to_string();
+        let points = serde_json::json!([{ "x": 120, "y": 600 }, { "x": 560, "y": 600 }]);
+        s.execute("diagram.route", &serde_json::json!({ "edge": edge, "points": points })).unwrap();
+        s.execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+        s.mark_saved().unwrap();
+        h.run();
+        let (was, before, dependencies, edges) = (route(&h, line), history(&h), dependency_ends(&h), edge_count(&h));
+        assert_eq!((was.2.len(), before.4), (2, false), "{theme:?}: routed and saved");
+        // The diagram shows it: selected, Properties shows it, and nothing else changes.
+        let (from, to) = (centre(&h, "Order"), centre(&h, "Customer"));
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let what = format!("{theme:?}: drawn again on its line");
+        assert_eq!(h.state().canvas.notice, None, "{what}");
+        let doc = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![doc.by_uuid(uses_id).unwrap()], "{what}: its line selected");
+        assert!(ids(&h).iter().any(|i| i == "workspace.properties.dependency.name"), "{what}: Properties shows it");
+        assert_eq!((history(&h), route(&h, line), lines(&h)), (before.clone(), was, (Some(line), 2)), "{what}: no step, its route untouched");
+        assert_eq!((dependency_ends(&h), edge_count(&h)), (dependencies.clone(), edges), "{what}: no dependency, no line");
+        // Its line gone from this diagram: drawn again, the line alone comes back, selected.
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.execute("diagram.disconnect", &serde_json::json!({ "edge": edge })).unwrap();
+        s.execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let gone = history(&h);
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let what = format!("{theme:?}: drawn again with no line here");
+        assert_eq!(h.state().canvas.notice, None, "{what}");
+        let (Some(added), 2) = lines(&h) else { panic!("{what}: its line here and on Overview") };
+        assert_ne!(added, line, "{what}: a new line");
+        let doc = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![doc.by_uuid(uses_id).unwrap()], "{what}: its line selected");
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!((s.undo_label(), s.revision()), (Some("Add dependency"), gone.3 + 1), "{what}: one undo step");
+        assert_eq!((dependency_ends(&h), edge_count(&h)), (dependencies.clone(), edges), "{what}: no dependency added");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((lines(&h), history(&h).3), ((None, 1), gone.3), "{what}: Undo takes the line here back alone");
+        assert_eq!((dependency_ends(&h), edge_count(&h)), (dependencies, edges - 1), "{what}: the dependency kept");
+    });
+}
+
 /// A dependency's end moved onto the pair another dependency has is refused as that connection,
 /// named; onto the element at its other end, a class or a package, as depending on itself, in
 /// English and German; onto a note, with what a dependency joins; let go on empty canvas it cancels,
@@ -6918,7 +6991,7 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         relate(&mut h, Relate::Dependency, from, to);
         assert_eq!(edge_count(&h), before + 2, "notice {:?}", h.state().canvas.notice);
         // Drawn again, the dependency there is reused, never repeated: the diagram shows it already,
-        // which is said, and nothing changes (AR-699).
+        // so it is selected and nothing changes (AR-699, AR-706).
         let dependencies = |h: &Harness<'static, Shell>| {
             let doc = h.state().session.as_ref().unwrap().doc();
             doc.alive().filter(|o| doc.class_of(*o).ok() == Some(archforge_uml::DEPENDENCY)).count()
@@ -6939,8 +7012,10 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         };
         let (count, revision) = (dependencies(&h), h.state().session.as_ref().unwrap().revision());
         relate(&mut h, Relate::Dependency, from, to);
-        let shown = format!("This diagram shows {} already.", drawn(&h).0);
-        assert_eq!(h.state().canvas.notice.as_deref(), Some(shown.as_str()), "{theme:?}: said");
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}: nothing said");
+        let selected = h.state().session.as_ref().unwrap().view().selection.clone();
+        let doc = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(selected, vec![doc.by_uuid(drawn(&h).0).unwrap()], "{theme:?}: selected");
         assert_eq!((dependencies(&h), edge_count(&h), h.state().session.as_ref().unwrap().revision()), (count, before + 2, revision), "{theme:?}");
         // With no line on this diagram, as on another that shows both ends, its line is added for
         // the same dependency, one undo step that Undo takes back alone, the dependency kept.
