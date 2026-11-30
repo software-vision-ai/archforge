@@ -275,3 +275,26 @@ fn the_package_import_tool_is_listed_with_its_parameters() {
     assert_eq!(schema["properties"]["expected_revision"]["type"], "object");
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
+
+/// 400-3: `uml.package-import.set` is listed to agents as `uml_package_import_set`, the import
+/// required and every other field optional, its visibility public or private; and
+/// `uml_relationship_list` takes a `package` beside its `class`, neither required, as one of the
+/// two is given.
+#[test]
+fn the_import_change_tool_and_the_package_list_parameter_are_listed() {
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = |name: &str| list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} listed")).clone();
+    let set = tool("uml_package_import_set");
+    for key in ["relationship", "visibility", "importing_package", "imported_package", "expected_revision"] {
+        assert!(set["inputSchema"]["properties"].get(key).is_some(), "{key}");
+    }
+    assert_eq!(set["inputSchema"]["required"], json!(["relationship"]));
+    assert_eq!(set["inputSchema"]["properties"]["visibility"]["enum"], json!(["public", "private"]));
+    assert_eq!(set["annotations"]["destructiveHint"], true, "an undoable change");
+    let listed = tool("uml_relationship_list");
+    assert_eq!(listed["inputSchema"]["properties"]["package"]["type"], "string");
+    assert_eq!(listed["inputSchema"]["properties"]["class"]["type"], "string");
+    assert!(listed["inputSchema"]["required"].as_array().is_none_or(|r| r.is_empty()), "{}", listed["inputSchema"]);
+}

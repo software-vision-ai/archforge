@@ -658,3 +658,300 @@ fn the_sweep_over_a_model_with_an_import_finds_nothing() {
     .unwrap();
     assert!(calls > 100, "{calls}");
 }
+
+/// The parameters of `uml.package-import.set` for the import `i` with `fields`, on the revision `s`
+/// is at (AR-590).
+fn change(s: &S, i: &str, fields: Json) -> Json {
+    let mut p = json!({ "relationship": i, "expected_revision": token(s) });
+    p.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+    p
+}
+
+/// The import changed in place keeps its id: its visibility, and its importing package, which then
+/// holds it in the old one's place, and its imported package, each moved; a field left out keeps
+/// its value. Each change is one undo step named for the command, the import selected: Undo puts
+/// back the rows as they were, Redo the change (AR-590).
+#[test]
+fn a_changed_import_keeps_its_id_and_moves_to_its_new_importer_as_one_undo_step() {
+    let mut s = session();
+    let [sales, shared, billing, common] = ["Sales", "Shared", "Billing", "Common"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let id = add(&mut s, &sales, &shared, "public");
+    let i = obj(&s, &id);
+    let holds = |s: &S, p: &str| s.doc().list(obj(s, p), namespace::PACKAGE_IMPORT).unwrap();
+    let steps = [
+        (json!({ "visibility": "private" }), &sales, &shared, "private", 1),
+        (json!({ "importing_package": billing }), &billing, &shared, "private", 1),
+        (json!({ "imported_package": common, "visibility": "public" }), &billing, &common, "public", 0),
+        (json!({ "importing_package": sales, "imported_package": shared }), &sales, &shared, "public", 0),
+    ];
+    for (fields, importing, imported, visibility, index) in steps {
+        let before = snapshot(&s);
+        let p = change(&s, &id, fields);
+        let out = s.execute("uml.package-import.set", &p).unwrap().value;
+        let want = json!({ "id": id, "importing_package": importing, "imported_package": imported, "visibility": visibility });
+        assert_eq!(out, want, "{p}: the same id, its ends and visibility");
+        let importer = obj(&s, importing);
+        let held = (Some((importer, namespace::PACKAGE_IMPORT)), Value::Ref(importer), Value::Ref(obj(&s, imported)), Value::Enum(index));
+        assert_eq!(stored(&s, i), held, "{p}: held by its importer");
+        let others = [&sales, &billing].into_iter().filter(|p| *p != importing);
+        assert!(others.into_iter().all(|o| holds(&s, o).is_empty()), "{p}: no other package holds it");
+        assert_eq!(holds(&s, importing), vec![Value::Ref(i)], "{p}: held once");
+        assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![i], Some("Set package import")), "{p}: selected, one step");
+        let after = snapshot(&s);
+        s.undo().unwrap();
+        assert_eq!(snapshot(&s), before, "{p}: undone, the rows are as before");
+        s.redo().unwrap();
+        assert_eq!((snapshot(&s), stored(&s, i)), (after, held), "{p}: redone, as it was");
+    }
+    // A change of nothing: its ends and visibility as they are.
+    let before = state(&s);
+    let p = change(&s, &id, json!({ "importing_package": sales, "imported_package": shared, "visibility": "public" }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+}
+
+/// Every line of a changed import follows its ends: on a diagram that shows the new end it is
+/// drawn from and to the new packages' nodes, its bends dropped; a diagram that does not show the
+/// new end loses the line alone, the import kept (AR-590).
+#[test]
+fn every_line_of_a_changed_import_follows_its_ends() {
+    let mut s = session();
+    let [commerce, sales, shared, billing] = ["Commerce", "Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let id = add(&mut s, &sales, &shared, "public");
+    let mut drawn = Vec::new();
+    for (name, shown) in [("All", vec![&sales, &shared, &billing]), ("Two", vec![&sales, &shared])] {
+        let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": name }));
+        let nodes: Vec<String> = shown
+            .iter()
+            .zip([0, 400, 800])
+            .map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })))
+            .collect();
+        let e = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": id, "source": nodes[0], "target": nodes[1] }));
+        drawn.push((d, nodes, e));
+    }
+    let bend = json!({ "edge": drawn[0].2, "points": [{ "x": 200, "y": 300 }] });
+    s.execute("diagram.route", &bend).unwrap_or_else(|e| panic!("{bend}: {e}"));
+    assert_eq!(s.doc().list(obj(&s, &drawn[0].2), archforge_diagram::edge::WAYPOINT).unwrap().len(), 1, "bent");
+    let p = change(&s, &id, json!({ "imported_package": billing }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    let (all, two) = (&drawn[0], &drawn[1]);
+    let e = obj(&s, &all.2);
+    let at = |prop| s.doc().get(e, prop).unwrap();
+    assert_eq!(at(archforge_diagram::edge::SOURCE), Value::Ref(obj(&s, &all.1[0])), "from the importer's node still");
+    assert_eq!(at(archforge_diagram::edge::TARGET), Value::Ref(obj(&s, &all.1[2])), "to the new imported package's node");
+    assert!(s.doc().list(e, archforge_diagram::edge::WAYPOINT).unwrap().is_empty(), "its bends were for the old end");
+    let gone = s.doc().by_uuid(Uuid::parse(&two.2).unwrap());
+    assert!(gone.is_none_or(|e| !s.doc().is_alive(e)), "a diagram without the new end loses the line");
+    assert!(s.doc().list(obj(&s, &two.0), archforge_diagram::diagram::EDGE).unwrap().is_empty());
+    let p = change(&s, &id, json!({ "importing_package": shared }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert_eq!(s.doc().get(e, archforge_diagram::edge::SOURCE).unwrap(), Value::Ref(obj(&s, &all.1[1])), "from the new importer's node");
+}
+
+/// A change onto the two packages another import joins, the same way round, is refused, naming
+/// that one, typed as the dependency's is with the relationship's kind, whatever the visibility of
+/// the import that moves: a public one a package import, a private one a package access, by its
+/// packages as its line runs and, in the message, by its id; a package importing itself
+/// and a wrong end are refused as when adding; each with nothing changed and no undo step. The
+/// other way round is another import, and a change that keeps its ends, its visibility, say, is
+/// made though another import repeats it (AR-590).
+#[test]
+fn a_change_onto_another_imports_packages_or_a_wrong_end_is_refused_with_nothing_recorded() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let first = add(&mut s, &sales, &shared, "public");
+    let moving = add(&mut s, &billing, &shared, "private");
+    let accessed = add(&mut s, &sales, &billing, "private");
+    let exists = Some(Reason::ConnectionExists { relationship: "package import", existing: "Sales → Shared".into() });
+    let access = Some(Reason::ConnectionExists { relationship: "package access", existing: "Sales → Billing".into() });
+    let cases = [
+        (
+            json!({ "importing_package": sales, "imported_package": billing, "visibility": "public" }),
+            "relationship",
+            access,
+            format!("the package access {accessed} joins these two packages"),
+        ),
+        (json!({ "importing_package": sales }), "relationship", exists.clone(), format!("the package import {first} joins these two packages")),
+        (json!({ "importing_package": sales, "visibility": "public" }), "relationship", exists, "select that one instead".into()),
+        (
+            json!({ "imported_package": billing }),
+            "imported_package",
+            Some(Reason::Itself { relationship: "package import", kind: "package" }),
+            "itself".into(),
+        ),
+        (
+            json!({ "importing_package": shared }),
+            "importing_package",
+            Some(Reason::Itself { relationship: "package import", kind: "package" }),
+            "itself".into(),
+        ),
+        (
+            json!({ "imported_package": order }),
+            "imported_package",
+            Some(Reason::WrongEnd { relationship: "package import", end: End::Target, kind: "class" }),
+            "is a class".into(),
+        ),
+        (
+            json!({ "importing_package": order }),
+            "importing_package",
+            Some(Reason::WrongEnd { relationship: "package import", end: End::Source, kind: "class" }),
+            "joins packages only".into(),
+        ),
+    ];
+    for (fields, key, want, said) in cases {
+        let before = state(&s);
+        let p = change(&s, &moving, fields);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), &error.reason), (Some(key), &want), "{p}: {}", error.message);
+        assert!(error.message.contains(&said), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let p = change(&s, &first, json!({ "importing_package": shared, "imported_package": sales }));
+    assert!(s.execute("uml.package-import.set", &p).is_ok(), "the other way round is another import");
+    let again = add(&mut s, &shared, &sales, "public");
+    let p = change(&s, &again, json!({ "visibility": "private" }));
+    assert_eq!(s.execute("uml.package-import.set", &p).unwrap().value["visibility"], "private", "its ends kept, a repeat allowed");
+}
+
+/// An import is changed only on the revision its caller read: another revision, or none, is
+/// refused as stale before the import is looked at, with nothing changed and no undo step; an id
+/// that is no import is refused under `relationship` (AR-590).
+#[test]
+fn a_change_on_another_revision_or_none_or_of_no_import_is_refused() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let id = add(&mut s, &sales, &shared, "public");
+    let read = token(&s);
+    run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let current = s.token();
+    let stale = Some(archforge_engine::Revision { history: read["history"].as_u64().unwrap(), revision: read["revision"].as_u64().unwrap() });
+    for (revision, expected) in [(read, stale), (Json::Null, None)] {
+        let before = state(&s);
+        // An unknown import too: the revision is what is refused.
+        let p = json!({ "relationship": "nope", "visibility": "private", "expected_revision": revision });
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), error.reason), (Some("expected_revision"), Some(Reason::StaleRevision { expected, current })), "{p}");
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    for other in [sales.as_str(), "nope"] {
+        let before = state(&s);
+        let p = change(&s, other, json!({ "visibility": "private" }));
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.set", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some("relationship"), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let p = change(&s, &id, json!({ "visibility": "private" }));
+    assert!(s.execute("uml.package-import.set", &p).is_ok(), "on the revision read");
+}
+
+/// `uml.relationship.list` given a package lists its relationships: the imports it holds, those of
+/// it, and its dependencies either way, each once; an import with its id, kind, importing and
+/// imported package, visibility and description. A class is listed as before; both or neither of
+/// the two, and a package that is none, are refused (AR-590).
+#[test]
+fn a_packages_imports_either_way_and_its_dependencies_are_listed() {
+    let mut s = session();
+    let [sales, shared, billing, other] = ["Sales", "Shared", "Billing", "Other"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let none = s.execute("uml.relationship.list", &json!({ "package": sales })).unwrap().value;
+    assert_eq!(none, json!({ "relationships": [] }), "listed in a project of packages alone");
+    let order = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Order" }));
+    let out = add(&mut s, &sales, &shared, "public");
+    let into = add(&mut s, &billing, &sales, "private");
+    let uses = run(&mut s, "uml.dependency.add", json!({ "client": sales, "supplier": other, "name": "uses" }));
+    let used = run(&mut s, "uml.dependency.add", json!({ "client": order, "supplier": sales }));
+    add(&mut s, &shared, &billing, "public");
+    let list = |s: &mut S, p: Json| s.execute("uml.relationship.list", &p).map(|o| o.value["relationships"].as_array().unwrap().clone());
+    let listed = list(&mut s, json!({ "package": sales })).unwrap();
+    let mut ids: Vec<&str> = listed.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    let mut want = [out.as_str(), into.as_str(), uses.as_str(), used.as_str()];
+    want.sort_unstable();
+    assert_eq!(ids, want, "its imports either way and its dependencies, nothing else");
+    let by = |id: &str| listed.iter().find(|r| r["id"] == id).unwrap().clone();
+    let described =
+        json!({ "id": into, "kind": "package_import", "importing": billing, "imported": sales, "visibility": "private", "description": "" });
+    assert_eq!(by(&into), described);
+    assert_eq!((by(&out)["visibility"].clone(), by(&uses)["kind"].clone()), (json!("public"), json!("dependency")));
+    assert_eq!(list(&mut s, json!({ "class": order })).unwrap().len(), 1, "a class's as before");
+    for p in [json!({}), json!({ "class": order, "package": sales }), json!({ "package": order })] {
+        let Err(EngineError::Failed { error, .. }) = list(&mut s, p.clone()) else { panic!("{p} is refused") };
+        assert!(matches!(error.key.as_deref(), Some("class" | "package")), "{p}: {}", error.message);
+    }
+}
+
+/// An import a loaded document holds with an end that is no package of the model, or a visibility
+/// that is no import's: any change that keeps that end, of the other end, of the visibility alone
+/// or of nothing, is refused under `relationship`, typed as the wrong end, and one that keeps that
+/// visibility under `visibility`, each with nothing changed and no undo step; giving that end or a
+/// visibility as well changes it (AR-590).
+#[test]
+fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
+    let mut st = store(1000);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let [sales, shared, billing] = [(); 3].map(|_| st.create(archforge_uml::PACKAGE).unwrap());
+    for p in [sales, shared, billing] {
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    }
+    let order = st.create(archforge_uml::CLASS).unwrap();
+    st.push(sales, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(order)).unwrap();
+    let [from_class, protected] = [(order, 0), (sales, 2)].map(|(importer, visibility)| {
+        let i = st.create(PACKAGE_IMPORT).unwrap();
+        st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(shared)).unwrap();
+        st.set(i, package_import::VISIBILITY, Value::Enum(visibility)).unwrap();
+        st.push(importer, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+        st.uuid(i).unwrap().to_string()
+    });
+    let billing = st.uuid(billing).unwrap().to_string();
+    let mut s = over(st);
+    let wrong = Some(Reason::WrongEnd { relationship: "package import", end: End::Source, kind: "class" });
+    for (i, fields, key, want) in [
+        (&from_class, json!({ "imported_package": billing }), "relationship", wrong.clone()),
+        (&from_class, json!({ "visibility": "private" }), "relationship", wrong.clone()),
+        (&from_class, json!({}), "relationship", wrong),
+        (&protected, json!({ "imported_package": billing }), "visibility", None),
+    ] {
+        let before = state(&s);
+        let p = change(&s, i, fields);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), error.reason), (Some(key), want), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let p = change(&s, &from_class, json!({ "importing_package": billing }));
+    assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: that end given as well");
+    let p = change(&s, &protected, json!({ "visibility": "private" }));
+    assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: a visibility given");
+}
+
+/// A change of nothing, or of the visibility alone, leaves the lines of a loaded document as they
+/// are, one drawn to a package the import no longer joins included, rather than redrawing it; the
+/// change of nothing leaves no undo step (AR-590).
+#[test]
+fn a_change_that_moves_no_end_leaves_a_loaded_stale_line_as_it_is() {
+    let mut s = session();
+    let [commerce, sales, shared, billing] = ["Commerce", "Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to, other] = [(&sales, 0), (&shared, 400), (&billing, 800)]
+        .map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    let id = add(&mut s, &sales, &shared, "public");
+    let edge = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": id, "source": from, "target": to }));
+    // Saved and opened again with its line drawn to Billing and Shared's node gone.
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1000);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (e, other, to) = (at(&st, &edge), at(&st, &other), at(&st, &to));
+    st.set(e, archforge_diagram::edge::TARGET, Value::Ref(other)).unwrap();
+    st.destroy(to).unwrap();
+    let mut s = over(st);
+    let before = state(&s);
+    let p = change(&s, &id, json!({}));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert_eq!(state(&s), before, "a change of nothing: nothing changed and no undo step");
+    let p = change(&s, &id, json!({ "visibility": "private" }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert!(s.doc().is_alive(e), "the line kept");
+    assert_eq!(s.doc().get(e, archforge_diagram::edge::TARGET).unwrap(), Value::Ref(other), "drawn as it was");
+    assert_eq!(s.undo_label(), Some("Set package import"), "the visibility changed");
+}
