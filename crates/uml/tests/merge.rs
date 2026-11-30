@@ -11,13 +11,21 @@
 //! ElementImport is kept and its target not merged, unless the receiving package also merges the
 //! target's package (T2); the same answer, findings and work in the reversed store order; the work
 //! and depth caps fail the evaluation.
+//!
+//! Contributions (AR-615): a merge diamond's shared element is one contribution entering by both
+//! routes, each supplier's own element one of its own, every merge on the way one route edge; the
+//! same keys and provenance in every insertion, storage and traversal order; a merge back into the
+//! receiving package brings nothing; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::effective::{Inspected, Status};
+use std::sync::Arc;
+
+use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdge, RouteKind, SourceRef, Status};
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
+use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
@@ -483,6 +491,148 @@ fn nesting_past_the_depth_cap_fails_the_matching() {
                 let reached = Failed::Limit(LimitReached { resource: Resource::Depth, attempted: MAX_DEPTH + 1, cap: MAX_DEPTH });
                 assert_eq!((matched, evaluation.finish()), (Err(MatchingError::Failed(reached)), Err(reached)));
             }
+        }
+    }
+}
+
+/// The contribution graph of the package `[n; 16]` checked as a proposed edit on a fresh budget,
+/// its finished check and the work spent.
+fn contributed(st: &Store, n: u8) -> (Contributions, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let graph = contributions(st, obj(st, n), &mut evaluation).unwrap();
+    let checked = evaluation.finish().unwrap();
+    (graph, checked, budget.spent())
+}
+
+/// The contribution of the source `[n; 16]` in the package `[package; 16]`, at `path`, to `result`,
+/// entering by the merge `[route; 16]` (0 for the receiving package's own).
+fn by(result: &Arc<LocalKey>, n: u8, package: u8, route: u8, path: &str) -> Contribution {
+    let route = (route != 0).then(|| id(route));
+    Contribution { result: Arc::clone(result), source: SourceRef { source: id(n), package: id(package), inspected: HERE, route, path: path.into() } }
+}
+
+/// A merge route edge `[n; 16]` from the package `[from; 16]` to `[to; 16]`.
+fn edge(n: u8, from: u8, to: u8) -> RouteEdge {
+    RouteEdge { relationship: id(n), kind: RouteKind::Merge, from: id(from), to: id(to) }
+}
+
+/// The diamond: R (1) merges S (2) and T (3), and both merge U (4). Each holds its own class A;
+/// U also holds Money, and S and U a package Billing, with Tax in S's and Invoice in U's.
+const DIAMOND: &[Part] = &[
+    (PACKAGE, 1, "R", 0),
+    (PACKAGE, 2, "S", 0),
+    (PACKAGE, 3, "T", 0),
+    (PACKAGE, 4, "U", 0),
+    (CLASS, 10, "A", 1),
+    (CLASS, 20, "A", 2),
+    (PACKAGE, 22, "Billing", 2),
+    (CLASS, 23, "Tax", 22),
+    (CLASS, 30, "A", 3),
+    (CLASS, 40, "A", 4),
+    (CLASS, 41, "Money", 4),
+    (PACKAGE, 42, "Billing", 4),
+    (CLASS, 43, "Invoice", 42),
+];
+
+/// The diamond's merges: R's of S (50) and of T (51), S's of U (52) and T's of U (53).
+const DIAMOND_MERGES: [(u8, u8, u8); 4] = [(50, 1, 2), (51, 1, 3), (52, 2, 4), (53, 3, 4)];
+
+/// The diamond: U's elements are one contribution each, entering R by both of its merges, and R's
+/// result A holds U's A once; S's and T's own A stay contributions of their own; each merge on the
+/// way is one route edge; a nested result is keyed under its holder's key.
+#[test]
+fn a_diamond_contribution_is_counted_once_with_both_routes() {
+    let st = build(DIAMOND, &DIAMOND_MERGES, &[], false);
+    let (graph, checked, spent) = contributed(&st, 1);
+    assert_eq!(checked, Checked { outcome: Outcome::NoneFound, findings: vec![] });
+    // R reaches U through both S and T, and every package it reaches is merged into it.
+    assert_eq!(&*graph.matched[0].merged, &[id(2), id(3), id(4)]);
+    let key = |parent: Option<&Arc<LocalKey>>, metatype, sources: &[u8]| {
+        Arc::new(LocalKey::new(Role::Element, metatype, parent.cloned(), sources.iter().copied().map(id)))
+    };
+    let (a, billing, money) = (key(None, CLASS, &[10, 20, 30, 40]), key(None, PACKAGE, &[22, 42]), key(None, CLASS, &[41]));
+    let (invoice, tax) = (key(Some(&billing), CLASS, &[43]), key(Some(&billing), CLASS, &[23]));
+    let keys: Vec<Option<Arc<LocalKey>>> =
+        vec![None, Some(a.clone()), Some(billing.clone()), Some(money.clone()), Some(invoice.clone()), Some(tax.clone())];
+    assert_eq!(graph.keys, keys);
+    assert_eq!(graph.keys[4].as_ref().and_then(|k| k.parent()), Some(&billing));
+    let contributions = vec![
+        by(&a, 10, 1, 0, "R::A"),
+        by(&a, 20, 2, 50, "S::A"),
+        by(&a, 30, 3, 51, "T::A"),
+        by(&a, 40, 4, 50, "U::A"),
+        by(&a, 40, 4, 51, "U::A"),
+        by(&money, 41, 4, 50, "U::Money"),
+        by(&money, 41, 4, 51, "U::Money"),
+        by(&tax, 23, 22, 50, "S::Billing::Tax"),
+        by(&billing, 22, 2, 50, "S::Billing"),
+        by(&billing, 42, 4, 50, "U::Billing"),
+        by(&billing, 42, 4, 51, "U::Billing"),
+        by(&invoice, 43, 42, 50, "U::Billing::Invoice"),
+        by(&invoice, 43, 42, 51, "U::Billing::Invoice"),
+    ];
+    let mut sorted = contributions.clone();
+    sorted.sort_by(|x, y| (&x.result, x.source.source, x.source.route).cmp(&(&y.result, y.source.source, y.source.route)));
+    assert_eq!(graph.provenance.contributions, sorted);
+    assert_eq!(graph.provenance.routes, vec![edge(50, 1, 2), edge(51, 1, 3), edge(52, 2, 4), edge(53, 3, 4)]);
+    // The 4 merges read once each, S and U walked for 50 and T and U for 51, the 9 members matched
+    // and the 13 contributions.
+    assert_eq!(spent, 4 + 4 + 9 + 13);
+}
+
+/// The same keys, provenance, findings and work in every order the merges are added in, with the
+/// elements stored forwards or backwards, so walked in other orders.
+#[test]
+fn the_same_contributions_in_every_insertion_storage_and_traversal_order() {
+    let parts = [DIAMOND, &[(CLASS, 21, "A", 2), (PACKAGE, 5, "V", 0), (CLASS, 60, "Money", 5)]].concat();
+    let merges = [DIAMOND_MERGES.as_slice(), &[(54, 4, 5), (55, 2, 5)]].concat();
+    let first = contributed(&build(&parts, &merges, &[], false), 1);
+    assert_eq!(first.1.outcome, Outcome::Refused);
+    let mut order: Vec<usize> = (0..merges.len()).collect();
+    for turn in 0..merges.len() {
+        order.rotate_left(1);
+        if turn % 2 == 1 {
+            order.reverse();
+        }
+        let permuted: Vec<(u8, u8, u8)> = order.iter().map(|&i| merges[i]).collect();
+        for reversed in [false, true] {
+            assert_eq!(contributed(&build(&parts, &permuted, &[], reversed), 1), first);
+        }
+    }
+}
+
+/// A merge back into the receiving package brings nothing and is no route, and a merge cycle
+/// among the merged packages walks each once: R's own A stays the package's own.
+#[test]
+fn a_merge_back_into_the_receiving_package_brings_nothing() {
+    let parts: &[Part] = &[(PACKAGE, 1, "R", 0), (PACKAGE, 2, "S", 0), (PACKAGE, 3, "T", 0), (CLASS, 10, "A", 1), (CLASS, 30, "B", 3)];
+    let st = build(parts, &[(52, 1, 2), (50, 2, 3), (51, 3, 2), (53, 2, 1), (54, 1, 1)], &[], false);
+    let (graph, _, _) = contributed(&st, 1);
+    assert_eq!(&*graph.matched[0].merged, &[id(2), id(3)]);
+    let (a, b) = (Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(10)])), Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(30)])));
+    assert_eq!(graph.provenance.contributions, vec![by(&a, 10, 1, 0, "R::A"), by(&b, 30, 3, 52, "T::B")]);
+    // The route edges go by merge, not by the package that owns each.
+    assert_eq!(graph.provenance.routes, vec![edge(50, 2, 3), edge(51, 3, 2), edge(52, 1, 2)]);
+}
+
+/// The contribution graph spends from the request's budget: one unit short of what it needs fails
+/// the evaluation, which then has no outcome; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_contributions_and_their_evaluation() {
+    let st = build(DIAMOND, &DIAMOND_MERGES, &[], false);
+    let (_, _, needed) = contributed(&st, 1);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let graph = contributions(&st, obj(&st, 1), &mut evaluation);
+        let finished = evaluation.finish();
+        if passes {
+            assert!(graph.is_ok() && finished.is_ok());
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+            assert_eq!((graph, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
         }
     }
 }
