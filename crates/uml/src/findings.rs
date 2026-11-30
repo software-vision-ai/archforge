@@ -95,11 +95,13 @@ pub fn collect(store: &Store, at: &Inspected, contributors: &[Contributor]) -> V
     out
 }
 
-/// The one UML findings source: its contributors and the findings of the revision last read.
+/// The one UML findings source: its contributors, the findings of the state last read and how many
+/// times it collected.
 #[derive(Debug, Clone)]
 pub struct Source {
     contributors: &'static [Contributor],
-    last: Option<(Revision, Arc<[Finding]>)>,
+    last: Option<((Revision, u64), Arc<[Finding]>)>,
+    collected: u64,
 }
 
 impl Default for Source {
@@ -112,19 +114,48 @@ impl Default for Source {
 impl Source {
     /// A source of these contributors, nothing read yet.
     pub fn with(contributors: &'static [Contributor]) -> Source {
-        Source { contributors, last: None }
+        Source { contributors, last: None, collected: 0 }
     }
 
     /// The findings in `store` at `at` (its session's `token()`): those already collected at that
-    /// same history and revision, or collected now and kept in their place.
+    /// same history and revision while the store has made no change since ([`Store::changes`]), or
+    /// collected now and kept in their place. The count tells apart two states a batch runs its
+    /// commands on, which share the batch's revision.
     pub fn at(&mut self, store: &Store, at: Revision) -> Arc<[Finding]> {
+        let key = (at, store.changes());
         match &self.last {
-            Some((revision, findings)) if *revision == at => Arc::clone(findings),
+            Some((kept, findings)) if *kept == key => Arc::clone(findings),
             _ => {
                 let findings: Arc<[Finding]> = collect(store, &at.into(), self.contributors).into();
-                self.last = Some((at, Arc::clone(&findings)));
+                self.last = Some((key, Arc::clone(&findings)));
+                self.collected = self.collected.saturating_add(1);
                 findings
             }
         }
     }
+
+    /// How many times it collected.
+    pub fn collected(&self) -> u64 {
+        self.collected
+    }
+}
+
+thread_local! {
+    /// The UML findings source of this thread, which the commands and the interface share.
+    static SHARED: std::cell::RefCell<Source> = std::cell::RefCell::new(Source::default());
+}
+
+/// The findings in `store` at `at` from this thread's one source ([`Source::at`]), so the agents'
+/// listings and the interface's frames at the same state collect once. Asked again while it
+/// collects, which no contributor does, they are collected and kept nowhere.
+pub fn shared(store: &Store, at: Revision) -> Arc<[Finding]> {
+    SHARED.with(|source| match source.try_borrow_mut() {
+        Ok(mut source) => source.at(store, at),
+        Err(_) => collect(store, &at.into(), CONTRIBUTORS).into(),
+    })
+}
+
+/// How many times this thread's one source collected ([`shared`]); none while it is borrowed.
+pub fn shared_collections() -> u64 {
+    SHARED.with(|source| source.try_borrow().map_or(0, |source| source.collected()))
 }

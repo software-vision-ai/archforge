@@ -274,7 +274,12 @@ each a violation; and, as diagnostics, each candidate `imports::members` exclude
 namespace, the candidate, what keeps it out and its imports (`ns.members-distinguishable`,
 `ns.shadowing`), unresolved for a namespace the request's work budget does not reach. Every finding
 carries the revision it was read at (`Inspected`), which the source hands each contributor.
-`uml.package.list` and `uml.relationship.list` give each item the findings that name it.
+`uml.package.list` and `uml.relationship.list` give each item the findings that name it, read
+through `findings::shared`, the thread's one `Source`, which the interface's `findings_at` reads
+too: it collects once for a revision while the store's `changes` count stays the same, so a batch,
+whose commands share its revision, never reads findings kept from before its own change.
+Namespaces are resolved by path, then UUID, so which ones a work budget leaves unresolved does not
+depend on the store's order.
 UML's `open_step` brings a model from before the root package up to date as a project opens
 (owner, 2026-11-04): while it holds packages and no root package, `uml.model.root`, which puts its
 top-level packages into the root named after the project as one step that can be undone.

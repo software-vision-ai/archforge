@@ -1431,9 +1431,10 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
 /// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
 /// data type or a primitive type, given as `class`, or a package, given as `package`: its imports
 /// either way and its dependencies (AR-590); exactly one of the two is given. Each comes with UML's
-/// findings about it, read at the revision the call runs on (400-10a2).
+/// findings about it, read at the revision the call runs on from the thread's one findings source,
+/// which collects once for a state (400-10a2).
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
-    let at = ctx.revision().into();
+    let at = ctx.revision();
     let store = &*ctx.doc;
     let listed = match (p.str("class"), p.str("package")) {
         (Some(_), None) => relationships_of(store, classifier_of(store, p, "class")?),
@@ -1441,7 +1442,7 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
         (Some(_), Some(_)) => return Err(refuse("package", "give a class or a package, not both")),
         (None, None) => return Err(refuse("class", "give a class or a package whose relationships to list")),
     };
-    let found = crate::findings::collect(store, &at, crate::findings::CONTRIBUTORS);
+    let found = crate::findings::shared(store, at);
     Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r, &found)).collect::<Vec<_>>() }))
 }
 

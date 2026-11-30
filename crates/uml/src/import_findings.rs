@@ -1,9 +1,9 @@
 //! The imports' findings for UML's one findings source (400-10a2): what is wrong with a stored
 //! import, a packaged element's visibility, and the imported members a namespace leaves out.
 //!
-//! - `ns.import.endpoint`, a violation: an import held by no namespace or naming nothing alive; a
-//!   package import whose either end is no package of the model, as `uml.package-import.add` and
-//!   `.set` refuse it.
+//! - `ns.import.endpoint`, a violation: an import held by no namespace of the model or naming
+//!   nothing; a package import whose either end is no package of the model, as
+//!   `uml.package-import.add` and `.set` refuse it.
 //! - `ns.import.self`, a violation: a package that imports itself.
 //! - `ns.import.visibility`, a violation: an import neither public nor private (UML's
 //!   PackageImport and ElementImport `visibility_public_or_private`).
@@ -12,9 +12,11 @@
 //! - `ns.members-distinguishable` and `ns.shadowing`, diagnostics: an imported candidate a
 //!   namespace excludes ([`crate::imports::members`]) because another imported identity cannot be
 //!   told apart from it, or an owned member cannot. Each is about the namespace first, then the
-//!   candidate, the identities that keep it out and the imports it enters by. When the request's
-//!   work budget runs out, or the store cannot be read, a namespace gets one unresolved finding of
-//!   each of the two rules instead, never a result that passes for checked.
+//!   candidate, the identities that keep it out and the imports it enters by. A namespace whose
+//!   members cannot be resolved (the request's work budget or depth runs out, its imports run in a
+//!   cycle, or the store cannot be read) gets one unresolved finding of each of the two rules
+//!   instead, never a result that passes for checked. Namespaces are resolved by path, then UUID,
+//!   so which ones the budget leaves unresolved does not depend on the store's order.
 //!
 //! An unsettled import cycle (`ns.unresolved`) comes with the cycles' fixpoint (400-9b2).
 
@@ -48,15 +50,17 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     findings_within(store, at, &mut Budget::new())
 }
 
-/// The imports' findings in `store` read at `at`, admitting each namespace's members from `budget`;
-/// a namespace the budget does not reach gets unresolved findings.
+/// The imports' findings in `store` read at `at`, admitting each namespace's members from `budget`
+/// in the order findings are listed in, by the namespace's path, then its UUID, so the namespaces
+/// the budget does not reach, which get unresolved findings, are the same whatever order the store
+/// holds its objects in.
 pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Vec<Finding> {
     let finding = |rule, status, objs: &[Obj]| -> Option<Finding> {
         let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
         let paths = objs.iter().map(|o| path(store, *o).into_boxed_str()).collect();
         Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
     };
-    let mut out = Vec::new();
+    let (mut out, mut namespaces) = (Vec::new(), Vec::new());
     for o in store.alive() {
         let Ok(class) = store.class_of(o) else { continue };
         if let Some(kind) = IMPORT_KINDS.iter().find(|k| k.class == class) {
@@ -66,7 +70,9 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
             objs.extend(target.filter(|t| Some(*t) != holder));
             let model_package =
                 |end: Option<Obj>| end.is_some_and(|e| store.class_of(e).ok() == Some(PACKAGE) && crate::constraints::in_model(store, e));
-            let sound = if kind.packages { model_package(holder) && model_package(target) } else { holder.is_some() && target.is_some() };
+            // An element import may name any element, UML's own library's included.
+            let in_model = holder.is_some_and(|h| crate::constraints::in_model(store, h));
+            let sound = if kind.packages { model_package(holder) && model_package(target) } else { in_model && target.is_some() };
             if !sound {
                 out.extend(finding("ns.import.endpoint", FindingStatus::Violation, &objs));
             }
@@ -84,16 +90,17 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
             out.extend(finding("pkg.visibility", FindingStatus::Violation, &[o, owner]));
         }
         if importing(store, o) {
-            match members(store, o, budget) {
-                Ok(found) => out.extend(
-                    found
-                        .excluded
-                        .iter()
-                        .flat_map(|x| excluded(store, o, x))
-                        .filter_map(|(rule, objs)| finding(rule, FindingStatus::Diagnostic, &objs)),
-                ),
-                Err(_) => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[o]))),
-            }
+            namespaces.push((path(store, o), store.uuid(o).ok(), o));
+        }
+    }
+    namespaces.sort();
+    for (_, _, ns) in namespaces {
+        match members(store, ns, budget) {
+            Ok(found) => out.extend(
+                found.excluded.iter().flat_map(|x| excluded(store, ns, x)).filter_map(|(rule, objs)| finding(rule, FindingStatus::Diagnostic, &objs)),
+            ),
+            // Out of budget, a store that cannot be read, or any other refusal: unchecked.
+            Err(_) => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[ns]))),
         }
     }
     out
