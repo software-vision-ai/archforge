@@ -16,12 +16,17 @@
 //! evaluation ([`Failed::Limit`], the design's resourceLimit), whatever was found before it: an
 //! evaluation that did not finish never passes for a merge with nothing found, nor for one Not fully
 //! verified.
+//!
+//! [`matching`] pairs a receiving package's elements with its merged packages' by name and
+//! metatype, through the whole receiving context (§12.2.3.4).
+
+pub mod matching;
 
 use archforge_mof::Uuid;
 
 use crate::effective::Status;
 use crate::findings::{Finding, FindingStatus};
-use crate::limits::{Budget, LimitReached};
+use crate::limits::{Budget, LimitReached, depth};
 
 /// Declares [`Rule`] with every rule's id and clause, and [`Rule::ALL`] in that order.
 macro_rules! rules {
@@ -248,10 +253,23 @@ impl<'b> Evaluation<'b> {
     /// Spends `units` of work on a step, or fails the evaluation when the budget's cap would be
     /// passed, with nothing spent. A step after a failure fails again with the first failure.
     pub fn spend(&mut self, units: u64) -> Result<(), Failed> {
+        self.step(|budget| budget.spend(units))
+    }
+
+    /// Enters an ownership or nesting `level`, or fails the evaluation when it is deeper than the
+    /// depth cap; the level at the cap is still entered. After a failure it fails again with the
+    /// first failure.
+    pub fn enter(&mut self, level: u64) -> Result<(), Failed> {
+        self.step(|_| depth(level))
+    }
+
+    /// Takes a step that `limit` allows or refuses: a refusal fails the evaluation for good, and
+    /// no step is taken after a failure.
+    fn step(&mut self, limit: impl FnOnce(&mut Budget) -> Result<(), LimitReached>) -> Result<(), Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
         }
-        self.budget.spend(units).map_err(|limit| *self.failed.insert(Failed::from(limit)))
+        limit(self.budget).map_err(|limit| *self.failed.insert(Failed::from(limit)))
     }
 
     /// Records a finding of `rule` about `subjects`, with their display paths from the same snapshot.
