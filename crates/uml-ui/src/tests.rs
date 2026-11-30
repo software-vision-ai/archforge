@@ -641,6 +641,65 @@ fn a_set_or_an_association_end_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A package merge refused by a merge rule is said in the chosen language, naming the packages by
+/// their paths: a cycle of merges it would close, by its route, saying how many packages a route
+/// cut short leaves out, and a merged package that holds the receiving one or that the receiving
+/// one holds, each the right way round; another merge rule is left to the engine's sentence
+/// (AR-610).
+#[test]
+fn a_merge_violation_is_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    use serde_json::json;
+    let tc = &mut context();
+    set_language("de");
+    let token = |tc: &TestContext| {
+        let at = tc.session.as_ref().unwrap().token();
+        json!({ "history": at.history, "revision": at.revision })
+    };
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let merge = |tc: &mut TestContext, receiving: &str, merged: &str| {
+        let p = json!({ "receiving_package": receiving, "merged_package": merged, "expected_revision": token(tc) });
+        run(tc, "uml.package-merge.add", p)
+    };
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(tc, "uml.package.add", json!({ "name": n })));
+    let orders = id(tc, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    merge(tc, &sales, &shared).unwrap();
+    let root = "Commerce platform";
+    let cycle = format!(
+        "Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: {root}::Shared → {root}::Sales → {root}::Shared. \
+         Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert."
+    );
+    assert_eq!(merge(tc, &shared, &sales), Err(cycle));
+    let holds = format!(
+        "{root}::Sales enthält {root}::Sales::Orders, und ein Paket kann kein Paket verschmelzen, in dem es selbst liegt. \
+         Wählen Sie ein Paket, das {root}::Sales::Orders nicht enthält. Es wurde nichts geändert."
+    );
+    assert_eq!(merge(tc, &orders, &sales), Err(holds));
+    let held = format!(
+        "{root}::Sales enthält {root}::Sales::Orders, und ein Paket kann kein Paket verschmelzen, das in ihm liegt. \
+         Wählen Sie ein Paket außerhalb von {root}::Sales. Es wurde nichts geändert."
+    );
+    assert_eq!(merge(tc, &sales, &orders), Err(held));
+    let violation = |rule, route: &[&str], omitted| {
+        let route = route.iter().map(|p| (*p).into()).collect();
+        Reason::MergeViolation(Box::new(archforge_engine::MergeViolation { rule, route, omitted }))
+    };
+    // A route cut short says how many packages it leaves out before the receiving package.
+    let cut = |omitted| archforge_shell_api::panels::said(UIS, &violation("merge.general.C1", &["A", "B", "A"], omitted));
+    let said = |more: &str| {
+        format!(
+            "Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: A → B → {more}A. \
+             Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert."
+        )
+    };
+    assert_eq!([cut(0), cut(1), cut(5)], [said(""), said("… und 1 weiteres Paket → "), said("… und 5 weitere Pakete → ")].map(Some));
+    let other = violation("merge.general.C4", &["Sales"], 0);
+    assert_eq!(archforge_shell_api::panels::said(UIS, &other), None, "another rule: the engine's sentence");
+    let short = violation("merge.general.C2", &["Sales"], 0);
+    assert_eq!(archforge_shell_api::panels::said(UIS, &short), None, "a route without both packages: the engine's sentence");
+    set_language("en");
+}
+
 /// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
 /// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
 /// extension end, a property whose values are set, and a full profile (AR-445).
