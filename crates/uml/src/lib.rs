@@ -47,6 +47,8 @@ pub mod figures;
 pub mod findings;
 pub mod generalization_sets;
 mod generated;
+pub mod imports;
+pub mod limits;
 pub mod matches;
 pub mod members;
 pub mod modifiers;
