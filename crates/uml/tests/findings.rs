@@ -3,7 +3,8 @@
 //! rule; two contributors compose, each key once; a source collects once per history and revision.
 //!
 //! The imports' findings (400-10a2): one per rule, ordered by owning path, then UUID; each read at
-//! the revision asked, a historical session's its own; a namespace the work budget does not reach
+//! the revision asked, a historical session's its own; an import cycle with no stable answer leaves
+//! its candidates `ns.unresolved`, one that settles none; a namespace the work budget does not reach
 //! is unresolved, never clean, and which ones does not depend on the store's order;
 //! `uml.relationship.list` and `uml.package.list` give each its findings from one source that
 //! collects once for a state, a batch's states told apart.
@@ -298,6 +299,51 @@ fn a_package_importing_itself_is_reported() {
     let found = collect(&st, &HERE, CONTRIBUTORS);
     let violations: Vec<_> = said(&found).into_iter().filter(|f| f.1 == FindingStatus::Violation).collect();
     assert_eq!(violations, [("ns.import.self", FindingStatus::Violation, vec![0x51, 0x50], "Loop → Loop".into())]);
+}
+
+/// A and B `41`, `42` import each other, A also C `43` and B also D `44`, each with an Order, `50`
+/// and `51`, C also with a Money `52`, and Sales `45` imports A. With `settled`, D's Order is
+/// called Invoice, and the cycle has one answer.
+fn cycle_project(settled: bool) -> Store {
+    let mut st = bare();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let names = [(0x41, "A"), (0x42, "B"), (0x43, "C"), (0x44, "D"), (0x45, "Sales")];
+    let [a, b, c, d, sales] = names.map(|(n, name)| package_in(&mut st, model, n, name));
+    class_in(&mut st, c, 0x50, "Order", VisibilityKind::Public);
+    class_in(&mut st, d, 0x51, if settled { "Invoice" } else { "Order" }, VisibilityKind::Public);
+    class_in(&mut st, c, 0x52, "Money", VisibilityKind::Public);
+    for (n, ns, imported) in [(0x53, a, c), (0x54, a, b), (0x55, b, a), (0x56, b, d), (0x57, sales, a)] {
+        import(&mut st, n, ns, Some(imported), VisibilityKind::Public);
+    }
+    st
+}
+
+/// A cycle with no stable answer, where either Order could keep the other out, leaves both Orders
+/// unresolved in A, in B and in Sales below them: one `ns.unresolved` each, about the namespace,
+/// the Order, the cycle's packages, A and B, and the imports the Order may come by, ordered by the
+/// namespace's path, then UUID, and read at the revision asked. Money, settled in every answer,
+/// gives none.
+#[test]
+fn a_cycle_without_one_answer_leaves_each_unsettled_candidate_unresolved() {
+    use FindingStatus::Unresolved;
+    let found = collect(&cycle_project(false), &HERE, CONTRIBUTORS);
+    let open = |ns: u8, order: u8, routes: &[u8], path: &str| {
+        ("ns.unresolved", Unresolved, [&[ns, order, 0x41, 0x42][..], routes].concat(), path.to_string())
+    };
+    let in_a = [open(0x41, 0x50, &[0x53, 0x54], "A"), open(0x41, 0x51, &[0x54], "A")];
+    let in_b = [open(0x42, 0x50, &[0x55], "B"), open(0x42, 0x51, &[0x55, 0x56], "B")];
+    let in_sales = [open(0x45, 0x50, &[0x57], "Sales"), open(0x45, 0x51, &[0x57], "Sales")];
+    assert_eq!(said(&found), [in_a, in_b, in_sales].concat());
+    let paths: Vec<String> = found[4].paths.iter().map(ToString::to_string).collect();
+    assert_eq!(paths, ["Sales", "C::Order", "A", "B", "Sales → A"], "the namespace, the Order where it is owned, the cycle, the import");
+    assert!(found.iter().all(|f| f.inspected == HERE), "read at the revision asked");
+    assert_eq!(found[0].json()["status"], "unresolved", "as agents read it");
+}
+
+/// A cycle that settles, with no two members of one name, leaves nothing unresolved.
+#[test]
+fn a_cycle_that_settles_gives_no_unresolved_finding() {
+    assert_eq!(collect(&cycle_project(true), &HERE, CONTRIBUTORS), []);
 }
 
 /// Every finding carries the revision it was read at, whichever contributor gave it.

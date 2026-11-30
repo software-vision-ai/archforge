@@ -272,7 +272,10 @@ nothing, held outside the model or, a package import, with an end that is no pac
 private (`ns.import.visibility`) and a package's protected or package element (`pkg.visibility`),
 each a violation; and, as diagnostics, each candidate `imports::members` excludes, about the
 namespace, the candidate, what keeps it out and its imports (`ns.members-distinguishable`,
-`ns.shadowing`), unresolved for a namespace the request's work budget does not reach. Every finding
+`ns.shadowing`), unresolved for a namespace the request's work budget does not reach; and, as
+unresolved, each candidate no stable answer of an import cycle settles (`ns.unresolved`, from
+`Members::unresolved`), about the namespace, the candidate, the cycles' packages and its imports.
+Every finding
 carries the revision it was read at (`Inspected`), which the source hands each contributor.
 `uml.package.list` and `uml.relationship.list` give each item the findings that name it, read
 through `findings::shared`, the thread's one `Source`, which the interface's `findings_at` reads

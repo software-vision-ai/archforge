@@ -599,6 +599,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `ns.members-distinguishable` (two imported members of one name that cannot be told apart, both
   left out) and `ns.shadowing` (an imported member hidden by an owned one of its name). A namespace
   too large to check within the work limit gets those two as `unresolved`, never a clean answer.
+  `ns.unresolved`, `unresolved`, is a member no single answer of the import cycles above the
+  namespace settles, where either of two same-named members could keep the other out: it is about
+  the namespace, then the member, the packages of those cycles and the imports it may come by.
+  Such a member is neither
+  admitted nor left out; a cycle that settles gives none.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.

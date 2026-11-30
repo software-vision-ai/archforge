@@ -13,19 +13,24 @@
 //!   namespace excludes ([`crate::imports::members`]) because another imported identity cannot be
 //!   told apart from it, or an owned member cannot. Each is about the namespace first, then the
 //!   candidate, the identities that keep it out and the imports it enters by. A namespace whose
-//!   members cannot be resolved (the request's work budget or depth runs out, its imports run in a
-//!   cycle, or the store cannot be read) gets one unresolved finding of each of the two rules
+//!   members cannot be resolved (the request's work budget or depth runs out, or the store cannot
+//!   be read) gets one unresolved finding of each of the two rules
 //!   instead, never a result that passes for checked. Namespaces are resolved by path, then UUID,
 //!   so which ones the budget leaves unresolved does not depend on the store's order.
 //!
-//! An unsettled import cycle (`ns.unresolved`) comes with the cycles' fixpoint (400-9b2).
+//! - `ns.unresolved`, unresolved: a candidate whose admission no stable answer of the import cycles
+//!   its namespace reaches settles ([`crate::imports::Members::unresolved`]). It is about the
+//!   namespace, then the candidate, the packages of those cycles and the imports it may enter by,
+//!   which tell apart two namespaces of one cycle. The rule cannot be decided
+//!   for it, which is what an unresolved finding says; a namespace past a limit gets the two
+//!   exclusion rules' unresolved findings above instead, as a limit says nothing about a cycle.
 
 use archforge_mof::{ClassId, Obj, PropId, Store, Uuid, Value};
 
 use crate::defaults::path_of;
 use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
-use crate::imports::{Excluded, members};
+use crate::imports::{Excluded, Unresolved, members};
 use crate::limits::Budget;
 use crate::{ELEMENT_IMPORT, PACKAGE, PACKAGE_IMPORT, VisibilityKind, element_import, namespace, package, package_import, packageable_element};
 
@@ -96,9 +101,11 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
     namespaces.sort();
     for (_, _, ns) in namespaces {
         match members(store, ns, budget) {
-            Ok(found) => out.extend(
-                found.excluded.iter().flat_map(|x| excluded(store, ns, x)).filter_map(|(rule, objs)| finding(rule, FindingStatus::Diagnostic, &objs)),
-            ),
+            Ok(found) => {
+                let excluded = found.excluded.iter().flat_map(|x| excluded(store, ns, x));
+                out.extend(excluded.filter_map(|(rule, objs)| finding(rule, FindingStatus::Diagnostic, &objs)));
+                out.extend(found.unresolved.iter().filter_map(|u| finding("ns.unresolved", FindingStatus::Unresolved, &unsettled(store, ns, u))));
+            }
             // Out of budget, a store that cannot be read, or any other refusal: unchecked.
             Err(_) => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[ns]))),
         }
@@ -120,6 +127,15 @@ fn excluded(store: &Store, ns: Obj, x: &Excluded) -> Vec<(&'static str, Vec<Obj>
     };
     let reasons = [(EXCLUSION_RULES[0], &*x.colliding), (EXCLUSION_RULES[1], &*x.shadowing)];
     reasons.into_iter().filter(|(_, by)| !by.is_empty()).map(|(rule, by)| (rule, objs(by))).collect()
+}
+
+/// What an unsettled candidate of the namespace `ns` is about: the namespace, the candidate, the
+/// packages of the cycles that leave it unsettled and the imports it may enter by. The imports
+/// tell apart two namespaces of one cycle, whose findings would otherwise name the same sources.
+fn unsettled(store: &Store, ns: Obj, u: &Unresolved) -> Vec<Obj> {
+    let routes = u.candidate.routes.iter().map(|r| r.relationship);
+    let named = std::iter::once(u.candidate.identity).chain(u.cycles.iter().copied()).chain(routes);
+    std::iter::once(ns).chain(named.filter_map(|id| store.by_uuid(id))).collect()
 }
 
 /// Whether `o` is a namespace holding an import, the only kind whose members can leave an imported
