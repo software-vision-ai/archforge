@@ -121,7 +121,13 @@ step, its name and description kept, several give `choiceRequired` with a null `
 changed, until `existing` names one, a choice that no longer joins the two refused as
 `Reason::StaleChoice` naming those that do, and none adds one (`created`); every result has `id`,
 `outcome` and `candidates`, every match only while a choice is needed and otherwise the one
-selected or none; `element.remove` (AR-698) takes a
+selected or none; with a `diagram` and its `source` and `target` nodes (AR-700), a new dependency
+gets its line there with its name in the same undo step, a match the diagram shows is `selected`
+with nothing changed, one it does not show gets its line and nothing else (`appearanceAdded`),
+every candidate then says whether the diagram showed it (`shown`), and nodes that do not show the
+client and the supplier are refused as `diagram.connect` refuses them, with nothing changed; the
+reuse step and its placement are `matches::reuse`, for any `Kind`, through
+`archforge_diagram::commands::{placement, check_line, draw_line}`; `element.remove` (AR-698) takes a
 dependency whose client or supplier is a package that goes, named or taken along by a package with
 no parent, along in the same step, with its stereotype applications and its lines, never moving
 that end onto another element, while a nested package hands up the dependencies it holds whose

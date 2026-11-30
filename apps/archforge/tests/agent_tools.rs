@@ -278,6 +278,26 @@ fn the_package_import_tool_is_listed_with_its_parameters() {
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
 
+/// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
+/// beside the client and the supplier, required, and the optional name and `existing`, an optional
+/// `diagram` and its `source` and `target` nodes, each an id.
+#[test]
+fn the_dependency_tool_lists_its_diagram_and_nodes() {
+    let all = infos().unwrap();
+    let info = all.iter().find(|c| c["id"] == "uml.dependency.add").expect("in the command table");
+    let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["client", "supplier", "name", "existing", "diagram", "source", "target"]);
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_dependency_add").expect("listed as a tool");
+    let schema = &tool["inputSchema"];
+    assert_eq!(schema["required"], json!(["client", "supplier"]));
+    for key in ["existing", "diagram", "source", "target"] {
+        assert_eq!(schema["properties"][key]["type"], "string", "{key}");
+    }
+    assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
+}
+
 /// 400-3: `uml.package-import.set` is listed to agents as `uml_package_import_set`, the import
 /// required and every other field optional, its visibility public or private; and
 /// `uml_relationship_list` takes a `package` beside its `class`, neither required, as one of the
