@@ -258,7 +258,7 @@ pub fn click(cx: &mut Ctx, d: Obj, node: Uuid, double: bool) {
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(diagram) = uuid(store, d) else { return };
-    let Some(c) = crate::uml_relate::class_of_node(store, node) else {
+    let Some(c) = crate::uml_relate::end_of_node(Relate::NAry, store, node) else {
         cx.canvas.notice = Some(tr("An n-ary association joins classes and interfaces"));
         return;
     };
@@ -509,7 +509,7 @@ fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, 
         let grid = archforge_shell_api::canvas::grid(store, notations, d);
         let (x, y) = view.to_canvas(at);
         match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
-            Some(archforge_diagram::Hit::Node(n)) if crate::uml_relate::class_of_node(store, uuid(store, n)?).is_some() => {
+            Some(archforge_diagram::Hit::Node(n)) if crate::uml_relate::end_of_node(Relate::NAry, store, uuid(store, n)?).is_some() => {
                 Some(view.rect(&archforge_diagram::grid::bounds_of(store, n)))
             }
             _ => None,
@@ -670,7 +670,7 @@ pub(crate) fn add_end(cx: &mut Ctx, node: Uuid) {
         uml.nary = None;
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let Some(c) = crate::uml_relate::class_of_node(store, node) else {
+    let Some(c) = crate::uml_relate::end_of_node(Relate::NAry, store, node) else {
         cx.canvas.notice = Some(tr("An n-ary association joins classes and interfaces"));
         return;
     };
@@ -710,7 +710,7 @@ pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid) {
     let Some(e) = store.by_uuid(end) else { return };
     let Some(a) = nary::association_of_end(store, e) else { return };
     let Some(i) = nary::ends(store, a).iter().position(|x| *x == e) else { return };
-    let Some(c) = crate::uml_relate::class_of_node(store, to_node) else {
+    let Some(c) = crate::uml_relate::end_of_node(Relate::NAry, store, to_node) else {
         cx.canvas.notice = Some(tr("An n-ary association joins classes and interfaces"));
         return;
     };

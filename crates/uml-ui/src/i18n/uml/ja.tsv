@@ -449,6 +449,12 @@ str		No return destination is available. Open a diagram from Models.	戻り先�
 str		A bound can be at most {max}.	境界は最大 {max} までです。
 str		A class realizes only an interface	クラスが実現できるのはインターフェースだけです
 str		A relationship joins two classes or interfaces	関係は 2 つのクラスまたはインターフェースを結びます
+str		A dependency joins classes, other classifiers and packages	依存はクラス、その他の分類子、パッケージを結びます
+str		An association joins classes and interfaces, never a package	関連はクラスとインターフェースを結び、パッケージは結びません
+str		A generalization joins classifiers, never a package	汎化は分類子どうしを結び、パッケージは結びません
+str		An interface realization joins a class and an interface, never a package	インターフェース実現はクラスとインターフェースを結び、パッケージは結びません
+str		A template binding joins classifiers, never a package	テンプレートバインディングは分類子を結び、パッケージは結びません
+str		A line's end moves onto a classifier, never onto a package	線の端は分類子へ移動でき、パッケージへは移動できません
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		This association class has an attribute named {name}; an end's role takes another name.	この関連クラスには {name} という属性があります。端のロールには別の名前を付けてください。
@@ -496,6 +502,7 @@ str		Directed association	有向関連
 str		Relationship kinds	関係の種類
 str		Shared	共有
 str		Drag a line end onto another class.	線の端を別のクラスへドラッグします。
+str		Drag a line end onto another class or package.	線の端を別のクラスまたはパッケージへドラッグします。
 str		Drag the class end onto another class, the interface end onto another interface.	クラス側の端を別のクラスへ、インターフェース側の端を別のインターフェースへドラッグします。
 str		End at {class}	{class} 側の端
 str		Qualifiers · {n}	限定子 · {n}
@@ -700,6 +707,7 @@ plural		{n} package	{n} 個のパッケージ
 plural		{n} attribute	{n} 個の属性
 plural		{n} operation	{n} 個の操作
 str		Interface realization: from the implementing class to its interface	インターフェース実現：実装クラスからそのインターフェースへ
+str		Dependency: from the client to the supplier, each a class or a package	依存：クライアントからサプライヤーへ、それぞれクラスまたはパッケージ
 str		Association class: between two classes, with a card of its own	関連クラス：2 つのクラスの間に、専用のカードを持つ
 str		Navigable	ナビゲーション可能
 str		On this association · {n}	この関連に · {n}

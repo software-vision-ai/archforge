@@ -449,6 +449,12 @@ str		No return destination is available. Open a diagram from Models.	No hay ning
 str		A bound can be at most {max}.	Un límite puede ser como máximo {max}.
 str		A class realizes only an interface	Una clase solo realiza una interfaz
 str		A relationship joins two classes or interfaces	Una relación une dos clases o interfaces
+str		A dependency joins classes, other classifiers and packages	Una dependencia une clases, otros clasificadores y paquetes
+str		An association joins classes and interfaces, never a package	Una asociación une clases e interfaces, nunca un paquete
+str		A generalization joins classifiers, never a package	Una generalización une clasificadores, nunca un paquete
+str		An interface realization joins a class and an interface, never a package	Una realización de interfaz une una clase y una interfaz, nunca un paquete
+str		A template binding joins classifiers, never a package	Una vinculación de plantilla une clasificadores, nunca un paquete
+str		A line's end moves onto a classifier, never onto a package	El extremo de una línea se mueve a un clasificador, nunca a un paquete
 str		Drag onto another class to move this end	Arrastre a otra clase para mover este extremo
 str		An association class does not join itself	Una clase de asociación no se une a sí misma
 str		This association class has an attribute named {name}; an end's role takes another name.	Esta clase de asociación tiene un atributo llamado {name}; el rol de un extremo necesita otro nombre.
@@ -496,6 +502,7 @@ str		Directed association	Asociación dirigida
 str		Relationship kinds	Tipos de relación
 str		Shared	Compartida
 str		Drag a line end onto another class.	Arrastre un extremo de la línea a otra clase.
+str		Drag a line end onto another class or package.	Arrastre un extremo de la línea a otra clase u otro paquete.
 str		Drag the class end onto another class, the interface end onto another interface.	Arrastre el extremo de la clase a otra clase y el extremo de la interfaz a otra interfaz.
 str		End at {class}	Extremo en {class}
 str		Qualifiers · {n}	Calificadores · {n}
@@ -700,6 +707,7 @@ plural		{n} package	{n} paquete|{n} paquetes
 plural		{n} attribute	{n} atributo|{n} atributos
 plural		{n} operation	{n} operación|{n} operaciones
 str		Interface realization: from the implementing class to its interface	Realización de interfaz: de la clase que implementa a su interfaz
+str		Dependency: from the client to the supplier, each a class or a package	Dependencia: del cliente al proveedor, cada uno una clase o un paquete
 str		Association class: between two classes, with a card of its own	Clase de asociación: entre dos clases, con una tarjeta propia
 str		Navigable	Navegable
 str		On this association · {n}	En esta asociación · {n}

@@ -269,3 +269,56 @@ fn a_turns_undo_is_off_while_a_version_shows() {
         assert!(!undo(&h), "not while a version shows");
     });
 }
+
+/// While a version shows, a package's card starts no line: selected, it has no handle to draw one,
+/// and the Relationship tool, armed anyway for a dependency and dragged from it onto a class, draws
+/// nothing and changes nothing; back in current work the selected card has its handle. In light and
+/// dark.
+#[test]
+fn a_package_card_starts_no_line_while_a_version_shows() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _rig, host, _) = chat_and_a_version(theme);
+        let store = h.state().session.as_ref().unwrap().doc();
+        let diagram = store.alive().find(|o| store.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM)).unwrap();
+        let diagram = store.uuid(diagram).unwrap();
+        let made = |h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value| {
+            archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap()["id"].as_str().unwrap().to_string()
+        };
+        let wholesale = made(&mut h, "uml.package.add", json!({ "name": "Wholesale" }));
+        let place = json!({ "diagram": diagram.to_string(), "element": wholesale, "x": 40, "y": 700, "width": 240, "height": 148 });
+        let card = made(&mut h, "diagram.place", place);
+        let earlier = rows_now(&h);
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        archforge_ui_egui::canvas::open(h.state_mut(), diagram);
+        h.run_steps(3);
+        let card = format!("workspace.canvas.node.{card}");
+        let at = rect_of(&h, &card).center();
+        click(&mut h, at);
+        h.run_steps(2);
+        assert!(!ids(&h).iter().any(|i| i.contains("canvas.adorn.")), "{theme:?}: no handle that draws a line");
+        uml_of_mut(h.state_mut()).relation = Relate::Dependency;
+        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+        let rows = rows_now(&h);
+        let class = archforge_ui_egui::chat_fixture::element(h.state(), archforge_uml::CLASS, "Customer").unwrap();
+        let class = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let c = st.by_uuid(class).unwrap();
+            let node =
+                archforge_diagram::views_of(st, c).2.into_iter().find(|n| archforge_diagram::diagram_of(st, *n) == st.by_uuid(diagram)).unwrap();
+            rect_of(&h, &format!("workspace.canvas.node.{}", st.uuid(node).unwrap())).center()
+        };
+        drag(&mut h, at, class);
+        let s = h.state();
+        assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: the version is as it was");
+        assert_eq!((s.viewing(), &s.canvas.notice, s.canvas.gesture.is_none()), (Some("c1"), &None, true), "{theme:?}: no gesture began");
+        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Select;
+        h.state_mut().back_to_current_work();
+        h.run_steps(3);
+        let at = rect_of(&h, &card).center();
+        click(&mut h, at);
+        h.run_steps(2);
+        assert!(ids(&h).iter().any(|i| i == "workspace.canvas.adorn.connect"), "{theme:?}: current work draws its handle");
+    }
+}

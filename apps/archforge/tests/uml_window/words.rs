@@ -723,3 +723,29 @@ fn the_delete_dialog_names_the_applications_in_the_chosen_language() {
     }
     archforge_ui_egui::i18n::set_language("en");
 }
+
+/// What a line joins, said where one other than a dependency starts or ends at a package, and the
+/// Relationship tool's tooltip for a dependency, in the chosen language. In light and dark.
+#[test]
+fn what_a_line_joins_at_a_package_is_said_in_the_chosen_language() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        for (kind, from, to, said) in [
+            (Relate::Generalization, "Sales", "Order", "Eine Generalisierung verbindet Klassifikatoren, nie ein Paket"),
+            (Relate::Association, "Order", "Archive", "Eine Assoziation verbindet Klassen und Schnittstellen, nie ein Paket"),
+        ] {
+            let (a, b) = (centre(&h, from), centre(&h, to));
+            relate_from(&mut h, kind, a, b);
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}: {kind:?} in German");
+        }
+        uml_of_mut(h.state_mut()).relation = Relate::Dependency;
+        let hint =
+            archforge_shell_api::kinds::DiagramKind::tool_hint(&uml_ui::UmlKind, &archforge_ui_egui::testing::cx_ref(h.state()), "relationship");
+        assert_eq!(hint.as_deref(), Some("Abhängigkeit: vom Client zum Lieferanten, jeweils eine Klasse oder ein Paket"), "{theme:?}");
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}

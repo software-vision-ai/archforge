@@ -448,6 +448,12 @@ str		No return destination is available. Open a diagram from Models.	No return d
 str		A bound can be at most {max}.	A bound can be at most {max}.
 str		A class realizes only an interface	A class realizes only an interface
 str		A relationship joins two classes or interfaces	A relationship joins two classes or interfaces
+str		A dependency joins classes, other classifiers and packages	A dependency joins classes, other classifiers and packages
+str		An association joins classes and interfaces, never a package	An association joins classes and interfaces, never a package
+str		A generalization joins classifiers, never a package	A generalization joins classifiers, never a package
+str		An interface realization joins a class and an interface, never a package	An interface realization joins a class and an interface, never a package
+str		A template binding joins classifiers, never a package	A template binding joins classifiers, never a package
+str		A line's end moves onto a classifier, never onto a package	A line's end moves onto a classifier, never onto a package
 str		Drag onto another class to move this end	Drag onto another class to move this end
 str		An association class does not join itself	An association class does not join itself
 str		This association class has an attribute named {name}; an end's role takes another name.	This association class has an attribute named {name}; an end's role takes another name.
@@ -495,6 +501,7 @@ str		Directed association	Directed association
 str		Relationship kinds	Relationship kinds
 str		Shared	Shared
 str		Drag a line end onto another class.	Drag a line end onto another class.
+str		Drag a line end onto another class or package.	Drag a line end onto another class or package.
 str		Drag the class end onto another class, the interface end onto another interface.	Drag the class end onto another class, the interface end onto another interface.
 str		End at {class}	End at {class}
 str		Qualifiers · {n}	Qualifiers · {n}
@@ -699,6 +706,7 @@ plural		{n} package	{n} package|{n} packages
 plural		{n} attribute	{n} attribute|{n} attributes
 plural		{n} operation	{n} operation|{n} operations
 str		Interface realization: from the implementing class to its interface	Interface realization: from the implementing class to its interface
+str		Dependency: from the client to the supplier, each a class or a package	Dependency: from the client to the supplier, each a class or a package
 str		Association class: between two classes, with a card of its own	Association class: between two classes, with a card of its own
 str		Navigable	Navigable
 str		On this association · {n}	On this association · {n}
