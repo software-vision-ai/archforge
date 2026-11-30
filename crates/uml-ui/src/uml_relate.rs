@@ -716,6 +716,13 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
         crate::uml_nary::reconnect_end(cx, element, to_node);
         return;
     }
+    // Dropped back on the element it joins at that end, a classifier or a package, it changes
+    // nothing and says nothing, before any rule of where an end may land is asked.
+    let ends = line.and_then(|e| archforge_uml::figures::ends(store, e));
+    let dropped_on = store.by_uuid(to_node).and_then(|n| store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref());
+    if dropped_on.is_some() && ends.map(|(a, b)| if source { a } else { b }) == dropped_on {
+        return;
+    }
     if let Some(r) = line.filter(|r| store.class_of(*r).ok() == Some(archforge_uml::INTERFACE_REALIZATION))
         && let Some((implementing, contract)) = archforge_uml::figures::ends(store, r)
     {
@@ -758,11 +765,6 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
             cx.canvas.notice = Some(why);
             return;
         }
-    }
-    let ends = line.and_then(|e| archforge_uml::figures::ends(store, e));
-    let now = ends.map(|(a, b)| if source { a } else { b });
-    if now == Some(target) {
-        return;
     }
     // A binding's ends keep the binding rules; another template needs its arguments picked (AR-131).
     if let (Some(r), Some((bound, template))) = (line.filter(|l| store.class_of(*l).ok() == Some(archforge_uml::TEMPLATE_BINDING)), ends) {

@@ -5164,6 +5164,48 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
     }
 }
 
+/// A dependency's package end dragged and let go on its own package, at the card's middle or just
+/// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
+/// class end dropped back on its class neither; let go on another package, it is refused in words.
+/// In light and dark.
+#[test]
+fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let card = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1));
+        let (from, to) = (card(&h, "Sales").center(), card(&h, "Order").center());
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let [(dependency, ..)] = dependency_ends(&h)[..] else { panic!("{theme:?}: one dependency, {:?}", h.state().canvas.notice) };
+        let sales = card(&h, "Sales");
+        for (end, onto) in
+            [("source", sales.center()), ("source", egui::pos2(sales.center().x, sales.bottom() - 6.0)), ("target", card(&h, "Order").center())]
+        {
+            let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
+            h.run();
+            let s = h.state().session.as_ref().unwrap();
+            let (revision, undo) = (s.revision(), s.undo_label().map(str::to_string));
+            let handle = rect_of(&h, &format!("workspace.canvas.line-end.{end}")).center();
+            drag(&mut h, handle, onto);
+            let s = h.state().session.as_ref().unwrap();
+            let what = format!("{theme:?}: the {end} end let go at {onto:?}");
+            assert_eq!(h.state().canvas.notice, None, "{what}: nothing said");
+            assert_eq!((s.revision(), s.undo_label().map(str::to_string)), (revision, undo), "{what}: no change, no undo step");
+            assert_eq!(dependency_ends(&h)[0].1.as_str(), "Sales", "{what}");
+        }
+        // Let go on another package, the end is still refused in words and stays.
+        let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
+        h.run();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        let (handle, archive) = (rect_of(&h, "workspace.canvas.line-end.source").center(), card(&h, "Archive").center());
+        drag(&mut h, handle, archive);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("A line's end moves onto a classifier, never onto a package"), "{theme:?}");
+        assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h)[0].1.as_str()), (revision, "Sales"), "{theme:?}");
+    }
+}
+
 /// A dependency drawn onto a class whose card lies over a package's card, the package placed after
 /// it and drawn behind it, ends at the class, the card drawn on top, not at the package. In light
 /// and dark.
