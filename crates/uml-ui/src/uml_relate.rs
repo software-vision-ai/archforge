@@ -10,7 +10,7 @@
 //! said at the canvas's top and draws nothing. A generalization dragged out of an enumeration onto
 //! empty canvas makes an enumeration, out of a data type a data type, and out of a primitive type a
 //! primitive type, the only kind each specializes. A selected
-//! line's ends drag onto another class to reconnect it.
+//! line's ends drag onto another class to reconnect it, a dependency's onto a package as well.
 //! Properties shows an association's name and both its ends (role, multiplicity, navigable,
 //! aggregation), a dependency's name and its classes, a generalization's classes, a realization's
 //! implementing class and interface.
@@ -702,11 +702,13 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
     }
 }
 
-/// Moves the source or target end of `element` to the class of `to_node`, only while the model is at
-/// `at`, the revision the drag began on; dropped back on its own class it changes nothing, and a
-/// refusal is said at the canvas's top: a realization's, a generalization's, an association's
-/// moved onto an enumeration, a data type or a primitive type, and any end moved onto a package, in
-/// the user's words.
+/// Moves the source or target end of `element` to the element of `to_node`, a classifier, or for a
+/// dependency a classifier or a package ([`moved_end`]), only while the model is at `at`, the
+/// revision the drag began on; dropped back on its own element it changes nothing, and a refusal is
+/// said at the canvas's top: a realization's, a generalization's, an association's moved onto an
+/// enumeration, a data type or a primitive type, any end but a dependency's moved onto a package,
+/// and the model's typed refusals (a dependency onto the pair another has, or onto the element at
+/// its other end), in the user's words.
 pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
     cx.canvas.notice = None;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -738,15 +740,12 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
             return;
         }
     }
-    // A moved end lands on a classifier, as an association's does, whatever the line: a package,
-    // which only a dependency joins, is refused in words, and is joined by drawing the line anew.
-    let Some(target) = end_of_node(Relate::Association, store, to_node) else {
-        cx.canvas.notice = Some(if shows_package(store, to_node) {
-            tr("A line's end moves onto a classifier, never onto a package")
-        } else {
-            tr("A relationship joins two classes or interfaces")
-        });
-        return;
+    let target = match moved_end(store, line, to_node) {
+        Ok(target) => target,
+        Err(why) => {
+            cx.canvas.notice = Some(why);
+            return;
+        }
     };
     if line.is_some_and(|l| store.class_of(l).ok() == Some(archforge_uml::ASSOCIATION))
         && let Some(why) = association_refusal(Relate::Association, store, target)
@@ -812,6 +811,20 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
         }
         Err(e) => cx.canvas.notice = Some(e),
     }
+}
+
+/// The element a moved end of `line` lands on at node `to_node`, by the line's kind, as
+/// [`end_of_node`] decides a drawn one's: a classifier or a package for a dependency, a classifier
+/// for every other line. Else why not, in the user's words: a package, which only a dependency
+/// joins, or what a dependency joins, or that a relationship joins classifiers.
+fn moved_end(store: &Store, line: Option<Obj>, to_node: Uuid) -> Result<Obj, String> {
+    let dependency = line.is_some_and(|l| store.class_of(l).ok() == Some(archforge_uml::DEPENDENCY));
+    let kind = if dependency { Relate::Dependency } else { Relate::Association };
+    end_of_node(kind, store, to_node).ok_or_else(|| match kind {
+        Relate::Dependency => joins(kind),
+        _ if shows_package(store, to_node) => tr("A line's end moves onto a classifier, never onto a package"),
+        _ => tr("A relationship joins two classes or interfaces"),
+    })
 }
 
 /// An association's ends' role and multiplicity as typed in Properties, until they are written.
@@ -1037,11 +1050,13 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         control_cx(cx, ui, &format!("workspace.properties.relationship.{}", ["from", "to"][i]), "field", field, false);
     }
     y += 17.0 + FIELD + 8.0;
-    // A realization's ends each move onto their own kind.
-    let hint = if class == Some(archforge_uml::INTERFACE_REALIZATION) {
-        tr("Drag the class end onto another class, the interface end onto another interface.")
-    } else {
-        tr("Drag a line end onto another class.")
+    // A realization's ends each move onto their own kind, a dependency's onto a package as well.
+    let hint = match class {
+        Some(c) if c == archforge_uml::INTERFACE_REALIZATION => {
+            tr("Drag the class end onto another class, the interface end onto another interface.")
+        }
+        Some(c) if c == archforge_uml::DEPENDENCY => tr("Drag a line end onto another class or package."),
+        _ => tr("Drag a line end onto another class."),
     };
     // Wrapped, so the realization's longer hint reads whole in a narrow panel.
     let said = ux::galley_rows(&paint, &hint, types::CAPTION, p.text_muted, Some(width), 3);

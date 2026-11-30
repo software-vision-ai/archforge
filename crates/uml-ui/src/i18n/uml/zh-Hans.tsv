@@ -502,6 +502,7 @@ str		Directed association	有向关联
 str		Relationship kinds	关系类型
 str		Shared	共享
 str		Drag a line end onto another class.	将线的一端拖到另一个类上。
+str		Drag a line end onto another class or package.	将线的一端拖到另一个类或包上。
 str		Drag the class end onto another class, the interface end onto another interface.	将类一端拖到另一个类上，将接口一端拖到另一个接口上。
 str		End at {class}	{class} 端
 str		Qualifiers · {n}	限定符 · {n}

@@ -501,6 +501,7 @@ str		Directed association	Directed association
 str		Relationship kinds	Relationship kinds
 str		Shared	Shared
 str		Drag a line end onto another class.	Drag a line end onto another class.
+str		Drag a line end onto another class or package.	Drag a line end onto another class or package.
 str		Drag the class end onto another class, the interface end onto another interface.	Drag the class end onto another class, the interface end onto another interface.
 str		End at {class}	End at {class}
 str		Qualifiers · {n}	Qualifiers · {n}

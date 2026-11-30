@@ -5166,8 +5166,9 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
 
 /// A dependency's package end dragged and let go on its own package, at the card's middle or just
 /// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
-/// class end dropped back on its class neither; let go on another package, it is refused in words.
-/// In light and dark.
+/// class end dropped back on its class neither; let go on another package, it moves there, while an
+/// association's end let go on a package is still refused in words, and its Properties say it moves
+/// onto a class. In light and dark.
 #[test]
 fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
     use uml_relate::Relate;
@@ -5194,15 +5195,171 @@ fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
             assert_eq!((s.revision(), s.undo_label().map(str::to_string)), (revision, undo), "{what}: no change, no undo step");
             assert_eq!(dependency_ends(&h)[0].1.as_str(), "Sales", "{what}");
         }
-        // Let go on another package, the end is still refused in words and stays.
+        // Let go on another package, the dependency's end moves there, one step.
         let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
         h.run();
         let revision = h.state().session.as_ref().unwrap().revision();
         let (handle, archive) = (rect_of(&h, "workspace.canvas.line-end.source").center(), card(&h, "Archive").center());
         drag(&mut h, handle, archive);
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}");
+        assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h)[0].1.as_str()), (revision + 1, "Archive"), "{theme:?}");
+        // An association's end let go on a package is refused in words and stays.
+        let (order, customer) = (card(&h, "Order").center(), card(&h, "Customer").center());
+        relate_from(&mut h, Relate::Association, order, customer);
+        let revision = h.state().session.as_ref().unwrap().revision();
+        let (handle, sales) = (rect_of(&h, "workspace.canvas.line-end.target").center(), card(&h, "Sales").center());
+        drag(&mut h, handle, sales);
         assert_eq!(h.state().canvas.notice.as_deref(), Some("A line's end moves onto a classifier, never onto a package"), "{theme:?}");
-        assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h)[0].1.as_str()), (revision, "Sales"), "{theme:?}");
+        assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: the association's end stays");
+        assert!(painted(&h).iter().any(|t| t == "Drag a line end onto another class."), "{theme:?}: Properties says where it moves");
+    }
+}
+
+/// The root's diagram of [`package_ends`] and a second one, Overview, showing the same four, with
+/// the dependencies `uses` from Order to Customer and `feeds` from Order to Sales drawn on both: the
+/// harness, each element and node on the root's diagram by name, and each dependency's id.
+fn reconnect_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections::BTreeMap<&'static str, (String, String)>, [String; 2]) {
+    let (mut h, made) = package_ends(theme);
+    let top = h.state().canvas.active.unwrap().to_string();
+    let root = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
+    };
+    let overview =
+        owning_path_made(&mut h, "diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root, "name": "Overview" }));
+    for (i, (element, _)) in made.values().enumerate() {
+        owning_path_made(&mut h, "diagram.place", serde_json::json!({ "diagram": overview, "element": element, "x": 300 * i, "y": 40 }));
+    }
+    let [uses, feeds] = [("uses", "Customer"), ("feeds", "Sales")].map(|(name, supplier)| {
+        let params = serde_json::json!({ "client": made["Order"].0, "supplier": made[supplier].0, "name": name });
+        owning_path_made(&mut h, "uml.dependency.add", params)
+    });
+    for d in [&top, &overview] {
+        h.state_mut().session.as_mut().unwrap().execute("diagram.connect-all", &serde_json::json!({ "diagram": d })).unwrap();
+    }
+    h.run();
+    (h, made, [uses, feeds])
+}
+
+/// Selects the line of `relationship` and drags its `end` handle to `to`.
+fn drag_end(h: &mut Harness<'static, Shell>, relationship: &str, end: &str, to: egui::Pos2) {
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [relationship] })).unwrap();
+    h.state_mut().canvas.notice = None;
+    h.run();
+    let handle = rect_of(h, &format!("workspace.canvas.line-end.{end}")).center();
+    drag(h, handle, to);
+}
+
+/// The client and supplier of `dependency` by name, and those of its line on each diagram that
+/// shows it.
+fn dependency_and_lines(h: &Harness<'static, Shell>, dependency: &str) -> ((String, String), Vec<(String, String)>) {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let d = st.by_uuid(archforge_mof::Uuid::parse(dependency).unwrap()).unwrap();
+    let (client, supplier) = archforge_uml::figures::ends(st, d).unwrap();
+    let name_at = |e, end| {
+        archforge_core::name_of(st, st.get(st.get(e, end).unwrap().as_ref().unwrap(), archforge_diagram::node::ELEMENT).unwrap().as_ref().unwrap())
+    };
+    let lines = archforge_diagram::views_of(st, d)
+        .1
+        .into_iter()
+        .map(|e| (name_at(e, archforge_diagram::edge::SOURCE), name_at(e, archforge_diagram::edge::TARGET)));
+    ((archforge_core::name_of(st, client), archforge_core::name_of(st, supplier)), lines.collect())
+}
+
+/// A dependency's end dragged from a class onto a package and from a package onto a class, at
+/// either end, moves there as one undo step, nothing said, and its line follows on every diagram
+/// that shows it; Undo puts the end and both lines back, Redo moves them again. Properties says its
+/// ends move onto a class or a package. In light and dark.
+#[test]
+fn a_dependencys_end_moves_between_classes_and_packages_as_one_step_its_line_following_on_every_diagram() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made, [uses, _]) = reconnect_sample(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let mut was = pair("Order", "Customer");
+        for (end, onto) in [("target", "Archive"), ("source", "Sales"), ("source", "Order"), ("target", "Customer")] {
+            let what = format!("{theme:?}: the {end} end onto {onto}");
+            let revision = h.state().session.as_ref().unwrap().revision();
+            let to = centre(&h, onto);
+            drag_end(&mut h, &uses, end, to);
+            let now = if end == "source" { pair(onto, &was.1) } else { pair(&was.0, onto) };
+            assert_eq!(h.state().canvas.notice, None, "{what}");
+            assert!(painted(&h).iter().any(|t| t == "Drag a line end onto another class or package."), "{what}: Properties says where it moves");
+            assert_eq!(dependency_and_lines(&h, &uses), (now.clone(), vec![now.clone(), now.clone()]), "{what}: both lines follow");
+            let s = h.state().session.as_ref().unwrap();
+            assert_eq!((s.undo_label(), s.revision()), (Some("Reconnect relationship"), revision + 1), "{what}: one undo step");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!(dependency_and_lines(&h, &uses), (was.clone(), vec![was.clone(), was.clone()]), "{what}: Undo puts it back");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+            assert_eq!(dependency_and_lines(&h, &uses).0, now, "{what}: Redo moves it again");
+            was = now;
+        }
+    }
+}
+
+/// A dependency's end moved onto the pair another dependency has is refused as that connection,
+/// named; onto the element at its other end, a class or a package, as depending on itself, in
+/// English and German; onto a note, with what a dependency joins; let go on empty canvas it cancels,
+/// with no chooser and no undo step. Each changes nothing. In light and dark.
+#[test]
+fn a_dependencys_end_moved_onto_a_taken_pair_or_its_other_end_is_refused_in_words_and_an_empty_drop_cancels() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made, [uses, feeds]) = reconnect_sample(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let unchanged = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.revision(), s.undo_label().map(str::to_string), dependency_and_lines(h, &uses), dependency_and_lines(h, &feeds))
+        };
+        let before = unchanged(&h);
+        let to = centre(&h, "Sales");
+        drag_end(&mut h, &uses, "target", to);
+        let said = "This connection already exists: the dependency feeds. Select the existing relationship.";
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t == said), "{theme:?}: said at the canvas's top");
+        assert_eq!(unchanged(&h), before, "{theme:?}: onto the pair feeds has");
+        for language in ["en", "de"] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            for (line, end, onto, kind) in [(&uses, "target", "Order", "a class"), (&feeds, "source", "Sales", "a package")] {
+                let to = centre(&h, onto);
+                drag_end(&mut h, line, end, to);
+                let what = archforge_ui_egui::i18n::tr_ctx("refusal", kind);
+                let what: String = what.chars().take(1).flat_map(char::to_uppercase).chain(what.chars().skip(1)).collect();
+                let said = archforge_ui_egui::i18n::fmt(&archforge_ui_egui::i18n::tr("{what} cannot depend on itself."), &[("what", &what)]);
+                if language == "de" {
+                    assert!(!said.contains("cannot depend"), "{theme:?}: the catalogue has it in German, {said}");
+                }
+                assert_eq!(h.state().canvas.notice.as_deref(), Some(said.as_str()), "{theme:?}, {language}: {end} onto {onto}");
+                assert_eq!(unchanged(&h), before, "{theme:?}, {language}: {end} onto {onto} changes nothing");
+            }
+        }
+        h.state_mut().state.language = "en".into();
+        archforge_ui_egui::i18n::set_language("en");
+        h.run();
+        // Onto a note, which no line joins: what a dependency joins is said.
+        let top = h.state().canvas.active.unwrap().to_string();
+        let note = owning_path_made(&mut h, "diagram.note", serde_json::json!({ "diagram": top, "x": 900, "y": 300, "text": "A note" }));
+        let before = unchanged(&h);
+        let at = h.state().session.as_ref().unwrap().token();
+        let (line, note) = (archforge_mof::Uuid::parse(&uses).unwrap(), archforge_mof::Uuid::parse(&note).unwrap());
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::reconnect(cx, line, false, note, at));
+        h.run();
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("A dependency joins classes, other classifiers and packages"), "{theme:?}");
+        assert_eq!(unchanged(&h), before, "{theme:?}: onto a note changes nothing");
+        let empty = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
+        assert!(made.values().all(|(_, node)| !rect_of(&h, &format!("workspace.canvas.node.{node}")).contains(empty)), "{theme:?}: on no card");
+        drag_end(&mut h, &feeds, "target", empty);
+        let c = &h.state().canvas;
+        assert_eq!(
+            (c.notice.as_deref(), c.popover.is_none(), c.menu.is_none(), c.rename.is_none()),
+            (None, true, true, true),
+            "{theme:?}: no chooser"
+        );
+        assert!(c.gesture.is_none(), "{theme:?}: the drag ended");
+        assert_eq!(unchanged(&h), before, "{theme:?}: an empty drop changes nothing");
     }
 }
 
