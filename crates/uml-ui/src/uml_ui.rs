@@ -1594,6 +1594,7 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::OPAQUE_EXPRESSION,
     archforge_uml::OPERATION,
     archforge_uml::PACKAGE,
+    archforge_uml::PACKAGE_IMPORT,
     archforge_uml::PARAMETER,
     archforge_uml::PRIMITIVE_TYPE,
     archforge_uml::PROFILE,

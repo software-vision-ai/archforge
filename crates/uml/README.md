@@ -110,7 +110,8 @@ only a primitive type, each specialized only by its own kind, a built-in type sp
 and none of them joins an association; `uml.dependency.add` (AR-696): a client depends on a
 supplier, each a package or a classifier of the model in any mix, never the UML library or a
 metaclass; a package client owns the dependency, a classifier client's home package does
-otherwise; any other end refused typed as `Reason::WrongEnd`, an element depending on itself as
+otherwise; any other end refused typed as `Reason::WrongEnd`, a template parameter's classifier
+among them with the kind `template parameter`, an element depending on itself as
 `DependsOnItself`, and a cycle of dependencies allowed; two ends, no dependency on itself and
 both ends in one model are Archforge's rules, not UML's; a dependency of just that client and
 supplier already, matched by `matches::existing_matches` (`Kind`, `candidate_json`; AR-699) by
@@ -139,7 +140,14 @@ relationship's checks it only when given, and one whose moved end makes it join 
 and supplier another dependency of just those two ends joins is refused as
 `Reason::ConnectionExists`, naming that one, never merged, while one dropped back on the end it has,
 its revision and kept ends checked, changes nothing in the model and is selected (AR-697); and
-`uml.relationship.rename` is open while a classifier or a package exists; `uml.realization.add`: a class
+`uml.relationship.rename` is open while a classifier or a package exists; `uml.package-import.add` (AR-589,
+`package_relationships::{specs, IMPORT_VISIBILITIES}`): a package imports another package of the model, publicly
+(`«import»`) or privately (`«access»`), the visibility required and none other, only on the `expected_revision` read
+(`StaleRevision` otherwise); the PackageImport is held by the importing package (`Namespace::packageImport`), selected,
+one undo step, and answered with its id, both packages and its visibility; any other end refused as a dependency's is
+(`relations::model_end`: `Reason::WrongEnd`, `UmlOwn`, outside the model), a package importing itself as
+`Reason::Itself`; imports are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
+commands take none; `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
 through `element.remove`; `uml.association-class.add` (AR-125): one AssociationClass between two

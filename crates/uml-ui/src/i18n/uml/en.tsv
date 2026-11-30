@@ -479,6 +479,7 @@ str		Aggregation	Aggregation
 str		Association	Association
 str		Composite	Composite
 str		Dependency	Dependency
+str		Package import	Package import
 str		The other end has an aggregation already: only the part's end has one.	The other end has an aggregation already: only the part's end has one.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.
 str		This end is a composition's whole, which allows one at most.	This end is a composition's whole, which allows one at most.

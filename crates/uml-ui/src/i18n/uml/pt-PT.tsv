@@ -480,6 +480,7 @@ str		Aggregation	Agregação
 str		Association	Associação
 str		Composite	Composta
 str		Dependency	Dependência
+str		Package import	Importação de pacote
 str		The other end has an aggregation already: only the part's end has one.	A outra ponta já tem uma agregação: só a ponta da parte tem uma.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	O todo de uma composição admite no máximo um: defina primeiro a multiplicidade da outra ponta como 1 ou 0..1.
 str		This end is a composition's whole, which allows one at most.	Esta ponta é o todo de uma composição, que admite no máximo um.

@@ -1,0 +1,313 @@
+//! Relating packages through the engine (AR-589): a package imports another publicly or privately,
+//! the import held by the importing package with its visibility, as one undo step; every wrong end,
+//! a package importing itself, a visibility that is no import's and a stale revision refused with
+//! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
+//! classifier relationships; the sweep.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::ProjectView;
+use archforge_engine::testing::sweep_with;
+use archforge_engine::{End, EngineError, Options, Reason, Session};
+use archforge_mof::{CompositeSlabs, Store, Uuid, Value};
+use archforge_uml::{ALONE, PACKAGE_IMPORT, namespace, package_import, registry};
+use serde_json::{Value as Json, json};
+type S = Session<Store, ProjectView>;
+
+/// A store over the core, the diagrams and UML, its ids counted up from `start` so two stores never
+/// share one.
+fn store(start: u64) -> Store {
+    let mut n: u64 = start;
+    let ids = Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    });
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = archforge_diagram::with_slabs(
+        CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .unwrap()
+            .with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default()))
+            .unwrap(),
+    )
+    .unwrap();
+    Store::new(universe, Box::new(slabs), ids)
+}
+
+/// A session over `st`.
+fn over(st: Store) -> S {
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// A session over a store with the project's Model.
+fn session() -> S {
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    over(st)
+}
+
+/// Runs `cmd`, which must succeed, and gives the id it made or named.
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// The tables and junctions of the core, the diagrams and UML, as a project stores them.
+fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
+    (
+        archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
+        archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect(),
+    )
+}
+
+/// The session's model as the rows it would save.
+fn snapshot(s: &S) -> String {
+    let (tables, junctions) = tables();
+    format!("{:?}", archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap())
+}
+
+/// The session's model as the rows it would save, its revision and its undo step's name.
+fn state(s: &S) -> (String, archforge_engine::Revision, Option<String>) {
+    (snapshot(s), s.token(), s.undo_label().map(str::to_string))
+}
+
+/// The revision `s` is at, as `expected_revision` takes it.
+fn token(s: &S) -> Json {
+    let at = s.token();
+    json!({ "history": at.history, "revision": at.revision })
+}
+
+/// The element with the id `id`.
+fn obj(s: &S, id: &str) -> archforge_mof::Obj {
+    s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+/// The parameters of `uml.package-import.add` from `importing` to `imported` with `visibility`, on
+/// the revision `s` is at.
+fn import(s: &S, importing: &str, imported: &str, visibility: &str) -> Json {
+    json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": token(s) })
+}
+
+/// Imports `imported` into `importing` with `visibility`, which must succeed, and gives the import's id.
+fn add(s: &mut S, importing: &str, imported: &str, visibility: &str) -> String {
+    let p = import(s, importing, imported, visibility);
+    run(s, "uml.package-import.add", p)
+}
+
+/// What the import `i` holds: the package that holds it and under which property, its importing
+/// namespace, its imported package and its visibility's index.
+fn stored(s: &S, i: archforge_mof::Obj) -> (Option<(archforge_mof::Obj, archforge_mof::PropId)>, Value, Value, Value) {
+    let st = s.doc();
+    (
+        st.container(i).unwrap(),
+        st.get(i, package_import::IMPORTING_NAMESPACE).unwrap(),
+        st.get(i, package_import::IMPORTED_PACKAGE).unwrap(),
+        st.get(i, package_import::VISIBILITY).unwrap(),
+    )
+}
+
+/// A public and a private import are each held by their importing package, naming the imported
+/// package, with their visibility stored and answered; each is one undo step named for the command,
+/// the new import selected: Undo takes it away and leaves the rows as before, Redo brings it back
+/// as it was.
+#[test]
+fn a_public_and_a_private_import_are_held_by_the_importer_as_one_undo_step_each() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (importing, imported, visibility, index) in [(&sales, &shared, "public", 0), (&billing, &sales, "private", 1)] {
+        let before = snapshot(&s);
+        let p = import(&s, importing, imported, visibility);
+        let out = s.execute("uml.package-import.add", &p).unwrap().value;
+        let id = out["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            out,
+            json!({ "id": id, "importing_package": importing, "imported_package": imported, "visibility": visibility }),
+            "{visibility}: its id, ends and visibility"
+        );
+        let (i, importer, target) = (obj(&s, &id), obj(&s, importing), obj(&s, imported));
+        assert_eq!(s.doc().class_of(i).unwrap(), PACKAGE_IMPORT);
+        let held = (Some((importer, namespace::PACKAGE_IMPORT)), Value::Ref(importer), Value::Ref(target), Value::Enum(index));
+        assert_eq!(stored(&s, i), held, "{visibility}: held by the importer, naming the imported package");
+        assert_eq!(s.view().selection, vec![i], "{visibility}: the new import selected");
+        assert_eq!(s.undo_label(), Some("Add package import"), "{visibility}: one step, named for the command");
+        let after = snapshot(&s);
+        s.undo().unwrap();
+        assert!(!s.doc().is_alive(i), "{visibility}: Undo takes the import away");
+        assert_eq!(snapshot(&s), before, "{visibility}: undone, the rows are as before");
+        s.redo().unwrap();
+        assert_eq!((snapshot(&s), stored(&s, i)), (after, held), "{visibility}: redone, as it was");
+    }
+}
+
+/// Every wrong end is refused, typed as the dependency's are: a class, a profile or a diagram at
+/// either end as the wrong end, UML's own library and a metaclass as UML's own; a package importing
+/// itself is refused as `Itself`; a removed package, an id of nothing and a package outside the
+/// model are refused as for a dependency, naming the parameter. A visibility that is no import's,
+/// protected or package, is no choice of the parameter. Nothing changes and no undo step is
+/// recorded.
+#[test]
+fn every_wrong_end_a_self_import_and_another_visibility_are_refused_with_nothing_recorded() {
+    let mut s = session();
+    let [sales, shared, gone] = ["Sales", "Shared", "Gone"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let entity = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    let metaclass = s.doc().uuid(archforge_uml::profiles::extensions(s.doc(), obj(&s, &entity))[0].metaclass).unwrap().to_string();
+    let library = s.doc().uuid(archforge_uml::profiles::library(s.doc()).unwrap()).unwrap().to_string();
+    run(&mut s, "element.remove", json!({ "ids": [gone] }));
+    let wrong = |end, kind| Some(Reason::WrongEnd { relationship: "package import", end, kind });
+    let cases = [
+        (order.as_str(), shared.as_str(), "importing_package", wrong(End::Source, "class"), "a package import here joins packages only"),
+        (sales.as_str(), order.as_str(), "imported_package", wrong(End::Target, "class"), "is a class"),
+        (profile.as_str(), shared.as_str(), "importing_package", wrong(End::Source, "profile"), "is a profile"),
+        (sales.as_str(), profile.as_str(), "imported_package", wrong(End::Target, "profile"), "is a profile"),
+        (sales.as_str(), diagram.as_str(), "imported_package", wrong(End::Target, "element"), "joins packages only"),
+        (library.as_str(), shared.as_str(), "importing_package", Some(Reason::UmlOwn { metaclass: None }), ""),
+        (sales.as_str(), metaclass.as_str(), "imported_package", Some(Reason::UmlOwn { metaclass: Some("Class".into()) }), ""),
+        (sales.as_str(), sales.as_str(), "imported_package", Some(Reason::Itself { relationship: "package import", kind: "package" }), "itself"),
+        (gone.as_str(), shared.as_str(), "importing_package", None, "there is no element"),
+        (sales.as_str(), "nope", "imported_package", None, "is not an id"),
+    ];
+    for (importing, imported, key, want, said) in cases {
+        let before = state(&s);
+        let p = import(&s, importing, imported, "public");
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), &error.reason), (Some(key), &want), "{p}: {}", error.message);
+        assert!(error.message.contains(said), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    for visibility in ["protected", "package", "Public"] {
+        let before = state(&s);
+        let p = import(&s, &sales, &shared, visibility);
+        let refused = s.execute("uml.package-import.add", &p);
+        assert!(
+            matches!(&refused, Err(EngineError::NotAChoice { key, choices }) if key == "visibility" && *choices == ["public", "private"]),
+            "{visibility}: {refused:?}"
+        );
+        assert_eq!(state(&s), before, "{visibility}: nothing changed and no undo step");
+    }
+    // A package outside the project's model, as a loaded document may hold it, at either end.
+    let mut st = store(1000);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let [inside, stray] = [(); 2].map(|_| st.create(archforge_uml::PACKAGE).unwrap());
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(inside)).unwrap();
+    let [inside, stray] = [inside, stray].map(|o| st.uuid(o).unwrap().to_string());
+    let mut s = over(st);
+    for (importing, imported, key) in [(&inside, &stray, "imported_package"), (&stray, &inside, "importing_package")] {
+        let before = state(&s);
+        let p = import(&s, importing, imported, "private");
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some(key), "{p}");
+        assert!(error.message.ends_with("is outside this project's model; a package import here joins elements of one model"), "{}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+}
+
+/// A template parameter's classifier, the `element` `uml.template-parameter.add` answers, of every
+/// kind a parameter takes, is refused at either end of an import as the wrong end, typed with the
+/// kind "template parameter", in the sentence every wrong end has, with nothing changed and no
+/// undo step.
+#[test]
+fn a_template_parameter_s_classifier_at_either_end_is_refused_as_the_wrong_end() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let holder = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Box" }));
+    for (i, kind) in ["class", "interface", "data-type", "enumeration", "primitive-type"].into_iter().enumerate() {
+        let name = format!("T{i}");
+        let p = json!({ "classifier": holder, "name": name, "kind": kind });
+        let out = s.execute("uml.template-parameter.add", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        let element = out.value["element"].as_str().unwrap().to_string();
+        for (importing, imported, key, end) in [
+            (element.as_str(), sales.as_str(), "importing_package", End::Source),
+            (sales.as_str(), element.as_str(), "imported_package", End::Target),
+        ] {
+            let before = state(&s);
+            let p = import(&s, importing, imported, "public");
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+            let want = Reason::WrongEnd { relationship: "package import", end, kind: "template parameter" };
+            assert_eq!((error.key.as_deref(), error.reason), (Some(key), Some(want)), "{kind} {p}: {}", error.message);
+            let said = format!("{element} is the template parameter {name} of Box; a package import here joins packages only");
+            assert_eq!(error.message, said, "{kind} {p}");
+            assert_eq!(state(&s), before, "{kind} {p}: nothing changed and no undo step");
+        }
+    }
+}
+
+/// An import is made only on the revision its caller read: another revision, or none, is refused
+/// as stale before its ends are looked at, with nothing changed and no undo step; on the revision
+/// read it is made.
+#[test]
+fn an_import_on_another_revision_or_none_is_refused_as_stale() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let read = token(&s);
+    run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let current = s.token();
+    let stale = Some(archforge_engine::Revision { history: read["history"].as_u64().unwrap(), revision: read["revision"].as_u64().unwrap() });
+    for (revision, expected) in [(read, stale), (Json::Null, None)] {
+        let before = state(&s);
+        // An unknown imported package too: the revision is what is refused.
+        let p = json!({ "importing_package": sales, "imported_package": "nope", "visibility": "public", "expected_revision": revision });
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some("expected_revision"), "{p}");
+        assert_eq!(error.reason, Some(Reason::StaleRevision { expected, current }), "{p}");
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let p = import(&s, &sales, &shared, "public");
+    assert!(s.execute("uml.package-import.add", &p).is_ok(), "on the revision read");
+}
+
+/// Imports saved as rows and read back are the same imports: each held by its importing package,
+/// naming its imported package, with its visibility, and the rows the same.
+#[test]
+fn imports_come_back_from_their_rows_with_their_ends_and_visibility() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let public = add(&mut s, &sales, &shared, "public");
+    let private = add(&mut s, &billing, &shared, "private");
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1000);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let back = over(st);
+    assert_eq!(snapshot(&back), snapshot(&s), "the same rows");
+    for (i, importing, visibility) in [(&public, &sales, 0), (&private, &billing, 1)] {
+        let importer = obj(&back, importing);
+        let held = (Some((importer, namespace::PACKAGE_IMPORT)), Value::Ref(importer), Value::Ref(obj(&back, &shared)), Value::Enum(visibility));
+        assert_eq!(stored(&back, obj(&back, i)), held, "{i}");
+    }
+}
+
+/// Imports are package relationships, not among the classifier ones: `uml.relationship.reconnect`
+/// takes no import, with nothing changed.
+#[test]
+fn imports_are_package_relationships_and_reconnect_takes_none() {
+    assert_eq!(archforge_uml::PACKAGE_RELATIONSHIPS, [PACKAGE_IMPORT]);
+    assert!(archforge_uml::PACKAGE_RELATIONSHIPS.iter().all(|c| !archforge_uml::is_relationship(*c)), "kept apart");
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let i = add(&mut s, &sales, &shared, "public");
+    let before = state(&s);
+    let p = json!({ "relationship": i, "end": "target", "class": billing, "expected_revision": token(&s) });
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.relationship.reconnect", &p) else { panic!("{p} is refused") };
+    assert_eq!(error.key.as_deref(), Some("relationship"), "{}", error.message);
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+}
+
+/// The sweep over a model with an import: no command panics, takes too long or changes anything
+/// when it refuses.
+#[test]
+fn the_sweep_over_a_model_with_an_import_finds_nothing() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let i = add(&mut s, &sales, &shared, "private");
+    let calls = sweep_with(&mut s, &[sales.as_str(), shared.as_str(), order.as_str(), i.as_str(), "not-an-id"], |st| {
+        let (tables, junctions) = tables();
+        format!("{:?}", archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap())
+    })
+    .unwrap();
+    assert!(calls > 100, "{calls}");
+}

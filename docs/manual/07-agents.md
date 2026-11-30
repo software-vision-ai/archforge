@@ -675,9 +675,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the id of a package or of a class, an interface, an enumeration, a data type, a primitive type
   or an association class, in any mix, with an optional `name`. A package client owns the
   dependency; for a classifier client, the classifier's package owns it. Anything else at either
-  end, such as an attribute, a comment, a diagram or a profile, is refused as the wrong end and
-  changes nothing, as are UML's own library and metaclasses, a template parameter's own
-  classifier and a package outside the model. An element cannot depend on itself, while a cycle
+  end, such as an attribute, a comment, a diagram, a profile or a template parameter's own
+  classifier (the `element` `uml_template_parameter_add` answers), is refused as the wrong end and
+  changes nothing, as are UML's own library and metaclasses and a package outside the model. An
+  element cannot depend on itself, while a cycle
   of dependencies is allowed. Two ends, no dependency on itself and both ends in one model are
   Archforge's own rules, not UML's. A dependency that already joins that client alone to that
   supplier alone is reused, never repeated: this is a change from earlier versions, where a second
@@ -732,6 +733,19 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   dependency: the two are never merged into one, so select that one instead. Like the two ends and no dependency on itself,
   this is Archforge's rule, not UML's. `uml_relationship_rename` renames a dependency between packages in a project with no
   classifier.
+- **Package imports**: `uml_package_import_add` makes the package `importing_package` import the
+  package `imported_package`, with `visibility` `public` («import»: the imported members pass on
+  to what imports the importing package) or `private` («access»: they stay with it); protected,
+  package or any other word is refused before anything runs. It needs `expected_revision`, as
+  `inspect_document` gives it, and is refused without it, with null or with another revision.
+  Both ends are packages of the model: a classifier, a template parameter's own classifier (the
+  `element` `uml_template_parameter_add` answers), a profile or a diagram is refused as the wrong
+  end; a package outside the model, a removed package or an id of nothing is refused
+  naming its parameter, as for a dependency; UML's own library and its metaclasses are refused
+  as UML's own; and a package cannot import itself. The importing package holds the import; the new import is
+  selected and is one undo step. It answers the import's `id`, `importing_package`,
+  `imported_package` and `visibility`. Each call adds an import, also between two packages one
+  import joins already.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

@@ -58,13 +58,20 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
 /// The live element the id under `key` names, of whatever class; never a template parameter's
 /// classifier, which is its template's own (AR-130).
 pub(crate) fn element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
-    let id = text(p, key);
-    let Some(uuid) = Uuid::parse(id) else { return Err(refuse(key, format!("{:?} is not an id", short(id)))) };
-    let obj = store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))?;
+    let obj = live_element_of(store, p, key)?;
     match crate::templates::parameter_element_problem(store, obj) {
         Some(why) => Err(refuse(key, why)),
         None => Ok(obj),
     }
+}
+
+/// The live element the id under `key` names, of whatever class, a template parameter's classifier
+/// included: for a check that refuses that one in its own words, as a relationship's end check
+/// does ([`crate::relations::model_end`]). An id that is none, or names nothing live, is refused.
+pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
+    let id = text(p, key);
+    let Some(uuid) = Uuid::parse(id) else { return Err(refuse(key, format!("{:?} is not an id", short(id)))) };
+    store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))
 }
 
 /// The element the id under `key` names, of `class` (`what` names it in a refusal).
