@@ -190,8 +190,9 @@ impl Members {
     }
 }
 
-/// The members of `namespace`: its candidates, each compared once with every other that shares a
-/// name with it, at one unit of `budget` a comparison, after the units its candidates cost.
+/// The members of `namespace`: its candidates, each compared with every other once for each name
+/// they share, at one unit of `budget` a comparison, a repeated one included, after the units its
+/// candidates cost; the work counted is the work done.
 pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Members, CandidatesError> {
     let found = gathered(store, namespace, budget)?;
     // Only candidates that share a name can be indistinguishable: they are compared by name, each
@@ -204,15 +205,12 @@ pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Mem
     }
     let mut colliding = vec![BTreeSet::new(); found.len()];
     let mut shadowing = vec![BTreeSet::new(); found.len()];
-    let mut compared = BTreeSet::new();
     for indices in by_name.values() {
         for (at, &a) in indices.iter().enumerate() {
             // UML-I1: each identity is one candidate, so only distinct identities are compared, a
-            // lone one with none; a pair sharing several names is compared once.
+            // lone one with none. A pair sharing several names is compared, and charged, once for
+            // each; a repeat records nothing new.
             for &b in indices.iter().skip(at.saturating_add(1)) {
-                if !compared.insert((a, b)) {
-                    continue;
-                }
                 budget.spend(1)?;
                 let (Some((a_class, a_member)), Some((b_class, b_member))) = (found.get(a), found.get(b)) else { continue };
                 if !related(store.universe(), *a_class, *b_class) {

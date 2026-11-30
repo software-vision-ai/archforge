@@ -333,24 +333,30 @@ fn metaclass_conformance_in_either_direction_decides_distinguishability() {
     assert_eq!(out, [(id(10), &[id(12)][..]), (id(12), &[id(10)][..]), (id(13), &[id(14)][..]), (id(14), &[id(13)][..])]);
 }
 
-/// Admission spends one unit for each pair of candidates that share a name, once however many
-/// names they share, after the candidates' own steps: X and Y, both imported as Cash and Amount,
-/// cost four steps and one comparison.
+/// Admission spends one unit for each comparison it makes, after the candidates' own steps: X, Y
+/// and Z, each imported as Cash and as Amount, cost six steps, and their three pairs are compared
+/// once for each of the two names, six units; the result is the same as for one name.
 #[test]
-fn admission_compares_each_pair_once_from_the_requests_budget() {
+fn admission_spends_one_unit_a_comparison_from_the_requests_budget() {
     let mut st = bare();
     let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
-    let x = class_in(&mut st, 10, "X", shared, true);
-    let y = class_in(&mut st, 11, "Y", shared, true);
-    for (n, element, alias) in [(20, x, "Cash"), (21, x, "Amount"), (22, y, "Cash"), (23, y, "Amount")] {
-        element_import(&mut st, n, sales, element, Some(alias), true);
+    let mut n = 20;
+    for (m, name) in [(10, "X"), (11, "Y"), (12, "Z")] {
+        let element = class_in(&mut st, m, name, shared, true);
+        for alias in ["Cash", "Amount"] {
+            element_import(&mut st, n, sales, element, Some(alias), true);
+            n += 1;
+        }
     }
     let mut budget = Budget::new();
-    budget.spend(MAX_WORK - 5).unwrap();
-    assert_eq!(members(&st, sales, &mut budget).map(|found| found.excluded.len()), Ok(2));
+    budget.spend(MAX_WORK - 12).unwrap();
+    let found = members(&st, sales, &mut budget).unwrap();
     assert_eq!(budget.spent(), MAX_WORK);
+    let out: Vec<_> = found.excluded.iter().map(|out| (out.candidate.identity, &*out.colliding)).collect();
+    assert_eq!(out, [(id(10), &[id(11), id(12)][..]), (id(11), &[id(10), id(12)][..]), (id(12), &[id(10), id(11)][..])]);
+    // One unit short, the last comparison is refused.
     let mut short = Budget::new();
-    short.spend(MAX_WORK - 4).unwrap();
+    short.spend(MAX_WORK - 11).unwrap();
     let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
     assert_eq!(members(&st, sales, &mut short), Err(CandidatesError::Limit(reached)));
 }
