@@ -1275,6 +1275,15 @@ elements, for example because an agent changed it meanwhile, the drop is refused
 nothing: drag the end again. If you drop it on the element it already joins at that end, or on
 empty canvas, nothing happens.
 
+Select a dependency, and **Properties** shows its **Client**, the element that depends, and its
+**Supplier**, the one it depends on. Each reads as its kind and name, *Package · Sales*, with its
+path under it: the packages it sits in and, for a nested classifier, the classifiers that nest it,
+*Commerce platform › Sales*. So two elements of one name in two packages read apart. A long path is
+cut from its front, so the element's own name shows; point at it to read it whole. When an end
+moves to another package, its path follows, and the dependency keeps that end.
+
+<!-- picture: workspace-dependency light | Sales's dependency on CurrencyConverter selected; Properties shows its Name, its Client Package · Sales with the path Commerce platform › Sales, and its Supplier Class · CurrencyConverter with its path Commerce platform › Shared › CurrencyConverter cut from its front to … › Shared › CurrencyConverter -->
+
 ### What each line can join
 
 When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas. Only

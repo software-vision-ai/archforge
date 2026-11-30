@@ -1672,3 +1672,142 @@ fn a_package_imports_header_says_import_or_access_by_its_visibility() {
     }
     archforge_ui_egui::i18n::set_language("en");
 }
+
+/// A model for a dependency's Properties (R1), Properties open at `panel` wide: the packages Sales,
+/// Shared and Legacy under the root, and a class CurrencyConverter in both Shared and Legacy; the
+/// dependency of Sales on Shared's CurrencyConverter, and of that class on Legacy's namesake. Gives
+/// the harness, the two dependencies, and the packages Sales and Shared and Legacy's class.
+fn dependency_sample(theme: ThemeKind, panel: f32) -> (Harness<'static, Shell>, [String; 5]) {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let made = |h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value| owning_path_made(h, command, params);
+    let [sales, shared, legacy] = ["Sales", "Shared", "Legacy"].map(|name| made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+    let shared_converter = made(&mut h, "uml.class.add", serde_json::json!({ "package": shared, "name": "CurrencyConverter" }));
+    let legacy_converter = made(&mut h, "uml.class.add", serde_json::json!({ "package": legacy, "name": "CurrencyConverter" }));
+    let on_class = made(&mut h, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": shared_converter }));
+    let namesakes = made(&mut h, "uml.dependency.add", serde_json::json!({ "client": shared_converter, "supplier": legacy_converter }));
+    h.state_mut().state.panel_width = panel;
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+    (h, [on_class, namesakes, sales, shared, legacy_converter])
+}
+
+/// Selects the element `id` and draws the frame.
+fn select_dependency(h: &mut Harness<'static, Shell>, id: &str) {
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
+    h.run();
+}
+
+/// The texts the last frame painted inside the control `id`, top to bottom.
+fn lines_in(h: &Harness<'static, Shell>, id: &str) -> Vec<String> {
+    let field = rect_of(h, id);
+    let mut found: Vec<(String, egui::Rect)> = text_boxes(h).into_iter().filter(|(_, r)| field.contains(r.center())).collect();
+    found.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    found.into_iter().map(|(t, _)| t).collect()
+}
+
+/// The root package's name.
+fn root_name(h: &Harness<'static, Shell>) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    archforge_core::name_of(st, archforge_uml::commands::root_package(st).unwrap())
+}
+
+/// Hovers `id` long enough for its tooltip, and gives what the frame painted.
+fn hovered(h: &mut Harness<'static, Shell>, id: &str) -> Vec<String> {
+    let at = rect_of(h, id).center();
+    h.event(egui::Event::PointerMoved(at));
+    for _ in 0..90 {
+        h.step();
+    }
+    let shown = painted(h);
+    h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    h.run();
+    shown
+}
+
+/// A dependency's Properties name its client and supplier by kind and true owning path (AR-702,
+/// R1), under their own ids, in light and dark: a package end and a class end; two classes of one
+/// name in two branches read apart; the whole path is the accessible name and the tooltip; a move
+/// changes the path shown while the dependency keeps its end; and German says the kinds in its
+/// own words.
+#[test]
+fn a_dependency_shows_its_client_and_supplier_by_kind_and_owning_path() {
+    use egui_kittest::kittest::Queryable;
+    in_both_appearances(|theme| {
+        let (mut h, [on_class, namesakes, sales, _, legacy_converter]) = dependency_sample(theme, 420.0);
+        let root = root_name(&h);
+        select_dependency(&mut h, &on_class);
+        let found = ids(&h);
+        for id in ["workspace.properties.dependency.name", "workspace.properties.dependency.client", "workspace.properties.dependency.supplier"] {
+            assert!(found.iter().any(|i| i == id), "{theme:?}: {id} in {found:?}");
+        }
+        for id in ["workspace.properties.name", "workspace.properties.relationship.from", "workspace.properties.relationship.to"] {
+            assert!(!found.iter().any(|i| i == id), "{theme:?}: a dependency has no {id}");
+        }
+        let client = format!("{root} › Sales");
+        let supplier = format!("{root} › Shared › CurrencyConverter");
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.client"), ["Package · Sales".to_string(), client.clone()], "{theme:?}");
+        let class_end = |path: &str| ["Class · CurrencyConverter".to_string(), path.to_string()];
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.supplier"), class_end(&supplier), "{theme:?}");
+        assert!(h.query_by_label(&format!("Client: Package · {client}")).is_some(), "{theme:?}: the client's accessible name");
+        assert!(h.query_by_label(&format!("Supplier: Class · {supplier}")).is_some(), "{theme:?}: the supplier's accessible name");
+        assert!(painted(&h).iter().any(|t| t == "Drag a line end onto another class or package."), "{theme:?}: the hint names both kinds");
+        // Two classes of one name, in two branches, read apart by their paths.
+        select_dependency(&mut h, &namesakes);
+        let legacy = format!("{root} › Legacy › CurrencyConverter");
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.client"), class_end(&supplier), "{theme:?}");
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.supplier"), class_end(&legacy), "{theme:?}");
+        // The field shows it whole here, so the tooltip is its second copy.
+        let said = hovered(&mut h, "workspace.properties.dependency.supplier").into_iter().filter(|t| *t == legacy).count();
+        assert_eq!(said, 2, "{theme:?}: the tooltip says the whole path");
+        // Legacy's class moved into Sales: the path follows, and the dependency keeps that class.
+        let moved = serde_json::json!({ "class": legacy_converter, "package": sales });
+        h.state_mut().session.as_mut().unwrap().execute("uml.class.move", &moved).unwrap();
+        select_dependency(&mut h, &namesakes);
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.supplier"), class_end(&format!("{root} › Sales › CurrencyConverter")), "{theme:?}");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let d = st.by_uuid(archforge_mof::Uuid::parse(&namesakes).unwrap()).unwrap();
+        let (_, end) = archforge_uml::figures::ends(st, d).unwrap();
+        assert_eq!(st.uuid(end).unwrap().to_string(), legacy_converter, "{theme:?}: never retargeted by name");
+        // German names the kinds in its own words; the path is the model's names.
+        h.state_mut().state.language = "de".into();
+        select_dependency(&mut h, &on_class);
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.client"), ["Paket · Sales".to_string(), client.clone()], "{theme:?}");
+        assert_eq!(lines_in(&h, "workspace.properties.dependency.supplier")[0], "Klasse · CurrencyConverter", "{theme:?}");
+        assert!(h.query_by_label(&format!("Lieferant: Klasse · {supplier}")).is_some(), "{theme:?}: German's accessible name");
+        archforge_ui_egui::i18n::set_language("en");
+    });
+}
+
+/// A dependency's end deep in the model, nested in a class, in Properties at its narrowest (AR-702,
+/// R1), in light and dark: its path names every package and the class that nests it, cut from the
+/// front so its own name shows, and reads whole as its accessible name and its tooltip.
+#[test]
+fn a_dependency_end_on_a_long_path_is_cut_from_its_front_in_a_narrow_panel() {
+    use egui_kittest::kittest::Queryable;
+    in_both_appearances(|theme| {
+        let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 240.0);
+        let mut parent = shared;
+        for i in 1..=6 {
+            parent = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": format!("Region {i}"), "parent": parent }));
+        }
+        let ledger = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": parent, "name": "Ledger" }));
+        let rounding = owning_path_made(&mut h, "uml.nested.add", serde_json::json!({ "owner": ledger, "kind": "enumeration", "name": "Rounding" }));
+        let d = owning_path_made(&mut h, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": rounding }));
+        select_dependency(&mut h, &d);
+        let root = root_name(&h);
+        let regions: Vec<String> = (1..=6).map(|i| format!("Region {i}")).collect();
+        let whole = format!("{root} › Shared › {} › Ledger › Rounding", regions.join(" › "));
+        let shown = lines_in(&h, "workspace.properties.dependency.supplier");
+        let [kind, path] = shown.as_slice() else { panic!("{theme:?}: two lines: {shown:?}") };
+        assert_eq!(kind, "Enumeration · Rounding", "{theme:?}");
+        assert!(
+            path.starts_with("… › ") && path.ends_with(" › Ledger › Rounding") && !path.contains(root.as_str()),
+            "{theme:?}: cut from its front: {path:?}"
+        );
+        let field = rect_of(&h, "workspace.properties.dependency.supplier");
+        let boxes: Vec<egui::Rect> = text_boxes(&h).into_iter().filter(|(t, _)| t == path).map(|(_, r)| r).collect();
+        assert!(!boxes.is_empty() && boxes.iter().all(|b| b.right() <= field.right() + 0.5), "{theme:?}: inside its field");
+        assert!(h.query_by_label(&format!("Supplier: Enumeration · {whole}")).is_some(), "{theme:?}: the whole path is its accessible name");
+        assert!(hovered(&mut h, "workspace.properties.dependency.supplier").contains(&whole), "{theme:?}: and its tooltip");
+    });
+}
