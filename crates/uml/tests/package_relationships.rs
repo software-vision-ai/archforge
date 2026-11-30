@@ -881,9 +881,10 @@ fn a_packages_imports_either_way_and_its_dependencies_are_listed() {
 }
 
 /// An import a loaded document holds with an end that is no package of the model, or a visibility
-/// that is no import's: a change that keeps that end is refused under `relationship`, typed as the
-/// wrong end, and one that keeps that visibility under `visibility`, each with nothing changed;
-/// giving that end or a visibility as well changes it (AR-590).
+/// that is no import's: any change that keeps that end, of the other end, of the visibility alone
+/// or of nothing, is refused under `relationship`, typed as the wrong end, and one that keeps that
+/// visibility under `visibility`, each with nothing changed and no undo step; giving that end or a
+/// visibility as well changes it (AR-590).
 #[test]
 fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
     let mut st = store(1000);
@@ -905,7 +906,9 @@ fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
     let mut s = over(st);
     let wrong = Some(Reason::WrongEnd { relationship: "package import", end: End::Source, kind: "class" });
     for (i, fields, key, want) in [
-        (&from_class, json!({ "imported_package": billing }), "relationship", wrong),
+        (&from_class, json!({ "imported_package": billing }), "relationship", wrong.clone()),
+        (&from_class, json!({ "visibility": "private" }), "relationship", wrong.clone()),
+        (&from_class, json!({}), "relationship", wrong),
         (&protected, json!({ "imported_package": billing }), "visibility", None),
     ] {
         let before = state(&s);
@@ -914,8 +917,6 @@ fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
         assert_eq!((error.key.as_deref(), error.reason), (Some(key), want), "{p}: {}", error.message);
         assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
     }
-    let p = change(&s, &from_class, json!({ "visibility": "private" }));
-    assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: its ends kept, its visibility changed");
     let p = change(&s, &from_class, json!({ "importing_package": billing }));
     assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: that end given as well");
     let p = change(&s, &protected, json!({ "visibility": "private" }));

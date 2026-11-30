@@ -153,10 +153,12 @@ the same step, never retargeting one (`commands::at_packages_going`), while a pa
 imports; every import that went counts among the `relationships`; `uml.package-import.set` (AR-590,
 `package_relationships::{visibility_of, relationships_of}`) changes an import in place, keeping its id: its visibility and
 either end, each left out kept, only on the `expected_revision` read, a new importing package holding it in the old one's
-place and its lines following its ends only when one moves; a move onto the two packages another import joins the same way
+place and, only when an end moves, its line kept on a diagram that shows both its packages, following them, and taken
+off one that does not; a move onto the two packages another import joins the same way
 is refused as `Reason::ConnectionExists`, whose `relationship` names the kind (`"dependency"`, `"package import"`, `"package access"` for a private import) and
-whose `existing` names that one, an import by its packages as its line runs; an end that stays and is no package of the
-model, and a stored visibility no import's, refused; `uml.relationship.list` takes a `package` instead of a `class`, its
+whose `existing` names that one, an import by its packages as its line runs; an import with an end that stays and is no package of the
+model refused whatever the change, the visibility alone or nothing included, and a stored visibility no import's
+refused while it is kept; `uml.relationship.list` takes a `package` instead of a `class`, its
 imports either way and its dependencies, an import described as `package_import` with its packages and visibility;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its

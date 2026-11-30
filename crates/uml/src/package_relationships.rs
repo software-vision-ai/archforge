@@ -112,10 +112,11 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let to_imported = end(ctx.doc, "imported_package", End::Target, imported)?;
     let moved = (to_importing, to_imported) != (importing, imported);
     // A loaded document may hold an import whose end that stays is no package of the model: that
-    // is the import's fault, said under `relationship` with the end's parameter to give as well. An
-    // end given passed the same check already.
+    // is the import's fault, said under `relationship` with the end's parameter to give as well, and
+    // it is not changed at all, its visibility alone neither, until that end is. An end given
+    // passed the same check already.
     let ends = [(to_importing, "importing_package", End::Source), (to_imported, "imported_package", End::Target)];
-    for (o, given, at) in ends.into_iter().filter(|_| moved) {
+    for (o, given, at) in ends {
         if ctx.doc.class_of(o).ok() != Some(PACKAGE) || !crate::constraints::in_model(ctx.doc, o) {
             let why = Reason::WrongEnd { relationship: "package import", end: at, kind: what(ctx.doc, o) };
             let message = format!("the import's {given} is {}, no package of this model; give its {given} as well", a_what(ctx.doc, o));

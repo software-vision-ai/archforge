@@ -757,9 +757,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `relationship` in place, keeping its id: its `visibility`, its `importing_package`, which then
   holds it instead, and its `imported_package`, each left out kept, with the same checks as when
   adding; it needs `expected_revision` likewise, and answers as `uml_package_import_add` does. When
-  an end moves, its lines follow its ends on every diagram that shows the new package, and a
-  diagram that does not loses that line alone; a change that moves no end leaves its lines as
-  they are. Moving it onto the two packages another import joins in the same direction is refused
+  an end moves, its line stays on a diagram only when that diagram shows both its packages, and
+  follows them there; a diagram that does not show both loses that line alone. A change that moves
+  no end leaves its lines as they are. An import a project holds with an end that is no package
+  of the model is refused under `relationship`, whatever the change, its visibility alone
+  included, until that end is given as well. Moving it onto the two packages another import joins in the same direction is refused
   under `relationship`, naming that import by its id, and in the canvas's words by its packages
   as its line runs, Sales → Shared: the two are never merged into one, so select that one
   instead; the refusal names the kind, `package import`, or `package access` when that import
