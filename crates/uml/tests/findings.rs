@@ -87,6 +87,7 @@ fn packages_again(store: &Store, at: &Inspected) -> Vec<Finding> {
 /// takes the rule and the sorted, unique sources, never the paths or the order they were named in.
 #[test]
 fn findings_come_in_a_stable_order_keyed_by_rule_and_sources() {
+    /// Four findings given in no order.
     fn shuffled(_: &Store, _: &Inspected) -> Vec<Finding> {
         vec![
             finding("b.rule", FindingStatus::Violation, &[2], "Sales"),
@@ -184,7 +185,7 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Option<Obj>, visibility: Vis
 /// A project with one finding of each import rule but `ns.unresolved`:
 /// - Sales `10` imports Shared `11` by `30` and Billing `12` by `31`, so Shared::Order `20` and
 ///   Billing::Order `22` collide, and its own Money `23` shadows Shared::Money `21`;
-/// - Sales imports itself by `32`, and owns Secret `24`, which is protected;
+/// - Sales owns Secret `24`, which is protected;
 /// - Reports `13` imports Billing by `33`, protected, and Loose `14`, a package outside the model,
 ///   by `38`, and holds an import `34` of nothing and an element import `35` of nothing;
 /// - Billing::Order, a class, imports Shared by `36`;
@@ -202,7 +203,6 @@ fn imports_project() -> Store {
     class_in(&mut st, sales, 0x24, "Secret", VisibilityKind::Protected);
     import(&mut st, 0x30, sales, Some(shared), VisibilityKind::Public);
     import(&mut st, 0x31, sales, Some(billing), VisibilityKind::Private);
-    import(&mut st, 0x32, sales, Some(sales), VisibilityKind::Public);
     import(&mut st, 0x33, reports, Some(billing), VisibilityKind::Protected);
     import(&mut st, 0x34, reports, None, VisibilityKind::Public);
     let nothing = st.create_with_uuid(ELEMENT_IMPORT, id(0x35)).unwrap();
@@ -247,12 +247,28 @@ fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
             ("ns.members-distinguishable", Diagnostic, vec![0x10, 0x20, 0x22, 0x30], "Sales".into()),
             ("ns.shadowing", Diagnostic, vec![0x10, 0x21, 0x23, 0x30], "Sales".into()),
             ("ns.members-distinguishable", Diagnostic, vec![0x10, 0x22, 0x20, 0x31], "Sales".into()),
-            ("ns.import.self", Violation, vec![0x32, 0x10], "Sales → Sales".into()),
             ("pkg.visibility", Violation, vec![0x24, 0x10], "Sales::Secret".into()),
         ]
     );
     let shadowing = found.iter().find(|f| f.rule == "ns.shadowing").unwrap();
     assert_eq!(shadowing.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["Sales", "Shared::Money", "Sales::Money", "Sales → Shared"]);
+}
+
+/// A package importing itself is a violation of `ns.import.self`, read from the stored import alone,
+/// whatever its members come to; an element import of its own namespace is no package importing
+/// itself.
+#[test]
+fn a_package_importing_itself_is_reported() {
+    let mut st = bare();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let looped = package_in(&mut st, model, 0x50, "Loop");
+    import(&mut st, 0x51, looped, Some(looped), VisibilityKind::Public);
+    let named = st.create_with_uuid(ELEMENT_IMPORT, id(0x52)).unwrap();
+    st.set(named, archforge_uml::element_import::IMPORTED_ELEMENT, Value::Ref(looped)).unwrap();
+    st.push(looped, namespace::ELEMENT_IMPORT, Value::Ref(named)).unwrap();
+    let found = collect(&st, &HERE, CONTRIBUTORS);
+    let violations: Vec<_> = said(&found).into_iter().filter(|f| f.1 == FindingStatus::Violation).collect();
+    assert_eq!(violations, [("ns.import.self", FindingStatus::Violation, vec![0x51, 0x50], "Loop → Loop".into())]);
 }
 
 /// Every finding carries the revision it was read at, whichever contributor gave it.
@@ -289,7 +305,7 @@ fn a_namespace_past_the_work_budget_is_unresolved() {
     let both = |n: u8| [("ns.members-distinguishable", vec![n]), ("ns.shadowing", vec![n])];
     assert_eq!(unresolved, [both(0x10), both(0x13), both(0x22)].concat(), "Sales, Reports and Billing::Order, each holding an import");
     assert!(found.iter().all(|f| f.status != FindingStatus::Diagnostic), "nothing passes for checked");
-    assert_eq!(found.iter().filter(|f| f.status == FindingStatus::Violation).count(), 9, "the stored imports and visibilities still");
+    assert_eq!(found.iter().filter(|f| f.status == FindingStatus::Violation).count(), 8, "the stored imports and visibilities still");
     let unresolved = found.iter().find(|f| f.status == FindingStatus::Unresolved).unwrap();
     assert_eq!(unresolved.json()["status"], "unresolved", "as agents read it");
 }
@@ -328,10 +344,9 @@ fn the_listings_give_each_its_findings_at_the_revision_read() {
     let rules: Vec<_> = by_shared.as_array().unwrap().iter().map(|f| f["rule"].clone()).collect();
     assert_eq!(rules, [json!("ns.members-distinguishable"), json!("ns.shadowing")], "the findings naming the import");
     assert_eq!(by_shared[1], shadowing);
-    assert_eq!(listed(&mut s, "uml.relationship.list", sales, "relationships", 0x32)[0]["rule"], "ns.import.self");
     let of_sales = listed(&mut s, "uml.package.list", json!({}), "packages", 0x10);
     let rules: Vec<_> = of_sales.as_array().unwrap().iter().map(|f| f["rule"].as_str().unwrap().to_string()).collect();
-    assert_eq!(rules, ["ns.members-distinguishable", "ns.shadowing", "ns.members-distinguishable", "ns.import.self", "pkg.visibility"]);
+    assert_eq!(rules, ["ns.members-distinguishable", "ns.shadowing", "ns.members-distinguishable", "pkg.visibility"]);
     let of_shared = listed(&mut s, "uml.package.list", json!({}), "packages", 0x11);
     let said = |f: &Json| (f["rule"].clone(), f["status"].clone());
     let of_shared: Vec<_> = of_shared.as_array().unwrap().iter().map(said).collect();
