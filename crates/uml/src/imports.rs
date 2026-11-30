@@ -16,13 +16,19 @@
 //! name in the namespace (UML's isDistinguishableFrom). What the namespace passes on is its
 //! admitted members with a public route of their own (UML-I2): a private import passes nothing on,
 //! and another, public, import does not change that.
+//!
+//! A package import offers what the imported package passes on, so its members come through
+//! routes of any length (design, "propagate removals downstream"). The imported packages are
+//! resolved first, each once, deepest first: what one excludes is never passed on, and the answer
+//! is the same in whatever order the imports are stored or found. An import cycle is not resolved
+//! here; it is refused, never answered by the order it was walked in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Universe, Uuid, Value};
 
 use crate::effective::{RouteEdge, RouteKind};
-use crate::limits::{Budget, LimitReached};
+use crate::limits::{Budget, LimitReached, depth};
 use crate::{VisibilityKind, element_import, named_element, namespace, package_import, packageable_element};
 
 /// Why a candidate is in its namespace; the first that holds decides its names and visibility.
@@ -66,12 +72,14 @@ pub struct Candidate {
     pub routes: Box<[ImportRoute]>,
 }
 
-/// Why the candidates could not be found: the request's work budget ran out, or the store could
-/// not be read as its metamodel says.
+/// Why the candidates could not be found: the request's work budget or depth ran out, the store
+/// could not be read as its metamodel says, or the namespace's imports reach a package that imports
+/// back along the way, which this resolver does not settle.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidatesError {
     Limit(LimitReached),
     Store(Invalid),
+    Cycle,
 }
 
 impl From<LimitReached> for CandidatesError {
@@ -97,13 +105,100 @@ struct Gathered {
     routes: BTreeSet<ImportRoute>,
 }
 
-/// The candidates of `namespace`, ordered by identity, each step spending one unit of `budget`.
+/// The candidates of `namespace`, ordered by identity, each step spending one unit of `budget`,
+/// those of resolving the packages it imports included.
 pub fn candidates(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Candidate>, CandidatesError> {
-    Ok(gathered(store, namespace, budget)?.into_iter().map(|(_, candidate)| candidate).collect())
+    Ok(resolved(store, namespace, budget)?.into_iter().map(|(_, candidate)| candidate).collect())
 }
 
-/// The candidates of `namespace` with their elements' metaclasses, ordered by identity.
-fn gathered(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<(ClassId, Candidate)>, CandidatesError> {
+/// A member a package passes on, with its element's metaclass.
+type Offered = (ClassId, Candidate);
+
+/// A namespace's package imports, each with the package it names, read once: imports without
+/// their packages import nothing.
+type Imports = Vec<(ImportRoute, Obj)>;
+
+/// A package resolved: what it passes on and its longest chain of package imports.
+struct Resolved {
+    passed_on: Vec<Offered>,
+    height: u64,
+}
+
+/// The candidates of `namespace` with their elements' metaclasses, ordered by identity, after every
+/// package it reaches by package imports is resolved, each once and before those that import it.
+fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Offered>, CandidatesError> {
+    let imports = package_imports(store, namespace, budget)?;
+    let mut done = BTreeMap::new();
+    for &(_, package) in &imports {
+        resolve(store, package, &mut done, budget)?;
+    }
+    depth(height(&imports, &done))?;
+    gathered(store, namespace, &imports, &done, budget)
+}
+
+/// Resolves `package` into `done`, after every package it reaches that `done` does not hold yet,
+/// depth first without recursion. A package met again on its own way is a cycle; one that imports
+/// the namespace being resolved meets it again on the way back. A chain of imports longer than the
+/// depth limit is refused when its package is resolved, at the same length whatever order the
+/// chain is found in.
+fn resolve(store: &Store, package: Obj, done: &mut BTreeMap<Obj, Resolved>, budget: &mut Budget) -> Result<(), CandidatesError> {
+    if done.contains_key(&package) {
+        return Ok(());
+    }
+    // The packages on the way from `package`, each with its imports and the next one to follow.
+    let mut path: Vec<(Obj, Imports, usize)> = vec![(package, package_imports(store, package, budget)?, 0)];
+    let mut on_path = BTreeSet::from([package]);
+    while let Some((_, imports, next)) = path.last_mut() {
+        if let Some(&(_, imported)) = imports.get(*next) {
+            *next = next.saturating_add(1);
+            if on_path.contains(&imported) {
+                return Err(CandidatesError::Cycle);
+            }
+            if !done.contains_key(&imported) {
+                path.push((imported, package_imports(store, imported, budget)?, 0));
+                on_path.insert(imported);
+            }
+            continue;
+        }
+        if let Some((namespace, imports, _)) = path.pop() {
+            on_path.remove(&namespace);
+            let height = height(&imports, done);
+            depth(height)?;
+            // What it passes on is what it admits with a public route, as `visible_members` says.
+            let found = gathered(store, namespace, &imports, done, budget)?;
+            let passed_on = admit(store, found, budget)?.0.into_iter().filter(|(_, member)| member.public).collect();
+            done.insert(namespace, Resolved { passed_on, height });
+        }
+    }
+    Ok(())
+}
+
+/// The longest chain of package imports from a namespace with `imports`, whose packages `done` holds.
+fn height(imports: &[(ImportRoute, Obj)], done: &BTreeMap<Obj, Resolved>) -> u64 {
+    imports.iter().filter_map(|(_, package)| done.get(package)).map(|r| r.height.saturating_add(1)).max().unwrap_or(0)
+}
+
+/// The package imports of `namespace`, one unit of `budget` each.
+fn package_imports(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Imports, CandidatesError> {
+    let from = store.uuid(namespace)?;
+    let mut imports = Vec::new();
+    for import in refs(store.list(namespace, namespace::PACKAGE_IMPORT)?) {
+        budget.spend(1)?;
+        let Some(package) = store.get(import, package_import::IMPORTED_PACKAGE)?.as_ref() else { continue };
+        imports.push((route(store, import, from, package, package_import::VISIBILITY)?, package));
+    }
+    Ok(imports)
+}
+
+/// The candidates of `namespace` with their elements' metaclasses, ordered by identity: its owned
+/// members, its ElementImports and what the packages of its `imports` pass on, as `done` holds them.
+fn gathered(
+    store: &Store,
+    namespace: Obj,
+    imports: &[(ImportRoute, Obj)],
+    done: &BTreeMap<Obj, Resolved>,
+    budget: &mut Budget,
+) -> Result<Vec<Offered>, CandidatesError> {
     let from = store.uuid(namespace)?;
     let mut found: BTreeMap<Uuid, Gathered> = BTreeMap::new();
     for member in refs(store.list(namespace, namespace::OWNED_MEMBER)?) {
@@ -124,27 +219,29 @@ fn gathered(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<(C
         let route = route(store, import, from, element, element_import::VISIBILITY)?;
         gather(&mut found, (store.uuid(element)?, store.class_of(element)?), Origin::Explicit, alias, route);
     }
-    for import in refs(store.list(namespace, namespace::PACKAGE_IMPORT)?) {
-        budget.spend(1)?;
-        let Some(package) = store.get(import, package_import::IMPORTED_PACKAGE)?.as_ref() else { continue };
-        let route = route(store, import, from, package, package_import::VISIBILITY)?;
-        // A package offers the members it makes visible: its own public ones.
-        for member in refs(store.list(package, namespace::OWNED_MEMBER)?) {
+    for (route, package) in imports {
+        // A package offers what it passes on, under the names it has there; every imported package
+        // is resolved before its importers.
+        for (class, member) in done.get(package).map_or(&[][..], |r| &r.passed_on) {
             budget.spend(1)?;
-            if shown(store, member)? {
-                gather(&mut found, (store.uuid(member)?, store.class_of(member)?), Origin::Package, name(store, member)?, route);
-            }
+            gather(&mut found, (member.identity, *class), Origin::Package, member.names.iter().cloned(), *route);
         }
     }
     Ok(found.into_iter().map(|(identity, g)| (g.class, candidate(identity, g))).collect())
 }
 
-/// Adds `route` and `name` to the candidate `identity` of metaclass `class` reached as `origin`,
+/// Adds `route` and `names` to the candidate `identity` of metaclass `class` reached as `origin`,
 /// unless it is already there by an earlier origin, whose names and visibility stand.
-fn gather(found: &mut BTreeMap<Uuid, Gathered>, (identity, class): (Uuid, ClassId), origin: Origin, name: Option<Box<str>>, route: ImportRoute) {
+fn gather(
+    found: &mut BTreeMap<Uuid, Gathered>,
+    (identity, class): (Uuid, ClassId),
+    origin: Origin,
+    names: impl IntoIterator<Item = Box<str>>,
+    route: ImportRoute,
+) {
     let g = found.entry(identity).or_insert_with(|| Gathered { class, origin, names: BTreeSet::new(), public: false, routes: BTreeSet::new() });
     if g.origin == origin {
-        g.names.extend(name);
+        g.names.extend(names);
         g.public |= route.public;
         g.routes.insert(route);
     }
@@ -194,7 +291,13 @@ impl Members {
 /// they share, at one unit of `budget` a comparison, a repeated one included, after the units its
 /// candidates cost; the work counted is the work done.
 pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Members, CandidatesError> {
-    let found = gathered(store, namespace, budget)?;
+    let (admitted, excluded) = admit(store, resolved(store, namespace, budget)?, budget)?;
+    Ok(Members { admitted: admitted.into_iter().map(|(_, member)| member).collect(), excluded: excluded.into() })
+}
+
+/// The candidates `found` split into those admitted, with their metaclasses, and those excluded,
+/// each ordered by identity, at one unit of `budget` a comparison.
+fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec<Offered>, Vec<Excluded>), LimitReached> {
     // Only candidates that share a name can be indistinguishable: they are compared by name, each
     // name listing its candidates by rising index.
     let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -231,14 +334,14 @@ pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Mem
         }
     }
     let (mut admitted, mut excluded) = (Vec::new(), Vec::new());
-    for (((_, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
+    for (((class, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
         if colliding.is_empty() && shadowing.is_empty() {
-            admitted.push(candidate);
+            admitted.push((class, candidate));
         } else {
             excluded.push(Excluded { candidate, colliding: colliding.into_iter().collect(), shadowing: shadowing.into_iter().collect() });
         }
     }
-    Ok(Members { admitted: admitted.into(), excluded: excluded.into() })
+    Ok((admitted, excluded))
 }
 
 /// Adds `identity` to the set of the candidate at `index`.

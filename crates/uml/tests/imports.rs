@@ -8,6 +8,10 @@
 //! Admission (AR-595): a lone imported Order is admitted (UML-I1); two distinct Orders are both
 //! excluded, also by an alias; an owned member shadows an imported one; what a namespace passes on
 //! (UML-I2); metaclass conformance in either direction decides distinguishability.
+//!
+//! Transitive routes (AR-596): the Sales/Reports fixture, where what Sales excludes reaches no one
+//! downstream; the same answer and the same work in the reversed discovery order; removing B's
+//! route restores A::Order downstream; an import cycle is refused; the depth limit on a chain.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
@@ -193,8 +197,9 @@ fn the_limits_are_named_once_and_reached_past_their_caps() {
     assert_eq!(budget.spent(), MAX_WORK);
 }
 
-/// Every owned member, import and offered member costs one unit of the request's budget: four
-/// steps fit in the last four units and are refused in the last three.
+/// Every owned member, import and offered member costs one unit of the request's budget, those of
+/// the imported Shared included: five steps fit in the last five units and are refused in the last
+/// four.
 #[test]
 fn finding_candidates_spends_one_unit_a_step_from_the_requests_budget() {
     let mut st = bare();
@@ -203,13 +208,14 @@ fn finding_candidates_spends_one_unit_a_step_from_the_requests_budget() {
     class_in(&mut st, 11, "Order", sales, true);
     element_import(&mut st, 21, sales, money, None, true);
     package_import(&mut st, 20, sales, shared, true);
-    // The owned member, the ElementImport, the package import and the member it offers: four steps.
+    // The owned member, the ElementImport, the package import, Shared's owned Money and the member
+    // Shared offers: five steps.
     let mut budget = Budget::new();
-    budget.spend(MAX_WORK - 4).unwrap();
+    budget.spend(MAX_WORK - 5).unwrap();
     assert!(candidates(&st, sales, &mut budget).is_ok());
     assert_eq!(budget.spent(), MAX_WORK);
     let mut short = Budget::new();
-    short.spend(MAX_WORK - 3).unwrap();
+    short.spend(MAX_WORK - 4).unwrap();
     let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
     assert_eq!(candidates(&st, sales, &mut short), Err(CandidatesError::Limit(reached)));
 }
@@ -359,4 +365,143 @@ fn admission_spends_one_unit_a_comparison_from_the_requests_budget() {
     short.spend(MAX_WORK - 11).unwrap();
     let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
     assert_eq!(members(&st, sales, &mut short), Err(CandidatesError::Limit(reached)));
+}
+
+/// The object `[n; 16]` of `st`.
+fn obj(st: &Store, n: u8) -> Obj {
+    st.by_uuid(id(n)).unwrap()
+}
+
+/// The Sales/Reports fixture (design, the import acceptance examples): A::Order and B::Order are
+/// distinct, A::Money is alone; Sales imports A and B publicly and Ledger, with its Total,
+/// privately; Reports imports Sales publicly; Billing imports Sales and Reports publicly. With
+/// `reversed`, every object is created and every import stored in the opposite order. Returns
+/// Sales, Reports and Billing.
+fn sales_and_reports(reversed: bool) -> (Store, [Obj; 3]) {
+    let mut st = bare();
+    let mut packages = [(1, "A"), (2, "B"), (3, "Sales"), (4, "Reports"), (5, "Billing"), (6, "Ledger")];
+    let mut classes = [(10, "Order", 1), (11, "Order", 2), (12, "Money", 1), (13, "Total", 6)];
+    let mut imports = [(20, 3, 1, true), (21, 3, 2, true), (22, 3, 6, false), (23, 4, 3, true), (24, 5, 3, true), (25, 5, 4, true)];
+    if reversed {
+        packages.reverse();
+        classes.reverse();
+        imports.reverse();
+    }
+    for (n, name) in packages {
+        package(&mut st, n, name);
+    }
+    for (n, name, owner) in classes {
+        let owner = obj(&st, owner);
+        class_in(&mut st, n, name, owner, true);
+    }
+    for (n, from, to, public) in imports {
+        let (from, to) = (obj(&st, from), obj(&st, to));
+        package_import(&mut st, n, from, to, public);
+    }
+    let namespaces = [obj(&st, 3), obj(&st, 4), obj(&st, 5)];
+    (st, namespaces)
+}
+
+/// The identities admitted in `ns` and those excluded.
+fn split(st: &Store, ns: Obj) -> (Vec<Uuid>, Vec<Uuid>) {
+    let found = members_of(st, ns);
+    (found.admitted.iter().map(|m| m.identity).collect(), found.excluded.iter().map(|out| out.candidate.identity).collect())
+}
+
+/// Sales excludes both indistinguishable Orders and admits Money and, privately, Total; Reports
+/// retains neither Order through Sales, nor Total, and holds Money by its own import; Billing
+/// reaches Money through Sales and through Reports, one member with both routes.
+#[test]
+fn sales_excludes_both_orders_and_reports_retains_neither() {
+    let (st, [sales, reports, billing]) = sales_and_reports(false);
+    assert_eq!(split(&st, sales), (vec![id(12), id(13)], vec![id(10), id(11)]));
+    assert_eq!(visible(&st, sales), [id(12)]);
+    let money = |routes: &[ImportRoute]| candidate(12, Origin::Package, &["Money"], true, routes);
+    let in_reports = members_of(&st, reports);
+    assert_eq!(in_reports, Members { admitted: [money(&[route(23, 4, 3, true)])].into(), excluded: [].into() });
+    assert!(in_reports.names_of_member(id(10)).is_empty() && in_reports.names_of_member(id(11)).is_empty());
+    let in_billing = Members { admitted: [money(&[route(24, 5, 3, true), route(25, 5, 4, true)])].into(), excluded: [].into() };
+    assert_eq!(members_of(&st, billing), in_billing);
+}
+
+/// The reversed discovery order gives the same members in every namespace for the same work:
+/// each package is resolved once, however many routes reach it.
+#[test]
+fn reversing_the_discovery_order_changes_nothing() {
+    let (forward, [sales, reports, billing]) = sales_and_reports(false);
+    let (reversed, [r_sales, r_reports, r_billing]) = sales_and_reports(true);
+    for (ns, r_ns) in [(sales, r_sales), (reports, r_reports), (billing, r_billing)] {
+        assert_eq!(members_of(&forward, ns), members_of(&reversed, r_ns));
+    }
+    let (mut budget, mut r_budget) = (Budget::new(), Budget::new());
+    assert_eq!(members(&forward, billing, &mut budget), members(&reversed, r_billing, &mut r_budget));
+    // Billing's and Sales's imports and A's, B's and Ledger's members are read once each, as are
+    // the members passed on, and Sales compares its two Orders once.
+    assert_eq!((budget.spent(), r_budget.spent()), (18, 18));
+}
+
+/// Removing B's route restores A::Order in Sales and in every namespace downstream of it.
+#[test]
+fn removing_bs_route_restores_a_order_downstream() {
+    let (mut st, [sales, reports, billing]) = sales_and_reports(false);
+    let b_route = obj(&st, 21);
+    st.destroy(b_route).unwrap();
+    assert_eq!(split(&st, sales), (vec![id(10), id(12), id(13)], vec![]));
+    assert_eq!(split(&st, reports), (vec![id(10), id(12)], vec![]));
+    let order = candidate(10, Origin::Package, &["Order"], true, &[route(24, 5, 3, true), route(25, 5, 4, true)]);
+    assert_eq!(members_of(&st, billing).admitted.first(), Some(&order));
+}
+
+/// An import cycle is refused rather than answered in the order it was walked: A and B import
+/// each other, Sales imports A, and C imports itself. Meeting a resolved package again is no
+/// cycle: Top imports D, which imports E and F, and E imports F.
+#[test]
+fn an_import_cycle_is_refused() {
+    let mut st = bare();
+    let (a, b, sales, c) = (package(&mut st, 1, "A"), package(&mut st, 2, "B"), package(&mut st, 3, "Sales"), package(&mut st, 4, "C"));
+    package_import(&mut st, 20, a, b, true);
+    package_import(&mut st, 21, b, a, true);
+    package_import(&mut st, 22, sales, a, true);
+    package_import(&mut st, 23, c, c, true);
+    for ns in [a, b, sales, c] {
+        assert_eq!(members(&st, ns, &mut Budget::new()), Err(CandidatesError::Cycle));
+    }
+    let [top, d, e, f] = [(5, "Top"), (6, "D"), (7, "E"), (8, "F")].map(|(n, name)| package(&mut st, n, name));
+    class_in(&mut st, 10, "Order", f, true);
+    for (n, ns, imported) in [(24, top, d), (25, d, e), (26, d, f), (27, e, f)] {
+        package_import(&mut st, n, ns, imported, true);
+    }
+    assert_eq!(visible(&st, top), [id(10)]);
+}
+
+/// A chain of 256 package imports is resolved; one of 257 or 258 is refused with the depth limit
+/// just passed, 257, also when a namespace enters the chain in its middle first.
+#[test]
+fn a_chain_of_imports_deeper_than_the_depth_limit_is_refused() {
+    let mut st = bare();
+    let level = |n: u16| {
+        let mut bytes = [0xEE; 16];
+        bytes[..2].copy_from_slice(&n.to_be_bytes());
+        Uuid(bytes)
+    };
+    // A public import `n` of `imported` held by `ns`.
+    let import = |st: &mut Store, n: u16, ns: Obj, imported: Obj| {
+        let i = st.create_with_uuid(PACKAGE_IMPORT, level(n)).unwrap();
+        st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
+        st.set(i, package_import::VISIBILITY, visibility(true)).unwrap();
+        st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+    };
+    let chain: Vec<Obj> = (0..=258).map(|n| st.create_with_uuid(PACKAGE, level(n)).unwrap()).collect();
+    for (n, pair) in (1000..).zip(chain.windows(2)) {
+        import(&mut st, n, pair[0], pair[1]);
+    }
+    assert!(members(&st, chain[2], &mut Budget::new()).is_ok());
+    let deep = Err(CandidatesError::Limit(LimitReached { resource: Resource::Depth, attempted: 257, cap: 256 }));
+    // From chain[0], the imported chain[1] is already too deep.
+    assert_eq!((members(&st, chain[1], &mut Budget::new()), members(&st, chain[0], &mut Budget::new())), (deep.clone(), deep));
+    let side = st.create_with_uuid(PACKAGE, level(5000)).unwrap();
+    import(&mut st, 5001, side, chain[128]);
+    import(&mut st, 5002, side, chain[2]);
+    let deep = Err(CandidatesError::Limit(LimitReached { resource: Resource::Depth, attempted: 257, cap: 256 }));
+    assert_eq!(members(&st, side, &mut Budget::new()), deep);
 }
