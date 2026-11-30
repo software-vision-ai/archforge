@@ -245,11 +245,11 @@ fn merge_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj, Comm
     crate::relations::model_end(store, p, key, end, "package merge", |c| c == PACKAGE, "packages")
 }
 
-/// The live packages `pkg` merges, through the live merges it holds, in the order it holds them.
+/// The packages `pkg` merges, through the merges it holds, in the order it holds them; a merge
+/// that names none names nothing here.
 fn merged_by(store: &Store, pkg: Obj) -> Vec<Obj> {
     let merges = store.list(pkg, package::PACKAGE_MERGE).unwrap_or_default();
-    let live = merges.iter().filter_map(Value::as_ref).filter(|m| store.is_alive(*m));
-    live.filter_map(|m| store.get(m, package_merge::MERGED_PACKAGE).ok()?.as_ref()).filter(|p| store.is_alive(*p)).collect()
+    merges.iter().filter_map(Value::as_ref).filter_map(|m| store.get(m, package_merge::MERGED_PACKAGE).ok()?.as_ref()).collect()
 }
 
 /// The shortest route of merges from `from` to `to`, both included, found breadth first over the
@@ -277,22 +277,8 @@ fn merge_route(store: &Store, from: Obj, to: Obj) -> Option<Vec<Obj>> {
     None
 }
 
-/// Whether `outer` holds `inner`, directly or through the packages between them. A walk that comes
-/// back to where it has been, as a damaged file could make it, stops there.
-fn holds(store: &Store, outer: Obj, inner: Obj) -> bool {
-    let mut seen = std::collections::BTreeSet::new();
-    let mut at = crate::commands::package_of(store, inner);
-    while let Some(p) = at.filter(|p| seen.insert(*p)) {
-        if p == outer {
-            return true;
-        }
-        at = crate::commands::package_of(store, p);
-    }
-    false
-}
-
-/// The merge from `receiving` to `merged` refused under `merged_package` for breaking `rule`, the
-/// packages of `route` named by their paths in the reason and, with the rule's id, in `message`.
+/// A merge refused under `merged_package` for breaking `rule`, the packages of `route` named by
+/// their paths in the reason and, after the rule's id, in the sentence `message` makes of them.
 fn merge_violation(store: &Store, rule: &'static str, route: &[Obj], message: impl FnOnce(&str) -> String) -> CommandError {
     let route: Box<[Box<str>]> = route.iter().map(|o| crate::defaults::packages_path(store, *o).into_boxed_str()).collect();
     let said = message(&route.join(" → "));
@@ -301,18 +287,19 @@ fn merge_violation(store: &Store, rule: &'static str, route: &[Obj], message: im
 
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
 /// alone: a cycle of merges it would close (C1), named by the shortest one; the merged package
-/// holding the receiving one (C2); or the receiving package holding the merged one (C3).
+/// holding the receiving one (C2); or the receiving package holding the merged one (C3), at any
+/// depth ([`Store::contains`]).
 fn merge_problem(store: &Store, receiving: Obj, merged: Obj) -> Option<CommandError> {
     if let Some(back) = merge_route(store, merged, receiving) {
         let route: Vec<Obj> = std::iter::once(receiving).chain(back).collect();
         let said = |r: &str| format!("the merge would close a cycle of merges, {r}; a package never merges itself, directly or through others");
         return Some(merge_violation(store, MERGE_CYCLE, &route, said));
     }
-    if holds(store, merged, receiving) {
+    if store.contains(merged, receiving) {
         let said = |r: &str| format!("the merged package holds the receiving package ({r}); a package cannot merge a package that holds it");
         return Some(merge_violation(store, MERGE_ANCESTOR, &[receiving, merged], said));
     }
-    if holds(store, receiving, merged) {
+    if store.contains(receiving, merged) {
         let said = |r: &str| format!("the receiving package holds the merged package ({r}); a package cannot merge a package it holds");
         return Some(merge_violation(store, MERGE_DESCENDANT, &[receiving, merged], said));
     }

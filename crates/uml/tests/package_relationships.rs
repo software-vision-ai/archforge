@@ -1312,3 +1312,25 @@ fn merging_a_package_that_holds_the_other_either_way_is_refused() {
     merge(&mut s, &lines, &billing);
     merge(&mut s, &billing, &orders);
 }
+
+/// A project that holds a cycle of merges already, as one from an earlier version or edited by
+/// hand may: a new merge into it is still refused by the shortest cycle it would close, the walk
+/// ending though it meets the cycle it starts on, and one that closes none is added (AR-610).
+#[test]
+fn a_loaded_cycle_of_merges_ends_the_walk_and_still_refuses_a_new_one() {
+    let mut s = session();
+    let [sales, shared, billing, ledger] = ["Sales", "Shared", "Billing", "Ledger"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let mut st = read_back(&s);
+    let o = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    // Shared ⇄ Billing, and Billing → Sales, as stored.
+    for (receiving, merged) in [(&shared, &billing), (&billing, &shared), (&billing, &sales)] {
+        let (receiving, merged) = (o(&st, receiving), o(&st, merged));
+        let m = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+        st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(merged)).unwrap();
+        st.push(receiving, archforge_uml::package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
+    }
+    let mut s = over(st);
+    let (reason, _) = merge_refused(&mut s, &sales, &shared);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Sales", "Model::Shared", "Model::Billing", "Model::Sales"]));
+    merge(&mut s, &ledger, &shared);
+}
