@@ -1381,3 +1381,54 @@ fn a_long_cycle_of_deep_packages_is_refused_in_a_bounded_sentence_that_says_it_w
     assert_eq!((v.route.len(), v.omitted), (3, 0), "{message}");
     assert!(!message.contains("more package"), "{message}");
 }
+
+/// A merge refusal's path is read from its package upward only as far as it is kept (AR-610): over
+/// packages with no top, which reading the whole path would never finish, it stops once its names
+/// fill the budget; and what it gives is what cutting the whole path gives, the end after `…` for a
+/// long path, a short path whole.
+#[test]
+fn a_path_is_read_upward_only_as_far_as_it_is_kept() {
+    use archforge_uml::package_relationships::{MERGE_PATH_BYTES, bounded_path_up};
+    let mut s = session();
+    let leaf = run(&mut s, "uml.package.add", json!({ "name": "Leaf" }));
+    let leaf = obj(&s, &leaf);
+    // The n-th name up, `len` bytes long.
+    let name = |n: usize, len: usize| format!("{n:02}{}", "n".repeat(len - 2));
+    // What cutting the whole path of `depth` names of `len` bytes, the leaf's last, gives.
+    let cut = |depth: usize, len: usize| {
+        let whole: Vec<String> = (0..depth).rev().map(|n| name(n, len)).collect();
+        let whole = whole.join("::");
+        if whole.len() <= MERGE_PATH_BYTES { whole } else { format!("…{}", &whole[whole.len() - (MERGE_PATH_BYTES - '…'.len_utf8())..]) }
+    };
+    // Each the same as cutting the whole path, two names of 127 bytes filling it exactly with a
+    // third above.
+    for (depth, len) in [(1, 60), (4, 60), (5, 60), (40, 60), (2, 127), (3, 127)] {
+        let (mut height, mut ups) = (0usize, 0usize);
+        let read = bounded_path_up(
+            leaf,
+            |_| {
+                height += 1;
+                name(height - 1, len)
+            },
+            |o| {
+                ups += 1;
+                (ups < depth).then_some(o)
+            },
+        );
+        assert_eq!(*read, cut(depth, len), "{depth} deep, names of {len} bytes");
+    }
+    // No top at all: five names of 51 bytes and their four `::` pass 256 bytes, so the walk goes up
+    // four times and stops, where reading the whole path would never end.
+    let mut ups = 0usize;
+    let read = bounded_path_up(
+        leaf,
+        |_| name(0, 51),
+        |o| {
+            ups += 1;
+            assert!(ups <= 4, "read on past what is kept");
+            Some(o)
+        },
+    );
+    assert_eq!(ups, 4);
+    assert!(read.starts_with('…') && read.len() <= MERGE_PATH_BYTES, "{read}");
+}

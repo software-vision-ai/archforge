@@ -298,11 +298,37 @@ fn bounded_path(path: String) -> Box<str> {
     format!("…{}", &path[at..]).into_boxed_str()
 }
 
-/// The paths of `route`, each bounded ([`bounded_path`]), in at most [`MERGE_ROUTE_BYTES`] bytes
+/// The path of `leaf` in at most [`MERGE_PATH_BYTES`] bytes, its names joined by `::`, outermost
+/// first, as a merge refusal and a merge's finding give it: read from `leaf` upward, each name by
+/// `name` and each next package up by `up`, only until the names read fill the budget, so a deep
+/// package costs no more than a shallow one. A path that fits is whole; a longer one keeps its
+/// end after `…`, as cutting the whole path would.
+pub fn bounded_path_up(leaf: Obj, mut name: impl FnMut(Obj) -> String, mut up: impl FnMut(Obj) -> Option<Obj>) -> Box<str> {
+    let (mut names, mut bytes, mut at) = (Vec::new(), 0usize, Some(leaf));
+    while let Some(o) = at {
+        let n = name(o);
+        bytes += n.len() + if names.is_empty() { 0 } else { "::".len() };
+        names.push(n);
+        if bytes > MERGE_PATH_BYTES {
+            break;
+        }
+        at = up(o);
+    }
+    names.reverse();
+    bounded_path(names.join("::"))
+}
+
+/// The path of the package `o` in `store`, bounded ([`bounded_path_up`]): the names of the
+/// packages it sits in and its own, each without a name by its id.
+fn bounded_path_of(store: &Store, o: Obj) -> Box<str> {
+    bounded_path_up(o, |p| crate::applications::name_or_id(store, p), |p| crate::commands::package_of(store, p))
+}
+
+/// The paths of `route`, each bounded ([`bounded_path_of`]), in at most [`MERGE_ROUTE_BYTES`] bytes
 /// together with the arrows between them: its first packages while they fit beside its last, then
 /// its last, and how many were left out between. A path is worked out only while there is room.
 fn bounded_route(store: &Store, route: &[Obj]) -> (Box<[Box<str>]>, usize) {
-    let path = |o: &Obj| bounded_path(crate::defaults::packages_path(store, *o));
+    let path = |o: &Obj| bounded_path_of(store, *o);
     let Some((last, before)) = route.split_last() else { return (Box::default(), 0) };
     let last = path(last);
     let mut room = MERGE_ROUTE_BYTES.saturating_sub(last.len());
@@ -361,9 +387,9 @@ fn merge_problem(store: &Store, receiving: Obj, merged: Obj) -> Option<CommandEr
 /// ([`crate::effective::Status::NotFullyVerified`] as agents read it), and its findings, all of
 /// them and their `total`: the one finding, unresolved, that the rules about what the packages
 /// hold are not checked yet, naming them under `unchecked`, about the merge and its two packages,
-/// with their paths, each bounded ([`bounded_path`]). A merge is never said to have no violations until they are.
+/// with their paths, each bounded ([`bounded_path_of`]). A merge is never said to have no violations until they are.
 fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
-    let [r, g] = [receiving, merged].map(|o| bounded_path(crate::defaults::packages_path(store, o)).into_string());
+    let [r, g] = [receiving, merged].map(|o| bounded_path_of(store, o).into_string());
     let finding = json!({
         "rule": MERGE_UNCHECKED,
         "status": "unresolved",

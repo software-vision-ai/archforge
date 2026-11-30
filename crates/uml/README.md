@@ -173,7 +173,8 @@ import's (`relations::model_end`), a package merging itself refused as `Reason::
 packages alone refuse it as `Reason::MergeViolation`, under `merged_package`, naming the rule and the packages by their paths:
 `merge.general.C1`, a cycle of merges it would close, the shortest found breadth first over the merges each package holds,
 back to the receiving package; `C2`, the merged package holding the receiving one, and `C3`, the other way round, however
-deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start; `MERGE_ROUTE_BYTES` the route, which keeps its first
+deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start and read from the package upward only that far,
+`bounded_path_up`; `MERGE_ROUTE_BYTES` the route, which keeps its first
 packages and the receiving package last and counts those left out as `omitted`); its answer gives its id, both packages, `status` `notFullyVerified`, `total` and `findings`: until the other merge rules
 are checked (401-14), one unresolved finding, `merge.unchecked`, naming them under `unchecked`, so a merge is never said to
 be clean; changing, listing, drawing and removing merges come later;
