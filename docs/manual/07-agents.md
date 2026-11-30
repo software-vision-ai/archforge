@@ -745,7 +745,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   as UML's own; and a package cannot import itself. The importing package holds the import; the new import is
   selected and is one undo step. It answers the import's `id`, `importing_package`,
   `imported_package` and `visibility`. Each call adds an import, also between two packages one
-  import joins already.
+  import joins already. Show it on a UML structure diagram with `diagram_connect`, from the
+  importing package's node to the imported package's, or with `diagram_connect_all`: a dashed line
+  with an open arrow at the imported package, labelled «import» or «access», never translated, and
+  with no name. A diagram shows an import once.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

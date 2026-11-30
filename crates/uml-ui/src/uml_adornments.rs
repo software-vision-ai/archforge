@@ -80,9 +80,9 @@ fn qualifier_box(shapes: &mut Vec<egui::Shape>, p: &Palette, rect: Rect, rows: V
     }
 }
 
-/// Draws a line's stereotypes, `«Reference»` (AR-135, F3), in the caption style: just above its
-/// name `name` where it shows one, else at its middle where a name would sit. Records them in
-/// `registry`; nothing for a line with none.
+/// Draws a line's stereotypes, `«Reference»` (AR-135, F3), after the keyword its kind generates,
+/// `«import»` (AR-591), in the caption style: just above its name `name` where it shows one, else
+/// at its middle where a name would sit. Records them in `registry`; nothing for a line with none.
 pub(crate) fn stereotypes(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>, name: Option<Rect>, registry: &mut Registry, ui: &egui::Ui) {
     let Some(keyword) = line.figure.keyword.as_deref() else { return };
     let at = keyword_text(paint, d, keyword, line.points, name);

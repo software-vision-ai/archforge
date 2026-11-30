@@ -26,9 +26,9 @@ use archforge_mof::{Obj, Store, Value};
 
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION,
-    PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class, dependency, generalization,
-    interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation, parameter, property,
-    typed_element,
+    PACKAGE_IMPORT, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class, dependency,
+    generalization, interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation,
+    package_import, parameter, property, typed_element,
 };
 
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
@@ -666,7 +666,8 @@ fn aggregation(store: &Store, end: Obj) -> AggregationKind {
 /// The classes an association, an association class, a generalization, a dependency, an interface
 /// realization, a template binding or an extension joins, as its line runs: a realization from its
 /// implementing class to its interface, a template binding from its bound element to its template,
-/// an extension from its stereotype to its metaclass.
+/// an extension from its stereotype to its metaclass; and the packages a package import joins, from
+/// the importing package to the imported one (AR-591).
 pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     match store.class_of(element).ok()? {
         c if crate::is_association(c) => {
@@ -684,12 +685,28 @@ pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
         // An extension runs from its stereotype to the metaclass it extends (AR-134).
         c if c == crate::EXTENSION => crate::profiles::extension_ends(store, element),
         c if c == TEMPLATE_BINDING => Some((crate::templates::bound_element(store, element)?, crate::bindings::template_of(store, element)?)),
+        c if c == PACKAGE_IMPORT => {
+            Some((one(store, element, package_import::IMPORTING_NAMESPACE)?, one(store, element, package_import::IMPORTED_PACKAGE)?))
+        }
         _ => None,
     }
 }
 
+/// What the line of the package import `i` writes at its middle (AR-591): its keyword as UML writes
+/// it, `«access»` for a private import, which keeps the imported members to the importing package,
+/// and `«import»` for a public one, which passes them on; then its stereotypes' in the same
+/// guillemets, as [`kind_keywords`] puts a kind's keyword first (`«import, Audited»`). The keyword
+/// is generated, so never translated. A visibility no import takes, which only a project edited by
+/// hand holds, is no access either and says `«import»`.
+fn import_keywords(store: &Store, i: Obj) -> String {
+    let private =
+        matches!(store.get(i, package_import::VISIBILITY), Ok(Value::Enum(v)) if VisibilityKind::from_index(v) == Some(VisibilityKind::Private));
+    let keyword = if private { "«access»" } else { "«import»" };
+    kind_keywords(keyword, &stereotypes(store, i)).unwrap_or_else(|| keyword.to_string())
+}
+
 /// The line of an association, an association class (an association's line: its card is drawn
-/// apart), a generalization, a dependency or an interface realization.
+/// apart), a generalization, a dependency, an interface realization or a package import.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
     match store.class_of(element).ok()? {
         c if c == crate::PROPERTY => leg_line(store, element),
@@ -784,13 +801,26 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
         }),
+        // Dashed with an open arrow at the imported package, as a dependency's, and labelled with
+        // its keyword first, `«import»` or `«access»`: an import is no dependency (AR-591).
+        c if c == PACKAGE_IMPORT => Some(Line {
+            ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
+            styled: true,
+            dashed: true,
+            status: None,
+            note: None,
+            badge: false,
+            resolvable: false,
+            keyword: Some(import_keywords(store, element)),
+        }),
         _ => None,
     }
 }
 
 /// The text slots a label of an association or a dependency may show; an association class's line
 /// its ends' alone, its name being on its card; a template binding's its `«bind»` label, in the
-/// name's slot, as it has no name.
+/// name's slot, as it has no name. A package import's line has none: it has no name, and its
+/// keyword is written as a stereotype is (AR-591).
 pub fn text_slots(class: archforge_mof::ClassId) -> &'static [&'static str] {
     if class == ASSOCIATION {
         &["name", "from_end", "to_end", "from_role", "to_role"]
