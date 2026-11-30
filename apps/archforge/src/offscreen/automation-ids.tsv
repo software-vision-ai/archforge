@@ -1459,6 +1459,7 @@ workspace-packages	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000
 workspace-packages	label	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.path
 workspace-packages	image	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.preview
 workspace-packages	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
+workspace-packages	button	workspace.canvas.adorn.connect
 workspace-packages	toolbar	workspace.canvas.path
 workspace-packages	text	workspace.canvas.path.0
 workspace-packages	button	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000a.enter
@@ -1584,6 +1585,7 @@ workspace-package-parent	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-00000
 workspace-package-parent	label	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.path
 workspace-package-parent	image	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.preview
 workspace-package-parent	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
+workspace-package-parent	button	workspace.canvas.adorn.connect
 workspace-package-parent	toolbar	workspace.canvas.path
 workspace-package-parent	text	workspace.canvas.path.0
 workspace-package-parent	button	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000a.enter
@@ -1653,6 +1655,7 @@ workspace-package-default	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-0000
 workspace-package-default	label	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.path
 workspace-package-default	image	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.preview
 workspace-package-default	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
+workspace-package-default	button	workspace.canvas.adorn.connect
 workspace-package-default	toolbar	workspace.canvas.path
 workspace-package-default	text	workspace.canvas.path.0
 workspace-package-default	button	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000a.enter
@@ -1718,6 +1721,7 @@ workspace-package-top	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000
 workspace-package-top	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f
 workspace-package-top	tab	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000000f.tab
 workspace-package-top	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
+workspace-package-top	button	workspace.canvas.adorn.connect
 workspace-package-top	toolbar	workspace.canvas.path
 workspace-package-top	text	workspace.canvas.path.0
 workspace-package-top	panel	workspace.minimap
@@ -2064,6 +2068,7 @@ workspace-package-default-fix	image	workspace.canvas.node.019a2bc3-2280-7000-800
 workspace-package-default-fix	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000008
 workspace-package-default-fix	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-000000000028
 workspace-package-default-fix	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-00000000002f
+workspace-package-default-fix	button	workspace.canvas.adorn.connect
 workspace-package-default-fix	toolbar	workspace.canvas.path
 workspace-package-default-fix	text	workspace.canvas.path.0
 workspace-package-default-fix	button	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000028.enter

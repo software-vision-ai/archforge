@@ -267,9 +267,11 @@ impl DiagramKind for UmlKind {
         made.map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
-    /// A classifier takes part in the UML structure diagram's gestures.
+    /// A classifier takes part in the UML structure diagram's gestures, and so does a package, which a
+    /// dependency joins: the Relationship tool starts and ends a line at it, and says why any other
+    /// kind of line is refused there. A package has no row to add, so no second adorner and no menu.
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
-        classifier(store, element)
+        classifier(store, element) || class(store, element) == Some(archforge_uml::PACKAGE)
     }
 
     /// A class, an interface, an enumeration, a data type or a primitive type, as the classifier
@@ -456,9 +458,10 @@ impl DiagramKind for UmlKind {
     }
 
     /// A selected card's second adorner adds an attribute, or an enumeration's a literal; a
-    /// primitive type's card has none, nor the menu's row or ⌘↩ that go with it.
+    /// primitive type's card has none, nor the menu's row or ⌘↩ that go with it, and a package's
+    /// none either.
     fn adorner(&self, store: &Store, element: Obj) -> Option<(&'static str, &'static str)> {
-        if !has_member_kinds(store, element) {
+        if !classifier(store, element) || !has_member_kinds(store, element) {
             return None;
         }
         Some(if is_enumeration(store, element) { ("add-literal", "Add literal") } else { ("add-attribute", "Add attribute") })
@@ -485,8 +488,11 @@ impl DiagramKind for UmlKind {
 
     /// A class's menu adds its new row after Open in Models, as its second adorner names it (an
     /// attribute, an enumeration's literal), typed in place as ⌘↩ opens it; a primitive type's adds
-    /// none.
+    /// none. A package's card opens no menu.
     fn menu(&self, store: &Store, element: Obj, mac: bool) -> Option<Vec<MenuRow>> {
+        if !classifier(store, element) {
+            return None;
+        }
         let row = self.adorner(store, element).map(|(_, label)| MenuRow {
             key: "add-row",
             label,

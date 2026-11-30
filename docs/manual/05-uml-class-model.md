@@ -185,7 +185,11 @@ The menu's other kinds of line, for later:
   part's end in **Properties**; the diamond then shows at the other end, the whole's.
 - **Generalization**: one class is a more specific kind of another, as a card payment is a kind
   of payment. It is drawn as a solid line with a hollow triangle at the general class.
-- **Dependency**: one element uses another, drawn as a dashed line with an open arrow. Drawing a
+- **Dependency**: one element uses another, drawn as a dashed line with an open arrow. Its ends
+  are classes and other classifiers, or packages: drag from a package's card to a class, from a
+  class to a package's card, or from one package to another, on any diagram that shows both, a
+  package of another branch of the model included. The line is one step that **Undo** takes back,
+  and it ends selected. The tool's tooltip says which way it goes. Drawing a
   dependency again from one element to another that a dependency already joins, just those two,
   adds no second one. If the diagram shows that dependency already, the canvas says so; otherwise
   its line is added to the diagram, and its name and description stay as they are. If several
@@ -1255,7 +1259,9 @@ class rather than the walkthrough's association class: a derived *total*, an ord
 Select a line, then drag one of its ends onto another card to move that end. The same rules apply
 as when you draw the line. When you move an end of an association or an association class, any
 **Subsets** or **Redefines** entry that can no longer reach its property from there is dropped in
-the same step. The canvas names what was dropped, and you can undo it. For an interface
+the same step. The canvas names what was dropped, and you can undo it. A line's end moves onto a
+classifier only, never onto a package, and the canvas says so: to join a package with a
+dependency, draw a new one from or to it. For an interface
 realization, drag the class end onto another class, or the interface end onto another interface.
 A generalization in a generalization set keeps its ends: take it out of its sets first (see
 [Generalization sets](#generalization-sets)). A dependency keeps its name and description when an
@@ -1269,13 +1275,15 @@ nothing happens.
 
 ### What each line can join
 
-When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas.
+When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas. Only
+a dependency joins a package: any other line started at a package, or dropped on one, is refused
+and the canvas says what that line joins.
 
 | Line | Can join |
 |---|---|
 | Association, directed association, aggregation, composition | Classes and interfaces. Never an enumeration, a data type or a primitive type. |
 | Generalization | Two elements of the same kind: a class with a class, an interface with an interface, an enumeration with an enumeration, a data type with a data type, a primitive type with a primitive type. A class never specializes an interface. Nothing specializes an association class, nor an element marked **No subclasses (final)**. |
-| Dependency | Any two classifiers, including enumerations, data types and primitive types. |
+| Dependency | Any two classifiers, including enumerations, data types and primitive types, and packages: a package with a classifier, either way round, or with another package. |
 | Interface realization | From a class (or an association class) to an interface, once per pair. |
 | Association class | Two classes, never the same class at both ends. |
 | N-ary association | Three or more classes and interfaces, a class at several ends when their roles differ. Never an enumeration, a data type or a primitive type. |
