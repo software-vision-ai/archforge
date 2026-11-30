@@ -601,6 +601,21 @@ fn uml_elements_without_a_name_go_by_what_they_join_or_state() {
     assert_eq!(seen.lists.relationship_changes, 1, "the described realization, not the lines to the renamed class");
 }
 
+/// UML: a package import goes by the packages it joins, as its line runs from the importing
+/// package to the imported one, whatever its visibility (AR-591).
+#[test]
+fn a_uml_package_import_goes_by_the_packages_it_joins() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (importing, imported, visibility, words) in [(&sales, &shared, "public", "Sales → Shared"), (&shared, &sales, "private", "Shared → Sales")]
+    {
+        let at = s.token();
+        let p = json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": { "history": at.history, "revision": at.revision } });
+        let i = run(&mut s, "uml.package-import.add", p);
+        assert_eq!(told_card(&state(&s), &i), (Some(words.into()), true), "{visibility}");
+    }
+}
+
 /// `rows` with `edit` made straight in a store of their own, for a state no command makes.
 fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();
