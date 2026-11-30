@@ -66,6 +66,7 @@ str	refusal	a qualifier	un calificador
 str	refusal	a template parameter	un parámetro de plantilla
 str	refusal	a generalization set	un conjunto de generalización
 str	refusal	an association end	un extremo de asociación
+str	refusal	a package import	una importación de paquete
 str		Literals carry no skills	Los literales no llevan habilidades
 str		Built-in types carry no skills	Los tipos integrados no llevan habilidades
 str		Types keeps the built-in types, so it stays while it holds them	Types guarda los tipos integrados, así que se queda mientras los contenga
@@ -482,11 +483,14 @@ str		Association	Asociación
 str		Composite	Compuesta
 str		Dependency	Dependencia
 str		Package import	Importación de paquete
+str		Package access	Acceso a paquete
 str		The other end has an aggregation already: only the part's end has one.	El otro extremo ya tiene una agregación: solo la tiene el extremo de la parte.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	El todo de una composición admite uno como máximo: establezca primero la multiplicidad del otro extremo en 1 o 0..1.
 str		This end is a composition's whole, which allows one at most.	Este extremo es el todo de una composición, que admite uno como máximo.
 str		The whole's end of an aggregation or composition is not navigable.	El extremo del todo de una agregación o composición no es navegable.
 str		Dependency · model	Dependencia · modelo
+str		Package import · model	Importación de paquete · modelo
+str		Package access · model	Acceso a paquete · modelo
 str		Directed association	Asociación dirigida
 str		Relationship kinds	Tipos de relación
 str		Shared	Compartida
@@ -700,6 +704,8 @@ str		Navigable	Navegable
 str		On this association · {n}	En esta asociación · {n}
 str		On this association class · {n}	En esta clase de asociación · {n}
 str		On this dependency · {n}	En esta dependencia · {n}
+str		On this package import · {n}	En esta importación de paquete · {n}
+str		On this package access · {n}	En este acceso a paquete · {n}
 str		On this generalization · {n}	En esta generalización · {n}
 str		On this interface realization · {n}	En esta realización de interfaz · {n}
 str		Only a class implements an interface	Solo una clase implementa una interfaz
@@ -714,6 +720,8 @@ str		This association	Esta asociación
 str		This association class	Esta clase de asociación
 str		This class realizes that interface already	Esta clase ya realiza esa interfaz
 str		This dependency	Esta dependencia
+str		This package import	Esta importación de paquete
+str		This package access	Este acceso a paquete
 str		This generalization	Esta generalización
 str		This interface realization	Esta realización de interfaz
 str		To	Hacia

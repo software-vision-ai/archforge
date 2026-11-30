@@ -66,6 +66,7 @@ str	refusal	a qualifier	限定符
 str	refusal	a template parameter	模板参数
 str	refusal	a generalization set	泛化集
 str	refusal	an association end	关联端
+str	refusal	a package import	包导入
 str		Literals carry no skills	字面量不带技能
 str		Built-in types carry no skills	内置类型不带技能
 str		Types keeps the built-in types, so it stays while it holds them	Types 存放内置类型，因此在存放它们期间会保留
@@ -482,11 +483,14 @@ str		Association	关联
 str		Composite	组合
 str		Dependency	依赖
 str		Package import	包导入
+str		Package access	包访问
 str		The other end has an aggregation already: only the part's end has one.	另一端已有聚合：只有部分一端才有聚合。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	组合的整体一端最多只允许一个：请先把另一端的多重性设为 1 或 0..1。
 str		This end is a composition's whole, which allows one at most.	此端是组合的整体，最多只允许一个。
 str		The whole's end of an aggregation or composition is not navigable.	聚合或组合中整体一端不可导航。
 str		Dependency · model	依赖 · 模型
+str		Package import · model	包导入 · 模型
+str		Package access · model	包访问 · 模型
 str		Directed association	有向关联
 str		Relationship kinds	关系类型
 str		Shared	共享
@@ -700,6 +704,8 @@ str		Navigable	可导航
 str		On this association · {n}	在此关联上 · {n}
 str		On this association class · {n}	在此关联类上 · {n}
 str		On this dependency · {n}	在此依赖上 · {n}
+str		On this package import · {n}	在此包导入上 · {n}
+str		On this package access · {n}	在此包访问上 · {n}
 str		On this generalization · {n}	在此泛化上 · {n}
 str		On this interface realization · {n}	在此接口实现上 · {n}
 str		Only a class implements an interface	只有类能实现接口
@@ -714,6 +720,8 @@ str		This association	此关联
 str		This association class	此关联类
 str		This class realizes that interface already	此类已经实现了该接口
 str		This dependency	此依赖
+str		This package import	此包导入
+str		This package access	此包访问
 str		This generalization	此泛化
 str		This interface realization	此接口实现
 str		To	到

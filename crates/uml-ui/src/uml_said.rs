@@ -34,6 +34,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "template parameter" => tr_ctx("refusal", "a template parameter"),
         "generalization set" => tr_ctx("refusal", "a generalization set"),
         "association end" => tr_ctx("refusal", "an association end"),
+        "package import" => tr_ctx("refusal", "a package import"),
         _ => return None,
     })
 }

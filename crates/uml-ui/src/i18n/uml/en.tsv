@@ -65,6 +65,7 @@ str	refusal	a qualifier	a qualifier
 str	refusal	a template parameter	a template parameter
 str	refusal	a generalization set	a generalization set
 str	refusal	an association end	an association end
+str	refusal	a package import	a package import
 str		Literals carry no skills	Literals carry no skills
 str		Built-in types carry no skills	Built-in types carry no skills
 str		Types keeps the built-in types, so it stays while it holds them	Types keeps the built-in types, so it stays while it holds them
@@ -481,11 +482,14 @@ str		Association	Association
 str		Composite	Composite
 str		Dependency	Dependency
 str		Package import	Package import
+str		Package access	Package access
 str		The other end has an aggregation already: only the part's end has one.	The other end has an aggregation already: only the part's end has one.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.
 str		This end is a composition's whole, which allows one at most.	This end is a composition's whole, which allows one at most.
 str		The whole's end of an aggregation or composition is not navigable.	The whole's end of an aggregation or composition is not navigable.
 str		Dependency · model	Dependency · model
+str		Package import · model	Package import · model
+str		Package access · model	Package access · model
 str		Directed association	Directed association
 str		Relationship kinds	Relationship kinds
 str		Shared	Shared
@@ -699,6 +703,8 @@ str		Navigable	Navigable
 str		On this association · {n}	On this association · {n}
 str		On this association class · {n}	On this association class · {n}
 str		On this dependency · {n}	On this dependency · {n}
+str		On this package import · {n}	On this package import · {n}
+str		On this package access · {n}	On this package access · {n}
 str		On this generalization · {n}	On this generalization · {n}
 str		On this interface realization · {n}	On this interface realization · {n}
 str		Only a class implements an interface	Only a class implements an interface
@@ -713,6 +719,8 @@ str		This association	This association
 str		This association class	This association class
 str		This class realizes that interface already	This class realizes that interface already
 str		This dependency	This dependency
+str		This package import	This package import
+str		This package access	This package access
 str		This generalization	This generalization
 str		This interface realization	This interface realization
 str		To	To

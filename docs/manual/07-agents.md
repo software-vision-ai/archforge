@@ -748,18 +748,25 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   import joins already. Show it on a UML structure diagram with `diagram_connect`, from the
   importing package's node to the imported package's, or with `diagram_connect_all`: a dashed line
   with an open arrow at the imported package, labelled «import» or «access», never translated, and
-  with no name. A diagram shows an import once. `uml_package_import_set` changes the import
+  with no name. A diagram shows an import once. `diagram_disconnect` on an import's line removes
+  the line alone and keeps the import. `element_remove` of an import removes it alone, with its
+  lines: both packages and their members stay. `element_remove` of a package removes, in the same
+  step, the imports it holds and the imports of it, and those of every package it takes along, with
+  their lines, never moving an end onto another package; a package a removed package hands up
+  keeps its imports. `relationships` counts them. `uml_package_import_set` changes the import
   `relationship` in place, keeping its id: its `visibility`, its `importing_package`, which then
   holds it instead, and its `imported_package`, each left out kept, with the same checks as when
-  adding; it needs `expected_revision` likewise, and answers as `uml_package_import_add` does. Its
-  lines follow its ends on every diagram that shows the new package, and a diagram that does not
-  loses that line alone. Moving it onto the two packages another import joins in the same
-  direction is refused under `relationship`, naming that import: the two are never merged into
-  one, so select that one instead; the refusal names the kind, `package import`, as one for a
-  dependency moved onto another's ends names `dependency`. `uml_relationship_list` given
-  `package` instead of `class` lists the package's imports, those it holds and those of it, each
-  with its `kind` `package_import`, `importing`, `imported` and `visibility`, and its
-  dependencies either way; give one of the two, never both.
+  adding; it needs `expected_revision` likewise, and answers as `uml_package_import_add` does. When
+  an end moves, its lines follow its ends on every diagram that shows the new package, and a
+  diagram that does not loses that line alone; a change that moves no end leaves its lines as
+  they are. Moving it onto the two packages another import joins in the same direction is refused
+  under `relationship`, naming that import by its id, and in the canvas's words by its packages
+  as its line runs, Sales → Shared: the two are never merged into one, so select that one
+  instead; the refusal names the kind, `package import`, as one for a dependency moved onto
+  another's ends names `dependency`. `uml_relationship_list` given `package` instead of `class`
+  lists the package's imports, those it holds and those of it, each with its `kind`
+  `package_import`, `importing`, `imported` and `visibility`, and its dependencies either way; give
+  one of the two, never both.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

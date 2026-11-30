@@ -126,9 +126,9 @@ dependency whose client or supplier is a package that goes, named or taken along
 no parent, along in the same step, with its stereotype applications and its lines, never moving
 that end onto another element, while a nested package hands up the dependencies it holds whose
 ends both stay, the uses on what goes, the relationships of the classifiers that go among it
-(AR-806), counting for no package's profile applications (`commands::dependencies_going`,
+(AR-806), counting for no package's profile applications (`commands::at_packages_going`,
 `commands::going_along`, `profiles::removal_problem_with`); `commands::incident_to_packages(store, packages, kinds)` finds the relationships
-of the given kinds that refer to a package, for imports and merges to go the same way; a dependency's new
+of the given kinds that refer to a package, for imports (AR-592) and merges to go the same way; a dependency's new
 client takes it to the package that owns its dependencies in the same step, as a classifier client
 moved or nested elsewhere (`uml.*.move`, `uml.classifier.set-owner`) takes the dependencies it is the only client of; a
 dependency's end moves onto a package or a classifier of the model, and `uml.relationship.reconnect` is open
@@ -147,7 +147,10 @@ its revision and kept ends checked, changes nothing in the model and is selected
 one undo step, and answered with its id, both packages and its visibility; any other end refused as a dependency's is
 (`relations::model_end`: `Reason::WrongEnd`, `UmlOwn`, outside the model), a package importing itself as
 `Reason::Itself`; imports are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
-commands take none; `uml.realization.add`: a class
+commands take none; `element.remove` (AR-592) removes an import alone, both its packages and their members staying, and a
+package that goes, named or taken along by a package with no parent, takes its own imports and the imports of it along in
+the same step, never retargeting one (`commands::at_packages_going`), while a package a nested package hands up keeps its
+imports; every import that went counts among the `relationships`; `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
 through `element.remove`; `uml.association-class.add` (AR-125): one AssociationClass between two
@@ -220,7 +223,7 @@ unchanged.
 `archforge_diagram::Removed`: the objects that went, the elements and diagrams a nested package
 handed up that are still in the model at the end, the bindings that went, and every relationship
 that went, of any kind UML's `Relationship` generalizes, so the dependencies at a package that goes
-count there too (AR-698), and the imports and merges a package takes along later.
+count there too (AR-698), as do the imports at it (AR-592), and the merges a package takes along later.
 `commands::diagrams_handed_up` works out the same diagrams before the removal runs, by the package
 that takes them (AR-677), for the delete dialog to say how many move up.
 

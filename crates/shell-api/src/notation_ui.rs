@@ -25,7 +25,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 
-use archforge_mof::{ClassId, Obj, Store, Uuid};
+use archforge_mof::{ClassId, Obj, PropId, Store, Uuid};
 use egui::Rect;
 
 use crate::canvas::View;
@@ -555,6 +555,13 @@ pub trait NotationUi: Sync {
     /// takes the metamodel's name.
     fn kind_word(&self, class: ClassId) -> Option<String> {
         let _ = class;
+        None
+    }
+    /// Its own word for an element of `class` whose kind its stored `literal` of `prop` words, as a
+    /// comparison's card and row hold it (a private package import is a package access); none
+    /// takes [`NotationUi::kind_word`]'s.
+    fn kind_word_by(&self, class: ClassId, prop: PropId, literal: u32) -> Option<String> {
+        let _ = (class, prop, literal);
         None
     }
     /// The heading of a list of an element's own features of `class`, a class of its metamodel, in

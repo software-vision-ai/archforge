@@ -482,6 +482,28 @@ fn a_relationship_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A package import is worded by its visibility in the chosen language (AR-593): by the literal a
+/// comparison holds, a private one as a package access and a public one as a package import,
+/// and no other class's or property's literal; in a refusal, with its article.
+#[test]
+fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
+    use archforge_uml::{PACKAGE_IMPORT, VisibilityKind, named_element, package_import};
+    let _tc = context();
+    let (public, private) = (VisibilityKind::Public.index(), VisibilityKind::Private.index());
+    for (language, import, access, refused) in
+        [("en", "Package import", "Package access", "a package import"), ("de", "Paketimport", "Paketzugriff", "ein Paketimport")]
+    {
+        set_language(language);
+        let by = |class, prop, literal| UmlUi.kind_word_by(class, prop, literal);
+        assert_eq!(by(PACKAGE_IMPORT, package_import::VISIBILITY, private).as_deref(), Some(access), "{language}");
+        assert_eq!(by(PACKAGE_IMPORT, package_import::VISIBILITY, public).as_deref(), Some(import), "{language}");
+        assert_eq!(by(PACKAGE_IMPORT, named_element::VISIBILITY, private), None, "{language}: another property");
+        assert_eq!(by(archforge_uml::CLASS, package_import::VISIBILITY, private), None, "{language}: another class");
+        assert_eq!(UmlUi.a_kind("package import").as_deref(), Some(refused), "{language}");
+    }
+    set_language("en");
+}
+
 /// A template binding rule broken is said in the chosen language in the canvas's words, never in
 /// the engine's English: an enumeration binding, a class with no parameter as the template, a data
 /// type binding a class template, a template binding itself, a second binding and a cycle; on the

@@ -1,6 +1,7 @@
 //! A version's details over a UML diagram: its two sides draw the kinds' own figures.
 
 use archforge_notations::differences::Area;
+use egui_kittest::kittest::Queryable;
 
 use super::*;
 
@@ -82,4 +83,54 @@ fn a_uml_diagrams_two_sides_draw_its_kinds_own_figures() {
             }
         }
     });
+}
+
+/// Adds a package import of `importing` to `imported`, `visibility` public or private, at the
+/// revision the session is at; gives its id.
+fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visibility: &str) -> String {
+    let at = h.state().session.as_ref().unwrap().token();
+    let p = serde_json::json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": { "history": at.history, "revision": at.revision } });
+    edit(h, "uml.package-import.add", p)
+}
+
+/// A comparison words a package import by its visibility, in English and in German (AR-593): its
+/// card is a package import, public, or a package access, private, named by its packages as its
+/// line runs, Sales → Shared; and the card of a package it joins lists it among its relationships
+/// in the same words, to the far package. In light and dark.
+#[test]
+fn a_comparison_words_a_package_import_by_its_visibility() {
+    use archforge_ui_egui::i18n::{fmt, tr};
+    let words = [("en", "Package import", "Package access"), ("de", "Paketimport", "Paketzugriff")];
+    for (language, public, private) in words {
+        in_both_appearances(|theme| {
+            let (mut h, host) = versions_panel(theme);
+            h.state_mut().state.language = language.into();
+            versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+            h.run_steps(2);
+            let rows = rows_now(&h);
+            answer_read(&mut h, &host, Ok(rows));
+            super::compared(&mut h);
+            let sales = edit(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+            let shared = edit(&mut h, "uml.package.add", serde_json::json!({ "name": "Shared" }));
+            let (imports, accesses) = (import(&mut h, &sales, &shared, "public"), import(&mut h, &shared, &sales, "private"));
+            list_still(&mut h);
+            let open = |h: &mut Harness<'static, Shell>, id: &str| {
+                let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == id).cloned().expect(id);
+                archforge_ui_egui::testing::open_change(h.state_mut(), row);
+                h.run_steps(2);
+                frames_until(h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
+            };
+            for (id, kind, name) in [(&imports, public, "Sales → Shared"), (&accesses, private, "Shared → Sales")] {
+                open(&mut h, id);
+                assert_eq!(h.query_all_by_label(&format!("{kind}, {name}")).count(), 1, "{language} {theme:?}: the added card");
+            }
+            open(&mut h, &sales);
+            let heading = tr("Relationships");
+            for kind in [public, private] {
+                let said = format!("{heading}, {}", fmt(&tr("{name} → {to}{note}"), &[("name", kind), ("to", "Shared"), ("note", "")]));
+                assert_eq!(h.query_all_by_label(&said).count(), 1, "{language} {theme:?}: {said}");
+            }
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
 }

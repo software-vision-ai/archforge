@@ -675,7 +675,7 @@ fn goes_with<'a>(store: &'a Store, package: Obj, going: &'a [Obj]) -> impl Fn(Ob
 /// The uses removing `package` would strand: applications on elements it hands up to its parent
 /// whose profile only it applies there. Those on what goes with it strand nothing: on `package`
 /// itself (AR-800), on an element among `going`, or inside one that does not hand it up, a
-/// dependency at a package that goes, say ([`crate::commands::dependencies_going`], AR-698), a
+/// dependency or an import at a package that goes, say ([`crate::commands::at_packages_going`], AR-698), a
 /// relationship of a classifier that goes ([`crate::commands::going_along`], AR-806), or an element
 /// named in the same removal (AR-805), and on anything a package with no parent holds, as it hands
 /// nothing up (AR-804).

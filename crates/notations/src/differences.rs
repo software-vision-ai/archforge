@@ -62,6 +62,10 @@ pub struct ElementCard {
     pub name: Option<String>,
     /// Whether `name` is made from what it joins or states rather than being a name of its own.
     pub made: bool,
+    /// The stored literal its kind is worded by on this side, `(property, literal)`, as its
+    /// notation words it: a package import's visibility, as a private one is a package access;
+    /// none for any other element.
+    pub worded_by: Option<(PropId, u32)>,
 }
 
 impl ElementCard {
@@ -145,6 +149,8 @@ pub struct ListRow {
     pub note: String,
     /// How it differs from the other side's row, when the element is on both.
     pub change: Option<ChangeKind>,
+    /// The stored literal its kind is worded by, as a card's ([`ElementCard::worded_by`]).
+    pub worded_by: Option<(PropId, u32)>,
 }
 
 /// The rows of one kind on one side, in model order, kept whole.
@@ -501,7 +507,8 @@ fn read_side(side: &'static str, store: &Store, id: Uuid) -> Result<Option<(Elem
         values.push((*prop, store.get(obj, *prop).map_err(unreadable)?));
     }
     let (name, made) = resolved_name(store, obj).map_or((None, false), |(name, made)| (Some(name), made));
-    Ok(Some((ElementCard { class, name, made }, (values, lists_of(store, obj).map_err(unreadable)?))))
+    let worded_by = worded_by(store, obj, class);
+    Ok(Some((ElementCard { class, name, made, worded_by }, (values, lists_of(store, obj).map_err(unreadable)?))))
 }
 
 /// Marks each row of `side` against the rows of `other`: `gone` when `other` has no such row,
@@ -592,7 +599,19 @@ fn place(kind: ListKind) -> usize {
 
 /// A row for `obj` naming it, unmarked.
 fn plain_row(store: &Store, obj: Obj, class: ClassId) -> ListRow {
-    ListRow { id: store.uuid(obj).unwrap_or(Uuid([0; 16])), class, name: named(store, obj), to: None, note: String::new(), change: None }
+    let id = store.uuid(obj).unwrap_or(Uuid([0; 16]));
+    ListRow { id, class, name: named(store, obj), to: None, note: String::new(), change: None, worded_by: worded_by(store, obj, class) }
+}
+
+/// The stored literal the kind of `obj`, of `class`, is worded by ([`ElementCard::worded_by`]): a
+/// package import's visibility (AR-593); none for any other element, or an import whose visibility
+/// can't be read.
+fn worded_by(store: &Store, obj: Obj, class: ClassId) -> Option<(PropId, u32)> {
+    let prop = (class == archforge_uml::PACKAGE_IMPORT).then_some(archforge_uml::package_import::VISIBILITY)?;
+    match store.get(obj, prop).ok()? {
+        Value::Enum(literal) => Some((prop, literal)),
+        _ => None,
+    }
 }
 
 /// The association of `item` when it is an association's end, or `item` itself.
@@ -607,8 +626,9 @@ fn reference(store: &Store, obj: Obj, prop: PropId) -> Option<Obj> {
 }
 
 /// The far end of `rel`, of `class`, from `obj`, as each notation stores its two ends: the element
-/// there, none when it is unset, and for an association the end itself;
-/// none when `rel` is no relationship between two or `obj` is not one of its ends.
+/// there, none when it is unset, and for an association the end itself; a package import's are
+/// its two packages, so a package's card lists its imports both ways (AR-593); none when `rel` is
+/// no relationship between two or `obj` is not one of its ends.
 fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<(Option<Obj>, Option<Obj>)> {
     use archforge_er::{generalization, relationship};
     use archforge_uml as uml;
@@ -620,7 +640,7 @@ fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<(Option<
             let parts = uml::figures::member_ends(store, rel)?;
             (parts.map(|end| reference(store, end, uml::typed_element::TYPE)), parts.map(Some))
         }
-        c if uml::is_relationship(c) || c == uml::EXTENSION => {
+        c if uml::is_relationship(c) || uml::PACKAGE_RELATIONSHIPS.contains(&c) || c == uml::EXTENSION => {
             (uml::figures::ends(store, rel).map_or([None; 2], |(a, b)| [Some(a), Some(b)]), [None; 2])
         }
         _ => return None,
