@@ -12,11 +12,16 @@
 //! Transitive routes (AR-596): the Sales/Reports fixture, where what Sales excludes reaches no one
 //! downstream; the same answer and the same work in the reversed discovery order; removing B's
 //! route restores A::Order downstream; an import cycle is refused; the depth limit on a chain.
+//!
+//! Components (AR-597): A and B importing each other are one cyclic component, as is a package
+//! importing itself; a longer cycle is one component however it is entered; an acyclic graph is
+//! one component a package, deepest first; the same components in the reversed discovery order;
+//! a chain at the depth cap and a long cycle are decomposed without running out of stack.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{RouteEdge, RouteKind};
-use archforge_uml::imports::{Candidate, CandidatesError, Excluded, ImportRoute, Members, Origin, candidates, members};
+use archforge_uml::imports::{Candidate, CandidatesError, Component, Excluded, ImportRoute, Members, Origin, candidates, components, members};
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource, depth};
 use archforge_uml::{
     ASSOCIATION_CLASS, CLASS, ELEMENT_IMPORT, INTERFACE, PACKAGE, PACKAGE_IMPORT, PROPERTY, VisibilityKind, class, element_import, named_element,
@@ -474,34 +479,141 @@ fn an_import_cycle_is_refused() {
     assert_eq!(visible(&st, top), [id(10)]);
 }
 
+/// The UUID numbered `n`, for graphs too large for one byte.
+fn level(n: u16) -> Uuid {
+    let mut bytes = [0xEE; 16];
+    bytes[..2].copy_from_slice(&n.to_be_bytes());
+    Uuid(bytes)
+}
+
+/// A public package import numbered `n` of `imported` held by `ns`.
+fn numbered_import(st: &mut Store, n: u16, ns: Obj, imported: Obj) {
+    let i = st.create_with_uuid(PACKAGE_IMPORT, level(n)).unwrap();
+    st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
+    st.set(i, package_import::VISIBILITY, visibility(true)).unwrap();
+    st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+}
+
+/// Packages numbered 0 to `last`, each importing the next by an import numbered from 30,000.
+fn chain(st: &mut Store, last: u16) -> Vec<Obj> {
+    let chain: Vec<Obj> = (0..=last).map(|n| st.create_with_uuid(PACKAGE, level(n)).unwrap()).collect();
+    for (n, pair) in (30_000..).zip(chain.windows(2)) {
+        numbered_import(st, n, pair[0], pair[1]);
+    }
+    chain
+}
+
 /// A chain of 256 package imports is resolved; one of 257 or 258 is refused with the depth limit
 /// just passed, 257, also when a namespace enters the chain in its middle first.
 #[test]
 fn a_chain_of_imports_deeper_than_the_depth_limit_is_refused() {
     let mut st = bare();
-    let level = |n: u16| {
-        let mut bytes = [0xEE; 16];
-        bytes[..2].copy_from_slice(&n.to_be_bytes());
-        Uuid(bytes)
-    };
-    // A public import `n` of `imported` held by `ns`.
-    let import = |st: &mut Store, n: u16, ns: Obj, imported: Obj| {
-        let i = st.create_with_uuid(PACKAGE_IMPORT, level(n)).unwrap();
-        st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
-        st.set(i, package_import::VISIBILITY, visibility(true)).unwrap();
-        st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
-    };
-    let chain: Vec<Obj> = (0..=258).map(|n| st.create_with_uuid(PACKAGE, level(n)).unwrap()).collect();
-    for (n, pair) in (1000..).zip(chain.windows(2)) {
-        import(&mut st, n, pair[0], pair[1]);
-    }
+    let chain = chain(&mut st, 258);
     assert!(members(&st, chain[2], &mut Budget::new()).is_ok());
     let deep = Err(CandidatesError::Limit(LimitReached { resource: Resource::Depth, attempted: 257, cap: 256 }));
     // From chain[0], the imported chain[1] is already too deep.
     assert_eq!((members(&st, chain[1], &mut Budget::new()), members(&st, chain[0], &mut Budget::new())), (deep.clone(), deep));
     let side = st.create_with_uuid(PACKAGE, level(5000)).unwrap();
-    import(&mut st, 5001, side, chain[128]);
-    import(&mut st, 5002, side, chain[2]);
+    numbered_import(&mut st, 5001, side, chain[128]);
+    numbered_import(&mut st, 5002, side, chain[2]);
     let deep = Err(CandidatesError::Limit(LimitReached { resource: Resource::Depth, attempted: 257, cap: 256 }));
     assert_eq!(members(&st, side, &mut Budget::new()), deep);
+}
+
+/// The component of the packages `[n; 16]` of `packages`, cyclic or not.
+fn component(packages: &[u8], cyclic: bool) -> Component {
+    Component { packages: packages.iter().copied().map(id).collect(), cyclic }
+}
+
+/// The components `ns` reaches, on a fresh budget.
+fn components_of(st: &Store, ns: Obj) -> Vec<Component> {
+    components(st, ns, &mut Budget::new()).unwrap()
+}
+
+/// A and B import each other and Sales imports A: A and B are one cyclic component below Sales's,
+/// entered from either; C, importing itself, is a cyclic component of its own.
+#[test]
+fn a_and_b_importing_each_other_are_one_cyclic_component() {
+    let mut st = bare();
+    let (a, b, sales, c) = (package(&mut st, 1, "A"), package(&mut st, 2, "B"), package(&mut st, 3, "Sales"), package(&mut st, 4, "C"));
+    package_import(&mut st, 20, a, b, true);
+    package_import(&mut st, 21, b, a, true);
+    package_import(&mut st, 22, sales, a, true);
+    package_import(&mut st, 23, c, c, true);
+    assert_eq!(components_of(&st, sales), [component(&[1, 2], true), component(&[3], false)]);
+    assert_eq!((components_of(&st, a), components_of(&st, b)), (vec![component(&[1, 2], true)], vec![component(&[1, 2], true)]));
+    assert_eq!(components_of(&st, c), [component(&[4], true)]);
+}
+
+/// A longer cycle: P imports Q, Q R, R S and S P; R also imports Leaf, and Top imports Q. With
+/// `reversed`, every package is created and every import stored in the opposite order. Returns
+/// Top, P and R.
+fn longer_cycle(reversed: bool) -> (Store, [Obj; 3]) {
+    let mut st = bare();
+    let mut packages = [(1, "P"), (2, "Q"), (3, "R"), (4, "S"), (5, "Leaf"), (6, "Top")];
+    let mut imports = [(20, 1, 2), (21, 2, 3), (22, 3, 4), (23, 4, 1), (24, 3, 5), (25, 6, 2)];
+    if reversed {
+        packages.reverse();
+        imports.reverse();
+    }
+    for (n, name) in packages {
+        package(&mut st, n, name);
+    }
+    for (n, from, to) in imports {
+        let (from, to) = (obj(&st, from), obj(&st, to));
+        package_import(&mut st, n, from, to, true);
+    }
+    let namespaces = [obj(&st, 6), obj(&st, 1), obj(&st, 3)];
+    (st, namespaces)
+}
+
+/// The four packages of a longer cycle are one component, between Leaf, which it imports, and
+/// Top, whichever of them the walk enters first; resolving any of them is refused as a cycle.
+#[test]
+fn a_longer_cycle_is_one_component_however_it_is_entered() {
+    let (st, [top, p, r]) = longer_cycle(false);
+    let cycle = component(&[1, 2, 3, 4], true);
+    assert_eq!(components_of(&st, top), [component(&[5], false), cycle.clone(), component(&[6], false)]);
+    assert_eq!(components_of(&st, p), [component(&[5], false), cycle.clone()]);
+    assert_eq!(components_of(&st, r), [component(&[5], false), cycle]);
+    for ns in [top, p, r] {
+        assert_eq!(members(&st, ns, &mut Budget::new()), Err(CandidatesError::Cycle));
+    }
+}
+
+/// An acyclic graph is one component a package, deepest first and then by UUID: Ledger, imported
+/// only by Sales, comes before Sales, and Billing, above all, last.
+#[test]
+fn an_acyclic_graph_is_one_component_a_package_deepest_first() {
+    let (st, [_, _, billing]) = sales_and_reports(false);
+    let expected: Vec<Component> = [1, 2, 6, 3, 4, 5].map(|n| component(&[n], false)).into();
+    assert_eq!(components_of(&st, billing), expected);
+}
+
+/// The reversed discovery order gives the same components, for the same work, with a cycle and
+/// without one: one unit for each import read.
+#[test]
+fn the_components_do_not_depend_on_the_discovery_order() {
+    let ((forward, [top, ..]), (reversed, [r_top, ..])) = (longer_cycle(false), longer_cycle(true));
+    let (mut budget, mut r_budget) = (Budget::new(), Budget::new());
+    assert_eq!(components(&forward, top, &mut budget), components(&reversed, r_top, &mut r_budget));
+    assert_eq!((budget.spent(), r_budget.spent()), (6, 6));
+    let ((forward, [.., billing]), (reversed, [.., r_billing])) = (sales_and_reports(false), sales_and_reports(true));
+    assert_eq!(components_of(&forward, billing), components_of(&reversed, r_billing));
+}
+
+/// A chain at the depth cap is 257 components, the deepest first, and a cycle of 20,000 packages
+/// is one, walked without recursion: neither runs out of stack.
+#[test]
+fn a_deep_graph_is_decomposed_without_running_out_of_stack() {
+    let mut st = bare();
+    let line = chain(&mut st, 258);
+    let expected: Vec<Component> = (2..=258).rev().map(|n| Component { packages: [level(n)].into(), cyclic: false }).collect();
+    assert_eq!(components(&st, line[2], &mut Budget::new()), Ok(expected));
+    let mut st = bare();
+    let ring = chain(&mut st, 19_999);
+    numbered_import(&mut st, 60_000, ring[19_999], ring[0]);
+    let packages: Box<[Uuid]> = (0..20_000).map(level).collect();
+    assert_eq!(components(&st, ring[0], &mut Budget::new()), Ok(vec![Component { packages, cyclic: true }]));
+    assert_eq!(members(&st, ring[0], &mut Budget::new()), Err(CandidatesError::Cycle));
 }
