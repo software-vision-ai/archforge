@@ -185,9 +185,11 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Option<Obj>, visibility: Vis
 /// - Sales `10` imports Shared `11` by `30` and Billing `12` by `31`, so Shared::Order `20` and
 ///   Billing::Order `22` collide, and its own Money `23` shadows Shared::Money `21`;
 /// - Sales imports itself by `32`, and owns Secret `24`, which is protected;
-/// - Reports `13` imports Billing by `33`, protected, and holds an import `34` of nothing and an
-///   element import `35` of nothing;
-/// - Billing::Order, a class, imports Shared by `36`.
+/// - Reports `13` imports Billing by `33`, protected, and Loose `14`, a package outside the model,
+///   by `38`, and holds an import `34` of nothing and an element import `35` of nothing;
+/// - Billing::Order, a class, imports Shared by `36`;
+/// - an element import `37` of Shared::Order, and a package import `39` of nothing, are held by
+///   nothing.
 fn imports_project() -> Store {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -206,6 +208,13 @@ fn imports_project() -> Store {
     let nothing = st.create_with_uuid(ELEMENT_IMPORT, id(0x35)).unwrap();
     st.push(reports, namespace::ELEMENT_IMPORT, Value::Ref(nothing)).unwrap();
     import(&mut st, 0x36, order, Some(shared), VisibilityKind::Public);
+    let loose = st.create_with_uuid(PACKAGE, id(0x14)).unwrap();
+    st.set(loose, named_element::NAME, Value::str("Loose")).unwrap();
+    import(&mut st, 0x38, reports, Some(loose), VisibilityKind::Public);
+    let held_by_nothing = st.create_with_uuid(ELEMENT_IMPORT, id(0x37)).unwrap();
+    let shared_order = st.by_uuid(id(0x20)).unwrap();
+    st.set(held_by_nothing, archforge_uml::element_import::IMPORTED_ELEMENT, Value::Ref(shared_order)).unwrap();
+    st.create_with_uuid(PACKAGE_IMPORT, id(0x39)).unwrap();
     st
 }
 
@@ -228,8 +237,11 @@ fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
     assert_eq!(
         said(&found),
         [
+            ("ns.import.endpoint", Violation, vec![0x37, 0x20], id(0x37).to_string()),
+            ("ns.import.endpoint", Violation, vec![0x39], id(0x39).to_string()),
             ("ns.import.endpoint", Violation, vec![0x36, 0x22, 0x11], "Billing::Order → Shared".into()),
             ("ns.import.visibility", Violation, vec![0x33, 0x13, 0x12], "Reports → Billing".into()),
+            ("ns.import.endpoint", Violation, vec![0x38, 0x13, 0x14], "Reports → Loose".into()),
             ("ns.import.endpoint", Violation, vec![0x34, 0x13], dangling),
             ("ns.import.endpoint", Violation, vec![0x35, 0x13], dangling_element),
             ("ns.members-distinguishable", Diagnostic, vec![0x10, 0x20, 0x22, 0x30], "Sales".into()),
@@ -260,6 +272,8 @@ fn every_finding_carries_the_revision_it_was_read_at() {
         assert!(found.iter().any(|f| f.rule == "default_diagram_missing") && found.iter().any(|f| f.rule == "ns.shadowing"));
         assert!(found.iter().all(|f| f.inspected == at), "{at:?}");
     }
+    let of_version = collect(&st, &Inspected::Version { commit: "c0ffee".into() }, CONTRIBUTORS);
+    assert_eq!(of_version[0].json()["inspected"], json!({ "commit": "c0ffee" }), "a version by its commit");
 }
 
 /// A namespace whose members the request's work budget does not reach gets one unresolved finding
@@ -275,7 +289,9 @@ fn a_namespace_past_the_work_budget_is_unresolved() {
     let both = |n: u8| [("ns.members-distinguishable", vec![n]), ("ns.shadowing", vec![n])];
     assert_eq!(unresolved, [both(0x10), both(0x13), both(0x22)].concat(), "Sales, Reports and Billing::Order, each holding an import");
     assert!(found.iter().all(|f| f.status != FindingStatus::Diagnostic), "nothing passes for checked");
-    assert_eq!(found.iter().filter(|f| f.status == FindingStatus::Violation).count(), 6, "the stored imports and visibilities still");
+    assert_eq!(found.iter().filter(|f| f.status == FindingStatus::Violation).count(), 9, "the stored imports and visibilities still");
+    let unresolved = found.iter().find(|f| f.status == FindingStatus::Unresolved).unwrap();
+    assert_eq!(unresolved.json()["status"], "unresolved", "as agents read it");
 }
 
 /// A session over `st`.
@@ -317,11 +333,9 @@ fn the_listings_give_each_its_findings_at_the_revision_read() {
     let rules: Vec<_> = of_sales.as_array().unwrap().iter().map(|f| f["rule"].as_str().unwrap().to_string()).collect();
     assert_eq!(rules, ["ns.members-distinguishable", "ns.shadowing", "ns.members-distinguishable", "ns.import.self", "pkg.visibility"]);
     let of_shared = listed(&mut s, "uml.package.list", json!({}), "packages", 0x11);
-    assert_eq!(
-        of_shared.as_array().map(|f| f.iter().map(|f| f["rule"].clone()).collect::<Vec<_>>()),
-        Some(vec![json!("ns.import.endpoint")]),
-        "a class's import of it"
-    );
+    let said = |f: &Json| (f["rule"].clone(), f["status"].clone());
+    let of_shared: Vec<_> = of_shared.as_array().unwrap().iter().map(said).collect();
+    assert_eq!(of_shared, [(json!("ns.import.endpoint"), json!("violation"))], "a class's import of it");
     let mut st = bare();
     archforge_mof::rows::restore(&mut st, &then, &tables().0, &tables().1).unwrap();
     let mut earlier = over(st);

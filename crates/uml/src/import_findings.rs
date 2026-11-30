@@ -1,14 +1,14 @@
 //! The imports' findings for UML's one findings source (400-10a2): what is wrong with a stored
 //! import, a packaged element's visibility, and the imported members a namespace leaves out.
 //!
-//! - `ns.import.endpoint`, a violation: an import held by no namespace of the model or naming
-//!   nothing alive; a package import whose either end is no package of the model, as
-//!   `uml.package-import.add` and `.set` refuse it.
+//! - `ns.import.endpoint`, a violation: an import held by no namespace or naming nothing alive; a
+//!   package import whose either end is no package of the model, as `uml.package-import.add` and
+//!   `.set` refuse it.
 //! - `ns.import.self`, a violation: a package that imports itself.
 //! - `ns.import.visibility`, a violation: an import neither public nor private (UML's
 //!   PackageImport and ElementImport `visibility_public_or_private`).
-//! - `pkg.visibility`, a violation: an element a package of the model owns that is protected or
-//!   package (UML's Package `elements_public_or_private`).
+//! - `pkg.visibility`, a violation: an element a package owns that is protected or package (UML's
+//!   Package `elements_public_or_private`).
 //! - `ns.members-distinguishable` and `ns.shadowing`, diagnostics: an imported candidate a
 //!   namespace excludes ([`crate::imports::members`]) because another imported identity cannot be
 //!   told apart from it, or an owned member cannot. Each is about the namespace first, then the
@@ -18,7 +18,7 @@
 //!
 //! An unsettled import cycle (`ns.unresolved`) comes with the cycles' fixpoint (400-9b2).
 
-use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Uuid, Value};
+use archforge_mof::{ClassId, Obj, PropId, Store, Uuid, Value};
 
 use crate::defaults::path_of;
 use crate::effective::Inspected;
@@ -57,7 +57,7 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
         Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
     };
     let mut out = Vec::new();
-    for o in store.alive().filter(|o| !crate::profiles::in_library(store, *o)) {
+    for o in store.alive() {
         let Ok(class) = store.class_of(o) else { continue };
         if let Some(kind) = IMPORT_KINDS.iter().find(|k| k.class == class) {
             let (holder, target) = ends(store, o, kind);
@@ -66,11 +66,7 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
             objs.extend(target.filter(|t| Some(*t) != holder));
             let model_package =
                 |end: Option<Obj>| end.is_some_and(|e| store.class_of(e).ok() == Some(PACKAGE) && crate::constraints::in_model(store, e));
-            let sound = if kind.packages {
-                model_package(holder) && model_package(target)
-            } else {
-                holder.is_some_and(|h| crate::constraints::in_model(store, h)) && target.is_some()
-            };
+            let sound = if kind.packages { model_package(holder) && model_package(target) } else { holder.is_some() && target.is_some() };
             if !sound {
                 out.extend(finding("ns.import.endpoint", FindingStatus::Violation, &objs));
             }
@@ -82,12 +78,12 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
             }
         }
         let owner = store.container(o).ok().flatten().filter(|(_, prop)| *prop == package::PACKAGED_ELEMENT).map(|(p, _)| p);
-        if let Some(owner) = owner.filter(|_| crate::constraints::in_model(store, o))
+        if let Some(owner) = owner
             && !public_or_private(store, o, packageable_element::VISIBILITY)
         {
             out.extend(finding("pkg.visibility", FindingStatus::Violation, &[o, owner]));
         }
-        if importing(store, o, class) {
+        if importing(store, o) {
             match members(store, o, budget) {
                 Ok(found) => out.extend(
                     found
@@ -119,19 +115,18 @@ fn excluded(store: &Store, ns: Obj, x: &Excluded) -> Vec<(&'static str, Vec<Obj>
     reasons.into_iter().filter(|(_, by)| !by.is_empty()).map(|(rule, by)| (rule, objs(by))).collect()
 }
 
-/// Whether `o`, of metaclass `class`, is a namespace of the model holding an import, the only kind
-/// whose members can leave an imported candidate out.
-fn importing(store: &Store, o: Obj, class: ClassId) -> bool {
-    let holds = |prop| store.list(o, prop).is_ok_and(|v| v.iter().filter_map(Value::as_ref).any(|i| store.is_alive(i)));
-    store.universe().conforms(class, TypeRef::Class(crate::NAMESPACE))
-        && crate::constraints::in_model(store, o)
-        && (holds(namespace::PACKAGE_IMPORT) || holds(namespace::ELEMENT_IMPORT))
+/// Whether `o` is a namespace holding an import, the only kind whose members can leave an imported
+/// candidate out; anything else holds none.
+fn importing(store: &Store, o: Obj) -> bool {
+    let holds = |prop| store.list(o, prop).is_ok_and(|imports| !imports.is_empty());
+    holds(namespace::PACKAGE_IMPORT) || holds(namespace::ELEMENT_IMPORT)
 }
 
-/// The namespace holding the import `i` and what it imports, each when alive.
+/// The namespace holding the import `i` and what it imports, each when there is one; the store
+/// drops a reference to what it destroys.
 fn ends(store: &Store, i: Obj, kind: &ImportKind) -> (Option<Obj>, Option<Obj>) {
     let holder = store.container(i).ok().flatten().map(|(h, _)| h);
-    let target = store.get(i, kind.target).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
+    let target = store.get(i, kind.target).ok().and_then(|v| v.as_ref());
     (holder, target)
 }
 
