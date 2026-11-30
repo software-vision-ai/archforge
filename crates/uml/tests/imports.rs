@@ -4,15 +4,19 @@
 //! twice is one record with both routes (UML-I1), and a private member of the imported package is
 //! never offered; an owned member keeps its own name and visibility; an import without its target
 //! imports nothing; the traversal limits and the work budget.
+//!
+//! Admission (AR-595): a lone imported Order is admitted (UML-I1); two distinct Orders are both
+//! excluded, also by an alias; an owned member shadows an imported one; what a namespace passes on
+//! (UML-I2); metaclass conformance in either direction decides distinguishability.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{RouteEdge, RouteKind};
-use archforge_uml::imports::{Candidate, CandidatesError, ImportRoute, Origin, candidates};
+use archforge_uml::imports::{Candidate, CandidatesError, Excluded, ImportRoute, Members, Origin, candidates, members};
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource, depth};
 use archforge_uml::{
-    CLASS, ELEMENT_IMPORT, PACKAGE, PACKAGE_IMPORT, PROPERTY, VisibilityKind, class, element_import, named_element, namespace, package,
-    package_import, packageable_element,
+    ASSOCIATION_CLASS, CLASS, ELEMENT_IMPORT, INTERFACE, PACKAGE, PACKAGE_IMPORT, PROPERTY, VisibilityKind, class, element_import, named_element,
+    namespace, package, package_import, packageable_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -45,7 +49,13 @@ fn package(st: &mut Store, n: u8, name: &str) -> Obj {
 
 /// A class `[n; 16]` named `name` in `owner`, with the visibility `public` or private.
 fn class_in(st: &mut Store, n: u8, name: &str, owner: Obj, public: bool) -> Obj {
-    let c = st.create_with_uuid(CLASS, id(n)).unwrap();
+    classifier_in(st, CLASS, n, name, owner, public)
+}
+
+/// A classifier of the metaclass `kind`, `[n; 16]`, named `name` in `owner`, with the visibility
+/// `public` or private.
+fn classifier_in(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Obj, public: bool) -> Obj {
+    let c = st.create_with_uuid(kind, id(n)).unwrap();
     st.set(c, named_element::NAME, Value::str(name)).unwrap();
     st.set(c, packageable_element::VISIBILITY, visibility(public)).unwrap();
     st.push(owner, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
@@ -84,6 +94,21 @@ fn candidate(n: u8, origin: Origin, names: &[&str], public: bool, routes: &[Impo
 /// The candidates of `ns` on a fresh budget.
 fn of(st: &Store, ns: Obj) -> Vec<Candidate> {
     candidates(st, ns, &mut Budget::new()).unwrap()
+}
+
+/// The members of `ns` on a fresh budget.
+fn members_of(st: &Store, ns: Obj) -> Members {
+    members(st, ns, &mut Budget::new()).unwrap()
+}
+
+/// The identities of the members `ns` makes visible onward.
+fn visible(st: &Store, ns: Obj) -> Vec<Uuid> {
+    members_of(st, ns).visible_members().map(|member| member.identity).collect()
+}
+
+/// The candidate `candidate` excluded by the identities `[n; 16]` of `colliding` and `shadowing`.
+fn excluded(candidate: Candidate, colliding: &[u8], shadowing: &[u8]) -> Excluded {
+    Excluded { candidate, colliding: colliding.iter().copied().map(id).collect(), shadowing: shadowing.iter().copied().map(id).collect() }
 }
 
 /// UML-I3: Sales imports Shared publicly and Money privately by an ElementImport; Money is one
@@ -187,4 +212,151 @@ fn finding_candidates_spends_one_unit_a_step_from_the_requests_budget() {
     short.spend(MAX_WORK - 3).unwrap();
     let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
     assert_eq!(candidates(&st, sales, &mut short), Err(CandidatesError::Limit(reached)));
+}
+
+/// UML-I1: a lone public Order imported from Shared is not compared with itself; it is admitted
+/// and passed on.
+#[test]
+fn a_lone_imported_order_is_admitted() {
+    let mut st = bare();
+    let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
+    class_in(&mut st, 10, "Order", shared, true);
+    package_import(&mut st, 20, sales, shared, true);
+    let order = candidate(10, Origin::Package, &["Order"], true, &[route(20, 2, 1, true)]);
+    assert_eq!(members_of(&st, sales), Members { admitted: [order].into(), excluded: [].into() });
+    assert_eq!(visible(&st, sales), [id(10)]);
+}
+
+/// UML-I1: A::Order and B::Order are distinct identities Sales cannot tell apart, so both are
+/// excluded and neither is passed on; so are C::Purchase, imported by the alias Order, and its
+/// colliders. Their names stay what the imports give them; A::Money is admitted.
+#[test]
+fn two_distinct_orders_are_both_excluded() {
+    let mut st = bare();
+    let (a, b, sales) = (package(&mut st, 1, "A"), package(&mut st, 2, "B"), package(&mut st, 3, "Sales"));
+    class_in(&mut st, 10, "Order", a, true);
+    class_in(&mut st, 11, "Order", b, true);
+    class_in(&mut st, 12, "Money", a, true);
+    package_import(&mut st, 20, sales, a, true);
+    package_import(&mut st, 21, sales, b, true);
+    let found = members_of(&st, sales);
+    let (from_a, from_b) = ([route(20, 3, 1, true)], [route(21, 3, 2, true)]);
+    let a_order = excluded(candidate(10, Origin::Package, &["Order"], true, &from_a), &[11], &[]);
+    let b_order = excluded(candidate(11, Origin::Package, &["Order"], true, &from_b), &[10], &[]);
+    let money = candidate(12, Origin::Package, &["Money"], true, &from_a);
+    assert_eq!(found, Members { admitted: [money].into(), excluded: [a_order, b_order].into() });
+    assert_eq!(visible(&st, sales), [id(12)]);
+    // An excluded identity keeps its names; an identity no import reaches has none.
+    assert_eq!((found.names_of_member(id(10)), found.names_of_member(id(12))), (&[Box::from("Order")][..], &[Box::from("Money")][..]));
+    assert!(found.names_of_member(id(3)).is_empty());
+    // Any one alias is enough to collide: C::Purchase, imported as Order and Purchase, excludes
+    // both Orders and is excluded by them.
+    let c = package(&mut st, 4, "C");
+    let purchase = class_in(&mut st, 13, "Purchase", c, true);
+    element_import(&mut st, 22, sales, purchase, Some("Order"), true);
+    element_import(&mut st, 23, sales, purchase, None, true);
+    let found = members_of(&st, sales);
+    let out: Vec<_> = found.excluded.iter().map(|out| (out.candidate.identity, &*out.colliding)).collect();
+    assert_eq!(out, [(id(10), &[id(11), id(13)][..]), (id(11), &[id(10), id(13)][..]), (id(13), &[id(10), id(11)][..])]);
+    assert_eq!(found.names_of_member(id(13)), [Box::from("Order"), Box::from("Purchase")]);
+}
+
+/// An owned Sales::Order shadows the imported Shared::Order, and an owned Money the imported one,
+/// whichever identity sorts first; the owned ones stay. Two owned Invoices are both members.
+#[test]
+fn an_owned_member_shadows_an_imported_one() {
+    let mut st = bare();
+    let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
+    class_in(&mut st, 10, "Order", shared, true);
+    class_in(&mut st, 11, "Money", shared, true);
+    class_in(&mut st, 5, "Money", sales, true);
+    class_in(&mut st, 12, "Order", sales, true);
+    class_in(&mut st, 13, "Invoice", sales, false);
+    class_in(&mut st, 14, "Invoice", sales, false);
+    package_import(&mut st, 20, sales, shared, true);
+    let routes = [route(20, 2, 1, true)];
+    let owned = |n, name, public| candidate(n, Origin::Owned, &[name], public, &[]);
+    let admitted = [owned(5, "Money", true), owned(12, "Order", true), owned(13, "Invoice", false), owned(14, "Invoice", false)];
+    let order = excluded(candidate(10, Origin::Package, &["Order"], true, &routes), &[], &[12]);
+    let money = excluded(candidate(11, Origin::Package, &["Money"], true, &routes), &[], &[5]);
+    assert_eq!(members_of(&st, sales), Members { admitted: admitted.into(), excluded: [order, money].into() });
+    // The owned Order is passed on, the imported one is not; private owned members stay here.
+    assert_eq!(visible(&st, sales), [id(5), id(12)]);
+}
+
+/// UML-I2: a private Secret never leaks through a public import, a public Money does; a private
+/// import admits Money but passes it on to no one.
+#[test]
+fn a_public_import_passes_on_public_members_and_a_private_one_none() {
+    let mut st = bare();
+    let (shared, sales, billing) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"), package(&mut st, 3, "Billing"));
+    class_in(&mut st, 10, "Money", shared, true);
+    class_in(&mut st, 11, "Secret", shared, false);
+    package_import(&mut st, 20, sales, shared, true);
+    package_import(&mut st, 21, billing, shared, false);
+    assert_eq!(visible(&st, sales), [id(10)]);
+    let admitted: Vec<_> = members_of(&st, billing).admitted.iter().map(|member| member.identity).collect();
+    assert_eq!((admitted, visible(&st, billing)), (vec![id(10)], vec![]));
+}
+
+/// UML-I2: Sales imports Shared privately and Other publicly; the public import passes on Other's
+/// Total and not Shared's Money, which Sales reaches only by the private route.
+#[test]
+fn an_unrelated_public_import_does_not_pass_on_a_privately_imported_member() {
+    let mut st = bare();
+    let (shared, other, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Other"), package(&mut st, 3, "Sales"));
+    class_in(&mut st, 10, "Money", shared, true);
+    class_in(&mut st, 11, "Total", other, true);
+    package_import(&mut st, 20, sales, shared, false);
+    package_import(&mut st, 21, sales, other, true);
+    let admitted: Vec<_> = members_of(&st, sales).admitted.iter().map(|member| member.identity).collect();
+    assert_eq!((admitted, visible(&st, sales)), (vec![id(10), id(11)], vec![id(11)]));
+}
+
+/// Distinguishability is UML's: an AssociationClass conforms to a Class, so an Order of each clashes
+/// whichever sorts first, as does a Line of each; an Interface Order conforms to neither and is
+/// admitted beside them.
+#[test]
+fn metaclass_conformance_in_either_direction_decides_distinguishability() {
+    let mut st = bare();
+    let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
+    classifier_in(&mut st, CLASS, 10, "Order", shared, true);
+    classifier_in(&mut st, INTERFACE, 11, "Order", shared, true);
+    classifier_in(&mut st, ASSOCIATION_CLASS, 12, "Order", shared, true);
+    classifier_in(&mut st, ASSOCIATION_CLASS, 13, "Line", shared, true);
+    classifier_in(&mut st, CLASS, 14, "Line", shared, true);
+    package_import(&mut st, 20, sales, shared, true);
+    let found = members_of(&st, sales);
+    let admitted: Vec<_> = found.admitted.iter().map(|member| member.identity).collect();
+    let out: Vec<_> = found.excluded.iter().map(|out| (out.candidate.identity, &*out.colliding)).collect();
+    assert_eq!(admitted, [id(11)]);
+    assert_eq!(out, [(id(10), &[id(12)][..]), (id(12), &[id(10)][..]), (id(13), &[id(14)][..]), (id(14), &[id(13)][..])]);
+}
+
+/// Admission spends one unit for each comparison it makes, after the candidates' own steps: X, Y
+/// and Z, each imported as Cash and as Amount, cost six steps, and their three pairs are compared
+/// once for each of the two names, six units; the result is the same as for one name.
+#[test]
+fn admission_spends_one_unit_a_comparison_from_the_requests_budget() {
+    let mut st = bare();
+    let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
+    let mut n = 20;
+    for (m, name) in [(10, "X"), (11, "Y"), (12, "Z")] {
+        let element = class_in(&mut st, m, name, shared, true);
+        for alias in ["Cash", "Amount"] {
+            element_import(&mut st, n, sales, element, Some(alias), true);
+            n += 1;
+        }
+    }
+    let mut budget = Budget::new();
+    budget.spend(MAX_WORK - 12).unwrap();
+    let found = members(&st, sales, &mut budget).unwrap();
+    assert_eq!(budget.spent(), MAX_WORK);
+    let out: Vec<_> = found.excluded.iter().map(|out| (out.candidate.identity, &*out.colliding)).collect();
+    assert_eq!(out, [(id(10), &[id(11), id(12)][..]), (id(11), &[id(10), id(12)][..]), (id(12), &[id(10), id(11)][..])]);
+    // One unit short, the last comparison is refused.
+    let mut short = Budget::new();
+    short.spend(MAX_WORK - 11).unwrap();
+    let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
+    assert_eq!(members(&st, sales, &mut short), Err(CandidatesError::Limit(reached)));
 }

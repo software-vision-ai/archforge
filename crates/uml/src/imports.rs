@@ -7,12 +7,19 @@
 //! the identity twice. An owned member keeps its own name and visibility. An identity that
 //! ElementImports name takes their names and visibility instead of its package-import routes
 //! (UML-I3): each import's alias, or the element's own name when it has none, all of them kept, and
-//! public when at least one of those imports is. Collisions and shadowing between identities are
-//! decided after this, as is what imports import onward.
+//! public when at least one of those imports is.
+//!
+//! [`members`] then admits them (UML's importMembers and excludeCollisions): an owned member is
+//! always a member, an imported identity is excluded when another imported identity cannot be told
+//! apart from it, never by itself (UML-I1), or when an owned member cannot be (shadowing). Two
+//! elements cannot be told apart when one's metaclass conforms to the other's and they share a
+//! name in the namespace (UML's isDistinguishableFrom). What the namespace passes on is its
+//! admitted members with a public route of their own (UML-I2): a private import passes nothing on,
+//! and another, public, import does not change that.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Universe, Uuid, Value};
 
 use crate::effective::{RouteEdge, RouteKind};
 use crate::limits::{Budget, LimitReached};
@@ -81,8 +88,9 @@ impl From<Invalid> for CandidatesError {
     }
 }
 
-/// A candidate as it is gathered.
+/// A candidate as it is gathered, with its element's metaclass.
 struct Gathered {
+    class: ClassId,
     origin: Origin,
     names: BTreeSet<Box<str>>,
     public: bool,
@@ -91,12 +99,18 @@ struct Gathered {
 
 /// The candidates of `namespace`, ordered by identity, each step spending one unit of `budget`.
 pub fn candidates(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Candidate>, CandidatesError> {
+    Ok(gathered(store, namespace, budget)?.into_iter().map(|(_, candidate)| candidate).collect())
+}
+
+/// The candidates of `namespace` with their elements' metaclasses, ordered by identity.
+fn gathered(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<(ClassId, Candidate)>, CandidatesError> {
     let from = store.uuid(namespace)?;
     let mut found: BTreeMap<Uuid, Gathered> = BTreeMap::new();
     for member in refs(store.list(namespace, namespace::OWNED_MEMBER)?) {
         budget.spend(1)?;
         let names = name(store, member)?.into_iter().collect();
-        found.insert(store.uuid(member)?, Gathered { origin: Origin::Owned, names, public: shown(store, member)?, routes: BTreeSet::new() });
+        let class = store.class_of(member)?;
+        found.insert(store.uuid(member)?, Gathered { class, origin: Origin::Owned, names, public: shown(store, member)?, routes: BTreeSet::new() });
     }
     for import in refs(store.list(namespace, namespace::ELEMENT_IMPORT)?) {
         budget.spend(1)?;
@@ -108,7 +122,7 @@ pub fn candidates(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<
             _ => name(store, element)?,
         };
         let route = route(store, import, from, element, element_import::VISIBILITY)?;
-        gather(&mut found, store.uuid(element)?, Origin::Explicit, alias, route);
+        gather(&mut found, (store.uuid(element)?, store.class_of(element)?), Origin::Explicit, alias, route);
     }
     for import in refs(store.list(namespace, namespace::PACKAGE_IMPORT)?) {
         budget.spend(1)?;
@@ -118,17 +132,17 @@ pub fn candidates(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<
         for member in refs(store.list(package, namespace::OWNED_MEMBER)?) {
             budget.spend(1)?;
             if shown(store, member)? {
-                gather(&mut found, store.uuid(member)?, Origin::Package, name(store, member)?, route);
+                gather(&mut found, (store.uuid(member)?, store.class_of(member)?), Origin::Package, name(store, member)?, route);
             }
         }
     }
-    Ok(found.into_iter().map(|(identity, g)| candidate(identity, g)).collect())
+    Ok(found.into_iter().map(|(identity, g)| (g.class, candidate(identity, g))).collect())
 }
 
-/// Adds `route` and `name` to the candidate `identity` reached as `origin`, unless it is already
-/// there by an earlier origin, whose names and visibility stand.
-fn gather(found: &mut BTreeMap<Uuid, Gathered>, identity: Uuid, origin: Origin, name: Option<Box<str>>, route: ImportRoute) {
-    let g = found.entry(identity).or_insert_with(|| Gathered { origin, names: BTreeSet::new(), public: false, routes: BTreeSet::new() });
+/// Adds `route` and `name` to the candidate `identity` of metaclass `class` reached as `origin`,
+/// unless it is already there by an earlier origin, whose names and visibility stand.
+fn gather(found: &mut BTreeMap<Uuid, Gathered>, (identity, class): (Uuid, ClassId), origin: Origin, name: Option<Box<str>>, route: ImportRoute) {
+    let g = found.entry(identity).or_insert_with(|| Gathered { class, origin, names: BTreeSet::new(), public: false, routes: BTreeSet::new() });
     if g.origin == origin {
         g.names.extend(name);
         g.public |= route.public;
@@ -139,6 +153,105 @@ fn gather(found: &mut BTreeMap<Uuid, Gathered>, identity: Uuid, origin: Origin, 
 /// The record of a gathered candidate.
 fn candidate(identity: Uuid, g: Gathered) -> Candidate {
     Candidate { identity, origin: g.origin, names: g.names.into_iter().collect(), public: g.public, routes: g.routes.into_iter().collect() }
+}
+
+/// A candidate its namespace does not admit, and the identities that keep it out, sorted: the
+/// other imported identities it cannot be told apart from (a collision, UML-I1) and the owned
+/// members that cannot be told apart from it (shadowing). At least one of the two is not empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Excluded {
+    pub candidate: Candidate,
+    pub colliding: Box<[Uuid]>,
+    pub shadowing: Box<[Uuid]>,
+}
+
+/// A namespace's members: the candidates it admits and those it excludes, each ordered by identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Members {
+    pub admitted: Box<[Candidate]>,
+    pub excluded: Box<[Excluded]>,
+}
+
+impl Members {
+    /// The members the namespace makes visible onward, UML's visibleMembers (UML-I2): each admitted
+    /// member with a public route of its own, or owned and public. A member that only a private
+    /// import brings stays here, and an excluded candidate is passed on by no import.
+    pub fn visible_members(&self) -> impl Iterator<Item = &Candidate> {
+        self.admitted.iter().filter(|member| member.public)
+    }
+
+    /// The names `identity` has in the namespace, UML's getNamesOfMember: its own name when owned,
+    /// else the names its imports give it, whether it is admitted or excluded; none when no import
+    /// reaches it.
+    pub fn names_of_member(&self, identity: Uuid) -> &[Box<str>] {
+        let admitted = self.admitted.binary_search_by_key(&identity, |member| member.identity).ok().and_then(|i| self.admitted.get(i));
+        let excluded = || self.excluded.binary_search_by_key(&identity, |out| out.candidate.identity).ok().and_then(|i| self.excluded.get(i));
+        admitted.or_else(|| excluded().map(|out| &out.candidate)).map_or(&[], |candidate| &candidate.names)
+    }
+}
+
+/// The members of `namespace`: its candidates, each compared with every other once for each name
+/// they share, at one unit of `budget` a comparison, a repeated one included, after the units its
+/// candidates cost; the work counted is the work done.
+pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Members, CandidatesError> {
+    let found = gathered(store, namespace, budget)?;
+    // Only candidates that share a name can be indistinguishable: they are compared by name, each
+    // name listing its candidates by rising index.
+    let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, (_, candidate)) in found.iter().enumerate() {
+        for name in &candidate.names {
+            by_name.entry(name).or_default().push(i);
+        }
+    }
+    let mut colliding = vec![BTreeSet::new(); found.len()];
+    let mut shadowing = vec![BTreeSet::new(); found.len()];
+    for indices in by_name.values() {
+        for (at, &a) in indices.iter().enumerate() {
+            // UML-I1: each identity is one candidate, so only distinct identities are compared, a
+            // lone one with none. A pair sharing several names is compared, and charged, once for
+            // each; a repeat records nothing new.
+            for &b in indices.iter().skip(at.saturating_add(1)) {
+                budget.spend(1)?;
+                let (Some((a_class, a_member)), Some((b_class, b_member))) = (found.get(a), found.get(b)) else { continue };
+                if !related(store.universe(), *a_class, *b_class) {
+                    continue;
+                }
+                match (a_member.origin == Origin::Owned, b_member.origin == Origin::Owned) {
+                    // Owned members are members whatever their names; a clash between them is
+                    // the findings' work.
+                    (true, true) => {}
+                    (true, false) => record(&mut shadowing, b, a_member.identity),
+                    (false, true) => record(&mut shadowing, a, b_member.identity),
+                    (false, false) => {
+                        record(&mut colliding, a, b_member.identity);
+                        record(&mut colliding, b, a_member.identity);
+                    }
+                }
+            }
+        }
+    }
+    let (mut admitted, mut excluded) = (Vec::new(), Vec::new());
+    for (((_, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
+        if colliding.is_empty() && shadowing.is_empty() {
+            admitted.push(candidate);
+        } else {
+            excluded.push(Excluded { candidate, colliding: colliding.into_iter().collect(), shadowing: shadowing.into_iter().collect() });
+        }
+    }
+    Ok(Members { admitted: admitted.into(), excluded: excluded.into() })
+}
+
+/// Adds `identity` to the set of the candidate at `index`.
+fn record(sets: &mut [BTreeSet<Uuid>], index: usize, identity: Uuid) {
+    if let Some(set) = sets.get_mut(index) {
+        set.insert(identity);
+    }
+}
+
+/// Whether elements of the metaclasses `a` and `b` can clash by name: when either conforms to the
+/// other, as an AssociationClass does to a Class, but not a Class and an Interface.
+fn related(universe: &Universe, a: ClassId, b: ClassId) -> bool {
+    universe.conforms(a, TypeRef::Class(b)) || universe.conforms(b, TypeRef::Class(a))
 }
 
 /// The route by `import`, held by the namespace `from`, to `to`, public when its `visibility` is.
