@@ -1260,8 +1260,8 @@ fn a_wrong_end_a_self_merge_and_a_stale_revision_are_refused_with_nothing_record
 }
 
 /// `merge.general.C1`: Shared merging Sales is refused while Sales merges Shared, naming the cycle
-/// it would close; through others too, named by the shortest route back, though a longer one is
-/// met first. A diamond, two routes to one package, is no cycle, nor is a merge the other way
+/// it would close; through others too, named by the shortest route back, whichever merge a package
+/// holds first. A diamond, two routes to one package, is no cycle, nor is a merge the other way
 /// round between packages a merge does not lead back from (AR-610).
 #[test]
 fn a_cycle_of_merges_is_refused_naming_the_shortest_route() {
@@ -1280,6 +1280,15 @@ fn a_cycle_of_merges_is_refused_naming_the_shortest_route() {
     assert_eq!(reason, violation("merge.general.C1", &["Model::Ledger", "Model::Sales", "Model::Ledger"]), "the shortest route");
     let (reason, _) = merge_refused(&mut s, &billing, &sales);
     assert_eq!(reason, violation("merge.general.C1", &["Model::Billing", "Model::Sales", "Model::Shared", "Model::Billing"]));
+    // Core merges Pricing, then Catalog; Pricing → Orders, and Catalog → Stock → Orders: a walk
+    // that went deep first, down the merge Core holds last, would name the longer route.
+    let [core, pricing, catalog, stock, orders] =
+        ["Core", "Pricing", "Catalog", "Stock", "Orders"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (receiving, merged) in [(&core, &pricing), (&core, &catalog), (&pricing, &orders), (&catalog, &stock), (&stock, &orders)] {
+        merge(&mut s, receiving, merged);
+    }
+    let (reason, _) = merge_refused(&mut s, &orders, &core);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Orders", "Model::Core", "Model::Pricing", "Model::Orders"]), "breadth first");
     // A diamond: Sales reaches Ledger twice, and Shared merging Ledger is a third route, no cycle.
     merge(&mut s, &shared, &ledger);
     let other = run(&mut s, "uml.package.add", json!({ "name": "Other" }));
