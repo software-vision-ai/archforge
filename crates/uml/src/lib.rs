@@ -51,6 +51,7 @@ pub mod imports;
 pub mod limits;
 pub mod matches;
 pub mod members;
+pub mod merge;
 pub mod modifiers;
 pub mod names;
 pub mod nary;
