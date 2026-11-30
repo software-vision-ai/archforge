@@ -3,12 +3,27 @@
 //! violation dominates unresolved findings, refusing a proposed edit and marking a stored model
 //! invalid, and each outcome's effective status; a reached work cap fails the evaluation, whatever
 //! it found before, and a step at the cap does not.
+//!
+//! Matching (AR-614), over models built through the store: matching nested packages are matched
+//! again inside and others copied (T1), by name and exact metaclass; two nested packages that cannot
+//! be told apart leave T1 unsettled; the merged (C1) and receiving (C2) packages' classifiers need
+//! qualified names and must be distinguishable, with conformance deciding; a receiving
+//! ElementImport is kept and its target not merged, unless the receiving package also merges the
+//! target's package (T2); the same answer, findings and work in the reversed store order; the work
+//! and depth caps fail the evaluation.
+#![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_mof::Uuid;
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{Inspected, Status};
 use archforge_uml::findings::{Finding, FindingStatus};
-use archforge_uml::limits::{Budget, LimitReached, MAX_WORK, Resource};
+use archforge_uml::imports::ImportRoute;
+use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
+use archforge_uml::merge::matching::{Matched, MatchingError, matching};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
+use archforge_uml::{
+    ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INTERFACE, PACKAGE, PACKAGE_MERGE, PROFILE, VisibilityKind,
+    element_import, named_element, namespace, package, package_merge,
+};
 
 /// The revision the tests' evaluations read.
 const HERE: Inspected = Inspected::Working { history: 7, revision: 3 };
@@ -115,5 +130,359 @@ fn a_reached_cap_is_a_failed_evaluation_never_a_waiver() {
         }
         assert_eq!(evaluation.spend(1), Err(reached));
         assert_eq!(evaluation.finish(), Err(reached));
+    }
+}
+
+/// A UUID whose bytes are all `n`.
+fn id(n: u8) -> Uuid {
+    Uuid([n; 16])
+}
+
+/// An empty store of the core, the diagrams and UML.
+fn bare() -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = CompositeSlabs::new()
+        .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+        .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
+        .and_then(archforge_diagram::with_slabs)
+        .unwrap();
+    Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
+}
+
+/// An element of a fixture: its metaclass, the byte of its UUID, its name ("" for none) and the
+/// byte of the package holding it (0 for none).
+type Part = (ClassId, u8, &'static str, u8);
+
+/// A store of `parts`, the package merges `(n, receiving, merged)` and the public ElementImports
+/// `(n, importing, imported)`, each created and stored in the order given, or all in reverse.
+fn build(parts: &[Part], merges: &[(u8, u8, u8)], imports: &[(u8, u8, u8)], reversed: bool) -> Store {
+    let order = |n: usize| -> Vec<usize> { if reversed { (0..n).rev().collect() } else { (0..n).collect() } };
+    let mut st = bare();
+    for i in order(parts.len()) {
+        let (kind, n, name, _) = parts[i];
+        let o = st.create_with_uuid(kind, id(n)).unwrap();
+        st.set(o, named_element::NAME, Value::str(name)).unwrap();
+    }
+    for i in order(parts.len()) {
+        let (_, n, _, holder) = parts[i];
+        if holder != 0 {
+            st.push(obj(&st, holder), package::PACKAGED_ELEMENT, Value::Ref(obj(&st, n))).unwrap();
+        }
+    }
+    for i in order(merges.len()) {
+        let (n, receiving, merged) = merges[i];
+        let m = st.create_with_uuid(PACKAGE_MERGE, id(n)).unwrap();
+        st.set(m, package_merge::MERGED_PACKAGE, Value::Ref(obj(&st, merged))).unwrap();
+        st.push(obj(&st, receiving), package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
+    }
+    for i in order(imports.len()) {
+        let (n, importing, imported) = imports[i];
+        let e = st.create_with_uuid(ELEMENT_IMPORT, id(n)).unwrap();
+        st.set(e, element_import::IMPORTED_ELEMENT, Value::Ref(obj(&st, imported))).unwrap();
+        st.set(e, element_import::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+        st.push(obj(&st, importing), namespace::ELEMENT_IMPORT, Value::Ref(e)).unwrap();
+    }
+    st
+}
+
+/// The object `[n; 16]`.
+fn obj(st: &Store, n: u8) -> Obj {
+    st.by_uuid(id(n)).unwrap()
+}
+
+/// A result of the matching: held by the result at `parent`, of `metatype` and named `name`, made
+/// of the receiving elements `receiving` and the merged `merged`, keeping no ElementImport.
+fn m(parent: Option<usize>, metatype: ClassId, name: &str, receiving: &[u8], merged: &[u8]) -> Matched {
+    let ids = |ns: &[u8]| ns.iter().copied().map(id).collect();
+    let name = (!name.is_empty()).then(|| name.into());
+    Matched { parent, metatype, name, receiving: ids(receiving), merged: ids(merged), imports: Box::default() }
+}
+
+/// The matching of the package `[n; 16]` checked as a proposed edit on a fresh budget, its
+/// finished check and the work spent.
+fn run(st: &Store, n: u8) -> (Vec<Matched>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let matched = matching(st, obj(st, n), &mut evaluation).unwrap();
+    let checked = evaluation.finish().unwrap();
+    (matched, checked, budget.spent())
+}
+
+/// A finding of `rule` with `status` about the elements `[n; 16]` at `paths`, read at [`HERE`].
+fn found(rule: Rule, status: FindingStatus, subjects: &[u8], paths: &[&str]) -> Finding {
+    let (subjects, paths) = (subjects.iter().copied().map(id).collect(), paths.iter().map(|p| Box::from(*p)).collect());
+    Finding { rule: rule.id(), status, subjects, paths, inspected: HERE }
+}
+
+/// Sales (1) holding Order, Kind, the package Billing with Invoice, and Audit (a package) merges
+/// Shared (2) holding Order, Money, Billing with Tax, and Audit as a profile; the two Billings merge.
+const T1: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (CLASS, 10, "Order", 1),
+    (ENUMERATION, 11, "Kind", 1),
+    (PACKAGE, 12, "Billing", 1),
+    (CLASS, 13, "Invoice", 12),
+    (PACKAGE, 14, "Audit", 1),
+    (CLASS, 20, "Order", 2),
+    (CLASS, 21, "Money", 2),
+    (PACKAGE, 22, "Billing", 2),
+    (CLASS, 23, "Tax", 22),
+    (PROFILE, 24, "Audit", 2),
+    (CLASS, 25, "Log", 24),
+];
+
+/// T1: matching nested packages are matched again inside, at any depth; a nested package of the
+/// merged package with no match is copied with its contents; a different metaclass of one name
+/// (a profile and a package) is no match. Nothing is found.
+#[test]
+fn matching_nested_packages_merge_and_others_are_copied() {
+    let st = build(T1, &[(30, 1, 2)], &[], false);
+    let (matched, checked, spent) = run(&st, 1);
+    // Within the name Audit, the results go by their metaclasses: Package before Profile.
+    let expected = vec![
+        m(None, PACKAGE, "Sales", &[1], &[2]),
+        m(Some(0), PACKAGE, "Audit", &[14], &[]),
+        m(Some(0), PROFILE, "Audit", &[], &[24]),
+        m(Some(0), PACKAGE, "Billing", &[12], &[22]),
+        m(Some(0), ENUMERATION, "Kind", &[11], &[]),
+        m(Some(0), CLASS, "Money", &[], &[21]),
+        m(Some(0), CLASS, "Order", &[10], &[20]),
+        m(Some(2), CLASS, "Log", &[], &[25]),
+        m(Some(3), CLASS, "Invoice", &[13], &[]),
+        m(Some(3), CLASS, "Tax", &[], &[23]),
+    ];
+    assert_eq!(matched, expected);
+    assert_eq!(checked, Checked { outcome: Outcome::NoneFound, findings: vec![] });
+    // One merge, the 8 members of Sales and Shared, the 2 of the Billings and Log; no name shared.
+    assert_eq!(spent, 12);
+}
+
+/// An unnamed element matches nothing, not even another unnamed one of its metaclass.
+#[test]
+fn unnamed_elements_match_nothing() {
+    let parts: &[Part] = &[(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (PACKAGE, 17, "", 1), (PACKAGE, 27, "", 2)];
+    let st = build(parts, &[(30, 1, 2)], &[], false);
+    let (matched, checked, _) = run(&st, 1);
+    let expected = vec![m(None, PACKAGE, "Sales", &[1], &[2]), m(Some(0), PACKAGE, "", &[17], &[]), m(Some(0), PACKAGE, "", &[], &[27])];
+    assert_eq!((matched, checked.outcome), (expected, Outcome::NoneFound));
+}
+
+/// A merge without its merged package merges nothing, and an ElementImport without its target is
+/// kept as nothing; what else the package merges and imports is matched and kept all the same.
+#[test]
+fn a_merge_or_an_import_without_its_target_brings_nothing() {
+    let parts: &[Part] = &[(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (CLASS, 21, "Money", 2)];
+    let mut st = build(parts, &[(30, 1, 2)], &[(41, 1, 21)], false);
+    let sales = obj(&st, 1);
+    let empty = st.create_with_uuid(PACKAGE_MERGE, id(31)).unwrap();
+    st.push(sales, package::PACKAGE_MERGE, Value::Ref(empty)).unwrap();
+    let import = st.create_with_uuid(ELEMENT_IMPORT, id(40)).unwrap();
+    st.push(sales, namespace::ELEMENT_IMPORT, Value::Ref(import)).unwrap();
+    let mut root = m(None, PACKAGE, "Sales", &[1], &[2]);
+    root.imports = Box::new([ImportRoute { relationship: id(41), from: id(1), to: id(21), public: true }]);
+    assert_eq!(run(&st, 1).0, vec![root, m(Some(0), CLASS, "Money", &[], &[21])]);
+}
+
+/// T1: two nested packages of one name in the receiving package leave the package they would match
+/// unsettled, never one picked by order; a profile of that name, a kind of package, is one of them
+/// though it matches no package.
+#[test]
+fn two_indistinguishable_nested_packages_leave_the_match_unsettled() {
+    let parts = [T1, &[(PACKAGE, 15, "Billing", 1), (PROFILE, 16, "Billing", 1), (CLASS, 9, "Invoice", 15)]].concat();
+    let st = build(&parts, &[(30, 1, 2)], &[], false);
+    let (matched, checked, _) = run(&st, 1);
+    let billing = matched.iter().find(|r| r.metatype == PACKAGE && r.name.as_deref() == Some("Billing")).unwrap();
+    assert_eq!((&*billing.receiving, &*billing.merged), (&[id(12), id(15)][..], &[id(22)][..]));
+    // Both Billings' contents are matched inside, sorted.
+    let invoice = matched.iter().find(|r| r.name.as_deref() == Some("Invoice")).unwrap();
+    assert_eq!(&*invoice.receiving, &[id(9), id(13)]);
+    let unsettled = found(Rule::PackageT1, FindingStatus::Unresolved, &[12, 15, 16], &["Sales::Billing"; 3]);
+    assert_eq!(checked, Checked { outcome: Outcome::NotFullyVerified, findings: vec![unsettled] });
+}
+
+/// C1 and C2 hold: every classifier is named in named packages, and one name is shared only by
+/// classifiers that are told apart (a class and an interface) or by a classifier and a package.
+#[test]
+fn distinguishable_named_classifiers_find_nothing() {
+    let parts: &[Part] = &[
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (CLASS, 10, "Order", 1),
+        (INTERFACE, 11, "Order", 1),
+        (PACKAGE, 12, "Order", 1),
+        (CLASS, 13, "Line", 12),
+        (CLASS, 20, "Money", 2),
+        (DATA_TYPE, 21, "Rate", 2),
+        (INTERFACE, 22, "Money", 2),
+        // Neither a classifier nor a package: C1, C2 and T1 do not ask about it.
+        (DEPENDENCY, 14, "uses", 1),
+        (DEPENDENCY, 15, "uses", 1),
+    ];
+    let st = build(parts, &[(30, 1, 2)], &[], false);
+    let (_, checked, spent) = run(&st, 1);
+    assert_eq!(checked, Checked { outcome: Outcome::NoneFound, findings: vec![] });
+    // One merge, 9 members, 5 pairs sharing a name (three Orders, two uses, two Moneys).
+    assert_eq!(spent, 15);
+}
+
+/// C1: in the merged package, two classes Order, a class and an association class Line (one
+/// conforms to the other) and an unnamed data type are violations, each set once; the same in the
+/// receiving package is C2's, a classifier under an unnamed nested package included. A merged
+/// package that another merged package holds is checked once.
+#[test]
+fn indistinguishable_or_unnamed_classifiers_violate_c1_and_c2() {
+    let parts: &[Part] = &[
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (CLASS, 20, "Order", 2),
+        (CLASS, 21, "Order", 2),
+        (CLASS, 22, "Line", 2),
+        (ASSOCIATION_CLASS, 23, "Line", 2),
+        (DATA_TYPE, 24, "", 2),
+        (INTERFACE, 25, "Order", 2),
+        (ENUMERATION, 10, "Kind", 1),
+        (ENUMERATION, 11, "Kind", 1),
+        (PACKAGE, 12, "", 1),
+        (CLASS, 13, "Deep", 12),
+        (ASSOCIATION_CLASS, 16, "Item", 1),
+        (CLASS, 17, "Item", 1),
+        // Merged both as Shared's and on its own: checked once.
+        (PACKAGE, 26, "Sub", 2),
+        (CLASS, 27, "Dup", 26),
+        (CLASS, 28, "Dup", 26),
+    ];
+    let st = build(parts, &[(30, 1, 2), (31, 1, 26)], &[], false);
+    let (_, checked, _) = run(&st, 1);
+    let violation = FindingStatus::Violation;
+    let unnamed = format!("Shared::{}", id(24));
+    let deep = format!("Sales::{}::Deep", id(12));
+    let findings = vec![
+        found(Rule::PackageC2, violation, &[16, 17], &["Sales::Item", "Sales::Item"]),
+        found(Rule::PackageC2, violation, &[10, 11], &["Sales::Kind", "Sales::Kind"]),
+        found(Rule::PackageC1, violation, &[24], &[&unnamed]),
+        found(Rule::PackageC1, violation, &[22, 23], &["Shared::Line", "Shared::Line"]),
+        found(Rule::PackageC1, violation, &[20, 21], &["Shared::Order", "Shared::Order"]),
+        found(Rule::PackageC1, violation, &[27, 28], &["Shared::Sub::Dup", "Shared::Sub::Dup"]),
+        found(Rule::PackageC2, violation, &[13], &[&deep]),
+    ];
+    assert_eq!(checked, Checked { outcome: Outcome::Refused, findings });
+}
+
+/// C2 reads the qualified name up through the namespaces holding the receiving package: under an
+/// unnamed package its classifiers have none; under a named one they do.
+#[test]
+fn a_receiving_package_under_an_unnamed_one_has_no_qualified_names() {
+    for (top, outcome) in [("", Outcome::Refused), ("Top", Outcome::NoneFound)] {
+        let parts: &[Part] = &[(PACKAGE, 3, top, 0), (PACKAGE, 1, "Sales", 3), (PACKAGE, 2, "Shared", 0), (CLASS, 10, "Order", 1)];
+        let st = build(parts, &[(30, 1, 2)], &[], false);
+        let (_, checked, spent) = run(&st, 1);
+        assert_eq!(checked.outcome, outcome);
+        // One merge, one namespace above Sales and its one member.
+        assert_eq!(spent, 3);
+        if top.is_empty() {
+            let path = format!("{}::Sales::Order", id(3));
+            assert_eq!(checked.findings, vec![found(Rule::PackageC2, FindingStatus::Violation, &[10], &[&path])]);
+        }
+    }
+}
+
+/// T2: Sales imports Ledger::Money by an ElementImport and merges Shared with its own Money; the
+/// import is kept, also in a nested receiving package, and Ledger's Money is not merged. When Sales
+/// also merges Ledger, Ledger contributes its Money by that merge, and the import is still kept.
+#[test]
+fn a_receiving_element_import_is_kept_and_its_target_not_merged() {
+    let parts: &[Part] = &[
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (PACKAGE, 3, "Ledger", 0),
+        (CLASS, 21, "Money", 2),
+        (CLASS, 31, "Money", 3),
+        (PACKAGE, 12, "Billing", 1),
+    ];
+    let imports = [(40, 1, 31), (41, 12, 31)];
+    let kept = |n: u8, from: u8| ImportRoute { relationship: id(n), from: id(from), to: id(31), public: true };
+    let mut root = m(None, PACKAGE, "Sales", &[1], &[2]);
+    root.imports = Box::new([kept(40, 1)]);
+    let mut billing = m(Some(0), PACKAGE, "Billing", &[12], &[]);
+    billing.imports = Box::new([kept(41, 12)]);
+    let st = build(parts, &[(30, 1, 2)], &imports, false);
+    let (matched, _, spent) = run(&st, 1);
+    assert_eq!(matched, vec![root.clone(), billing.clone(), m(Some(0), CLASS, "Money", &[], &[21])]);
+    // One merge, two imports and two members.
+    assert_eq!(spent, 5);
+
+    let st = build(parts, &[(30, 1, 2), (32, 1, 3)], &imports, false);
+    root.merged = Box::new([id(2), id(3)]);
+    let (matched, _, spent) = run(&st, 1);
+    assert_eq!(matched, vec![root, billing, m(Some(0), CLASS, "Money", &[], &[21, 31])]);
+    assert_eq!(spent, 7);
+}
+
+/// The answer, its findings and its work are the same whatever order the merges, the members and
+/// the imports are stored in: Sales merging Shared and Ledger, with a clash in each.
+#[test]
+fn the_same_matching_in_the_reversed_store_order() {
+    let parts =
+        [T1, &[(PACKAGE, 3, "Ledger", 0), (CLASS, 18, "Order", 3), (CLASS, 19, "Order", 3), (PACKAGE, 33, "Billing", 3), (CLASS, 15, "Kind", 1)]]
+            .concat();
+    let (merges, imports) = ([(30, 1, 2), (34, 1, 3)], [(40, 1, 21), (41, 12, 18), (42, 1, 13)]);
+    let forward = run(&build(&parts, &merges, &imports, false), 1);
+    let reversed = run(&build(&parts, &merges, &imports, true), 1);
+    assert_eq!(forward, reversed);
+    let order = forward.0.iter().find(|r| r.parent == Some(0) && r.name.as_deref() == Some("Order")).unwrap();
+    assert_eq!(&*order.merged, &[id(18), id(19), id(20)]);
+    assert_eq!(forward.0[0].imports.iter().map(|r| r.relationship).collect::<Vec<_>>(), [id(40), id(42)]);
+    assert_eq!(forward.1.outcome, Outcome::Refused);
+}
+
+/// Matching spends from the request's budget: one unit short of what it needs fails the
+/// evaluation, which then has no outcome; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_matching_and_its_evaluation() {
+    let st = build(T1, &[(30, 1, 2)], &[], false);
+    let (_, _, needed) = run(&st, 1);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let matched = matching(&st, obj(&st, 1), &mut evaluation);
+        let finished = evaluation.finish();
+        if passes {
+            assert!(matched.is_ok() && finished.is_ok());
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+            assert_eq!((matched, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
+        }
+    }
+}
+
+/// Nested packages deeper than the depth cap fail the evaluation, below the receiving package or
+/// above it, as its qualified name is read; at the cap they are matched.
+#[test]
+fn nesting_past_the_depth_cap_fails_the_matching() {
+    for (levels, passes) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false)] {
+        let mut st = bare();
+        let mut at = st.create_with_uuid(PACKAGE, id(1)).unwrap();
+        st.set(at, named_element::NAME, Value::str("Sales")).unwrap();
+        for level in 0..levels {
+            let [high, low] = u16::try_from(level).unwrap().to_be_bytes();
+            let nested = st.create_with_uuid(PACKAGE, Uuid([0xEE, high, low, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+            st.set(nested, named_element::NAME, Value::str("Inner")).unwrap();
+            st.push(at, package::PACKAGED_ELEMENT, Value::Ref(nested)).unwrap();
+            at = nested;
+        }
+        // From the top, every package is below; from the innermost, every package is above.
+        for (receiving, results) in [(obj(&st, 1), MAX_DEPTH + 1), (at, 1)] {
+            let mut budget = Budget::new();
+            let mut evaluation = Evaluation::new(Checking::StoredModel, HERE, &mut budget);
+            let matched = matching(&st, receiving, &mut evaluation);
+            if passes {
+                assert_eq!(matched.map(|m| m.len()).ok(), Some(usize::try_from(results).unwrap()));
+            } else {
+                let reached = Failed::Limit(LimitReached { resource: Resource::Depth, attempted: MAX_DEPTH + 1, cap: MAX_DEPTH });
+                assert_eq!((matched, evaluation.finish()), (Err(MatchingError::Failed(reached)), Err(reached)));
+            }
+        }
     }
 }

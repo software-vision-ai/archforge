@@ -721,7 +721,18 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   picked in its place: when it names any, send one of them as `existing`; when it names none,
   nothing joins the two any more, so stop if the aim was only to reuse one. A call without
   `existing` is no lookup: it lists every candidate only while several remain, and otherwise
-  reuses the one left or, with none left, adds a dependency. A reply larger than the control
+  reuses the one left or, with none left, adds a dependency. To show the dependency on a
+  diagram in the same call, add `diagram` with `source`, the id of the diagram's node that shows
+  the client, and `target`, the node that shows the supplier. A dependency added then gets its
+  line there with its name at the middle, and one Undo takes both back. One that joins the two
+  already and that the diagram shows is selected with nothing changed and no undo step
+  (`"selected"`), its line and its route as they are. One the diagram does not show gets its line
+  there and nothing else (`"appearanceAdded"`), as one undo step that takes back only the line.
+  With a diagram, each candidate also has `shown`, whether the diagram showed it before the call,
+  so a choice among several can tell those on the diagram apart. Nodes that do not show the
+  client and the supplier in that order, a node of another diagram, and `source` or `target`
+  without `diagram` are refused as `diagram_connect` refuses them, and nothing changes. Without
+  `diagram`, nothing is drawn. A reply larger than the control
   channel's 16 MiB is replaced whole by an error saying so. Reusing a dependency rather than
   repeating it is Archforge's rule, not UML's, which allows parallel dependencies; parallel
   dependencies loaded from earlier versions stay as they are. `element_remove` of a package

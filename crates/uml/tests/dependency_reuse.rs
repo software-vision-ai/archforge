@@ -1,7 +1,10 @@
 //! A dependency drawn again between the same client and supplier reuses the one there is rather
 //! than adding a parallel one (AR-699): one match is selected with nothing changed and no undo
 //! step, several ask for a choice with nothing changed, none adds one; a stale choice is refused
-//! naming the current candidates; matching goes by identities in order, never by names.
+//! naming the current candidates; matching goes by identities in order, never by names. With a
+//! diagram and two of its nodes (AR-700), a new dependency gets its line there in the same step, a
+//! match the diagram shows is selected with nothing changed, one it does not show gets its line
+//! alone, and nodes that do not show the ends are refused with nothing changed.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -326,4 +329,175 @@ fn drawn_again_on_another_diagram_it_gets_a_line_there_for_the_same_dependency()
     assert_eq!(lines(&s), [vec![obj(&s, &dep)], vec![obj(&s, &dep)]], "a line on each, both for the same dependency");
     s.undo().unwrap();
     assert_eq!(lines(&s), before, "Undo takes back the second line alone");
+}
+
+/// A package with the classes Order and Line, the ids of the package, the two classes, and of a
+/// structure diagram of the package placing each class once: the diagram and its Order and Line
+/// nodes.
+fn on_a_diagram(s: &mut S) -> ([String; 3], [String; 3]) {
+    let sales = run(s, "uml.package.add", json!({ "name": "sales" }));
+    let [order, line] = ["Order", "Line"].map(|n| run(s, "uml.class.add", json!({ "package": sales, "name": n })));
+    let d = run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "overview" }));
+    let [o, l] = [(&order, 0), (&line, 300)].map(|(c, x)| run(s, "diagram.place", json!({ "diagram": d, "element": c, "x": x, "y": 0 })));
+    ([sales, order, line], [d, o, l])
+}
+
+/// The lines of the diagram `d`, each as its element, its two nodes and its labels' slots and
+/// places.
+fn lines_on(s: &S, d: &str) -> Vec<(archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj, Vec<(String, Value)>)> {
+    use archforge_diagram::{diagram, edge, label};
+    let st = s.doc();
+    let refs = |o, prop| st.list(o, prop).unwrap().iter().filter_map(Value::as_ref).collect::<Vec<_>>();
+    let one = |o, prop| st.get(o, prop).unwrap().as_ref().unwrap();
+    refs(obj(s, d), diagram::EDGE)
+        .into_iter()
+        .map(|e| {
+            let labels = refs(e, edge::LABEL)
+                .into_iter()
+                .map(|l| (archforge_diagram::rules::text(st, l, label::KIND), st.get(l, label::AT).unwrap()))
+                .collect();
+            (one(e, edge::ELEMENT), one(e, edge::SOURCE), one(e, edge::TARGET), labels)
+        })
+        .collect()
+}
+
+/// The number of dependencies in the session's model.
+fn dependencies(s: &S) -> usize {
+    s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(archforge_uml::DEPENDENCY)).count()
+}
+
+/// A new dependency with a diagram and its client's and supplier's nodes is added with its line
+/// there, from the client's node to the supplier's, its name at the middle, as one undo step,
+/// `created` as without a diagram; Undo takes the dependency and its line back together.
+#[test]
+fn on_a_diagram_a_new_dependency_gets_its_named_line_in_the_same_undo_step() {
+    let mut s = session();
+    let ([_, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let before = state(&s);
+    let out = add(&mut s, json!({ "client": order, "supplier": line, "name": "reads", "diagram": d, "source": o, "target": l }));
+    let dep = out["id"].as_str().unwrap().to_string();
+    assert_eq!((&out["outcome"], &out["candidates"]), (&json!("created"), &json!([])));
+    let middle = Value::Enum(archforge_diagram::LabelPlace::Middle.index());
+    assert_eq!(lines_on(&s, &d), [(obj(&s, &dep), obj(&s, &o), obj(&s, &l), vec![("name".to_string(), middle)])]);
+    assert_eq!(s.view().selection, [obj(&s, &dep)], "the dependency selected");
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "one undo step takes the dependency and its line back");
+    assert_eq!(s.undo_label(), before.2.as_deref());
+}
+
+/// A dependency drawn again on a diagram that shows it already is selected, as `selected` with its
+/// candidate `shown`: nothing changes, no undo step is added, and its line keeps its route.
+#[test]
+fn on_a_diagram_that_shows_the_match_it_is_selected_its_route_untouched() {
+    let mut s = session();
+    let ([_, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let dep = add(&mut s, json!({ "client": order, "supplier": line, "name": "reads", "diagram": d, "source": o, "target": l }))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let edge = s.doc().uuid(s.doc().list(obj(&s, &d), archforge_diagram::diagram::EDGE).unwrap()[0].as_ref().unwrap()).unwrap().to_string();
+    run(&mut s, "diagram.route", json!({ "edge": edge, "points": [{ "x": 150, "y": 120 }, { "x": 220, "y": 120 }] }));
+    run(&mut s, "view.select", json!({ "ids": [] }));
+    let waypoints = |s: &S| format!("{:?}", s.doc().list(obj(s, &edge), archforge_diagram::edge::WAYPOINT).unwrap());
+    let (before, route) = (state(&s), waypoints(&s));
+    let again = add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }));
+    let mut chosen = candidate(&dep, "reads", &order, &line);
+    chosen["shown"] = json!(true);
+    assert_eq!(again, json!({ "id": dep, "outcome": "selected", "candidates": [chosen] }));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    assert_eq!(waypoints(&s), route, "the line's route untouched");
+    assert_eq!(s.view().selection, [obj(&s, &dep)], "selected");
+}
+
+/// A dependency drawn again on a diagram that does not show it gets its line there and nothing
+/// else, as `appearanceAdded` with its candidate not `shown` before, one undo step; Undo takes the
+/// line back and the model keeps its dependencies.
+#[test]
+fn on_a_diagram_that_does_not_show_the_match_only_its_line_is_added() {
+    let mut s = session();
+    let ([_, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let dep = add(&mut s, json!({ "client": order, "supplier": line, "name": "reads" }))["id"].as_str().unwrap().to_string();
+    let (before, count) = (state(&s), dependencies(&s));
+    let out = add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }));
+    let mut chosen = candidate(&dep, "reads", &order, &line);
+    chosen["shown"] = json!(false);
+    assert_eq!(out, json!({ "id": dep, "outcome": "appearanceAdded", "candidates": [chosen] }));
+    let middle = Value::Enum(archforge_diagram::LabelPlace::Middle.index());
+    assert_eq!(lines_on(&s, &d), [(obj(&s, &dep), obj(&s, &o), obj(&s, &l), vec![("name".to_string(), middle)])]);
+    assert_eq!((dependencies(&s), s.undo_label()), (count, Some("Add dependency")), "the line alone, as one undo step");
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "Undo takes the line back");
+    assert_eq!(dependencies(&s), count, "the relationships as they were");
+}
+
+/// Several dependencies joining the client to the supplier, asked with a diagram that shows one,
+/// give `choiceRequired` with each candidate saying whether the diagram shows it, nothing changed;
+/// `existing` then picks the one not shown, whose line alone is added.
+#[test]
+fn several_matches_on_a_diagram_each_say_whether_it_shows_them() {
+    let mut built = session();
+    let ([_, order, line], [d, o, l]) = on_a_diagram(&mut built);
+    let stock = run(&mut built, "uml.package.add", json!({ "name": "stock" }));
+    let product = run(&mut built, "uml.class.add", json!({ "package": stock, "name": "Product" }));
+    let shown = add(&mut built, json!({ "client": order, "supplier": line, "name": "reads", "diagram": d, "source": o, "target": l }))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hidden = add(&mut built, json!({ "client": order, "supplier": product }))["id"].as_str().unwrap().to_string();
+    let mut s = reloaded_with(&built, &[(&hidden, &order, &line)]);
+    let before = state(&s);
+    let ask = add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }));
+    let mut all = [candidate(&shown, "reads", &order, &line), candidate(&hidden, "", &order, &line)];
+    all[0]["shown"] = json!(true);
+    all[1]["shown"] = json!(false);
+    assert_eq!(ask, json!({ "id": null, "outcome": "choiceRequired", "candidates": all }));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    let picked = add(&mut s, json!({ "client": order, "supplier": line, "existing": hidden, "diagram": d, "source": o, "target": l }));
+    assert_eq!(picked, json!({ "id": hidden, "outcome": "appearanceAdded", "candidates": [all[1]] }));
+    let drawn: Vec<_> = lines_on(&s, &d).into_iter().map(|(e, ..)| e).collect();
+    assert_eq!(drawn, [obj(&s, &shown), obj(&s, &hidden)], "the chosen one's line added beside the other");
+}
+
+/// Nodes that do not show the client and the supplier, in that order, are refused as
+/// `diagram.connect` refuses them, and so are a diagram that is none, a node of another diagram,
+/// a node missing and nodes without a diagram: with no match, with one shown and with one not
+/// shown, with nothing changed and no line drawn.
+#[test]
+fn nodes_that_do_not_show_the_ends_are_refused_with_nothing_changed() {
+    let mut s = session();
+    let ([sales, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let other = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "other" }));
+    let elsewhere = run(&mut s, "diagram.place", json!({ "diagram": other, "element": order, "x": 0, "y": 0 }));
+    let product = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Product" }));
+    let p = run(&mut s, "diagram.place", json!({ "diagram": d, "element": product, "x": 600, "y": 0 }));
+    let cases = |client: &str, supplier: &str| {
+        let call = |extra: Json| {
+            let mut p = json!({ "client": client, "supplier": supplier });
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            p
+        };
+        [
+            (call(json!({ "diagram": d, "source": l, "target": o })), "source", Some(Reason::NotAtEnd { end: archforge_engine::End::Source })),
+            (call(json!({ "diagram": d, "source": o, "target": p })), "target", Some(Reason::NotAtEnd { end: archforge_engine::End::Target })),
+            (call(json!({ "diagram": d, "source": elsewhere, "target": l })), "source", Some(Reason::OtherDiagram)),
+            (call(json!({ "diagram": order, "source": o, "target": l })), "diagram", Some(Reason::NotA { kind: "diagram", name: "Order".into() })),
+            (call(json!({ "diagram": d, "source": o })), "target", Some(Reason::IdEmpty { kind: "node" })),
+            (call(json!({ "source": o, "target": l })), "diagram", Some(Reason::IdEmpty { kind: "diagram" })),
+            (call(json!({ "diagram": null, "target": l })), "diagram", Some(Reason::IdEmpty { kind: "diagram" })),
+        ]
+    };
+    let refused = |s: &mut S, client: &str, supplier: &str, what: &str| {
+        for (p, key, reason) in cases(client, supplier) {
+            let before = (state(s), lines_on(s, &d).len(), s.view().selection.clone());
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.dependency.add", &p) else { panic!("{what}: {p} is refused") };
+            assert_eq!((error.key.as_deref(), error.reason), (Some(key), reason), "{what}: {p}");
+            assert_eq!((state(s), lines_on(s, &d).len(), s.view().selection.clone()), before, "{what}: {p} changed nothing");
+        }
+    };
+    refused(&mut s, &order, &line, "no match");
+    assert_eq!(dependencies(&s), 0, "none added");
+    add(&mut s, json!({ "client": order, "supplier": line }));
+    refused(&mut s, &order, &line, "a match not shown");
+    add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }));
+    refused(&mut s, &order, &line, "a match shown");
 }

@@ -54,7 +54,7 @@ use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, classifier_of, fail, id_of, name_of, refuse, set_name, text, uuid_of, what};
-use crate::matches::{Kind, candidate_json, existing_matches};
+use crate::matches::{Kind, Reuse, existing_matches};
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
     PRIMITIVE_TYPE, PROPERTY, association, behaviored_classifier, classifier, dependency, generalization, interface_realization, package, property,
@@ -776,6 +776,13 @@ pub(crate) fn follow_client(store: &mut Store, c: Obj) -> Result<(), CommandErro
 /// reused keeps its name and description. Every result has `id`, null only while a choice is
 /// needed, its `outcome` and its `candidates`: every dependency that joins the two while a choice
 /// is needed, the one selected after a selection, none after one is added.
+///
+/// With a diagram and two of its nodes, `source` showing the client and `target` the supplier,
+/// the dependency is shown there too (AR-700): a new one gets its line with its name, in the same
+/// undo step; one reused that the diagram shows is selected with nothing changed (`selected`),
+/// and one it does not show gets its line and nothing else (`appearanceAdded`). Each candidate
+/// then says whether the diagram showed it (`shown`). Nodes that do not show the two ends are
+/// refused as `diagram.connect` refuses them, with nothing changed.
 fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     let client = dependency_end(ctx.doc, p, "client", End::Source)?;
     let supplier = dependency_end(ctx.doc, p, "supplier", End::Target)?;
@@ -786,28 +793,23 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let name = text(p, "name");
     check_name(name)?;
-    let found = existing_matches(ctx.doc, Kind::Dependency, client, supplier);
-    // A choice is checked before any candidate is written out, so a stale one costs no result; a
-    // reply lists every candidate only while a choice is needed, a selection only the one selected.
-    let reused = match p.str("existing") {
-        Some(chosen) => Some(chosen_match(ctx.doc, Kind::Dependency, &found, chosen, (client, supplier))?),
-        None => found.first().copied().filter(|_| found.len() == 1),
+    let at = match crate::matches::reuse(ctx, Kind::Dependency, p, (client, supplier), ["client", "supplier"])? {
+        Reuse::Reused { relationship, outcome, candidate } => {
+            return Ok(json!({ "id": uuid_of(ctx.doc, relationship)?, "outcome": outcome, "candidates": [candidate] }));
+        }
+        Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
+        Reuse::New(at) => at,
     };
-    let candidate = |d: &Obj| candidate_json(ctx.doc, Kind::Dependency, *d, ["client", "supplier"]);
-    if let Some(d) = reused {
-        let chosen = candidate(&d)?;
-        ctx.view.selection = vec![d];
-        return Ok(json!({ "id": uuid_of(ctx.doc, d)?, "outcome": "selected", "candidates": [chosen] }));
-    }
-    if !found.is_empty() {
-        let candidates = found.iter().map(candidate).collect::<Result<Vec<Json>, _>>()?;
-        return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates }));
-    }
     let d = ctx.doc.create(DEPENDENCY).map_err(fail)?;
     set_name(ctx.doc, d, name)?;
     ctx.doc.push(owner, package::PACKAGED_ELEMENT, Value::Ref(d)).map_err(fail)?;
     ctx.doc.push(d, dependency::CLIENT, Value::Ref(client)).map_err(fail)?;
     ctx.doc.push(d, dependency::SUPPLIER, Value::Ref(supplier)).map_err(fail)?;
+    // The line's check needs the dependency; a line refused fails the call, which the engine rolls
+    // back whole, the new dependency with it.
+    if let Some(at) = at {
+        archforge_diagram::commands::draw_line(&*ctx.view, ctx.doc, at, d)?;
+    }
     ctx.view.selection = vec![d];
     Ok(json!({ "id": uuid_of(ctx.doc, d)?, "outcome": "created", "candidates": [] }))
 }
@@ -1543,7 +1545,10 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "client: string; the id of the package, class, interface, enumeration, data type, primitive type or association class that depends; a package owns the dependency, a classifier's package does otherwise\n",
                 "supplier: string; the id of the package, class, interface, enumeration, data type, primitive type or association class it depends on, never the client itself\n",
                 "name: string = \"\"; the dependency's name, or nothing; a dependency reused keeps its own\n",
-                "existing: string?; the id of the dependency to reuse among the candidates a call gave, one that joins the client to the supplier; refused when it no longer does (removed or reconnected since), naming the ones that do; left out or null, a single dependency that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one"
+                "existing: string?; the id of the dependency to reuse among the candidates a call gave, one that joins the client to the supplier; refused when it no longer does (removed or reconnected since), naming the ones that do; left out or null, a single dependency that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one\n",
+                "diagram: string?; the id of a diagram to show the dependency on as well, between the nodes source and target: a dependency added gets its line there with its name, in the same undo step; one reused that the diagram shows is selected with nothing changed (outcome selected), and one it does not show gets its line there and nothing else (outcome appearanceAdded); with it, each candidate has shown, whether the diagram showed it before the call; left out or null, no line is drawn\n",
+                "source: string?; with diagram, the id of the diagram's node that shows the client; refused as diagram.connect refuses it, with nothing changed\n",
+                "target: string?; with diagram, the id of the diagram's node that shows the supplier; refused as diagram.connect refuses it, with nothing changed"
             ),
             has_dependency_ends,
             dependency_add
