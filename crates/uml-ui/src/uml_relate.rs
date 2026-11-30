@@ -1111,7 +1111,7 @@ fn dependency_ends(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, mut y: f32
 }
 
 /// What a dependency's end is, as its Properties name it: Package, or the classifier's kind.
-fn end_kind(store: &Store, end: Obj) -> String {
+pub(crate) fn end_kind(store: &Store, end: Obj) -> String {
     if store.class_of(end).ok() == Some(archforge_uml::PACKAGE) {
         return tr("Package");
     }

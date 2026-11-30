@@ -2156,3 +2156,20 @@ fn a_package_preview_is_enclosed_only_by_a_figure_lying_wholly_inside_it() {
     assert!(!preview_enclosed(area, [card, beside, at(430.0, 220.0, 100.0, 60.0)]), "Inner partly out: the outer preview stays");
     assert!(preview_enclosed(beside.shrink(10.0), [card, beside, at(430.0, 220.0, 100.0, 60.0)]), "and Inner's gives way");
 }
+
+/// A dependency's end is named in Properties by its kind (AR-702, R1): Package for a package, the
+/// classifier's own kind for each classifier, and Element for an end of any other metaclass, which
+/// the model refuses to make but a damaged file could hold.
+#[test]
+fn a_dependency_end_is_named_by_its_kind_and_any_other_as_an_element() {
+    use serde_json::json;
+    let tc = &mut context();
+    let mut id = |cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let sales = id("uml.package.add", json!({ "name": "Sales" }));
+    let order = id("uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let tier = id("uml.enumeration.add", json!({ "package": sales, "name": "Tier" }));
+    let total = id("uml.attribute.add", json!({ "class": order, "name": "total" }));
+    let st = tc.session.as_ref().unwrap().doc();
+    let kind = |id: &str| crate::uml_relate::end_kind(st, st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    assert_eq!([kind(&sales), kind(&order), kind(&tier), kind(&total)], ["Package", "Class", "Enumeration", "Element"]);
+}
