@@ -371,6 +371,22 @@ An `Evaluation` spends each step's work from the request's `limits::Budget`; rea
 it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
 passes as one with nothing found. The merge findings join UML's findings source in a later step.
 
+**Merge matching** (AR-614). `merge::matching` pairs a receiving package's elements with those of
+every package it merges (§12.2.3.4): one `Matched` result for each name and exact metaclass (a
+profile matches a profile, a package a package), with its receiving and merged elements; an unnamed
+element matches nothing. Matching nested packages are matched again inside, at any depth, and a
+merged nested package with no match is copied with its contents (T1), so the whole receiving context
+is matched, not only its direct members. The results come as a list, the receiving package first and
+each holder before what it holds. The receiving packages' ElementImports are kept on their result
+(T2), and their targets are not merged unless the receiving package also merges the package that
+owns one. On the way, a classifier without a qualified name, or one that another member of its package
+cannot be told apart from (a name shared with a conforming metaclass, as UML's isDistinguishableFrom
+has it), is a `merge.package.C1` violation in a merged package and a `C2` one in a receiving package;
+two nested packages that cannot be told apart leave T1 unresolved. Everything is read in UUID order,
+so the answer, its findings and its work never depend on the order the store holds them in. Each
+read and comparison spends from the `Evaluation`, each nesting level is entered through
+`Evaluation::enter` against the depth cap, and either cap fails it. It changes nothing.
+
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.
 
@@ -383,7 +399,12 @@ store (both ends of `ownedAttribute` and `class`, containment, `ownedElement`, `
 the million-object test (release only). `tests/merge.rs` (AR-613): every rule id in the clauses'
 order with its clause and item; a violation over unresolved findings, both checkings and each
 outcome's status; a reached work cap fails the evaluation, whatever it found, and the cap itself does
-not. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
+not. Matching (AR-614): nested packages matched inside and others copied, a profile no package's
+match; unnamed elements match nothing; indistinguishable nested packages leave T1 unresolved; C1
+and C2 for indistinguishable and unnamed classifiers, a namespace above included, each merged package
+checked once; a receiving ElementImport kept and its target not merged, unless also merged; a merge
+or import without its target brings nothing; the same answer, findings and work in the reversed store
+order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
 contribution's result and its parents to the root included. `tests/defaults.rs` (AR-575): each
