@@ -4,7 +4,8 @@
 //! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
 //! classifier relationships; drawn on a structure diagram as dashed open arrows labelled «import»
 //! or «access», once each (AR-591); imports removed alone or with their packages, counted, as one
-//! undo step (AR-592); the sweep.
+//! undo step, their lines going with them, while a line removed keeps its import (AR-592); the
+//! sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -606,6 +607,40 @@ fn an_import_between_two_packages_on_a_diagram_is_connected_once() {
     assert_eq!(state(&s), before, "one undo step");
     assert_eq!(s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value["added"], 1);
     assert_eq!(edges(&s).len(), 1, "connect-all draws it");
+}
+
+/// A line removed from a diagram keeps its import: `diagram.disconnect` on an import's line takes
+/// the line alone, the import, unchanged, and both packages and their nodes staying, as one undo
+/// step. Removing the import takes its line along, the packages and their nodes staying; removing
+/// the imported package takes the import and its line along with the package's node, the importing
+/// package and its node staying. Each one undo step bringing the line back (AR-592).
+#[test]
+fn a_line_removed_keeps_its_import_and_an_import_removed_takes_its_line() {
+    let mut s = session();
+    let [commerce, sales, shared] = ["Commerce", "Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to] = [(&sales, 0), (&shared, 400)].map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    let i = add(&mut s, &sales, &shared, "private");
+    let line = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": i, "source": from, "target": to }));
+    let lines = |s: &S| s.doc().list(obj(s, &d), archforge_diagram::diagram::EDGE).unwrap().len();
+    let (before, ends) = (state(&s), stored(&s, obj(&s, &i)));
+    s.execute("diagram.disconnect", &json!({ "edge": line })).unwrap();
+    assert!(!alive(&s, &line) && lines(&s) == 0, "the line went");
+    assert!([&i, &sales, &shared, &from, &to].iter().all(|id| alive(&s, id)), "the import, the packages and their nodes stay");
+    assert_eq!(stored(&s, obj(&s, &i)), ends, "the import is unchanged");
+    s.undo().unwrap();
+    assert_eq!(state(&s), before, "one undo step brings the line back");
+    // The import removed takes its line along.
+    assert_eq!(counts(&removal(&mut s, &[&i])), (0, 0, 0, 1));
+    assert!(!alive(&s, &i) && !alive(&s, &line) && lines(&s) == 0, "the import went with its line");
+    assert!([&sales, &shared, &from, &to].iter().all(|id| alive(&s, id)), "the packages and their nodes stay");
+    s.undo().unwrap();
+    // The imported package removed takes the import and its line along.
+    assert_eq!(counts(&removal(&mut s, &[&shared])), (0, 0, 0, 1));
+    assert!(!alive(&s, &i) && !alive(&s, &line) && !alive(&s, &to) && lines(&s) == 0, "Shared went with the import, its line and its node");
+    assert!(alive(&s, &sales) && alive(&s, &from), "Sales and its node stay");
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "undone, the line is back");
 }
 
 /// The sweep over a model with an import: no command panics, takes too long or changes anything
