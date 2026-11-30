@@ -1634,3 +1634,41 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
         archforge_ui_egui::i18n::set_language("en");
     }
 }
+
+/// A package import's Properties header says its kind by its visibility, in English and in German
+/// (AR-593): a public import is a package import, a private one a package access. In light and
+/// dark.
+#[test]
+fn a_package_imports_header_says_import_or_access_by_its_visibility() {
+    let words = [
+        ("en", ["Package import · model", "Package import"], ["Package access · model", "Package access"]),
+        ("de", ["Paketimport · Modell", "Paketimport"], ["Paketzugriff · Modell", "Paketzugriff"]),
+    ];
+    for (language, public, private) in words {
+        in_both_appearances(|theme| {
+            let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+            h.state_mut().state.language = language.into();
+            let [import, access] = {
+                let s = h.state_mut().session.as_mut().unwrap();
+                let mut id = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+                let [sales, shared] = ["Sales", "Shared"].map(|n| id("uml.package.add", serde_json::json!({ "name": n })));
+                [(&sales, &shared, "public"), (&shared, &sales, "private")].map(|(importing, imported, visibility)| {
+                    let at = s.token();
+                    let p = serde_json::json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": { "history": at.history, "revision": at.revision } });
+                    s.execute("uml.package-import.add", &p).unwrap().value["id"].as_str().unwrap().to_string()
+                })
+            };
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            for (id, said, not) in [(&import, public, private), (&access, private, public)] {
+                h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
+                h.run();
+                let texts = painted(&h);
+                for want in said {
+                    assert!(texts.iter().any(|t| t == want), "{language} {theme:?}: {want} in {texts:?}");
+                }
+                assert!(!texts.iter().any(|t| t == not[0]), "{language} {theme:?}: not {} in {texts:?}", not[0]);
+            }
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}

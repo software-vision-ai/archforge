@@ -1450,6 +1450,15 @@ impl NotationUi for UmlUi {
         })
     }
 
+    /// A package import whose visibility is private is a Package access, a public one a Package
+    /// import (AR-593), as a comparison's card and row word it.
+    fn kind_word_by(&self, class: archforge_mof::ClassId, prop: archforge_mof::PropId, literal: u32) -> Option<String> {
+        if class != archforge_uml::PACKAGE_IMPORT || prop != archforge_uml::package_import::VISIBILITY {
+            return None;
+        }
+        Some(if is_private(literal) { tr("Package access") } else { tr("Package import") })
+    }
+
     /// A classifier's properties are its Attributes, then its Operations, and an enumeration's
     /// literals its Literals.
     fn list_heading(&self, class: archforge_mof::ClassId) -> Option<String> {
@@ -1472,9 +1481,10 @@ impl NotationUi for UmlUi {
         (class(store, obj)? == archforge_uml::CLASS).then(|| tr("Class"))
     }
 
-    /// Every relationship counts as a line, a primitive type as a data type and a description's
-    /// comment as a part of its element; a class, an interface, an enumeration, a data type, a
-    /// package, an attribute, an operation and a literal as kinds of their own.
+    /// Every relationship, a package import among them, counts as a line, a primitive type as a
+    /// data type and a description's comment as a part of its element; a class, an interface, an
+    /// enumeration, a data type, a package, an attribute, an operation and a literal as kinds of
+    /// their own.
     fn chat_kind(&self, table: &str) -> Option<ChatKind> {
         Some(match table {
             "uml_association"
@@ -1484,7 +1494,8 @@ impl NotationUi for UmlUi {
             | "uml_realization"
             | "uml_abstraction"
             | "uml_usage"
-            | "uml_interface_realization" => ChatKind::Line,
+            | "uml_interface_realization"
+            | "uml_package_import" => ChatKind::Line,
             "uml_data_type" | "uml_primitive_type" => ChatKind::Own("uml_data_type"),
             "uml_class" => ChatKind::Own("uml_class"),
             "uml_interface" => ChatKind::Own("uml_interface"),
@@ -1643,6 +1654,13 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
         c if c == archforge_uml::DEPENDENCY => {
             words(tr("Dependency · model"), tr("Dependency"), tr("This dependency"), tr("On this dependency · {n}"))
         }
+        // A private import is a package access, a public one a package import (AR-593).
+        c if c == archforge_uml::PACKAGE_IMPORT && is_access(store, o) => {
+            words(tr("Package access · model"), tr("Package access"), tr("This package access"), tr("On this package access · {n}"))
+        }
+        c if c == archforge_uml::PACKAGE_IMPORT => {
+            words(tr("Package import · model"), tr("Package import"), tr("This package import"), tr("On this package import · {n}"))
+        }
         c if c == archforge_uml::INTERFACE_REALIZATION => words(
             tr("Interface realization · model"),
             tr("Interface realization"),
@@ -1687,6 +1705,18 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
             MemberKind::Literal => words(tr("Literal · model"), tr("Literal"), tr("This literal"), tr("On this literal · {n}")),
         },
     })
+}
+
+/// Whether the package import `i` is private, a package access, which keeps the imported members
+/// to the importing package; a public one, and a visibility no import takes, which only a project
+/// edited by hand holds, is a package import, as its line's keyword says (AR-591).
+fn is_access(store: &Store, i: Obj) -> bool {
+    matches!(store.get(i, archforge_uml::package_import::VISIBILITY), Ok(archforge_mof::Value::Enum(v)) if is_private(v))
+}
+
+/// Whether `literal` is the index of UML's private visibility.
+fn is_private(literal: u32) -> bool {
+    archforge_uml::VisibilityKind::from_index(literal) == Some(archforge_uml::VisibilityKind::Private)
 }
 
 /// The package an element belongs in: a package itself, a classifier's, or a member's or a

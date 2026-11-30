@@ -191,7 +191,7 @@ fn field(seen: &ElementSides, prop: PropId) -> &CardField {
 
 /// A card to expect.
 fn card(class: ClassId, name: &str) -> Option<ElementCard> {
-    Some(ElementCard { class, name: Some(name.to_string()), made: false })
+    Some(ElementCard { class, name: Some(name.to_string()), made: false, worded_by: None })
 }
 
 /// The name of an enumeration value of `prop`, through the metamodel the view will word it from.
@@ -616,6 +616,40 @@ fn a_uml_package_import_goes_by_the_packages_it_joins() {
     }
 }
 
+/// UML: a package import is listed among the relationships of both packages it joins, never as a
+/// member of the importing one, to the far package; its card and each row hold its visibility, by
+/// which a view words its kind, a private one as a package access (AR-593).
+#[test]
+fn a_uml_package_import_is_listed_on_both_packages_by_its_visibility() {
+    use archforge_uml::{VisibilityKind, package_import};
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let mut add = |importing: &str, imported: &str, visibility: &str| {
+        let at = s.token();
+        let p = json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": { "history": at.history, "revision": at.revision } });
+        run(&mut s, "uml.package-import.add", p)
+    };
+    let (import, access) = (add(&sales, &shared, "public"), add(&shared, &sales, "private"));
+    let now = state(&s);
+    let by = |v: VisibilityKind| Some((package_import::VISIBILITY, v.index()));
+    let (public, private) = (by(VisibilityKind::Public), by(VisibilityKind::Private));
+    for (id, worded) in [(&import, public), (&access, private)] {
+        assert_eq!(sides(&now, &now, id).after.unwrap().worded_by, worded, "{id}");
+    }
+    for (package, far) in [(&sales, &shared), (&shared, &sales)] {
+        let seen = sides(&now, &now, package);
+        let rows = &seen.lists.after.iter().find(|l| l.kind == ListKind::Relationships).expect("its imports").rows;
+        let listed: Vec<_> =
+            rows.iter().map(|r| (r.id.to_string(), r.class, r.to.as_ref().and_then(|t| t.0).map(|u| u.to_string()), r.worded_by)).collect();
+        let to = Some(far.clone());
+        let want =
+            [(import.clone(), archforge_uml::PACKAGE_IMPORT, to.clone(), public), (access.clone(), archforge_uml::PACKAGE_IMPORT, to, private)];
+        assert_eq!(listed.len(), 2, "{package}: {listed:?}");
+        assert!(want.iter().all(|w| listed.contains(w)), "{package}: {listed:?}");
+        assert!(rows_of(&seen, ListKind::Members).is_empty(), "{package}: an import is no member");
+    }
+}
+
 /// `rows` with `edit` made straight in a store of their own, for a state no command makes.
 fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();
@@ -886,7 +920,8 @@ fn a_default_diagram_chosen_again_is_one_changed_binding() {
 fn a_default_diagram_binding_has_element_sides() {
     let (_, with, _, _, detail) = bound_project();
     let seen = sides(&with, &retargeted(&with, &detail), &BINDING.to_string());
-    let made = |name: &str| Some(ElementCard { class: archforge_diagram::DEFAULT_DIAGRAM_BINDING, name: Some(name.into()), made: true });
+    let made =
+        |name: &str| Some(ElementCard { class: archforge_diagram::DEFAULT_DIAGRAM_BINDING, name: Some(name.into()), made: true, worded_by: None });
     let (before, after) = (seen.before.clone().unwrap(), seen.after.clone().unwrap());
     assert_eq!((Some(before.clone()), Some(after.clone())), (made("Sales → Sales overview"), made("Sales → Sales detail")));
     assert!(!after.renamed_from(&before), "its words follow what it names");

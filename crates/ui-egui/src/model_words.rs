@@ -107,6 +107,13 @@ pub fn kind_label(uis: &[&'static dyn NotationUi], universe: &Universe, class: C
     }
 }
 
+/// The kind word of `class` as [`kind_label`] says it, unless its notation of `uis` words it by its
+/// stored literal `by`, `(property, literal)` ([`NotationUi::kind_word_by`](crate::notation_ui::NotationUi::kind_word_by)),
+/// as a comparison's card and row hold it: a private package import is a package access.
+pub fn kind_label_by(uis: &[&'static dyn NotationUi], universe: &Universe, class: ClassId, by: Option<(PropId, u32)>) -> String {
+    by.and_then(|(prop, literal)| of_class(uis, class)?.kind_word_by(class, prop, literal)).unwrap_or_else(|| kind_label(uis, universe, class))
+}
+
 /// Every key these labels look up, for the catalogue tests, each with the index of the metamodel
 /// that names it, so the tests can tell whose catalogue holds its row: each property a card shows
 /// and each literal of the core and of the metamodel of each notation of `uis` among `notations`, and the kinds

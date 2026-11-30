@@ -407,6 +407,9 @@ scrolls with the cards.
 - A relationship is listed on the cards of both elements it joins, by its role at the far end or
   its own name, else its kind, and what it joins to, such as `lines → OrderLine [1..*]` or
   `Generalization → Shape`. *Not available on this side* means nothing is set there.
+- A UML package import goes by its visibility: a public one is a *Package import* and a private
+  one a *Package access*, on its own card, named by its packages such as *Sales → Shared*, and on
+  the cards of both packages, such as `Package access → Shared`.
 - An element with no name goes by what it joins or says, such as *Customer → Order*. Renaming
   *Customer* isn't marked as a change to it.
 

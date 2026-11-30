@@ -65,6 +65,7 @@ str	refusal	a qualifier	限定子
 str	refusal	a template parameter	テンプレートパラメーター
 str	refusal	a generalization set	汎化セット
 str	refusal	an association end	関連端
+str	refusal	a package import	パッケージインポート
 str		Literals carry no skills	リテラルはスキルを持ちません
 str		Built-in types carry no skills	組み込み型はスキルを持ちません
 str		Types keeps the built-in types, so it stays while it holds them	Types は組み込み型を保持しているため、保持している間は残ります
@@ -481,11 +482,14 @@ str		Association	関連
 str		Composite	コンポジット
 str		Dependency	依存
 str		Package import	パッケージインポート
+str		Package access	パッケージアクセス
 str		The other end has an aggregation already: only the part's end has one.	もう一方の端にはすでに集約があります。集約を持てるのは部分側の端だけです。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	コンポジションの全体側は最大 1 つしか許しません。先にもう一方の端の多重度を 1 または 0..1 にしてください。
 str		This end is a composition's whole, which allows one at most.	この端はコンポジションの全体側で、最大 1 つしか許しません。
 str		The whole's end of an aggregation or composition is not navigable.	集約やコンポジションの全体側の端はナビゲーション可能にできません。
 str		Dependency · model	依存 · モデル
+str		Package import · model	パッケージインポート · モデル
+str		Package access · model	パッケージアクセス · モデル
 str		Directed association	有向関連
 str		Relationship kinds	関係の種類
 str		Shared	共有
@@ -699,6 +703,8 @@ str		Navigable	ナビゲーション可能
 str		On this association · {n}	この関連に · {n}
 str		On this association class · {n}	この関連クラスに · {n}
 str		On this dependency · {n}	この依存に · {n}
+str		On this package import · {n}	このパッケージインポートに · {n}
+str		On this package access · {n}	このパッケージアクセスに · {n}
 str		On this generalization · {n}	この汎化に · {n}
 str		On this interface realization · {n}	このインターフェース実現に · {n}
 str		Only a class implements an interface	インターフェースを実装できるのはクラスだけです
@@ -713,6 +719,8 @@ str		This association	この関連
 str		This association class	この関連クラス
 str		This class realizes that interface already	このクラスはそのインターフェースをすでに実現しています
 str		This dependency	この依存
+str		This package import	このパッケージインポート
+str		This package access	このパッケージアクセス
 str		This generalization	この汎化
 str		This interface realization	このインターフェース実現
 str		To	終点
