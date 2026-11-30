@@ -150,7 +150,15 @@ one undo step, and answered with its id, both packages and its visibility; any o
 commands take none; `element.remove` (AR-592) removes an import alone, both its packages and their members staying, and a
 package that goes, named or taken along by a package with no parent, takes its own imports and the imports of it along in
 the same step, never retargeting one (`commands::at_packages_going`), while a package a nested package hands up keeps its
-imports; every import that went counts among the `relationships`; `uml.realization.add`: a class
+imports; every import that went counts among the `relationships`; `uml.package-import.set` (AR-590,
+`package_relationships::{visibility_of, relationships_of}`) changes an import in place, keeping its id: its visibility and
+either end, each left out kept, only on the `expected_revision` read, a new importing package holding it in the old one's
+place and its lines following its ends only when one moves; a move onto the two packages another import joins the same way
+is refused as `Reason::ConnectionExists`, whose `relationship` names the kind (`"dependency"`, `"package import"`) and
+whose `existing` names that one, an import by its packages as its line runs; an end that stays and is no package of the
+model, and a stored visibility no import's, refused; `uml.relationship.list` takes a `package` instead of a `class`, its
+imports either way and its dependencies, an import described as `package_import` with its packages and visibility;
+`uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
 through `element.remove`; `uml.association-class.add` (AR-125): one AssociationClass between two
