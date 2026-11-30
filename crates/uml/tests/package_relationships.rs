@@ -340,12 +340,17 @@ fn holder(s: &S, id: &str) -> Option<archforge_mof::Obj> {
 }
 
 /// The session's model saved as rows and read back into a store of its own.
-fn reread(s: &S) -> S {
+fn read_back(s: &S) -> Store {
     let (tables, junctions) = tables();
     let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut st = store(5000);
     archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
-    over(st)
+    st
+}
+
+/// A session over the session's model saved as rows and read back.
+fn reread(s: &S) -> S {
+    over(read_back(s))
 }
 
 /// An import of `imported` held by `importing` with the visibility at `index`, as a loaded
@@ -460,6 +465,40 @@ fn a_package_with_no_parent_takes_the_imports_at_every_package_within_it_along()
     }
     assert!(alive(&s, other) && alive(&s, kept), "the packages outside stay");
     assert_eq!(stored(&s, obj(&s, stays)), ends, "the import between them is unchanged");
+}
+
+/// A profile is a package too, so the imports and dependencies at it go with it: one a loaded
+/// document holds of the profile by Sales, and Sales's dependency on it, go with the profile, never
+/// left naming nothing, as does the import of Shared the profile holds; Sales and Shared stay,
+/// unchanged. Counted, those the delete dialog says, as one undo step bringing back every id and
+/// end (AR-592).
+#[test]
+fn a_profile_removed_takes_the_imports_and_dependencies_at_it_along() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let persistence = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let mut st = read_back(&s);
+    let [importer, imported, profile] = [&sales, &shared, &persistence].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    let of_profile = importing(&mut st, importer, profile, 0);
+    let held = importing(&mut st, profile, imported, 1);
+    let on_profile = st.create(archforge_uml::DEPENDENCY).unwrap();
+    st.push(importer, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(on_profile)).unwrap();
+    st.push(on_profile, archforge_uml::dependency::CLIENT, Value::Ref(importer)).unwrap();
+    st.push(on_profile, archforge_uml::dependency::SUPPLIER, Value::Ref(profile)).unwrap();
+    let [of_profile, held, on_profile] = [of_profile, held, on_profile].map(|o| st.uuid(o).unwrap().to_string());
+    let mut s = over(st);
+    let ends = [&of_profile, &held].map(|i| stored(&s, obj(&s, i)));
+    assert_eq!(going(&s, &[&persistence]), 3, "the two imports and the dependency");
+    let answer = removal(&mut s, &[&persistence]);
+    assert_eq!(counts(&answer), (0, 0, 0, 3), "{answer}");
+    for gone in [&persistence, &of_profile, &held, &on_profile] {
+        assert!(!alive(&s, gone), "{gone} went");
+    }
+    assert!(alive(&s, &sales) && alive(&s, &shared), "the packages stay");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+    s.undo().unwrap();
+    assert_eq!([&of_profile, &held].map(|i| stored(&s, obj(&s, i))), ends, "undone, the imports are back with their ids and ends");
+    assert!(alive(&s, &persistence) && alive(&s, &on_profile), "undone, the profile and the dependency are back");
 }
 
 /// A nested package removed hands up what it holds, but its own imports go with it: Billing goes

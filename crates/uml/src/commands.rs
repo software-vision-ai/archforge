@@ -691,9 +691,11 @@ pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[Cla
 /// each dependency whose client or supplier is such a package (AR-698), and each package import
 /// such a package holds or imports (AR-592), never retargeted. Such a package is one among `objs`,
 /// or one that something among them other than a nested package takes along, a package with no
-/// parent say; a nested package hands up the packages it holds, and they keep their imports. Each
-/// once, those at a package named first. Worked out on the model as it is, so the checks before
-/// anything goes know them: the stereotype applications on them go with them and strand no use.
+/// parent say; a nested package hands up the packages it holds, and they keep their imports. Such
+/// a package is one of any kind specializing Package, a profile among them, as a loaded document
+/// may import one or depend on it. Each once, those at a package named first. Worked out on the
+/// model as it is, so the checks before anything goes know them: the stereotype applications on
+/// them go with them and strand no use.
 pub fn at_packages_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let package = |o: Obj| store.is_alive(o) && store.class_of(o).ok() == Some(PACKAGE);
     // A nested package hands what it holds up; anything else takes it along.
@@ -703,7 +705,10 @@ pub fn at_packages_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
         .filter(|o| store.is_alive(*o) && !(package(*o) && package_of(store, *o).is_some()))
         .flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default())
         .collect();
-    let packages: Vec<Obj> = objs.iter().chain(&taken).copied().filter(|o| package(*o)).collect();
+    // The ends looked at are every kind of package, a profile among them.
+    let any_package =
+        |o: Obj| store.is_alive(o) && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, archforge_mof::TypeRef::Class(PACKAGE)));
+    let packages: Vec<Obj> = objs.iter().chain(&taken).copied().filter(|o| any_package(*o)).collect();
     incident_to_packages(store, &packages, &[crate::DEPENDENCY, crate::PACKAGE_IMPORT])
 }
 
