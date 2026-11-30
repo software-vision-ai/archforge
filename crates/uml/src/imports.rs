@@ -25,7 +25,12 @@
 //! The packages a namespace reaches fall into the strongly connected components of the import
 //! graph ([`components`]), found without recursion, so a cycle is one component however it is
 //! entered. A cyclic component, of packages that import one another round or of one that imports
-//! itself, is not resolved here yet; it is refused, never answered by the order it was walked in.
+//! itself, is resolved whole (design, "evaluate the complete component"): what its packages pass on
+//! for sure and what they may pass on narrow each other until neither moves. When they meet, that
+//! is the one stable answer. Where they still differ, no answer is the only one, and every
+//! candidate it decides is left unresolved ([`Members::unresolved`], the design's
+//! unresolvedNamespaceResolution), never answered by the order the cycle was walked in. Reaching
+//! a limit fails the whole request ([`CandidatesError::Limit`], resourceLimit).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,14 +81,13 @@ pub struct Candidate {
     pub routes: Box<[ImportRoute]>,
 }
 
-/// Why the candidates could not be found: the request's work budget or depth ran out, the store
-/// could not be read as its metamodel says, or the namespace's imports reach a cyclic component
-/// of the import graph ([`Component::cyclic`]), which this resolver does not settle yet.
+/// Why the candidates could not be found: the request's work budget or depth ran out, or the store
+/// could not be read as its metamodel says. An import cycle is no reason: one without a stable
+/// answer leaves candidates unresolved ([`Members::unresolved`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidatesError {
     Limit(LimitReached),
     Store(Invalid),
-    Cycle,
 }
 
 impl From<LimitReached> for CandidatesError {
@@ -110,9 +114,11 @@ struct Gathered {
 }
 
 /// The candidates of `namespace`, ordered by identity, each step spending one unit of `budget`,
-/// those of resolving the packages it imports included.
+/// those of resolving the packages it imports included. Where an import cycle it reaches has no
+/// stable answer, they are every candidate the cycle may offer, with every name and route it may
+/// give them; [`members`] says which of them are unresolved.
 pub fn candidates(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Candidate>, CandidatesError> {
-    Ok(resolved(store, namespace, budget)?.into_iter().map(|(_, candidate)| candidate).collect())
+    Ok(resolved(store, namespace, budget)?.possible.into_iter().map(|(_, candidate)| candidate).collect())
 }
 
 /// A member a package passes on, with its element's metaclass.
@@ -122,30 +128,158 @@ type Offered = (ClassId, Candidate);
 /// their packages import nothing.
 type Imports = Vec<(ImportRoute, Obj)>;
 
-/// The candidates of `namespace` with their elements' metaclasses, ordered by identity, after every
-/// package it reaches by package imports is resolved, each once and before those that import it. A
-/// chain of imports longer than the depth limit is refused when its package is resolved, at the
-/// same length whatever order the chain is found in.
-fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Offered>, CandidatesError> {
-    let mut done: BTreeMap<Obj, Vec<Offered>> = BTreeMap::new();
-    let mut own = Vec::new();
-    for part in decompose(store, namespace, budget)? {
-        // A cyclic component is the per-component fixpoint's to settle; until then it is refused.
-        let ([Member { package, imports, .. }], false) = (part.packages.as_slice(), part.cyclic) else {
-            return Err(CandidatesError::Cycle);
-        };
-        depth(part.height)?;
-        let found = gathered(store, *package, imports, &done, budget)?;
-        // The namespace's own component comes last, above every package it reaches.
-        if *package == namespace {
-            own = found;
-            continue;
-        }
-        // What it passes on is what it admits with a public route, as `visible_members` says.
-        let passed_on = admit(store, found, budget)?.0.into_iter().filter(|(_, member)| member.public).collect();
-        done.insert(*package, passed_on);
+/// What a package passes on: the members it passes on in every stable answer of the cycles it
+/// reaches, and, when that is more, those it passes on in some.
+struct Passed {
+    sure: Vec<Offered>,
+    possible: Option<Vec<Offered>>,
+}
+
+impl Passed {
+    /// A package passing on `sure` for sure and `possible` at most, settled when they are the same.
+    fn new(sure: Vec<Offered>, possible: Vec<Offered>) -> Passed {
+        let possible = (possible != sure).then_some(possible);
+        Passed { sure, possible }
     }
-    Ok(own)
+
+    /// The members it passes on at most, with `high`, or for sure.
+    fn bound(&self, high: bool) -> &[Offered] {
+        match &self.possible {
+            Some(possible) if high => possible,
+            _ => &self.sure,
+        }
+    }
+}
+
+/// The candidates of a namespace with their elements' metaclasses, ordered by identity: as many as
+/// the import cycles it reaches may offer, as few as they offer for sure when that is fewer, and
+/// the packages of the cycles without a stable answer, sorted.
+struct Found {
+    possible: Vec<Offered>,
+    sure: Option<Vec<Offered>>,
+    unsettled: Vec<Uuid>,
+}
+
+/// The candidates of `namespace`, after every component it reaches by package imports is resolved,
+/// each once and before those that import it. A chain of imports longer than the depth limit is
+/// refused when its component is resolved, at the same length whatever order the chain is found in.
+fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Found, CandidatesError> {
+    let mut done: BTreeMap<Obj, Passed> = BTreeMap::new();
+    let (mut own, mut unsettled) = (Vec::new(), Vec::new());
+    for Part { packages, cyclic, height } in decompose(store, namespace, budget)? {
+        depth(height)?;
+        if cyclic {
+            let passed = settle(store, &packages, &done, budget)?;
+            if passed.iter().any(|p| p.possible.is_some()) {
+                unsettled.extend(packages.iter().map(|m| m.uuid));
+            }
+            done.extend(packages.iter().map(|m| m.package).zip(passed));
+        }
+        for Member { package, imports, .. } in packages {
+            // The namespace's own component comes last, above every package it reaches.
+            if package == namespace {
+                own = imports;
+            } else if !cyclic {
+                let passed = pass_on(store, package, &imports, &done, budget)?;
+                done.insert(package, passed);
+            }
+        }
+    }
+    unsettled.sort_unstable();
+    let possible = gathered(store, namespace, &own, offers(&BTreeMap::new(), &[], &done, true), budget)?;
+    let sure = if settled(&own, &done) { None } else { Some(gathered(store, namespace, &own, offers(&BTreeMap::new(), &[], &done, false), budget)?) };
+    Ok(Found { possible, sure, unsettled })
+}
+
+/// Whether every package `imports` names passes on what it does in every stable answer.
+fn settled(imports: &[(ImportRoute, Obj)], done: &BTreeMap<Obj, Passed>) -> bool {
+    imports.iter().all(|(_, package)| done.get(package).is_none_or(|passed| passed.possible.is_none()))
+}
+
+/// What `package`, a component of its own, passes on: what it admits with a public route, as
+/// `visible_members` says. Below a cycle without a stable answer, it passes on for sure what it
+/// has for sure and nothing may keep out, and at most what it may have and nothing surely keeps out.
+fn pass_on(
+    store: &Store,
+    package: Obj,
+    imports: &[(ImportRoute, Obj)],
+    done: &BTreeMap<Obj, Passed>,
+    budget: &mut Budget,
+) -> Result<Passed, CandidatesError> {
+    let possible = gathered(store, package, imports, offers(&BTreeMap::new(), &[], done, true), budget)?;
+    let may_keep_out = kept_out(store, &possible, budget)?;
+    if settled(imports, done) {
+        return Ok(Passed { sure: passes(possible, &may_keep_out), possible: None });
+    }
+    let sure = gathered(store, package, imports, offers(&BTreeMap::new(), &[], done, false), budget)?;
+    let keeps_out = kept_out(store, &sure, budget)?;
+    Ok(Passed::new(passes(sure, &may_keep_out), passes(possible, &keeps_out)))
+}
+
+/// What each package passes on, at most with `high` or else for sure: `inside`'s for the packages
+/// `index` places in it, the component being settled, and `done`'s for the rest.
+fn offers<'a>(
+    index: &'a BTreeMap<Obj, usize>,
+    inside: &'a [Vec<Offered>],
+    done: &'a BTreeMap<Obj, Passed>,
+    high: bool,
+) -> impl Fn(Obj) -> &'a [Offered] {
+    move |package| match index.get(&package) {
+        Some(&at) => inside.get(at).map_or(&[], Vec::as_slice),
+        None => done.get(&package).map_or(&[], |passed| passed.bound(high)),
+    }
+}
+
+/// What the packages of a cyclic component pass on, by the alternating fixpoint: starting from
+/// nothing for sure, what they may pass on is the least answer that keeps out only what the sure
+/// members would, and what they pass on for sure the least answer that keeps out all the possible
+/// members would. Each narrows the other, the possible answer retracting what the sure one keeps
+/// out, until the sure answer stops growing. Where the two still differ, no stable answer is the
+/// only one, and the order the cycle is walked in decides nothing.
+fn settle(store: &Store, packages: &[Member], done: &BTreeMap<Obj, Passed>, budget: &mut Budget) -> Result<Vec<Passed>, CandidatesError> {
+    let index = packages.iter().enumerate().map(|(at, m)| (m.package, at)).collect();
+    let mut sure = vec![Vec::new(); packages.len()];
+    loop {
+        let possible = least(store, packages, &index, done, &sure, true, budget)?;
+        let next = least(store, packages, &index, done, &possible, false, budget)?;
+        if next == sure {
+            return Ok(sure.into_iter().zip(possible).map(|(sure, possible)| Passed::new(sure, possible)).collect());
+        }
+        sure = next;
+    }
+}
+
+/// The least that the component's `packages` pass on, from what other components pass on at most
+/// (`high`) or for sure, while each package keeps out what it would exclude were the component to
+/// pass on `assumed`, from the other bound. Reading a package costs one unit of `budget` besides
+/// its steps, each time it is read, so a round over packages that hold nothing is counted too.
+fn least(
+    store: &Store,
+    packages: &[Member],
+    index: &BTreeMap<Obj, usize>,
+    done: &BTreeMap<Obj, Passed>,
+    assumed: &[Vec<Offered>],
+    high: bool,
+    budget: &mut Budget,
+) -> Result<Vec<Vec<Offered>>, CandidatesError> {
+    let mut kept = Vec::with_capacity(packages.len());
+    for member in packages {
+        budget.spend(1)?;
+        let found = gathered(store, member.package, &member.imports, offers(index, assumed, done, !high), budget)?;
+        kept.push(kept_out(store, &found, budget)?);
+    }
+    let mut passed = vec![Vec::new(); packages.len()];
+    loop {
+        let mut next = Vec::with_capacity(packages.len());
+        for (member, out) in packages.iter().zip(&kept) {
+            budget.spend(1)?;
+            next.push(passes(gathered(store, member.package, &member.imports, offers(index, &passed, done, high), budget)?, out));
+        }
+        if next == passed {
+            return Ok(passed);
+        }
+        passed = next;
+    }
 }
 
 /// A strongly connected component of the package-import graph: its packages' UUIDs, sorted, and
@@ -303,12 +437,12 @@ fn package_imports(store: &Store, namespace: Obj, budget: &mut Budget) -> Result
 }
 
 /// The candidates of `namespace` with their elements' metaclasses, ordered by identity: its owned
-/// members, its ElementImports and what the packages of its `imports` pass on, as `done` holds them.
-fn gathered(
+/// members, its ElementImports and what the packages of its `imports` pass on, as `offered` says.
+fn gathered<'a>(
     store: &Store,
     namespace: Obj,
     imports: &[(ImportRoute, Obj)],
-    done: &BTreeMap<Obj, Vec<Offered>>,
+    offered: impl Fn(Obj) -> &'a [Offered],
     budget: &mut Budget,
 ) -> Result<Vec<Offered>, CandidatesError> {
     let from = store.uuid(namespace)?;
@@ -333,8 +467,8 @@ fn gathered(
     }
     for (route, package) in imports {
         // A package offers what it passes on, under the names it has there; every imported package
-        // is resolved before its importers.
-        for (class, member) in done.get(package).map_or(&[][..], Vec::as_slice) {
+        // is resolved before its importers, or with them in their cycle.
+        for (class, member) in offered(*package) {
             budget.spend(1)?;
             gather(&mut found, (member.identity, *class), Origin::Package, member.names.iter().cloned(), *route);
         }
@@ -374,11 +508,23 @@ pub struct Excluded {
     pub shadowing: Box<[Uuid]>,
 }
 
-/// A namespace's members: the candidates it admits and those it excludes, each ordered by identity.
+/// A candidate whose admission no stable answer settles (design, unresolvedNamespaceResolution): as
+/// it is when the import cycles without one that its namespace reaches offer all they may, every
+/// name and route included, and the packages of those cycles, sorted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unresolved {
+    pub candidate: Candidate,
+    pub cycles: Box<[Uuid]>,
+}
+
+/// A namespace's members: the candidates it admits, those it excludes and those no stable answer
+/// settles, each ordered by identity. Only the first two are its answer; a candidate is either
+/// settled or unresolved, never both.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Members {
     pub admitted: Box<[Candidate]>,
     pub excluded: Box<[Excluded]>,
+    pub unresolved: Box<[Unresolved]>,
 }
 
 impl Members {
@@ -390,26 +536,75 @@ impl Members {
     }
 
     /// The names `identity` has in the namespace, UML's getNamesOfMember: its own name when owned,
-    /// else the names its imports give it, whether it is admitted or excluded; none when no import
-    /// reaches it.
+    /// else the names its imports give it, whether it is admitted or excluded, or all they may give
+    /// it when unresolved; none when no import reaches it.
     pub fn names_of_member(&self, identity: Uuid) -> &[Box<str>] {
         let admitted = self.admitted.binary_search_by_key(&identity, |member| member.identity).ok().and_then(|i| self.admitted.get(i));
         let excluded = || self.excluded.binary_search_by_key(&identity, |out| out.candidate.identity).ok().and_then(|i| self.excluded.get(i));
-        admitted.or_else(|| excluded().map(|out| &out.candidate)).map_or(&[], |candidate| &candidate.names)
+        let unresolved = || self.unresolved.binary_search_by_key(&identity, |open| open.candidate.identity).ok().and_then(|i| self.unresolved.get(i));
+        let candidate = admitted.or_else(|| excluded().map(|out| &out.candidate)).or_else(|| unresolved().map(|open| &open.candidate));
+        candidate.map_or(&[], |candidate| &candidate.names)
     }
 }
 
 /// The members of `namespace`: its candidates, each compared with every other once for each name
 /// they share, at one unit of `budget` a comparison, a repeated one included, after the units its
-/// candidates cost; the work counted is the work done.
+/// candidates cost; the work counted is the work done. Below an import cycle without a stable
+/// answer, they are compared as it offers for sure and as it offers at most, and a candidate is
+/// settled only when both give it the same outcome, which every stable answer then gives it too.
 pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Members, CandidatesError> {
-    let (admitted, excluded) = admit(store, resolved(store, namespace, budget)?, budget)?;
-    Ok(Members { admitted: admitted.into_iter().map(|(_, member)| member).collect(), excluded: excluded.into() })
+    let Found { possible, sure, unsettled } = resolved(store, namespace, budget)?;
+    let (admitted, excluded) = admit(store, possible, budget)?;
+    let admitted = admitted.into_iter().map(|(_, member)| member);
+    let Some(sure) = sure else {
+        return Ok(Members { admitted: admitted.collect(), excluded: excluded.into(), unresolved: [].into() });
+    };
+    let (in_low, out_low) = admit(store, sure, budget)?;
+    let in_both =
+        |c: &Candidate| in_low.binary_search_by_key(&c.identity, |(_, m)| m.identity).ok().and_then(|i| in_low.get(i)).is_some_and(|(_, m)| m == c);
+    let out_both =
+        |x: &Excluded| out_low.binary_search_by_key(&x.candidate.identity, |y| y.candidate.identity).ok().and_then(|i| out_low.get(i)) == Some(x);
+    let (admitted, open_in): (Vec<_>, Vec<_>) = admitted.partition(|c| in_both(c));
+    let (excluded, open_out): (Vec<_>, Vec<_>) = excluded.into_iter().partition(|x| out_both(x));
+    let mut open: Vec<Candidate> = open_in.into_iter().chain(open_out.into_iter().map(|x| x.candidate)).collect();
+    open.sort_by_key(|candidate| candidate.identity);
+    let cycles: Box<[Uuid]> = unsettled.into();
+    let unresolved = open.into_iter().map(|candidate| Unresolved { candidate, cycles: cycles.clone() }).collect();
+    Ok(Members { admitted: admitted.into(), excluded: excluded.into(), unresolved })
 }
 
 /// The candidates `found` split into those admitted, with their metaclasses, and those excluded,
 /// each ordered by identity, at one unit of `budget` a comparison.
 fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec<Offered>, Vec<Excluded>), LimitReached> {
+    let (colliding, shadowing) = clashes(store, &found, budget)?;
+    let (mut admitted, mut excluded) = (Vec::new(), Vec::new());
+    for (((class, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
+        if colliding.is_empty() && shadowing.is_empty() {
+            admitted.push((class, candidate));
+        } else {
+            excluded.push(Excluded { candidate, colliding: colliding.into_iter().collect(), shadowing: shadowing.into_iter().collect() });
+        }
+    }
+    Ok((admitted, excluded))
+}
+
+/// The identities of `found` that their namespace excludes, at one unit of `budget` a comparison.
+fn kept_out(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<BTreeSet<Uuid>, LimitReached> {
+    let (colliding, shadowing) = clashes(store, found, budget)?;
+    let clashing = colliding.iter().zip(&shadowing).map(|(c, s)| !c.is_empty() || !s.is_empty());
+    Ok(found.iter().zip(clashing).filter(|(_, out)| *out).map(|((_, candidate), _)| candidate.identity).collect())
+}
+
+/// The members of `found` its namespace passes on: those with a public route that `out` does not
+/// keep out.
+fn passes(found: Vec<Offered>, out: &BTreeSet<Uuid>) -> Vec<Offered> {
+    found.into_iter().filter(|(_, candidate)| candidate.public && !out.contains(&candidate.identity)).collect()
+}
+
+/// For each candidate of `found`, by index, the other imported identities it cannot be told apart
+/// from and the owned members that cannot be told apart from it, at one unit of `budget` a
+/// comparison.
+fn clashes(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<(Vec<BTreeSet<Uuid>>, Vec<BTreeSet<Uuid>>), LimitReached> {
     // Only candidates that share a name can be indistinguishable: they are compared by name, each
     // name listing its candidates by rising index.
     let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -445,15 +640,7 @@ fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec
             }
         }
     }
-    let (mut admitted, mut excluded) = (Vec::new(), Vec::new());
-    for (((class, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
-        if colliding.is_empty() && shadowing.is_empty() {
-            admitted.push((class, candidate));
-        } else {
-            excluded.push(Excluded { candidate, colliding: colliding.into_iter().collect(), shadowing: shadowing.into_iter().collect() });
-        }
-    }
-    Ok((admitted, excluded))
+    Ok((colliding, shadowing))
 }
 
 /// Adds `identity` to the set of the candidate at `index`.

@@ -11,17 +11,24 @@
 //!
 //! Transitive routes (AR-596): the Sales/Reports fixture, where what Sales excludes reaches no one
 //! downstream; the same answer and the same work in the reversed discovery order; removing B's
-//! route restores A::Order downstream; an import cycle is refused; the depth limit on a chain.
+//! route restores A::Order downstream; the depth limit on a chain.
 //!
 //! Components (AR-597): A and B importing each other are one cyclic component, as is a package
 //! importing itself; a longer cycle is one component however it is entered; an acyclic graph is
 //! one component a package, deepest first; the same components in the reversed discovery order;
 //! a chain at the depth cap and a long cycle are decomposed without running out of stack.
+//!
+//! Cycles (AR-598): A and B importing each other converge on one Order; a conflicting source in a
+//! cycle excludes rather than picking the first one visited; a cycle without one stable answer
+//! leaves its candidates unresolved, downstream too; settling a cycle spends from the request's
+//! budget, up to its cap and one past it.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{RouteEdge, RouteKind};
-use archforge_uml::imports::{Candidate, CandidatesError, Component, Excluded, ImportRoute, Members, Origin, candidates, components, members};
+use archforge_uml::imports::{
+    Candidate, CandidatesError, Component, Excluded, ImportRoute, Members, Origin, Unresolved, candidates, components, members,
+};
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource, depth};
 use archforge_uml::{
     ASSOCIATION_CLASS, CLASS, ELEMENT_IMPORT, INTERFACE, PACKAGE, PACKAGE_IMPORT, PROPERTY, VisibilityKind, class, element_import, named_element,
@@ -234,7 +241,7 @@ fn a_lone_imported_order_is_admitted() {
     class_in(&mut st, 10, "Order", shared, true);
     package_import(&mut st, 20, sales, shared, true);
     let order = candidate(10, Origin::Package, &["Order"], true, &[route(20, 2, 1, true)]);
-    assert_eq!(members_of(&st, sales), Members { admitted: [order].into(), excluded: [].into() });
+    assert_eq!(members_of(&st, sales), Members { admitted: [order].into(), excluded: [].into(), unresolved: [].into() });
     assert_eq!(visible(&st, sales), [id(10)]);
 }
 
@@ -255,7 +262,7 @@ fn two_distinct_orders_are_both_excluded() {
     let a_order = excluded(candidate(10, Origin::Package, &["Order"], true, &from_a), &[11], &[]);
     let b_order = excluded(candidate(11, Origin::Package, &["Order"], true, &from_b), &[10], &[]);
     let money = candidate(12, Origin::Package, &["Money"], true, &from_a);
-    assert_eq!(found, Members { admitted: [money].into(), excluded: [a_order, b_order].into() });
+    assert_eq!(found, Members { admitted: [money].into(), excluded: [a_order, b_order].into(), unresolved: [].into() });
     assert_eq!(visible(&st, sales), [id(12)]);
     // An excluded identity keeps its names; an identity no import reaches has none.
     assert_eq!((found.names_of_member(id(10)), found.names_of_member(id(12))), (&[Box::from("Order")][..], &[Box::from("Money")][..]));
@@ -290,7 +297,7 @@ fn an_owned_member_shadows_an_imported_one() {
     let admitted = [owned(5, "Money", true), owned(12, "Order", true), owned(13, "Invoice", false), owned(14, "Invoice", false)];
     let order = excluded(candidate(10, Origin::Package, &["Order"], true, &routes), &[], &[12]);
     let money = excluded(candidate(11, Origin::Package, &["Money"], true, &routes), &[], &[5]);
-    assert_eq!(members_of(&st, sales), Members { admitted: admitted.into(), excluded: [order, money].into() });
+    assert_eq!(members_of(&st, sales), Members { admitted: admitted.into(), excluded: [order, money].into(), unresolved: [].into() });
     // The owned Order is passed on, the imported one is not; private owned members stay here.
     assert_eq!(visible(&st, sales), [id(5), id(12)]);
 }
@@ -423,9 +430,10 @@ fn sales_excludes_both_orders_and_reports_retains_neither() {
     assert_eq!(visible(&st, sales), [id(12)]);
     let money = |routes: &[ImportRoute]| candidate(12, Origin::Package, &["Money"], true, routes);
     let in_reports = members_of(&st, reports);
-    assert_eq!(in_reports, Members { admitted: [money(&[route(23, 4, 3, true)])].into(), excluded: [].into() });
+    assert_eq!(in_reports, Members { admitted: [money(&[route(23, 4, 3, true)])].into(), excluded: [].into(), unresolved: [].into() });
     assert!(in_reports.names_of_member(id(10)).is_empty() && in_reports.names_of_member(id(11)).is_empty());
-    let in_billing = Members { admitted: [money(&[route(24, 5, 3, true), route(25, 5, 4, true)])].into(), excluded: [].into() };
+    let in_billing =
+        Members { admitted: [money(&[route(24, 5, 3, true), route(25, 5, 4, true)])].into(), excluded: [].into(), unresolved: [].into() };
     assert_eq!(members_of(&st, billing), in_billing);
 }
 
@@ -457,26 +465,191 @@ fn removing_bs_route_restores_a_order_downstream() {
     assert_eq!(members_of(&st, billing).admitted.first(), Some(&order));
 }
 
-/// An import cycle is refused rather than answered in the order it was walked: A and B import
-/// each other, Sales imports A, and C imports itself. Meeting a resolved package again is no
-/// cycle: Top imports D, which imports E and F, and E imports F.
+/// No members at all.
+fn nothing() -> Members {
+    Members { admitted: [].into(), excluded: [].into(), unresolved: [].into() }
+}
+
+/// A and B import each other, A also Shared with its Order, and Sales imports A: the cycle
+/// converges on one Order, in A with both of its routes, in B and in Sales by their imports of A.
+/// C, importing itself, has no members. Meeting a resolved package again is no cycle: Top imports
+/// D, which imports E and F, and E imports F.
 #[test]
-fn an_import_cycle_is_refused() {
+fn a_and_b_importing_each_other_converge_on_one_order() {
     let mut st = bare();
-    let (a, b, sales, c) = (package(&mut st, 1, "A"), package(&mut st, 2, "B"), package(&mut st, 3, "Sales"), package(&mut st, 4, "C"));
-    package_import(&mut st, 20, a, b, true);
-    package_import(&mut st, 21, b, a, true);
-    package_import(&mut st, 22, sales, a, true);
-    package_import(&mut st, 23, c, c, true);
-    for ns in [a, b, sales, c] {
-        assert_eq!(members(&st, ns, &mut Budget::new()), Err(CandidatesError::Cycle));
-    }
-    let [top, d, e, f] = [(5, "Top"), (6, "D"), (7, "E"), (8, "F")].map(|(n, name)| package(&mut st, n, name));
-    class_in(&mut st, 10, "Order", f, true);
-    for (n, ns, imported) in [(24, top, d), (25, d, e), (26, d, f), (27, e, f)] {
+    let [a, b, shared, sales, c] = [(1, "A"), (2, "B"), (3, "Shared"), (4, "Sales"), (5, "C")].map(|(n, name)| package(&mut st, n, name));
+    class_in(&mut st, 10, "Order", shared, true);
+    for (n, ns, imported) in [(20, a, shared), (21, a, b), (22, b, a), (23, sales, a), (24, c, c)] {
         package_import(&mut st, n, ns, imported, true);
     }
-    assert_eq!(visible(&st, top), [id(10)]);
+    let order = |routes: &[ImportRoute]| Members { admitted: [candidate(10, Origin::Package, &["Order"], true, routes)].into(), ..nothing() };
+    assert_eq!(members_of(&st, a), order(&[route(20, 1, 3, true), route(21, 1, 2, true)]));
+    assert_eq!(members_of(&st, b), order(&[route(22, 2, 1, true)]));
+    assert_eq!(members_of(&st, sales), order(&[route(23, 4, 1, true)]));
+    assert_eq!(members_of(&st, c), nothing());
+    let [top, d, e, f] = [(6, "Top"), (7, "D"), (8, "E"), (9, "F")].map(|(n, name)| package(&mut st, n, name));
+    class_in(&mut st, 11, "Money", f, true);
+    for (n, ns, imported) in [(25, top, d), (26, d, e), (27, d, f), (28, e, f)] {
+        package_import(&mut st, n, ns, imported, true);
+    }
+    assert_eq!(visible(&st, top), [id(11)]);
+}
+
+/// A imports C, with its Order and Money, and B, which owns another Order and a private Money and
+/// imports A. With `reversed`, every object is created and every import stored in the opposite
+/// order. Returns A and B.
+fn conflicting_source(reversed: bool) -> (Store, [Obj; 2]) {
+    let mut st = bare();
+    let mut packages = [(1, "A"), (2, "B"), (3, "C")];
+    let mut classes = [(10, "Order", 3, true), (11, "Order", 2, true), (12, "Money", 3, true), (15, "Money", 2, false)];
+    let mut imports = [(20, 1, 3), (21, 1, 2), (22, 2, 1)];
+    if reversed {
+        packages.reverse();
+        classes.reverse();
+        imports.reverse();
+    }
+    for (n, name) in packages {
+        package(&mut st, n, name);
+    }
+    for (n, name, owner, public) in classes {
+        let owner = obj(&st, owner);
+        class_in(&mut st, n, name, owner, public);
+    }
+    for (n, from, to) in imports {
+        let (from, to) = (obj(&st, from), obj(&st, to));
+        package_import(&mut st, n, from, to, true);
+    }
+    let namespaces = [obj(&st, 1), obj(&st, 2)];
+    (st, namespaces)
+}
+
+/// A conflicting source in the cycle excludes rather than picking the Order met first: A cannot
+/// tell C::Order from B::Order and excludes both, so it passes neither on, and B keeps its own;
+/// the same in the reversed order. A passes C::Money round to B, whose own private Money shadows
+/// it, so B passes it back to no one.
+#[test]
+fn a_conflicting_source_excludes_rather_than_picking_the_first_one_visited() {
+    let c_order = excluded(candidate(10, Origin::Package, &["Order"], true, &[route(20, 1, 3, true)]), &[11], &[]);
+    let b_order = excluded(candidate(11, Origin::Package, &["Order"], true, &[route(21, 1, 2, true)]), &[10], &[]);
+    let money = candidate(12, Origin::Package, &["Money"], true, &[route(20, 1, 3, true)]);
+    let in_a = Members { admitted: [money].into(), excluded: [c_order, b_order].into(), unresolved: [].into() };
+    let owned = [candidate(11, Origin::Owned, &["Order"], true, &[]), candidate(15, Origin::Owned, &["Money"], false, &[])];
+    let shadowed = excluded(candidate(12, Origin::Package, &["Money"], true, &[route(22, 2, 1, true)]), &[], &[15]);
+    let in_b = Members { admitted: owned.into(), excluded: [shadowed].into(), unresolved: [].into() };
+    for reversed in [false, true] {
+        let (st, [a, b]) = conflicting_source(reversed);
+        assert_eq!((members_of(&st, a), members_of(&st, b)), (in_a.clone(), in_b.clone()));
+    }
+}
+
+/// A and B import each other, A also C with an Order and a Money, B also D with another Order, and
+/// Sales imports A. Either Order could stand in one package and keep the other out of both, so no
+/// answer is the only one: both Orders stay unresolved in A, in B and in Sales below them, each
+/// with all the names and routes it may have, while Money, settled in every answer, is admitted.
+#[test]
+fn a_cycle_without_one_stable_answer_leaves_its_candidates_unresolved() {
+    let mut st = bare();
+    let [a, b, c, d, sales] = [(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, "Sales")].map(|(n, name)| package(&mut st, n, name));
+    class_in(&mut st, 10, "Order", c, true);
+    class_in(&mut st, 11, "Order", d, true);
+    class_in(&mut st, 12, "Money", c, true);
+    for (n, ns, imported) in [(20, a, c), (21, a, b), (22, b, a), (23, b, d), (24, sales, a)] {
+        package_import(&mut st, n, ns, imported, true);
+    }
+    let open =
+        |n, routes: &[ImportRoute]| Unresolved { candidate: candidate(n, Origin::Package, &["Order"], true, routes), cycles: [id(1), id(2)].into() };
+    let money = |routes: &[ImportRoute]| candidate(12, Origin::Package, &["Money"], true, routes);
+    let (by_c, by_b) = (route(20, 1, 3, true), route(21, 1, 2, true));
+    let in_a = members_of(&st, a);
+    let unresolved = [open(10, &[by_c, by_b]), open(11, &[by_b])];
+    assert_eq!(in_a, Members { admitted: [money(&[by_c, by_b])].into(), excluded: [].into(), unresolved: unresolved.into() });
+    // Only settled members are passed on; an unresolved one keeps all the names it may have.
+    assert_eq!((visible(&st, a), in_a.names_of_member(id(10))), (vec![id(12)], &[Box::from("Order")][..]));
+    let (by_a, by_d) = (route(22, 2, 1, true), route(23, 2, 4, true));
+    let unresolved = [open(10, &[by_a]), open(11, &[by_a, by_d])];
+    assert_eq!(members_of(&st, b), Members { admitted: [money(&[by_a])].into(), excluded: [].into(), unresolved: unresolved.into() });
+    let by_sales = route(24, 5, 1, true);
+    let unresolved = [open(10, &[by_sales]), open(11, &[by_sales])];
+    assert_eq!(members_of(&st, sales), Members { admitted: [money(&[by_sales])].into(), excluded: [].into(), unresolved: unresolved.into() });
+    // The candidates are all the cycle may offer.
+    let offered: Vec<Uuid> = candidates(&st, sales, &mut Budget::new()).unwrap().iter().map(|c| c.identity).collect();
+    assert_eq!(offered, [id(10), id(11), id(12)]);
+}
+
+/// What an unsettled cycle may pass on stays unresolved below it, through packages and cycles. A
+/// and B import each other, A also C with an Order and B also D with another. Sales imports A
+/// privately and E with a third Order, which it has for sure but either cycle Order may keep out.
+/// Reports imports Sales and F, with two Orders of its own; Audit imports Sales and E; G imports
+/// Sales, Q with a fourth Order, and H, which imports G back.
+#[test]
+fn what_an_unsettled_cycle_may_pass_on_stays_unresolved_below_it() {
+    let mut st = bare();
+    let names =
+        [(40, "A"), (41, "B"), (3, "C"), (4, "D"), (5, "Sales"), (6, "E"), (7, "Reports"), (8, "F"), (9, "Audit"), (16, "G"), (17, "H"), (18, "Q")];
+    let [a, b, c, d, sales, e, reports, f, audit, g, h, q] = names.map(|(n, name)| package(&mut st, n, name));
+    for (n, owner) in [(10, c), (11, d), (13, e), (14, f), (19, f), (15, q)] {
+        class_in(&mut st, n, "Order", owner, true);
+    }
+    let imports = [(20, a, c, true), (21, a, b, true), (22, b, a, true), (23, b, d, true), (24, sales, a, false), (25, sales, e, true)];
+    let below = [
+        (26, reports, sales, true),
+        (27, reports, f, true),
+        (32, audit, sales, true),
+        (33, audit, e, true),
+        (28, g, sales, true),
+        (29, g, q, true),
+        (30, g, h, true),
+        (31, h, g, true),
+    ];
+    for (n, ns, imported, public) in imports.into_iter().chain(below) {
+        package_import(&mut st, n, ns, imported, public);
+    }
+    let open = |n, routes: &[ImportRoute], cycles: &[u8]| Unresolved {
+        candidate: candidate(n, Origin::Package, &["Order"], true, routes),
+        cycles: cycles.iter().copied().map(id).collect(),
+    };
+    // Sales passes on E's Order at most, never for sure: F's two Orders, which keep each other out
+    // for sure, may also be kept out by it, so all three are unresolved in Reports.
+    let (by_sales, by_f) = (route(26, 7, 5, true), route(27, 7, 8, true));
+    let unresolved = [open(13, &[by_sales], &[40, 41]), open(14, &[by_f], &[40, 41]), open(19, &[by_f], &[40, 41])];
+    assert_eq!(members_of(&st, reports), Members { unresolved: unresolved.into(), ..nothing() });
+    // Alone in Audit, E's Order is admitted in every answer, but by Sales's route only in some.
+    assert_eq!(
+        members_of(&st, audit),
+        Members { unresolved: [open(13, &[route(32, 9, 5, true), route(33, 9, 6, true)], &[40, 41])].into(), ..nothing() }
+    );
+    // G may pass on Q's Order and E's, which only keep each other out for sure in G, so H, in G's
+    // cycle, may have both.
+    let by_g = route(31, 17, 16, true);
+    let unresolved = [open(13, &[by_g], &[16, 17, 40, 41]), open(15, &[by_g], &[16, 17, 40, 41])];
+    assert_eq!(members_of(&st, h), Members { unresolved: unresolved.into(), ..nothing() });
+}
+
+/// Settling a cycle spends from the request's budget: A's members, where A and B import each
+/// other and A imports Shared, cost 92 units. They fit with one unit to spare and in exactly the
+/// last 92, and one unit short the request is refused with the work limit, not left unresolved.
+#[test]
+fn settling_a_cycle_spends_from_the_requests_budget_up_to_its_cap() {
+    let mut st = bare();
+    let [a, b, shared] = [(1, "A"), (2, "B"), (3, "Shared")].map(|(n, name)| package(&mut st, n, name));
+    class_in(&mut st, 10, "Order", shared, true);
+    for (n, ns, imported) in [(20, a, shared), (21, a, b), (22, b, a)] {
+        package_import(&mut st, n, ns, imported, true);
+    }
+    let mut fresh = Budget::new();
+    let found = members(&st, a, &mut fresh).unwrap();
+    // Three imports read and Shared's Order, 4; four passes of the fixpoint over A and B, 20 units
+    // for the first, from nothing for sure, and 22 for each of the others; A's own two steps, 2.
+    assert_eq!(fresh.spent(), 92);
+    for (spare, spent) in [(1, MAX_WORK - 1), (0, MAX_WORK)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - 92 - spare).unwrap();
+        assert_eq!((members(&st, a, &mut budget), budget.spent()), (Ok(found.clone()), spent));
+    }
+    let mut short = Budget::new();
+    short.spend(MAX_WORK - 91).unwrap();
+    let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
+    assert_eq!(members(&st, a, &mut short), Err(CandidatesError::Limit(reached)));
 }
 
 /// The UUID numbered `n`, for graphs too large for one byte.
@@ -568,7 +741,7 @@ fn longer_cycle(reversed: bool) -> (Store, [Obj; 3]) {
 }
 
 /// The four packages of a longer cycle are one component, between Leaf, which it imports, and
-/// Top, whichever of them the walk enters first; resolving any of them is refused as a cycle.
+/// Top, whichever of them the walk enters first; with nothing to pass on, each has no members.
 #[test]
 fn a_longer_cycle_is_one_component_however_it_is_entered() {
     let (st, [top, p, r]) = longer_cycle(false);
@@ -577,7 +750,7 @@ fn a_longer_cycle_is_one_component_however_it_is_entered() {
     assert_eq!(components_of(&st, p), [component(&[5], false), cycle.clone()]);
     assert_eq!(components_of(&st, r), [component(&[5], false), cycle]);
     for ns in [top, p, r] {
-        assert_eq!(members(&st, ns, &mut Budget::new()), Err(CandidatesError::Cycle));
+        assert_eq!(members_of(&st, ns), nothing());
     }
 }
 
@@ -603,7 +776,7 @@ fn the_components_do_not_depend_on_the_discovery_order() {
 }
 
 /// A chain at the depth cap is 257 components, the deepest first, and a cycle of 20,000 packages
-/// is one, walked without recursion: neither runs out of stack.
+/// is one, walked and settled without recursion: neither runs out of stack.
 #[test]
 fn a_deep_graph_is_decomposed_without_running_out_of_stack() {
     let mut st = bare();
@@ -615,5 +788,5 @@ fn a_deep_graph_is_decomposed_without_running_out_of_stack() {
     numbered_import(&mut st, 60_000, ring[19_999], ring[0]);
     let packages: Box<[Uuid]> = (0..20_000).map(level).collect();
     assert_eq!(components(&st, ring[0], &mut Budget::new()), Ok(vec![Component { packages, cyclic: true }]));
-    assert_eq!(members(&st, ring[0], &mut Budget::new()), Err(CandidatesError::Cycle));
+    assert_eq!(members(&st, ring[0], &mut Budget::new()), Ok(nothing()));
 }
