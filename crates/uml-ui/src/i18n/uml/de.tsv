@@ -502,6 +502,7 @@ str		Directed association	Gerichtete Assoziation
 str		Relationship kinds	Beziehungsarten
 str		Shared	Geteilt
 str		Drag a line end onto another class.	Ziehen Sie ein Linienende auf eine andere Klasse.
+str		Drag a line end onto another class or package.	Ziehen Sie ein Linienende auf eine andere Klasse oder ein anderes Paket.
 str		Drag the class end onto another class, the interface end onto another interface.	Ziehen Sie das Klassenende auf eine andere Klasse, das Schnittstellenende auf eine andere Schnittstelle.
 str		End at {class}	Ende bei {class}
 str		Qualifiers · {n}	Qualifizierer · {n}

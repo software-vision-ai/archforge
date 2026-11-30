@@ -372,8 +372,8 @@ impl DiagramKind for UmlKind {
         Some(tr("Drag onto another class to move this end"))
     }
 
-    /// Moves an end of a selected line onto the classifier of `to_node`, the Relationship tool's rules
-    /// kept, on the revision `at` the drag began on.
+    /// Moves an end of a selected line onto the classifier of `to_node`, or a dependency's onto a
+    /// package as well, the Relationship tool's rules kept, on the revision `at` the drag began on.
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
         crate::uml_relate::reconnect(cx, element, source, to_node, at);
     }

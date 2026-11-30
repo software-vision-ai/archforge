@@ -502,6 +502,7 @@ str		Directed association	Associação dirigida
 str		Relationship kinds	Tipos de relação
 str		Shared	Partilhada
 str		Drag a line end onto another class.	Arraste uma ponta da linha para outra classe.
+str		Drag a line end onto another class or package.	Arraste uma ponta da linha para outra classe ou outro pacote.
 str		Drag the class end onto another class, the interface end onto another interface.	Arraste a ponta da classe para outra classe e a ponta da interface para outra interface.
 str		End at {class}	Ponta em {class}
 str		Qualifiers · {n}	Qualificadores · {n}

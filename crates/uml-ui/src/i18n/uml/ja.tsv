@@ -502,6 +502,7 @@ str		Directed association	有向関連
 str		Relationship kinds	関係の種類
 str		Shared	共有
 str		Drag a line end onto another class.	線の端を別のクラスへドラッグします。
+str		Drag a line end onto another class or package.	線の端を別のクラスまたはパッケージへドラッグします。
 str		Drag the class end onto another class, the interface end onto another interface.	クラス側の端を別のクラスへ、インターフェース側の端を別のインターフェースへドラッグします。
 str		End at {class}	{class} 側の端
 str		Qualifiers · {n}	限定子 · {n}
