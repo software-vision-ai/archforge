@@ -791,7 +791,18 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   import answers a null `visibility` too. An `existing` that was removed or changed since, or never
   joined the two, is refused under `existing`, naming the ids of those that join them now, and
   another is never picked in its place, as for a dependency. Reusing an import rather than
-  repeating it is Archforge's rule, not UML's. Show it on a UML structure diagram with `diagram_connect`, from the
+  repeating it is Archforge's rule, not UML's. To show the import on a diagram in the same call,
+  add `diagram` with `source`, the id of the diagram's node that shows the importing package, and
+  `target`, the node that shows the imported package, as for a dependency. An import added then
+  gets its line there, and one Undo takes both back. One that joins the two already and that the
+  diagram shows is selected with nothing changed and no undo step (`"selected"`), its line and its
+  route as they are. One the diagram does not show gets its line there and nothing else
+  (`"appearanceAdded"`), its visibility kept, as one undo step that takes back only the line.
+  With a diagram, each candidate also has `shown`, whether the diagram showed it before the call.
+  Nodes that do not show the importing and the imported package in that order, a node of another
+  diagram, and `source` or `target` without `diagram` are refused as `diagram_connect` refuses
+  them, and nothing changes. Without `diagram`, nothing is drawn. Show an import on a UML structure
+  diagram also with `diagram_connect`, from the
   importing package's node to the imported package's, or with `diagram_connect_all`: a dashed line
   with an open arrow at the imported package, labelled «import» or «access», never translated, and
   with no name. A diagram shows an import once. `diagram_disconnect` on an import's line removes

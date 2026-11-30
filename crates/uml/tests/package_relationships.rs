@@ -5,8 +5,8 @@
 //! classifier relationships; drawn on a structure diagram as dashed open arrows labelled «import»
 //! or «access», once each (AR-591); imports removed alone or with their packages, counted, as one
 //! undo step, their lines going with them, while a line removed keeps its import (AR-592); an
-//! import added again between the same two packages reused rather than repeated (AR-602); the
-//! sweep.
+//! import added again between the same two packages reused rather than repeated (AR-602), and with
+//! a diagram and two of its nodes its line drawn there or the one shown selected; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -1430,4 +1430,185 @@ fn a_path_is_read_upward_only_as_far_as_it_is_kept() {
     );
     assert_eq!(ups, 4);
     assert!(read.starts_with('…') && read.len() <= MERGE_PATH_BYTES, "{read}");
+}
+
+/// The packages Commerce, Sales and Shared, the ids of the three, and of a structure diagram of
+/// Commerce placing Sales and Shared once each: the diagram and the two nodes.
+fn imports_on_a_diagram(s: &mut S) -> ([String; 3], [String; 3]) {
+    let [commerce, sales, shared] = ["Commerce", "Sales", "Shared"].map(|n| run(s, "uml.package.add", json!({ "name": n })));
+    let d = run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to] = [(&sales, 0), (&shared, 400)].map(|(p, x)| run(s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    ([commerce, sales, shared], [d, from, to])
+}
+
+/// The parameters of `uml.package-import.add` from `importing` to `imported` with `visibility`, on
+/// the revision `s` is at, with `extra` beside them, such as a diagram and its nodes.
+fn import_with(s: &S, importing: &str, imported: &str, visibility: &str, extra: Json) -> Json {
+    let mut p = import(s, importing, imported, visibility);
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    p
+}
+
+/// The lines of the diagram `d`, each as its element, its two nodes and its number of labels.
+fn import_lines(s: &S, d: &str) -> Vec<(archforge_mof::Obj, Value, Value, usize)> {
+    use archforge_diagram::{diagram, edge};
+    let st = s.doc();
+    st.list(obj(s, d), diagram::EDGE)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_ref)
+        .map(|e| {
+            (
+                st.get(e, edge::ELEMENT).unwrap().as_ref().unwrap(),
+                st.get(e, edge::SOURCE).unwrap(),
+                st.get(e, edge::TARGET).unwrap(),
+                st.list(e, edge::LABEL).unwrap().len(),
+            )
+        })
+        .collect()
+}
+
+/// The number of imports in the session's model.
+fn imports(s: &S) -> usize {
+    s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(PACKAGE_IMPORT)).count()
+}
+
+/// A new import with a diagram and its packages' nodes is added with its line there, from the
+/// importing package's node to the imported one's, with no name, as one undo step, `created` as
+/// without a diagram; Undo takes the import and its line back together (AR-602).
+#[test]
+fn on_a_diagram_a_new_import_gets_its_line_in_the_same_undo_step() {
+    let mut s = session();
+    let ([_, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut s);
+    let before = state(&s);
+    let p = import_with(&s, &sales, &shared, "private", json!({ "diagram": d, "source": from, "target": to }));
+    let out = s.execute("uml.package-import.add", &p).unwrap().value;
+    let i = out["id"].as_str().unwrap().to_string();
+    assert_eq!((&out["outcome"], &out["candidates"], &out["visibility"]), (&json!("created"), &json!([]), &json!("private")));
+    assert_eq!(import_lines(&s, &d), [(obj(&s, &i), Value::Ref(obj(&s, &from)), Value::Ref(obj(&s, &to)), 0)]);
+    assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![obj(&s, &i)], Some("Add package import")));
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "one undo step takes the import and its line back");
+    assert_eq!(s.undo_label(), before.2.as_deref());
+}
+
+/// An import added again on a diagram that shows it already is selected, as `selected` with its
+/// candidate `shown`, its visibility kept though the other one is asked: nothing changes, no undo
+/// step is added, and its line keeps its route (AR-602).
+#[test]
+fn on_a_diagram_that_shows_the_import_it_is_selected_its_visibility_and_route_untouched() {
+    let mut s = session();
+    let ([_, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut s);
+    let at = json!({ "diagram": d, "source": from, "target": to });
+    let p = import_with(&s, &sales, &shared, "public", at.clone());
+    let i = run(&mut s, "uml.package-import.add", p);
+    let edge = s.doc().uuid(s.doc().list(obj(&s, &d), archforge_diagram::diagram::EDGE).unwrap()[0].as_ref().unwrap()).unwrap().to_string();
+    run(&mut s, "diagram.route", json!({ "edge": edge, "points": [{ "x": 150, "y": 120 }, { "x": 220, "y": 120 }] }));
+    run(&mut s, "view.select", json!({ "ids": [] }));
+    let waypoints = |s: &S| format!("{:?}", s.doc().list(obj(s, &edge), archforge_diagram::edge::WAYPOINT).unwrap());
+    let (before, route) = (state(&s), waypoints(&s));
+    let p = import_with(&s, &sales, &shared, "private", at);
+    let again = s.execute("uml.package-import.add", &p).unwrap().value;
+    let mut chosen = candidate(&i, &sales, &shared, json!("public"));
+    chosen["shown"] = json!(true);
+    let want = json!({ "id": i, "importing_package": sales, "imported_package": shared, "visibility": "public", "outcome": "selected", "candidates": [chosen] });
+    assert_eq!(again, want);
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    assert_eq!(waypoints(&s), route, "the line's route untouched");
+    assert_eq!(s.view().selection, [obj(&s, &i)], "selected");
+}
+
+/// An import added again on a diagram that does not show it gets its line there and nothing else,
+/// its visibility kept though the other one is asked, as `appearanceAdded` with its candidate not
+/// `shown` before, one undo step; Undo takes the line back and the model keeps its import (AR-602).
+#[test]
+fn on_a_diagram_that_does_not_show_the_import_only_its_line_is_added() {
+    let mut s = session();
+    let ([_, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut s);
+    let i = add(&mut s, &sales, &shared, "private");
+    let (before, ends) = (state(&s), stored(&s, obj(&s, &i)));
+    let p = import_with(&s, &sales, &shared, "public", json!({ "diagram": d, "source": from, "target": to }));
+    let out = s.execute("uml.package-import.add", &p).unwrap().value;
+    let mut chosen = candidate(&i, &sales, &shared, json!("private"));
+    chosen["shown"] = json!(false);
+    let want = json!({ "id": i, "importing_package": sales, "imported_package": shared, "visibility": "private", "outcome": "appearanceAdded", "candidates": [chosen] });
+    assert_eq!(out, want);
+    assert_eq!(import_lines(&s, &d), [(obj(&s, &i), Value::Ref(obj(&s, &from)), Value::Ref(obj(&s, &to)), 0)]);
+    assert_eq!(stored(&s, obj(&s, &i)), ends, "the import as it was, its visibility kept");
+    assert_eq!((imports(&s), s.undo_label()), (1, Some("Add package import")), "the line alone, as one undo step");
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "Undo takes the line back");
+    assert_eq!(imports(&s), 1, "the import kept");
+}
+
+/// Several imports joining the two packages in that order, as a loaded document may hold them,
+/// asked with a diagram that shows one, give `choiceRequired` with each candidate saying whether
+/// the diagram shows it, nothing changed; `existing` then picks the one not shown, whose line alone
+/// is added (AR-602).
+#[test]
+fn several_imports_on_a_diagram_each_say_whether_it_shows_them() {
+    let mut built = session();
+    let ([_, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut built);
+    let at = json!({ "diagram": d, "source": from, "target": to });
+    let p = import_with(&built, &sales, &shared, "public", at.clone());
+    let shown = run(&mut built, "uml.package-import.add", p);
+    let mut st = read_back(&built);
+    let ends = [&sales, &shared].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    let hidden = importing(&mut st, ends[0], ends[1], 1);
+    let hidden = st.uuid(hidden).unwrap().to_string();
+    let mut s = over(st);
+    let before = state(&s);
+    let p = import_with(&s, &sales, &shared, "public", at.clone());
+    let ask = s.execute("uml.package-import.add", &p).unwrap().value;
+    let mut all = [candidate(&shown, &sales, &shared, json!("public")), candidate(&hidden, &sales, &shared, json!("private"))];
+    all[0]["shown"] = json!(true);
+    all[1]["shown"] = json!(false);
+    assert_eq!(ask, json!({ "id": null, "outcome": "choiceRequired", "candidates": all }));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    let mut p = import_with(&s, &sales, &shared, "public", at);
+    p["existing"] = json!(hidden);
+    let picked = s.execute("uml.package-import.add", &p).unwrap().value;
+    assert_eq!((&picked["id"], &picked["outcome"], &picked["candidates"]), (&json!(hidden), &json!("appearanceAdded"), &json!([all[1]])));
+    let drawn: Vec<_> = import_lines(&s, &d).into_iter().map(|(e, ..)| e).collect();
+    assert_eq!(drawn, [obj(&s, &shown), obj(&s, &hidden)], "the chosen one's line added beside the other");
+    assert_eq!(imports(&s), 2, "never merged, none added");
+}
+
+/// Nodes that do not show the importing and the imported package, in that order, are refused as
+/// `diagram.connect` refuses them, and so are a diagram that is none, a node of another diagram, a
+/// node missing and nodes without a diagram: with no match, with one not shown and with one shown,
+/// with nothing changed and no line drawn (AR-602).
+#[test]
+fn import_nodes_that_do_not_show_the_packages_are_refused_with_nothing_changed() {
+    let mut s = session();
+    let ([commerce, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut s);
+    let other = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "other" }));
+    let elsewhere = run(&mut s, "diagram.place", json!({ "diagram": other, "element": sales, "x": 0, "y": 0 }));
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let b = run(&mut s, "diagram.place", json!({ "diagram": d, "element": billing, "x": 800, "y": 0 }));
+    let cases = [
+        (json!({ "diagram": d, "source": to, "target": from }), "source", Reason::NotAtEnd { end: End::Source }),
+        (json!({ "diagram": d, "source": from, "target": b }), "target", Reason::NotAtEnd { end: End::Target }),
+        (json!({ "diagram": d, "source": elsewhere, "target": to }), "source", Reason::OtherDiagram),
+        (json!({ "diagram": sales, "source": from, "target": to }), "diagram", Reason::NotA { kind: "diagram", name: "Sales".into() }),
+        (json!({ "diagram": d, "source": from }), "target", Reason::IdEmpty { kind: "node" }),
+        (json!({ "source": from, "target": to }), "diagram", Reason::IdEmpty { kind: "diagram" }),
+        (json!({ "diagram": null, "target": to }), "diagram", Reason::IdEmpty { kind: "diagram" }),
+    ];
+    let refused = |s: &mut S, what: &str| {
+        for (extra, key, reason) in &cases {
+            let p = import_with(s, &sales, &shared, "public", extra.clone());
+            let before = (state(s), import_lines(s, &d).len(), s.view().selection.clone());
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{what}: {p} is refused") };
+            assert_eq!((error.key.as_deref(), error.reason.as_ref()), (Some(*key), Some(reason)), "{what}: {p}");
+            assert_eq!((state(s), import_lines(s, &d).len(), s.view().selection.clone()), before, "{what}: {p} changed nothing");
+        }
+    };
+    refused(&mut s, "no match");
+    assert_eq!(imports(&s), 0, "none added");
+    add(&mut s, &sales, &shared, "public");
+    refused(&mut s, "a match not shown");
+    let p = import_with(&s, &sales, &shared, "public", json!({ "diagram": d, "source": from, "target": to }));
+    s.execute("uml.package-import.add", &p).unwrap();
+    refused(&mut s, "a match shown");
 }
