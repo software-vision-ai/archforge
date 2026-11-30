@@ -205,6 +205,36 @@ fn every_wrong_end_a_self_import_and_another_visibility_are_refused_with_nothing
     }
 }
 
+/// A template parameter's classifier, the `element` `uml.template-parameter.add` answers, of every
+/// kind a parameter takes, is refused at either end of an import as the wrong end, typed with the
+/// kind "template parameter", in the sentence every wrong end has, with nothing changed and no
+/// undo step.
+#[test]
+fn a_template_parameter_s_classifier_at_either_end_is_refused_as_the_wrong_end() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let holder = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Box" }));
+    for (i, kind) in ["class", "interface", "data-type", "enumeration", "primitive-type"].into_iter().enumerate() {
+        let name = format!("T{i}");
+        let p = json!({ "classifier": holder, "name": name, "kind": kind });
+        let out = s.execute("uml.template-parameter.add", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        let element = out.value["element"].as_str().unwrap().to_string();
+        for (importing, imported, key, end) in [
+            (element.as_str(), sales.as_str(), "importing_package", End::Source),
+            (sales.as_str(), element.as_str(), "imported_package", End::Target),
+        ] {
+            let before = state(&s);
+            let p = import(&s, importing, imported, "public");
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+            let want = Reason::WrongEnd { relationship: "package import", end, kind: "template parameter" };
+            assert_eq!((error.key.as_deref(), error.reason), (Some(key), Some(want)), "{kind} {p}: {}", error.message);
+            let said = format!("{element} is the template parameter {name} of Box; a package import here joins packages only");
+            assert_eq!(error.message, said, "{kind} {p}");
+            assert_eq!(state(&s), before, "{kind} {p}: nothing changed and no undo step");
+        }
+    }
+}
+
 /// An import is made only on the revision its caller read: another revision, or none, is refused
 /// as stale before its ends are looked at, with nothing changed and no undo step; on the revision
 /// read it is made.

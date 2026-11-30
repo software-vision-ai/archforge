@@ -377,6 +377,36 @@ fn a_dependency_end_that_is_no_package_or_classifier_is_refused_typed_with_nothi
     }
 }
 
+/// A template parameter's classifier, the `element` `uml.template-parameter.add` answers, of every
+/// kind a parameter takes, is its template's own: at either end of a dependency it is refused as
+/// the wrong end, typed with the kind "template parameter", in the sentence every wrong end has,
+/// with nothing changed and no undo step.
+#[test]
+fn a_template_parameter_s_classifier_at_either_dependency_end_is_refused_as_the_wrong_end() {
+    use archforge_engine::End;
+    let mut s = session();
+    let (pkg, _, c, _) = classes(&mut s, &["Box"], 0);
+    for (i, kind) in ["class", "interface", "data-type", "enumeration", "primitive-type"].into_iter().enumerate() {
+        let name = format!("T{i}");
+        let p = json!({ "classifier": c[0], "name": name, "kind": kind });
+        let out = s.execute("uml.template-parameter.add", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        let element = out.value["element"].as_str().unwrap().to_string();
+        for (client, supplier, key, end) in
+            [(element.as_str(), pkg.as_str(), "client", End::Source), (pkg.as_str(), element.as_str(), "supplier", End::Target)]
+        {
+            let (before, history) = (snapshot(&s), (s.undo_label().map(str::to_string), s.revision()));
+            let p = json!({ "client": client, "supplier": supplier });
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.dependency.add", &p) else { panic!("{p} is refused") };
+            let want = Reason::WrongEnd { relationship: "dependency", end, kind: "template parameter" };
+            assert_eq!((error.key.as_deref(), error.reason), (Some(key), Some(want)), "{kind} {p}: {}", error.message);
+            let said = format!("{element} is the template parameter {name} of Box; a dependency here joins packages and classifiers only");
+            assert_eq!(error.message, said, "{kind} {p}");
+            assert_eq!(snapshot(&s), before, "{kind} {p} changed nothing");
+            assert_eq!((s.undo_label().map(str::to_string), s.revision()), history, "{kind} {p} recorded no undo step");
+        }
+    }
+}
+
 /// A package outside the project's model is refused at either end of a dependency, joining two
 /// elements of one model being Archforge's own rule, and so is a classifier client in no package;
 /// a reconnect is refused for a dependency of several clients or onto a class outside the model,

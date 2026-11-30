@@ -690,7 +690,9 @@ fn dependency_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj,
 /// `fits`, never the UML library or one of its metaclasses. One of another metaclass is refused
 /// as the wrong end, typed, the sentence saying the relationship joins `joins` only; one outside
 /// the model is refused, as joining two elements of one model is Archforge's rule, not UML's.
-/// A dependency's ends and a package import's are checked alike.
+/// A template parameter's classifier, of whatever metaclass, is its template's own, never the
+/// model's: it is the wrong end too, of kind "template parameter", the sentence naming it and its
+/// template. A dependency's ends and a package import's are checked alike.
 pub(crate) fn model_end(
     store: &Store,
     p: &Params,
@@ -700,9 +702,16 @@ pub(crate) fn model_end(
     fits: fn(archforge_mof::ClassId) -> bool,
     joins: &str,
 ) -> Result<Obj, CommandError> {
-    let o = crate::commands::element_of(store, p, key)?;
+    let o = crate::commands::live_element_of(store, p, key)?;
     if let Some(refused) = crate::profiles::library_refusal(store, key, o) {
         return Err(refused);
+    }
+    if let Some(parameter) = crate::templates::parameter_of(store, o) {
+        let template = crate::templates::template_of(store, parameter).map(|t| name_of(store, t)).unwrap_or_default();
+        let why = Reason::WrongEnd { relationship, end, kind: "template parameter" };
+        let said = format!("the template parameter {} of {template}", name_of(store, o));
+        let message = format!("{} is {said}; a {relationship} here joins {joins} only", text(p, key));
+        return Err(refuse(key, message).because(why));
     }
     if !store.class_of(o).is_ok_and(fits) {
         let why = Reason::WrongEnd { relationship, end, kind: what(store, o) };

@@ -110,7 +110,8 @@ only a primitive type, each specialized only by its own kind, a built-in type sp
 and none of them joins an association; `uml.dependency.add` (AR-696): a client depends on a
 supplier, each a package or a classifier of the model in any mix, never the UML library or a
 metaclass; a package client owns the dependency, a classifier client's home package does
-otherwise; any other end refused typed as `Reason::WrongEnd`, an element depending on itself as
+otherwise; any other end refused typed as `Reason::WrongEnd`, a template parameter's classifier
+among them with the kind `template parameter`, an element depending on itself as
 `DependsOnItself`, and a cycle of dependencies allowed; two ends, no dependency on itself and
 both ends in one model are Archforge's rules, not UML's; a dependency of just that client and
 supplier already, matched by `matches::existing_matches` (`Kind`, `candidate_json`; AR-699) by
