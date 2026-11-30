@@ -5028,6 +5028,213 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     assert_eq!(edge_count(&h), before + 2);
 }
 
+/// A dependency joins a package and a class either way round, and two packages, Archive among them,
+/// a package of another branch whose owning path shows under its card: each drawn as one undo step,
+/// the line selected; Undo takes the dependency and its line back, Redo brings them again; the
+/// tool's tooltip says a dependency's ends are classes or packages. In light and dark.
+#[test]
+fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_branches() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        uml_of_mut(h.state_mut()).relation = Relate::Dependency;
+        h.run();
+        assert_eq!(
+            archforge_shell_api::kinds::DiagramKind::tool_hint(&uml_ui::UmlKind, &archforge_ui_egui::testing::cx_ref(h.state()), "relationship")
+                .as_deref(),
+            Some("Dependency: from the client to the supplier, each a class or a package"),
+            "{theme:?}"
+        );
+        for (client, supplier) in [("Sales", "Order"), ("Order", "Archive"), ("Archive", "Sales")] {
+            let (edges, revision) = (edge_count(&h), h.state().session.as_ref().unwrap().revision());
+            let (from, to) = (centre(&h, client), centre(&h, supplier));
+            relate_from(&mut h, Relate::Dependency, from, to);
+            let what = format!("{theme:?}: {client} to {supplier}");
+            assert_eq!(h.state().canvas.notice, None, "{what}");
+            assert_eq!(edge_count(&h), edges + 1, "{what}: its line");
+            let [(dependency, ..)] = dependency_ends(&h).into_iter().filter(|(_, c, s)| c == client && s == supplier).collect::<Vec<_>>()[..] else {
+                panic!("{what}: one dependency, {:?}", dependency_ends(&h))
+            };
+            let s = h.state().session.as_ref().unwrap();
+            assert_eq!(s.view().selection, vec![dependency], "{what}: the line ends selected");
+            assert_eq!((s.undo_label(), s.revision()), (Some("Add dependency"), revision + 1), "{what}: one undo step");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!(edge_count(&h), edges, "{what}: Undo takes the line back");
+            assert!(!dependency_ends(&h).iter().any(|(_, c, s)| c == client && s == supplier), "{what}: and the dependency");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+            assert_eq!(edge_count(&h), edges + 1, "{what}: Redo brings it again");
+        }
+        assert_eq!(dependency_ends(&h).len(), 3, "{theme:?}");
+        // A package's card opens no menu, and selected it has the handle that draws a line and no
+        // row to add; the handle dragged onto Customer draws a dependency from Sales.
+        let sales = centre(&h, "Sales");
+        right_click(&mut h, sales);
+        assert!(h.state().canvas.menu.is_none(), "{theme:?}: no menu on a package's card");
+        let tab = rect_of(&h, &format!("workspace.canvas.node.{}.tab", made["Sales"].1)).center();
+        click(&mut h, tab);
+        h.run();
+        let found = ids(&h);
+        assert!(found.iter().any(|i| i == "workspace.canvas.adorn.connect"), "{theme:?}: the handle that draws a line");
+        assert!(!found.iter().any(|i| i.starts_with("workspace.canvas.adorn.add-")), "{theme:?}: no row to add");
+        let (handle, to) = (rect_of(&h, "workspace.canvas.adorn.connect").center(), centre(&h, "Customer"));
+        drag(&mut h, handle, to);
+        assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == "Sales" && s == "Customer"), "{theme:?}: drawn from the handle");
+        // Dropped on empty canvas, a dependency from a package makes a class there, its name open.
+        let (from, to) = (centre(&h, "Archive"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
+        relate_from(&mut h, Relate::Dependency, from, to);
+        assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.text.as_str()), Some("Class 1"), "{theme:?}: notice {:?}", h.state().canvas.notice);
+        assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == "Archive" && s == "Class 1"), "{theme:?}: from the package to the new class");
+        assert!(painted(&h).iter().any(|t| t == "Owner: Commerce platform › Operations"), "{theme:?}: Archive's owning path shows");
+    }
+}
+
+/// Only a dependency joins a package: a generalization, an interface realization, an association
+/// and an association class started at one draw nothing, nor any of them dropped on one, and the
+/// canvas says what each joins; a line's end moved onto a package is refused in words too. In light
+/// and dark.
+#[test]
+fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what_each_joins() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        let association = "An association joins classes and interfaces, never a package";
+        let generalization = "A generalization joins classifiers, never a package";
+        for (kind, from, to, said) in [
+            (Relate::Generalization, "Sales", "Order", generalization),
+            (Relate::Realization, "Sales", "Order", "An interface realization joins a class and an interface, never a package"),
+            (Relate::Association, "Sales", "Order", association),
+            (Relate::Composition, "Archive", "Sales", association),
+            (Relate::AssociationClass, "Sales", "Order", "An association class joins only classes"),
+            (Relate::TemplateBinding, "Sales", "Order", "A template binding joins classifiers, never a package"),
+            (Relate::Generalization, "Order", "Sales", generalization),
+            (Relate::Association, "Order", "Archive", association),
+            (Relate::Directed, "Customer", "Sales", association),
+            (Relate::AssociationClass, "Order", "Sales", "An association class joins only classes"),
+            (Relate::Realization, "Order", "Sales", "A class realizes only an interface"),
+        ] {
+            let (a, b) = (centre(&h, from), centre(&h, to));
+            relate_from(&mut h, kind, a, b);
+            let what = format!("{theme:?}: {kind:?} from {from} to {to}");
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{what}");
+            assert!(painted(&h).iter().any(|t| t == said), "{what}: said at the canvas's top");
+            assert_eq!((h.state().session.as_ref().unwrap().revision(), edge_count(&h)), (revision, 0), "{what}: nothing drawn");
+            assert!(h.state().canvas.gesture.is_none(), "{what}");
+        }
+        // A note is no end of any line: a dependency says what it joins, any other kind that a
+        // relationship joins classifiers.
+        let top = h.state().canvas.active.unwrap();
+        let note = archforge_ui_egui::testing::run(
+            h.state_mut(),
+            "diagram.note",
+            serde_json::json!({ "diagram": top.to_string(), "x": 300, "y": 300, "text": "A note" }),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .and_then(archforge_mof::Uuid::parse)
+            .unwrap();
+        let order_node = archforge_mof::Uuid::parse(&made["Order"].1).unwrap();
+        for (kind, said) in [
+            (Relate::Dependency, "A dependency joins classes, other classifiers and packages"),
+            (Relate::Association, "A relationship joins two classes or interfaces"),
+        ] {
+            uml_of_mut(h.state_mut()).relation = kind;
+            let d = h.state().session.as_ref().unwrap().doc().by_uuid(top).unwrap();
+            archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::connect(cx, d, note, order_node));
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}: {kind:?} from a note");
+        }
+        // An association's end dropped on a package moves nowhere, and the canvas says why.
+        let (order, customer) = (&made["Order"].0, &made["Customer"].0);
+        let s = h.state_mut().session.as_mut().unwrap();
+        let line = s.execute("uml.association.add", &serde_json::json!({ "from": order, "to": customer })).unwrap().value["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let at = s.token();
+        let sales = archforge_mof::Uuid::parse(&made["Sales"].1).unwrap();
+        let revision = s.revision();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::reconnect(cx, archforge_mof::Uuid::parse(&line).unwrap(), false, sales, at));
+        h.run();
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("A line's end moves onto a classifier, never onto a package"), "{theme:?}");
+        assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: the end stays");
+    }
+}
+
+/// A dependency's package end dragged and let go on its own package, at the card's middle or just
+/// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
+/// class end dropped back on its class neither; let go on another package, it is refused in words.
+/// In light and dark.
+#[test]
+fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let card = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1));
+        let (from, to) = (card(&h, "Sales").center(), card(&h, "Order").center());
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let [(dependency, ..)] = dependency_ends(&h)[..] else { panic!("{theme:?}: one dependency, {:?}", h.state().canvas.notice) };
+        let sales = card(&h, "Sales");
+        for (end, onto) in
+            [("source", sales.center()), ("source", egui::pos2(sales.center().x, sales.bottom() - 6.0)), ("target", card(&h, "Order").center())]
+        {
+            let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
+            h.run();
+            let s = h.state().session.as_ref().unwrap();
+            let (revision, undo) = (s.revision(), s.undo_label().map(str::to_string));
+            let handle = rect_of(&h, &format!("workspace.canvas.line-end.{end}")).center();
+            drag(&mut h, handle, onto);
+            let s = h.state().session.as_ref().unwrap();
+            let what = format!("{theme:?}: the {end} end let go at {onto:?}");
+            assert_eq!(h.state().canvas.notice, None, "{what}: nothing said");
+            assert_eq!((s.revision(), s.undo_label().map(str::to_string)), (revision, undo), "{what}: no change, no undo step");
+            assert_eq!(dependency_ends(&h)[0].1.as_str(), "Sales", "{what}");
+        }
+        // Let go on another package, the end is still refused in words and stays.
+        let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
+        h.run();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        let (handle, archive) = (rect_of(&h, "workspace.canvas.line-end.source").center(), card(&h, "Archive").center());
+        drag(&mut h, handle, archive);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("A line's end moves onto a classifier, never onto a package"), "{theme:?}");
+        assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h)[0].1.as_str()), (revision, "Sales"), "{theme:?}");
+    }
+}
+
+/// A dependency drawn onto a class whose card lies over a package's card, the package placed after
+/// it and drawn behind it, ends at the class, the card drawn on top, not at the package. In light
+/// and dark.
+#[test]
+fn a_line_dropped_on_a_class_over_a_package_ends_at_the_class_drawn_on_top() {
+    use uml_relate::Relate;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        // Wholesale, placed last, covers Customer's card, which is drawn over it.
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
+        };
+        let wholesale = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Wholesale", "parent": root }));
+        let top = h.state().canvas.active.unwrap().to_string();
+        let place = serde_json::json!({ "diagram": top, "element": wholesale, "x": 400, "y": 380, "width": 360, "height": 220 });
+        owning_path_made(&mut h, "diagram.place", place);
+        h.run();
+        let (from, to) = (
+            rect_of(&h, &format!("workspace.canvas.node.{}", made["Order"].1)).center(),
+            rect_of(&h, &format!("workspace.canvas.node.{}", made["Customer"].1)).center(),
+        );
+        relate_from(&mut h, Relate::Dependency, from, to);
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}");
+        let ends: Vec<(String, String)> = dependency_ends(&h).into_iter().map(|(_, c, s)| (c, s)).collect();
+        assert_eq!(ends, [("Order".to_string(), "Customer".to_string())], "{theme:?}: to the class on top");
+    }
+}
+
 /// The classifier tool's menu, its keys, the kind it places and keeps, in both appearances.
 #[test]
 fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_new_window_starts_at_class() {

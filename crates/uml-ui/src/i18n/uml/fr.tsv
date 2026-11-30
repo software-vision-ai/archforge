@@ -449,6 +449,12 @@ str		No return destination is available. Open a diagram from Models.	Aucune dest
 str		A bound can be at most {max}.	Une borne vaut au plus {max}.
 str		A class realizes only an interface	Une classe ne réalise qu’une interface
 str		A relationship joins two classes or interfaces	Une relation joint deux classes ou interfaces
+str		A dependency joins classes, other classifiers and packages	Une dépendance joint des classes, d’autres classificateurs et des paquetages
+str		An association joins classes and interfaces, never a package	Une association joint des classes et des interfaces, jamais un paquetage
+str		A generalization joins classifiers, never a package	Une généralisation joint des classificateurs, jamais un paquetage
+str		An interface realization joins a class and an interface, never a package	Une réalisation d’interface joint une classe et une interface, jamais un paquetage
+str		A template binding joins classifiers, never a package	Une liaison de modèle joint des classificateurs, jamais un paquetage
+str		A line's end moves onto a classifier, never onto a package	L’extrémité d’une ligne se déplace sur un classificateur, jamais sur un paquetage
 str		Drag onto another class to move this end	Faire glisser sur une autre classe pour déplacer cette extrémité
 str		An association class does not join itself	Une classe d’association ne se joint pas à elle-même
 str		This association class has an attribute named {name}; an end's role takes another name.	Cette classe d’association a un attribut nommé {name} ; le rôle d’une extrémité prend un autre nom.
@@ -700,6 +706,7 @@ plural		{n} package	{n} paquetage|{n} paquetages
 plural		{n} attribute	{n} attribut|{n} attributs
 plural		{n} operation	{n} opération|{n} opérations
 str		Interface realization: from the implementing class to its interface	Réalisation d’interface : de la classe qui implémente à son interface
+str		Dependency: from the client to the supplier, each a class or a package	Dépendance : du client au fournisseur, chacun une classe ou un paquetage
 str		Association class: between two classes, with a card of its own	Classe d’association : entre deux classes, avec sa propre carte
 str		Navigable	Navigable
 str		On this association · {n}	Sur cette association · {n}

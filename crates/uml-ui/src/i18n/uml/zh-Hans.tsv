@@ -449,6 +449,12 @@ str		No return destination is available. Open a diagram from Models.	没有可�
 str		A bound can be at most {max}.	界限最多为 {max}。
 str		A class realizes only an interface	类只能实现接口
 str		A relationship joins two classes or interfaces	关系连接两个类或接口
+str		A dependency joins classes, other classifiers and packages	依赖连接类、其他分类器和包
+str		An association joins classes and interfaces, never a package	关联连接类和接口，从不连接包
+str		A generalization joins classifiers, never a package	泛化连接分类器，从不连接包
+str		An interface realization joins a class and an interface, never a package	接口实现连接类和接口，从不连接包
+str		A template binding joins classifiers, never a package	模板绑定连接分类器，从不连接包
+str		A line's end moves onto a classifier, never onto a package	线的端点可移到分类器上，从不移到包上
 str		Drag onto another class to move this end	拖到另一个类上以移动此端
 str		An association class does not join itself	关联类不连接自身
 str		This association class has an attribute named {name}; an end's role takes another name.	此关联类已有名为 {name} 的属性；端的角色需使用其他名称。
@@ -700,6 +706,7 @@ plural		{n} package	{n} 个包
 plural		{n} attribute	{n} 个属性
 plural		{n} operation	{n} 个操作
 str		Interface realization: from the implementing class to its interface	接口实现：从实现类指向其接口
+str		Dependency: from the client to the supplier, each a class or a package	依赖：从客户指向供应者，各为类或包
 str		Association class: between two classes, with a card of its own	关联类：位于两个类之间，带有自己的卡片
 str		Navigable	可导航
 str		On this association · {n}	在此关联上 · {n}

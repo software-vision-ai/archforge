@@ -227,6 +227,52 @@ fn owning_path_made(h: &mut Harness<'static, Shell>, command: &str, params: serd
     value["id"].as_str().unwrap().to_string()
 }
 
+/// The root's diagram, Commerce platform, with the classes Order and Customer, the package Sales and
+/// Archive, a package of another branch (it lives in Operations), each on it: the harness and each
+/// one's element and node by name.
+fn package_ends(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections::BTreeMap<&'static str, (String, String)>) {
+    let (mut h, root, top) = owning_path_harness(theme);
+    let sales = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales", "parent": root }));
+    let operations = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Operations", "parent": root }));
+    let archive = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Archive", "parent": operations }));
+    let order = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Order" }));
+    let customer = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Customer" }));
+    let mut made = std::collections::BTreeMap::new();
+    for (name, element, x, y, width, height) in [
+        ("Archive", archive, 40, 80, 240, 148),
+        ("Sales", sales, 480, 80, 240, 148),
+        ("Order", order, 40, 420, 160, 96),
+        ("Customer", customer, 480, 420, 160, 96),
+    ] {
+        let place = serde_json::json!({ "diagram": top, "element": element, "x": x, "y": y, "width": width, "height": height });
+        let node = owning_path_made(&mut h, "diagram.place", place);
+        made.insert(name, (element, node));
+    }
+    h.run();
+    (h, made)
+}
+
+/// The Relationship tool armed for `kind`, its notice cleared, dragged from `from` to `to`.
+fn relate_from(h: &mut Harness<'static, Shell>, kind: uml_relate::Relate, from: egui::Pos2, to: egui::Pos2) {
+    uml_of_mut(h.state_mut()).relation = kind;
+    h.state_mut().canvas.notice = None;
+    let at = rect_of(h, "workspace.tools.relationship").center();
+    click(h, at);
+    drag(h, from, to);
+}
+
+/// The client and supplier of each dependency in the open project, by name.
+fn dependency_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, String)> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    st.alive()
+        .filter(|o| st.class_of(*o).ok() == Some(archforge_uml::DEPENDENCY))
+        .filter_map(|d| {
+            let (client, supplier) = archforge_uml::figures::ends(st, d)?;
+            Some((d, archforge_core::name_of(st, client), archforge_core::name_of(st, supplier)))
+        })
+        .collect()
+}
+
 /// Where the last frame filled the rectangle `r`, in painting order.
 fn filled_at(h: &Harness<'static, Shell>, r: egui::Rect) -> Option<usize> {
     /// Every shape `s` holds, nested lists opened, in painting order.

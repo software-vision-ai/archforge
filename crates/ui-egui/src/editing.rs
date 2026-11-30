@@ -894,17 +894,18 @@ pub fn remove_selected_line(shell: &mut Shell) -> bool {
 }
 
 /// The topmost node of `d` under a screen point whose element takes part in the diagram kind's
-/// gestures: on its card, or on a part of one its kind drew outside it, the one drawn on top where
-/// a card covers a part (AR-570).
+/// gestures: on its card, the one drawn on top where cards overlap (a card its notation draws
+/// behind the others lies under them, whatever their stored order), or on a part of one its kind
+/// drew outside it, the one drawn on top where a card covers a part (AR-570).
 fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
-    let card =
-        nodes_of(store, d).into_iter().rev().find(|n| part_of_node(kind, store, *n).is_some() && view.rect(&bounds_of(store, *n)).contains(at));
-    on_top(shell, store, &crate::canvas::grid(store, session.view(), d), card, at)
-        .filter(|n| part_of_node(kind, store, *n).is_some())
-        .and_then(|n| uuid(store, n))
+    let grid = crate::canvas::grid(store, session.view(), d);
+    let mut under: Vec<Obj> =
+        nodes_of(store, d).into_iter().filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&bounds_of(store, *n)).contains(at)).collect();
+    grid.sort_drawn(&mut under);
+    on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
 
 /// Of the card under a point and the part of a card under it, the one drawn on top: the later in
