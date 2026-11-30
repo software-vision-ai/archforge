@@ -790,7 +790,7 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     // A choice is checked before any candidate is written out, so a stale one costs no result; a
     // reply lists every candidate only while a choice is needed, a selection only the one selected.
     let reused = match p.str("existing") {
-        Some(chosen) => Some(chosen_match(ctx.doc, &found, chosen, (client, supplier))?),
+        Some(chosen) => Some(chosen_match(ctx.doc, Kind::Dependency, &found, chosen, (client, supplier))?),
         None => found.first().copied().filter(|_| found.len() == 1),
     };
     let candidate = |d: &Obj| candidate_json(ctx.doc, Kind::Dependency, *d, ["client", "supplier"]);
@@ -815,10 +815,11 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
 /// The most candidates a stale choice's sentence names; its reason holds them all.
 const NAMED_CHOICES: usize = 12;
 
-/// The dependency `chosen` names among `found`, those that join the pair `ends` now; one that is
-/// gone, was reconnected or never joined them is refused as a stale choice under `existing`,
-/// naming the current ones, so the caller chooses again rather than another being picked (AR-699).
-fn chosen_match(store: &Store, found: &[Obj], chosen: &str, (client, supplier): (Obj, Obj)) -> Result<Obj, CommandError> {
+/// The relationship of `kind` that `chosen` names among `found`, those that join `from` to `to`
+/// now; one that is gone, was reconnected or never joined them is refused as a stale choice under
+/// `existing`, naming the current ones, so the caller chooses again rather than another being
+/// picked (AR-699, AR-602).
+pub(crate) fn chosen_match(store: &Store, kind: Kind, found: &[Obj], chosen: &str, (from, to): (Obj, Obj)) -> Result<Obj, CommandError> {
     let picked = archforge_mof::Uuid::parse(chosen).and_then(|u| store.by_uuid(u));
     if let Some(d) = picked.filter(|d| found.contains(d)) {
         return Ok(d);
@@ -830,10 +831,11 @@ fn chosen_match(store: &Store, found: &[Obj], chosen: &str, (client, supplier): 
     let named = ids.iter().take(NAMED_CHOICES).cloned().collect::<Vec<_>>().join(", ");
     let now = if ids.is_empty() { "none does now".to_string() } else { format!("those that do now: {named}{tail}") };
     let message = format!(
-        "{} is no dependency from {} to {}; {now}",
+        "{} is no {} from {} to {}; {now}",
         crate::commands::short(chosen),
-        crate::applications::name_or_id(store, client),
-        crate::applications::name_or_id(store, supplier)
+        kind.word(),
+        crate::applications::name_or_id(store, from),
+        crate::applications::name_or_id(store, to)
     );
     Err(refuse("existing", message).because(Reason::StaleChoice { candidates: ids.into_iter().map(String::into_boxed_str).collect() }))
 }

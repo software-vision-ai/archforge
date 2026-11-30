@@ -258,20 +258,22 @@ fn uuid(text: &str) -> archforge_mof::Uuid {
 
 /// 400-2: `uml.package-import.add` is in the app's command table and listed to agents as the tool
 /// `uml_package_import_add`, with its parameters: the importing and the imported package and the
-/// visibility, public or private, required, and the expected revision, which the schema leaves
-/// optional so a call without it reaches the command's typed refusal.
+/// visibility, public or private, required; the import to reuse, `existing`, optional (AR-602); and
+/// the expected revision, which the schema leaves optional so a call without it reaches the
+/// command's typed refusal.
 #[test]
 fn the_package_import_tool_is_listed_with_its_parameters() {
     let all = infos().unwrap();
     let info = all.iter().find(|c| c["id"] == "uml.package-import.add").expect("in the command table");
     let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
-    assert_eq!(keys, ["importing_package", "imported_package", "visibility", "expected_revision"]);
+    assert_eq!(keys, ["importing_package", "imported_package", "visibility", "existing", "expected_revision"]);
     let catalog = archforge_mcp::Catalog::new(&all, false);
     let list = catalog.list();
     let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_package_import_add").expect("listed as a tool");
     let schema = &tool["inputSchema"];
     assert_eq!(schema["required"], json!(["importing_package", "imported_package", "visibility"]));
     assert_eq!(schema["properties"]["visibility"]["enum"], json!(["public", "private"]));
+    assert_eq!(schema["properties"]["existing"]["type"], "string");
     assert_eq!(schema["properties"]["expected_revision"]["type"], "object");
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }

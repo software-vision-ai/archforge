@@ -211,6 +211,7 @@ fn a_stale_choice_is_refused_naming_the_current_candidates_with_nothing_changed(
         assert_eq!(error.reason, Some(Reason::StaleChoice { candidates }), "{p}");
         let says = if now.is_empty() { "none does now".to_string() } else { format!("those that do now: {}", now.join(", ")) };
         assert!(error.message.ends_with(&says), "{p}: {}", error.message);
+        assert!(error.message.contains(" is no dependency from "), "{p}: named by its kind: {}", error.message);
         assert_eq!(state(&s), before, "{p} changed nothing");
         assert_eq!(s.view().selection, [obj(&s, &order)], "{p}: the selection kept");
     }

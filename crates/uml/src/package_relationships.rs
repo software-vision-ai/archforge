@@ -14,6 +14,10 @@
 //! keeping its id. A new importing package holds it in the old one's place, and its lines follow
 //! its ends on every diagram. Moved onto the two packages another import joins in the same
 //! direction, it is refused: the two are never merged into one, as a dependency's are not.
+//!
+//! An import added between two packages that one joins already in that direction is reused
+//! rather than repeated (AR-602), matched as a dependency is ([`crate::matches`]), as Archforge's
+//! rule, not UML's: its visibility is never changed by it.
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, cmd, expected_revision};
@@ -21,6 +25,7 @@ use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
+use crate::matches::{Kind, candidate_json, existing_matches};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, VisibilityKind, dependency, namespace, package_import};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -66,19 +71,41 @@ pub fn relationships_of(store: &Store, pkg: Obj) -> Vec<Obj> {
     out
 }
 
-/// The import's answer: its id, its two packages and its visibility.
-fn answer(store: &Store, i: Obj, importing: Obj, imported: Obj, visibility: VisibilityKind) -> R {
+/// The import's answer: its id, its two packages and its visibility as it holds it, null for one no
+/// import takes, as only a project edited by hand holds.
+fn answer(store: &Store, i: Obj, importing: Obj, imported: Obj) -> R {
     Ok(json!({
         "id": uuid_of(store, i)?,
         "importing_package": uuid_of(store, importing)?,
         "imported_package": uuid_of(store, imported)?,
-        "visibility": visibility.literal(),
+        "visibility": visibility_of(store, i).map(VisibilityKind::literal),
     }))
+}
+
+/// [`answer`] for the import `i`, with how the call came to it, its `outcome`, and its
+/// `candidates` (AR-602).
+fn answer_with(store: &Store, i: Obj, (importing, imported): (Obj, Obj), outcome: &str, candidates: Vec<Json>) -> R {
+    let mut out = answer(store, i, importing, imported)?;
+    if let Some(fields) = out.as_object_mut() {
+        fields.insert("outcome".into(), outcome.into());
+        fields.insert("candidates".into(), candidates.into());
+    }
+    Ok(out)
 }
 
 /// `uml.package-import.add`: the importing package imports the imported package, publicly or
 /// privately, on the revision its caller read. The import is one undo step, held by the importing
 /// package and selected; the answer gives its id, its two packages and its visibility.
+///
+/// An import that joins the two packages in that order already is reused rather than repeated
+/// (AR-602), as Archforge's rule, not UML's, once every check a new one meets has passed: one is
+/// selected as it is, its visibility kept though another is asked, changing nothing in the model
+/// and leaving no undo step; several make the caller choose one, under `existing`, with nothing
+/// changed. A choice that no longer joins the two is refused, naming those that do. Every result
+/// has `id`, null only while a choice is needed, its `outcome` and its `candidates`, as
+/// `uml.dependency.add`'s: every import that joins the two while a choice is needed, the one
+/// selected after a selection, none after one is added; an import selected or added is answered
+/// as before besides.
 fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let importing = import_end(ctx.doc, p, "importing_package", End::Source)?;
@@ -88,12 +115,29 @@ fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
         return Err(refuse("imported_package", "a package cannot import itself").because(why));
     }
     let visibility = visibility(p)?;
+    let ends = (importing, imported);
+    let found = existing_matches(ctx.doc, Kind::PackageImport, importing, imported);
+    // A choice is checked before any candidate is written out, as for a dependency.
+    let reused = match p.str("existing") {
+        Some(chosen) => Some(crate::relations::chosen_match(ctx.doc, Kind::PackageImport, &found, chosen, ends)?),
+        None => found.first().copied().filter(|_| found.len() == 1),
+    };
+    let candidate = |i: &Obj| candidate_json(ctx.doc, Kind::PackageImport, *i, ["importing_package", "imported_package"]);
+    if let Some(i) = reused {
+        let chosen = candidate(&i)?;
+        ctx.view.selection = vec![i];
+        return answer_with(ctx.doc, i, ends, "selected", vec![chosen]);
+    }
+    if !found.is_empty() {
+        let candidates = found.iter().map(candidate).collect::<Result<Vec<Json>, _>>()?;
+        return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates }));
+    }
     let i = ctx.doc.create(PACKAGE_IMPORT).map_err(fail)?;
     ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).map_err(fail)?;
     ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
     ctx.doc.push(importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).map_err(fail)?;
     ctx.view.selection = vec![i];
-    answer(ctx.doc, i, importing, imported, visibility)
+    answer_with(ctx.doc, i, ends, "created", Vec::new())
 }
 
 /// `uml.package-import.set`: the import under `relationship` changed on the revision its caller
@@ -101,7 +145,8 @@ fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
 /// one's place, and its imported package, each left out kept. Its lines follow its ends; a diagram
 /// that does not show a new end loses the line. Moved onto the two packages another import joins
 /// in the same direction, it is refused, naming that one. The import is selected; a change of
-/// nothing leaves no undo step. The answer is `uml.package-import.add`'s.
+/// nothing leaves no undo step. The answer gives its id, its two packages and its visibility, as
+/// `uml.package-import.add`'s does.
 fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let key = "relationship";
@@ -136,9 +181,7 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
         (None, None) => return Err(refuse("visibility", "the import's visibility is neither public nor private; give one of the two")),
     };
     // Another import of the same two packages, the same way round, would be repeated by the move.
-    let same = |o: &Obj| ctx.doc.get(*o, package_import::IMPORTED_PACKAGE).ok().and_then(|v| v.as_ref()) == Some(to_imported);
-    let holds = ctx.doc.list(to_importing, namespace::PACKAGE_IMPORT).unwrap_or_default();
-    if moved && let Some(other) = holds.iter().filter_map(Value::as_ref).filter(|o| ctx.doc.is_alive(*o)).find(same) {
+    if moved && let Some(&other) = existing_matches(ctx.doc, Kind::PackageImport, to_importing, to_imported).first() {
         // A private import is a package access, a public one a package import, as the user reads it.
         let relationship = if visibility_of(ctx.doc, other) == Some(VisibilityKind::Private) { "package access" } else { "package import" };
         let message = format!("the {relationship} {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
@@ -159,7 +202,7 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
         crate::relations::follow_ends(ctx.doc, i)?;
     }
     ctx.view.selection = vec![i];
-    answer(ctx.doc, i, to_importing, to_imported, visibility)
+    answer(ctx.doc, i, to_importing, to_imported)
 }
 
 /// Relating packages' commands.
@@ -173,7 +216,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "importing_package: string; the id of the package that imports, which holds the import; a package of the model, never a classifier, a profile or UML's own library\n",
                 "imported_package: string; the id of the package whose members it imports; a package of the model, never the importing package itself\n",
-                "visibility: string, public|private; public («import») passes the imported members onward to what imports the importing package, private («access») keeps them to it\n",
+                "visibility: string, public|private; public («import») passes the imported members onward to what imports the importing package, private («access») keeps them to it; an import reused keeps its own\n",
+                "existing: string?; the id of the package import to reuse among the candidates a call gave, one that joins the importing package to the imported package in that order; refused when it no longer does (removed or changed since), naming the ones that do; left out or null, a single import that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
             ),
             has_packages,
