@@ -11,7 +11,10 @@
 #
 # The model is chosen per pull request: a number divisible by 3 runs on OpenAI, every other on
 # Anthropic. That makes two Anthropic reviews for each OpenAI review, needs no stored state, and a
-# `/review` on the same pull request uses the same provider again. Only the chosen provider's key
+# `/review` on the same pull request uses the same provider again. For the time being OpenAI's
+# share is off (OPENAI_SHARE in "Choose the provider"; owner, 2026-11-30, after its account ran
+# out of credits and #699's review failed), so every pull request runs on Anthropic; setting it
+# back to "on" restores the split. Only the chosen provider's key
 # and model reach PR-Agent. No model of the other provider is ever a fallback, so a failure on one
 # side never moves the cost to the other; OpenAI's gpt-6.2-sol falls back to OpenAI's gpt-6.1-sol
 # only. The job summary names the provider and the model.
@@ -122,8 +125,10 @@ jobs:
         if: steps.origin.outputs.fork != 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          # "off" for the time being: every pull request runs on Anthropic (see the header).
+          OPENAI_SHARE: "off"
         run: |
-          if [ $((PR_NUMBER % 3)) -eq 0 ]; then
+          if [ "$OPENAI_SHARE" = "on" ] && [ $((PR_NUMBER % 3)) -eq 0 ]; then
             provider=openai model=openai/gpt-6.2-sol
           else
             provider=anthropic model=anthropic/claude-sonnet-5-5
