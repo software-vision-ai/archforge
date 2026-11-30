@@ -1164,7 +1164,7 @@ fn merge_refused(s: &mut S, receiving: &str, merged: &str) -> (Option<Reason>, S
 
 /// A merge violation of `rule` shown by the packages of `route`, by their paths.
 fn violation(rule: &'static str, route: &[&str]) -> Option<Reason> {
-    Some(Reason::MergeViolation { rule, route: route.iter().map(|p| (*p).into()).collect() })
+    Some(Reason::MergeViolation(Box::new(archforge_engine::MergeViolation { rule, route: route.iter().map(|p| (*p).into()).collect(), omitted: 0 })))
 }
 
 /// A merge is held by its receiving package, naming the merged package, one undo step named for
@@ -1342,4 +1342,42 @@ fn a_loaded_cycle_of_merges_ends_the_walk_and_still_refuses_a_new_one() {
     let (reason, _) = merge_refused(&mut s, &sales, &shared);
     assert_eq!(reason, violation("merge.general.C1", &["Model::Sales", "Model::Shared", "Model::Billing", "Model::Sales"]));
     merge(&mut s, &ledger, &shared);
+}
+
+/// A cycle refusal stays bounded however long the cycle and however deep its packages (AR-610):
+/// each path is cut at its start to the package's own end, the route keeps its first packages and
+/// its last, the receiving package, counting those left out, and the message, the rule's id first,
+/// says so. A route that fits is whole.
+#[test]
+fn a_long_cycle_of_deep_packages_is_refused_in_a_bounded_sentence_that_says_it_was_cut() {
+    use archforge_uml::package_relationships::{MERGE_PATH_BYTES, MERGE_ROUTE_BYTES};
+    let mut s = session();
+    // Forty levels of packages named with sixty letters each, and under the deepest forty packages
+    // merging one another in a chain.
+    let mut parent = String::new();
+    for level in 0..40 {
+        parent = run(&mut s, "uml.package.add", json!({ "name": format!("{level:02}{}", "n".repeat(58)), "parent": parent }));
+    }
+    let chain: Vec<String> = (0..40).map(|i| run(&mut s, "uml.package.add", json!({ "name": format!("Link{i}"), "parent": parent }))).collect();
+    for pair in chain.windows(2) {
+        merge(&mut s, &pair[0], &pair[1]);
+    }
+    let (reason, message) = merge_refused(&mut s, &chain[39], &chain[0]);
+    let Some(Reason::MergeViolation(v)) = reason else { panic!("{message}") };
+    assert_eq!(v.rule, "merge.general.C1");
+    assert!(v.route.iter().all(|p| p.len() <= MERGE_PATH_BYTES), "every path bounded");
+    let route_bytes = v.route.join(" → ").len();
+    assert!(route_bytes <= MERGE_ROUTE_BYTES, "the route with its arrows: {route_bytes}");
+    assert!(message.len() <= MERGE_ROUTE_BYTES + 512, "{}", message.len());
+    assert!(v.route[0].ends_with("::Link39") && v.route[0].starts_with('…'), "{}", v.route[0]);
+    assert_eq!(v.route.first(), v.route.last(), "the receiving package first and last");
+    assert_eq!(v.route[1].rsplit("::").next(), Some("Link0"), "then the merged package");
+    assert!(v.omitted > 0 && v.route.len() + v.omitted == 41, "{} kept, {} left out", v.route.len(), v.omitted);
+    assert!(message.starts_with("merge.general.C1: "), "{message}");
+    assert!(message.contains(&format!("→ … and {} more packages → …", v.omitted)), "{message}");
+    // A short cycle among the same deep packages is whole, each path cut alike.
+    let (reason, message) = merge_refused(&mut s, &chain[1], &chain[0]);
+    let Some(Reason::MergeViolation(v)) = reason else { panic!("{message}") };
+    assert_eq!((v.route.len(), v.omitted), (3, 0), "{message}");
+    assert!(!message.contains("more package"), "{message}");
 }

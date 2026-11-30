@@ -800,7 +800,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   merges the receiving one, directly or through other merges, naming the shortest such cycle the
   new merge would close, `Model::Shared → Model::Sales → Model::Shared`; `merge.general.C2` when
   the merged package holds the receiving one; and `merge.general.C3` when the receiving package
-  holds the merged one, however deep. Each refusal changes nothing and adds no undo step. The
+  holds the merged one, however deep. A refusal stays short however long the cycle: a path longer
+  than 256 bytes keeps its end, the package's own name, after `…`, and a route longer than about
+  2 KB keeps its first packages and the receiving package last, saying `… and N more packages`
+  before it. Each refusal changes nothing and adds no undo step. The
   receiving package holds the merge; the new merge is selected and is one undo step. It answers the
   merge's `id`, `receiving_package`, `merged_package`, its `status`, the `total` of its findings
   and the `findings` themselves. The rules about what the two packages hold are not checked yet,

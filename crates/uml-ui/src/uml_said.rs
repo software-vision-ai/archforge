@@ -7,7 +7,7 @@
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
 //! (`panels::said`, `engine_said`).
 
-use archforge_engine::{BindingFault, Reason};
+use archforge_engine::{BindingFault, MergeViolation, Reason};
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::NotationUi;
@@ -124,7 +124,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::StaleChoice { .. } => {
             tr("The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.")
         }
-        Reason::MergeViolation { rule, route } => merge_said(rule, route)?,
+        Reason::MergeViolation(violation) => merge_said(violation)?,
         Reason::IdEmpty { kind: "package" } => tr("No package is given. Give its id."),
         Reason::NotA { kind: "package", name } => fmt(&tr("{name} is not a package."), &[("name", name)]),
         Reason::NotOwnDiagram { diagram, package } => fmt(
@@ -154,22 +154,28 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
     })
 }
 
-/// A package merge refused for breaking the merge rule `rule`, the packages of `route` named by
-/// their paths, the receiving package first (AR-610): a cycle of merges it would close, by the
-/// whole route, or a package that holds the other, the route the receiving and the merged
-/// package; none for another rule, or a route that names not both, whose sentence the engine then
-/// says.
-fn merge_said(rule: &str, route: &[Box<str>]) -> Option<String> {
+/// A package merge refused for breaking a merge rule, the packages of its route named by their
+/// paths, the receiving package first (AR-610): a cycle of merges it would close, by the whole
+/// route, saying how many packages a route too long leaves out before its last, or a package that
+/// holds the other, the route the receiving and the merged package; none for another rule, or a
+/// route that names not both, whose sentence the engine then says.
+fn merge_said(violation: &MergeViolation) -> Option<String> {
     use archforge_uml::package_relationships::{MERGE_ANCESTOR, MERGE_CYCLE, MERGE_DESCENDANT};
+    let MergeViolation { rule, route, omitted } = violation;
     #[rustfmt::skip]
-    let template = match (rule, route) {
+    let template = match (*rule, &route[..]) {
         (MERGE_CYCLE, _) => tr("This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed."),
         (MERGE_ANCESTOR, [_, _]) => tr("{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed."),
         (MERGE_DESCENDANT, [_, _]) => tr("{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed."),
         _ => return None,
     };
+    let mut hops: Vec<String> = route.iter().map(ToString::to_string).collect();
+    if *omitted > 0 {
+        let more = trn("… and {n} more package", "… and {n} more packages", u64::try_from(*omitted).ok()?);
+        hops.insert(hops.len().saturating_sub(1), more);
+    }
     let (receiving, merged) = (route.first().map_or("", |p| &**p), route.get(1).map_or("", |p| &**p));
-    Some(fmt(&template, &[("route", &route.join(" → ")), ("receiving", receiving), ("merged", merged)]))
+    Some(fmt(&template, &[("route", &hops.join(" → ")), ("receiving", receiving), ("merged", merged)]))
 }
 
 /// Why a UML command is not available now, in the user's words, by the reason its availability

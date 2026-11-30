@@ -42,6 +42,7 @@ str		This connection already exists: the package access {import}. Select the exi
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。
+plural		… and {n} more package	… 另外 {n} 个包
 str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} 包含 {receiving}，而包不能合并包含它的包。请选择不包含 {receiving} 的包。未做任何更改。
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} 包含 {merged}，而包不能合并它所包含的包。请选择 {receiving} 之外的包。未做任何更改。
 str		Several dependencies already join these two elements in this direction, so none was added.	已有多个依赖按此方向连接这两个元素，因此未添加任何依赖。

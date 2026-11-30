@@ -1365,6 +1365,12 @@ fn own_diagram(s: &mut archforge_notations::Session, package: archforge_mof::Uui
     d
 }
 
+/// A merge violation of `rule` shown by the packages of `route`, `omitted` of them left out.
+fn merge_violation(rule: &'static str, route: &[&str], omitted: usize) -> archforge_engine::Reason {
+    let route = route.iter().map(|p| (*p).into()).collect();
+    archforge_engine::Reason::MergeViolation(Box::new(archforge_engine::MergeViolation { rule, route, omitted }))
+}
+
 /// Every kind of typed refusal, as samples for the test that no two notations claim one: each
 /// reason that names a kind, a relationship or another word of the notations', with every such
 /// word, and one or more of each other reason.
@@ -1608,9 +1614,10 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ConnectionExists { relationship: "package access", existing: "uses".into() },
         Reason::StaleChoice { candidates: Box::new([]) },
         Reason::StaleChoice { candidates: Box::new(["uses".into()]) },
-        Reason::MergeViolation { rule: "merge.general.C1", route: Box::new(["Sales".into(), "Shared".into(), "Sales".into()]) },
-        Reason::MergeViolation { rule: "merge.general.C2", route: Box::new(["Sales::Orders".into(), "Sales".into()]) },
-        Reason::MergeViolation { rule: "merge.general.C3", route: Box::new(["Sales".into(), "Sales::Orders".into()]) },
+        merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 0),
+        merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 3),
+        merge_violation("merge.general.C2", &["Sales::Orders", "Sales"], 0),
+        merge_violation("merge.general.C3", &["Sales", "Sales::Orders"], 0),
         Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into() },
         Reason::NoDiagramYet { package: "Sales".into() },
         Reason::ReplacementIsRemoved,

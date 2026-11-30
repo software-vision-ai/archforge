@@ -509,11 +509,9 @@ pub enum Reason {
     /// ids of those that join them now, to choose again among, none when none does. Another is
     /// never picked in its place (AR-699).
     StaleChoice { candidates: Box<[Box<str>]> },
-    /// A package merge would break the merge rule `rule`, by its id, as `"merge.general.C1"`;
-    /// `route` names the packages that show it, each by its path, the receiving package first: for
-    /// a cycle of merges the shortest one the new merge would close, back to the receiving
-    /// package; for a package nesting the other, the receiving package and the merged one (AR-610).
-    MergeViolation { rule: &'static str, route: Box<[Box<str>]> },
+    /// A package merge would break a merge rule (AR-610): which, and the packages that show it;
+    /// boxed, so the error stays small.
+    MergeViolation(Box<MergeViolation>),
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },
@@ -832,6 +830,21 @@ impl From<&str> for Named {
     fn from(name: &str) -> Self {
         Self::Name(name.to_string())
     }
+}
+
+/// What a [`Reason::MergeViolation`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeViolation {
+    /// The merge rule broken, by its id, as `"merge.general.C1"`.
+    pub rule: &'static str,
+    /// The packages that show it, each by its path, the receiving package first: for a cycle of
+    /// merges the shortest one the new merge would close, back to the receiving package; for a
+    /// package that holds the other, the receiving package and the merged one. A path too long is
+    /// cut at its start, and a route too long keeps its first packages and its last, the receiving
+    /// package, so what a refusal carries stays bounded.
+    pub route: Box<[Box<str>]>,
+    /// How many packages of the route were left out before its last one; none for a whole route.
+    pub omitted: usize,
 }
 
 /// What a [`Reason::TypeInUse`] names; boxed in the reason, so the error stays small.

@@ -277,12 +277,63 @@ fn merge_route(store: &Store, from: Obj, to: Obj) -> Option<Vec<Obj>> {
     None
 }
 
+/// What a merge refusal writes between two packages of its route.
+const ARROW: &str = " → ";
+
+/// The most bytes one package's path takes in a merge refusal: a longer one keeps its end, the
+/// package's own name, after `…`.
+pub const MERGE_PATH_BYTES: usize = 256;
+/// The most bytes the paths of a merge refusal's route take together: a longer route keeps its
+/// first packages and its last, the receiving package, and counts those left out between.
+pub const MERGE_ROUTE_BYTES: usize = 2048;
+
+/// `path` in at most [`MERGE_PATH_BYTES`] bytes: whole when it fits, else its end at a character
+/// boundary after `…`, so the package's own name stays.
+fn bounded_path(path: String) -> Box<str> {
+    if path.len() <= MERGE_PATH_BYTES {
+        return path.into_boxed_str();
+    }
+    let keep = MERGE_PATH_BYTES - '…'.len_utf8();
+    let at = (path.len() - keep..path.len()).find(|i| path.is_char_boundary(*i)).unwrap_or(path.len());
+    format!("…{}", &path[at..]).into_boxed_str()
+}
+
+/// The paths of `route`, each bounded ([`bounded_path`]), in at most [`MERGE_ROUTE_BYTES`] bytes
+/// together with the arrows between them: its first packages while they fit beside its last, then
+/// its last, and how many were left out between. A path is worked out only while there is room.
+fn bounded_route(store: &Store, route: &[Obj]) -> (Box<[Box<str>]>, usize) {
+    let path = |o: &Obj| bounded_path(crate::defaults::packages_path(store, *o));
+    let Some((last, before)) = route.split_last() else { return (Box::default(), 0) };
+    let last = path(last);
+    let mut room = MERGE_ROUTE_BYTES.saturating_sub(last.len());
+    let mut kept: Vec<Box<str>> = Vec::new();
+    for o in before {
+        let p = path(o);
+        let needs = p.len() + ARROW.len();
+        if needs > room {
+            break;
+        }
+        room -= needs;
+        kept.push(p);
+    }
+    let omitted = before.len() - kept.len();
+    kept.push(last);
+    (kept.into_boxed_slice(), omitted)
+}
+
 /// A merge refused under `merged_package` for breaking `rule`, the packages of `route` named by
-/// their paths in the reason and, after the rule's id, in the sentence `message` makes of them.
+/// their paths, bounded ([`bounded_route`]), in the reason and, after the rule's id, in the
+/// sentence `message` makes of them, which says how many were left out.
 fn merge_violation(store: &Store, rule: &'static str, route: &[Obj], message: impl FnOnce(&str) -> String) -> CommandError {
-    let route: Box<[Box<str>]> = route.iter().map(|o| crate::defaults::packages_path(store, *o).into_boxed_str()).collect();
-    let said = message(&route.join(" → "));
-    refuse("merged_package", format!("{rule}: {said}")).because(Reason::MergeViolation { rule, route })
+    let (route, omitted) = bounded_route(store, route);
+    let mut said: Vec<String> = route.iter().map(ToString::to_string).collect();
+    if omitted > 0 {
+        let packages = if omitted == 1 { "package" } else { "packages" };
+        said.insert(said.len() - 1, format!("… and {omitted} more {packages}"));
+    }
+    let said = message(&said.join(ARROW));
+    let why = archforge_engine::MergeViolation { rule, route, omitted };
+    refuse("merged_package", format!("{rule}: {said}")).because(Reason::MergeViolation(Box::new(why)))
 }
 
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
@@ -310,14 +361,14 @@ fn merge_problem(store: &Store, receiving: Obj, merged: Obj) -> Option<CommandEr
 /// ([`crate::effective::Status::NotFullyVerified`] as agents read it), and its findings, all of
 /// them and their `total`: the one finding, unresolved, that the rules about what the packages
 /// hold are not checked yet, naming them under `unchecked`, about the merge and its two packages,
-/// with their paths. A merge is never said to have no violations until they are.
+/// with their paths, each bounded ([`bounded_path`]). A merge is never said to have no violations until they are.
 fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
-    let [r, g] = [receiving, merged].map(|o| crate::defaults::packages_path(store, o));
+    let [r, g] = [receiving, merged].map(|o| bounded_path(crate::defaults::packages_path(store, o)).into_string());
     let finding = json!({
         "rule": MERGE_UNCHECKED,
         "status": "unresolved",
         "subjects": [uuid_of(store, m)?, uuid_of(store, receiving)?, uuid_of(store, merged)?],
-        "paths": [format!("{r} → {g}"), r, g],
+        "paths": [format!("{r}{ARROW}{g}"), r, g],
         "unchecked": UNCHECKED_MERGE_RULES,
     });
     Ok(json!({
