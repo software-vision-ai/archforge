@@ -200,8 +200,8 @@ fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
     store.referrers(element).into_iter().filter(|(n, prop)| *prop == node::ELEMENT && diagram_of(store, *n) == Some(d)).map(|(n, _)| n).collect()
 }
 
-/// The edges of the diagram that show `element`.
-fn edges_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
+/// The edges of the diagram `d` that show `element`.
+pub fn edges_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
     store.referrers(element).into_iter().filter(|(e, prop)| *prop == edge::ELEMENT && diagram_of(store, *e) == Some(d)).map(|(e, _)| e).collect()
 }
 
@@ -657,6 +657,17 @@ fn check_edge<V: DiagramView>(
         }
         return Ok(());
     };
+    check_ends(view, store, kind, e, source, target)?;
+    if !edges_showing(store, d, e).is_empty() {
+        return Err(refuse("element", "the diagram shows this relationship already").because(Reason::ShownAlready { name: name_or_id(store, e) }));
+    }
+    Ok(())
+}
+
+/// Checks that a line of the relationship `e` may go from `source` to `target` in a diagram of
+/// `kind`, whether or not the diagram shows it already: the kind connects its class, and the two
+/// nodes show its first end and its second; refused with the reason typed.
+fn check_ends<V: DiagramView>(view: &V, store: &Store, kind: &str, e: Obj, source: Obj, target: Obj) -> Result<(), CommandError> {
     let class = store.class_of(e).map_err(fail)?;
     if !view.connects(kind, class) {
         let said = format!("a {kind} diagram does not connect a {}", class_name(store, class).to_lowercase());
@@ -669,9 +680,6 @@ fn check_edge<V: DiagramView>(
     }
     if element_of(store, target, node::ELEMENT) != Some(to) {
         return Err(refuse("target", "the node does not show the relationship's second end").because(Reason::NotAtEnd { end: End::Target }));
-    }
-    if !edges_showing(store, d, e).is_empty() {
-        return Err(refuse("element", "the diagram shows this relationship already").because(Reason::ShownAlready { name: name_or_id(store, e) }));
     }
     Ok(())
 }
@@ -687,6 +695,60 @@ fn new_edge(store: &mut Store, d: Obj, element: Option<Obj>, source: Obj, target
         st.push(d, diagram::EDGE, Value::Ref(e))?;
         Ok(e)
     })
+}
+
+/// Where a relationship's line is drawn: a diagram and two of its nodes, the one at the line's first
+/// end and the one at its second, as a command that draws a line with what it adds names them under
+/// `diagram`, `source` and `target` (AR-700).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    /// The diagram.
+    pub diagram: Obj,
+    /// The node that shows the relationship's first end.
+    pub source: Obj,
+    /// The node that shows its second end.
+    pub target: Obj,
+}
+
+/// The placement a call names under `diagram`, `source` and `target`; none when it names no
+/// diagram, the key left out or null. The diagram and its two nodes are refused as `diagram.connect`
+/// refuses them, and a node named without a diagram under `diagram`, each with its reason typed.
+pub fn placement(store: &Store, p: &Params) -> Result<Option<Placement>, CommandError> {
+    if str_of(p, "diagram").is_empty() {
+        if let Some(key) = ["source", "target"].into_iter().find(|k| !str_of(p, k).is_empty()) {
+            let said = format!("the {key} node is given without the diagram it is on");
+            return Err(refuse("diagram", said).because(Reason::IdEmpty { kind: "diagram" }));
+        }
+        return Ok(None);
+    }
+    let d = one_of(store, p, "diagram", DIAGRAM, "a diagram")?;
+    Ok(Some(Placement { diagram: d, source: node_in(store, p, "source", d)?, target: node_in(store, p, "target", d)? }))
+}
+
+/// Checks that the line of the relationship `element` may join the placement's nodes, as
+/// `diagram.connect` checks one, whether or not the diagram shows it already: the diagram's kind
+/// connects the relationship, and the nodes show its first end and its second; refused with the
+/// reason typed.
+pub fn check_line<V: DiagramView>(view: &V, store: &Store, at: Placement, element: Obj) -> Result<(), CommandError> {
+    check_ends(view, store, &kind_of(store, at.diagram), element, at.source, at.target)
+}
+
+/// Draws the line of the relationship `element` between the placement's nodes, as `diagram.connect`
+/// draws it, with its name at the middle when its kind's line has one, as `diagram.label` adds it;
+/// refused as `diagram.connect` refuses the line, the diagram showing it already included. The
+/// line's id.
+pub fn draw_line<V: DiagramView>(view: &V, store: &mut Store, at: Placement, element: Obj) -> Result<Obj, CommandError> {
+    check_edge(view, store, at.diagram, &kind_of(store, at.diagram), Some(element), at.source, at.target)?;
+    let named = view.text_slots(store.class_of(element).map_err(fail)?).contains(&"name");
+    store
+        .transaction(|st| {
+            let e = new_edge(st, at.diagram, Some(element), at.source, at.target)?;
+            if named {
+                new_label(st, e, "name", LabelPlace::Middle, (0.0, 0.0))?;
+            }
+            Ok(e)
+        })
+        .map_err(fail)
 }
 
 fn diagram_connect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
@@ -885,19 +947,22 @@ fn diagram_label<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let (dx, dy) = (num(p, "dx"), num(p, "dy"));
     check_coord("dx", "dx", dx)?;
     check_coord("dy", "dy", dy)?;
-    let l = ctx
-        .doc
-        .transaction(|st| {
-            let l = st.create(LABEL)?;
-            st.set(l, label::KIND, Value::str(kind))?;
-            st.set(l, label::AT, Value::Enum(at.index()))?;
-            st.set(l, label::DX, Value::Real(dx))?;
-            st.set(l, label::DY, Value::Real(dy))?;
-            st.push(e, edge::LABEL, Value::Ref(l))?;
-            Ok(l)
-        })
-        .map_err(fail)?;
+    let l = new_label(ctx.doc, e, kind, at, (dx, dy)).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
+}
+
+/// A label on the edge `e` showing its element's text slot `slot`, at the place `at` along it and
+/// the offset `(dx, dy)`, its rules checked by the caller.
+fn new_label(store: &mut Store, e: Obj, slot: &str, at: LabelPlace, (dx, dy): (f64, f64)) -> Result<Obj, Invalid> {
+    store.transaction(|st| {
+        let l = st.create(LABEL)?;
+        st.set(l, label::KIND, Value::str(slot))?;
+        st.set(l, label::AT, Value::Enum(at.index()))?;
+        st.set(l, label::DX, Value::Real(dx))?;
+        st.set(l, label::DY, Value::Real(dy))?;
+        st.push(e, edge::LABEL, Value::Ref(l))?;
+        Ok(l)
+    })
 }
 
 fn diagram_unlabel<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {

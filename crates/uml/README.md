@@ -121,7 +121,13 @@ step, its name and description kept, several give `choiceRequired` with a null `
 changed, until `existing` names one, a choice that no longer joins the two refused as
 `Reason::StaleChoice` naming those that do, and none adds one (`created`); every result has `id`,
 `outcome` and `candidates`, every match only while a choice is needed and otherwise the one
-selected or none; `element.remove` (AR-698) takes a
+selected or none; with a `diagram` and its `source` and `target` nodes (AR-700), a new dependency
+gets its line there with its name in the same undo step, a match the diagram shows is `selected`
+with nothing changed, one it does not show gets its line and nothing else (`appearanceAdded`),
+every candidate then says whether the diagram showed it (`shown`), and nodes that do not show the
+client and the supplier are refused as `diagram.connect` refuses them, with nothing changed; the
+reuse step and its placement are `matches::reuse`, for any `Kind`, through
+`archforge_diagram::commands::{placement, check_line, draw_line}`; `element.remove` (AR-698) takes a
 dependency whose client or supplier is a package that goes, named or taken along by a package with
 no parent, along in the same step, with its stereotype applications and its lines, never moving
 that end onto another element, while a nested package hands up the dependencies it holds whose
@@ -362,6 +368,21 @@ string and collection for the caps and the cache, and each key allocation once b
 however many record keys, ends, contribution results and parents share it. `findings` stays empty
 until import findings come (398-D2).
 
+**Package merge rules** (AR-613). `merge` is a pure module, like `imports`, that holds the merge
+rules' catalogue: `Rule` has one id for each numbered constraint and transformation of UML 2.5.1's
+clauses on package merge (`merge.general.C1`–`C8` and `T1`–`T13`, `merge.package`, `merge.class`,
+`merge.property`, `merge.association`, `merge.operation`, `merge.enumeration`, `merge.constraint`),
+each with the clause and item it comes from (`Rule::clause`, `UML 2.5.1 §12.2.3.3 C1`), and the
+design's `merge.integrity.dangling-type` (§7.8.22.5): a reference to a type that does not exist,
+never an absent type. A check ends in an `Outcome`: none found in the checked scope, Not fully
+verified, Refused for a proposed edit or invalid stored model for a stored one (`Checking`). A known
+violation dominates unresolved findings, and a diagnostic decides nothing. `Outcome::status` gives
+the effective result's `Status`: `NoViolations`, `NotFullyVerified`, and `Violations` for both
+Refused and invalid stored model; `NotChecked` is a result's status before its merges are checked.
+An `Evaluation` spends each step's work from the request's `limits::Budget`; reaching the cap fails
+it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
+passes as one with nothing found. The merge findings join UML's findings source in a later step.
+
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.
 
@@ -371,7 +392,10 @@ sweep). `tests/uml.rs`: the universe builds with the file's counts and the key i
 derived-union facts; a package with a class and a typed attribute behaves as UML says through the
 store (both ends of `ownedAttribute` and `class`, containment, `ownedElement`, `ownedMember`,
 `attribute`, defaults, destroy and undo); the adversarial sweep over a session of generic commands;
-the million-object test (release only). `tests/effective_keys.rs` (AR-642): the whole key tuple decides
+the million-object test (release only). `tests/merge.rs` (AR-613): every rule id in the clauses'
+order with its clause and item; a violation over unresolved findings, both checkings and each
+outcome's status; a reached work cap fails the evaluation, whatever it found, and the cap itself does
+not. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
 contribution's result and its parents to the root included. `tests/defaults.rs` (AR-575): each
