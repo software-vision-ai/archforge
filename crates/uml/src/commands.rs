@@ -671,10 +671,11 @@ fn held(store: &Store, pkg: Obj) -> Vec<Obj> {
 
 /// The relationships of one of `kinds`, or of a kind specializing one, that refer to any of
 /// `packages` through a stored reference, each once, in the order the packages are given (AR-698):
-/// a dependency or a usage whose client or supplier one of them is, say. What a package merely
-/// holds is not among them: the package refers to it through a composite property, and nothing it
-/// stores refers back to the package. Removing packages takes these along (AR-698); AR-592 and
-/// AR-611 call it with their own kinds.
+/// a dependency or a usage whose client or supplier one of them is, say, or a package import that
+/// names one of them as its imported package or as its importing namespace (AR-592). Of what a
+/// package holds only its imports are among them: the package refers to the rest through a
+/// composite property, and nothing the rest stores refers back to the package. Removing packages
+/// takes these along (AR-698, AR-592); AR-611 calls it with its own kinds.
 pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[ClassId]) -> Vec<Obj> {
     let of_kind = |c: ClassId| kinds.iter().any(|k| store.universe().conforms(c, archforge_mof::TypeRef::Class(*k)));
     let (mut out, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
@@ -686,12 +687,16 @@ pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[Cla
     out
 }
 
-/// The dependencies that go when `objs` are removed (AR-698): each whose client or supplier is a
-/// package among them, or one that something among them other than a nested package takes along,
-/// a package with no parent say ([`incident_to_packages`]), each once, those at a package named
-/// first. Worked out on the model as it is, so the checks before anything goes know them: the
-/// stereotype applications on them go with them and strand no use.
-pub fn dependencies_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
+/// The relationships at the packages that go when `objs` are removed ([`incident_to_packages`]):
+/// each dependency whose client or supplier is such a package (AR-698), and each package import
+/// such a package holds or imports (AR-592), never retargeted. Such a package is one among `objs`,
+/// or one that something among them other than a nested package takes along, a package with no
+/// parent say; a nested package hands up the packages it holds, and they keep their imports. Such
+/// a package is one of any kind specializing Package, a profile among them, as a loaded document
+/// may import one or depend on it. Each once, those at a package named first. Worked out on the
+/// model as it is, so the checks before anything goes know them: the stereotype applications on
+/// them go with them and strand no use.
+pub fn at_packages_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let package = |o: Obj| store.is_alive(o) && store.class_of(o).ok() == Some(PACKAGE);
     // A nested package hands what it holds up; anything else takes it along.
     let taken: std::collections::BTreeSet<Obj> = objs
@@ -700,19 +705,22 @@ pub fn dependencies_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
         .filter(|o| store.is_alive(*o) && !(package(*o) && package_of(store, *o).is_some()))
         .flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default())
         .collect();
-    let packages: Vec<Obj> = objs.iter().chain(&taken).copied().filter(|o| package(*o)).collect();
-    incident_to_packages(store, &packages, &[crate::DEPENDENCY])
+    // The ends looked at are every kind of package, a profile among them.
+    let any_package =
+        |o: Obj| store.is_alive(o) && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, archforge_mof::TypeRef::Class(PACKAGE)));
+    let packages: Vec<Obj> = objs.iter().chain(&taken).copied().filter(|o| any_package(*o)).collect();
+    incident_to_packages(store, &packages, &[crate::DEPENDENCY, crate::PACKAGE_IMPORT])
 }
 
 /// What goes along when `objs` are removed, beside what they hold, worked out on the model as it is
-/// so the profile checks before anything goes know it: the dependencies at the packages that go
-/// ([`dependencies_going`], AR-698) and the relationships that go with the classifiers that go, those
+/// so the profile checks before anything goes know it: the dependencies and imports at the
+/// packages that go ([`at_packages_going`], AR-698, AR-592) and the relationships that go with the classifiers that go, those
 /// a package with no parent holds among them, wherever such a relationship is kept ([`going_with`],
 /// AR-806). The stereotype applications on any of it go with it and strand no use.
 pub fn going_along(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let (classes, _) = going_for_constraints(store, objs);
     let classes: Vec<Obj> = classes.into_iter().collect();
-    dependencies_going(store, objs).into_iter().chain(going_with(store, &classes)).collect()
+    at_packages_going(store, objs).into_iter().chain(going_with(store, &classes)).collect()
 }
 
 /// The relationships of every kind ([`is_relationship_kind`]) that [`remove_elements`] takes along
@@ -720,8 +728,8 @@ pub fn going_along(store: &Store, objs: &[Obj]) -> Vec<Obj> {
 /// what it counts among the relationships that went (AR-675), and what the delete dialog says goes
 /// with an element (AR-843). They are those inside what goes, as each element goes with what it
 /// holds, but a nested package goes alone, as it hands what it holds up; those inside what goes
-/// along ([`going_along`]): the dependencies at the packages that go and the relationships of the
-/// classifiers that go; the applications, wherever they are, of the profiles that go, named or
+/// along ([`going_along`]): the dependencies and imports at the packages that go and the
+/// relationships of the classifiers that go; the applications, wherever they are, of the profiles that go, named or
 /// inside a package with no parent that goes; and the extensions of the stereotypes named.
 pub fn relationships_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let alive: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o)).collect();
@@ -862,7 +870,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
 /// operations, literals, primitive types, associations, generalizations, dependencies, interface
 /// realizations, association classes, constraints, generalization sets, template parameters,
-/// profiles, stereotypes and template bindings), each with what it holds (an enumeration its literals, a
+/// profiles, stereotypes, template bindings and package imports), each with what it holds (an enumeration its literals, a
 /// data type or an association class its attributes and operations, an association its ends) and the
 /// diagrams, nodes and lines that show them (`element.remove`, through [`crate::UmlNotation`]). A
 /// nested package hands what it holds up to its parent first, and its diagrams up (owner decision); a
@@ -878,7 +886,9 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// and an association class among them takes its own ([`going_with`]); a package that goes, named or
 /// taken along, takes the dependencies whose client or supplier it is, with their stereotype
 /// applications, never moving such an end onto another element, while a nested package hands up
-/// those it holds whose ends both stay (AR-698, [`incident_to_packages`]); a member's type that goes is
+/// those it holds whose ends both stay (AR-698, [`incident_to_packages`]); such a package takes its
+/// own imports and the imports of it along too, never retargeting one, while a package handed up
+/// keeps its imports and an import removed alone leaves both its packages (AR-592); a member's type that goes is
 /// dropped from what had it, and so is a default that is a literal that goes (AR-126), as the
 /// property's own type would be. An element a constraint names leaves the constraint's elements, and
 /// a constraint left naming none goes too, in the same step (AR-133,
@@ -918,6 +928,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::PROFILE,
         crate::STEREOTYPE,
         crate::TEMPLATE_BINDING,
+        crate::PACKAGE_IMPORT,
     ];
     // Template parameters a binding stands in the way of stay: one it substitutes, or a template's
     // last while a binding names its signature (AR-130). A template going too takes its parameters
@@ -926,10 +937,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     if let Some(refused) = crate::templates::removals_problem(store, &params) {
         return Err(refused);
     }
-    // The dependencies at the packages that go go too (AR-698), as do the relationships of the
+    // The dependencies and imports at the packages that go go too (AR-698, AR-592), as do the relationships of the
     // classifiers that go (AR-806) and everything named here (AR-805), so the uses on any of it
     // strand nothing: what goes along ([`going_along`]), its parts kept for what follows.
-    let incident = dependencies_going(store, objs);
+    let incident = at_packages_going(store, objs);
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);
     let classes: Vec<Obj> = gone_classes.iter().copied().collect();
     let with = going_with(store, &classes);
@@ -997,7 +1008,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let mut doomed: std::collections::BTreeSet<Obj> = roots.flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default()).collect();
     // A dependency whose client or supplier is a package that goes goes with it in the same step,
     // never moved onto another end (AR-698): a package named, or one a package with no parent takes
-    // along. A nested package's own dependencies whose ends both stay are handed up with the rest.
+    // along; so do the imports such a package holds or imports (AR-592). A nested package's own
+    // dependencies whose ends both stay are handed up with the rest.
     // Each goes as a root does, its diagrams among what the bindings are checked against.
     doomed.extend(incident.iter().flat_map(|d| archforge_diagram::within(store, *d).unwrap_or_default()));
     let plan: std::collections::BTreeSet<Obj> = doomed.iter().copied().chain(objs.iter().copied().filter(|o| nested(*o))).collect();
@@ -1015,9 +1027,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     if let Some(refused) = crate::applications::literal_refusal(store, "ids", |o| goes_by(store, objs, &going, o)) {
         return Err(refused);
     }
-    // The dependencies at a package that goes are named first among what goes, so they go before
-    // their ends, those named in the call too, with their constraints and stereotype applications
-    // (AR-698); a classifier's nested classifiers go with it (AR-132), named among what goes so
+    // The dependencies and imports at a package that goes are named first among what goes, so they
+    // go before their ends, those named in the call too, with their constraints and stereotype
+    // applications (AR-698, AR-592); a classifier's nested classifiers go with it (AR-132), named among what goes so
     // their relationships, constraints and sets are worked out as theirs.
     let first: std::collections::BTreeSet<Obj> = incident.iter().copied().collect();
     let mut objs: Vec<Obj> = incident.into_iter().chain(objs.iter().copied().filter(|o| !first.contains(o))).collect();

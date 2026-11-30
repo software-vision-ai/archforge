@@ -748,7 +748,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   import joins already. Show it on a UML structure diagram with `diagram_connect`, from the
   importing package's node to the imported package's, or with `diagram_connect_all`: a dashed line
   with an open arrow at the imported package, labelled «import» or «access», never translated, and
-  with no name. A diagram shows an import once.
+  with no name. A diagram shows an import once. `diagram_disconnect` on an import's line removes
+  the line alone and keeps the import. `element_remove` of an import removes it alone, with its
+  lines: both packages and their members stay. `element_remove` of a package removes, in the same
+  step, the imports it holds and the imports of it, and those of every package it takes along, with
+  their lines, never moving an end onto another package; a package a removed package hands up
+  keeps its imports. `relationships` counts them.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

@@ -1802,7 +1802,8 @@ the model; **Delete from the model…** (⇧⌫) asks first, then deletes it eve
 - Deleting a package deletes the dependencies that start at it or depend on it, and those of
   every package it deletes with it, in the same step; their lines go from every diagram. A
   dependency a package inside another only holds, between elements that stay, moves up with the
-  rest of what it holds.
+  rest of what it holds. The package's imports, and the imports of it, go with it in the same
+  way; a package that moves up keeps its imports.
 - An association class's row in **Models** can be dragged onto a diagram to place its card; where
   the diagram shows both its classes, its line comes too. A diagram may also show the line
   without the card: the line then carries the name at its middle, and Delete on it takes it only
