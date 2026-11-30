@@ -2,7 +2,8 @@
 //! the import held by the importing package with its visibility, as one undo step; every wrong end,
 //! a package importing itself, a visibility that is no import's and a stale revision refused with
 //! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
-//! classifier relationships; the sweep.
+//! classifier relationships; imports removed alone or with their packages, counted, as one undo
+//! step (AR-592); the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -294,6 +295,196 @@ fn imports_are_package_relationships_and_reconnect_takes_none() {
     let Err(EngineError::Failed { error, .. }) = s.execute("uml.relationship.reconnect", &p) else { panic!("{p} is refused") };
     assert_eq!(error.key.as_deref(), Some("relationship"), "{}", error.message);
     assert_eq!(state(&s), before, "nothing changed and no undo step");
+}
+
+/// Removes `ids` through `element.remove`, which must succeed, and gives its answer: every object
+/// that went is counted; one Undo brings the rows back as they were, every id and every import's
+/// ends among them, Redo takes them away again, and the removal made again answers the same.
+fn removal(s: &mut S, ids: &[&str]) -> Json {
+    let p = json!({ "ids": ids });
+    let (before, live) = (snapshot(s), s.doc().alive().count());
+    let answer = s.execute("element.remove", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
+    let after = snapshot(s);
+    assert_eq!(answer["removed"], json!(live - s.doc().alive().count()), "every object that went is counted: {answer}");
+    s.undo().unwrap();
+    assert_eq!(snapshot(s), before, "{p}: one Undo brings everything back");
+    s.redo().unwrap();
+    assert_eq!(snapshot(s), after, "{p}: redone");
+    s.undo().unwrap();
+    assert_eq!(s.execute("element.remove", &p).unwrap().value, answer, "{p}: the same answer after Undo and Redo");
+    answer
+}
+
+/// What a removal's answer counts: the elements and diagrams handed up, the bindings and the
+/// relationships that went.
+fn counts(answer: &Json) -> (u64, u64, u64, u64) {
+    let n = |key: &str| answer[key].as_u64().unwrap_or_else(|| panic!("{key} in {answer}"));
+    (n("moved_elements"), n("moved_diagrams"), n("bindings"), n("relationships"))
+}
+
+/// The relationships removing `ids` takes along beside those named, as the delete dialog and the
+/// Models toast count them before and after (`relationships_going`).
+fn going(s: &S, ids: &[&str]) -> usize {
+    let objs: Vec<archforge_mof::Obj> = ids.iter().map(|id| obj(s, id)).collect();
+    archforge_uml::commands::relationships_going(s.doc(), &objs).len()
+}
+
+/// Whether the element under `id` is in the model.
+fn alive(s: &S, id: &str) -> bool {
+    s.doc().by_uuid(Uuid::parse(id).unwrap()).is_some_and(|o| s.doc().is_alive(o))
+}
+
+/// The element holding the element under `id`.
+fn holder(s: &S, id: &str) -> Option<archforge_mof::Obj> {
+    s.doc().container(obj(s, id)).unwrap().map(|(o, _)| o)
+}
+
+/// The session's model saved as rows and read back into a store of its own.
+fn reread(s: &S) -> S {
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(5000);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    over(st)
+}
+
+/// An import of `imported` held by `importing` with the visibility at `index`, as a loaded
+/// document may hold one.
+fn importing(st: &mut Store, importing: archforge_mof::Obj, imported: archforge_mof::Obj, index: u32) -> archforge_mof::Obj {
+    let i = st.create(PACKAGE_IMPORT).unwrap();
+    st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
+    st.set(i, package_import::VISIBILITY, Value::Enum(index)).unwrap();
+    st.push(importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+    i
+}
+
+/// An import removed alone goes alone: both its packages, their classes and another import of the
+/// same package stay where they were, unchanged. It counts as the one relationship that went, and
+/// takes no other along. One Undo brings it back with its id, held by its importing package, naming
+/// its imported package, with its visibility; the rows read back are the rows (AR-592).
+#[test]
+fn an_import_removed_alone_leaves_both_packages_and_their_members() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let money = run(&mut s, "uml.class.add", json!({ "package": shared, "name": "Money" }));
+    let public = add(&mut s, &sales, &shared, "public");
+    let private = add(&mut s, &billing, &shared, "private");
+    let (was, other) = (stored(&s, obj(&s, &public)), stored(&s, obj(&s, &private)));
+    assert_eq!(going(&s, &[&public]), 0, "named, it takes no other relationship along");
+    let answer = removal(&mut s, &[&public]);
+    assert_eq!(counts(&answer), (0, 0, 0, 1), "{answer}");
+    assert!(!alive(&s, &public), "the import went");
+    for kept in [&sales, &shared, &billing, &order, &money, &private] {
+        assert!(alive(&s, kept), "{kept} stays");
+    }
+    assert_eq!((holder(&s, &order), holder(&s, &money)), (Some(obj(&s, &sales)), Some(obj(&s, &shared))), "the members stay where they were");
+    assert_eq!(stored(&s, obj(&s, &private)), other, "the other import is unchanged");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+    s.undo().unwrap();
+    assert_eq!(stored(&s, obj(&s, &public)), was, "undone, it is back with its id and its ends");
+}
+
+/// A package that goes takes along, in the same step, the imports it holds and the imports of it,
+/// never moving an end onto another package, and an import elsewhere stays unchanged: Sales, the
+/// importing package, goes with its import of Shared and Billing's import of it, its class handed
+/// up; Shared, the imported package, goes with both imports of it, which no longer leaves one
+/// naming nothing. Named beside its package, an import goes once and counts once. The counts are
+/// those the delete dialog says before; each is one undo step bringing back every id and end, and
+/// the rows read back are the rows (AR-592).
+#[test]
+fn a_package_removed_takes_its_imports_and_the_imports_of_it_along_never_retargeted() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let root = holder(&s, &sales);
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let own = add(&mut s, &sales, &shared, "public");
+    let of_sales = add(&mut s, &billing, &sales, "private");
+    let elsewhere = add(&mut s, &billing, &shared, "public");
+    let (ends, was) = (stored(&s, obj(&s, &elsewhere)), snapshot(&s));
+    // The importing package.
+    assert_eq!(going(&s, &[&sales]), 2);
+    let answer = removal(&mut s, &[&sales]);
+    assert_eq!(counts(&answer), (1, 0, 0, 2), "{answer}");
+    assert!(!alive(&s, &sales) && !alive(&s, &own) && !alive(&s, &of_sales), "Sales went with its import and the import of it");
+    assert_eq!(holder(&s, &order), root, "its class is handed up");
+    assert_eq!(stored(&s, obj(&s, &elsewhere)), ends, "the import elsewhere is unchanged");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+    s.undo().unwrap();
+    assert_eq!(snapshot(&s), was);
+    // The imported package.
+    assert_eq!(going(&s, &[&shared]), 2);
+    let answer = removal(&mut s, &[&shared]);
+    assert_eq!(counts(&answer), (0, 0, 0, 2), "{answer}");
+    assert!(!alive(&s, &shared) && !alive(&s, &own) && !alive(&s, &elsewhere), "Shared went with both imports of it");
+    assert!(alive(&s, &sales) && alive(&s, &billing) && alive(&s, &order) && alive(&s, &of_sales), "the importing packages stay");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+    s.undo().unwrap();
+    // Named beside its package, an import goes once, counted once.
+    assert_eq!(going(&s, &[&shared, &own]), 1);
+    assert_eq!(counts(&removal(&mut s, &[&shared, &own])), (0, 0, 0, 2));
+    s.undo().unwrap();
+    assert_eq!(snapshot(&s), was);
+}
+
+/// A package with no parent, as a loaded document may hold, takes along the imports at it and at
+/// every package within it, wherever they are held: one of the package within from a package
+/// outside, one the package within holds, and one of the package itself; an import between two
+/// packages that stay stays. Counted, those the delete dialog says, and one undo step (AR-592).
+#[test]
+fn a_package_with_no_parent_takes_the_imports_at_every_package_within_it_along() {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let [top, other] = [(); 2].map(|_| st.create(archforge_uml::PACKAGE).unwrap());
+    for p in [top, other] {
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    }
+    let [inner, kept] = [top, other].map(|owner| {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.push(owner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        p
+    });
+    let on_inner = importing(&mut st, other, inner, 0);
+    let from_inner = importing(&mut st, inner, other, 1);
+    let on_top = importing(&mut st, other, top, 0);
+    let stays = importing(&mut st, other, kept, 1);
+    let ids = [top, inner, other, kept, on_inner, from_inner, on_top, stays].map(|o| st.uuid(o).unwrap().to_string());
+    let [top, inner, other, kept, on_inner, from_inner, on_top, stays] = ids.each_ref().map(String::as_str);
+    let mut s = over(st);
+    let ends = stored(&s, obj(&s, stays));
+    assert_eq!(going(&s, &[top]), 3, "every import at it and within it");
+    let answer = removal(&mut s, &[top]);
+    assert_eq!(counts(&answer), (0, 0, 0, 3), "{answer}");
+    for gone in [top, inner, on_inner, from_inner, on_top] {
+        assert!(!alive(&s, gone), "{gone} went");
+    }
+    assert!(alive(&s, other) && alive(&s, kept), "the packages outside stay");
+    assert_eq!(stored(&s, obj(&s, stays)), ends, "the import between them is unchanged");
+}
+
+/// A nested package removed hands up what it holds, but its own imports go with it: Billing goes
+/// with its import of Shared and Sales's import of it, while Ledger, which it holds, is handed up
+/// with Ledger's own import, and Sales's import of Ledger stays, both unchanged. Counted as two
+/// relationships and one element handed up, those the delete dialog says, as one undo step
+/// (AR-592).
+#[test]
+fn a_nested_package_handed_up_keeps_its_imports_and_the_one_that_goes_drops_its_own() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let ledger = run(&mut s, "uml.package.add", json!({ "name": "Ledger", "parent": billing }));
+    let root = holder(&s, &billing);
+    let own = add(&mut s, &billing, &shared, "private");
+    let of_billing = add(&mut s, &sales, &billing, "public");
+    let ledgers = add(&mut s, &ledger, &shared, "public");
+    let of_ledger = add(&mut s, &sales, &ledger, "private");
+    let ends = [&ledgers, &of_ledger].map(|i| stored(&s, obj(&s, i)));
+    assert_eq!(going(&s, &[&billing]), 2);
+    let answer = removal(&mut s, &[&billing]);
+    assert_eq!(counts(&answer), (1, 0, 0, 2), "{answer}");
+    assert!(!alive(&s, &billing) && !alive(&s, &own) && !alive(&s, &of_billing), "Billing went with its import and the import of it");
+    assert_eq!(holder(&s, &ledger), root, "Ledger is handed up");
+    assert_eq!([&ledgers, &of_ledger].map(|i| stored(&s, obj(&s, i))), ends, "Ledger's import and the import of it stay unchanged");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
 }
 
 /// The sweep over a model with an import: no command panics, takes too long or changes anything
