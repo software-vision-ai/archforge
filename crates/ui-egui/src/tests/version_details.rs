@@ -899,7 +899,7 @@ fn sided(id: Uuid, before: Option<ElementCard>, after: Option<ElementCard>, fiel
 
 /// The sides of an element called `name` on both sides of the comparison.
 fn both_sides(id: Uuid, name: &str) -> Result<Option<ElementSides>, String> {
-    let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), made: false };
+    let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), made: false, worded_by: None };
     Ok(Some(sided(id, Some(card.clone()), Some(card), Vec::new())))
 }
 
@@ -1151,7 +1151,7 @@ fn related_link(id: Uuid) -> String {
 /// Lands the sides of the open shop as connected to `related`.
 fn land_related(h: &mut Harness<'static, Shell>, key: Compared, related: Vec<Uuid>) {
     let id = h.state().versions.element.as_ref().unwrap().row.id;
-    let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some("shop".into()), made: false };
+    let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some("shop".into()), made: false, worded_by: None };
     let lists = Arc::new(CardLists { related, ..Default::default() });
     landed(h, id, key, Ok(Some(ElementSides { lists, ..sided(id, Some(card.clone()), Some(card), Vec::new()) })));
     h.run_steps(1);
@@ -2916,7 +2916,7 @@ fn an_empty_result_and_two_versions_alike_are_said() {
 
 /// A side of `name`, a schema.
 fn schema(name: &str) -> Option<ElementCard> {
-    Some(ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), made: false })
+    Some(ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), made: false, worded_by: None })
 }
 
 /// A field of the enumeration-typed Aggregation with these values.
@@ -2991,7 +2991,7 @@ fn what_differs_is_marked_with_a_sign_and_a_tint() {
         assert_eq!((named(h, "Package, was, Changed"), named(h, "Package, is, Changed")), (1, 1), "a rename: {:?}", painted(h));
         assert_eq!((painted_times(h, "\u{2212}"), painted_times(h, "+")), (1, 1));
         assert!(filled(h, &format!("{BEFORE}.name"), p.danger_tint) && filled(h, &format!("{AFTER}.name"), p.green_tint));
-        let entity = Some(ElementCard { class: archforge_mof::toy::CLASS, name: Some("kept".into()), made: false });
+        let entity = Some(ElementCard { class: archforge_mof::toy::CLASS, name: Some("kept".into()), made: false, worded_by: None });
         landed(h, id, key, Ok(Some(sided(id, schema("kept"), entity, Vec::new()))));
         assert_eq!((named(h, "Package, kept, Changed"), named(h, "Class, kept, Changed")), (1, 1), "a new kind");
     });
@@ -3041,7 +3041,7 @@ fn the_summary_counts_and_says_each_difference() {
         let fields = vec![aggregation.clone(), same];
         landed(h, id, key.clone(), Ok(Some(sided(id, schema("kept"), schema("kept"), fields))));
         says(h, "1 value changed", &format!("Aggregation changed from Not set to Shared. {MARKED}"));
-        let entity = Some(ElementCard { class: archforge_mof::toy::CLASS, name: None, made: false });
+        let entity = Some(ElementCard { class: archforge_mof::toy::CLASS, name: None, made: false, worded_by: None });
         landed(h, id, key, Ok(Some(sided(id, schema("was"), entity, vec![aggregation]))));
         let said = "The name changed from was to Unnamed. The kind changed from Package to Class. Aggregation changed from Not set to Shared.";
         says(h, "3 values changed", &format!("{said} {MARKED}"));
@@ -3124,7 +3124,15 @@ fn listed(id: Uuid, name: &str, lists: CardLists) -> Result<Option<ElementSides>
 
 /// A list of `kind` holding rows that say each `(words, change)`.
 fn list(kind: ListKind, rows: Vec<(Named, Option<ChangeKind>)>) -> CardList {
-    let row = |(name, change)| ListRow { id: Uuid([7; 16]), class: archforge_mof::toy::CLASS, name, to: None, note: String::new(), change };
+    let row = |(name, change)| ListRow {
+        id: Uuid([7; 16]),
+        class: archforge_mof::toy::CLASS,
+        name,
+        to: None,
+        note: String::new(),
+        change,
+        worded_by: None,
+    };
     CardList { kind, rows: rows.into_iter().map(row).collect() }
 }
 
@@ -3193,7 +3201,7 @@ fn a_relationship_reads_as_what_it_joins_to() {
         let (id, key) = element_open(h, host);
         let row = |class, name: &str, to: Named, change| {
             let note = if name.is_empty() { String::new() } else { " [1..*]".to_owned() };
-            ListRow { id: Uuid([9; 16]), class, name: Named::Said(name.into()), to: Some((None, to)), note, change }
+            ListRow { id: Uuid([9; 16]), class, name: Named::Said(name.into()), to: Some((None, to)), note, change, worded_by: None }
         };
         let side = |far: Named| {
             let rows = vec![
@@ -3219,7 +3227,7 @@ fn a_relationship_reads_as_what_it_joins_to() {
 fn an_element_reads_in_its_notations_words() {
     in_both(|h, host| {
         let (id, key) = element_open(h, host);
-        let line = |name: &str| Some(ElementCard { class: archforge_mof::toy::CLASS, name: Some(name.into()), made: true });
+        let line = |name: &str| Some(ElementCard { class: archforge_mof::toy::CLASS, name: Some(name.into()), made: true, worded_by: None });
         let rows = |words: &str| vec![list(ListKind::Features(archforge_mof::toy::PROPERTY), vec![(Named::Made(words.into()), None)])];
         let lists = CardLists { before: rows("a → b"), after: rows("c → b"), ..CardLists::default() };
         landed(h, id, key, Ok(Some(ElementSides { lists: Arc::new(lists), ..sided(id, line("a → b"), line("c → b"), Vec::new()) })));

@@ -10,7 +10,7 @@ use super::{related, summary};
 use crate::Shell;
 use crate::explorer::scroll_tree;
 use crate::i18n::{fmt, tr};
-use crate::model_words::{kind_label, literal_label, property_label};
+use crate::model_words::{kind_label_by, literal_label, property_label};
 use crate::notation_ui::{NotationUi, of_class};
 use crate::settings::control;
 use crate::ux::{self, Palette, types};
@@ -118,7 +118,7 @@ fn card(shell: &mut Shell, clip: &egui::Ui, p: &Palette, universe: &Universe, (b
     }
     let x = line.left() + INSET - MARK + if marked { MARK } else { 0.0 };
     let name = card.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed"));
-    let kind = kind_label(shell.notation_uis, universe, card.class);
+    let kind = kind_label_by(shell.notation_uis, universe, card.class, card.worded_by);
     let room = Some((line.right() - 8.0 - x).max(0.0));
     ux::text(&paint, pos2(x, line.top() + 4.0), &kind.to_uppercase(), types::EYEBROW_SMALL, p.text_secondary, room);
     ux::text(&paint, pos2(x, line.top() + 19.0), &name, types::SECTION, p.text, room);
@@ -209,7 +209,7 @@ fn heading(uis: &[&'static dyn NotationUi], kind: ListKind) -> String {
 /// relationship by what it joins to as well, and what isn't there is said to be missing, in words.
 /// A kind is said as the notations of `uis` say it.
 fn row_words(uis: &[&'static dyn NotationUi], universe: &Universe, kind: ListKind, row: &ListRow) -> String {
-    let name = said(&row.name).unwrap_or_else(|| kind_label(uis, universe, row.class));
+    let name = said(&row.name).unwrap_or_else(|| kind_label_by(uis, universe, row.class, row.worded_by));
     match &row.to {
         Some((_, to)) if kind == ListKind::Relationships => {
             let to = said(to).unwrap_or_else(|| tr("Unnamed"));

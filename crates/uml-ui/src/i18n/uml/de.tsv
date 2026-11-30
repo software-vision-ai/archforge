@@ -65,6 +65,7 @@ str	refusal	a qualifier	ein Qualifizierer
 str	refusal	a template parameter	ein Template-Parameter
 str	refusal	a generalization set	eine Generalisierungsmenge
 str	refusal	an association end	ein Assoziationsende
+str	refusal	a package import	ein Paketimport
 str		Literals carry no skills	Literale tragen keine Skills
 str		Built-in types carry no skills	Eingebaute Typen tragen keine Skills
 str		Types keeps the built-in types, so it stays while it holds them	Types enthält die eingebauten Typen und bleibt daher, solange es sie enthält
@@ -481,11 +482,14 @@ str		Association	Assoziation
 str		Composite	Komposition
 str		Dependency	Abhängigkeit
 str		Package import	Paketimport
+str		Package access	Paketzugriff
 str		The other end has an aggregation already: only the part's end has one.	Das andere Ende hat bereits eine Aggregation: Nur das Ende des Teils hat eine.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Das Ganze einer Komposition lässt höchstens eins zu: Setzen Sie zuerst die Multiplizität des anderen Endes auf 1 oder 0..1.
 str		This end is a composition's whole, which allows one at most.	Dieses Ende ist das Ganze einer Komposition, das höchstens eins zulässt.
 str		The whole's end of an aggregation or composition is not navigable.	Das Ende des Ganzen einer Aggregation oder Komposition ist nicht navigierbar.
 str		Dependency · model	Abhängigkeit · Modell
+str		Package import · model	Paketimport · Modell
+str		Package access · model	Paketzugriff · Modell
 str		Directed association	Gerichtete Assoziation
 str		Relationship kinds	Beziehungsarten
 str		Shared	Geteilt
@@ -699,6 +703,8 @@ str		Navigable	Navigierbar
 str		On this association · {n}	An dieser Assoziation · {n}
 str		On this association class · {n}	Auf dieser Assoziationsklasse · {n}
 str		On this dependency · {n}	An dieser Abhängigkeit · {n}
+str		On this package import · {n}	An diesem Paketimport · {n}
+str		On this package access · {n}	An diesem Paketzugriff · {n}
 str		On this generalization · {n}	An dieser Generalisierung · {n}
 str		On this interface realization · {n}	An dieser Schnittstellenrealisierung · {n}
 str		Only a class implements an interface	Nur eine Klasse implementiert eine Schnittstelle
@@ -713,6 +719,8 @@ str		This association	Diese Assoziation
 str		This association class	Diese Assoziationsklasse
 str		This class realizes that interface already	Diese Klasse realisiert diese Schnittstelle bereits
 str		This dependency	Diese Abhängigkeit
+str		This package import	Dieser Paketimport
+str		This package access	Dieser Paketzugriff
 str		This generalization	Diese Generalisierung
 str		This interface realization	Diese Schnittstellenrealisierung
 str		To	Nach
