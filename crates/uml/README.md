@@ -144,7 +144,13 @@ its revision and kept ends checked, changes nothing in the model and is selected
 `package_relationships::{specs, IMPORT_VISIBILITIES}`): a package imports another package of the model, publicly
 (`«import»`) or privately (`«access»`), the visibility required and none other, only on the `expected_revision` read
 (`StaleRevision` otherwise); the PackageImport is held by the importing package (`Namespace::packageImport`), selected,
-one undo step, and answered with its id, both packages and its visibility; any other end refused as a dependency's is
+one undo step, and answered with its id, both packages and its visibility; an import of the two packages in that order already,
+matched as a dependency is (`matches::Kind::PackageImport`, each candidate's `detail` its `visibility`; AR-602) whatever
+its visibility, is reused rather than repeated, as Archforge's rule, not UML's, its visibility never overwritten: one is
+selected (`selected`), several give `choiceRequired` until `existing` names one, a stale choice refused as
+`Reason::StaleChoice`, each with nothing changed and no undo step, and none adds one (`created`), every result with `id`,
+`outcome` and `candidates` as `uml.dependency.add`'s and, for an import selected or added, its packages and visibility;
+any other end refused as a dependency's is
 (`relations::model_end`: `Reason::WrongEnd`, `UmlOwn`, outside the model), a package importing itself as
 `Reason::Itself`; imports are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
 commands take none; `element.remove` (AR-592) removes an import alone, both its packages and their members staying, and a

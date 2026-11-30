@@ -4,7 +4,8 @@
 //! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
 //! classifier relationships; drawn on a structure diagram as dashed open arrows labelled «import»
 //! or «access», once each (AR-591); imports removed alone or with their packages, counted, as one
-//! undo step, their lines going with them, while a line removed keeps its import (AR-592); the
+//! undo step, their lines going with them, while a line removed keeps its import (AR-592); an
+//! import added again between the same two packages reused rather than repeated (AR-602); the
 //! sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -125,8 +126,15 @@ fn a_public_and_a_private_import_are_held_by_the_importer_as_one_undo_step_each(
         let id = out["id"].as_str().unwrap().to_string();
         assert_eq!(
             out,
-            json!({ "id": id, "importing_package": importing, "imported_package": imported, "visibility": visibility }),
-            "{visibility}: its id, ends and visibility"
+            json!({
+                "id": id,
+                "importing_package": importing,
+                "imported_package": imported,
+                "visibility": visibility,
+                "outcome": "created",
+                "candidates": [],
+            }),
+            "{visibility}: its id, ends and visibility, added"
         );
         let (i, importer, target) = (obj(&s, &id), obj(&s, importing), obj(&s, imported));
         assert_eq!(s.doc().class_of(i).unwrap(), PACKAGE_IMPORT);
@@ -809,7 +817,13 @@ fn a_change_onto_another_imports_packages_or_a_wrong_end_is_refused_with_nothing
     }
     let p = change(&s, &first, json!({ "importing_package": shared, "imported_package": sales }));
     assert!(s.execute("uml.package-import.set", &p).is_ok(), "the other way round is another import");
-    let again = add(&mut s, &shared, &sales, "public");
+    // A loaded document may repeat an import, which no command does now (AR-602).
+    let mut st = read_back(&s);
+    let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (from, to) = (at(&st, &shared), at(&st, &sales));
+    let again = importing(&mut st, from, to, 0);
+    let again = st.uuid(again).unwrap().to_string();
+    let mut s = over(st);
     let p = change(&s, &again, json!({ "visibility": "private" }));
     assert_eq!(s.execute("uml.package-import.set", &p).unwrap().value["visibility"], "private", "its ends kept, a repeat allowed");
 }
@@ -954,4 +968,172 @@ fn a_change_that_moves_no_end_leaves_a_loaded_stale_line_as_it_is() {
     assert!(s.doc().is_alive(e), "the line kept");
     assert_eq!(s.doc().get(e, archforge_diagram::edge::TARGET).unwrap(), Value::Ref(other), "drawn as it was");
     assert_eq!(s.undo_label(), Some("Set package import"), "the visibility changed");
+}
+
+/// The import `i` from `importing` to `imported` as a candidate of `uml.package-import.add`: its
+/// id, no name, its two packages and its visibility as the detail (AR-602).
+fn candidate(i: &str, importing: &str, imported: &str, visibility: Json) -> Json {
+    json!({ "id": i, "name": "", "importing_package": importing, "imported_package": imported, "detail": { "visibility": visibility } })
+}
+
+/// An import added again between the same two packages in the same order returns the one there
+/// is, selected and answered as it is, as the outcome `selected` with it as its only candidate:
+/// nothing in the model changes and no undo step is added, its visibility kept though the other one
+/// is asked; choosing it under `existing` does the same (AR-602).
+#[test]
+fn an_import_added_again_is_selected_as_it_is_with_nothing_changed_and_no_undo_step() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut s, &sales, &shared, "public");
+    let selected = json!({
+        "id": first,
+        "importing_package": sales,
+        "imported_package": shared,
+        "visibility": "public",
+        "outcome": "selected",
+        "candidates": [candidate(&first, &sales, &shared, json!("public"))],
+    });
+    for (visibility, existing) in [("private", Json::Null), ("public", Json::Null), ("private", json!(first))] {
+        run(&mut s, "view.select", json!({ "ids": [] }));
+        let before = state(&s);
+        let mut p = import(&s, &sales, &shared, visibility);
+        p["existing"] = existing.clone();
+        let out = s.execute("uml.package-import.add", &p).unwrap().value;
+        assert_eq!(out, selected, "{visibility}, existing {existing}: the one there is, as it is");
+        assert_eq!(state(&s), before, "{visibility}, existing {existing}: nothing changed and no undo step");
+        assert_eq!(s.view().selection, [obj(&s, &first)], "{visibility}, existing {existing}: selected");
+    }
+}
+
+/// No import joins the two packages in that order, so one is added as before: the other way round
+/// and a dependency of the same two are no match, `existing` sent as null too, and neither kind
+/// takes the other's relationship for its own. Each is one undo step, with the outcome `created`
+/// and no candidates (AR-602).
+#[test]
+fn the_other_way_round_or_a_dependency_of_the_same_two_is_no_match() {
+    use archforge_uml::matches::Kind;
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut s, &sales, &shared, "public");
+    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": shared, "supplier": sales }));
+    let (i, d) = (obj(&s, &first), obj(&s, &dependency));
+    assert_eq!(Kind::PackageImport.ends(s.doc(), i), Some((obj(&s, &sales), obj(&s, &shared))), "an import's ends in order");
+    assert_eq!((Kind::PackageImport.ends(s.doc(), d), Kind::Dependency.ends(s.doc(), i)), (None, None), "neither is the other kind");
+    let mut p = import(&s, &shared, &sales, "public");
+    p["existing"] = Json::Null;
+    let out = s.execute("uml.package-import.add", &p).unwrap().value;
+    assert_eq!((&out["outcome"], &out["candidates"]), (&json!("created"), &json!([])), "{out}");
+    assert_ne!(out["id"], json!(first), "a new import");
+    assert_eq!(s.undo_label(), Some("Add package import"));
+    assert_eq!(stored(&s, obj(&s, out["id"].as_str().unwrap())).2, Value::Ref(obj(&s, &sales)), "the other way round");
+}
+
+/// Several imports joining the two packages in that order, as a loaded document may hold them, give
+/// the outcome `choiceRequired` with a null id and every candidate with its visibility, null for one
+/// no import takes, with nothing changed, the selection included, and no undo step; `existing` then
+/// picks one, selected as it is with nothing changed either, its reply listing it alone; the
+/// imports are never merged (AR-602).
+#[test]
+fn several_imports_need_a_choice_and_existing_picks_one_with_nothing_changed() {
+    let mut built = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut built, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut built, &sales, &shared, "public");
+    let mut st = read_back(&built);
+    let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (from, to) = (at(&st, &sales), at(&st, &shared));
+    let [private, protected] = [1, 2].map(|index| {
+        let i = importing(&mut st, from, to, index);
+        st.uuid(i).unwrap().to_string()
+    });
+    let mut s = over(st);
+    run(&mut s, "view.select", json!({ "ids": [sales] }));
+    let before = state(&s);
+    let all = json!([
+        candidate(&first, &sales, &shared, json!("public")),
+        candidate(&private, &sales, &shared, json!("private")),
+        candidate(&protected, &sales, &shared, Json::Null),
+    ]);
+    let p = import(&s, &sales, &shared, "public");
+    let ask = s.execute("uml.package-import.add", &p).unwrap().value;
+    assert_eq!(ask, json!({ "id": null, "outcome": "choiceRequired", "candidates": all }));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    assert_eq!(s.view().selection, [obj(&s, &sales)], "the selection kept");
+    for (picked, visibility) in [(&private, json!("private")), (&protected, Json::Null)] {
+        let mut p = import(&s, &sales, &shared, "public");
+        p["existing"] = json!(picked);
+        let out = s.execute("uml.package-import.add", &p).unwrap().value;
+        let alone = candidate(picked, &sales, &shared, visibility.clone());
+        let want = json!({
+            "id": picked,
+            "importing_package": sales,
+            "imported_package": shared,
+            "visibility": visibility,
+            "outcome": "selected",
+            "candidates": [alone],
+        });
+        assert_eq!(out, want, "{picked} selected as it is, alone");
+        assert_eq!(state(&s), before, "{picked}: picked with nothing changed and no undo step");
+        assert_eq!(s.view().selection, [obj(&s, picked)]);
+    }
+}
+
+/// A choice under `existing` that no longer joins the two packages in that order, removed or
+/// changed since, or that never did, a package or no id at all, is refused as a stale choice under
+/// `existing`, naming the ids of the imports that join them now, none when none does, with nothing
+/// changed and nothing added; another is never picked in its place (AR-602).
+#[test]
+fn a_stale_import_choice_is_refused_naming_the_current_candidates_with_nothing_changed() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut s, &sales, &shared, "public");
+    let other = add(&mut s, &billing, &shared, "private");
+    let gone = add(&mut s, &shared, &sales, "public");
+    run(&mut s, "element.remove", json!({ "ids": [gone] }));
+    // Sales to Billing, then changed to Billing to Sales: its id lives on, its pair not.
+    let moved = add(&mut s, &sales, &billing, "private");
+    let p = change(&s, &moved, json!({ "importing_package": billing, "imported_package": sales }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    run(&mut s, "view.select", json!({ "ids": [sales] }));
+    let cases = [
+        (&sales, &shared, gone.as_str(), vec![first.clone()], "Sales to Shared"),
+        (&sales, &shared, other.as_str(), vec![first.clone()], "Sales to Shared"),
+        (&sales, &billing, moved.as_str(), vec![], "Sales to Billing"),
+        (&sales, &shared, sales.as_str(), vec![first.clone()], "Sales to Shared"),
+        (&sales, &shared, "no id", vec![first.clone()], "Sales to Shared"),
+        (&shared, &sales, gone.as_str(), vec![], "Shared to Sales"),
+    ];
+    for (importing, imported, existing, now, between) in cases {
+        let before = state(&s);
+        let mut p = import(&s, importing, imported, "public");
+        p["existing"] = json!(existing);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some("existing"), "{p}");
+        let candidates = now.iter().map(|id| id.as_str().into()).collect();
+        assert_eq!(error.reason, Some(Reason::StaleChoice { candidates }), "{p}");
+        let says = if now.is_empty() { "none does now".to_string() } else { format!("those that do now: {}", now.join(", ")) };
+        assert!(error.message.contains(&format!("is no package import from {between}; {says}")), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p} changed nothing");
+        assert_eq!(s.view().selection, [obj(&s, &sales)], "{p}: the selection kept");
+    }
+}
+
+/// Every check a new import meets comes before the match: another revision and a package importing
+/// itself are refused though an import of the two exists and is chosen, with nothing changed
+/// (AR-602).
+#[test]
+fn an_import_that_would_be_refused_is_refused_though_a_match_exists() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut s, &sales, &shared, "public");
+    let mut stale = import(&s, &sales, &shared, "public");
+    stale["expected_revision"]["revision"] = json!(0);
+    let mut itself = import(&s, &sales, &sales, "public");
+    stale["existing"] = json!(first);
+    itself["existing"] = json!(first);
+    for (p, key) in [(stale, "expected_revision"), (itself, "imported_package")] {
+        let before = state(&s);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-import.add", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some(key), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p} changed nothing");
+    }
 }

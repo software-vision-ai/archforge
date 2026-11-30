@@ -7,16 +7,15 @@
 //! ordinary dependency, though its ends are the same. Reusing a repeat is this product's rule, not
 //! UML's, which allows parallel relationships.
 //!
-//! A dependency is the only kind matched so far. The matching is written to be shared: the package
-//! import and merge (AR-602, AR-611) are to add their kinds here, each candidate with its own
-//! `detail`.
+//! A dependency and a package import (AR-602) are the kinds matched so far, each candidate with its
+//! own `detail`; the package merge (AR-611) is to add its kind here.
 
 use archforge_engine::CommandError;
-use archforge_mof::{Obj, Store, Value};
+use archforge_mof::{Obj, PropId, Store, Value};
 use serde_json::{Map, Value as Json, json};
 
 use crate::commands::{name_of, uuid_of};
-use crate::{DEPENDENCY, dependency};
+use crate::{DEPENDENCY, PACKAGE_IMPORT, dependency, package_import};
 
 /// The kind of relationship a repeat is matched for; a kind is matched only by exactly its own
 /// metaclass.
@@ -25,6 +24,9 @@ pub enum Kind {
     /// An ordinary dependency, client to supplier: exactly the metaclass Dependency, of one client
     /// and one supplier.
     Dependency,
+    /// A package import, the importing package to the imported one, public or private alike
+    /// (AR-602).
+    PackageImport,
 }
 
 impl Kind {
@@ -39,30 +41,51 @@ impl Kind {
                 }
                 Some((only_live(store, r, dependency::CLIENT)?, only_live(store, r, dependency::SUPPLIER)?))
             }
+            // The importing package holds the import, which names the package it imports.
+            Kind::PackageImport => {
+                if store.class_of(r).ok() != Some(PACKAGE_IMPORT) {
+                    return None;
+                }
+                crate::figures::ends(store, r)
+            }
         }
     }
 
-    /// The property by which a relationship of this kind refers to its from end, its client's for a
-    /// dependency: the only references through which a match can be found.
-    fn source_prop(self) -> archforge_mof::PropId {
+    /// The end of the pair `from` to `to` that a relationship of this kind names, and the property
+    /// it names it by: a dependency's client, and an import's imported package, the importing one
+    /// holding the import. Those references are the only ones through which a match is found.
+    fn found_through(self, from: Obj, to: Obj) -> (Obj, PropId) {
         match self {
-            Kind::Dependency => dependency::CLIENT,
+            Kind::Dependency => (from, dependency::CLIENT),
+            Kind::PackageImport => (to, package_import::IMPORTED_PACKAGE),
         }
     }
 
     /// What else tells a candidate of this kind apart, beside its name and ends: nothing for a
-    /// dependency, so the store and the relationship go unread until a kind with more to tell is
-    /// added.
-    fn detail(self, _store: &Store, _r: Obj) -> Map<String, Json> {
+    /// dependency; an import's visibility, `public` or `private`, null for one no import takes, as
+    /// only a project edited by hand holds.
+    fn detail(self, store: &Store, r: Obj) -> Map<String, Json> {
         match self {
             Kind::Dependency => Map::new(),
+            Kind::PackageImport => {
+                let visibility = crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| Json::from(v.literal()));
+                Map::from_iter([("visibility".to_string(), visibility)])
+            }
+        }
+    }
+
+    /// The kind as a refusal names it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Kind::Dependency => "dependency",
+            Kind::PackageImport => "package import",
         }
     }
 }
 
 /// The one live element `o` lists under `prop`; none when it lists no live one or more than one,
 /// read only as far as the second.
-fn only_live(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn only_live(store: &Store, o: Obj, prop: PropId) -> Option<Obj> {
     let values = store.list(o, prop).ok()?;
     let mut live = values.iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x));
     match (live.next(), live.next()) {
@@ -74,10 +97,11 @@ fn only_live(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> 
 /// The live relationships of `kind` that join `from` to `to`, in that order, each once and in a
 /// stable order; none when nothing does. Only identities count, never names.
 pub fn existing_matches(store: &Store, kind: Kind, from: Obj, to: Obj) -> Vec<Obj> {
+    let (end, by) = kind.found_through(from, to);
     let mut out: Vec<Obj> = store
-        .referrers(from)
+        .referrers(end)
         .into_iter()
-        .filter(|(_, prop)| *prop == kind.source_prop())
+        .filter(|(_, prop)| *prop == by)
         .map(|(r, _)| r)
         .filter(|r| store.is_alive(*r) && kind.ends(store, *r) == Some((from, to)))
         .collect();

@@ -744,8 +744,24 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   naming its parameter, as for a dependency; UML's own library and its metaclasses are refused
   as UML's own; and a package cannot import itself. The importing package holds the import; the new import is
   selected and is one undo step. It answers the import's `id`, `importing_package`,
-  `imported_package` and `visibility`. Each call adds an import, also between two packages one
-  import joins already. Show it on a UML structure diagram with `diagram_connect`, from the
+  `imported_package` and `visibility`, with `outcome` and `candidates` as for a dependency. An
+  import that already joins the importing package to the imported package, in that order, is
+  reused, never repeated: this is a change from earlier versions, where each call added an import.
+  The match is by the two packages' ids in that order, whatever the visibility: the other way
+  round and a dependency of the same two packages are no match. Every check comes first, the
+  revision included. With none, the import is added (`"outcome": "created"`, no candidates). With
+  one, that one is answered as it is and selected (`"selected"`, it alone as the candidate):
+  nothing in the model changes, no undo step is added, and its visibility stays as it is though
+  the call asks for the other one, so read `visibility` in the answer and change it with
+  `uml_package_import_set` when that is the aim. With several, as a project from an earlier
+  version may hold, nothing changes and `id` is null (`"choiceRequired"`): call again with
+  `existing` set to the id of the candidate to use. Each candidate has its `id`, an empty `name`,
+  `importing_package`, `imported_package` and `detail` with its `visibility`, `public` or
+  `private`, or null for one no import takes, which only a project edited by hand holds; such an
+  import answers a null `visibility` too. An `existing` that was removed or changed since, or never
+  joined the two, is refused under `existing`, naming the ids of those that join them now, and
+  another is never picked in its place, as for a dependency. Reusing an import rather than
+  repeating it is Archforge's rule, not UML's. Show it on a UML structure diagram with `diagram_connect`, from the
   importing package's node to the imported package's, or with `diagram_connect_all`: a dashed line
   with an open arrow at the imported package, labelled «import» or «access», never translated, and
   with no name. A diagram shows an import once. `diagram_disconnect` on an import's line removes
@@ -756,7 +772,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   keeps its imports. `relationships` counts them. `uml_package_import_set` changes the import
   `relationship` in place, keeping its id: its `visibility`, its `importing_package`, which then
   holds it instead, and its `imported_package`, each left out kept, with the same checks as when
-  adding; it needs `expected_revision` likewise, and answers as `uml_package_import_add` does. When
+  adding; it needs `expected_revision` likewise, and answers the import's `id`,
+  `importing_package`, `imported_package` and `visibility`, as `uml_package_import_add` does, with
+  no `outcome` or `candidates`. When
   an end moves, its line stays on a diagram only when that diagram shows both its packages, and
   follows them there; a diagram that does not show both loses that line alone. A change that moves
   no end leaves its lines as they are. An import a project holds with an end that is no package
