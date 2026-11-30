@@ -41,6 +41,9 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	Esta conexión ya existe: el acceso a paquete {import}. Selecciona la relación existente.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une. Vuelve a elegir entre las que sí los unen. No se ha cambiado nada.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une, y ahora ninguna los une. No se ha cambiado nada.
+str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Esta fusión cerraría un ciclo de fusiones: {route}. Un paquete nunca se fusiona consigo mismo, ni directamente ni a través de otros. No se ha cambiado nada.
+str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} contiene {receiving}, y un paquete no puede fusionar un paquete que lo contiene. Elige un paquete que no contenga {receiving}. No se ha cambiado nada.
+str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contiene {merged}, y un paquete no puede fusionar un paquete que contiene. Elige un paquete fuera de {receiving}. No se ha cambiado nada.
 str		Several dependencies already join these two elements in this direction, so none was added.	Varias dependencias ya unen estos dos elementos en esta dirección, así que no se ha añadido ninguna.
 str		No package is given. Give its id.	No se ha indicado ningún paquete. Indica su identificador.
 str		{name} is not a package.	{name} no es un paquete.
@@ -490,6 +493,7 @@ str		Association	Asociación
 str		Composite	Compuesta
 str		Dependency	Dependencia
 str		Package import	Importación de paquete
+str		Package merge	Fusión de paquetes
 str		Package access	Acceso a paquete
 str		The other end has an aggregation already: only the part's end has one.	El otro extremo ya tiene una agregación: solo la tiene el extremo de la parte.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	El todo de una composición admite uno como máximo: establezca primero la multiplicidad del otro extremo en 1 o 0..1.

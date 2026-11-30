@@ -41,6 +41,9 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketzugriff {import}. Wählen Sie die bestehende Beziehung aus.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr. Wählen Sie erneut unter denen, die sie verbinden. Es wurde nichts geändert.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr, und keine andere tut es jetzt. Es wurde nichts geändert.
+str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: {route}. Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert.
+str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} enthält {receiving}, und ein Paket kann kein Paket verschmelzen, das es enthält. Wählen Sie ein Paket, das {receiving} nicht enthält. Es wurde nichts geändert.
+str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} enthält {merged}, und ein Paket kann kein Paket verschmelzen, das es selbst enthält. Wählen Sie ein Paket außerhalb von {receiving}. Es wurde nichts geändert.
 str		Several dependencies already join these two elements in this direction, so none was added.	Mehrere Abhängigkeiten verbinden diese beiden Elemente bereits in dieser Richtung, daher wurde keine hinzugefügt.
 str		No package is given. Give its id.	Es ist kein Paket angegeben. Geben Sie seine ID an.
 str		{name} is not a package.	{name} ist kein Paket.
@@ -490,6 +493,7 @@ str		Association	Assoziation
 str		Composite	Komposition
 str		Dependency	Abhängigkeit
 str		Package import	Paketimport
+str		Package merge	Paketverschmelzung
 str		Package access	Paketzugriff
 str		The other end has an aggregation already: only the part's end has one.	Das andere Ende hat bereits eine Aggregation: Nur das Ende des Teils hat eine.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Das Ganze einer Komposition lässt höchstens eins zu: Setzen Sie zuerst die Multiplizität des anderen Endes auf 1 oder 0..1.

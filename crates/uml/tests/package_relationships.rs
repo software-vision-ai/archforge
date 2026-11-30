@@ -651,15 +651,16 @@ fn a_line_removed_keeps_its_import_and_an_import_removed_takes_its_line() {
     assert_eq!(state(&s).0, before.0, "undone, the line is back");
 }
 
-/// The sweep over a model with an import: no command panics, takes too long or changes anything
-/// when it refuses.
+/// The sweep over a model with an import and a merge (AR-610): no command panics, takes too long
+/// or changes anything when it refuses.
 #[test]
 fn the_sweep_over_a_model_with_an_import_finds_nothing() {
     let mut s = session();
     let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     let i = add(&mut s, &sales, &shared, "private");
-    let calls = sweep_with(&mut s, &[sales.as_str(), shared.as_str(), order.as_str(), i.as_str(), "not-an-id"], |st| {
+    let m = merge(&mut s, &shared, &sales);
+    let calls = sweep_with(&mut s, &[sales.as_str(), shared.as_str(), order.as_str(), i.as_str(), m.as_str(), "not-an-id"], |st| {
         let (tables, junctions) = tables();
         format!("{:?}", archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap())
     })
@@ -1136,4 +1137,178 @@ fn an_import_that_would_be_refused_is_refused_though_a_match_exists() {
         assert_eq!(error.key.as_deref(), Some(key), "{p}: {}", error.message);
         assert_eq!(state(&s), before, "{p} changed nothing");
     }
+}
+
+/// The parameters of `uml.package-merge.add` from `receiving` to `merged`, on the revision `s` is
+/// at (AR-610).
+fn merging(s: &S, receiving: &str, merged: &str) -> Json {
+    json!({ "receiving_package": receiving, "merged_package": merged, "expected_revision": token(s) })
+}
+
+/// `receiving` merges `merged`, which must succeed, and gives the merge's id.
+fn merge(s: &mut S, receiving: &str, merged: &str) -> String {
+    let p = merging(s, receiving, merged);
+    run(s, "uml.package-merge.add", p)
+}
+
+/// The merge from `receiving` to `merged`, which must be refused with nothing changed and no undo
+/// step, refused under `merged_package` with the reason it gives and its message.
+fn merge_refused(s: &mut S, receiving: &str, merged: &str) -> (Option<Reason>, String) {
+    let before = state(s);
+    let p = merging(s, receiving, merged);
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.add", &p) else { panic!("{p} is refused") };
+    assert_eq!(state(s), before, "{p}: nothing changed and no undo step");
+    assert_eq!(error.key.as_deref(), Some("merged_package"), "{p}: {}", error.message);
+    (error.reason, error.message)
+}
+
+/// A merge violation of `rule` shown by the packages of `route`, by their paths.
+fn violation(rule: &'static str, route: &[&str]) -> Option<Reason> {
+    Some(Reason::MergeViolation { rule, route: route.iter().map(|p| (*p).into()).collect() })
+}
+
+/// A merge is held by its receiving package, naming the merged package, one undo step named for
+/// the command, the new merge selected; it answers its id, its two packages and that it is not
+/// fully verified, with its one finding: the rules about what the packages hold, not checked yet,
+/// about the merge and its packages. Undo takes it away, Redo brings it back as it was (AR-610).
+#[test]
+fn a_merge_is_held_by_the_receiving_package_as_one_undo_step_and_is_not_fully_verified() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let before = snapshot(&s);
+    let p = merging(&s, &sales, &shared);
+    let out = s.execute("uml.package-merge.add", &p).unwrap().value;
+    let id = out["id"].as_str().unwrap().to_string();
+    let unchecked = [
+        "merge.general.C4–C8",
+        "merge.general.T1–T13",
+        "merge.package.C1–C2/T1–T2",
+        "merge.class.T1–T2",
+        "merge.property.C1–C3/T1–T8",
+        "merge.association.C1–C3/T1–T2",
+        "merge.operation.C1–C2/T1–T2",
+        "merge.enumeration.C1/T1",
+        "merge.constraint.C1/T1",
+        "merge.integrity.dangling-type",
+    ];
+    let finding = json!({
+        "rule": "merge.unchecked",
+        "status": "unresolved",
+        "subjects": [id, sales, shared],
+        "paths": ["Model::Sales → Model::Shared", "Model::Sales", "Model::Shared"],
+        "unchecked": unchecked,
+    });
+    let answer = json!({
+        "id": id, "receiving_package": sales, "merged_package": shared, "status": "notFullyVerified", "total": 1, "findings": [finding],
+    });
+    assert_eq!(out, answer, "its id and packages, not fully verified, never clean");
+    let (m, receiver, target) = (obj(&s, &id), obj(&s, &sales), obj(&s, &shared));
+    let st = s.doc();
+    assert_eq!(st.class_of(m).unwrap(), archforge_uml::PACKAGE_MERGE);
+    let held = |st: &Store| {
+        (
+            st.container(m).unwrap(),
+            st.get(m, archforge_uml::package_merge::RECEIVING_PACKAGE).unwrap(),
+            st.get(m, archforge_uml::package_merge::MERGED_PACKAGE).unwrap(),
+        )
+    };
+    let want = (Some((receiver, archforge_uml::package::PACKAGE_MERGE)), Value::Ref(receiver), Value::Ref(target));
+    assert_eq!(held(st), want, "held by the receiving package, naming the merged package");
+    assert_eq!(s.view().selection, vec![m], "the new merge selected");
+    assert_eq!(s.undo_label(), Some("Add package merge"), "one step, named for the command");
+    let after = snapshot(&s);
+    s.undo().unwrap();
+    assert!(!s.doc().is_alive(m), "Undo takes the merge away");
+    assert_eq!(snapshot(&s), before, "undone, the rows are as before");
+    s.redo().unwrap();
+    assert_eq!((snapshot(&s), held(s.doc())), (after, want), "redone, as it was");
+}
+
+/// A merge's ends are checked as an import's are: a class or a profile at either end is the wrong
+/// end, a package merging itself is refused as `Itself`, an id of nothing naming its parameter;
+/// another revision, or none, is refused as stale. Nothing changes and no undo step is recorded.
+#[test]
+fn a_wrong_end_a_self_merge_and_a_stale_revision_are_refused_with_nothing_recorded() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let wrong = |end, kind| Some(Reason::WrongEnd { relationship: "package merge", end, kind });
+    let cases = [
+        (order.as_str(), shared.as_str(), "receiving_package", wrong(End::Source, "class"), "a package merge here joins packages only"),
+        (sales.as_str(), profile.as_str(), "merged_package", wrong(End::Target, "profile"), "is a profile"),
+        (sales.as_str(), sales.as_str(), "merged_package", Some(Reason::Itself { relationship: "package merge", kind: "package" }), "itself"),
+        (sales.as_str(), "nope", "merged_package", None, "is not an id"),
+    ];
+    for (receiving, merged, key, want, said) in cases {
+        let before = state(&s);
+        let p = merging(&s, receiving, merged);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.add", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), &error.reason), (Some(key), &want), "{p}: {}", error.message);
+        assert!(error.message.contains(said), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let read = token(&s);
+    run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    for revision in [read, Json::Null] {
+        let before = state(&s);
+        let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision });
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.add", &p) else { panic!("{p} is refused") };
+        assert!(matches!(error.reason, Some(Reason::StaleRevision { .. })), "{p}: {:?}", error.reason);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+}
+
+/// `merge.general.C1`: Shared merging Sales is refused while Sales merges Shared, naming the cycle
+/// it would close; through others too, named by the shortest route back, though a longer one is
+/// met first. A diamond, two routes to one package, is no cycle, nor is a merge the other way
+/// round between packages a merge does not lead back from (AR-610).
+#[test]
+fn a_cycle_of_merges_is_refused_naming_the_shortest_route() {
+    let mut s = session();
+    let [sales, shared, billing, ledger] = ["Sales", "Shared", "Billing", "Ledger"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    merge(&mut s, &sales, &shared);
+    let (reason, message) = merge_refused(&mut s, &shared, &sales);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Shared", "Model::Sales", "Model::Shared"]));
+    let said = "merge.general.C1: the merge would close a cycle of merges, Model::Shared → Model::Sales → Model::Shared";
+    assert!(message.starts_with(said), "{message}");
+    // Sales → Shared → Billing → Ledger, and Sales → Ledger, added after: the short route is named.
+    merge(&mut s, &shared, &billing);
+    merge(&mut s, &billing, &ledger);
+    merge(&mut s, &sales, &ledger);
+    let (reason, _) = merge_refused(&mut s, &ledger, &sales);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Ledger", "Model::Sales", "Model::Ledger"]), "the shortest route");
+    let (reason, _) = merge_refused(&mut s, &billing, &sales);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Billing", "Model::Sales", "Model::Shared", "Model::Billing"]));
+    // A diamond: Sales reaches Ledger twice, and Shared merging Ledger is a third route, no cycle.
+    merge(&mut s, &shared, &ledger);
+    let other = run(&mut s, "uml.package.add", json!({ "name": "Other" }));
+    merge(&mut s, &other, &sales);
+}
+
+/// `merge.general.C2` and `C3`: a package cannot merge a package that holds it, nor one it holds,
+/// directly or deeper, each refused naming both packages by their paths; sibling packages, and
+/// packages in different branches, merge (AR-610).
+#[test]
+fn merging_a_package_that_holds_the_other_either_way_is_refused() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let lines = run(&mut s, "uml.package.add", json!({ "name": "Lines", "parent": orders }));
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing", "parent": sales }));
+    let paths = ["Model::Sales", "Model::Sales::Orders", "Model::Sales::Orders::Lines"];
+    let ancestor = "merge.general.C2: the merged package holds the receiving package";
+    let descendant = "merge.general.C3: the receiving package holds the merged package";
+    for (receiving, merged, rule, route, said) in [
+        (&orders, &sales, "merge.general.C2", [paths[1], paths[0]], ancestor),
+        (&lines, &sales, "merge.general.C2", [paths[2], paths[0]], ancestor),
+        (&sales, &orders, "merge.general.C3", [paths[0], paths[1]], descendant),
+        (&sales, &lines, "merge.general.C3", [paths[0], paths[2]], descendant),
+    ] {
+        let (reason, message) = merge_refused(&mut s, receiving, merged);
+        assert_eq!(reason, violation(rule, &route), "{message}");
+        assert!(message.starts_with(said), "{message}");
+    }
+    merge(&mut s, &lines, &billing);
+    merge(&mut s, &billing, &orders);
 }

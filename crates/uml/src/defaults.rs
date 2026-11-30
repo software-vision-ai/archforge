@@ -176,7 +176,7 @@ fn path_of(store: &Store, o: Obj) -> String {
 
 /// The name of `o` after those of the packages it sits in, from the top, joined by `::`. A walk
 /// that comes back to where it has been, as a damaged file could make it, stops there.
-fn packages_path(store: &Store, o: Obj) -> String {
+pub(crate) fn packages_path(store: &Store, o: Obj) -> String {
     let (mut seen, mut names, mut at) = (HashSet::new(), Vec::new(), Some(o));
     while let Some(p) = at.filter(|p| seen.insert(*p)) {
         names.push(name_or_id(store, p));

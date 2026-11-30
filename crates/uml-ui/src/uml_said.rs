@@ -1,8 +1,8 @@
 //! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams), a diagram the
-//! diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
+//! a property subsets or redefines, defaults, packages and their default diagrams, package merges),
+//! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
 //! (`panels::said`, `engine_said`).
@@ -124,6 +124,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::StaleChoice { .. } => {
             tr("The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.")
         }
+        Reason::MergeViolation { rule, route } => merge_said(rule, route)?,
         Reason::IdEmpty { kind: "package" } => tr("No package is given. Give its id."),
         Reason::NotA { kind: "package", name } => fmt(&tr("{name} is not a package."), &[("name", name)]),
         Reason::NotOwnDiagram { diagram, package } => fmt(
@@ -151,6 +152,24 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
                 .or_else(|| target_said(other));
         }
     })
+}
+
+/// A package merge refused for breaking the merge rule `rule`, the packages of `route` named by
+/// their paths, the receiving package first (AR-610): a cycle of merges it would close, by the
+/// whole route, or a package that holds the other, the route the receiving and the merged
+/// package; none for another rule, or a route that names not both, whose sentence the engine then
+/// says.
+fn merge_said(rule: &str, route: &[Box<str>]) -> Option<String> {
+    use archforge_uml::package_relationships::{MERGE_ANCESTOR, MERGE_CYCLE, MERGE_DESCENDANT};
+    #[rustfmt::skip]
+    let template = match (rule, route) {
+        (MERGE_CYCLE, _) => tr("This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed."),
+        (MERGE_ANCESTOR, [_, _]) => tr("{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed."),
+        (MERGE_DESCENDANT, [_, _]) => tr("{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed."),
+        _ => return None,
+    };
+    let (receiving, merged) = (route.first().map_or("", |p| &**p), route.get(1).map_or("", |p| &**p));
+    Some(fmt(&template, &[("route", &route.join(" → ")), ("receiving", receiving), ("merged", merged)]))
 }
 
 /// Why a UML command is not available now, in the user's words, by the reason its availability

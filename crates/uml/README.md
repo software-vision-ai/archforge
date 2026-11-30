@@ -166,6 +166,16 @@ whose `existing` names that one, an import by its packages as its line runs; an 
 model refused whatever the change, the visibility alone or nothing included, and a stored visibility no import's
 refused while it is kept; `uml.relationship.list` takes a `package` instead of a `class`, its
 imports either way and its dependencies, an import described as `package_import` with its packages and visibility;
+`uml.package-merge.add` (AR-610, `package_relationships::{MERGE_CYCLE, MERGE_ANCESTOR, MERGE_DESCENDANT,
+UNCHECKED_MERGE_RULES}`): a package merges another package of the model, only on the `expected_revision` read; the
+PackageMerge is held by the receiving package (`Package::packageMerge`), selected, one undo step; its ends are checked as an
+import's (`relations::model_end`), a package merging itself refused as `Reason::Itself`, and the merge rules about the two
+packages alone refuse it as `Reason::MergeViolation`, under `merged_package`, naming the rule and the packages by their paths:
+`merge.general.C1`, a cycle of merges it would close, the shortest found breadth first over the merges each package holds,
+back to the receiving package; `C2`, the merged package holding the receiving one, and `C3`, the other way round, however
+deep; its answer gives its id, both packages, `status` `notFullyVerified`, `total` and `findings`: until the other merge rules
+are checked (401-14), one unresolved finding, `merge.unchecked`, naming them under `unchecked`, so a merge is never said to
+be clean; changing, listing, drawing and removing merges come later;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

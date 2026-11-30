@@ -787,6 +787,28 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   lists the package's imports, those it holds and those of it, each with its `kind`
   `package_import`, `importing`, `imported` and `visibility`, and its dependencies either way; give
   one of the two, never both.
+- **Package merges**: `uml_package_merge_add` makes the package `receiving_package` merge the
+  package `merged_package`: what the merged package holds is taken into the receiving package as
+  UML's package merge says, while both stay as they are stored. It needs `expected_revision`, as
+  `inspect_document` gives it, and is refused without it, with null or with another revision. Both
+  ends are checked as an import's are: a classifier, a template parameter's own classifier, a
+  profile or a diagram is refused as the wrong end; a package outside the model, a removed package
+  or an id of nothing is refused naming its parameter; UML's own library and its metaclasses are
+  refused as UML's own; and a package cannot merge itself. UML's merge rules about the two
+  packages refuse it under `merged_package`, the message starting with the rule's id and naming
+  the packages by their paths, `Model::Sales`: `merge.general.C1` when the merged package already
+  merges the receiving one, directly or through other merges, naming the shortest such cycle the
+  new merge would close, `Model::Shared → Model::Sales → Model::Shared`; `merge.general.C2` when
+  the merged package holds the receiving one; and `merge.general.C3` when the receiving package
+  holds the merged one, however deep. Each refusal changes nothing and adds no undo step. The
+  receiving package holds the merge; the new merge is selected and is one undo step. It answers the
+  merge's `id`, `receiving_package`, `merged_package`, its `status`, the `total` of its findings
+  and the `findings` themselves. The rules about what the two packages hold are not checked yet,
+  so `status` is always `notFullyVerified`, never a clean result, and the one finding, `rule`
+  `merge.unchecked` with `status` `unresolved`, names those rule groups under `unchecked`, with
+  the ids of the merge and its two packages under `subjects` and their paths under `paths`. A merge
+  of two packages that one joins already is added again for now. Changing, listing, drawing and
+  removing merges come in later versions.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

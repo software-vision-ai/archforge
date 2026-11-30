@@ -509,6 +509,11 @@ pub enum Reason {
     /// ids of those that join them now, to choose again among, none when none does. Another is
     /// never picked in its place (AR-699).
     StaleChoice { candidates: Box<[Box<str>]> },
+    /// A package merge would break the merge rule `rule`, by its id, as `"merge.general.C1"`;
+    /// `route` names the packages that show it, each by its path, the receiving package first: for
+    /// a cycle of merges the shortest one the new merge would close, back to the receiving
+    /// package; for a package nesting the other, the receiving package and the merged one (AR-610).
+    MergeViolation { rule: &'static str, route: Box<[Box<str>]> },
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

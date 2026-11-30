@@ -40,6 +40,9 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	This connection already exists: the package access {import}. Select the existing relationship.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.
+str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.
+str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.
+str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.
 str		Several dependencies already join these two elements in this direction, so none was added.	Several dependencies already join these two elements in this direction, so none was added.
 str		No package is given. Give its id.	No package is given. Give its id.
 str		{name} is not a package.	{name} is not a package.
@@ -489,6 +492,7 @@ str		Association	Association
 str		Composite	Composite
 str		Dependency	Dependency
 str		Package import	Package import
+str		Package merge	Package merge
 str		Package access	Package access
 str		The other end has an aggregation already: only the part's end has one.	The other end has an aggregation already: only the part's end has one.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.
