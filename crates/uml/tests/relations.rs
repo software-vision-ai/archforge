@@ -692,12 +692,12 @@ fn a_dependency_moved_onto_a_pair_another_has_onto_itself_a_wrong_end_or_a_stale
     let cases = [
         (
             moved(&s, &billing),
-            Reason::ConnectionExists { dependency: other.as_str().into() },
+            Reason::ConnectionExists { relationship: "dependency", existing: other.as_str().into() },
             format!("depends on a package through the dependency {other} already"),
         ),
         (
             json!({ "relationship": dep, "end": "source", "class": billing, "expected_revision": token(&s) }),
-            Reason::ConnectionExists { dependency: "settles".into() },
+            Reason::ConnectionExists { relationship: "dependency", existing: "settles".into() },
             format!("depends on a package through the dependency {from_billing} already"),
         ),
         (moved(&s, &order), Reason::DependsOnItself { kind: "class" }, "a class cannot depend on itself".into()),

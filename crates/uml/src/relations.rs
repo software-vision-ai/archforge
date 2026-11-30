@@ -1335,8 +1335,8 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
                 a_what(ctx.doc, su),
                 uuid_of(ctx.doc, other)?
             );
-            let dependency = crate::applications::name_or_id(ctx.doc, other).into();
-            return Err(refuse("class", message).because(Reason::ConnectionExists { dependency }));
+            let existing = crate::applications::name_or_id(ctx.doc, other).into();
+            return Err(refuse("class", message).because(Reason::ConnectionExists { relationship: "dependency", existing }));
         }
         // Dropped back on the end it has, it changes nothing in the model, its owner and its lines
         // included, though a loaded document may draw a line elsewhere, and leaves no undo step; it
@@ -1408,6 +1408,14 @@ fn describe(store: &Store, r: Obj) -> Json {
         }
         Some(c) if c == INTERFACE_REALIZATION => json!({ "id": id(r), "kind": "realization", "implementing": from, "contract": to }),
         Some(c) if c == crate::TEMPLATE_BINDING => crate::bindings::binding_json(store, r),
+        // A package import goes by its two packages and its visibility; it has no name (AR-590).
+        Some(c) if c == crate::PACKAGE_IMPORT => json!({
+            "id": id(r),
+            "kind": "package_import",
+            "importing": from,
+            "imported": to,
+            "visibility": crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| json!(v.literal())),
+        }),
         _ => json!({ "id": id(r), "kind": "dependency", "name": name_of(store, r), "client": from, "supplier": to }),
     };
     if let Some(fields) = out.as_object_mut() {
@@ -1417,11 +1425,26 @@ fn describe(store: &Store, r: Obj) -> Json {
 }
 
 /// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
-/// data type or a primitive type.
+/// data type or a primitive type, given as `class`, or a package, given as `package`: its imports
+/// either way and its dependencies (AR-590); exactly one of the two is given.
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
-    let c = classifier_of(store, p, "class")?;
-    Ok(json!({ "relationships": relationships_of(store, c).into_iter().map(|r| describe(store, r)).collect::<Vec<_>>() }))
+    let listed = match (p.str("class"), p.str("package")) {
+        (Some(_), None) => relationships_of(store, classifier_of(store, p, "class")?),
+        (None, Some(_)) => crate::package_relationships::relationships_of(store, id_of(store, p, "package", PACKAGE, "a package")?),
+        (Some(_), Some(_)) => return Err(refuse("package", "give a class or a package, not both")),
+        (None, None) => return Err(refuse("class", "give a class or a package whose relationships to list")),
+    };
+    Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r)).collect::<Vec<_>>() }))
+}
+
+/// Whether there is anything whose relationships may be listed: a classifier, or a package (AR-590).
+fn has_related(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(|c| crate::is_classifier(c) || c == PACKAGE)) {
+        Ok(())
+    } else {
+        Err(crate::constraints::NO_CONTEXTS)
+    }
 }
 
 macro_rules! end_lines {
@@ -1552,6 +1575,17 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             has_reconnect_ends,
             relationship_reconnect
         ),
-        cmd!(query "uml.relationship.list", "List relationships", &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding"], None, "class: string; the class's, interface's, enumeration's, data type's, primitive type's or association class's id", has_classes, relationship_list),
+        cmd!(
+            query "uml.relationship.list",
+            "List relationships",
+            &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding"],
+            None,
+            concat!(
+                "class: string?; the class's, interface's, enumeration's, data type's, primitive type's or association class's id; give it or package, not both\n",
+                "package: string?; a package's id, to list its imports, those it holds and those that import it, and its dependencies either way; give it or class, not both"
+            ),
+            has_related,
+            relationship_list
+        ),
     ]
 }
