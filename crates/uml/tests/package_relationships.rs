@@ -578,6 +578,8 @@ fn a_change_on_another_revision_or_none_or_of_no_import_is_refused() {
 fn a_packages_imports_either_way_and_its_dependencies_are_listed() {
     let mut s = session();
     let [sales, shared, billing, other] = ["Sales", "Shared", "Billing", "Other"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let none = s.execute("uml.relationship.list", &json!({ "package": sales })).unwrap().value;
+    assert_eq!(none, json!({ "relationships": [] }), "listed in a project of packages alone");
     let order = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Order" }));
     let out = add(&mut s, &sales, &shared, "public");
     let into = add(&mut s, &billing, &sales, "private");
@@ -637,6 +639,8 @@ fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
         assert_eq!((error.key.as_deref(), error.reason), (Some(key), want), "{p}: {}", error.message);
         assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
     }
+    let p = change(&s, &from_class, json!({ "visibility": "private" }));
+    assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: its ends kept, its visibility changed");
     let p = change(&s, &from_class, json!({ "importing_package": billing }));
     assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: that end given as well");
     let p = change(&s, &protected, json!({ "visibility": "private" }));

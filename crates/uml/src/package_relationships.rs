@@ -112,9 +112,10 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let to_imported = end(ctx.doc, "imported_package", End::Target, imported)?;
     let moved = (to_importing, to_imported) != (importing, imported);
     // A loaded document may hold an import whose end that stays is no package of the model: that
-    // is the import's fault, said under `relationship` with the end's parameter to give as well.
-    let kept = [(to_importing, "importing_package", End::Source), (to_imported, "imported_package", End::Target)];
-    for (o, given, at) in kept.into_iter().filter(|(_, given, _)| moved && p.str(given).is_none()) {
+    // is the import's fault, said under `relationship` with the end's parameter to give as well. An
+    // end given passed the same check already.
+    let ends = [(to_importing, "importing_package", End::Source), (to_imported, "imported_package", End::Target)];
+    for (o, given, at) in ends.into_iter().filter(|_| moved) {
         if ctx.doc.class_of(o).ok() != Some(PACKAGE) || !crate::constraints::in_model(ctx.doc, o) {
             let why = Reason::WrongEnd { relationship: "package import", end: at, kind: what(ctx.doc, o) };
             let message = format!("the import's {given} is {}, no package of this model; give its {given} as well", a_what(ctx.doc, o));
@@ -134,7 +135,7 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
         (None, None) => return Err(refuse("visibility", "the import's visibility is neither public nor private; give one of the two")),
     };
     // Another import of the same two packages, the same way round, would be repeated by the move.
-    let same = |o: &Obj| *o != i && ctx.doc.get(*o, package_import::IMPORTED_PACKAGE).ok().and_then(|v| v.as_ref()) == Some(to_imported);
+    let same = |o: &Obj| ctx.doc.get(*o, package_import::IMPORTED_PACKAGE).ok().and_then(|v| v.as_ref()) == Some(to_imported);
     let holds = ctx.doc.list(to_importing, namespace::PACKAGE_IMPORT).unwrap_or_default();
     if moved && let Some(other) = holds.iter().filter_map(Value::as_ref).filter(|o| ctx.doc.is_alive(*o)).find(same) {
         let message = format!("the package import {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
@@ -145,12 +146,8 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
         ctx.doc.remove_value(importing, namespace::PACKAGE_IMPORT, &Value::Ref(i)).map_err(fail)?;
         ctx.doc.push(to_importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).map_err(fail)?;
     }
-    if to_imported != imported {
-        ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(to_imported)).map_err(fail)?;
-    }
-    if visibility_of(ctx.doc, i) != Some(visibility) {
-        ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
-    }
+    ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(to_imported)).map_err(fail)?;
+    ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
     crate::relations::follow_ends(ctx.doc, i)?;
     ctx.view.selection = vec![i];
     answer(ctx.doc, i, to_importing, to_imported, visibility)
