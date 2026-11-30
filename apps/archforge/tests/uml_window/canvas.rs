@@ -3861,6 +3861,86 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     assert!(slid, "{before:?} → {after:?}");
 }
 
+/// A package import is drawn from the importing package's card to the imported package's, dashed
+/// in the line's own ink to an open arrow at the imported package, with its keyword at its middle
+/// and no name: «import» for a public import, «access» for a private one, the same in German, as
+/// UML's keywords are never translated (AR-591). In light and dark.
+#[test]
+fn a_package_import_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_name() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, top) = owning_path_harness(theme);
+        let packages = ["Sales", "Shared", "Billing"].map(|n| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": n })));
+        let nodes: Vec<String> = packages
+            .iter()
+            .zip([40, 340, 640])
+            .map(|(p, x)| {
+                let place = serde_json::json!({ "diagram": top, "element": p, "x": x, "y": 80, "width": 180, "height": 140 });
+                owning_path_made(&mut h, "diagram.place", place)
+            })
+            .collect();
+        // Sales imports Shared publicly, Billing privately; each import drawn on Top.
+        let mut drawn = Vec::new();
+        for (from, visibility) in [(0, "public"), (2, "private")] {
+            let at = h.state().session.as_ref().unwrap().token();
+            let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+            let p = serde_json::json!({ "importing_package": packages[from], "imported_package": packages[1], "visibility": visibility, "expected_revision": revision });
+            let i = owning_path_made(&mut h, "uml.package-import.add", p);
+            let p = serde_json::json!({ "diagram": top, "element": i, "source": nodes[from], "target": nodes[1] });
+            drawn.push((owning_path_made(&mut h, "diagram.connect", p), from));
+        }
+        // Nothing selected, so each line draws in its own ink.
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let ink = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).text_secondary);
+        let segments: Vec<[egui::Pos2; 2]> = {
+            /// Collects the segments of `s` and of the shapes it holds painted in `ink` into `out`.
+            fn walk(s: &egui::Shape, ink: egui::Color32, out: &mut Vec<[egui::Pos2; 2]>) {
+                match s {
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == ink => out.push(*points),
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, ink, out)),
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            h.output().shapes.iter().for_each(|c| walk(&c.shape, ink, &mut out));
+            out
+        };
+        let card = |n: usize| rect_of(&h, &format!("workspace.canvas.node.{}", nodes[n]));
+        let shared = card(1);
+        let found = ids(&h);
+        for ((edge, from), keyword) in drawn.iter().zip(["«import»", "«access»"]) {
+            let from = card(*from);
+            let gap = (from.right().min(shared.right()), from.left().max(shared.left()));
+            let between = |q: egui::Pos2| gap.0 - 1.0 <= q.x && q.x <= gap.1 + 1.0 && from.top() < q.y && q.y < from.bottom();
+            let dashes = segments.iter().filter(|[a, b]| between(*a) && between(*b)).count();
+            assert!(dashes > 8, "{theme:?} {keyword}: dashed between the cards, {dashes} segments");
+            // The arrow's two strokes meet at its tip, on Shared's border facing the importer.
+            let near = if from.left() < shared.left() { shared.left() } else { shared.right() };
+            let tips = segments
+                .iter()
+                .enumerate()
+                .flat_map(|(i, a)| segments[i + 1..].iter().flat_map(move |b| a.iter().filter(move |p| b.contains(p)).copied()))
+                .filter(|p| (p.x - near).abs() < 1.0 && between(*p))
+                .count();
+            assert_eq!(tips, 1, "{theme:?} {keyword}: one open arrow, its tip at Shared");
+            let label = rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes"));
+            assert!(gap.0 < label.center().x && label.center().x < gap.1, "{theme:?} {keyword}: at the line's middle, {label:?}");
+            assert_eq!(text_ink(&h, keyword), Some(ink), "{theme:?}: {keyword} in the secondary ink");
+            let texts: Vec<&String> = found.iter().filter(|i| i.starts_with(&format!("workspace.canvas.edge.{edge}."))).collect();
+            assert_eq!(texts, [&format!("workspace.canvas.edge.{edge}.stereotypes")], "{theme:?} {keyword}: its keyword, no name");
+        }
+        for language in ["en", "de"] {
+            archforge_ui_egui::i18n::set_language(language);
+            h.run();
+            let texts = painted(&h);
+            for keyword in ["«import»", "«access»"] {
+                assert_eq!(texts.iter().filter(|t| *t == keyword).count(), 1, "{theme:?} {language}: {keyword} once, untranslated");
+            }
+        }
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
+
 /// Every compartment of a class's card is padded as the card is (AR-191): the last attribute's
 /// text ends as far over the dividing line as the last operation's over the card's foot, and the
 /// first operation starts as far under that line as the first attribute under the header's; a new

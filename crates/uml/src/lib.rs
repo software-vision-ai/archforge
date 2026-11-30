@@ -47,6 +47,8 @@ pub mod figures;
 pub mod findings;
 pub mod generalization_sets;
 mod generated;
+pub mod imports;
+pub mod limits;
 pub mod matches;
 pub mod members;
 pub mod modifiers;
@@ -104,7 +106,8 @@ pub const RELATIONSHIPS: [ClassId; 6] = [ASSOCIATION, GENERALIZATION, DEPENDENCY
 
 /// The relationships between packages alone: package imports, public and private (AR-589). They
 /// are kept apart from the [`RELATIONSHIPS`], whose commands (`uml.relationship.reconnect` among
-/// them) move a classifier's relationships and take no import.
+/// them) move a classifier's relationships and take no import; a structure diagram draws them as
+/// lines all the same (AR-591).
 pub const PACKAGE_RELATIONSHIPS: [ClassId; 1] = [PACKAGE_IMPORT];
 
 /// Whether `class` is an association or an association class: what has ends to set, roles,
@@ -216,10 +219,10 @@ impl Notation for UmlNotation {
     }
 
     /// Associations, generalizations, dependencies, interface realizations, association classes,
-    /// template bindings, and a profile's extensions (AR-134); and an n-ary association's end, as
-    /// the leg from its diamond to its class (AR-128).
+    /// template bindings, and a profile's extensions (AR-134); an n-ary association's end, as
+    /// the leg from its diamond to its class (AR-128); and package imports (AR-591).
     fn connects(&self, _kind: &str, class: ClassId) -> bool {
-        is_relationship(class) || class == EXTENSION || class == PROPERTY
+        is_relationship(class) || PACKAGE_RELATIONSHIPS.contains(&class) || class == EXTENSION || class == PROPERTY
     }
 
     /// A relationship's two classes; an n-ary association's end's leg, from its association's

@@ -196,7 +196,8 @@ pub struct Line {
     pub badge: bool,
     pub resolvable: bool,
     /// The keywords written at the line's middle, above its name: a UML element's stereotypes,
-    /// `«Reference»` (AR-135). None for none.
+    /// `«Reference»` (AR-135), after a keyword its kind generates, `«import, Reference»` (AR-591).
+    /// None for none.
     pub keyword: Option<String>,
 }
 

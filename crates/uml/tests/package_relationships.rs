@@ -2,8 +2,9 @@
 //! the import held by the importing package with its visibility, as one undo step; every wrong end,
 //! a package importing itself, a visibility that is no import's and a stale revision refused with
 //! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
-//! classifier relationships; imports removed alone or with their packages, counted, as one undo
-//! step (AR-592); the sweep.
+//! classifier relationships; drawn on a structure diagram as dashed open arrows labelled «import»
+//! or «access», once each (AR-591); imports removed alone or with their packages, counted, as one
+//! undo step (AR-592); the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -524,6 +525,87 @@ fn a_nested_package_handed_up_keeps_its_imports_and_the_one_that_goes_drops_its_
     assert_eq!(holder(&s, &ledger), root, "Ledger is handed up");
     assert_eq!([&ledgers, &of_ledger].map(|i| stored(&s, obj(&s, i))), ends, "Ledger's import and the import of it stay unchanged");
     assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+}
+
+/// A structure diagram draws an import as a line from its importing package to its imported one,
+/// dashed in a relationship's own look with an open arrow at the imported package, as a dependency
+/// is, and labelled with its keyword as UML writes it, untranslated: «import» for a public import,
+/// «access» for a private one. It has no name and no texts at its ends (AR-591).
+#[test]
+fn an_import_is_a_dashed_open_arrow_to_the_imported_package_labelled_import_or_access() {
+    use archforge_diagram::Notation;
+    use archforge_diagram::figure::EndMark;
+    let uml = archforge_uml::UmlNotation;
+    assert!(uml.connects(archforge_uml::STRUCTURE_DIAGRAM, PACKAGE_IMPORT), "a structure diagram draws imports");
+    assert!(uml.text_slots(PACKAGE_IMPORT).is_empty(), "no name, nor any other text along it");
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let public = add(&mut s, &sales, &shared, "public");
+    let private = add(&mut s, &billing, &shared, "private");
+    for (i, importing, keyword) in [(&public, &sales, "«import»"), (&private, &billing, "«access»")] {
+        let i = obj(&s, i);
+        assert_eq!(uml.ends(s.doc(), i), Some((obj(&s, importing), obj(&s, &shared))), "{keyword}: from the importer to the imported package");
+        let line = uml.line(s.doc(), i).unwrap();
+        assert_eq!(line.ends.each_ref().map(|e| e.mark), [EndMark::None, EndMark::OpenArrow], "{keyword}: the arrow at the imported package");
+        assert!(line.dashed && line.styled, "{keyword}: dashed, in a relationship's own look");
+        assert!(line.ends.iter().all(|e| e.text.is_none() && e.role.is_none()), "{keyword}: nothing at its ends");
+        assert_eq!(line.keyword.as_deref(), Some(keyword));
+    }
+}
+
+/// A stereotype on an import, as a project's rows may hold one, is written after the import's
+/// keyword in the same guillemets, the keyword first: «import, Audited», «access, Audited».
+#[test]
+fn an_imports_keyword_comes_before_its_stereotypes() {
+    let mut s = session();
+    let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
+    let audited = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Audited", "extends": ["Package"] }));
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let public = add(&mut s, &sales, &shared, "public");
+    let private = add(&mut s, &billing, &shared, "private");
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1000);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let stereotype = at(&st, &audited);
+    for (i, keyword) in [(&public, "«import, Audited»"), (&private, "«access, Audited»")] {
+        let i = at(&st, i);
+        let application = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
+        st.push(application, archforge_uml::instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(application)).unwrap();
+        archforge_core::link(&mut st, model, archforge_uml::profiles::APPLICATION_LINK, application, i, None).unwrap();
+        assert_eq!(archforge_uml::figures::line(&st, i).unwrap().keyword.as_deref(), Some(keyword));
+    }
+}
+
+/// `diagram.connect` draws an import between the two packages a diagram shows, from the importer's
+/// node to the imported package's, as one undo step; the other way round, and a second line for
+/// the same import, are refused with nothing changed; `diagram.connect-all` draws it too (AR-591).
+#[test]
+fn an_import_between_two_packages_on_a_diagram_is_connected_once() {
+    let mut s = session();
+    let [commerce, sales, shared] = ["Commerce", "Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to] = [(&sales, 0), (&shared, 400)].map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    let i = add(&mut s, &sales, &shared, "public");
+    let edges = |s: &S| s.doc().list(obj(s, &d), archforge_diagram::diagram::EDGE).unwrap();
+    let before = state(&s);
+    let edge = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": i, "source": from, "target": to }));
+    assert_eq!(edges(&s), vec![Value::Ref(obj(&s, &edge))], "one line on the diagram");
+    assert_eq!(s.doc().get(obj(&s, &edge), archforge_diagram::edge::ELEMENT).unwrap(), Value::Ref(obj(&s, &i)), "it shows the import");
+    let after = state(&s);
+    for (source, target, why) in [(&to, &from, Reason::NotAtEnd { end: End::Source }), (&from, &to, Reason::ShownAlready { name: i.clone() })] {
+        let p = json!({ "diagram": d, "element": i, "source": source, "target": target });
+        let Err(EngineError::Failed { error, .. }) = s.execute("diagram.connect", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.reason, Some(why), "{p}: {}", error.message);
+        assert_eq!(state(&s), after, "{p}: nothing changed and no undo step");
+    }
+    s.undo().unwrap();
+    assert_eq!(state(&s), before, "one undo step");
+    assert_eq!(s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value["added"], 1);
+    assert_eq!(edges(&s).len(), 1, "connect-all draws it");
 }
 
 /// The sweep over a model with an import: no command panics, takes too long or changes anything
