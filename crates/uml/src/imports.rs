@@ -20,8 +20,12 @@
 //! A package import offers what the imported package passes on, so its members come through
 //! routes of any length (design, "propagate removals downstream"). The imported packages are
 //! resolved first, each once, deepest first: what one excludes is never passed on, and the answer
-//! is the same in whatever order the imports are stored or found. An import cycle is not resolved
-//! here; it is refused, never answered by the order it was walked in.
+//! is the same in whatever order the imports are stored or found.
+//!
+//! The packages a namespace reaches fall into the strongly connected components of the import
+//! graph ([`components`]), found without recursion, so a cycle is one component however it is
+//! entered. A cyclic component, of packages that import one another round or of one that imports
+//! itself, is not resolved here yet; it is refused, never answered by the order it was walked in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,8 +77,8 @@ pub struct Candidate {
 }
 
 /// Why the candidates could not be found: the request's work budget or depth ran out, the store
-/// could not be read as its metamodel says, or the namespace's imports reach a package that imports
-/// back along the way, which this resolver does not settle.
+/// could not be read as its metamodel says, or the namespace's imports reach a cyclic component
+/// of the import graph ([`Component::cyclic`]), which this resolver does not settle yet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidatesError {
     Limit(LimitReached),
@@ -118,64 +122,172 @@ type Offered = (ClassId, Candidate);
 /// their packages import nothing.
 type Imports = Vec<(ImportRoute, Obj)>;
 
-/// A package resolved: what it passes on and its longest chain of package imports.
-struct Resolved {
-    passed_on: Vec<Offered>,
+/// The candidates of `namespace` with their elements' metaclasses, ordered by identity, after every
+/// package it reaches by package imports is resolved, each once and before those that import it. A
+/// chain of imports longer than the depth limit is refused when its package is resolved, at the
+/// same length whatever order the chain is found in.
+fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Offered>, CandidatesError> {
+    let mut done: BTreeMap<Obj, Vec<Offered>> = BTreeMap::new();
+    let mut own = Vec::new();
+    for part in decompose(store, namespace, budget)? {
+        // A cyclic component is the per-component fixpoint's to settle; until then it is refused.
+        let ([Member { package, imports, .. }], false) = (part.packages.as_slice(), part.cyclic) else {
+            return Err(CandidatesError::Cycle);
+        };
+        depth(part.height)?;
+        let found = gathered(store, *package, imports, &done, budget)?;
+        // The namespace's own component comes last, above every package it reaches.
+        if *package == namespace {
+            own = found;
+            continue;
+        }
+        // What it passes on is what it admits with a public route, as `visible_members` says.
+        let passed_on = admit(store, found, budget)?.0.into_iter().filter(|(_, member)| member.public).collect();
+        done.insert(*package, passed_on);
+    }
+    Ok(own)
+}
+
+/// A strongly connected component of the package-import graph: its packages' UUIDs, sorted, and
+/// whether it is cyclic, its packages importing one another round or its one package itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Component {
+    pub packages: Box<[Uuid]>,
+    pub cyclic: bool,
+}
+
+/// The components of the package-import graph that `namespace` reaches, its own included, each
+/// package in exactly one. They come deepest first: each after every component it imports from,
+/// then by their packages' UUIDs, so the answer is the same in whatever order the imports are
+/// stored or found. Reading each package's imports spends one unit of `budget` an import; only the
+/// budget or the store refuses, never a cycle.
+pub fn components(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Component>, CandidatesError> {
+    let parts = decompose(store, namespace, budget)?;
+    Ok(parts.into_iter().map(|part| Component { packages: part.packages.iter().map(|m| m.uuid).collect(), cyclic: part.cyclic }).collect())
+}
+
+/// A package of the import graph, with its UUID and its package imports, read once.
+struct Member {
+    uuid: Uuid,
+    package: Obj,
+    imports: Imports,
+}
+
+/// A component as it is resolved: its packages ordered by UUID, whether it is cyclic, and the
+/// longest chain of package imports from it to packages outside it.
+struct Part {
+    packages: Vec<Member>,
+    cyclic: bool,
     height: u64,
 }
 
-/// The candidates of `namespace` with their elements' metaclasses, ordered by identity, after every
-/// package it reaches by package imports is resolved, each once and before those that import it.
-fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Offered>, CandidatesError> {
-    let imports = package_imports(store, namespace, budget)?;
-    let mut done = BTreeMap::new();
-    for &(_, package) in &imports {
-        resolve(store, package, &mut done, budget)?;
-    }
-    depth(height(&imports, &done))?;
-    gathered(store, namespace, &imports, &done, budget)
+/// A package met by the walk: the earliest-met package still open that it reaches (Tarjan's low
+/// link, as a place in the order of meeting), and its component once closed.
+struct Node {
+    member: Member,
+    low: usize,
+    part: Option<usize>,
 }
 
-/// Resolves `package` into `done`, after every package it reaches that `done` does not hold yet,
-/// depth first without recursion. A package met again on its own way is a cycle; one that imports
-/// the namespace being resolved meets it again on the way back. A chain of imports longer than the
-/// depth limit is refused when its package is resolved, at the same length whatever order the
-/// chain is found in.
-fn resolve(store: &Store, package: Obj, done: &mut BTreeMap<Obj, Resolved>, budget: &mut Budget) -> Result<(), CandidatesError> {
-    if done.contains_key(&package) {
-        return Ok(());
-    }
-    // The packages on the way from `package`, each with its imports and the next one to follow.
-    let mut path: Vec<(Obj, Imports, usize)> = vec![(package, package_imports(store, package, budget)?, 0)];
-    let mut on_path = BTreeSet::from([package]);
-    while let Some((_, imports, next)) = path.last_mut() {
-        if let Some(&(_, imported)) = imports.get(*next) {
-            *next = next.saturating_add(1);
-            if on_path.contains(&imported) {
-                return Err(CandidatesError::Cycle);
-            }
-            if !done.contains_key(&imported) {
-                path.push((imported, package_imports(store, imported, budget)?, 0));
-                on_path.insert(imported);
-            }
-            continue;
-        }
-        if let Some((namespace, imports, _)) = path.pop() {
-            on_path.remove(&namespace);
-            let height = height(&imports, done);
-            depth(height)?;
-            // What it passes on is what it admits with a public route, as `visible_members` says.
-            let found = gathered(store, namespace, &imports, done, budget)?;
-            let passed_on = admit(store, found, budget)?.0.into_iter().filter(|(_, member)| member.public).collect();
-            done.insert(namespace, Resolved { passed_on, height });
-        }
-    }
-    Ok(())
+/// Tarjan's walk over the package-import graph, with explicit stacks in place of recursion: every
+/// package met, in the order met; where each sits in that order; the packages met but not yet in a
+/// component; the way down, each package with the next of its imports to follow; and the
+/// components closed so far, deepest first, their packages still in `nodes`.
+#[derive(Default)]
+struct Walk {
+    nodes: Vec<Node>,
+    seen: BTreeMap<Obj, usize>,
+    open: Vec<usize>,
+    path: Vec<(usize, usize)>,
+    parts: Vec<Part>,
 }
 
-/// The longest chain of package imports from a namespace with `imports`, whose packages `done` holds.
-fn height(imports: &[(ImportRoute, Obj)], done: &BTreeMap<Obj, Resolved>) -> u64 {
-    imports.iter().filter_map(|(_, package)| done.get(package)).map(|r| r.height.saturating_add(1)).max().unwrap_or(0)
+/// The components of the package-import graph from `namespace`, its own last, deepest first and
+/// then by their packages' UUIDs.
+fn decompose(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<Part>, CandidatesError> {
+    let mut walk = Walk::default();
+    walk.enter(store, namespace, budget)?;
+    while let Some((at, next)) = walk.path.last_mut() {
+        let at = *at;
+        let imported = walk.nodes.get(at).and_then(|node| node.member.imports.get(*next)).map(|&(_, package)| package);
+        *next = next.saturating_add(1);
+        match imported.map(|package| (package, walk.seen.get(&package).copied())) {
+            Some((package, None)) => walk.enter(store, package, budget)?,
+            // A package met before reaches this one's low link only while it is open.
+            Some((_, Some(met))) if walk.nodes.get(met).is_some_and(|node| node.part.is_none()) => walk.lower(at, met),
+            Some(_) => {}
+            None => {
+                walk.path.pop();
+                let low = walk.nodes.get(at).map_or(at, |node| node.low);
+                if let Some(&(below, _)) = walk.path.last() {
+                    walk.lower(below, low);
+                }
+                if low == at {
+                    walk.close(at);
+                }
+            }
+        }
+    }
+    let Walk { nodes, mut parts, .. } = walk;
+    for node in nodes {
+        if let Some(part) = node.part.and_then(|part| parts.get_mut(part)) {
+            part.packages.push(node.member);
+        }
+    }
+    for part in &mut parts {
+        part.packages.sort_by_key(|member| member.uuid);
+    }
+    // Components of the same height import nothing from one another; the namespace's is the
+    // highest, above every other it reaches.
+    parts.sort_by(|a, b| a.height.cmp(&b.height).then_with(|| a.packages.iter().map(|m| m.uuid).cmp(b.packages.iter().map(|m| m.uuid))));
+    Ok(parts)
+}
+
+impl Walk {
+    /// Meets `package`: reads its imports, at one unit of `budget` each, and goes down into it.
+    fn enter(&mut self, store: &Store, package: Obj, budget: &mut Budget) -> Result<(), CandidatesError> {
+        let at = self.nodes.len();
+        let member = Member { uuid: store.uuid(package)?, package, imports: package_imports(store, package, budget)? };
+        self.nodes.push(Node { member, low: at, part: None });
+        self.seen.insert(package, at);
+        self.open.push(at);
+        self.path.push((at, 0));
+        Ok(())
+    }
+
+    /// Lowers the low link of the package at `at` to `low` when that is earlier.
+    fn lower(&mut self, at: usize, low: usize) {
+        if let Some(node) = self.nodes.get_mut(at) {
+            node.low = node.low.min(low);
+        }
+    }
+
+    /// Closes the component whose earliest-met package is at `root`: the open packages from it on.
+    /// It is cyclic when one of its packages imports one in it; its height is one above the
+    /// highest component it imports from, every one of which closed before it.
+    fn close(&mut self, root: usize) {
+        let id = self.parts.len();
+        let mut members = Vec::new();
+        while let Some(member) = self.open.pop() {
+            if let Some(node) = self.nodes.get_mut(member) {
+                node.part = Some(id);
+            }
+            members.push(member);
+            if member == root {
+                break;
+            }
+        }
+        let (mut cyclic, mut height) = (false, 0);
+        let imported = members.iter().filter_map(|&member| self.nodes.get(member)).flat_map(|node| node.member.imports.iter());
+        for part in imported.filter_map(|(_, package)| self.seen.get(package).and_then(|&met| self.nodes.get(met)).and_then(|node| node.part)) {
+            if part == id {
+                cyclic = true;
+            } else if let Some(below) = self.parts.get(part) {
+                height = height.max(below.height.saturating_add(1));
+            }
+        }
+        self.parts.push(Part { packages: Vec::new(), cyclic, height });
+    }
 }
 
 /// The package imports of `namespace`, one unit of `budget` each.
@@ -196,7 +308,7 @@ fn gathered(
     store: &Store,
     namespace: Obj,
     imports: &[(ImportRoute, Obj)],
-    done: &BTreeMap<Obj, Resolved>,
+    done: &BTreeMap<Obj, Vec<Offered>>,
     budget: &mut Budget,
 ) -> Result<Vec<Offered>, CandidatesError> {
     let from = store.uuid(namespace)?;
@@ -222,7 +334,7 @@ fn gathered(
     for (route, package) in imports {
         // A package offers what it passes on, under the names it has there; every imported package
         // is resolved before its importers.
-        for (class, member) in done.get(package).map_or(&[][..], |r| &r.passed_on) {
+        for (class, member) in done.get(package).map_or(&[][..], Vec::as_slice) {
             budget.spend(1)?;
             gather(&mut found, (member.identity, *class), Origin::Package, member.names.iter().cloned(), *route);
         }
