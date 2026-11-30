@@ -808,7 +808,7 @@ pub(crate) fn findings_at(store: &Store, at: archforge_engine::Revision) -> std:
     FINDINGS.with(|source| match source.try_borrow_mut() {
         Ok(mut source) => source.at(store, at),
         // Asked again while it collects, which no contributor does: collected now, kept nowhere.
-        Err(_) => archforge_uml::findings::collect(store, archforge_uml::findings::CONTRIBUTORS).into(),
+        Err(_) => archforge_uml::findings::collect(store, &at.into(), archforge_uml::findings::CONTRIBUTORS).into(),
     })
 }
 

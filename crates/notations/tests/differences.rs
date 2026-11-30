@@ -1042,7 +1042,7 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
     assert_eq!(default_of(&mut s, &sales), (binding.clone(), detail.clone()), "case 3: renamed and moved");
     let moved = differences(&unmoved, &state(&s));
     assert!(moved.iter().all(|d| d.id.to_string() != binding), "case 3: the move leaves the binding: {moved:?}");
-    assert_eq!(archforge_uml::findings::collect(s.doc(), archforge_uml::findings::CONTRIBUTORS), [], "case 3: no finding");
+    assert_eq!(archforge_uml::findings::collect(s.doc(), &s.token().into(), archforge_uml::findings::CONTRIBUTORS), [], "case 3: no finding");
     let schema = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
     let er = add(&mut s, archforge_er::DIAGRAM_KIND, &schema, "Shop");
     let missing = Uuid([0x77; 16]).to_string();
@@ -1076,7 +1076,7 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
         let opened = NOTATIONS.session_from_rows_diagnosed(&unbound, ids(), |_| {}).unwrap();
         let (mut lost, problems) = (opened.session, opened.problems);
         assert_eq!(problems.iter().map(|p| p.code).collect::<Vec<_>>(), ["default_diagram_missing"], "case 5: reported");
-        let found: Vec<_> = archforge_uml::findings::collect(lost.doc(), archforge_uml::findings::CONTRIBUTORS)
+        let found: Vec<_> = archforge_uml::findings::collect(lost.doc(), &lost.token().into(), archforge_uml::findings::CONTRIBUTORS)
             .iter()
             .map(|f| (f.rule, f.paths[0].to_string()))
             .collect();

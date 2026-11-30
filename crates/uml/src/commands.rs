@@ -583,9 +583,12 @@ fn association_class_move(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.package.list`: every package with its parent, the names of its owners from the root down
 /// as its card gives them (`path`, AR-562), its description (AR-186) and how many classes,
-/// interfaces, enumerations, data types, primitive types and association classes it holds.
+/// interfaces, enumerations, data types, primitive types and association classes it holds, and
+/// UML's findings about it, read at the revision the call runs on (400-10a2).
 fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
+    let at = ctx.revision().into();
     let store = &*ctx.doc;
+    let found = crate::findings::collect(store, &at, crate::findings::CONTRIBUTORS);
     let items: Vec<Json> = all_packages(store)
         .into_iter()
         .map(|pkg| {
@@ -597,6 +600,7 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
                 "classes": classes(store, pkg).len(), "interfaces": interfaces(store, pkg).len(),
                 "enumerations": enumerations(store, pkg).len(), "data_types": data_types(store, pkg).len(),
                 "primitive_types": primitive_types(store, pkg).len(), "association_classes": association_classes(store, pkg).len(),
+                "findings": store.uuid(pkg).map_or(Json::Array(Vec::new()), |u| crate::findings::about(&found, u)),
             })
         })
         .collect();

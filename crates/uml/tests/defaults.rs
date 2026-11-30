@@ -1244,6 +1244,7 @@ fn choosing_a_default_removes_a_duplicate_binding_with_its_trace_link() {
 fn binding_problems_are_violations_in_uml_s_findings() {
     use archforge_uml::defaults::{fault_of_rule, findings};
     use archforge_uml::findings::{CONTRIBUTORS, FindingStatus, collect};
+    let at = archforge_uml::effective::Inspected::Working { history: 4, revision: 9 };
     let (mut st, model) = store();
     let commerce = add(&mut st, model, PACKAGE, 0x10);
     st.set(commerce, archforge_uml::named_element::NAME, Value::str("Commerce")).unwrap();
@@ -1256,10 +1257,10 @@ fn binding_problems_are_violations_in_uml_s_findings() {
     let stray = nested(&mut st, commerce, 0x40, "Stray");
     let wrong = bind(&mut st, model, 0x41, stray, overview);
     let u = |o: Obj| st.uuid(o).unwrap();
-    let said: Vec<_> = collect(&st, CONTRIBUTORS)
-        .into_iter()
-        .map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>()))
-        .collect();
+    let found = collect(&st, &at, CONTRIBUTORS);
+    assert!(found.iter().all(|f| f.inspected == at), "each read at the revision asked");
+    let said: Vec<_> =
+        found.into_iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>())).collect();
     let path = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(
         said,
@@ -1280,7 +1281,7 @@ fn binding_problems_are_violations_in_uml_s_findings() {
         ],
         "by the owning path"
     );
-    assert_eq!(collect(&st, CONTRIBUTORS).len(), findings(&st).len(), "the bindings' findings are UML's");
+    assert_eq!(collect(&st, &at, CONTRIBUTORS).len(), findings(&st, &at).len(), "the bindings' findings are UML's");
     for (rule, fault) in [
         ("default_diagram_missing", BindingFault::Missing),
         ("default_diagram_duplicate", BindingFault::Duplicate),
@@ -1292,5 +1293,5 @@ fn binding_problems_are_violations_in_uml_s_findings() {
     }
     assert_eq!(fault_of_rule("ns.shadowing"), None);
     let (sound, ..) = bound_sales();
-    assert_eq!(findings(&sound), []);
+    assert_eq!(findings(&sound, &at), []);
 }

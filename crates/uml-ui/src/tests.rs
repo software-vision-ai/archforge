@@ -1343,7 +1343,7 @@ fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     let model = st.create(archforge_core::MODEL).unwrap();
     let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
     st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
-    let found = archforge_uml::defaults::findings(&st);
+    let found = archforge_uml::defaults::findings(&st, &archforge_uml::effective::Inspected::Working { history: 1, revision: 1 });
     assert_eq!(found.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![st.uuid(binding).unwrap()]], "the model's finding");
     // A revision no session has: nothing kept for it.
     let mut out = Vec::new();

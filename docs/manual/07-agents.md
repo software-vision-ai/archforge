@@ -585,6 +585,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the command ids `uml.package.list`, `uml.relationship.list` and `uml.constraint.list`.
   `uml_package_list` gives each package's `path`: the names of the packages that own it, from the
   root package down to its parent, empty for the root package itself.
+- **Findings**: `uml_package_list` gives each package, and `uml_relationship_list` each
+  relationship, its `findings`: what UML's rule checks found that names it, ordered by the path of
+  what each concerns first, then by the ids. Each has its `rule`, its `status` (`violation`,
+  `unresolved` or `diagnostic`), the ids of its `subjects`, the one it concerns first, and their
+  display `paths` read with it, and `inspected`, the revision it was read at, `{history, revision}`
+  as the project state gives them; an earlier version's are its own. The import rules:
+  `ns.import.endpoint` (an import held by no namespace of the model, of nothing, or, a package
+  import, with an end that is no package of the model), `ns.import.self` (a package importing
+  itself), `ns.import.visibility` (an import neither public nor private), `pkg.visibility` (a
+  package's element that is protected or package), and, as diagnostics about the importing
+  namespace, then the member left out, what keeps it out and the imports it comes by,
+  `ns.members-distinguishable` (two imported members of one name that cannot be told apart, both
+  left out) and `ns.shadowing` (an imported member hidden by an owned one of its name). A namespace
+  too large to check within the work limit gets those two as `unresolved`, never a clean answer.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.

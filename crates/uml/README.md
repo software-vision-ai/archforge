@@ -266,6 +266,15 @@ in that order as a project opens, as the diagram crate's `OpenProblem` every not
 `defaults::findings` gives each as a violation of its code's rule in UML's one findings source
 (`findings::CONTRIBUTORS`, 396-K), about the package first, each with its display path;
 `defaults::fault_of_rule` gives back a finding's fault, which the interface says in its words.
+`import_findings::findings` (400-10a2) is the source's second contributor: a stored import of
+nothing, held outside the model or, a package import, with an end that is no package of the model
+(`ns.import.endpoint`), a package importing itself (`ns.import.self`), an import neither public nor
+private (`ns.import.visibility`) and a package's protected or package element (`pkg.visibility`),
+each a violation; and, as diagnostics, each candidate `imports::members` excludes, about the
+namespace, the candidate, what keeps it out and its imports (`ns.members-distinguishable`,
+`ns.shadowing`), unresolved for a namespace the request's work budget does not reach. Every finding
+carries the revision it was read at (`Inspected`), which the source hands each contributor.
+`uml.package.list` and `uml.relationship.list` give each item the findings that name it.
 UML's `open_step` brings a model from before the root package up to date as a project opens
 (owner, 2026-11-04): while it holds packages and no root package, `uml.model.root`, which puts its
 top-level packages into the root named after the project as one step that can be undone.
@@ -347,8 +356,8 @@ version by commit, receiving package). Neither converts to a `Uuid` or an `Obj`,
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
-however many record keys, ends, contribution results and parents share it. `findings` stays empty
-until import findings come (398-D2).
+however many record keys, ends, contribution results and parents share it, and each finding's
+inspected commit. `findings` stays empty until import findings come into results (398-D2).
 
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.

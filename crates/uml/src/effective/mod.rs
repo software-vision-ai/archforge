@@ -114,7 +114,8 @@ pub struct EffectiveResult {
     pub members: Vec<Record>,
     pub relationships: Vec<Relationship>,
     pub provenance: Provenance,
-    /// The findings about the result, of UML's one findings type: none yet, 398-D2 adds the imports'.
+    /// The findings about the result, of UML's one findings type, each read at the result's
+    /// revision: none yet, 398-D2 adds the imports'.
     pub findings: Vec<Finding>,
 }
 
@@ -142,7 +143,7 @@ impl EffectiveResult {
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
         let findings = self.findings.iter().map(|f| {
             let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
-            sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths])
+            sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths, commit(&f.inspected)])
         });
         // A walk up from a key stops at the first allocation already counted, whose parents are too.
         let (mut seen, mut keys, ends) = (HashSet::new(), 0usize, self.relationships.iter().flat_map(|r| &r.ends));

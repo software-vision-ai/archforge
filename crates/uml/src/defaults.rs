@@ -16,6 +16,7 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::{kind_param, name_or_id};
 use crate::commands::{fail, id_of, uuid_of};
+use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
 use crate::{PACKAGE, PROFILE, STRUCTURE_DIAGRAM};
 
@@ -145,13 +146,13 @@ pub fn problems(store: &Store) -> Vec<Diagnosis> {
 /// The default-diagram bindings' findings for the one findings source (396-K): each of
 /// [`problems`] a violation of its problem's rule ([`BindingProblem::code`]), the design's
 /// validation failures, about the element it concerns first, then the bindings and the diagram it
-/// names, each with its display path.
-pub fn findings(store: &Store) -> Vec<Finding> {
+/// names, each with its display path, read at `at`.
+pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let found = problems(store).into_iter().filter_map(|d| {
         let objs: Vec<Obj> = d.owner.into_iter().chain(d.problem.objects()).collect();
         let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
         let paths = objs.iter().map(|o| path_of(store, *o).into_boxed_str()).collect();
-        Some(Finding { rule: d.problem.code(), status: FindingStatus::Violation, subjects, paths })
+        Some(Finding { rule: d.problem.code(), status: FindingStatus::Violation, subjects, paths, inspected: at.clone() })
     });
     found.collect()
 }
@@ -159,7 +160,7 @@ pub fn findings(store: &Store) -> Vec<Finding> {
 /// The display path of `o`: a binding's is that of the element it names its owner, a diagram's
 /// that of what it is of followed by its own name, anything else its own name after those of the
 /// packages it sits in, from the top, joined by `::`. Each without a name by its id.
-fn path_of(store: &Store, o: Obj) -> String {
+pub(crate) fn path_of(store: &Store, o: Obj) -> String {
     let class = store.class_of(o).ok();
     // What a binding or a diagram names, when it is neither: a damaged file can't make it loop.
     let plain = |x: &Obj| ![Some(DEFAULT_DIAGRAM_BINDING), Some(DIAGRAM)].contains(&store.class_of(*x).ok());

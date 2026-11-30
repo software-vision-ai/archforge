@@ -1386,8 +1386,9 @@ pub(crate) fn ends_json(store: &Store, r: Obj) -> Json {
     Json::Array(ends)
 }
 
-/// A relationship as the query commands give it, with its description or nothing (AR-186).
-fn describe(store: &Store, r: Obj) -> Json {
+/// A relationship as the query commands give it, with its description or nothing (AR-186) and the
+/// findings of `found` about it (400-10a2).
+fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let (from, to) = crate::figures::ends(store, r).map_or((Json::Null, Json::Null), |(a, b)| (json!(id(a)), json!(id(b))));
     let mut out = match store.class_of(r).ok() {
@@ -1422,14 +1423,17 @@ fn describe(store: &Store, r: Obj) -> Json {
     };
     if let Some(fields) = out.as_object_mut() {
         fields.insert("description".to_string(), Json::String(crate::descriptions::description_of(store, r)));
+        fields.insert("findings".to_string(), store.uuid(r).map_or(Json::Array(Vec::new()), |u| crate::findings::about(found, u)));
     }
     out
 }
 
 /// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
 /// data type or a primitive type, given as `class`, or a package, given as `package`: its imports
-/// either way and its dependencies (AR-590); exactly one of the two is given.
+/// either way and its dependencies (AR-590); exactly one of the two is given. Each comes with UML's
+/// findings about it, read at the revision the call runs on (400-10a2).
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
+    let at = ctx.revision().into();
     let store = &*ctx.doc;
     let listed = match (p.str("class"), p.str("package")) {
         (Some(_), None) => relationships_of(store, classifier_of(store, p, "class")?),
@@ -1437,7 +1441,8 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
         (Some(_), Some(_)) => return Err(refuse("package", "give a class or a package, not both")),
         (None, None) => return Err(refuse("class", "give a class or a package whose relationships to list")),
     };
-    Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r)).collect::<Vec<_>>() }))
+    let found = crate::findings::collect(store, &at, crate::findings::CONTRIBUTORS);
+    Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r, &found)).collect::<Vec<_>>() }))
 }
 
 /// Whether there is anything whose relationships may be listed: a classifier, or a package (AR-590).
