@@ -234,9 +234,8 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "dependency", existing: "zahlt".into() };
         assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &repeated), Some(exists.to_string()), "{theme:?}");
         // A package import changed onto the two packages another joins the same way (AR-590).
-        let imported = "Diese Verbindung besteht bereits: Ein anderer Paketimport verbindet diese beiden Pakete in dieser Richtung. \
-                        Wählen Sie die bestehende Beziehung aus.";
-        let repeated = archforge_engine::Reason::ConnectionExists { relationship: "package import", existing: "i-2".into() };
+        let imported = "Diese Verbindung besteht bereits: der Paketimport Vertrieb → Gemeinsam. Wählen Sie die bestehende Beziehung aus.";
+        let repeated = archforge_engine::Reason::ConnectionExists { relationship: "package import", existing: "Vertrieb → Gemeinsam".into() };
         assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &repeated), Some(imported.to_string()), "{theme:?}");
         // A relationship chosen to reuse that does not join the two (any more): none left, or some to choose among (AR-699).
         let stale = "Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr. \

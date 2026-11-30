@@ -500,8 +500,9 @@ pub enum Reason {
     /// already, as a dependency moved onto the client and supplier of another would, or a package
     /// import changed to the importing and imported package of another (AR-590); the two are never
     /// merged into one. `relationship` is the kind, as a command names it ("dependency", "package
-    /// import"), and `existing` that other one, by its name, or its id when it has none, as it may
-    /// have no line on the diagram in view (AR-697).
+    /// import"), and `existing` that other one as the user knows it, as it may have no line on the
+    /// diagram in view (AR-697): a dependency by its name, or its id when it has none; an import,
+    /// which has no name, by its packages as its line runs, `Sales → Shared`.
     ConnectionExists { relationship: &'static str, existing: Box<str> },
     /// The relationship chosen to reuse does not join the two elements a new one would: it was
     /// removed or reconnected since the choice was offered, or it never did; `candidates` are the

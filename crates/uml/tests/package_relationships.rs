@@ -495,7 +495,7 @@ fn a_change_onto_another_imports_packages_or_a_wrong_end_is_refused_with_nothing
     let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     let first = add(&mut s, &sales, &shared, "public");
     let moving = add(&mut s, &billing, &shared, "private");
-    let exists = Some(Reason::ConnectionExists { relationship: "package import", existing: first.as_str().into() });
+    let exists = Some(Reason::ConnectionExists { relationship: "package import", existing: "Sales → Shared".into() });
     let cases = [
         (json!({ "importing_package": sales }), "relationship", exists.clone(), format!("the package import {first} joins these two packages")),
         (json!({ "importing_package": sales, "visibility": "public" }), "relationship", exists, "select that one instead".into()),
@@ -645,4 +645,37 @@ fn a_loaded_imports_wrong_end_or_visibility_that_a_change_keeps_is_refused() {
     assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: that end given as well");
     let p = change(&s, &protected, json!({ "visibility": "private" }));
     assert!(s.execute("uml.package-import.set", &p).is_ok(), "{p}: a visibility given");
+}
+
+/// A change of nothing, or of the visibility alone, leaves the lines of a loaded document as they
+/// are, one drawn to a package the import no longer joins included, rather than redrawing it; the
+/// change of nothing leaves no undo step (AR-590).
+#[test]
+fn a_change_that_moves_no_end_leaves_a_loaded_stale_line_as_it_is() {
+    let mut s = session();
+    let [commerce, sales, shared, billing] = ["Commerce", "Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to, other] = [(&sales, 0), (&shared, 400), (&billing, 800)]
+        .map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    let id = add(&mut s, &sales, &shared, "public");
+    let edge = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": id, "source": from, "target": to }));
+    // Saved and opened again with its line drawn to Billing and Shared's node gone.
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1000);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (e, other, to) = (at(&st, &edge), at(&st, &other), at(&st, &to));
+    st.set(e, archforge_diagram::edge::TARGET, Value::Ref(other)).unwrap();
+    st.destroy(to).unwrap();
+    let mut s = over(st);
+    let before = state(&s);
+    let p = change(&s, &id, json!({}));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert_eq!(state(&s), before, "a change of nothing: nothing changed and no undo step");
+    let p = change(&s, &id, json!({ "visibility": "private" }));
+    s.execute("uml.package-import.set", &p).unwrap();
+    assert!(s.doc().is_alive(e), "the line kept");
+    assert_eq!(s.doc().get(e, archforge_diagram::edge::TARGET).unwrap(), Value::Ref(other), "drawn as it was");
+    assert_eq!(s.undo_label(), Some("Set package import"), "the visibility changed");
 }

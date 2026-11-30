@@ -108,9 +108,9 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConnectionExists { relationship: "dependency", existing } => {
             fmt(&tr("This connection already exists: the dependency {dependency}. Select the existing relationship."), &[("dependency", existing)])
         }
-        // An import has no name to give, and joins the two packages the change asked for (AR-590).
-        Reason::ConnectionExists { relationship: "package import", .. } => {
-            tr("This connection already exists: another package import joins these two packages in this direction. Select the existing relationship.")
+        // An import has no name: `existing` gives its packages as its line runs (AR-590).
+        Reason::ConnectionExists { relationship: "package import", existing } => {
+            fmt(&tr("This connection already exists: the package import {import}. Select the existing relationship."), &[("import", existing)])
         }
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")

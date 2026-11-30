@@ -20,7 +20,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, cmd,
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, fail, has_packages, id_of, refuse, text, uuid_of, what};
+use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, VisibilityKind, dependency, namespace, package_import};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -139,7 +139,9 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let holds = ctx.doc.list(to_importing, namespace::PACKAGE_IMPORT).unwrap_or_default();
     if moved && let Some(other) = holds.iter().filter_map(Value::as_ref).filter(|o| ctx.doc.is_alive(*o)).find(same) {
         let message = format!("the package import {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
-        let existing = crate::applications::name_or_id(ctx.doc, other).into();
+        // An import has no name: the refusal's words give its packages as its line runs, its
+        // message its id.
+        let existing = format!("{} → {}", name_of(ctx.doc, to_importing), name_of(ctx.doc, to_imported)).into();
         return Err(refuse(key, message).because(Reason::ConnectionExists { relationship: "package import", existing }));
     }
     if to_importing != importing {
@@ -148,7 +150,11 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     }
     ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(to_imported)).map_err(fail)?;
     ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
-    crate::relations::follow_ends(ctx.doc, i)?;
+    // Only a move redraws: a loaded document may draw a line elsewhere, which a change of nothing
+    // or of the visibility alone leaves as it is.
+    if moved {
+        crate::relations::follow_ends(ctx.doc, i)?;
+    }
     ctx.view.selection = vec![i];
     answer(ctx.doc, i, to_importing, to_imported, visibility)
 }
