@@ -1605,6 +1605,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::StaleRevision { expected: None, current: revision },
         Reason::ConnectionExists { relationship: "dependency", existing: "uses".into() },
         Reason::ConnectionExists { relationship: "package import", existing: "uses".into() },
+        Reason::ConnectionExists { relationship: "package access", existing: "uses".into() },
         Reason::StaleChoice { candidates: Box::new([]) },
         Reason::StaleChoice { candidates: Box::new(["uses".into()]) },
         Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into() },

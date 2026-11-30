@@ -113,6 +113,11 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConnectionExists { relationship: "package import", existing } => {
             fmt(&tr("This connection already exists: the package import {import}. Select the existing relationship."), &[("import", existing)])
         }
+        // A private import is a package access, in a sentence of its own for the languages that
+        // inflect the word (AR-590).
+        Reason::ConnectionExists { relationship: "package access", existing } => {
+            fmt(&tr("This connection already exists: the package access {import}. Select the existing relationship."), &[("import", existing)])
+        }
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }

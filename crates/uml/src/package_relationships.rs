@@ -138,11 +138,13 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let same = |o: &Obj| ctx.doc.get(*o, package_import::IMPORTED_PACKAGE).ok().and_then(|v| v.as_ref()) == Some(to_imported);
     let holds = ctx.doc.list(to_importing, namespace::PACKAGE_IMPORT).unwrap_or_default();
     if moved && let Some(other) = holds.iter().filter_map(Value::as_ref).filter(|o| ctx.doc.is_alive(*o)).find(same) {
-        let message = format!("the package import {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
+        // A private import is a package access, a public one a package import, as the user reads it.
+        let relationship = if visibility_of(ctx.doc, other) == Some(VisibilityKind::Private) { "package access" } else { "package import" };
+        let message = format!("the {relationship} {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
         // An import has no name: the refusal's words give its packages as its line runs, its
         // message its id.
         let existing = format!("{} → {}", name_of(ctx.doc, to_importing), name_of(ctx.doc, to_imported)).into();
-        return Err(refuse(key, message).because(Reason::ConnectionExists { relationship: "package import", existing }));
+        return Err(refuse(key, message).because(Reason::ConnectionExists { relationship, existing }));
     }
     if to_importing != importing {
         ctx.doc.remove_value(importing, namespace::PACKAGE_IMPORT, &Value::Ref(i)).map_err(fail)?;

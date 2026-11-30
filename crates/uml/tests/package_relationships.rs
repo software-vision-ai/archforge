@@ -749,7 +749,9 @@ fn every_line_of_a_changed_import_follows_its_ends() {
 }
 
 /// A change onto the two packages another import joins, the same way round, is refused, naming
-/// that one, typed as the dependency's is with the relationship's kind; a package importing itself
+/// that one, typed as the dependency's is with the relationship's kind, whatever the visibility of
+/// the import that moves: a public one a package import, a private one a package access, by its
+/// packages as its line runs and, in the message, by its id; a package importing itself
 /// and a wrong end are refused as when adding; each with nothing changed and no undo step. The
 /// other way round is another import, and a change that keeps its ends, its visibility, say, is
 /// made though another import repeats it (AR-590).
@@ -760,8 +762,16 @@ fn a_change_onto_another_imports_packages_or_a_wrong_end_is_refused_with_nothing
     let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     let first = add(&mut s, &sales, &shared, "public");
     let moving = add(&mut s, &billing, &shared, "private");
+    let accessed = add(&mut s, &sales, &billing, "private");
     let exists = Some(Reason::ConnectionExists { relationship: "package import", existing: "Sales → Shared".into() });
+    let access = Some(Reason::ConnectionExists { relationship: "package access", existing: "Sales → Billing".into() });
     let cases = [
+        (
+            json!({ "importing_package": sales, "imported_package": billing, "visibility": "public" }),
+            "relationship",
+            access,
+            format!("the package access {accessed} joins these two packages"),
+        ),
         (json!({ "importing_package": sales }), "relationship", exists.clone(), format!("the package import {first} joins these two packages")),
         (json!({ "importing_package": sales, "visibility": "public" }), "relationship", exists, "select that one instead".into()),
         (

@@ -38,6 +38,7 @@ str		This diagram is the default diagram of {package}. Choose another UML struct
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} 自身のUML構造図のいずれかを選んでください。
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	この接続はすでに存在します（依存 {dependency}）。既存のリレーションシップを選択してください。
 str		This connection already exists: the package import {import}. Select the existing relationship.	この接続はすでに存在します（パッケージインポート {import}）。既存のリレーションシップを選択してください。
+str		This connection already exists: the package access {import}. Select the existing relationship.	この接続はすでに存在します（パッケージアクセス {import}）。既存のリレーションシップを選択してください。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでいません。結んでいるものの中からもう一度選択してください。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでおらず、現在結んでいるものはありません。何も変更されていません。
 str		Several dependencies already join these two elements in this direction, so none was added.	この 2 つの要素はこの方向ですでに複数の依存で結ばれているため、何も追加されませんでした。

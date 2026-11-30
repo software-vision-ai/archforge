@@ -762,8 +762,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   they are. Moving it onto the two packages another import joins in the same direction is refused
   under `relationship`, naming that import by its id, and in the canvas's words by its packages
   as its line runs, Sales → Shared: the two are never merged into one, so select that one
-  instead; the refusal names the kind, `package import`, as one for a dependency moved onto
-  another's ends names `dependency`. `uml_relationship_list` given `package` instead of `class`
+  instead; the refusal names the kind, `package import`, or `package access` when that import
+  is private, as one for a dependency moved onto another's ends names `dependency`. `uml_relationship_list` given `package` instead of `class`
   lists the package's imports, those it holds and those of it, each with its `kind`
   `package_import`, `importing`, `imported` and `visibility`, and its dependencies either way; give
   one of the two, never both.
