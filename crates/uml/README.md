@@ -378,7 +378,9 @@ verified, Refused for a proposed edit or invalid stored model for a stored one (
 violation dominates unresolved findings, and a diagnostic decides nothing. `Outcome::status` gives
 the effective result's `Status`: `NoViolations`, `NotFullyVerified`, and `Violations` for both
 Refused and invalid stored model; `NotChecked` is a result's status before its merges are checked.
-An `Evaluation` spends each step's work from the request's `limits::Budget`; reaching the cap fails
+An `Evaluation` is made with the revision it reads (`Inspected`), which each of its findings
+carries, as every findings contributor's do. It spends each step's work from the request's
+`limits::Budget`; reaching the cap fails
 it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
 passes as one with nothing found. The merge findings join UML's findings source in a later step.
 
