@@ -1618,6 +1618,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::SameKind { relationship: "package import" },
         Reason::SameKind { relationship: "package merge" },
         Reason::VisibilityNeeded,
+        Reason::InvalidLabelSlot { slot: "colour".into(), diagram: "Sales overview".into() },
+        Reason::DuplicateAppearanceIntegrity { diagram: "Sales overview".into(), edges: Box::new(["e1".into(), "e2".into()]) },
         Reason::StaleChoice { candidates: Box::new([]) },
         Reason::StaleChoice { candidates: Box::new(["uses".into()]) },
         merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 0),

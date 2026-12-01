@@ -912,7 +912,18 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   with the one finding `merge.unchecked`, as `uml_package_merge_add` answers, its `subjects` and
   `paths` the two packages. `token` holds the `history` and `revision` the preview read and a
   `digest` of everything else it says, so the same preview has the same digest and any change to
-  what it says gives another.
+  what it says gives another. `appearances` lists each diagram that shows the relationship, by its
+  `diagram` id, `name` and owning `path`, ordered by path: the line `kept`, as `diagram_get` gives
+  it with its waypoints, style and the labels it keeps, which stays and shows the new relationship
+  with its route; `removed_labels`, each label of a slot the new kind has not (a dependency's name
+  on an import's or a merge's line) with its place, offset and the `text` it shows; and `before`
+  and `after`, the lines counted. `survivor_line`, `removed_edges`, `redirected_links` and `removed_links`
+  are for an existing relationship of the new kind reused in its place, which the preview does not
+  take yet: its line beside the kept one removed, its note links moved onto the kept line (or
+  removed for a note linked to both), and a diagram showing only it left as it is, `kept` null. A label of a text slot neither kind has is
+  refused (`InvalidLabelSlot`), as is a relationship a diagram shows as more than one line
+  (`DuplicateAppearanceIntegrity`, naming the lines); no line is created, and moving a line gives
+  another `digest`.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

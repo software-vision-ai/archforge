@@ -47,6 +47,8 @@ str		This relationship is a dependency already. Choose a package import or a pac
 str		This relationship is a package import already. Choose a dependency or a package merge.	此关系已经是包导入。请选择依赖或包合并。
 str		This relationship is a package merge already. Choose a dependency or a package import.	此关系已经是包合并。请选择依赖或包导入。
 str		A package import is public or private. Choose one of the two; nothing was changed.	包导入是公共或私有的。请选择其中之一；未做任何更改。
+str		A line of this relationship on the diagram {diagram} has a label of the unknown text {slot}, which a conversion cannot weigh. Remove that label first; nothing was changed.	此关系在图 {diagram} 上的一条线带有未知文本 {slot} 的标签，转换无法判断其含义。请先删除该标签；未做任何更改。
+str		The diagram {diagram} shows this relationship as more than one line: {edges}. Remove the extra lines first; nothing was changed.	图 {diagram} 将此关系显示为多条线：{edges}。请先删除多余的线；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。

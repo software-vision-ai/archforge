@@ -210,7 +210,13 @@ drawn from owning the result; the same kind refused as `Reason::SameKind`, a cla
 kind refused, a merge checked by `package_relationships::merge_problem` and otherwise `notFullyVerified` with
 `package_relationships::unchecked_finding`; it answers the `ends` with their old and new roles, the `final` fields, the
 fields `removed` with their values, the `losses` by code and fixed sentence, the `validation`, and a `token` of the
-history, the revision and `convert::digest` of the rest, which applying it recomputes;
+history, the revision and `convert::digest` of the rest, which applying it recomputes; and its `appearances` (AR-709,
+`convert::appearance`, which also takes the survivor 402-K3 chooses, and `convert::appearances_json`): per diagram with its
+owning path, the original's line kept with its route, style and the labels the new kind has, a label of a slot only the old
+kind has removed with its offset and text and one neither kind has refused as `Reason::InvalidLabelSlot`, a survivor's line
+beside it removed with its note links moved (a note linked to both keeping one link), a diagram of the survivor alone left
+as it is, a relationship shown twice in a diagram refused as `Reason::DuplicateAppearanceIntegrity`, and the lines before
+and after;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

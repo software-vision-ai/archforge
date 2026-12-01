@@ -1,7 +1,7 @@
 //! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion),
+//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion and its lines),
 //! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
@@ -159,6 +159,9 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             _ => return None,
         },
         Reason::VisibilityNeeded => tr("A package import is public or private. Choose one of the two; nothing was changed."),
+        // A conversion's line it cannot carry over, as only a damaged document holds (AR-709).
+        Reason::InvalidLabelSlot { slot, diagram } => fmt(&invalid_label_slot(), &[("slot", slot), ("diagram", diagram)]),
+        Reason::DuplicateAppearanceIntegrity { diagram, edges } => fmt(&shown_twice(), &[("diagram", diagram), ("edges", &edges.join(", "))]),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }
@@ -439,4 +442,17 @@ fn set_and_end_said(reason: &Reason) -> Option<String> {
         Reason::NaryAggregates => tr("An n-ary association's ends are not aggregations: only a binary association has a whole and a part."),
         _ => return None,
     })
+}
+
+/// The words for a conversion refused over a label of a text slot neither kind has (AR-709).
+/// Its one line is kept whole for the catalogue check, which reads only one-line calls.
+#[rustfmt::skip]
+fn invalid_label_slot() -> String {
+    tr("A line of this relationship on the diagram {diagram} has a label of the unknown text {slot}, which a conversion cannot weigh. Remove that label first; nothing was changed.")
+}
+
+/// The words for a conversion refused over a relationship shown as more than one line in a diagram
+/// (AR-709).
+fn shown_twice() -> String {
+    tr("The diagram {diagram} shows this relationship as more than one line: {edges}. Remove the extra lines first; nothing was changed.")
 }

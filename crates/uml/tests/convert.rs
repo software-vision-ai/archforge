@@ -4,13 +4,18 @@
 //! sentences; a classifier end refused for an import and a merge, an import's visibility needed and
 //! never assumed, the same kind refused, the merge rules refused and the rest not fully verified;
 //! a damaged document's relationship on one package refused; the token's parts; and nothing
-//! changed by any preview, refused or not, with no undo step.
+//! changed by any preview, refused or not, with no undo step. And the lines (AR-709): the
+//! original's kept with its route and style, a label the new kind has kept and one it has not
+//! removed with its offset and text, an unknown one refused; a survivor's line beside it removed,
+//! its note links moved or, for a note linked to both, removed, and a diagram of the survivor alone
+//! left as it is; a relationship shown twice in a diagram refused, naming the lines; the digest
+//! following the lines.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::ProjectView;
+use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
 use archforge_engine::{End, EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Store, Uuid, Value};
-use archforge_uml::{ALONE, package_import, packageable_element, registry};
+use archforge_uml::{ALONE, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, convert, package_import, packageable_element, registry};
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
 
@@ -375,4 +380,225 @@ fn a_damaged_document_s_ends_are_checked_as_the_new_kind_needs_them() {
     let (_, reason, message) = refused(&mut s, &m.import, to("dependency"));
     assert_eq!(reason, Some(Reason::WrongEnd { relationship: "dependency", end: End::Target, kind: "package" }));
     assert_eq!(message, "the imported_package is a package; a dependency joins packages and classifiers of this model only");
+}
+
+/// Three diagrams, each by its id, and the lines in them: "Billing view", of Billing, shows the
+/// dependency and the public import; "Sales overview", of Sales, the dependency alone; "Shared
+/// overview", of Shared, the import alone. The dependency's line in Billing view runs over two
+/// waypoints with a red stroke and its name label below its middle.
+struct Drawn {
+    both: String,
+    original_only: String,
+    survivor_only: String,
+    line: String,
+    beside: String,
+    alone: String,
+    label: String,
+}
+
+/// [`Drawn`] drawn over [`Model`].
+fn drawn(s: &mut S, m: &Model) -> Drawn {
+    let billing = obj(s.doc(), &m.private);
+    let billing = s.doc().container(billing).unwrap().unwrap().0;
+    let billing = s.doc().uuid(billing).unwrap().to_string();
+    let add = |s: &mut S, of: &str, name: &str| run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": of, "name": name }));
+    // Made in the reverse of their owning paths' order, which a preview lists them in.
+    let survivor_only = add(s, &m.shared, "Shared overview");
+    let original_only = add(s, &m.sales, "Sales overview");
+    let both = add(s, &billing, "Billing view");
+    let lines = |s: &mut S, d: &str, shown: &[&str]| -> Vec<String> {
+        let [from, to] =
+            [(&m.sales, 0), (&m.shared, 400)].map(|(e, x)| run(s, "diagram.place", json!({ "diagram": d, "element": e, "x": x, "y": 0 })));
+        shown.iter().map(|r| run(s, "diagram.connect", json!({ "diagram": d, "source": from, "target": to, "element": r }))).collect()
+    };
+    let [line_in_both, beside] = lines(s, &both, &[&m.dependency, &m.import]).try_into().unwrap();
+    lines(s, &original_only, &[&m.dependency]);
+    let alone = lines(s, &survivor_only, &[&m.import]).remove(0);
+    run(s, "diagram.route", json!({ "edge": line_in_both, "points": [{ "x": 200, "y": 150 }, { "x": 300, "y": 150 }] }));
+    run(s, "diagram.style", json!({ "ids": [line_in_both], "stroke": "#cc0000" }));
+    let label = run(s, "diagram.label", json!({ "edge": line_in_both, "kind": "name", "dx": 4, "dy": 12 }));
+    Drawn { both, original_only, survivor_only, line: line_in_both, beside, alone, label }
+}
+
+/// A preview's lines per diagram: its name, the kept line's id, the survivor's line, the lines
+/// removed, and the count before and after.
+fn per_diagram(out: &Json) -> Vec<(String, Json, Json, Json, u64, u64)> {
+    let row = |a: &Json| {
+        (
+            a["name"].as_str().unwrap().into(),
+            a["kept"]["id"].clone(),
+            a["survivor_line"].clone(),
+            a["removed_edges"].clone(),
+            a["before"].as_u64().unwrap(),
+            a["after"].as_u64().unwrap(),
+        )
+    };
+    out.as_array().unwrap().iter().map(row).collect()
+}
+
+/// With no survivor, the original's line is kept in every diagram that shows it, with its
+/// waypoints, its style and its owning path, and retargeted; a dependency's name label, a slot an
+/// import has not, is removed with its place, offset and the name it shows; an import's line
+/// converted to a dependency loses nothing; a relationship with no line changes no diagram.
+#[test]
+fn the_original_line_is_kept_with_its_route_and_style_and_its_name_label_removed() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_import", "visibility": "public" }));
+    let lines = &out["appearances"];
+    let both = &lines[0];
+    assert_eq!((both["diagram"].as_str(), both["path"].as_str()), (Some(d.both.as_str()), Some("Model::Billing")));
+    let kept = &both["kept"];
+    assert_eq!((kept["id"].as_str(), kept["element"].as_str()), (Some(d.line.as_str()), Some(m.dependency.as_str())));
+    assert_eq!(kept["points"], json!([{ "x": 200.0, "y": 150.0 }, { "x": 300.0, "y": 150.0 }]));
+    assert_eq!((kept["style"]["stroke"].as_str(), kept["labels"].clone()), (Some("#cc0000"), json!([])));
+    let removed = json!([{ "id": d.label, "kind": "name", "at": "middle", "dx": 4.0, "dy": 12.0, "text": "Pricing lookup" }]);
+    assert_eq!(both["removed_labels"], removed);
+    assert_eq!((both["redirected_links"].clone(), both["removed_links"].clone()), (json!([]), json!([])), "no survivor, no link moved");
+    let line_of = |a: &Json| a["kept"]["id"].clone();
+    assert_eq!(
+        per_diagram(lines),
+        [
+            ("Billing view".into(), json!(d.line), Json::Null, json!([]), 1, 1),
+            ("Sales overview".into(), line_of(&lines[1]), Json::Null, json!([]), 1, 1),
+        ]
+    );
+    assert_eq!(lines[1]["diagram"].as_str(), Some(d.original_only.as_str()));
+    assert_eq!(lines[1]["removed_labels"], json!([]), "no label on that line");
+
+    let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
+    let rows = per_diagram(&out["appearances"]);
+    assert_eq!(
+        rows,
+        [
+            ("Billing view".into(), json!(d.beside), Json::Null, json!([]), 1, 1),
+            ("Shared overview".into(), json!(d.alone), Json::Null, json!([]), 1, 1)
+        ]
+    );
+    assert_eq!(out["appearances"][0]["removed_labels"], json!([]));
+    assert_eq!(preview(&mut s, &m.merge, json!({ "target_kind": "dependency" }))["appearances"], json!([]), "a merge drawn nowhere");
+}
+
+/// A label of a slot the new kind has stays on the kept line where it is, as an import's line a
+/// document holds with a name label converted to a dependency keeps it; a label of a slot neither
+/// kind has is refused under `relationship`, naming the slot and the diagram, and nothing changes.
+#[test]
+fn a_label_the_new_kind_has_is_kept_and_an_unknown_one_refused() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let mut st = read_back(&s);
+    let labelled = |st: &mut Store, line: &str, slot: &str| {
+        let l = st.create(LABEL).unwrap();
+        st.set(l, label::KIND, Value::str(slot)).unwrap();
+        st.push(obj(st, line), edge::LABEL, Value::Ref(l)).unwrap();
+        st.uuid(l).unwrap().to_string()
+    };
+    let name = labelled(&mut st, &d.alone, "name");
+    labelled(&mut st, &d.line, "colour");
+    let mut s = over(st);
+    let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
+    let shared = &out["appearances"][1];
+    assert_eq!((shared["name"].as_str(), shared["removed_labels"].clone()), (Some("Shared overview"), json!([])));
+    assert_eq!(shared["kept"]["labels"][0]["id"].as_str(), Some(name.as_str()));
+    let (key, reason, message) = refused(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
+    assert_eq!(
+        (key.as_deref(), reason),
+        (Some("relationship"), Some(Reason::InvalidLabelSlot { slot: "colour".into(), diagram: "Billing view".into() }))
+    );
+    assert_eq!(message, format!("the line {} has a label of the unknown text slot \"colour\"; remove it first", d.line));
+}
+
+/// A relationship a damaged document shows as two lines in one diagram is refused under
+/// `relationship`, naming the diagram and both lines by their ids, never picking one; a kept line
+/// on a diagram of a kind no notation knows, which cannot show the new kind, is refused as not
+/// shown. Nothing changes.
+#[test]
+fn a_relationship_shown_twice_in_a_diagram_is_refused_naming_the_lines() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let mut st = read_back(&s);
+    let line = obj(&st, &d.line);
+    let twice = st.create(EDGE).unwrap();
+    for prop in [edge::ELEMENT, edge::SOURCE, edge::TARGET] {
+        let v = st.get(line, prop).unwrap();
+        st.set(twice, prop, v).unwrap();
+    }
+    st.push(obj(&st, &d.both), diagram::EDGE, Value::Ref(twice)).unwrap();
+    let mut edges = [d.line.clone(), st.uuid(twice).unwrap().to_string()];
+    edges.sort();
+    st.set(obj(&st, &d.original_only), diagram::KIND, Value::str("retired.kind")).unwrap();
+    let mut s = over(st);
+    let (key, reason, message) = refused(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
+    let want = Reason::DuplicateAppearanceIntegrity { diagram: "Billing view".into(), edges: edges.iter().map(|e| e.as_str().into()).collect() };
+    assert_eq!((key.as_deref(), reason), (Some("relationship"), Some(want)));
+    assert_eq!(message, format!("the diagram {} shows the relationship as 2 lines, {}; remove the extra ones first", d.both, edges.join(", ")));
+    let mut st = read_back(&s);
+    let twice = obj(&st, &edges.iter().find(|e| **e != d.line).unwrap().clone());
+    st.destroy(twice).unwrap();
+    let mut s = over(st);
+    let (key, reason, _) = refused(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
+    assert_eq!((key.as_deref(), reason), (Some("target_kind"), Some(Reason::NotShown { name: "Pricing lookup".into() })));
+}
+
+/// With a survivor (chosen in 402-K3, given here to the module directly) the diagrams of either are
+/// changed, ordered by owning path: where both show, the original's line is kept and the
+/// survivor's removed, two lines before and one after; where the original alone shows, its line is
+/// kept; where the survivor alone shows, its line is left as it is. Of the note links on the
+/// survivor's removed line, one from a note linked to the kept line too is removed, the other moved
+/// onto the kept line, as is one a document holds running from the line to its note; a link on the
+/// kept line stays.
+#[test]
+fn a_survivor_s_line_beside_the_original_is_removed_and_its_note_links_moved() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let note = |s: &mut S, text: &str| run(s, "diagram.note", json!({ "diagram": d.both, "text": text, "x": 0, "y": 300 }));
+    let (twice, once) = (note(&mut s, "Checked twice"), note(&mut s, "Checked once"));
+    let link = |s: &mut S, note: &str, target: &str| run(s, "diagram.link-note", json!({ "diagram": d.both, "note": note, "target": target }));
+    link(&mut s, &twice, &d.line);
+    let duplicate = link(&mut s, &twice, &d.beside);
+    let moved = link(&mut s, &once, &d.beside);
+    let back = run(&mut s, "diagram.note", json!({ "diagram": d.both, "text": "Linked back", "x": 0, "y": 400 }));
+    let mut st = read_back(&s);
+    let reversed = st.create(EDGE).unwrap();
+    st.set(reversed, edge::SOURCE, Value::Ref(obj(&st, &d.beside))).unwrap();
+    st.set(reversed, edge::TARGET, Value::Ref(obj(&st, &back))).unwrap();
+    st.push(obj(&st, &d.both), diagram::EDGE, Value::Ref(reversed)).unwrap();
+    let reversed = st.uuid(reversed).unwrap().to_string();
+    let s = over(st);
+    let changes = convert::appearance(s.doc(), s.view(), obj(s.doc(), &m.dependency), PACKAGE_IMPORT, Some(obj(s.doc(), &m.import))).unwrap();
+    let out = convert::appearances_json(s.doc(), obj(s.doc(), &m.dependency), &changes).unwrap();
+    assert_eq!(
+        per_diagram(&out),
+        [
+            ("Billing view".into(), json!(d.line), json!(d.beside), json!([d.beside]), 2, 1),
+            ("Sales overview".into(), out[1]["kept"]["id"].clone(), Json::Null, json!([]), 1, 1),
+            ("Shared overview".into(), Json::Null, json!(d.alone), json!([]), 1, 1),
+        ]
+    );
+    let by_link = |links: Vec<Json>| {
+        let mut links = links;
+        links.sort_by_key(|l| l["link"].as_str().unwrap().to_string());
+        links
+    };
+    let want = by_link(vec![json!({ "link": moved, "note": once }), json!({ "link": reversed, "note": back })]);
+    assert_eq!(by_link(out[0]["redirected_links"].as_array().unwrap().clone()), want);
+    assert_eq!(out[0]["removed_links"], json!([{ "link": duplicate, "note": twice }]));
+    assert_eq!(
+        (out[2]["diagram"].as_str(), out[2]["removed_labels"].clone()),
+        (Some(d.survivor_only.as_str()), json!([])),
+        "the survivor's diagram as it is"
+    );
+    assert_eq!(out[0]["removed_labels"][0]["id"].as_str(), Some(d.label.as_str()), "the kept line's labels against the new kind");
+}
+
+/// The digest covers the lines: moving the kept line's waypoints gives another digest for the
+/// same conversion, as applying it (402-L1a) would otherwise move a line the review did not show.
+#[test]
+fn the_digest_changes_when_a_line_changes() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let to_merge = |s: &mut S| preview(s, &m.dependency, json!({ "target_kind": "package_merge" }))["token"]["digest"].clone();
+    let first = to_merge(&mut s);
+    run(&mut s, "diagram.route", json!({ "edge": d.line, "points": [{ "x": 210, "y": 150 }] }));
+    assert_ne!(to_merge(&mut s), first, "another route");
 }
