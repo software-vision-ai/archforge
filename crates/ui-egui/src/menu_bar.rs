@@ -441,7 +441,8 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
         for (n, part) in around(window, shell.menu_bar.rect.unwrap_or(Rect::NOTHING)).into_iter().enumerate() {
             ui.interact(part, widgets::egui_id(&format!("strip.menu.away.{n}")), Sense::CLICK | Sense::DRAG);
         }
-        // The rows in sight, inside the padding; one scrolled out is neither drawn nor said.
+        // The rows in sight, inside the padding; one scrolled out, or only touching the padding's
+        // edge, as the one beside a row the keys bring to the edge does, is neither drawn nor said.
         let inside = m.shrink2(vec2(0.0, MENU_PAD));
         let mut ui = ui.new_child(egui::UiBuilder::new().accessibility_role(egui::accesskit::Role::Menu).accessibility_parent(title));
         ui.set_clip_rect(inside.intersect(ui.clip_rect()));
@@ -455,7 +456,7 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
                 }
                 Some(id) => {
                     let row = Rect::from_min_size(pos2(m.left() + MENU_PAD, y), vec2(MENU_WIDTH - 2.0 * MENU_PAD, pitch));
-                    if inside.intersects(row) && draw_row(shell, &ui, p, id, row) {
+                    if inside.intersect(row).height() > 0.0 && draw_row(shell, &ui, p, id, row) {
                         picked = Some(id);
                     }
                 }

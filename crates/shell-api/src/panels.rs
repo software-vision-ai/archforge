@@ -1017,7 +1017,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
         let key = key_of(i).unwrap_or((item.as_str(), ""));
         let nth = nths.get(i.saturating_sub(first)).copied().unwrap_or(0);
         let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * MENU_ROW - offset), vec2(r.width() - 8.0, MENU_ROW));
-        if !rows.intersects(row) {
+        // A row only touching the rows in sight, as the one beside a row scrolled to the edge does,
+        // shows nothing and is neither drawn nor said.
+        if rows.intersect(row).height() <= 0.0 {
             continue;
         }
         let note = notes.get(i).filter(|n| !n.is_empty());

@@ -5013,6 +5013,18 @@ fn strip_row_said(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.query_all(by().predicate(|n| n.locate().0 == node)).count() == 1
 }
 
+/// The rows of the open View menu said to a screen reader that show nothing between `top`, where
+/// its rows start under its padding, and its padding at the window's foot: none should, since a
+/// row that only touches the edge of the rows in sight is out of sight.
+fn strip_rows_said_unseen(h: &Harness<'static, Shell>, top: f32) -> Vec<&'static str> {
+    let bottom = h.ctx.content_rect().bottom() - 8.0 - 4.0;
+    let shown = |id: &str| {
+        let w = h.state().widgets().iter().find(|w| w.id == format!("strip.menu.row.{id}"));
+        w.is_some_and(|w| w.rect[3].min(bottom) - w.rect[1].max(top) > 0.0)
+    };
+    crate::view_menu::VIEW_MENU.concat().into_iter().filter(|id| strip_row_said(h, id) && !shown(id)).collect()
+}
+
 /// How far the open menu of the bar is scrolled, by its group.
 fn strip_scroll(h: &Harness<'static, Shell>) -> Option<(String, f32)> {
     h.state().panels.menu_scroll.clone().filter(|(of, _)| of.starts_with("strip.menu."))
@@ -5084,6 +5096,7 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
             menu_press(&mut h, ArrowDown);
             let row = h.state().menu_bar.row.expect("a row under the keys");
             assert!(strip_row_in_sight(&h, row).is_some(), "{theme:?}: {row} in sight");
+            assert_eq!(strip_rows_said_unseen(&h, top), [""; 0], "{theme:?}: down to {row}, nothing said below the foot");
         }
         assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}");
         // Round to the first row and back to the last, each scrolled into sight.
@@ -5091,6 +5104,17 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         assert_eq!((h.state().menu_bar.row, strip_row_in_sight(&h, first)), (Some(first), Some(top)), "{theme:?}: round to the first row");
         menu_press(&mut h, ArrowUp);
         assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: back to the last");
+        // Up every row to the first, each brought into sight; the row above one brought to the top
+        // is not said. Then round to the last again.
+        for _ in 1..rows.len() {
+            menu_press(&mut h, ArrowUp);
+            let row = h.state().menu_bar.row.expect("a row under the keys");
+            assert!(strip_row_in_sight(&h, row).is_some(), "{theme:?}: {row} in sight");
+            assert_eq!(strip_rows_said_unseen(&h, top), [""; 0], "{theme:?}: up to {row}, nothing said above the top");
+        }
+        assert_eq!(h.state().menu_bar.row, Some(first), "{theme:?}: up to the first row");
+        menu_press(&mut h, ArrowUp);
+        assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: round to the last");
         // The wheel still scrolls while the keys stay on a row.
         strip_wheel(&mut h, None, 1200.0, 4);
         assert_eq!((strip_row_in_sight(&h, first), strip_scroll(&h)), (Some(top), None), "{theme:?}: the wheel back to the top");
@@ -16944,6 +16968,35 @@ fn a_menus_reach_moved_by_new_rows_is_kept_in_sight() {
         assert!(ids(&h).iter().any(|i| i == "test.rows.43"), "{theme:?}: Row 2, now the 44th, in sight: {:?}", ids(&h));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(picks.lock().unwrap().as_slice(), [43], "{theme:?}: the row reached ran");
+    }
+}
+
+/// A row the keys bring to a menu's edge leaves the next row, which only touches that edge,
+/// undrawn: going down, the row below the one brought to the foot; going up, the row above the
+/// one brought to the top (AR-867).
+#[test]
+fn a_menus_row_only_touching_its_edge_is_not_drawn() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let set = |texts: Vec<String>| (texts.clone(), vec![String::new(); texts.len()]);
+        let rows: MenuRowsSet = std::sync::Arc::new(std::sync::Mutex::new(set((0..44).map(|n| format!("Row {n}")).collect())));
+        let picks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut h = rows_menu(theme, &rows, &picks);
+        let scroll = |h: &Harness<'static, Shell>| h.state().panels.menu_scroll.as_ref().map_or(0.0, |(_, offset)| *offset);
+        let reached = |h: &Harness<'static, Shell>| h.state().panels.menu_reached.as_ref().map(|(_, i)| *i).expect("a row reached");
+        let mut edges = [0, 0];
+        for (way, down) in [true, false].into_iter().enumerate() {
+            for _ in 0..30 {
+                let before = scroll(&h);
+                key(&mut h, if down { egui::Key::ArrowDown } else { egui::Key::ArrowUp }, egui::Modifiers::NONE);
+                let i = reached(&h);
+                let next = if down { i + 1 } else { i.wrapping_sub(1) };
+                if scroll(&h) != before && next < 44 {
+                    edges[way] += 1;
+                    assert!(!ids(&h).contains(&format!("test.rows.{next}")), "{theme:?}: row {next} beside {i} at the edge: {:?}", ids(&h));
+                }
+            }
+        }
+        assert!(edges.iter().all(|n| *n > 0), "{theme:?}: rows were brought to the foot and the top: {edges:?}");
     }
 }
 
