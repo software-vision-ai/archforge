@@ -512,6 +512,12 @@ pub enum Reason {
     /// A package merge would break a merge rule (AR-610): which, and the packages that show it;
     /// boxed, so the error stays small.
     MergeViolation(Box<MergeViolation>),
+    /// A relationship would be converted to the kind it is already (AR-708): `relationship` is
+    /// that kind, as a command names it ("dependency", "package import" or "package merge").
+    SameKind { relationship: &'static str },
+    /// A relationship would be converted to a package import without saying whether the import is
+    /// public or private, which an import always is and which is never assumed (AR-708).
+    VisibilityNeeded,
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

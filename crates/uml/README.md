@@ -203,6 +203,14 @@ the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, u
 either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a
 merge alone, both its packages staying, and a package that goes takes the merges it holds and the merges of it along,
 never retargeting one, while a package handed up keeps its merges, each counted among the `relationships`;
+`uml.relationship.convert.preview` (AR-708, `convert`): a query, nothing changed, previewing an ordinary dependency, a package
+import or a package merge converted to one of the other two (`target_kind`, `convert::TARGET_KINDS`), direction kept, the end
+drawn from owning the result; the same kind refused as `Reason::SameKind`, a classifier end for an import or a merge as
+`Reason::WrongEnd` of the new kind, an import's visibility left out as `Reason::VisibilityNeeded` and one given for another
+kind refused, a merge checked by `package_relationships::merge_problem` and otherwise `notFullyVerified` with
+`package_relationships::unchecked_finding`; it answers the `ends` with their old and new roles, the `final` fields, the
+fields `removed` with their values, the `losses` by code and fixed sentence, the `validation`, and a `token` of the
+history, the revision and `convert::digest` of the rest, which applying it recomputes;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

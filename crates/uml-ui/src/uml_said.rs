@@ -1,7 +1,7 @@
 //! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams, package merges),
+//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion),
 //! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
@@ -134,6 +134,31 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             };
             fmt(&text, &[("what", &what)])
         }
+        // A merge's end that is no package of the model, as converting a dependency with a
+        // classifier end to a merge meets it (AR-708).
+        Reason::WrongEnd { relationship: "package merge", end, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            let text = match end {
+                archforge_engine::End::Source => {
+                    tr("The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.")
+                }
+                archforge_engine::End::Target => {
+                    tr("The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.")
+                }
+                // A merge's ends have a direction; no merge command names an undirected one.
+                archforge_engine::End::Any => return None,
+            };
+            fmt(&text, &[("what", &what)])
+        }
+        // A relationship converted to the kind it is already (AR-708), a sentence per kind for the
+        // languages that inflect it.
+        Reason::SameKind { relationship } => match *relationship {
+            "dependency" => tr("This relationship is a dependency already. Choose a package import or a package merge."),
+            "package import" => tr("This relationship is a package import already. Choose a dependency or a package merge."),
+            "package merge" => tr("This relationship is a package merge already. Choose a dependency or a package import."),
+            _ => return None,
+        },
+        Reason::VisibilityNeeded => tr("A package import is public or private. Choose one of the two; nothing was changed."),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }

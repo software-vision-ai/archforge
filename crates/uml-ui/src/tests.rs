@@ -719,6 +719,43 @@ fn a_package_imports_wrong_end_is_said_by_the_end() {
     set_language("en");
 }
 
+/// A conversion's refusals are said in the chosen language (AR-708): a merge's end that is no
+/// package of the model by which end it is, the kind the relationship is already by that kind, and
+/// an import's visibility not given; a kind no sentence names is left to the engine's sentence.
+#[test]
+fn a_conversion_refused_is_said_in_the_chosen_language() {
+    use archforge_engine::{End, Reason};
+    let said = |reason: Reason| archforge_shell_api::panels::said(UIS, &reason);
+    let merge_end = |end| Reason::WrongEnd { relationship: "package merge", end, kind: "class" };
+    let same = |relationship| Reason::SameKind { relationship };
+    let _ = context();
+    let english = [
+        "The receiving end is a class, not a package of this model. A package merge joins two packages; nothing was changed.",
+        "The merged end is a class, not a package of this model. A package merge joins two packages; nothing was changed.",
+        "This relationship is a dependency already. Choose a package import or a package merge.",
+        "This relationship is a package import already. Choose a dependency or a package merge.",
+        "This relationship is a package merge already. Choose a dependency or a package import.",
+        "A package import is public or private. Choose one of the two; nothing was changed.",
+    ];
+    let all = || {
+        [merge_end(End::Source), merge_end(End::Target), same("dependency"), same("package import"), same("package merge"), Reason::VisibilityNeeded]
+            .map(said)
+    };
+    assert_eq!(all(), english.map(|e| Some(e.to_string())));
+    assert_eq!((said(merge_end(End::Any)), said(same("association"))), (None, None), "no direction, a kind no sentence names");
+    set_language("de");
+    let german = [
+        "Das empfangende Ende ist eine Klasse, kein Paket dieses Modells. Eine Paketverschmelzung verbindet zwei Pakete; es wurde nichts geändert.",
+        "Das verschmolzene Ende ist eine Klasse, kein Paket dieses Modells. Eine Paketverschmelzung verbindet zwei Pakete; es wurde nichts geändert.",
+        "Diese Beziehung ist bereits eine Abhängigkeit. Wählen Sie einen Paketimport oder eine Paketverschmelzung.",
+        "Diese Beziehung ist bereits ein Paketimport. Wählen Sie eine Abhängigkeit oder eine Paketverschmelzung.",
+        "Diese Beziehung ist bereits eine Paketverschmelzung. Wählen Sie eine Abhängigkeit oder einen Paketimport.",
+        "Ein Paketimport ist öffentlich oder privat. Wählen Sie eines von beiden; es wurde nichts geändert.",
+    ];
+    assert_eq!(all(), german.map(|g| Some(g.to_string())));
+    set_language("en");
+}
+
 /// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
 /// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
 /// extension end, a property whose values are set, and a full profile (AR-445).
