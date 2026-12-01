@@ -1182,6 +1182,122 @@ fn a_classifier_of_every_kind_is_made_leaf_apart_from_final_and_comes_back_leaf(
     assert_eq!(reason(&mut s, "uml.classifier.set", integer_leaf), Some(Reason::BuiltInNotLeaf { name: "Integer".into() }));
 }
 
+/// The visibility `uml.class.get` gives the classifier `id`.
+fn visibility(s: &mut S, id: &str) -> Json {
+    s.execute("uml.class.get", &json!({ "class": id })).unwrap().value["visibility"].clone()
+}
+
+/// The ids of the members the package `ns` admits, its own and those its imports bring, as the
+/// import resolver gives them.
+fn admitted(s: &S, ns: &str) -> Vec<String> {
+    let members = archforge_uml::imports::members(s.doc(), obj(s, ns), &mut archforge_uml::limits::Budget::new()).unwrap();
+    members.admitted.iter().map(|m| m.identity.to_string()).collect()
+}
+
+/// The rows, the revision and the undo step of `s`, which a refusal leaves as they were.
+fn kept(s: &S) -> (String, archforge_engine::Revision, Option<String>) {
+    (snapshot(s), s.token(), s.undo_label().map(str::to_string))
+}
+
+/// A classifier of every kind is made private and public again on the revision its caller read
+/// (AR-607), each one undo step, `uml.class.get` and the call's answer giving its visibility, and
+/// the import resolver of a package that imports its package sees each change; a field left out
+/// keeps it, and a visibility it holds already leaves no step; it comes back from its rows private.
+#[test]
+fn a_classifier_of_every_kind_is_made_private_and_public_and_the_resolver_sees_it() {
+    let mut s = session();
+    let (pkg, _, c, _) = classes(&mut s, &["Pricing", "Order"], 0);
+    let mut all = vec![c[0].clone()];
+    for (cmd, name) in
+        [("uml.interface.add", "Priced"), ("uml.enumeration.add", "Tier"), ("uml.data-type.add", "Money"), ("uml.primitive-type.add", "Sku")]
+    {
+        all.push(run(&mut s, cmd, json!({ "package": pkg, "name": name })));
+    }
+    all.push(run(&mut s, "uml.association-class.add", json!({ "from": c[0], "to": c[1], "name": "Quote" })));
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "shop" }));
+    let import = json!({ "importing_package": shop, "imported_package": pkg, "visibility": "public", "expected_revision": token(&s) });
+    run(&mut s, "uml.package-import.add", import);
+    for id in &all {
+        assert_eq!(visibility(&mut s, id), "public", "{id}: public until set");
+        assert!(admitted(&s, &shop).contains(id), "{id}: imported while public");
+        let before = snapshot(&s);
+        let p = json!({ "classifier": id, "visibility": "private", "expected_revision": token(&s) });
+        round_trip(&mut s, "uml.classifier.set", p);
+        assert_eq!(visibility(&mut s, id), "private", "{id}");
+        assert!(!admitted(&s, &shop).contains(id), "{id}: the resolver no longer offers it");
+        // A field left out keeps it; the same visibility again changes nothing and adds no step.
+        run(&mut s, "uml.classifier.set", json!({ "classifier": id, "leaf": false }));
+        let same = kept(&s);
+        let answer = s.execute("uml.classifier.set", &json!({ "classifier": id, "visibility": "private", "expected_revision": token(&s) })).unwrap();
+        assert_eq!((answer.value["visibility"].clone(), kept(&s)), (json!("private"), same), "{id}");
+        let p = json!({ "classifier": id, "visibility": "public", "expected_revision": token(&s) });
+        round_trip(&mut s, "uml.classifier.set", p);
+        assert!(admitted(&s, &shop).contains(id), "{id}: offered again");
+        assert_eq!(snapshot(&s), before, "{id}: public again, every value and id as it was");
+        let p = json!({ "classifier": id, "visibility": "private", "expected_revision": token(&s) });
+        run(&mut s, "uml.classifier.set", p);
+    }
+    // Saved and opened again, each is still private.
+    let (tables, junctions) = tables();
+    let saved = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut back = store(1 << 20);
+    archforge_mof::rows::restore(&mut back, &saved, &tables, &junctions).unwrap();
+    assert_eq!(archforge_mof::rows::snapshot(&back, &tables, &junctions).unwrap(), saved);
+    for id in &all {
+        let o = back.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+        assert_eq!(archforge_uml::commands::packaged_visibility(&back, o), Some(archforge_uml::VisibilityKind::Private), "{id} reopened private");
+    }
+}
+
+/// A visibility other than public or private, one without the revision read or on another, a
+/// built-in type made private and UML's own metaclass are refused, the model, the revision and the
+/// history as they were; without a visibility, a revision given is still checked (AR-607).
+#[test]
+fn a_classifier_visibility_that_is_no_choice_stale_built_in_or_uml_own_is_refused() {
+    let mut s = session();
+    let (_, _, c, _) = classes(&mut s, &["Order"], 0);
+    let order = &c[0];
+    let before = kept(&s);
+    let protected = json!({ "classifier": order, "visibility": "protected", "expected_revision": token(&s) });
+    let refused_choice = s.execute("uml.classifier.set", &protected);
+    assert!(
+        matches!(&refused_choice, Err(EngineError::NotAChoice { key, choices }) if key == "visibility" && *choices == ["public", "private"]),
+        "{refused_choice:?}"
+    );
+    assert_eq!(kept(&s), before, "no choice: nothing changed, no undo step");
+    let at = s.token();
+    let later = archforge_engine::Revision { revision: at.revision + 1, ..at };
+    let stale = json!({ "history": later.history, "revision": later.revision });
+    for (p, expected) in [
+        (json!({ "classifier": order, "visibility": "private" }), None),
+        (json!({ "classifier": order, "visibility": "private", "expected_revision": null }), None),
+        (json!({ "classifier": order, "visibility": "private", "expected_revision": stale }), Some(later)),
+        (json!({ "classifier": order, "final": true, "expected_revision": stale }), Some(later)),
+    ] {
+        assert_eq!(reason(&mut s, "uml.classifier.set", p.clone()), Some(Reason::StaleRevision { expected, current: at }), "{p}");
+        assert_eq!(kept(&s), before, "{p}: nothing changed, no undo step");
+    }
+    // A built-in type keeps its visibility; given the one it has, nothing changes.
+    run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "count", "type": "Integer" }));
+    let integer = s.execute("uml.class.get", &json!({ "class": order })).unwrap().value["attributes"][0]["type"]["id"].as_str().unwrap().to_string();
+    let before = kept(&s);
+    let p = json!({ "classifier": integer, "visibility": "private", "expected_revision": token(&s) });
+    refused(&mut s, "uml.classifier.set", p, "built-in type Integer");
+    assert_eq!(kept(&s), before, "built-in: no undo step");
+    let p = json!({ "classifier": integer, "visibility": "public", "expected_revision": token(&s) });
+    run(&mut s, "uml.classifier.set", p);
+    assert_eq!(kept(&s), before, "built-in, public as it is: nothing changed");
+    // UML's own metaclass, made on a stereotype's first use, is never changed.
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    let metaclass = s.doc().uuid(archforge_uml::profiles::metaclass(s.doc(), "Class").unwrap()).unwrap().to_string();
+    let before = kept(&s);
+    let p = json!({ "classifier": metaclass, "visibility": "private", "expected_revision": token(&s) });
+    let own = reason(&mut s, "uml.classifier.set", p);
+    assert_eq!(own, Some(Reason::UmlOwn { metaclass: Some("Class".into()) }));
+    assert_eq!(kept(&s), before, "UML's own: nothing changed, no undo step");
+}
+
 /// An operation is made leaf and cleared again (AR-138), one undo step each, its row ending in
 /// `{leaf}`; added leaf in one step; `uml.class.get` says it. An operation or a classifier something
 /// redefines already, as a model read from elsewhere may hold, is not made leaf: the refusal names

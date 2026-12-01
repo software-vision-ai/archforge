@@ -856,6 +856,23 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   with `diagram_connect_all`: a dashed line with an open arrow at the merged package, labelled
   «merge», never translated, and with no name. A diagram shows a merge once. Changing, listing
   and removing merges come in later versions.
+- **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
+  `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
+  interface, an enumeration, a data type, a primitive type or an association class beside `final`
+  and `leaf`. A public element is visible outside its owner, and a package that imports its owner
+  takes it in; a private one is kept to its owner, so imports pass it by. Every package and
+  classifier is public until it is set otherwise, and so is one a project from an earlier version
+  holds; there is no third state, so to undo a private setting, set `public` again.
+  Protected, package or any other word is refused before anything runs. A `visibility` left out
+  keeps what the element has. `uml_package_set` needs `expected_revision`, as `inspect_document`
+  gives it, and is refused without it, with null or with another revision; `uml_classifier_set`
+  needs it whenever `visibility` is given, and without `visibility` checks it only when it is
+  given, as before. A built-in type (`Integer`, `String`, `Boolean`, `Real`, `UnlimitedNatural`)
+  stays public, and UML's own library and its metaclasses are refused as UML's own. Each change is
+  one undo step; one to the visibility the element has already changes nothing and adds no step.
+  Both answer the element's `id` and its `visibility`; `uml_classifier_set` answers `final` and
+  `leaf` as well. `uml_class_get` gives a classifier's `visibility`, and `uml_package_list` each
+  package's.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

@@ -22,9 +22,9 @@ use serde_json::{Value as Json, json};
 use crate::commands::{classifier_of, fail, id_of, name_of, packages, refuse, set_name, short, text, uuid_of};
 use crate::descriptions::description_of;
 use crate::{
-    CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PARAMETER, PRIMITIVE_TYPE, PROPERTY, TYPE, behavioral_feature,
-    class, data_type, enumeration, feature, interface, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation,
-    package, parameter, property, typed_element,
+    CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PARAMETER, PRIMITIVE_TYPE, PROPERTY, TYPE, VisibilityKind,
+    behavioral_feature, class, data_type, enumeration, feature, interface, literal_integer, literal_unlimited_natural, multiplicity_element,
+    named_element, operation, package, parameter, property, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -897,7 +897,8 @@ fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId) -> bool {
 /// without spaces (`class`, `interface`, `enumeration`, `data_type`, `primitive_type`,
 /// `association_class`). It, each attribute, operation and literal give their description, or
 /// nothing (AR-186); it says whether it is final, so nothing may specialize it (AR-137), and it,
-/// each attribute and each operation whether it is leaf, so nothing may redefine it (AR-138).
+/// each attribute and each operation whether it is leaf, so nothing may redefine it (AR-138); it
+/// gives its own visibility, public or private, as the import resolver reads it (AR-607).
 fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let c = classifier_of(store, p, "class")?;
@@ -939,6 +940,7 @@ fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
         "id": uuid_of(store, c)?, "kind": crate::commands::what(store, c).replace(' ', "_"), "name": name_of(store, c),
         "abstract": is_class && flag(store, c, class::IS_ABSTRACT), "final": crate::relations::is_final(store, c),
         "leaf": crate::relations::is_leaf(store, c), "description": description_of(store, c), "attributes": attrs, "operations": ops,
+        "visibility": crate::commands::packaged_visibility(store, c).map(VisibilityKind::literal),
     });
     if store.class_of(c).ok() == Some(PRIMITIVE_TYPE)
         && let Some(fields) = out.as_object_mut()
@@ -1146,7 +1148,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Get class",
             &["Class", "Interface", "Enumeration", "Data type", "Primitive type", "Association class"],
             None,
-            "class: string; the class's, interface's, enumeration's, data type's, primitive type's or association class's id; an enumeration comes with its literals, a primitive type has no members, and an association class comes with its two ends; each says its owner (a package, or the classifier that nests it) and the classifiers it nests",
+            "class: string; the class's, interface's, enumeration's, data type's, primitive type's or association class's id; an enumeration comes with its literals, a primitive type has no members, and an association class comes with its two ends; each says its owner (a package, or the classifier that nests it), the classifiers it nests and its visibility, public or private",
             has_classes,
             class_get
         ),
