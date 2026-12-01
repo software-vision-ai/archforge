@@ -41,6 +41,6 @@ pub(super) fn role(store: &Store, holder: ClassId, metatype: ClassId) -> Role {
 }
 
 /// Whether the metaclass `class` is `of` or a kind of it.
-fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
+pub(super) fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
     store.universe().conforms(class, TypeRef::Class(of))
 }

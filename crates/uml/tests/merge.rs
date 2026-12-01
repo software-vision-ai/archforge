@@ -36,8 +36,8 @@
 //! rewritten (T2); an Enumeration and a PrimitiveType merge as DataTypes; an Interface is no Class,
 //! an exact copy by the general rules; an AssociationClass takes the class rules and leaves its ends
 //! to the association rules; a member of a kind with no rules of its own gets a general record, C4
-//! naming it by its path, and an operation is left to the operation rules; the same answer in the
-//! reversed store order; the work and depth caps fail the evaluation.
+//! naming it by its path from its package of any kind, and an operation is left to the operation
+//! rules; the same answer in the reversed store order; the work and depth caps fail the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value};
@@ -1399,6 +1399,30 @@ fn members_with_no_rules_of_their_own_get_general_records() {
     let ping = found(Rule::GeneralC4, FindingStatus::Violation, &[53, 54], &["Sales::Order::ping", "Shared::Order::ping"]);
     assert!(checked.findings.contains(&ping), "{:?}", checked.findings);
     assert_eq!(checked.outcome, Outcome::Refused);
+}
+
+/// A member's C4 path runs from the package nearest it, of any kind: Sales merges the profile
+/// Audit, both in the project's model, and each holds the class Log with the reception ping, Audit's
+/// abstract. The two pings are named from Sales and from Audit, never from the model above them.
+#[test]
+fn a_member_s_c4_path_runs_from_its_package_of_any_kind() {
+    let mut st =
+        build(&[(PACKAGE, 1, "Sales", 0), (PROFILE, 2, "Audit", 0), (CLASS, 10, "Log", 1), (CLASS, 20, "Log", 2)], &[(40, 1, 2)], &[], false);
+    for (n, owner) in [(11, 10), (21, 20)] {
+        let ping = st.create_with_uuid(RECEPTION, id(n)).unwrap();
+        st.set(ping, named_element::NAME, Value::str("ping")).unwrap();
+        st.push(obj(&st, owner), class::OWNED_RECEPTION, Value::Ref(ping)).unwrap();
+    }
+    st.set(obj(&st, 21), behavioral_feature::IS_ABSTRACT, Value::Bool(true)).unwrap();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    archforge_core::ModelObj::set_name(&mut st, model, Some("Shop")).unwrap();
+    for n in [1, 2] {
+        let package = obj(&st, n);
+        archforge_core::ModelObj::push_member(&mut st, model, Value::Ref(package)).unwrap();
+    }
+    let ping = found(Rule::GeneralC4, FindingStatus::Violation, &[11, 21], &["Sales::Log::ping", "Audit::Log::ping"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Violation, &[40], &["Sales → Audit"]);
+    assert_eq!(general(&st, 1).findings, vec![ping, c5]);
 }
 
 /// The same results, keys, rewrites, findings and work with everything stored backwards.
