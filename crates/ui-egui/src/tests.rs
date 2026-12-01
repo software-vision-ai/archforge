@@ -11429,6 +11429,17 @@ const SKETCH_HELD: &str = "Held by the sketch";
 /// hands what it holds up in a notation that does.
 const SKETCH_HANDS_UP: &str = "Hands up";
 
+/// The name of a class whose Properties end in a select of [`SKETCH_COLOURS`] with a check box beside
+/// it and one under it, the sketch's state, so a test sees the select's keys reach its menu and
+/// neither check box.
+const SKETCH_COLOURED: &str = "Coloured";
+
+/// What the select of a class named [`SKETCH_COLOURED`] offers.
+const SKETCH_COLOURS: [&str; 3] = ["Red", "Green", "Blue"];
+
+/// The menu of the select of a class named [`SKETCH_COLOURED`].
+const SKETCH_COLOUR_MENU: crate::panels::MenuId = crate::panels::MenuId::of(archforge_mof::toy::INDEX, "sketch.colour");
+
 /// Whether the selection is one element named [`SKETCH_HELD`].
 fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
     cx.session.as_ref().is_some_and(|s| matches!(s.view().selection.as_slice(), [o] if archforge_core::name_of(s.doc(), *o) == SKETCH_HELD))
@@ -11439,8 +11450,9 @@ fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
 /// sees it asked, and whether an editor card of its own is open or a drawing of its own is under
 /// way, which a test sets to see the shell ask whether the notation is editing, whether a menu of
 /// its own is open on the canvas, which holds the keys, a mark a test leaves to see whose state
-/// it is reading, how often it was told the session's history was replaced, and the tabs it was
-/// told closed.
+/// it is reading, how often it was told the session's history was replaced, the tabs it was told
+/// closed, and the colour picked and the check boxes beside and under it of a class named
+/// [`SKETCH_COLOURED`].
 #[derive(Default)]
 struct SketchState {
     told: Option<Option<archforge_mof::Uuid>>,
@@ -11450,6 +11462,9 @@ struct SketchState {
     mark: u8,
     replaced: u8,
     closed: Vec<archforge_mof::Uuid>,
+    colour: usize,
+    beside: bool,
+    below: bool,
 }
 
 impl archforge_shell_api::notation_ui::NotationState for SketchState {
@@ -11796,7 +11811,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
         true
     }
     /// A class's attributes in a section of the shared controls, a row each, then the shared name
-    /// field.
+    /// field; for a class named [`SKETCH_COLOURED`], a shared select and check boxes beside and under it.
     fn body(&self, cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, r: egui::Rect, y: f32, subject: &crate::panels::Subject) {
         let attributes = cx
             .session
@@ -11823,7 +11838,140 @@ impl crate::notation_ui::NotationUi for SketchUi {
         // The shared name field, under the attributes.
         let at = egui::pos2(r.left() + 16.0, y + attributes.len() as f32 * 28.0 + 8.0);
         crate::panels::name_field_cx(cx, ui, p, at, r.width() - 32.0, subject, "sketch.class.rename", "class");
+        if subject.obj.zip(cx.session.as_ref()).is_some_and(|(o, s)| archforge_core::name_of(s.doc(), o) == SKETCH_COLOURED) {
+            sketch_colour(cx, ui, p, at + egui::vec2(0.0, 17.0 + crate::panels::FIELD + 12.0), r.width() - 32.0);
+        }
     }
+}
+
+/// The select of a class named [`SKETCH_COLOURED`] at `at`, half of `width` wide, its menu when open,
+/// and a check box beside it and one under it, kept in the sketch's state.
+fn sketch_colour(cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, at: egui::Pos2, width: f32) {
+    use archforge_shell_api::panels::{check_cx, menu_cx, select_field_cx};
+    let Some((colour, mut beside, mut below)) = cx.notation_states.own::<SketchState>().map(|s| (s.colour, s.beside, s.below)) else { return };
+    let half = width / 2.0 - 8.0;
+    let field = select_field_cx(cx, ui, p, at, half, SKETCH_COLOUR, "Colour", SKETCH_COLOURS[colour], SKETCH_COLOUR_MENU);
+    check_cx(cx, ui, p, egui::pos2(field.right() + 16.0, field.center().y - 8.0), "workspace.properties.sketch.beside", "Beside", &mut beside);
+    check_cx(cx, ui, p, egui::pos2(at.x, field.bottom() + 12.0), "workspace.properties.sketch.below", "Below", &mut below);
+    let open = cx.panels.menu == Some(SKETCH_COLOUR_MENU);
+    let picked = if open { menu_cx(cx, ui, p, field, SKETCH_COLOUR, &SKETCH_COLOURS.map(String::from)) } else { None };
+    if let Some(state) = cx.notation_states.own_mut::<SketchState>() {
+        (state.beside, state.below) = (beside, below);
+        state.colour = picked.unwrap_or(state.colour);
+    }
+}
+
+/// The automation id of the select of a class named [`SKETCH_COLOURED`].
+const SKETCH_COLOUR: &str = "workspace.properties.sketch.colour";
+
+/// A class named [`SKETCH_COLOURED`] selected in `theme`, the keyboard on its select, as Tab
+/// brings it there, and its menu shut.
+fn coloured(theme: ThemeKind) -> Harness<'static, Shell> {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
+    {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let id = |v: serde_json::Value| v["id"].as_str().unwrap().to_string();
+        let package = id(s.execute("sketch.package.add", &serde_json::json!({ "name": "Paints" })).unwrap().value);
+        let class = id(s.execute("sketch.class.add", &serde_json::json!({ "package": package, "name": SKETCH_COLOURED })).unwrap().value);
+        s.execute("view.select", &serde_json::json!({ "ids": [class] })).unwrap();
+    }
+    h.run();
+    focus_on(&mut h, SKETCH_COLOUR);
+    assert_eq!(h.state().panels.menu, None, "{theme:?}: the menu starts shut");
+    h
+}
+
+/// The colour picked, by its word, and whether the check boxes beside and under the select are ticked.
+fn sketch_colour_state(h: &Harness<'static, Shell>) -> (&'static str, bool, bool) {
+    let state = h.state().notation_states.own::<SketchState>().unwrap();
+    (SKETCH_COLOURS[state.colour], state.beside, state.below)
+}
+
+/// Where the open menu's keys are: the row they reached, and the control the keyboard is on.
+fn menu_keys(h: &Harness<'static, Shell>) -> (Option<usize>, Option<String>) {
+    let reached = h.state().panels.menu_reached.as_ref().filter(|(of, _)| of == SKETCH_COLOUR).map(|(_, i)| *i);
+    (reached, focused(h))
+}
+
+/// A shared select opened by the keyboard keeps it while its menu is open (AR-866): Enter opens
+/// the menu, each Arrow Down moves its row and never the keyboard, Arrow Right moves neither, and
+/// Enter picks the row reached; the colour is set, the keyboard stays on the select, and the check
+/// boxes beside and under it, which the arrows walked the keyboard to before, are not ticked. Once
+/// the menu is shut the arrows move the keyboard again.
+#[test]
+fn a_selects_open_menu_keeps_the_arrows_and_enter() {
+    use egui::{Key, Modifiers};
+    let colour = Some(SKETCH_COLOUR.to_string());
+    in_both_appearances(|theme| {
+        let mut h = coloured(theme);
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert_eq!(h.state().panels.menu, Some(SKETCH_COLOUR_MENU), "{theme:?}: Enter opens the menu");
+        assert_eq!(menu_keys(&h), (None, colour.clone()), "{theme:?}: no row reached yet, the keyboard on the select");
+        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(menu_keys(&h), (Some(0), colour.clone()), "{theme:?}: the first Arrow Down reaches Red");
+        key(&mut h, Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(menu_keys(&h), (Some(0), colour.clone()), "{theme:?}: Arrow Right moves neither the row nor the keyboard");
+        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(menu_keys(&h), (Some(1), colour.clone()), "{theme:?}: the next Arrow Down reaches Green");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: Enter closes the menu");
+        assert_eq!(sketch_colour_state(&h), ("Green", false, false), "{theme:?}: Enter picks Green, neither check box ticked");
+        assert_eq!(focused(&h), colour, "{theme:?}: the keyboard stays on the select");
+        for (arrow, to) in [(Key::ArrowDown, "below"), (Key::ArrowRight, "beside")] {
+            focus_on(&mut h, SKETCH_COLOUR);
+            key(&mut h, arrow, Modifiers::NONE);
+            let to = format!("workspace.properties.sketch.{to}");
+            assert_eq!(focused(&h), Some(to), "{theme:?}: shut, {arrow:?} moves the keyboard");
+        }
+        assert_eq!(sketch_colour_state(&h), ("Green", false, false), "{theme:?}: and changes nothing");
+    });
+}
+
+/// Arrow Down in the frame right after Enter opened the menu reaches its first row; Arrow Up there
+/// stays on it and keeps the keyboard on the select, and Enter then picks that first row (AR-866).
+#[test]
+fn arrow_up_at_a_selects_first_row_stays_there() {
+    let colour = Some(SKETCH_COLOUR.to_string());
+    in_both_appearances(|theme| {
+        let mut h = coloured(theme);
+        h.state_mut().notation_states.own_mut::<SketchState>().unwrap().colour = 2;
+        // Arrow Down in the frame right after the one Enter opened the menu in, as when nothing is
+        // drawn between the two presses: the select already holds the keys.
+        for k in [egui::Key::Enter, egui::Key::ArrowDown] {
+            h.key_down_modifiers(egui::Modifiers::NONE, k);
+            h.key_up_modifiers(egui::Modifiers::NONE, k);
+            h.step();
+        }
+        h.run();
+        assert_eq!(menu_keys(&h), (Some(0), colour.clone()), "{theme:?}: Arrow Down right after Enter reaches Red");
+        for _ in 0..2 {
+            key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
+            assert_eq!(menu_keys(&h), (Some(0), colour.clone()), "{theme:?}: Arrow Up at Red stays on Red, the keyboard on the select");
+        }
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((h.state().panels.menu, sketch_colour_state(&h)), (None, ("Red", false, false)), "{theme:?}: Enter picks Red");
+        assert_eq!(focused(&h), colour, "{theme:?}: the keyboard stays on the select");
+    });
+}
+
+/// Escape closes the open menu back onto the select: nothing is picked or ticked, the selection
+/// and the model stay as they were, and the keyboard is on the select (AR-866); the next Escape
+/// lets the select go.
+#[test]
+fn escape_closes_a_selects_menu_back_onto_it() {
+    in_both_appearances(|theme| {
+        let mut h = coloured(theme);
+        let before = (written(&h), h.state().session.as_ref().unwrap().view().selection.clone());
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: Escape closes the menu");
+        assert_eq!(sketch_colour_state(&h), ("Red", false, false), "{theme:?}: nothing picked, nothing ticked");
+        assert_eq!((written(&h), h.state().session.as_ref().unwrap().view().selection.clone()), before, "{theme:?}: nothing else changed");
+        assert_eq!(focused(&h).as_deref(), Some(SKETCH_COLOUR), "{theme:?}: the keyboard is back on the select");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(focused(&h), None, "{theme:?}: shut, Escape lets the select go, as before");
+    });
 }
 
 /// The notations the sketch's tests give the shell: the worded notation, which answers for none of
