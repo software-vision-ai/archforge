@@ -47,7 +47,7 @@ pub enum Made {
 }
 
 /// Where a reference inside the result points.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {
     /// The result its authored target is a source of.
     Result(Arc<LocalKey>),
@@ -111,7 +111,8 @@ struct Rewrite<'s> {
 
 impl Rewrite<'_> {
     /// Walks `at`, one unit: what it owns goes on `work`, and each target it refers to, one unit
-    /// each, is looked up. The reference to its owner is where it sits, not a reference it holds.
+    /// each, is looked up. The reference to its owner is where it sits, not a reference it holds,
+    /// and a reference to no element, a dangling one, has no rewrite: the integrity rules report it.
     fn walk(&mut self, at: Obj, work: &mut Vec<Obj>, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         evaluation.spend(1)?;
         let (store, universe) = (self.store, self.store.universe());
@@ -121,7 +122,7 @@ impl Rewrite<'_> {
                 continue;
             }
             let values = if p.is_many() { store.list(at, prop)? } else { vec![store.get(at, prop)?] };
-            for target in values.iter().filter_map(Value::as_ref) {
+            for target in values.iter().filter_map(Value::as_ref).filter(|&target| store.is_alive(target)) {
                 if p.is_composite {
                     work.push(target);
                 } else {
