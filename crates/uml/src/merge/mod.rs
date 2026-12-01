@@ -25,8 +25,11 @@
 //! every rule it needs holds.
 //! [`transformations`] makes the results by T1–T4: copies of what has no match, exact copies kept
 //! once, matches combined, and every reference inside the result rewritten to point at the results.
+//! [`fields`] gives each combined result its fields by T5–T13: visibility, abstract, final,
+//! derived, bounds, stereotypes, redefinitions and leaf, each from all its elements by its rule.
 
 pub mod contributions;
+pub mod fields;
 pub mod general;
 pub mod matching;
 pub mod transformations;

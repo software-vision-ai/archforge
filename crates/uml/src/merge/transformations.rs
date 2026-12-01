@@ -47,7 +47,7 @@ pub enum Made {
 }
 
 /// Where a reference inside the result points.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {
     /// The result its authored target is a source of.
     Result(Arc<LocalKey>),

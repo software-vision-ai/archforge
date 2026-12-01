@@ -30,10 +30,18 @@
 //! specialised metatype are one result to combine (T3); references inside the result point at the
 //! results, a merged package at the receiving package and an outside target at itself (T4); the
 //! source store is unchanged; the same answer in every order; the work cap fails the evaluation.
+//!
+//! Fields (AR-620): each combined result's fields by T5–T13, one paired-value fixture per field, each
+//! receiving value with each merged one in both directions: private only when both are (T5);
+//! abstract, final and leaf only when both are, derived when either is (T6–T8, T13); the lesser
+//! lower and the greater upper bound, over three too (T9, T10); every stereotype with all its
+//! applications, differing values unresolved (T11); every redefinition once where T4 points it, one
+//! with no result yet unresolved (T12); C5 last; the same in the reversed store order; the work cap
+//! fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use std::collections::BTreeMap;
+use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdge, RouteKind, SourceRef, Status};
@@ -41,14 +49,17 @@ use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
 use archforge_uml::merge::contributions::{Contributions, contributions};
+use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
-    ACTOR, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INTERFACE, OPAQUE_EXPRESSION, PACKAGE,
-    PACKAGE_MERGE, PROFILE, PROPERTY, VisibilityKind, class, constraint, dependency, element_import, interface, named_element, namespace,
-    opaque_expression, package, package_merge, typed_element,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INSTANCE_SPECIFICATION, INTERFACE,
+    LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, PACKAGE, PACKAGE_MERGE, PROFILE, PROPERTY, SLOT, STEREOTYPE,
+    VisibilityKind, association, class, classifier, constraint, dependency, element_import, instance_specification, interface, literal_integer,
+    literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression, package, package_merge,
+    packageable_element, profiles, redefinable_element, slot, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -1179,5 +1190,291 @@ fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
             let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
             assert_eq!((result, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
         }
+    }
+}
+
+/// The fields of the results of the package `[n; 16]`'s merges that T3 combines, by key, checked
+/// as a proposed edit on a fresh budget with C5 last, the finished check and the work spent.
+fn combined(st: &Store, n: u8) -> (BTreeMap<Arc<LocalKey>, Fields>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, n), &mut evaluation).unwrap();
+    let found = fields(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, n), &mut evaluation).unwrap();
+    let keyed = result.contributions.keys.iter().zip(found).filter_map(|(key, fields)| Some((key.clone()?, fields?))).collect();
+    (keyed, evaluation.finish().unwrap(), budget.spent())
+}
+
+/// The names of paired elements, one for each pair.
+const PAIRED: [&str; 7] = ["E0", "E1", "E2", "E3", "E4", "E5", "E6"];
+
+/// Sales (1) merging Shared (2), each with an element of `metatype` named `E<i>` for each pair of
+/// `values`: Sales's `[10 + i; 16]` holds the pair's first value in `prop`, Shared's `[30 + i; 16]`
+/// its second. Stored forwards or backwards.
+fn paired(metatype: ClassId, prop: PropId, values: &[(Value, Value)], reversed: bool) -> Store {
+    let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0)];
+    for (i, name) in (0..).zip(PAIRED.iter().take(values.len())) {
+        parts.extend([(metatype, 10 + i, *name, 1), (metatype, 30 + i, *name, 2)]);
+    }
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    for (i, (receiving, merged)) in (0..).zip(values) {
+        st.set(obj(&st, 10 + i), prop, receiving.clone()).unwrap();
+        st.set(obj(&st, 30 + i), prop, merged.clone()).unwrap();
+    }
+    st
+}
+
+/// The keys of the paired results of `metatype`, one for each of `count` pairs.
+fn pair_keys(metatype: ClassId, count: u8) -> Vec<Arc<LocalKey>> {
+    (0..count).map(|i| result_key(metatype, &[10 + i, 30 + i])).collect()
+}
+
+/// T6, T7 and T13: a class is abstract, final or a leaf only when both are; T8: an association is
+/// derived when either is. Each receiving value with each merged one, in both directions, in either
+/// store order, and nothing found.
+#[test]
+fn t6_to_t8_and_t13_take_both_or_either_value() {
+    let (t, f) = (Value::Bool(true), Value::Bool(false));
+    let pairs = [(f.clone(), f.clone()), (f.clone(), t.clone()), (t.clone(), f), (t.clone(), t)];
+    let both = [false, false, false, true].map(Some);
+    let cases: [(ClassId, PropId, [Option<bool>; 4], fn(&Fields) -> Option<bool>); 4] = [
+        (CLASS, class::IS_ABSTRACT, both, |f| f.is_abstract),
+        (CLASS, classifier::IS_FINAL_SPECIALIZATION, both, |f| f.is_final_specialization),
+        (ASSOCIATION, association::IS_DERIVED, [false, true, true, true].map(Some), |f| f.is_derived),
+        (CLASS, redefinable_element::IS_LEAF, both, |f| f.is_leaf),
+    ];
+    for (metatype, prop, expected, read) in cases {
+        for reversed in [false, true] {
+            let (results, checked, _) = combined(&paired(metatype, prop, &pairs, reversed), 1);
+            let got: Vec<Option<bool>> = pair_keys(metatype, 4).iter().map(|key| read(&results[key])).collect();
+            assert_eq!(got, expected, "{prop:?}");
+            assert_eq!(checked.findings, vec![]);
+        }
+    }
+}
+
+/// T5: private only when both are, public otherwise, protected and package visibility included;
+/// a class has no derived flag or bounds, no stereotype and no redefinition here.
+#[test]
+fn t5_makes_a_result_private_only_when_both_are() {
+    use VisibilityKind::{Package, Private, Protected, Public};
+    let pairs = [
+        (Private, Private),
+        (Private, Public),
+        (Public, Private),
+        (Protected, Private),
+        (Private, Package),
+        (Package, Package),
+        (Protected, Protected),
+    ];
+    let values: Vec<(Value, Value)> = pairs.iter().map(|(r, m)| (Value::Enum(r.index()), Value::Enum(m.index()))).collect();
+    let (results, _, _) = combined(&paired(CLASS, packageable_element::VISIBILITY, &values, false), 1);
+    let got: Vec<Option<VisibilityKind>> = pair_keys(CLASS, 7).iter().map(|key| results[key].visibility).collect();
+    assert_eq!(got, [Private, Public, Public, Public, Public, Public, Public].map(Some));
+    let first = &results[&pair_keys(CLASS, 1)[0]];
+    assert_eq!((first.is_derived, first.bounds, first.stereotypes.len(), first.redefinitions.clone()), (None, None, 0, Some(BTreeSet::new())));
+}
+
+/// A property `[n; 16]` with the lower bound `lower` and the upper `upper`, each a value of the
+/// class given (`[n + 100; 16]` and `[n + 150; 16]`), or none.
+fn bounded(st: &mut Store, n: u8, lower: Option<(ClassId, PropId, Value)>, upper: Option<(ClassId, PropId, Value)>) {
+    let p = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+    for (bound, at, slot) in [(lower, 100, multiplicity_element::LOWER_VALUE), (upper, 150, multiplicity_element::UPPER_VALUE)] {
+        let Some((class, prop, value)) = bound else { continue };
+        let v = st.create_with_uuid(class, id(n + at)).unwrap();
+        st.set(v, prop, value).unwrap();
+        st.set(p, slot, Value::Ref(v)).unwrap();
+    }
+}
+
+/// T9 and T10: the lesser lower bound and the greater upper one, many above every number, in both
+/// directions and over three; a bound not given is 1, and so is one that is no literal of its kind.
+#[test]
+fn t9_and_t10_take_the_lesser_lower_and_the_greater_upper_bound() {
+    let low = |n: i64| Some((LITERAL_INTEGER, literal_integer::VALUE, Value::Int(n)));
+    let up = |n: Option<u64>| Some((LITERAL_UNLIMITED_NATURAL, literal_unlimited_natural::VALUE, Value::Unlimited(n)));
+    let text = || Some((LITERAL_STRING, literal_string::VALUE, Value::str("n")));
+    let mut st = bare();
+    bounded(&mut st, 10, low(0), up(Some(1)));
+    bounded(&mut st, 11, low(1), up(None));
+    bounded(&mut st, 12, None, None);
+    bounded(&mut st, 13, low(2), up(Some(5)));
+    bounded(&mut st, 14, low(3), up(Some(4)));
+    bounded(&mut st, 15, low(2), up(Some(3)));
+    bounded(&mut st, 16, text(), up(Some(7)));
+    bounded(&mut st, 17, low(4), text());
+    let cases = [
+        ([10, 11], (0, None)),
+        ([12, 13], (1, Some(5))),
+        ([14, 15], (2, Some(4))),
+        ([16, 15], (1, Some(7))),
+        ([17, 13], (2, Some(5))),
+        ([17, 12], (1, Some(1))),
+    ];
+    let bounds_of = |st: &Store, sources: &[u8]| {
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let sources: Vec<Uuid> = sources.iter().copied().map(id).collect();
+        let fields = combine(st, PROPERTY, &sources, &BTreeMap::new(), &mut evaluation).unwrap();
+        assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+        fields.bounds
+    };
+    for ([a, b], expected) in cases {
+        assert_eq!((bounds_of(&st, &[a, b]), bounds_of(&st, &[b, a])), (Some(expected), Some(expected)), "{a} and {b}");
+    }
+    assert_eq!(bounds_of(&st, &[14, 10, 13]), Some((0, Some(5))));
+}
+
+/// Sales (1) merging Shared (2), each with the classes E0 to E3, and the stereotypes A (5) and B
+/// (6). Applied: Sales's E0 A, Shared's E0 B; both E1s A with the value x; Sales's E2 A with x and
+/// Shared's with y; Shared's E3 B. Each application `[n; 16]` from 70, its slot `[n + 10; 16]` and
+/// value `[n + 20; 16]`, its link `[n + 30; 16]`. Stored forwards or backwards.
+fn applied(reversed: bool) -> Store {
+    let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (STEREOTYPE, 5, "A", 0), (STEREOTYPE, 6, "B", 0)];
+    for (i, name) in (0..).zip(&PAIRED[..4]) {
+        parts.extend([(CLASS, 10 + i, *name, 1), (CLASS, 30 + i, *name, 2)]);
+    }
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let mut applications = vec![(70, 5, 10, None), (71, 6, 30, None), (72, 5, 11, Some("x")), (73, 5, 31, Some("x"))];
+    applications.extend([(74, 5, 12, Some("x")), (75, 5, 32, Some("y")), (76, 6, 33, None)]);
+    if reversed {
+        applications.reverse();
+    }
+    for (n, stereotype, element, value) in applications {
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, id(n)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(obj(&st, stereotype))).unwrap();
+        if let Some(value) = value {
+            let (s, v) = (st.create_with_uuid(SLOT, id(n + 10)).unwrap(), st.create_with_uuid(LITERAL_STRING, id(n + 20)).unwrap());
+            st.set(v, literal_string::VALUE, Value::str(value)).unwrap();
+            st.push(s, slot::VALUE, Value::Ref(v)).unwrap();
+            st.push(instance, instance_specification::SLOT, Value::Ref(s)).unwrap();
+        }
+        let link = st.create_with_uuid(archforge_core::LINK, id(n + 30)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(obj(&st, element))).unwrap();
+    }
+    st
+}
+
+/// T11: every stereotype applied to either class applies to the result, with all its
+/// applications. Two applications of A with the same value are copies; with x and y no rule picks
+/// one, so the result keeps both, unresolved, and C5 follows. The same in either store order.
+#[test]
+fn t11_applies_every_stereotype_and_leaves_differing_values_unresolved() {
+    let first = combined(&applied(false), 1);
+    let (results, checked, _) = &first;
+    let applied_as = |pairs: &[(u8, &[u8])]| -> BTreeMap<Uuid, Box<[Uuid]>> {
+        pairs.iter().map(|(stereotype, applications)| (id(*stereotype), applications.iter().copied().map(id).collect())).collect()
+    };
+    let got: Vec<_> = pair_keys(CLASS, 4).iter().map(|key| results[key].stereotypes.clone()).collect();
+    assert_eq!(got, [applied_as(&[(5, &[70]), (6, &[71])]), applied_as(&[(5, &[72, 73])]), applied_as(&[(5, &[74, 75])]), applied_as(&[(6, &[76])])]);
+    let t11 = found(Rule::GeneralT11, FindingStatus::Unresolved, &[12, 32], &["Sales::E2", "Shared::E2"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Unresolved, &[40], &["Sales → Shared"]);
+    assert_eq!((checked.outcome, &checked.findings), (Outcome::NotFullyVerified, &vec![t11, c5]));
+    assert_eq!(combined(&applied(true), 1), first);
+    // The 8 classes and 7 applications read, the two comparisons of A's applications and C5's merge.
+    let st = applied(false);
+    let compared: u64 = [(72, 73), (74, 75)]
+        .iter()
+        .map(|&(a, b)| {
+            let mut budget = Budget::new();
+            exact_copy(&st, obj(&st, a), obj(&st, b), &mut Evaluation::new(Checking::ProposedEdit, HERE, &mut budget)).unwrap();
+            budget.spent()
+        })
+        .sum();
+    assert_eq!(first.2, transformed(&st, 1).2 + 8 + 7 + compared + 1);
+}
+
+/// Sales (1) merging Shared (2), and Lib (3) with Money (50), merged by neither. Sales's Order (10)
+/// redefines its Base (11) and Money; Shared's Order (30) its Base (31) and Extra (33), which Sales
+/// lacks. Sales's Line (14) redefines Part (13), nested in Sales's Item (12); Shared has a Line (34).
+/// Both have a package Docs (15, 35). Stored forwards or backwards.
+fn redefining(reversed: bool) -> Store {
+    let parts = [
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (PACKAGE, 3, "Lib", 0),
+        (CLASS, 50, "Money", 3),
+        (CLASS, 10, "Order", 1),
+        (CLASS, 11, "Base", 1),
+        (CLASS, 12, "Item", 1),
+        (CLASS, 14, "Line", 1),
+        (CLASS, 30, "Order", 2),
+        (CLASS, 31, "Base", 2),
+        (CLASS, 33, "Extra", 2),
+        (CLASS, 34, "Line", 2),
+        (PACKAGE, 15, "Docs", 1),
+        (PACKAGE, 35, "Docs", 2),
+    ];
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let part = st.create_with_uuid(CLASS, id(13)).unwrap();
+    st.set(part, named_element::NAME, Value::str("Part")).unwrap();
+    st.push(obj(&st, 12), class::NESTED_CLASSIFIER, Value::Ref(part)).unwrap();
+    let mut redefinitions = vec![(10, 11), (10, 50), (30, 31), (30, 33), (14, 13)];
+    if reversed {
+        redefinitions.reverse();
+    }
+    for (by, of) in redefinitions {
+        st.push(obj(&st, by), classifier::REDEFINED_CLASSIFIER, Value::Ref(obj(&st, of))).unwrap();
+    }
+    st
+}
+
+/// Fields with every field none and no stereotype.
+fn fields_of_none() -> Fields {
+    let stereotypes = BTreeMap::new();
+    Fields {
+        visibility: None,
+        is_abstract: None,
+        is_final_specialization: None,
+        is_derived: None,
+        bounds: None,
+        stereotypes,
+        redefinitions: None,
+        is_leaf: None,
+    }
+}
+
+/// T12: the result Order redefines the result Base once for both Bases, the result Extra and Money,
+/// outside the merge, itself; Base and the package Docs redefine nothing. Line's Part, nested in Item, has no result
+/// to point at yet, so Line's redefinitions are unresolved. The same in either store order.
+#[test]
+fn t12_applies_every_redefinition_once_where_t4_points_it() {
+    let first = combined(&redefining(false), 1);
+    let (results, checked, _) = &first;
+    let order = [Target::Result(result_key(CLASS, &[11, 31])), Target::Result(result_key(CLASS, &[33])), Target::Authored(id(50))];
+    assert_eq!(results[&result_key(CLASS, &[10, 30])].redefinitions, Some(BTreeSet::from(order)));
+    assert_eq!(results[&result_key(CLASS, &[11, 31])].redefinitions, Some(BTreeSet::new()));
+    assert_eq!(results[&result_key(CLASS, &[14, 34])].redefinitions, None);
+    // A package has a visibility and no redefinition, and none of the other fields.
+    let docs = Fields { visibility: Some(VisibilityKind::Public), redefinitions: Some(BTreeSet::new()), ..fields_of_none() };
+    assert_eq!(results[&result_key(PACKAGE, &[15, 35])], docs);
+    let t12 = found(Rule::GeneralT12, FindingStatus::Unresolved, &[14, 34], &["Sales::Line", "Shared::Line"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Unresolved, &[40], &["Sales → Shared"]);
+    assert_eq!(checked.findings, vec![t12, c5]);
+    assert_eq!(combined(&redefining(true), 1), first);
+    // Copied results have no fields of their own; the 6 classes, 2 packages and 5 redefinitions
+    // read, and C5's merge.
+    assert!(!results.contains_key(&result_key(CLASS, &[33])) && !results.contains_key(&result_key(CLASS, &[12])));
+    assert_eq!(first.2, transformed(&redefining(false), 1).2 + 8 + 5 + 1);
+}
+
+/// The fields spend from the request's budget, C5 after them: one unit short of what they need
+/// fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_fields_and_their_evaluation() {
+    let st = applied(false);
+    let (_, _, needed) = combined(&st, 1);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| fields(&st, &t, &mut evaluation))
+            .and_then(|_| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
     }
 }
