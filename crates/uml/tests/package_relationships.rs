@@ -884,8 +884,7 @@ fn a_packages_imports_either_way_and_its_dependencies_are_listed() {
     want.sort_unstable();
     assert_eq!(ids, want, "its imports either way and its dependencies, nothing else");
     let by = |id: &str| listed.iter().find(|r| r["id"] == id).unwrap().clone();
-    let described =
-        json!({ "id": into, "kind": "package_import", "importing": billing, "imported": sales, "visibility": "private", "description": "" });
+    let described = json!({ "id": into, "kind": "package_import", "importing": billing, "imported": sales, "visibility": "private", "description": "", "findings": [] });
     assert_eq!(by(&into), described);
     assert_eq!((by(&out)["visibility"].clone(), by(&uses)["kind"].clone()), (json!("public"), json!("dependency")));
     assert_eq!(list(&mut s, json!({ "class": order })).unwrap().len(), 1, "a class's as before");

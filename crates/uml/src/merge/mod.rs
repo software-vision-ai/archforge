@@ -24,7 +24,7 @@ pub mod matching;
 
 use archforge_mof::Uuid;
 
-use crate::effective::Status;
+use crate::effective::{Inspected, Status};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, LimitReached, depth};
 
@@ -234,20 +234,23 @@ pub struct Checked {
     pub findings: Vec<Finding>,
 }
 
-/// One check of merge rules under way: what it is about, the findings so far and the request's
-/// budget it spends from. Once a step fails, the evaluation stays failed.
+/// One check of merge rules under way: what it is about, the revision it reads, the findings so
+/// far and the request's budget it spends from. Once a step fails, the evaluation stays failed.
 #[derive(Debug)]
 pub struct Evaluation<'b> {
     checking: Checking,
+    inspected: Inspected,
     budget: &'b mut Budget,
     findings: Vec<Finding>,
     failed: Option<Failed>,
 }
 
 impl<'b> Evaluation<'b> {
-    /// A check of what `checking` names, nothing found yet, spending from `budget`.
-    pub fn new(checking: Checking, budget: &'b mut Budget) -> Evaluation<'b> {
-        Evaluation { checking, budget, findings: Vec::new(), failed: None }
+    /// A check of what `checking` names in the model read at `inspected`, which each of its
+    /// findings carries, as every findings contributor's do, nothing found yet, spending from
+    /// `budget`.
+    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget) -> Evaluation<'b> {
+        Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None }
     }
 
     /// Spends `units` of work on a step, or fails the evaluation when the budget's cap would be
@@ -272,9 +275,10 @@ impl<'b> Evaluation<'b> {
         limit(self.budget).map_err(|limit| *self.failed.insert(Failed::from(limit)))
     }
 
-    /// Records a finding of `rule` about `subjects`, with their display paths from the same snapshot.
+    /// Records a finding of `rule` about `subjects`, with their display paths from the same snapshot,
+    /// read at the evaluation's revision.
     pub fn find(&mut self, rule: Rule, status: FindingStatus, subjects: Box<[Uuid]>, paths: Box<[Box<str>]>) {
-        self.findings.push(Finding { rule: rule.id(), status, subjects, paths });
+        self.findings.push(Finding { rule: rule.id(), status, subjects, paths, inspected: self.inspected.clone() });
     }
 
     /// The finished check, or the failure that stopped it: a failed evaluation has no outcome,

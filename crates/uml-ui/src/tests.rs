@@ -1347,9 +1347,9 @@ fn uml_problems(tc: &TestContext) -> std::collections::BTreeMap<archforge_mof::O
 
 /// A missing default, a duplicate one and one of another package's are each a problem on their
 /// package, naming it in the words its Diagram preview uses, listed under Problems in its
-/// Properties (396-K). What UML found is kept for the revision it was asked at: asked at that
-/// revision again it is the same, whatever the store; at the next it is found again. In light and
-/// dark.
+/// Properties (396-K). What UML found is kept for the state it was asked at: asked at that
+/// revision again, with the store unchanged, it is not collected again; at the next it is found
+/// again. In light and dark.
 #[test]
 fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -1363,7 +1363,7 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
         let mut on_sorted = on.clone();
         on_sorted.sort();
         assert_eq!(on_sorted, expected, "{theme:?}: one on each package");
-        // Kept for its revision: Lost mended, the revision first asked at still gives all three.
+        // Lost mended: found again at the next revision, and kept for it.
         let at = tc.session.as_ref().unwrap().token();
         let lost_diagram = {
             let st = tc.session.as_ref().unwrap().doc();
@@ -1372,11 +1372,10 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
         let token = serde_json::json!({ "history": at.history, "revision": at.revision });
         let p = serde_json::json!({ "package": lost.to_string(), "diagram": lost_diagram.to_string(), "expected_revision": token });
         run(&mut tc, "uml.package.default.set", p).unwrap();
-        let s = tc.session.as_ref().unwrap();
-        let mut kept = Vec::new();
-        UmlUi.problems(UIS, s.doc(), at, &mut kept);
-        assert_eq!(kept.len(), 3, "{theme:?}: kept for the revision asked at");
+        let collected = archforge_uml::findings::shared_collections();
         assert_eq!(uml_problems(&tc).len(), 2, "{theme:?}: found again at the next");
+        assert_eq!(uml_problems(&tc).len(), 2, "{theme:?}: the same asked again");
+        assert_eq!(archforge_uml::findings::shared_collections(), collected + 1, "{theme:?}: collected once for that state");
         // Properties lists each package's own under Problems.
         for (package, words) in [(twice, &said[1]), (stray, &said[2])] {
             let mut tc = unsound_defaults().0;
@@ -1402,7 +1401,7 @@ fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     let model = st.create(archforge_core::MODEL).unwrap();
     let binding = st.create(archforge_diagram::DEFAULT_DIAGRAM_BINDING).unwrap();
     st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
-    let found = archforge_uml::defaults::findings(&st);
+    let found = archforge_uml::defaults::findings(&st, &archforge_uml::effective::Inspected::Working { history: 1, revision: 1 });
     assert_eq!(found.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![st.uuid(binding).unwrap()]], "the model's finding");
     // A revision no session has: nothing kept for it.
     let mut out = Vec::new();

@@ -1,7 +1,7 @@
 //! The MOF core over the toy metamodel: the universe's resolution, every op and its inverse, each
 //! refusal naming its key and changing nothing, containment, opposites, subsets, derived unions,
 //! destroy with referrers, indexes exact against a rebuild, random sequences with undo back to the
-//! identical store, and the store as the engine's document.
+//! identical store, the changes the store counts, and the store as the engine's document.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{CommandError, Ctx, Document, EngineError, Facts, Options, Params, Registry, Session, View, always, cmd};
@@ -352,6 +352,30 @@ fn every_change_undoes_and_redoes_to_the_identical_store() {
         st.apply(d).unwrap();
     }
     assert_eq!(st.live(), 1, "only the association's replacement end is left after the package went");
+}
+
+/// The store counts every change it applies, an undo and a redo included, so a reader that
+/// keeps what it worked out at one count knows it is still the store's; a change refused before it
+/// is applied leaves the count as it was.
+#[test]
+fn the_store_counts_the_changes_it_applies() {
+    let mut st = store();
+    assert_eq!(st.changes(), 0, "a new store");
+    let pkg = st.create(PACKAGE).unwrap();
+    let made = st.changes();
+    assert!(made > 0, "a create counts");
+    st.begin();
+    st.set(pkg, NAMED_ELEMENT_NAME, s("model")).unwrap();
+    let delta = st.end().unwrap();
+    let named = st.changes();
+    assert!(named > made, "a set counts");
+    assert!(st.set(pkg, NAMED_ELEMENT_NAME, Value::Int(1)).is_err());
+    assert_eq!(st.changes(), named, "a refusal counts nothing");
+    st.apply(&Store::invert(&delta)).unwrap();
+    let undone = st.changes();
+    assert!(undone > named, "an undo counts, though it brings the state back");
+    st.apply(&delta).unwrap();
+    assert!(st.changes() > undone, "a redo counts");
 }
 
 #[test]

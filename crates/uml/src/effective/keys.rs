@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use archforge_engine::Revision;
 use archforge_mof::{ClassId, Uuid};
 
 /// The revision a result was resolved from.
@@ -14,6 +15,13 @@ pub enum Inspected {
     Working { history: u64, revision: u64 },
     /// A saved version, by its commit.
     Version { commit: Arc<str> },
+}
+
+impl From<Revision> for Inspected {
+    /// The working revision a session's token names.
+    fn from(at: Revision) -> Self {
+        Inspected::Working { history: at.history, revision: at.revision }
+    }
 }
 
 /// Where a result was resolved: the project (its core Model root's UUID), the revision and the

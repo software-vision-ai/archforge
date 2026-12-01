@@ -284,6 +284,23 @@ in that order as a project opens, as the diagram crate's `OpenProblem` every not
 `defaults::findings` gives each as a violation of its code's rule in UML's one findings source
 (`findings::CONTRIBUTORS`, 396-K), about the package first, each with its display path;
 `defaults::fault_of_rule` gives back a finding's fault, which the interface says in its words.
+`import_findings::findings` (400-10a2) is the source's second contributor: a stored import of
+nothing, held outside the model or, a package import, with an end that is no package of the model
+(`ns.import.endpoint`), a package importing itself (`ns.import.self`), an import neither public nor
+private (`ns.import.visibility`) and a package's protected or package element (`pkg.visibility`),
+each a violation; and, as diagnostics, each candidate `imports::members` excludes, about the
+namespace, the candidate, what keeps it out and its imports (`ns.members-distinguishable`,
+`ns.shadowing`), unresolved for a namespace the request's work budget does not reach; and, as
+unresolved, each candidate no stable answer of an import cycle settles (`ns.unresolved`, from
+`Members::unresolved`), about the namespace, the candidate, the cycles' packages and its imports.
+Every finding
+carries the revision it was read at (`Inspected`), which the source hands each contributor.
+`uml.package.list` and `uml.relationship.list` give each item the findings that name it, read
+through `findings::shared`, the thread's one `Source`, which the interface's `findings_at` reads
+too: it collects once for a revision while the store's `changes` count stays the same, so a batch,
+whose commands share its revision, never reads findings kept from before its own change.
+Namespaces are resolved by path, then UUID, so which ones a work budget leaves unresolved does not
+depend on the store's order.
 UML's `open_step` brings a model from before the root package up to date as a project opens
 (owner, 2026-11-04): while it holds packages and no root package, `uml.model.root`, which puts its
 top-level packages into the root named after the project as one step that can be undone.
@@ -365,8 +382,8 @@ version by commit, receiving package). Neither converts to a `Uuid` or an `Obj`,
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
-however many record keys, ends, contribution results and parents share it. `findings` stays empty
-until import findings come (398-D2).
+however many record keys, ends, contribution results and parents share it, and each finding's
+inspected commit. `findings` stays empty until import findings come into results (398-D2).
 
 **Package merge rules** (AR-613). `merge` is a pure module, like `imports`, that holds the merge
 rules' catalogue: `Rule` has one id for each numbered constraint and transformation of UML 2.5.1's
@@ -379,7 +396,9 @@ verified, Refused for a proposed edit or invalid stored model for a stored one (
 violation dominates unresolved findings, and a diagnostic decides nothing. `Outcome::status` gives
 the effective result's `Status`: `NoViolations`, `NotFullyVerified`, and `Violations` for both
 Refused and invalid stored model; `NotChecked` is a result's status before its merges are checked.
-An `Evaluation` spends each step's work from the request's `limits::Budget`; reaching the cap fails
+An `Evaluation` is made with the revision it reads (`Inspected`), which each of its findings
+carries, as every findings contributor's do. It spends each step's work from the request's
+`limits::Budget`; reaching the cap fails
 it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
 passes as one with nothing found. The merge findings join UML's findings source in a later step.
 

@@ -802,20 +802,11 @@ pub const UML: ScreensPart = ScreensPart { ui: &UmlUi, kinds: &[&UmlKind] };
 /// UML in the shell's explorers, search and panels.
 pub struct UmlUi;
 
-thread_local! {
-    /// UML's one findings source on this thread, the shell's: what it found at the revision last
-    /// asked.
-    static FINDINGS: std::cell::RefCell<archforge_uml::findings::Source> = std::cell::RefCell::new(archforge_uml::findings::Source::default());
-}
-
-/// The findings of UML's one source in `store` at `at` (its session's `token()`), kept for that
-/// revision, so a frame at the same revision collects none again (the AR-400 judge's item 3).
+/// The findings of UML's one source in `store` at `at` (its session's `token()`), the thread's one
+/// source the agents' listings read too, kept for that state, so a frame at the same revision
+/// collects none again (the AR-400 judge's item 3).
 pub(crate) fn findings_at(store: &Store, at: archforge_engine::Revision) -> std::sync::Arc<[archforge_uml::findings::Finding]> {
-    FINDINGS.with(|source| match source.try_borrow_mut() {
-        Ok(mut source) => source.at(store, at),
-        // Asked again while it collects, which no contributor does: collected now, kept nowhere.
-        Err(_) => archforge_uml::findings::collect(store, archforge_uml::findings::CONTRIBUTORS).into(),
-    })
+    archforge_uml::findings::shared(store, at)
 }
 
 /// UML's own catalogue of each language, in the order of `LANGUAGES`, embedded: the rows only

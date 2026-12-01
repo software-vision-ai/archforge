@@ -323,6 +323,8 @@ pub struct Store {
     recording: Option<Vec<Op>>,
     ids: Box<dyn FnMut() -> Uuid + Send>,
     live: usize,
+    /// How many ops have been applied, rollbacks, undo and redo included.
+    changes: u64,
     /// Why the state is unknown, once a rollback failed.
     corrupt: Option<String>,
 }
@@ -369,6 +371,7 @@ impl Store {
             recording: None,
             ids,
             live: 0,
+            changes: 0,
             corrupt: None,
         }
     }
@@ -388,6 +391,7 @@ impl Store {
             // A frozen store makes no object, so it never asks for an id.
             ids: Box::new(|| Uuid([0; 16])),
             live: self.live,
+            changes: self.changes,
             corrupt: self.corrupt.clone(),
         })
     }
@@ -407,6 +411,13 @@ impl Store {
 
     pub fn live(&self) -> usize {
         self.live
+    }
+
+    /// How many changes the store has applied since it was made, each op of a command, a
+    /// rollback, an undo or a redo counted: while it reads the same, nothing in the store changed,
+    /// so a reader may keep what it worked out from the store at that count.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// Why the store refuses every change, once a rollback failed.
@@ -1355,8 +1366,15 @@ impl Store {
         }
     }
 
-    /// Applies one op if it fits the state, and keeps the indexes exact.
+    /// Applies one op if it fits the state ([`Store::apply_op`]), counting it among the changes.
     fn apply_raw(&mut self, op: &Op) -> R<()> {
+        self.apply_op(op)?;
+        self.changes = self.changes.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Applies one op if it fits the state, and keeps the indexes exact.
+    fn apply_op(&mut self, op: &Op) -> R<()> {
         match op {
             Op::Create { obj, class, uuid } => {
                 let n = self.reg.class.len();
