@@ -17,6 +17,7 @@ mod uml_bindings;
 mod uml_classifier;
 mod uml_constraint_draw;
 mod uml_constraints;
+mod uml_findings;
 mod uml_inline;
 mod uml_nary;
 mod uml_nav_route;

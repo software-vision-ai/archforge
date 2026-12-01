@@ -440,6 +440,16 @@ str		Choose…	选择…
 str		New default diagram	新建默认图
 str		{package} has no default diagram	{package}没有默认图
 str		{package} has no valid default diagram	{package}没有有效的默认图
+str		{import} is held outside the model or imports nothing	{import} 位于模型之外或未导入任何内容
+str		{import} does not join two packages of the model	{import} 没有连接模型中的两个包
+str		{package} imports itself	{package} 导入了自身
+str		{import} is neither public nor private	{import} 既不是公共的也不是私有的
+str		{element} is neither public nor private	{element} 既不是公共的也不是私有的
+str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
+str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} 未导入到 {namespace}：它被 {others} 隐藏
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	无法确定 {member} 是否导入到 {namespace}：{packages} 的导入构成循环
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package}没有可供选择的自有UML结构图。请先为它创建一个。
 str		Move package	移动包
 str		{what} moved into {where}	已将 {what} 移入 {where}

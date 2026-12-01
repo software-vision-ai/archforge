@@ -439,6 +439,16 @@ str		Choose…	Choose…
 str		New default diagram	New default diagram
 str		{package} has no default diagram	{package} has no default diagram
 str		{package} has no valid default diagram	{package} has no valid default diagram
+str		{import} is held outside the model or imports nothing	{import} is held outside the model or imports nothing
+str		{import} does not join two packages of the model	{import} does not join two packages of the model
+str		{package} imports itself	{package} imports itself
+str		{import} is neither public nor private	{import} is neither public nor private
+str		{element} is neither public nor private	{element} is neither public nor private
+str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
+str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} is not imported into {namespace}: it is hidden by {others}
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} has no UML structure diagram of its own to choose. Create one for it first.
 str		Move package	Move package
 str		{what} moved into {where}	{what} moved into {where}

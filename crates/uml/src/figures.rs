@@ -813,14 +813,14 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
         }),
         // Dashed with an open arrow at the imported or the merged package, as a dependency's, and
         // labelled with its keyword first, `«import»` or `«access»` (AR-591), `«merge»` (AR-612):
-        // neither is a dependency.
+        // neither is a dependency. The problems shown on it badge it (400-10b).
         c if crate::PACKAGE_RELATIONSHIPS.contains(&c) => Some(Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
             styled: true,
             dashed: true,
             status: None,
             note: None,
-            badge: false,
+            badge: true,
             resolvable: false,
             keyword: Some(package_keywords(store, element)),
         }),
