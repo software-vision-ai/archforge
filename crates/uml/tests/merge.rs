@@ -16,6 +16,13 @@
 //! routes, each supplier's own element one of its own, every merge on the way one route edge; the
 //! same keys and provenance in every insertion, storage and traversal order; a merge back into the
 //! receiving package brings nothing; the work cap fails the evaluation.
+//!
+//! General rules (AR-616): C4 refuses a same-name, same-metatype match outside the specialised
+//! families that is not an exact copy, its references followed and its expressions compared as
+//! text, and leaves the families and different metatypes alone; a cyclic structure compares, an
+//! unordered list pairs off in any order and a pairing tried and failed is not held; a comparison
+//! that reaches a cap is a failed check, never a pass; C5 follows the worst other finding; the same
+//! findings in the reversed store order.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
@@ -26,11 +33,13 @@ use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
 use archforge_uml::merge::contributions::{Contributions, contributions};
+use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
-    ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INTERFACE, PACKAGE, PACKAGE_MERGE, PROFILE, VisibilityKind,
-    element_import, named_element, namespace, package, package_merge,
+    ACTOR, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INTERFACE, OPAQUE_EXPRESSION, PACKAGE,
+    PACKAGE_MERGE, PROFILE, PROPERTY, VisibilityKind, class, constraint, element_import, interface, named_element, namespace, opaque_expression,
+    package, package_merge, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -633,6 +642,274 @@ fn a_reached_work_cap_fails_the_contributions_and_their_evaluation() {
         } else {
             let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
             assert_eq!((graph, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
+        }
+    }
+}
+
+/// Sales (1) merges Shared (2); Lib (3) holds the Money both use. Each side has the interfaces Port
+/// and Link, which refer to each other and Port to itself; Rules, with two constraints stored in
+/// the other order on each side; Check, with a constraint's expression; Fee, typed by its side's
+/// class Amount; the class Order; and Gate, an interface in Sales and an actor in Shared.
+const COPIES: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (PACKAGE, 3, "Lib", 0),
+    (CLASS, 30, "Money", 3),
+    (INTERFACE, 10, "Port", 1),
+    (INTERFACE, 11, "Link", 1),
+    (INTERFACE, 12, "Rules", 1),
+    (INTERFACE, 13, "Check", 1),
+    (INTERFACE, 14, "Fee", 1),
+    (CLASS, 15, "Amount", 1),
+    (CLASS, 16, "Order", 1),
+    (INTERFACE, 17, "Gate", 1),
+    (INTERFACE, 20, "Port", 2),
+    (INTERFACE, 21, "Link", 2),
+    (INTERFACE, 22, "Rules", 2),
+    (INTERFACE, 23, "Check", 2),
+    (INTERFACE, 24, "Fee", 2),
+    (CLASS, 25, "Amount", 2),
+    (CLASS, 26, "Order", 2),
+    (ACTOR, 27, "Gate", 2),
+];
+
+/// Adds to `st` the attributes `(n, owner, name, type)` (type 0 for none) and the constraints
+/// `(n, owner, name, body)`, each constraint's expression `[n + 100; 16]`, in the order given or
+/// all in reverse. An owner of a byte below 15 or from 20 to 24 is an interface, else a class.
+fn add(st: &mut Store, attributes: &[(u8, u8, &str, u8)], rules: &[(u8, u8, &str, &str)], reversed: bool) {
+    let order = |n: usize| -> Vec<usize> { if reversed { (0..n).rev().collect() } else { (0..n).collect() } };
+    for i in order(attributes.len()) {
+        let (n, owner, name, ty) = attributes[i];
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        if ty != 0 {
+            st.set(a, typed_element::TYPE, Value::Ref(obj(st, ty))).unwrap();
+        }
+        let list = if owner < 15 || (20..25).contains(&owner) { interface::OWNED_ATTRIBUTE } else { class::OWNED_ATTRIBUTE };
+        st.push(obj(st, owner), list, Value::Ref(a)).unwrap();
+    }
+    for i in order(rules.len()) {
+        let (n, owner, name, body) = rules[i];
+        let (c, e) = (st.create_with_uuid(CONSTRAINT, id(n)).unwrap(), st.create_with_uuid(OPAQUE_EXPRESSION, id(n + 100)).unwrap());
+        st.set(c, named_element::NAME, Value::str(name)).unwrap();
+        st.push(e, opaque_expression::BODY, Value::str(body)).unwrap();
+        st.set(c, constraint::SPECIFICATION, Value::Ref(e)).unwrap();
+        st.push(obj(st, owner), namespace::OWNED_RULE, Value::Ref(c)).unwrap();
+    }
+}
+
+/// [`COPIES`] merged, stored forwards or backwards. When `differ`, Shared's Check reads `b + a`
+/// where Sales' reads `a + b`, Shared's Amount lacks Sales' attribute and the Orders differ.
+fn copies(differ: bool, reversed: bool) -> Store {
+    let mut st = build(COPIES, &[(40, 1, 2)], &[], reversed);
+    let mut attributes = vec![
+        (50, 10, "peer", 10),
+        (51, 10, "cost", 30),
+        (52, 11, "to", 10),
+        (53, 10, "back", 11),
+        (57, 14, "amount", 15),
+        (58, 15, "value", 30),
+        (59, 16, "id", 0),
+        (60, 20, "peer", 20),
+        (61, 20, "cost", 30),
+        (62, 21, "to", 20),
+        (63, 20, "back", 21),
+        (67, 24, "amount", 25),
+    ];
+    if !differ {
+        attributes.extend([(68, 25, "value", 30), (69, 26, "id", 0)]);
+    }
+    let check = if differ { "b + a" } else { "a + b" };
+    let rules = [
+        (54, 12, "pos", "x > 0"),
+        (55, 12, "max", "x < 9"),
+        (56, 13, "sum", "a + b"),
+        (65, 22, "max", "x < 9"),
+        (64, 22, "pos", "x > 0"),
+        (66, 23, "sum", check),
+    ];
+    add(&mut st, &attributes, &rules, reversed);
+    st
+}
+
+/// The general rules over the matching of the package `[n; 16]`, C4 then C5, checked as a
+/// proposed edit on a fresh budget, and the finished check.
+fn general(st: &Store, n: u8) -> Checked {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let matched = matching(st, obj(st, n), &mut evaluation).unwrap();
+    exact_copies(st, &matched, &mut evaluation).unwrap();
+    valid(st, obj(st, n), &mut evaluation).unwrap();
+    evaluation.finish().unwrap()
+}
+
+/// C4 holds for exact copies: Port and Link refer to each other and Port to itself, one cycle
+/// within each side, and to the same Money; Rules' constraints pair off in either order; the
+/// expressions are the same text. Nothing is found, so C5 finds nothing either.
+#[test]
+fn exact_copies_satisfy_c4_and_c5() {
+    let checked = general(&copies(false, false), 1);
+    assert_eq!((checked.outcome, checked.findings), (Outcome::NoneFound, vec![]));
+}
+
+/// C4 refuses Check, whose expressions differ only as text, and Fee, whose Amounts differ, once
+/// each, the receiving element first; the differing classes Amount and Order are Class's rules',
+/// and Gate, an interface and an actor, is no match. C5 then finds the merge invalid.
+#[test]
+fn matches_that_are_not_exact_copies_violate_c4_and_c5() {
+    let checked = general(&copies(true, false), 1);
+    let c5 = Finding {
+        rule: Rule::GeneralC5.id(),
+        status: FindingStatus::Violation,
+        subjects: Box::new([id(40)]),
+        paths: Box::new(["Sales → Shared".into()]),
+        inspected: HERE,
+    };
+    let expected = vec![
+        found(Rule::GeneralC4, FindingStatus::Violation, &[13, 23], &["Sales::Check", "Shared::Check"]),
+        found(Rule::GeneralC4, FindingStatus::Violation, &[14, 24], &["Sales::Fee", "Shared::Fee"]),
+        c5,
+    ];
+    assert_eq!((checked.outcome, checked.findings), (Outcome::Refused, expected));
+}
+
+/// The same findings with everything stored in reverse, so lists and pairings read in other orders.
+#[test]
+fn the_same_general_findings_in_the_reversed_store_order() {
+    for differ in [false, true] {
+        assert_eq!(general(&copies(differ, true), 1), general(&copies(differ, false), 1));
+    }
+}
+
+/// Comparisons one by one: an element is a copy of itself at no cost; metatypes must be one (Gate,
+/// an interface and an actor); each value of an unordered list pairs once (Twice's two pos
+/// constraints against a pos and a max); and a pairing tried and failed is not held afterwards:
+/// Kit's K and L pair off by name after K was tried with L, and I's attribute, typed K on one side
+/// and L on the other, still differs.
+#[test]
+fn comparisons_pair_each_value_once_and_hold_no_failed_pairing() {
+    let parts: &[Part] = &[
+        (PACKAGE, 1, "Kit", 0),
+        (CLASS, 10, "K", 1),
+        (CLASS, 11, "L", 1),
+        (INTERFACE, 12, "I", 1),
+        (PACKAGE, 2, "Kit", 0),
+        (CLASS, 21, "L", 2),
+        (CLASS, 20, "K", 2),
+        (INTERFACE, 22, "I", 2),
+        (INTERFACE, 13, "Gate", 0),
+        (ACTOR, 23, "Gate", 0),
+        (INTERFACE, 14, "Twice", 0),
+        (INTERFACE, 24, "Twice", 0),
+    ];
+    let mut st = build(parts, &[], &[], false);
+    let rules = [(52, 14, "pos", "x > 0"), (53, 14, "pos", "x > 0"), (54, 24, "pos", "x > 0"), (55, 24, "max", "x < 9")];
+    add(&mut st, &[(50, 12, "a", 10), (51, 22, "a", 21)], &rules, false);
+    // Each comparison on a fresh budget: whether the two are copies and the work spent.
+    let compare = |a: u8, b: u8| {
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let same = exact_copy(&st, obj(&st, a), obj(&st, b), &mut evaluation).unwrap();
+        assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+        (same, budget.spent())
+    };
+    let compared = [compare(10, 10), compare(13, 23), compare(14, 24), compare(1, 2), compare(53, 54)];
+    // Gate: the pair. Twice: the pair, two pairings tried, pos with pos and its expressions, then
+    // pos with max. Kit: the pair; K with L, then K; L; I with I, their attributes and the types,
+    // K with L again, each pairing tried at a unit and each pair at one. A constraint with its
+    // expression: two pairs.
+    assert_eq!(compared, [(true, 0), (false, 1), (false, 6), (false, 11), (true, 2)]);
+}
+
+/// Two copies whose unordered lists nest deeper than the depth cap fail the evaluation; and a
+/// match outside the store is refused, never passed over.
+#[test]
+fn a_comparison_past_the_depth_cap_or_of_an_unknown_element_fails() {
+    let mut parts: Vec<Part> = vec![(PACKAGE, 1, "A", 0), (PACKAGE, 2, "A", 0)];
+    let mut st = build(&parts, &[], &[], false);
+    let mut holders = (obj(&st, 1), obj(&st, 2));
+    for level in 0..=MAX_DEPTH {
+        let uuid = |side: u8| {
+            let mut bytes = [side; 16];
+            bytes[..8].copy_from_slice(&level.to_be_bytes());
+            Uuid(bytes)
+        };
+        let (a, b) = (st.create_with_uuid(PACKAGE, uuid(0xa0)).unwrap(), st.create_with_uuid(PACKAGE, uuid(0xb0)).unwrap());
+        st.push(holders.0, package::PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+        st.push(holders.1, package::PACKAGED_ELEMENT, Value::Ref(b)).unwrap();
+        holders = (a, b);
+    }
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let reached = Failed::Limit(LimitReached { resource: Resource::Depth, attempted: MAX_DEPTH + 1, cap: MAX_DEPTH });
+    assert_eq!(exact_copy(&st, obj(&st, 1), obj(&st, 2), &mut evaluation), Err(MatchingError::Failed(reached)));
+    assert_eq!(evaluation.finish(), Err(reached));
+    parts.push((INTERFACE, 10, "Port", 1));
+    let st = build(&parts, &[], &[], false);
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let unknown = [Matched {
+        parent: Some(0),
+        metatype: INTERFACE,
+        name: Some("Port".into()),
+        receiving: Box::new([id(10)]),
+        merged: Box::new([id(99)]),
+        imports: Box::default(),
+    }];
+    assert_eq!(exact_copies(&st, &unknown, &mut evaluation), Err(MatchingError::Unknown(id(99))));
+}
+
+/// A comparison that cannot finish within the budget is a failed check, never a pass: one unit
+/// short of what C4 over the copies needs fails the evaluation, the exact amount passes.
+#[test]
+fn an_unfinished_comparison_is_a_failed_check_not_a_pass() {
+    let st = copies(false, false);
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let matched = matching(&st, obj(&st, 1), &mut evaluation).unwrap();
+    exact_copies(&st, &matched, &mut evaluation).unwrap();
+    assert_eq!(evaluation.finish().unwrap().outcome, Outcome::NoneFound);
+    let needed = budget.spent();
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let matched = matching(&st, obj(&st, 1), &mut evaluation).unwrap();
+        let compared = exact_copies(&st, &matched, &mut evaluation);
+        let finished = evaluation.finish();
+        if passes {
+            assert_eq!((compared, finished.map(|c| c.outcome)), (Ok(()), Ok(Outcome::NoneFound)));
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+            assert_eq!((compared, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
+        }
+    }
+}
+
+/// C5 follows the worst finding of the other rules about each merge of the receiving package,
+/// sorted: none or only a diagnostic finds nothing, an unresolved one makes it unresolved, a
+/// violation a violation; a package without merges has no merge to find invalid.
+#[test]
+fn c5_follows_the_worst_finding_of_the_other_rules() {
+    let parts: &[Part] = &[(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (PACKAGE, 3, "Lib", 0), (PACKAGE, 4, "Solo", 0)];
+    let st = build(parts, &[(41, 1, 3), (40, 1, 2)], &[], false);
+    let (violation, unresolved, diagnostic) = (FindingStatus::Violation, FindingStatus::Unresolved, FindingStatus::Diagnostic);
+    for (statuses, expected) in [
+        (vec![], None),
+        (vec![diagnostic], None),
+        (vec![diagnostic, unresolved], Some(unresolved)),
+        (vec![unresolved, violation, diagnostic], Some(violation)),
+    ] {
+        for (package, merges) in [(1, true), (4, false)] {
+            let mut budget = Budget::new();
+            let mut evaluation = Evaluation::new(Checking::StoredModel, HERE, &mut budget);
+            for &status in &statuses {
+                evaluation.find(Rule::GeneralC6, status, Box::new([id(9)]), Box::new(["X".into()]));
+            }
+            valid(&st, obj(&st, package), &mut evaluation).unwrap();
+            let c5: Vec<Finding> = evaluation.finish().unwrap().findings.into_iter().filter(|f| f.rule == Rule::GeneralC5.id()).collect();
+            let want = expected.filter(|_| merges).map(|status| found(Rule::GeneralC5, status, &[40, 41], &["Sales → Shared", "Sales → Lib"]));
+            assert_eq!(c5, want.into_iter().collect::<Vec<_>>());
         }
     }
 }

@@ -1,0 +1,161 @@
+//! The general merge rules C4 and C5 (UML 2.5.1 §12.2.3.3; design, "UML audit corrections", C4
+//! boundary and merge result precision).
+//!
+//! C4: a merged element and the receiving element it matches, by name and metatype, are exact copies,
+//! unless their metatype is a kind of one with merge rules of its own (Package, Class, DataType,
+//! Property, Association, Operation, Constraint, Enumeration, EnumerationLiteral), which those rules
+//! settle. Elements of one name and different metatypes do not match, so C4 never refuses them.
+//!
+//! Two elements are exact copies when they have one metatype, equal stored values and owned
+//! structure in corresponding places, and references to the same element or to elements that are
+//! exact copies in turn. An expression's text is compared as text: the same stored body, never a
+//! judgement of what it means. The comparison keeps the pairs it is comparing, so a pair met again
+//! (a cyclic structure) holds unless something else differs, and it walks a worklist, not the call
+//! stack. An unordered list pairs its values off in any order. Each pair compared and each pairing
+//! tried spends one unit of the evaluation's budget, and each unordered list it descends into one
+//! nesting level: a comparison that reaches a cap fails the evaluation, never passes.
+//!
+//! C5: a merge is valid only when every rule it needs holds. It is read off the other rules'
+//! findings, so it is checked after them.
+
+use std::collections::BTreeSet;
+
+use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Value};
+
+use super::matching::{Matched, MatchingError, merges};
+use super::{Evaluation, Rule};
+use crate::defaults::path_of;
+use crate::findings::FindingStatus;
+use crate::{ASSOCIATION, CLASS, CONSTRAINT, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, OPERATION, PACKAGE, PROPERTY};
+
+/// The metatypes whose matches C4 leaves to merge rules of their own, with every kind of them.
+const SPECIALISED: [ClassId; 9] = [PACKAGE, CLASS, DATA_TYPE, PROPERTY, ASSOCIATION, OPERATION, CONSTRAINT, ENUMERATION, ENUMERATION_LITERAL];
+
+/// Finds `merge.general.C4` in `matched`, a matching of the store: each receiving element and
+/// merged element of one result, outside [`SPECIALISED`], that are not exact copies is a violation
+/// about both, the receiving one first.
+pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+    let general =
+        matched.iter().filter(|result| !SPECIALISED.iter().any(|&family| store.universe().conforms(result.metatype, TypeRef::Class(family))));
+    for result in general {
+        for (receiving, merged) in result.receiving.iter().flat_map(|r| result.merged.iter().map(move |m| (*r, *m))) {
+            let element = |uuid| store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid));
+            let (a, b) = (element(receiving)?, element(merged)?);
+            if !exact_copy(store, a, b, evaluation)? {
+                let paths = Box::new([path_of(store, a).into(), path_of(store, b).into()]);
+                evaluation.find(Rule::GeneralC4, FindingStatus::Violation, Box::new([receiving, merged]), paths);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `a` and `b` are exact copies, compared as the module says.
+pub fn exact_copy(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+    Copies { store, assumed: BTreeSet::new(), taken: Vec::new() }.same(a, b, 0, evaluation)
+}
+
+/// One comparison under way: the pairs it holds to be copies unless something differs, and the
+/// order it took them in, so a pairing that fails gives back the pairs it took.
+struct Copies<'s> {
+    store: &'s Store,
+    assumed: BTreeSet<(Obj, Obj)>,
+    taken: Vec<(Obj, Obj)>,
+}
+
+impl Copies<'_> {
+    /// Whether `a` and `b` are copies, comparing every pair their references lead to, an unordered
+    /// list `depth` levels down. When they are not, the pairs taken on the way are given back.
+    fn same(&mut self, a: Obj, b: Obj, depth: u64, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+        evaluation.enter(depth)?;
+        let (start, mut work) = (self.taken.len(), vec![(a, b)]);
+        while let Some((a, b)) = work.pop() {
+            if a == b || !self.assumed.insert((a, b)) {
+                continue;
+            }
+            self.taken.push((a, b));
+            evaluation.spend(1)?;
+            if !self.step(a, b, depth, &mut work, evaluation)? {
+                for pair in self.taken.drain(start..) {
+                    self.assumed.remove(&pair);
+                }
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether `a` and `b` have one metaclass and equal stored values, the reference pairs of
+    /// single-valued and ordered properties put on `work`. The reference to the owner is not
+    /// compared: it is where a copy sits, not what it is.
+    fn step(&mut self, a: Obj, b: Obj, depth: u64, work: &mut Vec<(Obj, Obj)>, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+        let (store, class) = (self.store, self.store.class_of(a)?);
+        if class != store.class_of(b)? {
+            return Ok(false);
+        }
+        let universe = store.universe();
+        let owner = |p: &Property| p.opposite.and_then(|o| universe.prop(o)).is_some_and(|o| o.is_composite);
+        let props = universe.info(class).into_iter().flat_map(|info| &info.stored);
+        for (prop, p) in props.filter_map(|&prop| universe.prop(prop).filter(|p| !owner(p)).map(|p| (prop, p))) {
+            let read = |o| if p.is_many() { store.list(o, prop) } else { store.get(o, prop).map(|v| vec![v]) };
+            let (xs, ys) = (read(a)?, read(b)?);
+            if xs.len() != ys.len() {
+                return Ok(false);
+            }
+            if p.is_many() && !p.is_ordered {
+                if !self.pairs(xs, ys, depth, evaluation)? {
+                    return Ok(false);
+                }
+                continue;
+            }
+            for (x, y) in xs.iter().zip(&ys) {
+                match (x, y) {
+                    (Value::Ref(x), Value::Ref(y)) => work.push((*x, *y)),
+                    _ if x != y => return Ok(false),
+                    _ => {}
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether the unordered values `xs` and `ys` pair off: each value of `xs` with an equal one of
+    /// `ys` not yet taken, references by a comparison one level down. Copies are interchangeable,
+    /// so the first that pairs will do.
+    fn pairs(&mut self, xs: Vec<Value>, mut ys: Vec<Value>, depth: u64, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+        for x in xs {
+            let mut paired = None;
+            for (at, y) in ys.iter().enumerate() {
+                evaluation.spend(1)?;
+                let equal = match (&x, y) {
+                    (Value::Ref(x), Value::Ref(y)) => self.same(*x, *y, depth.saturating_add(1), evaluation)?,
+                    _ => x == *y,
+                };
+                if equal {
+                    paired = Some(at);
+                    break;
+                }
+            }
+            let Some(at) = paired else { return Ok(false) };
+            ys.swap_remove(at);
+        }
+        Ok(true)
+    }
+}
+
+/// Finds `merge.general.C5` for the merges of `receiving`, from the findings of every other rule
+/// checked so far: a violation when one was found, unresolved when one could not be evaluated,
+/// about each merge, sorted, as `Receiving → Merged`. Each merge read spends one unit.
+pub fn valid(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+    let others = evaluation.findings().iter().filter(|f| f.rule != Rule::GeneralC5.id());
+    let Some(worst) = others.map(|f| f.status).filter(|s| *s != FindingStatus::Diagnostic).min() else { return Ok(()) };
+    let mut found = merges(store, receiving, evaluation)?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    found.sort_unstable_by_key(|(merge, _, _)| *merge);
+    let from = path_of(store, receiving);
+    let paths = found.iter().map(|(_, _, merged)| format!("{from} → {}", path_of(store, *merged)).into()).collect();
+    evaluation.find(Rule::GeneralC5, worst, found.iter().map(|(merge, _, _)| *merge).collect(), paths);
+    Ok(())
+}
