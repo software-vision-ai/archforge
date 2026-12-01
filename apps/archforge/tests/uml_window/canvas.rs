@@ -3957,6 +3957,81 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
     }
 }
 
+/// An import's finding badges its line, as a card's problem badges the card, under the line, clear
+/// of its keyword over it, and Properties lists
+/// it under the importing package's Problems in the import rule's words, by the owning paths
+/// (400-10b): Sales imports Shared as protected, which no command leaves. Frames at the same revision collect UML's findings
+/// no more; made public, the badge goes. In light English and dark German.
+#[test]
+fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems() {
+    use archforge_mof::Value;
+    use archforge_uml::{VisibilityKind, package_import};
+    for (theme, language, said, title) in [
+        (ThemeKind::Light, "en", "Commerce platform::Sales → Commerce platform::Shared is neither public nor private", "Problems · 1"),
+        (ThemeKind::Dark, "de", "Commerce platform::Sales → Commerce platform::Shared ist weder öffentlich noch privat", "Probleme · 1"),
+    ] {
+        let (mut h, _, top) = owning_path_harness(theme);
+        let [sales, shared] = ["Sales", "Shared"].map(|n| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": n })));
+        let nodes = [(&sales, 40), (&shared, 440)].map(|(p, x)| {
+            let place = serde_json::json!({ "diagram": top, "element": p, "x": x, "y": 80, "width": 180, "height": 140 });
+            owning_path_made(&mut h, "diagram.place", place)
+        });
+        let at = h.state().session.as_ref().unwrap().token();
+        let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let p = serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": revision });
+        let import = owning_path_made(&mut h, "uml.package-import.add", p);
+        let p = serde_json::json!({ "diagram": top, "element": import, "source": nodes[0], "target": nodes[1] });
+        let edge = owning_path_made(&mut h, "diagram.connect", p);
+        // As no command leaves it: the import protected.
+        let rows = {
+            let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+            let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
+            archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
+            let i = st.by_uuid(archforge_mof::Uuid::parse(&import).unwrap()).unwrap();
+            st.set(i, package_import::VISIBILITY, Value::Enum(VisibilityKind::Protected.index())).unwrap();
+            archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+        };
+        h.state_mut().open_project(archforge_ui_egui::Opened {
+            name: "Commerce platform".into(),
+            path: "/tmp/Protected.archforge".into(),
+            model: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        });
+        h.run();
+        h.state_mut().state.language = language.into();
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&top).unwrap());
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [sales] })).unwrap();
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        let badge = format!("workspace.canvas.problem.{edge}");
+        let badges: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.canvas.problem.")).collect();
+        assert_eq!(badges, std::slice::from_ref(&badge), "{theme:?} {language}: the import's line badged, nothing else");
+        let keyword = rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes"));
+        let marked = rect_of(&h, &badge);
+        assert!(
+            !marked.intersects(keyword) && marked.top() > keyword.bottom(),
+            "{theme:?}: under the line, clear of «import»: {marked:?} {keyword:?}"
+        );
+        let shown = painted(&h);
+        assert!(shown.iter().any(|t| t == title), "{theme:?} {language}: {shown:?}");
+        assert!(shown.iter().any(|t| t == said), "{theme:?} {language}: {said} in {shown:?}");
+        // Frames at the same revision collect UML's findings no more.
+        let collected = archforge_uml::findings::shared_collections();
+        h.run();
+        h.run();
+        assert_eq!(archforge_uml::findings::shared_collections(), collected, "{theme:?} {language}: none collected again");
+        // Made public, the badge goes.
+        let at = h.state().session.as_ref().unwrap().token();
+        let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let p = serde_json::json!({ "relationship": import, "visibility": "public", "expected_revision": revision });
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.package-import.set", p).unwrap();
+        h.run();
+        assert!(!ids(&h).contains(&badge), "{theme:?} {language}: the badge goes");
+        assert!(!painted(&h).iter().any(|t| t == said), "{theme:?} {language}: no longer listed");
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
+
 /// Every compartment of a class's card is padded as the card is (AR-191): the last attribute's
 /// text ends as far over the dividing line as the last operation's over the card's foot, and the
 /// first operation starts as far under that line as the first attribute under the header's; a new

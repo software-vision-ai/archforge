@@ -38,6 +38,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	This connection already exists: the dependency {dependency}. Select the existing relationship.
 str		This connection already exists: the package import {import}. Select the existing relationship.	This connection already exists: the package import {import}. Select the existing relationship.
 str		This connection already exists: the package access {import}. Select the existing relationship.	This connection already exists: the package access {import}. Select the existing relationship.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.
@@ -441,6 +443,16 @@ str		Choose…	Choose…
 str		New default diagram	New default diagram
 str		{package} has no default diagram	{package} has no default diagram
 str		{package} has no valid default diagram	{package} has no valid default diagram
+str		{import} is held outside the model or imports nothing	{import} is held outside the model or imports nothing
+str		{import} does not join two packages of the model	{import} does not join two packages of the model
+str		{package} imports itself	{package} imports itself
+str		{import} is neither public nor private	{import} is neither public nor private
+str		{element} is neither public nor private	{element} is neither public nor private
+str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
+str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} is not imported into {namespace}: it is hidden by {others}
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} has no UML structure diagram of its own to choose. Create one for it first.
 str		Move package	Move package
 str		{what} moved into {where}	{what} moved into {where}
@@ -489,6 +501,8 @@ str		Add interface realization	Add interface realization
 str		Association · model	Association · model
 str		Clear	Clear
 str		Client	Client
+str		Importing package	Importing package
+str		Imported package	Imported package
 str		Composition	Composition
 str		Aggregation	Aggregation
 str		Association	Association

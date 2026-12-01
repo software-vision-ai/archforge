@@ -20,9 +20,12 @@
 //! [`matching`] pairs a receiving package's elements with its merged packages' by name and
 //! metatype, through the whole receiving context (§12.2.3.4). [`contributions`] keys each result
 //! of a receiving package's merges by the effective results' structural key and gives its
-//! provenance: what contributes to it and the merges each contribution comes by.
+//! provenance: what contributes to it and the merges each contribution comes by. [`general`]
+//! checks the general rules C4, exact copies compared structurally, and C5, a merge valid only when
+//! every rule it needs holds.
 
 pub mod contributions;
+pub mod general;
 pub mod matching;
 
 use archforge_mof::Uuid;
@@ -259,6 +262,11 @@ impl<'b> Evaluation<'b> {
     /// The revision the evaluation reads, which its findings and everything it reads carry.
     pub fn inspected(&self) -> &Inspected {
         &self.inspected
+    }
+
+    /// The findings so far, in the order they were found.
+    pub fn findings(&self) -> &[Finding] {
+        &self.findings
     }
 
     /// Spends `units` of work on a step, or fails the evaluation when the budget's cap would be

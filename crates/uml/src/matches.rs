@@ -7,8 +7,8 @@
 //! ordinary dependency, though its ends are the same. Reusing a repeat is this product's rule, not
 //! UML's, which allows parallel relationships.
 //!
-//! A dependency and a package import (AR-602) are the kinds matched so far, each candidate with its
-//! own `detail`; the package merge (AR-611) is to add its kind here.
+//! A dependency, a package import (AR-602) and a package merge (AR-611) are the kinds matched, each
+//! candidate with its own `detail`.
 //!
 //! [`reuse`] is the step an `.add` command takes before it adds one, for any kind: the choice under
 //! `existing`, and, with a diagram and two of its nodes, the line (AR-700): a match the diagram
@@ -22,7 +22,7 @@ use archforge_mof::{Obj, PropId, Store, Value};
 use serde_json::{Map, Value as Json, json};
 
 use crate::commands::{name_of, uuid_of};
-use crate::{DEPENDENCY, PACKAGE_IMPORT, dependency, package_import};
+use crate::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, dependency, package_import, package_merge};
 
 /// The kind of relationship a repeat is matched for; a kind is matched only by exactly its own
 /// metaclass.
@@ -34,6 +34,8 @@ pub enum Kind {
     /// A package import, the importing package to the imported one, public or private alike
     /// (AR-602).
     PackageImport,
+    /// A package merge, the receiving package to the merged one (AR-611).
+    PackageMerge,
 }
 
 impl Kind {
@@ -55,22 +57,32 @@ impl Kind {
                 }
                 crate::figures::ends(store, r)
             }
+            // The receiving package holds the merge, which names the package it merges.
+            Kind::PackageMerge => {
+                if store.class_of(r).ok() != Some(PACKAGE_MERGE) {
+                    return None;
+                }
+                crate::figures::ends(store, r)
+            }
         }
     }
 
     /// The end of the pair `from` to `to` that a relationship of this kind names, and the property
-    /// it names it by: a dependency's client, and an import's imported package, the importing one
-    /// holding the import. Those references are the only ones through which a match is found.
+    /// it names it by: a dependency's client, an import's imported package, the importing one
+    /// holding the import, and a merge's merged package, the receiving one holding the merge. Those
+    /// references are the only ones through which a match is found.
     fn found_through(self, from: Obj, to: Obj) -> (Obj, PropId) {
         match self {
             Kind::Dependency => (from, dependency::CLIENT),
             Kind::PackageImport => (to, package_import::IMPORTED_PACKAGE),
+            Kind::PackageMerge => (to, package_merge::MERGED_PACKAGE),
         }
     }
 
     /// What else tells a candidate of this kind apart, beside its name and ends: nothing for a
     /// dependency; an import's visibility, `public` or `private`, null for one no import takes, as
-    /// only a project edited by hand holds.
+    /// only a project edited by hand holds; a merge's current validation status, `status`
+    /// ([`crate::package_relationships::merge_status`]).
     fn detail(self, store: &Store, r: Obj) -> Map<String, Json> {
         match self {
             Kind::Dependency => Map::new(),
@@ -78,6 +90,7 @@ impl Kind {
                 let visibility = crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| Json::from(v.literal()));
                 Map::from_iter([("visibility".to_string(), visibility)])
             }
+            Kind::PackageMerge => Map::from_iter([("status".to_string(), crate::package_relationships::merge_status(store, r).into())]),
         }
     }
 
@@ -86,6 +99,7 @@ impl Kind {
         match self {
             Kind::Dependency => "dependency",
             Kind::PackageImport => "package import",
+            Kind::PackageMerge => "package merge",
         }
     }
 }

@@ -45,12 +45,14 @@ pub struct Matched {
     pub imports: Box<[ImportRoute]>,
 }
 
-/// Why matching stopped: the evaluation failed, or the store could not be read as its metamodel
-/// says. Either way the evaluation gives no outcome.
+/// Why matching, or a rule over its results, stopped: the evaluation failed, the store could not be
+/// read as its metamodel says, or a result names an element the store does not have, as one of
+/// another snapshot would. Either way the evaluation gives no outcome.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MatchingError {
     Failed(Failed),
     Store(Invalid),
+    Unknown(Uuid),
 }
 
 impl From<Failed> for MatchingError {

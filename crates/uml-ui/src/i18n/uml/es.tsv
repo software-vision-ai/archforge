@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Esta conexión ya existe: la dependencia {dependency}. Selecciona la relación existente.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Esta conexión ya existe: la importación de paquete {import}. Selecciona la relación existente.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Esta conexión ya existe: el acceso a paquete {import}. Selecciona la relación existente.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	El extremo importador es {what}, no un paquete de este modelo. Una importación de paquete une dos paquetes; no se ha cambiado nada.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	El extremo importado es {what}, no un paquete de este modelo. Una importación de paquete une dos paquetes; no se ha cambiado nada.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une. Vuelve a elegir entre las que sí los unen. No se ha cambiado nada.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une, y ahora ninguna los une. No se ha cambiado nada.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Esta fusión cerraría un ciclo de fusiones: {route}. Un paquete nunca se fusiona consigo mismo, ni directamente ni a través de otros. No se ha cambiado nada.
@@ -442,6 +444,16 @@ str		Choose…	Elegir…
 str		New default diagram	Nuevo diagrama predeterminado
 str		{package} has no default diagram	{package} no tiene diagrama predeterminado
 str		{package} has no valid default diagram	{package} no tiene un diagrama predeterminado válido
+str		{import} is held outside the model or imports nothing	{import} está fuera del modelo o no importa nada
+str		{import} does not join two packages of the model	{import} no une dos paquetes del modelo
+str		{package} imports itself	{package} se importa a sí mismo
+str		{import} is neither public nor private	{import} no es ni pública ni privada
+str		{element} is neither public nor private	{element} no es ni público ni privado
+str		Whether the members imported into {namespace} can be told apart could not be checked	No se ha podido comprobar si los miembros importados en {namespace} se pueden distinguir
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} no se importa en {namespace}: no se puede distinguir de {others}
+str		Whether members of {namespace} hide imported ones could not be checked	No se ha podido comprobar si los miembros de {namespace} ocultan miembros importados
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} no se importa en {namespace}: lo oculta {others}
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	No se puede decidir si {member} se importa en {namespace}: las importaciones de {packages} forman un ciclo
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} no tiene ningún diagrama de estructura UML propio para elegir. Cree primero uno para él.
 str		Move package	Mover paquete
 str		{what} moved into {where}	{what} movido a {where}
@@ -490,6 +502,8 @@ str		Add interface realization	Añadir realización de interfaz
 str		Association · model	Asociación · modelo
 str		Clear	Borrar
 str		Client	Cliente
+str		Importing package	Paquete importador
+str		Imported package	Paquete importado
 str		Composition	Composición
 str		Aggregation	Agregación
 str		Association	Asociación

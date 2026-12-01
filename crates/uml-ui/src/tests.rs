@@ -700,6 +700,25 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A package import's end that is no package of the model is said by which end it is and what it
+/// is, in the chosen language (400-14); an end with no direction, or a kind no catalogue names, is
+/// left to the engine's sentence.
+#[test]
+fn a_package_imports_wrong_end_is_said_by_the_end() {
+    use archforge_engine::{End, Reason};
+    let wrong = |end, kind| archforge_shell_api::panels::said(UIS, &Reason::WrongEnd { relationship: "package import", end, kind });
+    let _ = context();
+    let importing = "The importing end is a class, not a package of this model. A package import joins two packages; nothing was changed.";
+    let imported = "The imported end is an interface, not a package of this model. A package import joins two packages; nothing was changed.";
+    assert_eq!([wrong(End::Source, "class"), wrong(End::Target, "interface")], [Some(importing.into()), Some(imported.into())]);
+    assert_eq!(wrong(End::Any, "class"), None, "no direction");
+    assert_eq!(wrong(End::Source, "widget"), None, "a kind no catalogue names");
+    set_language("de");
+    let german = "Das importierte Ende ist eine Klasse, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.";
+    assert_eq!(wrong(End::Target, "class").as_deref(), Some(german));
+    set_language("en");
+}
+
 /// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
 /// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
 /// extension end, a property whose values are set, and a full profile (AR-445).
@@ -1409,6 +1428,167 @@ fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     assert_eq!(out, [], "no problem on the binding");
     let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
     assert!(archforge_notations::NOTATIONS.session_from_rows(&rows, test_ids()).is_err(), "no session holds one");
+}
+
+/// A model with a finding of every import rule but the two a namespace past a limit gets (400-10a2):
+/// Sales imports Shared and, privately, Billing, each with an Order, and owns a Money that Shared's
+/// hides and Secret, protected; Reports imports Billing, protected, and Loose, outside the model,
+/// and holds an element import of nothing; Loop imports itself; A and B import each other, A also
+/// C and B also D, each with an Order. The store, and its objects by name.
+fn imports_model() -> (archforge_mof::Store, std::collections::BTreeMap<&'static str, archforge_mof::Obj>) {
+    use archforge_mof::Value;
+    use archforge_uml::{VisibilityKind, element_import, named_element, namespace, package, package_import, packageable_element};
+    let mut st = archforge_notations::NOTATIONS.store(test_ids()).unwrap();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let mut by = std::collections::BTreeMap::new();
+    for name in ["Sales", "Shared", "Billing", "Reports", "Loop", "A", "B", "C", "D", "Loose"] {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.set(p, named_element::NAME, Value::str(name)).unwrap();
+        if name != "Loose" {
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+        }
+        by.insert(name, p);
+    }
+    for (owner, name, visibility) in [
+        ("Shared", "Order", VisibilityKind::Public),
+        ("Shared", "Money", VisibilityKind::Public),
+        ("Billing", "Order", VisibilityKind::Public),
+        ("Sales", "Money", VisibilityKind::Public),
+        ("Sales", "Secret", VisibilityKind::Protected),
+        ("C", "Order", VisibilityKind::Public),
+        ("D", "Order", VisibilityKind::Public),
+    ] {
+        let c = st.create(archforge_uml::CLASS).unwrap();
+        st.set(c, named_element::NAME, Value::str(name)).unwrap();
+        st.set(c, packageable_element::VISIBILITY, Value::Enum(visibility.index())).unwrap();
+        st.push(by[owner], package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+    }
+    for (from, to, visibility) in [
+        ("Sales", "Shared", VisibilityKind::Public),
+        ("Sales", "Billing", VisibilityKind::Private),
+        ("Reports", "Billing", VisibilityKind::Protected),
+        ("Reports", "Loose", VisibilityKind::Public),
+        ("Loop", "Loop", VisibilityKind::Public),
+        ("A", "B", VisibilityKind::Public),
+        ("B", "A", VisibilityKind::Public),
+        ("A", "C", VisibilityKind::Public),
+        ("B", "D", VisibilityKind::Public),
+    ] {
+        let i = st.create(archforge_uml::PACKAGE_IMPORT).unwrap();
+        st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(by[to])).unwrap();
+        st.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).unwrap();
+        st.push(by[from], namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+    }
+    let nothing = st.create(archforge_uml::ELEMENT_IMPORT).unwrap();
+    st.set(nothing, element_import::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+    st.push(by["Reports"], namespace::ELEMENT_IMPORT, Value::Ref(nothing)).unwrap();
+    (st, by)
+}
+
+/// Every import rule's finding is a problem in its words, on the element it concerns first: a
+/// stored import's on the import, whose line the canvas badges, a packaged element's visibility on
+/// the element, and an imported member a namespace leaves out or cannot settle on the namespace,
+/// each source named by its path; in English and in German (400-10b).
+#[test]
+fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
+    let (st, by) = imports_model();
+    let import_of = |from: &str, to: Option<&str>| {
+        st.list(by[from], archforge_uml::namespace::PACKAGE_IMPORT)
+            .unwrap()
+            .iter()
+            .filter_map(archforge_mof::Value::as_ref)
+            .find(|i| st.get(*i, archforge_uml::package_import::IMPORTED_PACKAGE).ok().and_then(|v| v.as_ref()) == to.map(|t| by[t]))
+            .unwrap()
+    };
+    let element_import = st.list(by["Reports"], archforge_uml::namespace::ELEMENT_IMPORT).unwrap()[0].as_ref().unwrap();
+    let secret = st.alive().find(|o| archforge_core::name_of(&st, *o) == "Secret").unwrap();
+    let nothing = format!("Reports::{}", st.uuid(element_import).unwrap());
+    let expected = |de: bool| -> Vec<(archforge_mof::Obj, String)> {
+        let pick = |en: &str, de_text: &str| if de { de_text.to_string() } else { en.to_string() };
+        let mut v = vec![
+            (
+                import_of("Reports", Some("Loose")),
+                pick("Reports → Loose does not join two packages of the model", "Reports → Loose verbindet nicht zwei Pakete des Modells"),
+            ),
+            (
+                element_import,
+                pick(
+                    &format!("{nothing} is held outside the model or imports nothing"),
+                    &format!("{nothing} liegt außerhalb des Modells oder importiert nichts"),
+                ),
+            ),
+            (import_of("Loop", Some("Loop")), pick("Loop imports itself", "Loop importiert sich selbst")),
+            (
+                import_of("Reports", Some("Billing")),
+                pick("Reports → Billing is neither public nor private", "Reports → Billing ist weder öffentlich noch privat"),
+            ),
+            (secret, pick("Sales::Secret is neither public nor private", "Sales::Secret ist weder öffentlich noch privat")),
+            (
+                by["Sales"],
+                pick(
+                    "Shared::Order is not imported into Sales: it cannot be told apart from Billing::Order",
+                    "Shared::Order wird nicht in Sales importiert: Es ist von Billing::Order nicht zu unterscheiden",
+                ),
+            ),
+            (
+                by["Sales"],
+                pick(
+                    "Billing::Order is not imported into Sales: it cannot be told apart from Shared::Order",
+                    "Billing::Order wird nicht in Sales importiert: Es ist von Shared::Order nicht zu unterscheiden",
+                ),
+            ),
+            (
+                by["Sales"],
+                pick(
+                    "Shared::Money is not imported into Sales: it is hidden by Sales::Money",
+                    "Shared::Money wird nicht in Sales importiert: Es wird von Sales::Money verdeckt",
+                ),
+            ),
+        ];
+        for ns in ["A", "B"] {
+            for order in ["C::Order", "D::Order"] {
+                let en = format!("Whether {order} is imported into {ns} cannot be decided: the imports of A, B go round in a cycle");
+                let de_text = format!("Ob {order} in {ns} importiert wird, lässt sich nicht entscheiden: Die Importe von A, B bilden einen Zyklus");
+                v.push((by[ns], pick(&en, &de_text)));
+            }
+        }
+        v.sort();
+        v
+    };
+    for (language, revision) in [("en", 1), ("de", 2)] {
+        set_language(language);
+        let mut out = Vec::new();
+        UmlUi.problems(UIS, &st, archforge_engine::Revision { history: u64::MAX - 1, revision }, &mut out);
+        let mut found: Vec<(archforge_mof::Obj, String)> = out.into_iter().map(|p| (p.element, p.text)).collect();
+        found.sort();
+        assert_eq!(found, expected(language == "de"), "{language}");
+    }
+    set_language("en");
+}
+
+/// A namespace whose imported members cannot be checked gets each exclusion rule's unresolved
+/// finding about it alone, said as not checked, never as a member left out; a rule no words are
+/// given for yet, such as a merge's, shows nothing (400-10b).
+#[test]
+fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_nothing() {
+    use archforge_uml::findings::{Finding, FindingStatus};
+    let _tc = context();
+    let (st, by) = imports_model();
+    let sales = st.uuid(by["Sales"]).unwrap();
+    let finding = |rule, status| Finding {
+        rule,
+        status,
+        subjects: Box::new([sales]),
+        paths: Box::new(["Sales".into()]),
+        inspected: archforge_uml::effective::Inspected::Working { history: 1, revision: 1 },
+    };
+    let said = |rule, status| crate::uml_findings::said(&st, &finding(rule, status), by["Sales"]);
+    assert_eq!(
+        said("ns.members-distinguishable", FindingStatus::Unresolved).as_deref(),
+        Some("Whether the members imported into Sales can be told apart could not be checked")
+    );
+    assert_eq!(said("ns.shadowing", FindingStatus::Unresolved).as_deref(), Some("Whether members of Sales hide imported ones could not be checked"));
+    assert_eq!(said("merge.general.C1", FindingStatus::Violation), None, "no words for a merge's yet");
 }
 
 /// Each fix of a missing or unsound default changes the model only when chosen (396-K): frames go

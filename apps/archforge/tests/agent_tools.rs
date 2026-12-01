@@ -282,23 +282,43 @@ fn the_package_import_tool_is_listed_with_its_parameters() {
 
 /// 401-1: `uml.package-merge.add` is in the app's command table and listed to agents as the tool
 /// `uml_package_merge_add`, with its parameters: the receiving and the merged package, required,
-/// and the expected revision, which the schema leaves optional so a call without it reaches the
-/// command's typed refusal; an undoable change.
+/// the merge to reuse, `existing`, an optional id (401-2), and the expected revision, which the
+/// schema leaves optional so a call without it reaches the command's typed refusal; an undoable
+/// change. 401-2: `uml.package-merge.set` is listed as `uml_package_merge_set`, the merge under
+/// `relationship` required, either package optional, kept when left out, and the expected revision
+/// as for adding; an undoable change too.
 #[test]
-fn the_package_merge_tool_is_listed_with_its_parameters() {
+fn the_package_merge_tools_are_listed_with_their_parameters() {
     let all = infos().unwrap();
-    let info = all.iter().find(|c| c["id"] == "uml.package-merge.add").expect("in the command table");
-    let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
-    assert_eq!(keys, ["receiving_package", "merged_package", "expected_revision"]);
     let catalog = archforge_mcp::Catalog::new(&all, false);
     let list = catalog.list();
-    let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_package_merge_add").expect("listed as a tool");
-    let schema = &tool["inputSchema"];
-    assert_eq!(schema["required"], json!(["receiving_package", "merged_package"]));
-    assert_eq!(schema["properties"]["receiving_package"]["type"], "string");
-    assert_eq!(schema["properties"]["merged_package"]["type"], "string");
-    assert_eq!(schema["properties"]["expected_revision"]["type"], "object");
-    assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
+    let cases = [
+        (
+            "uml.package-merge.add",
+            "uml_package_merge_add",
+            &["receiving_package", "merged_package", "existing", "expected_revision"][..],
+            json!(["receiving_package", "merged_package"]),
+        ),
+        (
+            "uml.package-merge.set",
+            "uml_package_merge_set",
+            &["relationship", "receiving_package", "merged_package", "expected_revision"][..],
+            json!(["relationship"]),
+        ),
+    ];
+    for (id, name, want, required) in cases {
+        let info = all.iter().find(|c| c["id"] == id).expect("in the command table");
+        let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, want, "{id}");
+        let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).expect("listed as a tool");
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["required"], required, "{name}");
+        for key in want.iter().filter(|k| **k != "expected_revision") {
+            assert_eq!(schema["properties"][*key]["type"], "string", "{name} {key}");
+        }
+        assert_eq!(schema["properties"]["expected_revision"]["type"], "object", "{name}");
+        assert_eq!(tool["annotations"]["destructiveHint"], true, "{name}: an undoable change");
+    }
 }
 
 /// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
@@ -342,4 +362,30 @@ fn the_import_change_tool_and_the_package_list_parameter_are_listed() {
     assert_eq!(listed["inputSchema"]["properties"]["package"]["type"], "string");
     assert_eq!(listed["inputSchema"]["properties"]["class"]["type"], "string");
     assert!(listed["inputSchema"]["required"].as_array().is_none_or(|r| r.is_empty()), "{}", listed["inputSchema"]);
+}
+
+/// 400-17a: `uml_package_set` is listed to agents with the package required and its visibility,
+/// public or private, and the expected revision optional, so a call without it reaches the
+/// command's typed refusal; `uml_classifier_set` takes the same visibility and an optional expected
+/// revision beside final and leaf. Both are undoable changes.
+#[test]
+fn the_package_and_classifier_set_tools_take_a_visibility() {
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = |name: &str| list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} listed")).clone();
+    for (name, required, keys) in [
+        ("uml_package_set", "package", &["package", "visibility", "expected_revision"][..]),
+        ("uml_classifier_set", "classifier", &["classifier", "final", "leaf", "visibility", "expected_revision"][..]),
+    ] {
+        let set = tool(name);
+        let schema = &set["inputSchema"];
+        for key in keys {
+            assert!(schema["properties"].get(key).is_some(), "{name}: {key}");
+        }
+        assert_eq!(schema["required"], json!([required]), "{name}");
+        assert_eq!(schema["properties"]["visibility"]["enum"], json!(["public", "private"]), "{name}");
+        assert_eq!(schema["properties"]["expected_revision"]["type"], "object", "{name}");
+        assert_eq!(set["annotations"]["destructiveHint"], true, "{name}: an undoable change");
+    }
 }

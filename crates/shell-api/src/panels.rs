@@ -1225,9 +1225,7 @@ pub fn focus_ring(paint: &egui::Painter, p: &Palette, r: Rect, radius: f32, resp
 }
 
 /// The Problems section for a selection, when the rules find any; gives the y under it.
-pub fn problems_section_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: Obj) -> f32 {
-    let paint = ui.painter().clone();
-    let width = (r.width() - 2.0 * PAD).max(0.0);
+pub fn problems_section_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: Obj) -> f32 {
     let problems: Vec<(Option<Uuid>, String)> = match cx.session.as_ref() {
         Some(s) => crate::problems::of(cx.notation_uis, s.doc(), cx.problems, subject)
             .into_iter()
@@ -1235,22 +1233,46 @@ pub fn problems_section_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
             .collect(),
         None => return y,
     };
+    let own = cx.session.as_ref().and_then(|s| s.doc().uuid(subject).ok());
+    problems_list_cx(cx, ui, p, r, y, "workspace.properties.problem", &problems, own)
+}
+
+/// A Problems section of `problems`, each the element a click selects and its words, as
+/// [`problems_section_cx`] draws a selection's: nothing when there are none. Row `i` is the
+/// control `{stem}.{i}`; a row of `own`, the selection itself, or of no element selects nothing.
+/// A problem's words wrap onto as many lines as they take, up to [`PROBLEM_LINES`]. Gives the y
+/// under it.
+#[allow(clippy::too_many_arguments, reason = "the section is drawn at its place with its rows' ids")]
+pub fn problems_list_cx(
+    cx: &mut Ctx,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    r: Rect,
+    mut y: f32,
+    stem: &str,
+    problems: &[(Option<Uuid>, String)],
+    own: Option<Uuid>,
+) -> f32 {
+    let paint = ui.painter().clone();
+    let width = (r.width() - 2.0 * PAD).max(0.0);
     if problems.is_empty() {
         return y;
     }
     let title = fmt(&tr("Problems · {n}"), &[("n", &problems.len().to_string())]);
     y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
-    let own = cx.session.as_ref().and_then(|s| s.doc().uuid(subject).ok());
     for (i, (element, text)) in problems.iter().enumerate() {
-        let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 28.0));
+        // A long problem wraps, so its words read whole; its mark stays by its first line, and a row
+        // of one line keeps the section's 28.
+        let said = ux::galley_rows(&paint, text, types::SMALL, p.text, Some((width - 30.0).max(0.0)), PROBLEM_LINES);
+        let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, (said.size().y + 11.0).max(28.0)));
         let live = element.is_some() && *element != own;
-        let resp = control_cx(cx, ui, &format!("workspace.properties.problem.{i}"), "row", row, live);
+        let resp = control_cx(cx, ui, &format!("{stem}.{i}"), "row", row, live);
         if resp.hovered() && live {
             paint.rect_filled(row, 6.0, p.page);
         }
-        paint.circle_stroke(pos2(row.left() + 10.0, row.center().y), 6.0, Stroke::new(1.2, p.warning));
+        paint.circle_stroke(pos2(row.left() + 10.0, row.top() + 14.0), 6.0, Stroke::new(1.2, p.warning));
         ux::text(&paint, pos2(row.left() + 8.0, row.top() + 6.0), "!", types::TINY, p.warning, None);
-        ux::text(&paint, row.min + vec2(26.0, 6.0), text, types::SMALL, p.text, Some((width - 30.0).max(0.0)));
+        paint.galley(row.min + vec2(26.0, 6.0), said, p.text.into());
         if resp.clicked()
             && live
             && let Some(id) = element
@@ -1258,10 +1280,13 @@ pub fn problems_section_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         {
             cx.panels.notice = Some(e);
         }
-        y += 28.0;
+        y = row.bottom();
     }
     y + 8.0
 }
+
+/// The most lines a problem's words take in a Problems section, the last cut with an ellipsis.
+const PROBLEM_LINES: usize = 6;
 
 /// Refuses a name of nothing but spaces for an element that needs one, before anything is sent:
 /// the panel says so in plain words, and the name as written stays. A diagram may be left without a

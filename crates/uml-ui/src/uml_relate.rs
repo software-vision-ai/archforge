@@ -1240,7 +1240,7 @@ pub(crate) fn end_kind(store: &Store, end: Obj) -> String {
 /// The names on a dependency's end's owning path from the root, its own last: its home package's
 /// path, then the classifiers that nest it. A package's home is the package it sits in, so its
 /// path is that package's and its own name.
-fn end_parts(store: &Store, end: Obj) -> Vec<String> {
+pub(crate) fn end_parts(store: &Store, end: Obj) -> Vec<String> {
     let home = archforge_uml::nesting::home_package(store, end);
     let mut parts = home.map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
     parts.extend(archforge_uml::nesting::owner_chain(store, end).into_iter().map(|o| archforge_core::name_of(store, o)));

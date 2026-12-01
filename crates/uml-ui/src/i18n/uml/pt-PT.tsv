@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Esta ligação já existe: a dependência {dependency}. Selecione a relação existente.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Esta ligação já existe: a importação de pacote {import}. Selecione a relação existente.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Esta ligação já existe: o acesso a pacote {import}. Selecione a relação existente.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	A extremidade importadora é {what}, não um pacote deste modelo. Uma importação de pacote liga dois pacotes; nada foi alterado.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	A extremidade importada é {what}, não um pacote deste modelo. Uma importação de pacote liga dois pacotes; nada foi alterado.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	A relação escolhida não liga estes dois elementos, ou já não os liga. Escolha novamente entre as que os ligam. Nada foi alterado.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	A relação escolhida não liga estes dois elementos, ou já não os liga, e nenhuma os liga agora. Nada foi alterado.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Esta fusão fecharia um ciclo de fusões: {route}. Um pacote nunca se funde consigo próprio, nem diretamente nem através de outros. Nada foi alterado.
@@ -442,6 +444,16 @@ str		Choose…	Escolher…
 str		New default diagram	Novo diagrama predefinido
 str		{package} has no default diagram	{package} não tem diagrama predefinido
 str		{package} has no valid default diagram	{package} não tem um diagrama predefinido válido
+str		{import} is held outside the model or imports nothing	{import} está fora do modelo ou não importa nada
+str		{import} does not join two packages of the model	{import} não liga dois pacotes do modelo
+str		{package} imports itself	{package} importa-se a si próprio
+str		{import} is neither public nor private	{import} não é pública nem privada
+str		{element} is neither public nor private	{element} não é público nem privado
+str		Whether the members imported into {namespace} can be told apart could not be checked	Não foi possível verificar se os membros importados em {namespace} se distinguem
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} não é importado em {namespace}: não se distingue de {others}
+str		Whether members of {namespace} hide imported ones could not be checked	Não foi possível verificar se membros de {namespace} ocultam membros importados
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} não é importado em {namespace}: é ocultado por {others}
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	Não é possível decidir se {member} é importado em {namespace}: as importações de {packages} formam um ciclo
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} não tem nenhum diagrama de estrutura UML próprio para escolher. Crie primeiro um para ele.
 str		Move package	Mover pacote
 str		{what} moved into {where}	{what} movido para {where}
@@ -490,6 +502,8 @@ str		Add interface realization	Adicionar realização de interface
 str		Association · model	Associação · modelo
 str		Clear	Limpar
 str		Client	Cliente
+str		Importing package	Pacote importador
+str		Imported package	Pacote importado
 str		Composition	Composição
 str		Aggregation	Agregação
 str		Association	Associação

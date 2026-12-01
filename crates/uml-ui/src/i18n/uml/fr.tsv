@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Cette connexion existe déjà : la dépendance {dependency}. Sélectionnez la relation existante.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Cette connexion existe déjà : l’importation de paquetage {import}. Sélectionnez la relation existante.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Cette connexion existe déjà : l’accès au paquetage {import}. Sélectionnez la relation existante.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	L'extrémité importatrice est {what}, et non un paquetage de ce modèle. Une importation de paquetage relie deux paquetages ; rien n'a été modifié.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	L'extrémité importée est {what}, et non un paquetage de ce modèle. Une importation de paquetage relie deux paquetages ; rien n'a été modifié.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	La relation choisie ne relie pas ces deux éléments, ou ne les relie plus. Choisissez à nouveau parmi celles qui les relient. Rien n'a été modifié.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	La relation choisie ne relie pas ces deux éléments, ou ne les relie plus, et aucune ne les relie désormais. Rien n'a été modifié.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Cette fusion fermerait un cycle de fusions : {route}. Un paquetage ne fusionne jamais avec lui-même, ni directement ni par d’autres. Rien n'a été modifié.
@@ -442,6 +444,16 @@ str		Choose…	Choisir…
 str		New default diagram	Nouveau diagramme par défaut
 str		{package} has no default diagram	{package} n’a aucun diagramme par défaut
 str		{package} has no valid default diagram	{package} n’a aucun diagramme par défaut valide
+str		{import} is held outside the model or imports nothing	{import} est hors du modèle ou n’importe rien
+str		{import} does not join two packages of the model	{import} ne relie pas deux paquetages du modèle
+str		{package} imports itself	{package} s’importe lui-même
+str		{import} is neither public nor private	{import} n’est ni publique ni privée
+str		{element} is neither public nor private	{element} n’est ni public ni privé
+str		Whether the members imported into {namespace} can be told apart could not be checked	Impossible de vérifier si les membres importés dans {namespace} peuvent être distingués
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} n’est pas importé dans {namespace} : il ne peut pas être distingué de {others}
+str		Whether members of {namespace} hide imported ones could not be checked	Impossible de vérifier si des membres de {namespace} masquent des membres importés
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} n’est pas importé dans {namespace} : {others} le masque
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	Impossible de décider si {member} est importé dans {namespace} : les importations de {packages} forment un cycle
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} n’a aucun diagramme de structure UML à lui à choisir. Créez-en d’abord un pour lui.
 str		Move package	Déplacer le paquetage
 str		{what} moved into {where}	{what} déplacé dans {where}
@@ -490,6 +502,8 @@ str		Add interface realization	Ajouter une réalisation d’interface
 str		Association · model	Association · modèle
 str		Clear	Effacer
 str		Client	Client
+str		Importing package	Paquetage importateur
+str		Imported package	Paquetage importé
 str		Composition	Composition
 str		Aggregation	Agrégation
 str		Association	Association

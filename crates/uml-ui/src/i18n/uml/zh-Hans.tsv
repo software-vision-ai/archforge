@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	此连接已存在：依赖 {dependency}。请选择现有的关系。
 str		This connection already exists: the package import {import}. Select the existing relationship.	此连接已存在：包导入 {import}。请选择现有的关系。
 str		This connection already exists: the package access {import}. Select the existing relationship.	此连接已存在：包访问 {import}。请选择现有的关系。
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	被导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。
@@ -442,6 +444,16 @@ str		Choose…	选择…
 str		New default diagram	新建默认图
 str		{package} has no default diagram	{package}没有默认图
 str		{package} has no valid default diagram	{package}没有有效的默认图
+str		{import} is held outside the model or imports nothing	{import} 位于模型之外或未导入任何内容
+str		{import} does not join two packages of the model	{import} 没有连接模型中的两个包
+str		{package} imports itself	{package} 导入了自身
+str		{import} is neither public nor private	{import} 既不是公共的也不是私有的
+str		{element} is neither public nor private	{element} 既不是公共的也不是私有的
+str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
+str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} 未导入到 {namespace}：它被 {others} 隐藏
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	无法确定 {member} 是否导入到 {namespace}：{packages} 的导入构成循环
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package}没有可供选择的自有UML结构图。请先为它创建一个。
 str		Move package	移动包
 str		{what} moved into {where}	已将 {what} 移入 {where}
@@ -490,6 +502,8 @@ str		Add interface realization	添加接口实现
 str		Association · model	关联 · 模型
 str		Clear	清除
 str		Client	客户
+str		Importing package	导入包
+str		Imported package	被导入包
 str		Composition	组合
 str		Aggregation	聚合
 str		Association	关联

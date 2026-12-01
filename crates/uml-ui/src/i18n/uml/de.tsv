@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Diese Verbindung besteht bereits: die Abhängigkeit {dependency}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketimport {import}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketzugriff {import}. Wählen Sie die bestehende Beziehung aus.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	Das importierende Ende ist {what}, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	Das importierte Ende ist {what}, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr. Wählen Sie erneut unter denen, die sie verbinden. Es wurde nichts geändert.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr, und keine andere tut es jetzt. Es wurde nichts geändert.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: {route}. Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert.
@@ -442,6 +444,16 @@ str		Choose…	Auswählen…
 str		New default diagram	Neues Standarddiagramm
 str		{package} has no default diagram	{package} hat kein Standarddiagramm
 str		{package} has no valid default diagram	{package} hat kein gültiges Standarddiagramm
+str		{import} is held outside the model or imports nothing	{import} liegt außerhalb des Modells oder importiert nichts
+str		{import} does not join two packages of the model	{import} verbindet nicht zwei Pakete des Modells
+str		{package} imports itself	{package} importiert sich selbst
+str		{import} is neither public nor private	{import} ist weder öffentlich noch privat
+str		{element} is neither public nor private	{element} ist weder öffentlich noch privat
+str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
+str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden
+str		Whether members of {namespace} hide imported ones could not be checked	Ob Mitglieder von {namespace} importierte verdecken, konnte nicht geprüft werden
+str		{member} is not imported into {namespace}: it is hidden by {others}	{member} wird nicht in {namespace} importiert: Es wird von {others} verdeckt
+str		Whether {member} is imported into {namespace} cannot be decided: the imports of {packages} go round in a cycle	Ob {member} in {namespace} importiert wird, lässt sich nicht entscheiden: Die Importe von {packages} bilden einen Zyklus
 str		{package} has no UML structure diagram of its own to choose. Create one for it first.	{package} hat kein eigenes UML-Strukturdiagramm zur Auswahl. Erstellen Sie zuerst eines dafür.
 str		Move package	Paket verschieben
 str		{what} moved into {where}	{what} nach {where} verschoben
@@ -490,6 +502,8 @@ str		Add interface realization	Schnittstellenrealisierung hinzufügen
 str		Association · model	Assoziation · Modell
 str		Clear	Leeren
 str		Client	Client
+str		Importing package	Importierendes Paket
+str		Imported package	Importiertes Paket
 str		Composition	Komposition
 str		Aggregation	Aggregation
 str		Association	Assoziation

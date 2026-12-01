@@ -1183,8 +1183,10 @@ impl NotationUi for UmlUi {
     }
 
     /// The findings of UML's one source at `at` ([`findings_at`]), each on the element it concerns
-    /// first, in the user's words: a default-diagram binding's on its package, named, as its
-    /// Diagram preview says it (396-K); what to do is said under its Default diagram.
+    /// first, in the user's words, as its rule says it ([`crate::uml_findings::said`]): a
+    /// default-diagram binding's on its package, named, as its Diagram preview says it (396-K), an
+    /// import's on its line, a packaged element's visibility on the element and an imported member
+    /// left out or unsettled on its namespace (400-10b).
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
             // A binding that names no live owner comes first itself, which nothing selects or mends;
@@ -1193,13 +1195,10 @@ impl NotationUi for UmlUi {
             // removal leaves one behind (`Store::destroy`). The model's finding stays; none is shown.
             let element =
                 f.subjects.first().and_then(|u| store.by_uuid(*u)).filter(|o| class(store, *o) != Some(archforge_diagram::DEFAULT_DIAGRAM_BINDING));
-            if let (Some(fault), Some(element)) = (archforge_uml::defaults::fault_of_rule(f.rule), element) {
-                let said = if fault == archforge_engine::BindingFault::Missing {
-                    tr("{package} has no default diagram")
-                } else {
-                    tr("{package} has no valid default diagram")
-                };
-                out.push(Problem { element, text: fmt(&said, &[("package", &name(store, element))]) });
+            if let Some(element) = element
+                && let Some(text) = crate::uml_findings::said(store, f, element)
+            {
+                out.push(Problem { element, text });
             }
         }
     }
@@ -1337,7 +1336,8 @@ impl NotationUi for UmlUi {
         crate::uml_nary::draft_body(cx, ui, p, r, y)
     }
 
-    /// A package's name; a classifier's panel, which a member's or a literal's selection shows too.
+    /// A package's name; a classifier's panel, which a member's or a literal's selection shows too;
+    /// a relationship's, a package import's among them.
     fn body(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         let Some(o) = subject.obj else { return };
@@ -1362,6 +1362,8 @@ impl NotationUi for UmlUi {
                 return crate::uml_relate::body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
+            // A package import's own panel: its packages, its visibility and its findings (400-14).
+            Some(c) if c == archforge_uml::PACKAGE_IMPORT => return crate::uml_imports::body(cx, ui, p, r, y, subject),
             _ => {}
         }
         // A qualifier shows its association's panel, its row marked (AR-127).

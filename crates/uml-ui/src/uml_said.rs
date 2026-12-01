@@ -118,6 +118,22 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConnectionExists { relationship: "package access", existing } => {
             fmt(&tr("This connection already exists: the package access {import}. Select the existing relationship."), &[("import", existing)])
         }
+        // An import's end that is no package of the model, given or, in a loaded document, kept
+        // (400-3): nothing changes until that end is a package.
+        Reason::WrongEnd { relationship: "package import", end, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            let text = match end {
+                archforge_engine::End::Source => {
+                    tr("The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.")
+                }
+                archforge_engine::End::Target => {
+                    tr("The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.")
+                }
+                // An import's ends have a direction; no import command names an undirected one.
+                archforge_engine::End::Any => return None,
+            };
+            fmt(&text, &[("what", &what)])
+        }
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }

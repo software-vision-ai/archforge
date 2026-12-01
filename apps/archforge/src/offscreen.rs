@@ -258,6 +258,11 @@ screens! {
     /// CurrencyConverter in Shared, and Sales's dependency on it selected: Properties names its
     /// client and supplier by kind and owning path (AR-702, R1).
     "workspace-dependency" => WorkspaceDependency,
+    /// The sample class model with the packages Sales and Shared beside it, each holding a class
+    /// CurrencyConverter, and Sales's public import of Shared selected: Properties names its
+    /// importing and imported package by kind and owning path, its Visibility, Public, and the
+    /// finding that names it, Shared's CurrencyConverter hidden by Sales's own (400-14).
+    "workspace-package-import" => WorkspacePackageImport,
     /// The sample class model with four dependencies from Order to Customer, as a project of an
     /// earlier version may hold: places, whose line the diagram shows, audits and two without a
     /// name. Drawn again, the canvas lists each to choose one (402-J2).
@@ -1033,6 +1038,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_dependency(&mut shell)?;
     }
+    if screen == Screen::WorkspacePackageImport {
+        testing::adopt_project(&mut shell);
+        testing::cx(&mut shell, uml_ui::open_sample)?;
+        sample_package_import(&mut shell)?;
+    }
     if screen == Screen::WorkspaceRelationshipReuse {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -1668,6 +1678,25 @@ fn sample_dependency(shell: &mut Shell) -> Result<(), String> {
     let converter = id(testing::run(shell, "uml.class.add", serde_json::json!({ "package": shared, "name": "CurrencyConverter" }))?)?;
     let d = id(testing::run(shell, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": converter }))?)?;
     testing::run(shell, "view.select", serde_json::json!({ "ids": [d] }))?;
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
+    Ok(())
+}
+
+/// Sales's public import of Shared beside the sample, each holding a class CurrencyConverter, so
+/// Sales's own hides Shared's: the import selected, Properties open (400-14).
+fn sample_package_import(shell: &mut Shell) -> Result<(), String> {
+    let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
+    let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
+    let shared = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Shared" }))?)?;
+    for package in [&sales, &shared] {
+        testing::run(shell, "uml.class.add", serde_json::json!({ "package": package, "name": "CurrencyConverter" }))?;
+    }
+    let at = shell.session.as_ref().ok_or("no project is open")?.token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let params = serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": revision });
+    let import = id(testing::run(shell, "uml.package-import.add", params)?)?;
+    testing::run(shell, "view.select", serde_json::json!({ "ids": [import] }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     Ok(())

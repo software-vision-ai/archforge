@@ -1077,7 +1077,9 @@ fn draw_edge(
         && d.problems.contains_key(&element)
         && let (Ok(id), Ok(edge_id)) = (store.uuid(element), store.uuid(e))
     {
-        badge = Some((along(&points, 0.5) + vec2(0.0, -14.0 * z.max(0.5)), edge_id, id, element, line.resolvable));
+        // Over the line's middle, or under it when its keywords are written over it (400-10b).
+        let side = if line.keyword.is_some() { 14.0 } else { -14.0 };
+        badge = Some((along(&points, 0.5) + vec2(0.0, side * z.max(0.5)), edge_id, id, element, line.resolvable));
     }
     if let Ok(id) = store.uuid(e) {
         let bounds = Rect::from_points(&points).expand(6.0);
