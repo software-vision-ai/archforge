@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	此连接已存在：依赖 {dependency}。请选择现有的关系。
 str		This connection already exists: the package import {import}. Select the existing relationship.	此连接已存在：包导入 {import}。请选择现有的关系。
 str		This connection already exists: the package access {import}. Select the existing relationship.	此连接已存在：包访问 {import}。请选择现有的关系。
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	被导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。
@@ -498,6 +500,8 @@ str		Add interface realization	添加接口实现
 str		Association · model	关联 · 模型
 str		Clear	清除
 str		Client	客户
+str		Importing package	导入包
+str		Imported package	被导入包
 str		Composition	组合
 str		Aggregation	聚合
 str		Association	关联

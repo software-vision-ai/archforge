@@ -38,6 +38,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	This connection already exists: the dependency {dependency}. Select the existing relationship.
 str		This connection already exists: the package import {import}. Select the existing relationship.	This connection already exists: the package import {import}. Select the existing relationship.
 str		This connection already exists: the package access {import}. Select the existing relationship.	This connection already exists: the package access {import}. Select the existing relationship.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.
@@ -497,6 +499,8 @@ str		Add interface realization	Add interface realization
 str		Association · model	Association · model
 str		Clear	Clear
 str		Client	Client
+str		Importing package	Importing package
+str		Imported package	Imported package
 str		Composition	Composition
 str		Aggregation	Aggregation
 str		Association	Association

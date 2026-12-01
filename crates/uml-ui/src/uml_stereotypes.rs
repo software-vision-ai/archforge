@@ -355,7 +355,7 @@ fn help(ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, text: &str) -
 
 /// A refusal on the danger's tint with its warning; gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "a refusal is drawn at its place with its id")]
-fn refusal(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, why: &str, id: &str) -> f32 {
+pub(crate) fn refusal(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, why: &str, id: &str) -> f32 {
     let paint = ui.painter().clone();
     let text = ux::galley_rows(&paint, why, types::SMALL, p.text, Some((width - 42.0).max(0.0)), 8);
     let card = Rect::from_min_size(pos2(left, y), vec2(width, text.size().y + 20.0));

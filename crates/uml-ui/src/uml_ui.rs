@@ -1331,7 +1331,8 @@ impl NotationUi for UmlUi {
         crate::uml_nary::draft_body(cx, ui, p, r, y)
     }
 
-    /// A package's name; a classifier's panel, which a member's or a literal's selection shows too.
+    /// A package's name; a classifier's panel, which a member's or a literal's selection shows too;
+    /// a relationship's, a package import's among them.
     fn body(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         let Some(o) = subject.obj else { return };
@@ -1356,6 +1357,8 @@ impl NotationUi for UmlUi {
                 return crate::uml_relate::body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
+            // A package import's own panel: its packages, its visibility and its findings (400-14).
+            Some(c) if c == archforge_uml::PACKAGE_IMPORT => return crate::uml_imports::body(cx, ui, p, r, y, subject),
             _ => {}
         }
         // A qualifier shows its association's panel, its row marked (AR-127).

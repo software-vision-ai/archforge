@@ -700,6 +700,25 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A package import's end that is no package of the model is said by which end it is and what it
+/// is, in the chosen language (400-14); an end with no direction, or a kind no catalogue names, is
+/// left to the engine's sentence.
+#[test]
+fn a_package_imports_wrong_end_is_said_by_the_end() {
+    use archforge_engine::{End, Reason};
+    let wrong = |end, kind| archforge_shell_api::panels::said(UIS, &Reason::WrongEnd { relationship: "package import", end, kind });
+    let _ = context();
+    let importing = "The importing end is a class, not a package of this model. A package import joins two packages; nothing was changed.";
+    let imported = "The imported end is an interface, not a package of this model. A package import joins two packages; nothing was changed.";
+    assert_eq!([wrong(End::Source, "class"), wrong(End::Target, "interface")], [Some(importing.into()), Some(imported.into())]);
+    assert_eq!(wrong(End::Any, "class"), None, "no direction");
+    assert_eq!(wrong(End::Source, "widget"), None, "a kind no catalogue names");
+    set_language("de");
+    let german = "Das importierte Ende ist eine Klasse, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.";
+    assert_eq!(wrong(End::Target, "class").as_deref(), Some(german));
+    set_language("en");
+}
+
 /// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
 /// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
 /// extension end, a property whose values are set, and a full profile (AR-445).
