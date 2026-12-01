@@ -15,10 +15,11 @@
 //! the results' context, which has no key, and the receiving package to itself; and a target
 //! outside the receiving package and the packages it merges to the authored target itself. A target
 //! held inside a result's element without a result of its own, such as a member, a nested
-//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it. A
-//! reference to no element has no rewrite either; a typed element's type that dangles so, matched
-//! or owned by a result's element, is `merge.integrity.dangling-type`, reported once the walk is
-//! done, in the order of the elements' UUIDs.
+//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it. A typed
+//! element's type that refers to no element, matched or owned by a result's element, has no
+//! rewrite either: it is `merge.integrity.dangling-type`, reported once the walk is done, in the
+//! order of the elements' UUIDs. Any other reference to no element fails the walk, as a store that
+//! cannot be read.
 //!
 //! The answer is the same in whatever order the store holds, adds or walks things: each object is
 //! walked once and each target looked up once, by UUID. Each object walked, each reference read and
@@ -122,7 +123,8 @@ struct Rewrite<'s> {
 impl Rewrite<'_> {
     /// Walks `at`, one unit: what it owns goes on `work`, and each target it refers to, one unit
     /// each, is looked up. The reference to its owner is where it sits, not a reference it holds,
-    /// and a reference to no element, a dangling one, has no rewrite; a dangling type is noted.
+    /// and a type that refers to no element, a dangling one, is noted, with no rewrite. Any other
+    /// reference to no element fails the walk, as one the store cannot read.
     fn walk(&mut self, at: Obj, work: &mut Vec<Obj>, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         evaluation.spend(1)?;
         let (store, universe) = (self.store, self.store.universe());
@@ -138,10 +140,10 @@ impl Rewrite<'_> {
                     continue;
                 }
                 evaluation.spend(1)?;
-                if store.is_alive(target) {
-                    self.look_up(target, evaluation)?;
-                } else if prop == typed_element::TYPE {
+                if prop == typed_element::TYPE && !store.is_alive(target) {
                     self.dangling.insert(store.uuid(at)?, at);
+                } else {
+                    self.look_up(target, evaluation)?;
                 }
             }
         }

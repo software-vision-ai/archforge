@@ -40,7 +40,7 @@
 //! in the reversed store order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, Store, Uuid, Value};
+use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, Store, Uuid, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -1195,7 +1195,7 @@ fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
 /// and a class Tier, Sales also Order with Line nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
 /// (both specializing Base), Plain (specializing itself, as a damaged model might), Bronze and Iron
 /// (specializing Sales's and Shared's Tier), and the interfaces Port and Plug, both specializing
-/// Socket; Ghost is held by nothing, and Order specializes it.
+/// Socket; Ghost is held by nothing.
 const TYPES: &[Part] = &[
     (PACKAGE, 1, "Sales", 0),
     (PACKAGE, 2, "Shared", 0),
@@ -1243,7 +1243,7 @@ fn typed_with(values: &[(u8, u8, &'static str, u8)], attributes: &[(u8, u8, &str
     let line = st.create_with_uuid(CLASS, id(19)).unwrap();
     st.set(line, named_element::NAME, Value::str("Line")).unwrap();
     st.push(obj(&st, 18), class::NESTED_CLASSIFIER, Value::Ref(line)).unwrap();
-    for (n, specific, general) in [(90, 32, 30), (91, 33, 30), (92, 38, 17), (93, 39, 27), (94, 35, 42), (95, 36, 42), (96, 34, 34), (97, 18, 37)] {
+    for (n, specific, general) in [(90, 32, 30), (91, 33, 30), (92, 38, 17), (93, 39, 27), (94, 35, 42), (95, 36, 42), (96, 34, 34)] {
         let g = st.create_with_uuid(GENERALIZATION, id(n)).unwrap();
         st.push(obj(&st, specific), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
         st.set(g, generalization::GENERAL, Value::Ref(obj(&st, general))).unwrap();
@@ -1373,8 +1373,8 @@ fn c6_other_different_types_are_a_violation_that_dominates() {
 
 /// Case 7: a type reference to no element is the integrity error about the element holding it,
 /// matched or not, never an absent or unresolved type: it refuses an edit and makes a stored model
-/// invalid. An attribute owned by the copied class Order, no result of its own, is found too; Order's
-/// dangling generalization is no type, so not this rule's.
+/// invalid. An attribute owned by the copied class Order, no result of its own, is found too. A
+/// dangling reference that is no type, Order's generalization of Ghost, fails the walk as before.
 #[test]
 fn c6_a_dangling_type_is_an_integrity_error_never_unresolved() {
     let st = typed_with(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], &[(80, 18, "ref", 37)], false);
@@ -1395,6 +1395,14 @@ fn c6_a_dangling_type_is_an_integrity_error_never_unresolved() {
     let ghost = alive.get(obj(&alive, 60), typed_element::TYPE).unwrap().as_ref().unwrap();
     alive.apply_delta(&Delta(vec![Op::Create { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
     assert_eq!(transformed(&st, 1).2, transformed(&alive, 1).2 + 4);
+
+    let g = alive.create_with_uuid(GENERALIZATION, id(97)).unwrap();
+    alive.push(obj(&alive, 18), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+    alive.set(g, generalization::GENERAL, Value::Ref(ghost)).unwrap();
+    alive.apply_delta(&Delta(vec![Op::Destroy { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    assert_eq!(transform(&alive, obj(&alive, 1), &mut evaluation).err(), Some(MatchingError::Store(Invalid::Dead(ghost))));
 }
 
 /// A type held inside a result's element without a result of its own, Line nested in Order, has no
