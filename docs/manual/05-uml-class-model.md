@@ -636,6 +636,15 @@ the fixes. **Choose…** opens the menu, when the package has a UML structure di
 choose. **New diagram** makes a UML structure diagram for the package, named like it, and makes it
 the default, in one step you can undo; it opens no tab. Nothing is mended until you choose one.
 
+Package imports have problems too, however they were made: an import that does not join two
+packages of the model, a package that imports itself, and an import or an element of a package that
+is neither public nor private. Each badges the import's line, or the element's card, and the
+importing package's Properties list it under **Problems**, naming what it concerns by its path from
+the root package, such as *Commerce platform::Sales → Commerce platform::Shared*. A member an
+import leaves out is a problem of the package that imports: two imported members that cannot be
+told apart, an imported member hidden by one the package owns, or a member whose import cannot be
+decided because the imports go round in a cycle.
+
 <!-- picture: workspace-package-default-fix light | The root's diagram with Lost and Foreign badged; Properties for Lost: Default diagram says No default diagram, with Choose… and New diagram under it, and its problem under Problems · 1 -->
 
 ### Move an element into a package
