@@ -1312,8 +1312,14 @@ as when you draw the line. When you move an end of an association or an associat
 the same step. The canvas names what was dropped, and you can undo it. A dependency's end moves
 onto a classifier or a package, from a class onto a package and back, as one step you can undo,
 and its line follows on every diagram that shows both ends. Moving it onto the element at its other
-end is refused, as an element cannot depend on itself. Any other line's end moves onto a
-classifier only, never onto a package, and the canvas says so. For an interface
+end is refused, as an element cannot depend on itself. A package import's or a package access's
+end moves onto another package only: it stays the same import, keeps its visibility, and its line
+follows on every diagram that shows both ends, as one step you can undo. Dropped on a class, it is
+refused and the canvas says that an import joins two packages; moved onto the package at its other
+end, the canvas says that a package cannot import itself; and moved so that it joins the same two
+packages, the same way round, as another import, the canvas says that the connection already
+exists and names that import as a package import or a package access. Any other line's end moves
+onto a classifier only, never onto a package, and the canvas says so. For an interface
 realization, drag the class end onto another class, or the interface end onto another interface.
 A generalization in a generalization set keeps its ends: take it out of its sets first (see
 [Generalization sets](#generalization-sets)). A dependency keeps its name and description when an

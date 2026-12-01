@@ -5559,10 +5559,24 @@ fn reconnect_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collecti
 }
 
 /// Moves the supplier of each of `dependencies` to `supplier` behind the commands' backs, as a
-/// project of an earlier version may join one client to one supplier by several dependencies: the
-/// open model is saved to rows, changed and opened again, its view kept; ids made afterwards are
-/// minted at a later time than the harness's, so none repeats one.
+/// project of an earlier version may join one client to one supplier by several dependencies.
 fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof::Uuid], supplier: archforge_mof::Uuid) {
+    edited_by_hand(h, |st| {
+        let now = st.by_uuid(supplier).unwrap();
+        for d in dependencies {
+            let d = st.by_uuid(*d).unwrap();
+            for was in st.list(d, archforge_uml::dependency::SUPPLIER).unwrap().to_vec() {
+                st.remove_value(d, archforge_uml::dependency::SUPPLIER, &was).unwrap();
+            }
+            st.push(d, archforge_uml::dependency::SUPPLIER, archforge_mof::Value::Ref(now)).unwrap();
+        }
+    });
+}
+
+/// The open model changed by `edit` behind the commands' backs, as no command leaves it: it is
+/// saved to rows, changed and opened again, its view kept; ids made afterwards are minted at a later
+/// time than the harness's, so none repeats one.
+fn edited_by_hand(h: &mut Harness<'static, Shell>, edit: impl FnOnce(&mut archforge_mof::Store)) {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let old = h.state_mut().session.take().unwrap();
     let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();
@@ -5575,14 +5589,7 @@ fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof:
     };
     let mut st =
         archforge_mof::rows::restore_into_empty(archforge_notations::NOTATIONS.store(Box::new(mint)).unwrap(), &rows, &tables, &junctions).unwrap();
-    let now = st.by_uuid(supplier).unwrap();
-    for d in dependencies {
-        let d = st.by_uuid(*d).unwrap();
-        for was in st.list(d, archforge_uml::dependency::SUPPLIER).unwrap().to_vec() {
-            st.remove_value(d, archforge_uml::dependency::SUPPLIER, &was).unwrap();
-        }
-        st.push(d, archforge_uml::dependency::SUPPLIER, archforge_mof::Value::Ref(now)).unwrap();
-    }
+    edit(&mut st);
     let (registry, view) = (archforge_notations::NOTATIONS.registry().unwrap(), old.view().clone());
     h.state_mut().session = Some(archforge_engine::Session::with_view(registry, st, old.counter(), archforge_engine::Options::default(), view));
     h.run();
@@ -5975,6 +5982,175 @@ fn a_dependencys_end_moved_onto_a_taken_pair_or_its_other_end_is_refused_in_word
         assert!(c.gesture.is_none(), "{theme:?}: the drag ended");
         assert_eq!(unchanged(&h), before, "{theme:?}: an empty drop changes nothing");
     }
+}
+
+/// [`package_ends`] with a fourth package, Billing, on the root's diagram, and a second diagram,
+/// Overview, showing the same five, with Sales's public import of Archive and Billing's private
+/// one, an access, drawn on both: the harness, each element and node on the root's diagram by
+/// name, and the import's and the access's ids.
+fn import_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections::BTreeMap<&'static str, (String, String)>, [String; 2]) {
+    let (mut h, mut made) = package_ends(theme);
+    let top = h.state().canvas.active.unwrap().to_string();
+    let root = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
+    };
+    let billing = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Billing", "parent": root }));
+    let place = serde_json::json!({ "diagram": top, "element": billing, "x": 280, "y": 260, "width": 160, "height": 100 });
+    let node = owning_path_made(&mut h, "diagram.place", place);
+    made.insert("Billing", (billing, node));
+    let overview =
+        owning_path_made(&mut h, "diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root, "name": "Overview" }));
+    for (i, (element, _)) in made.values().enumerate() {
+        owning_path_made(&mut h, "diagram.place", serde_json::json!({ "diagram": overview, "element": element, "x": 300 * i, "y": 40 }));
+    }
+    let [import, access] = [("Sales", "public"), ("Billing", "private")].map(|(importing, visibility)| {
+        let at = h.state().session.as_ref().unwrap().token();
+        let params = serde_json::json!({
+            "importing_package": made[importing].0, "imported_package": made["Archive"].0, "visibility": visibility,
+            "expected_revision": { "history": at.history, "revision": at.revision },
+        });
+        owning_path_made(&mut h, "uml.package-import.add", params)
+    });
+    for d in [&top, &overview] {
+        h.state_mut().session.as_mut().unwrap().execute("diagram.connect-all", &serde_json::json!({ "diagram": d })).unwrap();
+    }
+    h.run();
+    (h, made, [import, access])
+}
+
+/// A package import's end dragged onto another package, at either end, moves there as one undo
+/// step, nothing said: the import keeps its id and its visibility, stays selected, and its line
+/// follows on every diagram that shows it; Undo puts the end and both lines back, Redo moves them
+/// again. In light and dark.
+#[test]
+fn an_imports_end_moves_onto_another_package_as_one_step_keeping_its_id_its_line_following_on_every_diagram() {
+    in_both_appearances(|theme| {
+        let (mut h, made, [import, _]) = import_sample(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let id = archforge_mof::Uuid::parse(&import).unwrap();
+        let mut was = pair("Sales", "Archive");
+        for (end, onto) in [("target", "Billing"), ("source", "Archive")] {
+            let what = format!("{theme:?}: the {end} end onto {onto}");
+            let revision = h.state().session.as_ref().unwrap().revision();
+            let to = centre(&h, onto);
+            drag_end(&mut h, &import, end, to);
+            let now = if end == "source" { pair(onto, &was.1) } else { pair(&was.0, onto) };
+            assert_eq!(h.state().canvas.notice, None, "{what}");
+            assert_eq!(dependency_and_lines(&h, &import), (now.clone(), vec![now.clone(), now.clone()]), "{what}: both lines follow");
+            let s = h.state().session.as_ref().unwrap();
+            let imports: Vec<_> = import_ends(&h).into_iter().map(|(i, from, to, v)| (s.doc().uuid(i).unwrap(), from, to, v)).collect();
+            assert_eq!(imports.len(), 2, "{what}: no import added or taken, {imports:?}");
+            let public = Some(archforge_uml::VisibilityKind::Public);
+            assert!(imports.contains(&(id, now.0.clone(), now.1.clone(), public)), "{what}: the same import, public still, {imports:?}");
+            assert_eq!(s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap()).collect::<Vec<_>>(), [id], "{what}: selected");
+            assert_eq!((s.undo_label(), s.revision()), (Some("Set package import"), revision + 1), "{what}: one undo step");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!(dependency_and_lines(&h, &import), (was.clone(), vec![was.clone(), was.clone()]), "{what}: Undo puts it back");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+            assert_eq!(dependency_and_lines(&h, &import).0, now, "{what}: Redo moves it again");
+            was = now;
+        }
+    });
+}
+
+/// A package import's end moved onto the pair another import joins is refused as that connection,
+/// named a package import or a package access by the other's visibility; onto the package at its
+/// other end as importing itself; onto a class with what an import or an access joins; each in
+/// English and German. Dropped back on its own package, or on empty canvas, it changes nothing and
+/// says nothing, with no chooser. An import a project edited by hand leaves ending at a class is
+/// refused by that end when its other end moves. Each changes nothing. In light and dark.
+#[test]
+fn an_imports_end_moved_onto_a_taken_pair_itself_or_a_class_is_refused_in_words_and_an_empty_drop_cancels() {
+    in_both_appearances(|theme| {
+        let (mut h, made, [import, access]) = import_sample(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let unchanged = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.revision(), s.undo_label().map(str::to_string), dependency_and_lines(h, &import), dependency_and_lines(h, &access))
+        };
+        let before = unchanged(&h);
+        let itself = ("A package cannot import itself", "Ein Paket kann sich nicht selbst importieren");
+        for language in ["en", "de"] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            let said = |words: (&'static str, &'static str)| if language == "en" { words.0 } else { words.1 };
+            for (line, end, onto, words) in [
+                (
+                    &access,
+                    "source",
+                    "Sales",
+                    (
+                        "This connection already exists: the package import Sales → Archive. Select the existing relationship.",
+                        "Diese Verbindung besteht bereits: der Paketimport Sales → Archive. Wählen Sie die bestehende Beziehung aus.",
+                    ),
+                ),
+                (
+                    &import,
+                    "source",
+                    "Billing",
+                    (
+                        "This connection already exists: the package access Billing → Archive. Select the existing relationship.",
+                        "Diese Verbindung besteht bereits: der Paketzugriff Billing → Archive. Wählen Sie die bestehende Beziehung aus.",
+                    ),
+                ),
+                (&import, "source", "Archive", itself),
+                (&access, "target", "Billing", itself),
+                (
+                    &import,
+                    "target",
+                    "Order",
+                    ("A package import joins two packages, never a classifier", "Ein Paketimport verbindet zwei Pakete, nie einen Klassifikator"),
+                ),
+                (
+                    &access,
+                    "source",
+                    "Customer",
+                    ("A package access joins two packages, never a classifier", "Ein Paketzugriff verbindet zwei Pakete, nie einen Klassifikator"),
+                ),
+            ] {
+                let what = format!("{theme:?}, {language}: the {end} end onto {onto}");
+                let to = centre(&h, onto);
+                drag_end(&mut h, line, end, to);
+                assert_eq!(h.state().canvas.notice.as_deref(), Some(said(words)), "{what}");
+                assert!(painted(&h).iter().any(|t| t == said(words)), "{what}: said at the canvas's top");
+                assert_eq!(unchanged(&h), before, "{what}: changes nothing");
+            }
+        }
+        h.state_mut().state.language = "en".into();
+        archforge_ui_egui::i18n::set_language("en");
+        h.run();
+        let empty = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 600.0);
+        assert!(made.values().all(|(_, node)| !rect_of(&h, &format!("workspace.canvas.node.{node}")).contains(empty)), "{theme:?}: on no card");
+        for (end, to) in [("target", centre(&h, "Archive")), ("source", centre(&h, "Sales")), ("target", empty)] {
+            drag_end(&mut h, &import, end, to);
+            let c = &h.state().canvas;
+            let what = format!("{theme:?}: the {end} end let go at {to:?}");
+            assert_eq!((c.notice.as_deref(), c.popover.is_none(), c.menu.is_none(), c.gesture.is_none()), (None, true, true, true), "{what}");
+            assert_eq!(unchanged(&h), before, "{what}: changes nothing");
+        }
+        // The import held by Order behind the commands' backs: its imported end moved onto Billing
+        // is refused by its importing end.
+        let by = |name: &str| archforge_mof::Uuid::parse(&made[name].0).unwrap();
+        let id = archforge_mof::Uuid::parse(&import).unwrap();
+        edited_by_hand(&mut h, |st| {
+            let (i, sales, order) = (st.by_uuid(id).unwrap(), st.by_uuid(by("Sales")).unwrap(), st.by_uuid(by("Order")).unwrap());
+            st.remove_value(sales, archforge_uml::namespace::PACKAGE_IMPORT, &archforge_mof::Value::Ref(i)).unwrap();
+            st.push(order, archforge_uml::namespace::PACKAGE_IMPORT, archforge_mof::Value::Ref(i)).unwrap();
+        });
+        let ends = |h: &Harness<'static, Shell>| (h.state().session.as_ref().unwrap().revision(), dependency_and_lines(h, &import).0);
+        let before = ends(&h);
+        assert_eq!(before.1, ("Order".to_string(), "Archive".to_string()), "{theme:?}: held by Order");
+        let (at, billing) = (h.state().session.as_ref().unwrap().token(), archforge_mof::Uuid::parse(&made["Billing"].1).unwrap());
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::reconnect(cx, id, false, billing, at));
+        h.run();
+        let said = "The importing end is a class, not a package of this model. A package import joins two packages; nothing was changed.";
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}");
+        assert_eq!(ends(&h), before, "{theme:?}: changes nothing");
+    });
 }
 
 /// A dependency drawn onto a class whose card lies over a package's card, the package placed after
