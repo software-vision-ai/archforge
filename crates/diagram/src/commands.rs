@@ -1154,7 +1154,9 @@ fn node_json(store: &Store, n: Obj, depth: usize) -> Json {
     })
 }
 
-fn edge_json(store: &Store, e: Obj) -> Json {
+/// The edge `e` as `diagram.get` gives it: its id, the element it shows, its two ends, its
+/// waypoints, its labels each with its slot, place and offset, and its style.
+pub fn edge_json(store: &Store, e: Obj) -> Json {
     let end = |p| element_of(store, e, p).map(|n| uuid_json(store, n)).unwrap_or(Json::Null);
     let points: Vec<Json> = store
         .list(e, edge::WAYPOINT)

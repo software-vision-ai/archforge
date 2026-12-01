@@ -756,6 +756,30 @@ fn a_conversion_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A conversion refused over its lines is said in the chosen language (AR-709): a label of a text
+/// slot neither kind has, by the slot and the diagram, and a relationship shown as more than one
+/// line, by the diagram and the lines.
+#[test]
+fn a_conversion_refused_over_its_lines_is_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
+    let slot = Reason::InvalidLabelSlot { slot: "colour".into(), diagram: "Sales overview".into() };
+    let twice = Reason::DuplicateAppearanceIntegrity { diagram: "Sales overview".into(), edges: Box::new(["e1".into(), "e2".into()]) };
+    let _ = context();
+    let english = [
+        "A line of this relationship on the diagram Sales overview has a label of the unknown text colour, which a conversion cannot weigh. Remove that label first; nothing was changed.",
+        "The diagram Sales overview shows this relationship as more than one line: e1, e2. Remove the extra lines first; nothing was changed.",
+    ];
+    assert_eq!([said(&slot), said(&twice)], english.map(|e| Some(e.to_string())));
+    set_language("de");
+    let german = [
+        "Eine Linie dieser Beziehung im Diagramm Sales overview hat eine Beschriftung des unbekannten Texts colour, die eine Umwandlung nicht beurteilen kann. Entfernen Sie diese Beschriftung zuerst; es wurde nichts geändert.",
+        "Das Diagramm Sales overview zeigt diese Beziehung als mehr als eine Linie: e1, e2. Entfernen Sie zuerst die überzähligen Linien; es wurde nichts geändert.",
+    ];
+    assert_eq!([said(&slot), said(&twice)], german.map(|g| Some(g.to_string())));
+    set_language("en");
+}
+
 /// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
 /// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
 /// extension end, a property whose values are set, and a full profile (AR-445).

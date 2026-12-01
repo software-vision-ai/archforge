@@ -518,6 +518,15 @@ pub enum Reason {
     /// A relationship would be converted to a package import without saying whether the import is
     /// public or private, which an import always is and which is never assumed (AR-708).
     VisibilityNeeded,
+    /// A relationship to convert has a line with a label of a text slot neither its kind nor the
+    /// new kind has, so what the label shows cannot be weighed (AR-709): `slot`, as the label names
+    /// it (its first 40 characters), and `diagram`, the diagram the line is on, by its name or its
+    /// id when it has none. The label has to be removed first; it is never guessed at.
+    InvalidLabelSlot { slot: Box<str>, diagram: Box<str> },
+    /// A diagram shows one relationship of a conversion as more than one line, which no diagram
+    /// command makes (AR-709): `diagram`, by its name or its id when it has none, and `edges`, the
+    /// lines' ids. No line is picked over the others; the extra lines have to be removed first.
+    DuplicateAppearanceIntegrity { diagram: Box<str>, edges: Box<[Box<str>]> },
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },
