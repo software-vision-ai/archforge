@@ -27,6 +27,12 @@
 //! two packages alone refuse it: no cycle of merges (`merge.general.C1`), and neither package
 //! holding the other, however deep (`C2`, `C3`). The rules about what the packages hold are not
 //! checked yet, so a merge added is never said to be verified.
+//!
+//! A merge is changed in place (AR-611): either package, keeping its id, a new receiving package
+//! holding it in the old one's place, checked as a new merge is, the merge itself left out of the
+//! cycle it is checked for. A merge between two packages that one joins already is reused rather
+//! than repeated, matched as an import is ([`crate::matches`]), each candidate with its current
+//! validation status ([`merge_status`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -68,15 +74,17 @@ pub(crate) fn visibility(p: &Params) -> Result<VisibilityKind, CommandError> {
 
 /// The live relationships that touch the package `pkg`, each once and in a stable order: the
 /// imports it holds, the imports of it, and the dependencies it is the client or the supplier of
-/// (AR-590).
+/// (AR-590); the merges it holds and the merges of it (AR-611).
 pub fn relationships_of(store: &Store, pkg: Obj) -> Vec<Obj> {
     let by = |(r, prop): &(Obj, archforge_mof::PropId)| match store.class_of(*r) {
         Ok(c) if c == PACKAGE_IMPORT => *prop == package_import::IMPORTED_PACKAGE,
+        Ok(c) if c == PACKAGE_MERGE => *prop == package_merge::MERGED_PACKAGE,
         Ok(c) if c == DEPENDENCY => *prop == dependency::CLIENT || *prop == dependency::SUPPLIER,
         _ => false,
     };
     let mut out: Vec<Obj> = store.referrers(pkg).into_iter().filter(by).map(|(r, _)| r).collect();
     out.extend(store.list(pkg, namespace::PACKAGE_IMPORT).unwrap_or_default().iter().filter_map(Value::as_ref));
+    out.extend(store.list(pkg, package::PACKAGE_MERGE).unwrap_or_default().iter().filter_map(Value::as_ref));
     out.retain(|r| store.is_alive(*r));
     out.sort();
     out.dedup();
@@ -103,6 +111,22 @@ fn answer_with(store: &Store, i: Obj, (importing, imported): (Obj, Obj), outcome
         fields.insert("candidates".into(), candidates.into());
     }
     Ok(out)
+}
+
+/// Refuses under `relationship` a package relationship whose end in `ends`, each with its
+/// parameter and which end it is, is no package of the model, as a loaded document may hold one:
+/// that is the relationship's fault, said with the end's parameter to give as well, the
+/// relationship named as `kind` (`package import`) and, in the message, `short` (`import`). An
+/// end given passed the same check already.
+fn kept_ends(store: &Store, (kind, short): (&'static str, &str), ends: [(Obj, &str, End); 2]) -> Result<(), CommandError> {
+    for (o, given, at) in ends {
+        if store.class_of(o).ok() != Some(PACKAGE) || !crate::constraints::in_model(store, o) {
+            let why = Reason::WrongEnd { relationship: kind, end: at, kind: what(store, o) };
+            let message = format!("the {short}'s {given} is {}, no package of this model; give its {given} as well", a_what(store, o));
+            return Err(refuse("relationship", message).because(why));
+        }
+    }
+    Ok(())
 }
 
 /// `uml.package-import.add`: the importing package imports the imported package, publicly or
@@ -169,18 +193,10 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let to_importing = end(ctx.doc, "importing_package", End::Source, importing)?;
     let to_imported = end(ctx.doc, "imported_package", End::Target, imported)?;
     let moved = (to_importing, to_imported) != (importing, imported);
-    // A loaded document may hold an import whose end that stays is no package of the model: that
-    // is the import's fault, said under `relationship` with the end's parameter to give as well, and
-    // it is not changed at all, its visibility alone neither, until that end is. An end given
-    // passed the same check already.
+    // A loaded document may hold an import whose end that stays is no package of the model: it is
+    // not changed at all, its visibility alone neither, until that end is.
     let ends = [(to_importing, "importing_package", End::Source), (to_imported, "imported_package", End::Target)];
-    for (o, given, at) in ends {
-        if ctx.doc.class_of(o).ok() != Some(PACKAGE) || !crate::constraints::in_model(ctx.doc, o) {
-            let why = Reason::WrongEnd { relationship: "package import", end: at, kind: what(ctx.doc, o) };
-            let message = format!("the import's {given} is {}, no package of this model; give its {given} as well", a_what(ctx.doc, o));
-            return Err(refuse(key, message).because(why));
-        }
-    }
+    kept_ends(ctx.doc, ("package import", "import"), ends)?;
     if moved && to_importing == to_imported {
         let at = if to_imported == imported { "importing_package" } else { "imported_package" };
         let why = Reason::Itself { relationship: "package import", kind: "package" };
@@ -249,17 +265,18 @@ fn merge_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj, Comm
     crate::relations::model_end(store, p, key, end, "package merge", |c| c == PACKAGE, "packages")
 }
 
-/// The packages `pkg` merges, through the merges it holds, in the order it holds them; a merge
-/// that names none names nothing here.
-fn merged_by(store: &Store, pkg: Obj) -> Vec<Obj> {
+/// The packages `pkg` merges, through the merges it holds but `except`, in the order it holds
+/// them; a merge that names none names nothing here.
+fn merged_by(store: &Store, pkg: Obj, except: Option<Obj>) -> Vec<Obj> {
     let merges = store.list(pkg, package::PACKAGE_MERGE).unwrap_or_default();
-    merges.iter().filter_map(Value::as_ref).filter_map(|m| store.get(m, package_merge::MERGED_PACKAGE).ok()?.as_ref()).collect()
+    let merges = merges.iter().filter_map(Value::as_ref).filter(|m| Some(*m) != except);
+    merges.filter_map(|m| store.get(m, package_merge::MERGED_PACKAGE).ok()?.as_ref()).collect()
 }
 
 /// The shortest route of merges from `from` to `to`, both included, found breadth first over the
-/// merges each package holds, in the order it holds them; none when no route leads there. Each
-/// package is visited once, so a cycle elsewhere ends the walk all the same.
-fn merge_route(store: &Store, from: Obj, to: Obj) -> Option<Vec<Obj>> {
+/// merges each package holds but `except`, in the order it holds them; none when no route leads
+/// there. Each package is visited once, so a cycle elsewhere ends the walk all the same.
+fn merge_route(store: &Store, from: Obj, to: Obj, except: Option<Obj>) -> Option<Vec<Obj>> {
     let mut came: BTreeMap<Obj, Obj> = BTreeMap::new();
     let mut queue = VecDeque::from([from]);
     while let Some(at) = queue.pop_front() {
@@ -271,7 +288,7 @@ fn merge_route(store: &Store, from: Obj, to: Obj) -> Option<Vec<Obj>> {
             route.reverse();
             return Some(route);
         }
-        for next in merged_by(store, at) {
+        for next in merged_by(store, at, except) {
             if next != from && !came.contains_key(&next) {
                 came.insert(next, at);
                 queue.push_back(next);
@@ -351,10 +368,10 @@ fn bounded_route(store: &Store, route: &[Obj]) -> (Box<[Box<str>]>, usize) {
     (kept.into_boxed_slice(), omitted)
 }
 
-/// A merge refused under `merged_package` for breaking `rule`, the packages of `route` named by
-/// their paths, bounded ([`bounded_route`]), in the reason and, after the rule's id, in the
-/// sentence `message` makes of them, which says how many were left out.
-fn merge_violation(store: &Store, rule: &'static str, route: &[Obj], message: impl FnOnce(&str) -> String) -> CommandError {
+/// A merge refused under `key` for breaking `rule`, the packages of `route` named by their paths,
+/// bounded ([`bounded_route`]), in the reason and, after the rule's id, in the sentence `message`
+/// makes of them, which says how many were left out.
+fn merge_violation(store: &Store, (key, rule): (&str, &'static str), route: &[Obj], message: impl FnOnce(&str) -> String) -> CommandError {
     let (route, omitted) = bounded_route(store, route);
     let mut said: Vec<String> = route.iter().map(ToString::to_string).collect();
     if omitted > 0 {
@@ -363,28 +380,47 @@ fn merge_violation(store: &Store, rule: &'static str, route: &[Obj], message: im
     }
     let said = message(&said.join(ARROW));
     let why = archforge_engine::MergeViolation { rule, route, omitted };
-    refuse("merged_package", format!("{rule}: {said}")).because(Reason::MergeViolation(Box::new(why)))
+    refuse(key, format!("{rule}: {said}")).because(Reason::MergeViolation(Box::new(why)))
 }
 
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
-/// alone: a cycle of merges it would close (C1), named by the shortest one; the merged package
+/// alone, refused under `key`: a cycle of merges it would close (C1), named by the shortest one,
+/// over every merge but `except`, the one checked when it is stored already; the merged package
 /// holding the receiving one (C2); or the receiving package holding the merged one (C3), at any
 /// depth ([`Store::contains`]).
-fn merge_problem(store: &Store, receiving: Obj, merged: Obj) -> Option<CommandError> {
-    if let Some(back) = merge_route(store, merged, receiving) {
+fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), except: Option<Obj>, key: &str) -> Option<CommandError> {
+    if let Some(back) = merge_route(store, merged, receiving, except) {
         let route: Vec<Obj> = std::iter::once(receiving).chain(back).collect();
         let said = |r: &str| format!("the merge would close a cycle of merges, {r}; a package never merges itself, directly or through others");
-        return Some(merge_violation(store, MERGE_CYCLE, &route, said));
+        return Some(merge_violation(store, (key, MERGE_CYCLE), &route, said));
     }
     if store.contains(merged, receiving) {
         let said = |r: &str| format!("the merged package holds the receiving package ({r}); a package cannot merge a package that holds it");
-        return Some(merge_violation(store, MERGE_ANCESTOR, &[receiving, merged], said));
+        return Some(merge_violation(store, (key, MERGE_ANCESTOR), &[receiving, merged], said));
     }
     if store.contains(receiving, merged) {
         let said = |r: &str| format!("the receiving package holds the merged package ({r}); a package cannot merge a package it holds");
-        return Some(merge_violation(store, MERGE_DESCENDANT, &[receiving, merged], said));
+        return Some(merge_violation(store, (key, MERGE_DESCENDANT), &[receiving, merged], said));
     }
     None
+}
+
+/// The status a merge answered by [`merge_answer`] has: not fully verified, as agents read
+/// [`crate::effective::Status::NotFullyVerified`], until the rules about what its packages hold
+/// are checked.
+const UNVERIFIED: &str = "notFullyVerified";
+
+/// The current validation status of the stored merge `m`, as agents read it: `violations`
+/// ([`crate::effective::Status::Violations`]) when it breaks a merge rule about its two packages
+/// alone ([`merge_problem`]), the merge itself left out of the cycle it is checked for, as a
+/// project from an earlier version or edited by hand may hold; else [`UNVERIFIED`], since the
+/// rules about what the packages hold are not checked yet (AR-611). A merge that joins no two
+/// packages is not checked either.
+pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
+    match crate::figures::ends(store, m) {
+        Some(ends) if merge_problem(store, ends, Some(m), "relationship").is_some() => "violations",
+        _ => UNVERIFIED,
+    }
 }
 
 /// The merge's answer: its id, its two packages, its status, `notFullyVerified`
@@ -405,10 +441,21 @@ fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
         "id": uuid_of(store, m)?,
         "receiving_package": uuid_of(store, receiving)?,
         "merged_package": uuid_of(store, merged)?,
-        "status": "notFullyVerified",
+        "status": UNVERIFIED,
         "total": 1,
         "findings": [finding],
     }))
+}
+
+/// [`merge_answer`] for the merge `m`, with how the call came to it, its `outcome`, and its
+/// `candidates` (AR-611), as [`answer_with`] gives an import's.
+fn merge_answer_with(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), outcome: &str, candidates: Vec<Json>) -> R {
+    let mut out = merge_answer(store, m, receiving, merged)?;
+    if let Some(fields) = out.as_object_mut() {
+        fields.insert("outcome".into(), outcome.into());
+        fields.insert("candidates".into(), candidates.into());
+    }
+    Ok(out)
 }
 
 /// `uml.package-merge.add`: the receiving package merges the merged package, on the revision its
@@ -417,6 +464,14 @@ fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
 /// refused as [`Reason::MergeViolation`], naming the rule and the packages that show it. The merge
 /// is one undo step, held by the receiving package and selected; the answer gives its id, its two
 /// packages, and that it is not fully verified, with the rules not checked yet ([`merge_answer`]).
+///
+/// A merge that joins the two packages in that order already is reused rather than repeated
+/// (AR-611), as an import is and as Archforge's rule, not UML's, once every check a new one meets
+/// has passed: one is selected with nothing changed and no undo step; several make the caller
+/// choose one, under `existing`, with nothing changed, each candidate with its current validation
+/// status ([`merge_status`]) as its detail; a choice that no longer joins the two is refused,
+/// naming those that do. Every result has `id`, null only while a choice is needed, its `outcome`
+/// and its `candidates`, as `uml.package-import.add`'s.
 fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let receiving = merge_end(ctx.doc, p, "receiving_package", End::Source)?;
@@ -425,14 +480,76 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
         let why = Reason::Itself { relationship: "package merge", kind: "package" };
         return Err(refuse("merged_package", "a package cannot merge itself").because(why));
     }
-    if let Some(refused) = merge_problem(ctx.doc, receiving, merged) {
+    let ends = (receiving, merged);
+    if let Some(refused) = merge_problem(ctx.doc, ends, None, "merged_package") {
         return Err(refused);
+    }
+    // The merge commands take no diagram yet, so a merge new or reused gets no line here.
+    match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
+        Reuse::Reused { relationship, outcome, candidate } => return merge_answer_with(ctx.doc, relationship, ends, outcome, vec![candidate]),
+        Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
+        Reuse::New(_) => {}
     }
     let m = ctx.doc.create(PACKAGE_MERGE).map_err(fail)?;
     ctx.doc.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).map_err(fail)?;
     ctx.doc.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).map_err(fail)?;
     ctx.view.selection = vec![m];
-    merge_answer(ctx.doc, m, receiving, merged)
+    merge_answer_with(ctx.doc, m, ends, "created", Vec::new())
+}
+
+/// `uml.package-merge.set`: the merge under `relationship` changed on the revision its caller
+/// read, keeping its id (AR-611): its receiving package, which then holds it in the old one's
+/// place, and its merged package, each left out kept. Its ends are checked as a new merge's are,
+/// the merge itself left out of the cycle it is checked for, so a merge a project holds that
+/// breaks a merge rule is refused until a change mends it; a loaded merge's end that stays and is
+/// no package of the model is refused under `relationship`, as an import's is. Moved onto the two
+/// packages another merge joins in the same direction, it is refused, naming that one. Its lines
+/// follow its ends. The merge is selected; a change of nothing leaves no undo step. The answer is
+/// `uml.package-merge.add`'s for a merge added, without `outcome` and `candidates`.
+fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
+    expected_revision(ctx, p)?;
+    let key = "relationship";
+    let m = id_of(ctx.doc, p, key, PACKAGE_MERGE, "a package merge")?;
+    let (receiving, merged) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse(key, "the package merge joins no two packages"))?;
+    let end = |doc: &Store, k, e, kept| if p.str(k).is_some() { merge_end(doc, p, k, e) } else { Ok(kept) };
+    let to_receiving = end(ctx.doc, "receiving_package", End::Source, receiving)?;
+    let to_merged = end(ctx.doc, "merged_package", End::Target, merged)?;
+    let ends = [(to_receiving, "receiving_package", End::Source), (to_merged, "merged_package", End::Target)];
+    kept_ends(ctx.doc, ("package merge", "merge"), ends)?;
+    // The parameter of the end that moved names a refusal; with none moved, the merge does.
+    let at = if to_merged != merged {
+        "merged_package"
+    } else if to_receiving != receiving {
+        "receiving_package"
+    } else {
+        key
+    };
+    if to_receiving == to_merged {
+        let why = Reason::Itself { relationship: "package merge", kind: "package" };
+        return Err(refuse(at, "a package cannot merge itself").because(why));
+    }
+    if let Some(refused) = merge_problem(ctx.doc, (to_receiving, to_merged), Some(m), at) {
+        return Err(refused);
+    }
+    let moved = (to_receiving, to_merged) != (receiving, merged);
+    // Another merge of the same two packages, the same way round, would be repeated by the move.
+    if moved && let Some(&other) = existing_matches(ctx.doc, Kind::PackageMerge, to_receiving, to_merged).first() {
+        let message = format!("the package merge {} joins these two packages this way already; select that one instead", uuid_of(ctx.doc, other)?);
+        // A merge has no name: the refusal's words give its packages as its line runs.
+        let existing = format!("{} → {}", name_of(ctx.doc, to_receiving), name_of(ctx.doc, to_merged)).into();
+        return Err(refuse(key, message).because(Reason::ConnectionExists { relationship: "package merge", existing }));
+    }
+    if to_receiving != receiving {
+        ctx.doc.remove_value(receiving, package::PACKAGE_MERGE, &Value::Ref(m)).map_err(fail)?;
+        ctx.doc.push(to_receiving, package::PACKAGE_MERGE, Value::Ref(m)).map_err(fail)?;
+    }
+    ctx.doc.set(m, package_merge::MERGED_PACKAGE, Value::Ref(to_merged)).map_err(fail)?;
+    // Only a move redraws, as an import's does.
+    if moved {
+        crate::relations::follow_ends(ctx.doc, m)?;
+    }
+    ctx.view.selection = vec![m];
+    merge_answer(ctx.doc, m, to_receiving, to_merged)
 }
 
 /// Relating packages' commands.
@@ -479,10 +596,25 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "receiving_package: string; the id of the package that merges, which holds the merge; a package of the model, never a classifier, a profile or UML's own library\n",
                 "merged_package: string; the id of the package it merges; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep\n",
+                "existing: string?; the id of the package merge to reuse among the candidates a call gave, one that merges the merged package into the receiving package; refused when it no longer does (removed or changed since), naming the ones that do; left out or null, a single merge that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one; each candidate's detail gives its status\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
             ),
             has_packages,
             package_merge_add
+        ),
+        cmd!(
+            "uml.package-merge.set",
+            "Set package merge",
+            &["Package merge"],
+            None,
+            concat!(
+                "relationship: string; the package merge's id, which it keeps; every field left out keeps its value; refused while the merge breaks merge.general.C1, C2 or C3 after the change\n",
+                "receiving_package: string?; the package that merges instead, which then holds the merge; a package of the model, never a classifier, a profile or UML's own library; left out, kept\n",
+                "merged_package: string?; the package merged instead; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep; left out, kept; the two never the receiving and merged package of another merge, refused naming that one\n",
+                "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
+            ),
+            has_packages,
+            package_merge_set
         ),
     ]
 }

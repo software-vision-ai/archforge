@@ -1209,7 +1209,14 @@ fn a_merge_is_held_by_the_receiving_package_as_one_undo_step_and_is_not_fully_ve
         "unchecked": unchecked,
     });
     let answer = json!({
-        "id": id, "receiving_package": sales, "merged_package": shared, "status": "notFullyVerified", "total": 1, "findings": [finding],
+        "id": id,
+        "receiving_package": sales,
+        "merged_package": shared,
+        "status": "notFullyVerified",
+        "total": 1,
+        "findings": [finding],
+        "outcome": "created",
+        "candidates": [],
     });
     assert_eq!(out, answer, "its id and packages, not fully verified, never clean");
     let (m, receiver, target) = (obj(&s, &id), obj(&s, &sales), obj(&s, &shared));
@@ -1441,6 +1448,362 @@ fn a_path_is_read_upward_only_as_far_as_it_is_kept() {
     );
     assert_eq!(ups, 4);
     assert!(read.starts_with('…') && read.len() <= MERGE_PATH_BYTES, "{read}");
+}
+
+/// A merge of `merged` held by `receiving`, as a loaded document may hold one, which no command
+/// adds: a repeat, a cycle or one between packages that hold each other.
+fn merging_stored(st: &mut Store, receiving: archforge_mof::Obj, merged: archforge_mof::Obj) -> archforge_mof::Obj {
+    let m = st.create(PACKAGE_MERGE).unwrap();
+    st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(merged)).unwrap();
+    st.push(receiving, archforge_uml::package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
+    m
+}
+
+/// What the merge `m` holds: the package that holds it and under which property, its receiving
+/// package and its merged package.
+fn merge_stored(s: &S, m: archforge_mof::Obj) -> (Option<(archforge_mof::Obj, archforge_mof::PropId)>, Value, Value) {
+    let st = s.doc();
+    (
+        st.container(m).unwrap(),
+        st.get(m, archforge_uml::package_merge::RECEIVING_PACKAGE).unwrap(),
+        st.get(m, archforge_uml::package_merge::MERGED_PACKAGE).unwrap(),
+    )
+}
+
+/// The merge `m` from `receiving` to `merged` as a candidate of `uml.package-merge.add`: its id,
+/// no name, its two packages and its current validation status as the detail (AR-611).
+fn merge_candidate(m: &str, receiving: &str, merged: &str, status: &str) -> Json {
+    json!({ "id": m, "name": "", "receiving_package": receiving, "merged_package": merged, "detail": { "status": status } })
+}
+
+/// The merge changed in place keeps its id: its receiving package, which then holds it in the old
+/// one's place, and its merged package, each moved, a field left out keeping its value; turned the
+/// other way round, it is not taken for the cycle it would close with itself. Each change is one
+/// undo step named for the command, the merge selected, answered as one added is, not fully
+/// verified: Undo puts back the rows as they were, Redo the change; a change of nothing leaves no
+/// undo step (AR-611).
+#[test]
+fn a_changed_merge_keeps_its_id_and_moves_to_its_new_receiver_as_one_undo_step() {
+    let mut s = session();
+    let [sales, shared, billing, common] = ["Sales", "Shared", "Billing", "Common"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let id = merge(&mut s, &sales, &shared);
+    let m = obj(&s, &id);
+    let holds = |s: &S, p: &str| s.doc().list(obj(s, p), archforge_uml::package::PACKAGE_MERGE).unwrap();
+    let steps = [
+        (json!({ "receiving_package": billing }), &billing, &shared, "Model::Billing → Model::Shared"),
+        (json!({ "merged_package": common }), &billing, &common, "Model::Billing → Model::Common"),
+        (json!({ "receiving_package": common, "merged_package": billing }), &common, &billing, "Model::Common → Model::Billing"),
+        (json!({ "receiving_package": sales, "merged_package": shared }), &sales, &shared, "Model::Sales → Model::Shared"),
+        (json!({ "receiving_package": shared, "merged_package": sales }), &shared, &sales, "Model::Shared → Model::Sales"),
+    ];
+    for (fields, receiving, merged, path) in steps {
+        let before = snapshot(&s);
+        let p = change(&s, &id, fields);
+        let out = s.execute("uml.package-merge.set", &p).unwrap().value;
+        let ids = (&out["id"], &out["receiving_package"], &out["merged_package"], &out["status"], &out["total"]);
+        assert_eq!(ids, (&json!(id), &json!(receiving), &json!(merged), &json!("notFullyVerified"), &json!(1)), "{p}: {out}");
+        assert_eq!(out["findings"][0]["subjects"], json!([id, receiving, merged]), "{p}: the one finding about its new packages");
+        assert_eq!(out["findings"][0]["paths"][0], path, "{p}");
+        assert!(out.get("outcome").is_none(), "{p}: no outcome, as an import's change has none");
+        let receiver = obj(&s, receiving);
+        let held = (Some((receiver, archforge_uml::package::PACKAGE_MERGE)), Value::Ref(receiver), Value::Ref(obj(&s, merged)));
+        assert_eq!(merge_stored(&s, m), held, "{p}: held by its receiving package");
+        let others = [&sales, &shared, &billing, &common].into_iter().filter(|p| *p != receiving);
+        assert!(others.into_iter().all(|o| holds(&s, o).is_empty()), "{p}: no other package holds it");
+        assert_eq!(holds(&s, receiving), vec![Value::Ref(m)], "{p}: held once");
+        assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![m], Some("Set package merge")), "{p}: selected, one step");
+        let after = snapshot(&s);
+        s.undo().unwrap();
+        assert_eq!(snapshot(&s), before, "{p}: undone, the rows are as before");
+        assert_eq!(obj(&s, &id), m, "{p}: undone, the same merge");
+        s.redo().unwrap();
+        assert_eq!((snapshot(&s), merge_stored(&s, m)), (after, held), "{p}: redone, as it was");
+    }
+    let before = state(&s);
+    let p = change(&s, &id, json!({ "receiving_package": shared, "merged_package": sales }));
+    s.execute("uml.package-merge.set", &p).unwrap();
+    assert_eq!(state(&s), before, "{p}: a change of nothing, nothing changed and no undo step");
+}
+
+/// Every line of a changed merge follows its ends, as an import's does: on a diagram that shows
+/// the new receiving package it is drawn from that package's node (AR-611).
+#[test]
+fn the_line_of_a_changed_merge_follows_its_ends() {
+    let mut s = session();
+    let ([_, sales, shared], [d, from, to]) = imports_on_a_diagram(&mut s);
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let other = run(&mut s, "diagram.place", json!({ "diagram": d, "element": billing, "x": 800, "y": 0 }));
+    let id = merge(&mut s, &sales, &shared);
+    let e = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": id, "source": from, "target": to }));
+    let p = change(&s, &id, json!({ "receiving_package": billing }));
+    s.execute("uml.package-merge.set", &p).unwrap();
+    let ends = |s: &S| {
+        (s.doc().get(obj(s, &e), archforge_diagram::edge::SOURCE).unwrap(), s.doc().get(obj(s, &e), archforge_diagram::edge::TARGET).unwrap())
+    };
+    assert_eq!(ends(&s), (Value::Ref(obj(&s, &other)), Value::Ref(obj(&s, &to))), "from the new receiver's node");
+}
+
+/// A change that would break a rule a new merge meets is refused, each with nothing changed and
+/// no undo step, under the parameter of the end that moved: a package merging itself, a wrong end,
+/// a cycle of merges it would close (C1), the merged package holding the receiving one (C2) or the
+/// other way round (C3); moving it onto the two packages another merge joins the same way round is
+/// refused under `relationship`, naming that one, typed as an import's is with the kind `package
+/// merge`, by its packages as its line runs. Another revision, or none, is refused as stale before
+/// the merge is looked at, and an id that is no merge under `relationship` (AR-611).
+#[test]
+fn a_merge_change_that_breaks_a_rule_or_repeats_another_is_refused_with_nothing_recorded() {
+    let mut s = session();
+    let [sales, shared, billing, common] = ["Sales", "Shared", "Billing", "Common"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let moving = merge(&mut s, &sales, &shared);
+    merge(&mut s, &shared, &billing);
+    let other = merge(&mut s, &billing, &common);
+    let import = add(&mut s, &billing, &common, "public");
+    let itself = Some(Reason::Itself { relationship: "package merge", kind: "package" });
+    let exists = Some(Reason::ConnectionExists { relationship: "package merge", existing: "Billing → Common".into() });
+    let cases = [
+        (json!({ "merged_package": sales }), "merged_package", itself.clone(), "itself".to_string()),
+        (json!({ "receiving_package": shared }), "receiving_package", itself, "itself".into()),
+        (
+            json!({ "merged_package": order }),
+            "merged_package",
+            Some(Reason::WrongEnd { relationship: "package merge", end: End::Target, kind: "class" }),
+            "is a class".into(),
+        ),
+        (
+            json!({ "receiving_package": order }),
+            "receiving_package",
+            Some(Reason::WrongEnd { relationship: "package merge", end: End::Source, kind: "class" }),
+            "joins packages only".into(),
+        ),
+        (
+            json!({ "receiving_package": billing }),
+            "receiving_package",
+            violation("merge.general.C1", &["Model::Billing", "Model::Shared", "Model::Billing"]),
+            "merge.general.C1: the merge would close a cycle of merges".into(),
+        ),
+        (
+            json!({ "receiving_package": orders, "merged_package": sales }),
+            "merged_package",
+            violation("merge.general.C2", &["Model::Sales::Orders", "Model::Sales"]),
+            "merge.general.C2: ".into(),
+        ),
+        (
+            json!({ "merged_package": orders }),
+            "merged_package",
+            violation("merge.general.C3", &["Model::Sales", "Model::Sales::Orders"]),
+            "C3".into(),
+        ),
+        (
+            json!({ "receiving_package": billing, "merged_package": common }),
+            "relationship",
+            exists,
+            format!("the package merge {other} joins these two packages this way already; select that one instead"),
+        ),
+    ];
+    for (fields, key, want, said) in cases {
+        let before = state(&s);
+        let p = change(&s, &moving, fields);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), &error.reason), (Some(key), &want), "{p}: {}", error.message);
+        assert!(error.message.contains(&said), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let read = token(&s);
+    run(&mut s, "uml.package.add", json!({ "name": "Ledger" }));
+    let current = s.token();
+    let stale = Some(archforge_engine::Revision { history: read["history"].as_u64().unwrap(), revision: read["revision"].as_u64().unwrap() });
+    for (revision, expected) in [(read, stale), (Json::Null, None)] {
+        let before = state(&s);
+        let p = json!({ "relationship": "nope", "merged_package": common, "expected_revision": revision });
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), error.reason), (Some("expected_revision"), Some(Reason::StaleRevision { expected, current })), "{p}");
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    for no_merge in [import.as_str(), sales.as_str(), "nope"] {
+        let before = state(&s);
+        let p = change(&s, no_merge, json!({ "merged_package": common }));
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.set", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some("relationship"), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let p = change(&s, &moving, json!({ "merged_package": common }));
+    assert!(s.execute("uml.package-merge.set", &p).is_ok(), "on the revision read, onto no other merge's two packages");
+}
+
+/// A merge a loaded document holds that breaks a merge rule, here one of a cycle, is refused
+/// whatever the change that keeps it so, a change of nothing included, under `relationship` with
+/// the rule, the merge itself not counted; a change that mends it is made. A loaded merge whose end
+/// that stays is no package of the model, a profile, is refused under `relationship` until that
+/// end is given (AR-611).
+#[test]
+fn a_loaded_merge_that_breaks_a_rule_is_refused_until_a_change_mends_it() {
+    let mut s = session();
+    let [sales, shared, billing, ledger] = ["Sales", "Shared", "Billing", "Ledger"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let mut st = read_back(&s);
+    let o = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (a, b, profile) = (o(&st, &sales), o(&st, &shared), o(&st, &profile));
+    let [there, back, of_profile] = [(a, b), (b, a), (a, profile)].map(|(r, g)| merging_stored(&mut st, r, g));
+    let [there, _back, of_profile] = [there, back, of_profile].map(|m| st.uuid(m).unwrap().to_string());
+    let mut s = over(st);
+    let cycle = violation("merge.general.C1", &["Model::Sales", "Model::Shared", "Model::Sales"]);
+    for fields in [json!({}), json!({ "receiving_package": sales })] {
+        let before = state(&s);
+        let p = change(&s, &there, fields);
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.set", &p) else { panic!("{p} is refused") };
+        assert_eq!((error.key.as_deref(), &error.reason), (Some("relationship"), &cycle), "{p}: {}", error.message);
+        assert_eq!(state(&s), before, "{p}: nothing changed and no undo step");
+    }
+    let wrong = Some(Reason::WrongEnd { relationship: "package merge", end: End::Target, kind: "profile" });
+    let p = change(&s, &of_profile, json!({ "receiving_package": billing }));
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.set", &p) else { panic!("{p} is refused") };
+    assert_eq!((error.key.as_deref(), error.reason), (Some("relationship"), wrong), "{p}: {}", error.message);
+    assert!(error.message.contains("the merge's merged_package is a profile"), "{}", error.message);
+    let p = change(&s, &there, json!({ "merged_package": billing }));
+    assert_eq!(s.execute("uml.package-merge.set", &p).unwrap().value["status"], "notFullyVerified", "{p}: the cycle mended");
+    let p = change(&s, &of_profile, json!({ "merged_package": ledger }));
+    assert!(s.execute("uml.package-merge.set", &p).is_ok(), "{p}: that end given as well");
+}
+
+/// `uml.relationship.list` given a package lists its merges, those it holds and those of it, each
+/// once beside its imports, with its id, kind, receiving and merged package, current validation
+/// status, description and findings: not fully verified while the rules about what the packages
+/// hold are not checked, and violations for a merge of a loaded cycle (AR-611).
+#[test]
+fn a_packages_merges_either_way_are_listed_with_their_status() {
+    let mut s = session();
+    let [sales, shared, billing, other] = ["Sales", "Shared", "Billing", "Other"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let out = merge(&mut s, &sales, &shared);
+    let into = merge(&mut s, &billing, &sales);
+    let import = add(&mut s, &sales, &shared, "public");
+    merge(&mut s, &shared, &other);
+    let list = |s: &mut S, pkg: &str| s.execute("uml.relationship.list", &json!({ "package": pkg })).unwrap().value["relationships"].clone();
+    let listed = list(&mut s, &sales);
+    let mut ids: Vec<&str> = listed.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    let mut want = [out.as_str(), into.as_str(), import.as_str()];
+    want.sort_unstable();
+    assert_eq!(ids, want, "its merges either way and its import, nothing else");
+    let by = |listed: &Json, id: &str| listed.as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
+    let described = json!({ "id": into, "kind": "package_merge", "receiving": billing, "merged": sales, "status": "notFullyVerified", "description": "", "findings": [] });
+    assert_eq!(by(&listed, &into), described);
+    assert_eq!(by(&listed, &out)["receiving"], json!(sales));
+    // Shared → Sales as a loaded document may hold it, closing a cycle with Sales → Shared.
+    let mut st = read_back(&s);
+    let (a, b) = (st.by_uuid(Uuid::parse(&shared).unwrap()).unwrap(), st.by_uuid(Uuid::parse(&sales).unwrap()).unwrap());
+    let back = merging_stored(&mut st, a, b);
+    let back = st.uuid(back).unwrap().to_string();
+    let mut s = over(st);
+    let listed = list(&mut s, &sales);
+    let status = |id: &str| by(&listed, id)["status"].clone();
+    assert_eq!([status(&out), status(&back), status(&into)], [json!("violations"), json!("violations"), json!("notFullyVerified")]);
+}
+
+/// A merge added again between the same two packages in the same order is the one there is,
+/// selected as `selected` with nothing changed and no undo step, its candidate's detail its status;
+/// the other way round and an import of the same two are no match, so one is added, `created`.
+/// Several, as a loaded document may hold them, give `choiceRequired` with every candidate and
+/// nothing changed; `existing` picks one, and one that does not join the two is refused as a
+/// stale choice naming those that do. Each kind matches only its own metaclass (AR-611).
+#[test]
+fn a_merge_added_again_is_reused_and_several_need_a_choice() {
+    use archforge_uml::matches::Kind;
+    let mut built = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut built, "uml.package.add", json!({ "name": n })));
+    let import = add(&mut built, &sales, &shared, "public");
+    let p = merging(&built, &sales, &shared);
+    let created = built.execute("uml.package-merge.add", &p).unwrap().value;
+    assert_eq!((&created["outcome"], &created["candidates"]), (&json!("created"), &json!([])), "the import of the two is no match");
+    let first = created["id"].as_str().unwrap().to_string();
+    let (i, m) = (obj(&built, &import), obj(&built, &first));
+    assert_eq!((Kind::PackageMerge.ends(built.doc(), i), Kind::PackageImport.ends(built.doc(), m)), (None, None), "never the other's");
+    assert_eq!(Kind::PackageMerge.ends(built.doc(), m), Some((obj(&built, &sales), obj(&built, &shared))));
+    let alone = merge_candidate(&first, &sales, &shared, "notFullyVerified");
+    for existing in [Json::Null, json!(first)] {
+        run(&mut built, "view.select", json!({ "ids": [] }));
+        let before = state(&built);
+        let mut p = merging(&built, &sales, &shared);
+        p["existing"] = existing.clone();
+        let out = built.execute("uml.package-merge.add", &p).unwrap().value;
+        assert_eq!((&out["id"], &out["outcome"], &out["candidates"]), (&json!(first), &json!("selected"), &json!([alone])), "existing {existing}");
+        assert_eq!((&out["status"], &out["total"]), (&json!("notFullyVerified"), &json!(1)), "answered as a merge added");
+        assert_eq!(state(&built), before, "existing {existing}: nothing changed and no undo step");
+        assert_eq!(built.view().selection, [m], "existing {existing}: selected");
+    }
+    let p = merging(&built, &shared, &sales);
+    let back = built.execute("uml.package-merge.add", &p);
+    assert!(back.is_err(), "the other way round closes a cycle: refused, never matched");
+    // A second Sales → Shared, as a loaded document may hold it.
+    let mut st = read_back(&built);
+    let (from, to) = (st.by_uuid(Uuid::parse(&sales).unwrap()).unwrap(), st.by_uuid(Uuid::parse(&shared).unwrap()).unwrap());
+    let second = merging_stored(&mut st, from, to);
+    let second = st.uuid(second).unwrap().to_string();
+    let mut s = over(st);
+    let before = state(&s);
+    let ask = s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value;
+    let mut all = [merge_candidate(&first, &sales, &shared, "notFullyVerified"), merge_candidate(&second, &sales, &shared, "notFullyVerified")];
+    all.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    let mut got = ask["candidates"].as_array().unwrap().clone();
+    got.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    assert_eq!((&ask["id"], &ask["outcome"], got.as_slice()), (&Json::Null, &json!("choiceRequired"), all.as_slice()));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    let mut p = merging(&s, &sales, &shared);
+    p["existing"] = json!(second);
+    let picked = s.execute("uml.package-merge.add", &p).unwrap().value;
+    assert_eq!((&picked["id"], &picked["outcome"]), (&json!(second), &json!("selected")));
+    assert_eq!(state(&s), before, "picked with nothing changed and no undo step");
+    let mut p = merging(&s, &sales, &shared);
+    p["existing"] = json!(import);
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.add", &p) else { panic!("{p} is refused") };
+    assert_eq!(error.key.as_deref(), Some("existing"), "{}", error.message);
+    assert!(matches!(error.reason, Some(Reason::StaleChoice { ref candidates }) if candidates.len() == 2), "{:?}", error.reason);
+    assert!(error.message.contains("is no package merge from Sales to Shared"), "{}", error.message);
+    assert_eq!(state(&s), before, "refused with nothing changed");
+}
+
+/// A merge removed alone goes alone, both its packages staying; a package that goes takes along,
+/// in the same step, the merges it holds and the merges of it, never moving an end onto another
+/// package, while a merge elsewhere stays unchanged and a nested package handed up keeps its own.
+/// The counts are those the delete dialog says before; each removal is one undo step bringing back
+/// every id and end, and the rows read back are the rows (AR-611).
+#[test]
+fn a_package_removed_takes_its_merges_and_the_merges_of_it_along_never_retargeted() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let ledger = run(&mut s, "uml.package.add", json!({ "name": "Ledger", "parent": sales }));
+    let root = holder(&s, &sales);
+    let own = merge(&mut s, &sales, &shared);
+    let of_sales = merge(&mut s, &billing, &sales);
+    let elsewhere = merge(&mut s, &billing, &shared);
+    let ledgers = merge(&mut s, &ledger, &billing);
+    let import = add(&mut s, &sales, &billing, "public");
+    let was = snapshot(&s);
+    let ends = |s: &S| [&own, &of_sales, &elsewhere, &ledgers].map(|m| merge_stored(s, obj(s, m)));
+    let before = ends(&s);
+    // Alone.
+    assert_eq!(going(&s, &[&own]), 0, "named, it takes no other relationship along");
+    assert_eq!(counts(&removal(&mut s, &[&own])), (0, 0, 0, 1));
+    assert!(!alive(&s, &own) && alive(&s, &sales) && alive(&s, &shared), "the merge went, its packages stay");
+    s.undo().unwrap();
+    // The receiving package of one and the merged package of another, holding Ledger.
+    assert_eq!(going(&s, &[&sales]), 3, "its merge, the merge of it and its import");
+    let answer = removal(&mut s, &[&sales]);
+    assert_eq!(counts(&answer), (1, 0, 0, 3), "{answer}");
+    assert!(!alive(&s, &own) && !alive(&s, &of_sales) && !alive(&s, &import), "Sales went with its merge, the merge of it and its import");
+    assert_eq!(holder(&s, &ledger), root, "Ledger is handed up");
+    let [.., kept_elsewhere, kept_ledgers] = before.clone();
+    assert_eq!([merge_stored(&s, obj(&s, &elsewhere)), merge_stored(&s, obj(&s, &ledgers))], [kept_elsewhere, kept_ledgers], "the others unchanged");
+    assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
+    s.undo().unwrap();
+    assert_eq!((snapshot(&s), ends(&s)), (was.clone(), before), "undone, every merge is back with its id and ends");
+    // The merged package of two.
+    assert_eq!(going(&s, &[&shared]), 2);
+    assert_eq!(counts(&removal(&mut s, &[&shared])), (0, 0, 0, 2));
+    assert!(!alive(&s, &own) && !alive(&s, &elsewhere) && alive(&s, &of_sales), "both merges of Shared went, the others stay");
+    s.undo().unwrap();
+    assert_eq!(snapshot(&s), was);
 }
 
 /// The packages Commerce, Sales and Shared, the ids of the three, and of a structure diagram of

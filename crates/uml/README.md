@@ -134,7 +134,7 @@ that end onto another element, while a nested package hands up the dependencies 
 ends both stay, the uses on what goes, the relationships of the classifiers that go among it
 (AR-806), counting for no package's profile applications (`commands::at_packages_going`,
 `commands::going_along`, `profiles::removal_problem_with`); `commands::incident_to_packages(store, packages, kinds)` finds the relationships
-of the given kinds that refer to a package, for imports (AR-592) and merges to go the same way; a dependency's new
+of the given kinds that refer to a package, for imports (AR-592) and merges (AR-611) to go the same way; a dependency's new
 client takes it to the package that owns its dependencies in the same step, as a classifier client
 moved or nested elsewhere (`uml.*.move`, `uml.classifier.set-owner`) takes the dependencies it is the only client of; a
 dependency's end moves onto a package or a classifier of the model, and `uml.relationship.reconnect` is open
@@ -186,9 +186,23 @@ deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start and read 
 `bounded_path_up`; `MERGE_ROUTE_BYTES` the route, which keeps its first
 packages and the receiving package last and counts those left out as `omitted`); its answer gives its id, both packages, `status` `notFullyVerified`, `total` and `findings`: until the other merge rules
 are checked (401-14), one unresolved finding, `merge.unchecked`, naming them under `unchecked`, so a merge is never said to
-be clean; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
+be clean; a merge of the two packages in that order already, matched as an import is (`matches::Kind::PackageMerge`, each
+candidate's `detail` its `status`; AR-611), is reused rather than repeated once every check a new one meets has passed, with
+`existing`, `selected`, `choiceRequired`, `created` and `Reason::StaleChoice` as for an import, a merge selected or added
+answered as above besides; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
 the receiving package to the merged one, dashed to an open arrow labelled «merge», its keyword before its stereotypes and
-never translated, with no name; changing, listing and removing merges come later;
+never translated, with no name; `uml.package-merge.set` (AR-611) changes a merge in place, keeping its id: either package,
+each left out kept, only on the `expected_revision` read, a new receiving package holding it in the old one's place, its
+lines following its ends as an import's do; the resulting ends are checked as a new merge's, the merge itself left out of
+the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, under the parameter of the end that moved or
+`relationship`, until a change mends it; a loaded merge's end that stays and is no package of the model is refused under
+`relationship`, as an import's is; a move onto the two packages another merge joins the same way is refused as
+`Reason::ConnectionExists` with `relationship` `"package merge"`; it answers as `.add` does for a merge added, without
+`outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's current validation status,
+`violations` when it breaks C1–C3, else `notFullyVerified`; `uml.relationship.list` given a `package` lists its merges
+either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a
+merge alone, both its packages staying, and a package that goes takes the merges it holds and the merges of it along,
+never retargeting one, while a package handed up keeps its merges, each counted among the `relationships`;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
@@ -262,7 +276,7 @@ unchanged.
 `archforge_diagram::Removed`: the objects that went, the elements and diagrams a nested package
 handed up that are still in the model at the end, the bindings that went, and every relationship
 that went, of any kind UML's `Relationship` generalizes, so the dependencies at a package that goes
-count there too (AR-698), as do the imports at it (AR-592), and the merges a package takes along later.
+count there too (AR-698), as do the imports at it (AR-592) and the merges at it (AR-611).
 `commands::diagrams_handed_up` works out the same diagrams before the removal runs, by the package
 that takes them (AR-677), for the delete dialog to say how many move up.
 
