@@ -156,7 +156,10 @@ its visibility, is reused rather than repeated, as Archforge's rule, not UML's, 
 selected (`selected`), several give `choiceRequired` until `existing` names one, a stale choice refused as
 `Reason::StaleChoice`, each with nothing changed and no undo step, and none adds one (`created`), every result with `id`,
 `outcome` and `candidates` as `uml.dependency.add`'s and, for an import selected or added, its packages and visibility;
-any other end refused as a dependency's is
+with a `diagram` and its `source` and `target` nodes, through `matches::reuse` as a dependency's (AR-602), a new import gets
+its line there in the same undo step, a match the diagram shows is `selected` with nothing changed, one it does not show
+gets its line and nothing else (`appearanceAdded`), its visibility kept, every candidate then has `shown`, and nodes that
+do not show the two packages are refused as `diagram.connect` refuses them, with nothing changed; any other end refused as a dependency's is
 (`relations::model_end`: `Reason::WrongEnd`, `UmlOwn`, outside the model), a package importing itself as
 `Reason::Itself`; imports are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
 commands take none; `element.remove` (AR-592) removes an import alone, both its packages and their members staying, and a

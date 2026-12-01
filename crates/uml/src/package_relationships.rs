@@ -17,7 +17,9 @@
 //!
 //! An import added between two packages that one joins already in that direction is reused
 //! rather than repeated (AR-602), matched as a dependency is ([`crate::matches`]), as Archforge's
-//! rule, not UML's: its visibility is never changed by it.
+//! rule, not UML's: its visibility is never changed by it. Given a diagram and two of its nodes, the
+//! import new or reused gets its line there unless the diagram shows it already, through the same
+//! reuse step as a dependency ([`crate::matches`]'s `reuse`).
 //!
 //! A package merges another (AR-610), UML's PackageMerge: the receiving package holds the merge
 //! (`Package::packageMerge`) and names the merged package, whose contents its own take in as UML's
@@ -34,7 +36,7 @@ use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
-use crate::matches::{Kind, candidate_json, existing_matches};
+use crate::matches::{Kind, Reuse, existing_matches};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, dependency, namespace, package, package_import, package_merge};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -115,6 +117,13 @@ fn answer_with(store: &Store, i: Obj, (importing, imported): (Obj, Obj), outcome
 /// `uml.dependency.add`'s: every import that joins the two while a choice is needed, the one
 /// selected after a selection, none after one is added; an import selected or added is answered
 /// as before besides.
+///
+/// With a diagram and two of its nodes, `source` showing the importing package and `target` the
+/// imported one, the import is shown there too, as a dependency is: a new one gets its line, in
+/// the same undo step; one reused that the diagram shows is selected with nothing changed
+/// (`selected`), and one it does not show gets its line and nothing else (`appearanceAdded`), its
+/// visibility kept. Each candidate then says whether the diagram showed it (`shown`). Nodes that do
+/// not show the two packages are refused as `diagram.connect` refuses them, with nothing changed.
 fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let importing = import_end(ctx.doc, p, "importing_package", End::Source)?;
@@ -125,26 +134,20 @@ fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let visibility = visibility(p)?;
     let ends = (importing, imported);
-    let found = existing_matches(ctx.doc, Kind::PackageImport, importing, imported);
-    // A choice is checked before any candidate is written out, as for a dependency.
-    let reused = match p.str("existing") {
-        Some(chosen) => Some(crate::relations::chosen_match(ctx.doc, Kind::PackageImport, &found, chosen, ends)?),
-        None => found.first().copied().filter(|_| found.len() == 1),
+    let at = match crate::matches::reuse(ctx, Kind::PackageImport, p, ends, ["importing_package", "imported_package"])? {
+        Reuse::Reused { relationship, outcome, candidate } => return answer_with(ctx.doc, relationship, ends, outcome, vec![candidate]),
+        Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
+        Reuse::New(at) => at,
     };
-    let candidate = |i: &Obj| candidate_json(ctx.doc, Kind::PackageImport, *i, ["importing_package", "imported_package"]);
-    if let Some(i) = reused {
-        let chosen = candidate(&i)?;
-        ctx.view.selection = vec![i];
-        return answer_with(ctx.doc, i, ends, "selected", vec![chosen]);
-    }
-    if !found.is_empty() {
-        let candidates = found.iter().map(candidate).collect::<Result<Vec<Json>, _>>()?;
-        return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates }));
-    }
     let i = ctx.doc.create(PACKAGE_IMPORT).map_err(fail)?;
     ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).map_err(fail)?;
     ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
     ctx.doc.push(importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).map_err(fail)?;
+    // The line's check needs the import; a line refused fails the call, which the engine rolls
+    // back whole, the new import with it.
+    if let Some(at) = at {
+        archforge_diagram::commands::draw_line(&*ctx.view, ctx.doc, at, i)?;
+    }
     ctx.view.selection = vec![i];
     answer_with(ctx.doc, i, ends, "created", Vec::new())
 }
@@ -444,6 +447,9 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "imported_package: string; the id of the package whose members it imports; a package of the model, never the importing package itself\n",
                 "visibility: string, public|private; public («import») passes the imported members onward to what imports the importing package, private («access») keeps them to it; an import reused keeps its own\n",
                 "existing: string?; the id of the package import to reuse among the candidates a call gave, one that joins the importing package to the imported package in that order; refused when it no longer does (removed or changed since), naming the ones that do; left out or null, a single import that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one\n",
+                "diagram: string?; the id of a diagram to show the import on as well, between the nodes source and target: an import added gets its line there, in the same undo step; one reused that the diagram shows is selected with nothing changed (outcome selected), and one it does not show gets its line there and nothing else (outcome appearanceAdded), its visibility kept; with it, each candidate has shown, whether the diagram showed it before the call; left out or null, no line is drawn\n",
+                "source: string?; with diagram, the id of the diagram's node that shows the importing package; refused as diagram.connect refuses it, with nothing changed\n",
+                "target: string?; with diagram, the id of the diagram's node that shows the imported package; refused as diagram.connect refuses it, with nothing changed\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
             ),
             has_packages,
