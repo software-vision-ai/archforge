@@ -22,7 +22,8 @@
 //! text, and leaves the families and different metatypes alone; a cyclic structure compares, an
 //! unordered list pairs off in any order and a pairing tried and failed is not held; a comparison
 //! that reaches a cap is a failed check, never a pass; C5 follows the worst other finding; the same
-//! findings in the reversed store order.
+//! findings in the reversed store order. C4 compares every two elements of a result (AR-865), merged
+//! ones with each other too, naming a receiving one first and two of one side by path.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
@@ -779,6 +780,51 @@ fn the_same_general_findings_in_the_reversed_store_order() {
     for differ in [false, true] {
         assert_eq!(general(&copies(differ, true), 1), general(&copies(differ, false), 1));
     }
+}
+
+/// West (1) merges South (2) and North (3), each holding an interface A with an attribute x.
+const SUPPLIERS: &[Part] = &[
+    (PACKAGE, 1, "West", 0),
+    (PACKAGE, 2, "South", 0),
+    (PACKAGE, 3, "North", 0),
+    (INTERFACE, 10, "A", 1),
+    (INTERFACE, 11, "A", 2),
+    (INTERFACE, 12, "A", 3),
+];
+
+/// [`SUPPLIERS`], stored forwards or backwards; without West's A unless `receiving`, and North's A
+/// naming its attribute y when `differ`.
+fn suppliers(receiving: bool, differ: bool, reversed: bool) -> Store {
+    let parts: Vec<Part> = SUPPLIERS.iter().copied().filter(|&(_, n, _, _)| receiving || n != 10).collect();
+    let mut st = build(&parts, &[(40, 1, 2), (41, 1, 3)], &[], reversed);
+    let mut attributes = vec![(51, 11, "x", 0), (52, 12, if differ { "y" } else { "x" }, 0)];
+    if receiving {
+        attributes.push((50, 10, "x", 0));
+    }
+    add(&mut st, &attributes, &[], reversed);
+    st
+}
+
+/// C4 compares merged elements with each other, not only with a receiving one: South's and North's
+/// A, with no A in West, pass as copies and are a violation when they differ, the two named by
+/// path. With West's A a copy of South's, a differing North's A differs from both, West's named
+/// first; and two receiving elements are compared the same way. Store order changes nothing.
+#[test]
+fn c4_compares_every_two_elements_of_a_result() {
+    let c4 = |subjects: &[u8], paths: &[&str]| found(Rule::GeneralC4, FindingStatus::Violation, subjects, paths);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Violation, &[40, 41], &["West → South", "West → North"]);
+    let merged_differ = vec![c4(&[12, 11], &["North::A", "South::A"]), c5.clone()];
+    let one_differs = vec![c4(&[10, 12], &["West::A", "North::A"]), c4(&[12, 11], &["North::A", "South::A"]), c5];
+    for (receiving, differ, expected) in [(false, false, vec![]), (false, true, merged_differ), (true, false, vec![]), (true, true, one_differs)] {
+        let checked = general(&suppliers(receiving, differ, false), 1);
+        assert_eq!(checked.findings, expected, "receiving {receiving}, differ {differ}");
+        assert_eq!(general(&suppliers(receiving, differ, true), 1), checked, "reversed: receiving {receiving}, differ {differ}");
+    }
+    let st = suppliers(false, true, false);
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    exact_copies(&st, &[m(Some(0), INTERFACE, "A", &[11, 12], &[])], &mut evaluation).unwrap();
+    assert_eq!(evaluation.finish().unwrap().findings, vec![c4(&[12, 11], &["North::A", "South::A"])]);
 }
 
 /// Comparisons one by one: an element is a copy of itself at no cost; metatypes must be one (Gate,

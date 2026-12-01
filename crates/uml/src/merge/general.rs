@@ -1,7 +1,8 @@
 //! The general merge rules C4 and C5 (UML 2.5.1 §12.2.3.3; design, "UML audit corrections", C4
 //! boundary and merge result precision).
 //!
-//! C4: a merged element and the receiving element it matches, by name and metatype, are exact copies,
+//! C4: the elements of one result that match by name and metatype are exact copies of each other,
+//! receiving and merged alike, so two merged elements with no receiving one are compared too,
 //! unless their metatype is a kind of one with merge rules of its own (Package, Class, DataType,
 //! Property, Association, Operation, Constraint, Enumeration, EnumerationLiteral), which those rules
 //! settle. Elements of one name and different metatypes do not match, so C4 never refuses them.
@@ -20,7 +21,7 @@
 
 use std::collections::BTreeSet;
 
-use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Value};
+use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Uuid, Value};
 
 use super::matching::{Matched, MatchingError, merges};
 use super::{Evaluation, Rule};
@@ -31,23 +32,39 @@ use crate::{ASSOCIATION, CLASS, CONSTRAINT, DATA_TYPE, ENUMERATION, ENUMERATION_
 /// The metatypes whose matches C4 leaves to merge rules of their own, with every kind of them.
 const SPECIALISED: [ClassId; 9] = [PACKAGE, CLASS, DATA_TYPE, PROPERTY, ASSOCIATION, OPERATION, CONSTRAINT, ENUMERATION, ENUMERATION_LITERAL];
 
-/// Finds `merge.general.C4` in `matched`, a matching of the store: each receiving element and
-/// merged element of one result, outside [`SPECIALISED`], that are not exact copies is a violation
-/// about both, the receiving one first.
+/// Finds `merge.general.C4` in `matched`, a matching of the store: any two elements of one result
+/// outside [`SPECIALISED`], receiving or merged, that are not exact copies are a violation about
+/// both. The pairs go in the result's order, its receiving elements before its merged ones; a
+/// violation names a receiving element first, and two of one side by path, then by UUID.
 pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
     let general =
         matched.iter().filter(|result| !SPECIALISED.iter().any(|&family| store.universe().conforms(result.metatype, TypeRef::Class(family))));
     for result in general {
-        for (receiving, merged) in result.receiving.iter().flat_map(|r| result.merged.iter().map(move |m| (*r, *m))) {
-            let element = |uuid| store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid));
-            let (a, b) = (element(receiving)?, element(merged)?);
-            if !exact_copy(store, a, b, evaluation)? {
-                let paths = Box::new([path_of(store, a).into(), path_of(store, b).into()]);
-                evaluation.find(Rule::GeneralC4, FindingStatus::Violation, Box::new([receiving, merged]), paths);
+        let sides = result.receiving.iter().map(|&uuid| (true, uuid)).chain(result.merged.iter().map(|&uuid| (false, uuid)));
+        let elements = sides
+            .map(|(receiving, uuid)| store.by_uuid(uuid).map(|o| (receiving, uuid, o)).ok_or(MatchingError::Unknown(uuid)))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (at, &first) in elements.iter().enumerate() {
+            for &second in &elements[at + 1..] {
+                if !exact_copy(store, first.2, second.2, evaluation)? {
+                    violation(store, first, second, evaluation);
+                }
             }
         }
     }
     Ok(())
+}
+
+/// Records `merge.general.C4` about `first` and `second`, each `(receiving, uuid, element)`, of one
+/// result's elements in their order: a receiving one before a merged one stays first, and two of
+/// one side, sorted by UUID, go by path.
+fn violation(store: &Store, first: (bool, Uuid, Obj), second: (bool, Uuid, Obj), evaluation: &mut Evaluation<'_>) {
+    let mut named = [(first.1, path_of(store, first.2)), (second.1, path_of(store, second.2))];
+    if first.0 == second.0 && named[1].1 < named[0].1 {
+        named.swap(0, 1);
+    }
+    let [(a, path_a), (b, path_b)] = named;
+    evaluation.find(Rule::GeneralC4, FindingStatus::Violation, Box::new([a, b]), Box::new([path_a.into(), path_b.into()]));
 }
 
 /// Whether `a` and `b` are exact copies, compared as the module says.
