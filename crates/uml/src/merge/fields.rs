@@ -84,8 +84,9 @@ pub fn combine(
     rewrites: &BTreeMap<Uuid, Target>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Fields, MatchingError> {
+    // Spent before any source is looked up, so an exhausted budget reads nothing.
+    evaluation.spend(u64::try_from(sources.len()).unwrap_or(u64::MAX))?;
     let elements = sources.iter().map(|&uuid| store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))).collect::<Result<Vec<Obj>, _>>()?;
-    evaluation.spend(u64::try_from(elements.len()).unwrap_or(u64::MAX))?;
     let universe = store.universe();
     let field = |family| own(universe, metatype, family);
     let holds = |prop: Option<PropId>, value: Value, any: bool| -> Result<Option<bool>, MatchingError> {

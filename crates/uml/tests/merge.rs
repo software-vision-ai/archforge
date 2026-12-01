@@ -1460,6 +1460,21 @@ fn t12_applies_every_redefinition_once_where_t4_points_it() {
     assert_eq!(first.2, transformed(&redefining(false), 1).2 + 8 + 5 + 1);
 }
 
+/// A combination spends for its sources before it looks any up: with no unit left, even an
+/// unknown source fails on the budget, never as unknown, and with one unit per source it is found
+/// unknown.
+#[test]
+fn a_combination_with_no_budget_left_looks_up_nothing() {
+    let st = bare();
+    let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+    for (left, expected) in [(0, MatchingError::Failed(reached)), (1, MatchingError::Unknown(id(9)))] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        assert_eq!(combine(&st, CLASS, &[id(9)], &BTreeMap::new(), &mut evaluation), Err(expected));
+    }
+}
+
 /// The fields spend from the request's budget, C5 after them: one unit short of what they need
 /// fails the evaluation; the exact amount passes.
 #[test]
