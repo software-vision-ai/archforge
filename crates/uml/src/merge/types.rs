@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 
+use super::contributions::Contributions;
 use super::matching::{Matched, MatchingError};
 use super::transformations::{Target, Transformed};
 use super::{Evaluation, Rule};
@@ -58,10 +59,7 @@ pub enum ResultType {
 /// into `evaluation` in the results' order, before C5, which reads them.
 pub fn types(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<Vec<Option<ResultType>>, MatchingError> {
     let graph = &transformed.contributions;
-    let mut keyed = BTreeMap::new();
-    for (result, key) in graph.matched.iter().zip(&graph.keys) {
-        keyed.extend(key.iter().flat_map(|key| result.receiving.iter().chain(&result.merged).map(move |&uuid| (uuid, key))));
-    }
+    let keyed = keyed(graph);
     let mut out = Vec::with_capacity(graph.matched.len());
     for result in &graph.matched {
         let typed = store.universe().conforms(result.metatype, TypeRef::Class(TYPED_ELEMENT));
@@ -117,10 +115,17 @@ fn type_of(
     Ok(Some(ResultType::Unresolved(alternatives.collect::<Result<_, MatchingError>>()?)))
 }
 
+/// Each result's sources, by UUID, with the result's key.
+pub(super) fn keyed(graph: &Contributions) -> BTreeMap<Uuid, &Arc<LocalKey>> {
+    let mut keyed = BTreeMap::new();
+    for (result, key) in graph.matched.iter().zip(&graph.keys) {
+        keyed.extend(key.iter().flat_map(|key| result.receiving.iter().chain(&result.merged).map(move |&uuid| (uuid, key))));
+    }
+    keyed
+}
+
 /// Whether the classifiers `types` have a common supertype: the sets of each of them with every
-/// classifier above it meet, a classifier compared as its result, or as itself when it is no
-/// result's source. Each classifier's generalizations are read once per type, at one unit, and each
-/// generalization followed, to a classifier seen or not, costs one more.
+/// classifier above it ([`above`]) meet.
 fn common_supertype(
     store: &Store,
     types: &[Obj],
@@ -129,25 +134,38 @@ fn common_supertype(
 ) -> Result<bool, MatchingError> {
     let mut common: Option<BTreeSet<Target>> = None;
     for &ty in types {
-        let (mut seen, mut work, mut above) = (BTreeSet::new(), vec![ty], BTreeSet::new());
-        seen.insert(ty);
-        while let Some(at) = work.pop() {
-            evaluation.spend(1)?;
-            let uuid = store.uuid(at)?;
-            above.insert(keyed.get(&uuid).map_or(Target::Authored(uuid), |&key| Target::Result(Arc::clone(key))));
-            for general in generals(store, at) {
-                evaluation.spend(1)?;
-                if seen.insert(general) {
-                    work.push(general);
-                }
-            }
-        }
+        let above = above(store, ty, keyed, evaluation)?;
         common = Some(match common {
             Some(common) => common.intersection(&above).cloned().collect(),
             None => above,
         });
     }
     Ok(common.is_some_and(|common| !common.is_empty()))
+}
+
+/// The classifier `ty` with every classifier above it, each compared as its result, or as itself
+/// when it is no result's source. Each classifier's generalizations are read once, at one unit,
+/// and each generalization followed, to a classifier seen or not, costs one more.
+pub(super) fn above(
+    store: &Store,
+    ty: Obj,
+    keyed: &BTreeMap<Uuid, &Arc<LocalKey>>,
+    evaluation: &mut Evaluation<'_>,
+) -> Result<BTreeSet<Target>, MatchingError> {
+    let (mut seen, mut work, mut above) = (BTreeSet::new(), vec![ty], BTreeSet::new());
+    seen.insert(ty);
+    while let Some(at) = work.pop() {
+        evaluation.spend(1)?;
+        let uuid = store.uuid(at)?;
+        above.insert(keyed.get(&uuid).map_or(Target::Authored(uuid), |&key| Target::Result(Arc::clone(key))));
+        for general in generals(store, at) {
+            evaluation.spend(1)?;
+            if seen.insert(general) {
+                work.push(general);
+            }
+        }
+    }
+    Ok(above)
 }
 
 /// Records `rule` with `status` about `elements`, each by its display path.

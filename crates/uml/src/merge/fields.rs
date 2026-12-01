@@ -122,7 +122,7 @@ pub fn combine(
 
 /// UML's lowerBound() and upperBound() of the multiplicity element `o`, as stored, none for many:
 /// a bound's literal value, and 1 when it gives none or a value of another kind.
-fn bounds_of(store: &Store, o: Obj) -> Result<(i64, Option<u64>), Invalid> {
+pub(super) fn bounds_of(store: &Store, o: Obj) -> Result<(i64, Option<u64>), Invalid> {
     let literal = |bound, class, prop| -> Result<Option<Value>, Invalid> {
         let Some(value) = store.get(o, bound)?.as_ref() else { return Ok(None) };
         Ok(if store.class_of(value)? == class { Some(store.get(value, prop)?) } else { None })

@@ -78,7 +78,7 @@ fn violation(store: &Store, first: (bool, Uuid, Obj), second: (bool, Uuid, Obj),
 /// kind of Package (a profile, a model), then the names of what holds it below that package, such as
 /// a class holding a member, and its own last. The walk up ends: the store refuses an element that
 /// contains itself.
-fn path(store: &Store, element: Obj) -> String {
+pub(super) fn path(store: &Store, element: Obj) -> String {
     let package = |at: Obj| store.class_of(at).is_ok_and(|class| conforms(store, class, PACKAGE));
     let (mut inner, mut at) = (Vec::new(), element);
     while let Some((holder, _)) = store.container(at).ok().flatten().filter(|_| !package(at)) {

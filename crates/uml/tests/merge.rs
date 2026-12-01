@@ -54,6 +54,15 @@
 //! to the association rules; a member of a kind with no rules of its own gets a general record, C4
 //! naming it by its path from its package of any kind, and an operation is left to the operation
 //! rules; the same answer in the reversed store order; the work and depth caps fail the evaluation.
+//!
+//! References and redefinitions (AR-619): C7 refuses an authored reference from a receiving element
+//! to a merged one, the diamond's farther package's too, naming both, and leaves alone the exempt
+//! ElementImport, derived references, T4's rewrites, references outside the merge or to no element,
+//! the merged side's own and the receiving package's; C8 keeps differing redefinitions that stay
+//! valid, refuses a redefined leaf, a foreign redefinition context and Property's inconsistent
+//! types, lower bounds and composites, and is unresolved where no published formula settles it,
+//! checking only combined results' rewritten redefinitions; the same in the reversed store order;
+//! each target and side read once; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -69,16 +78,19 @@ use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
+use archforge_uml::merge::redefinitions::redefinitions;
+use archforge_uml::merge::references::references;
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
 use archforge_uml::merge::types::{ResultType, types};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
-    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, CLASSIFIERS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, ENUMERATION_LITERAL,
-    GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION,
-    OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE, VisibilityKind, association,
-    behavioral_feature, class, classifier, constraint, data_type, dependency, element_import, enumeration, generalization, instance_specification,
-    interface, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression,
-    package, package_merge, packageable_element, profiles, redefinable_element, slot, typed_element,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION,
+    ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING,
+    LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE,
+    TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class, classifier, constraint, data_type, dependency,
+    element_import, enumeration, generalization, instance_specification, interface, literal_integer, literal_string, literal_unlimited_natural,
+    multiplicity_element, named_element, namespace, opaque_expression, package, package_merge, packageable_element, parameterable_element, profiles,
+    property, redefinable_element, slot, template_signature, templateable_element, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -2129,5 +2141,399 @@ fn a_reached_cap_fails_the_classifier_merge_and_its_evaluation() {
             let reached = Failed::Limit(LimitReached { resource: Resource::Depth, attempted: MAX_DEPTH + 1, cap: MAX_DEPTH });
             assert_eq!((matched, evaluation.finish()), (Err(MatchingError::Failed(reached)), Err(reached)));
         }
+    }
+}
+
+/// Sales (1) merges Shared (2), which merges Ledger (4); Lib (3) is outside. Sales holds Order and
+/// Item, Shared Order and Money, Ledger Coin and Lib Date; Ghost is in no package.
+const REFERRING: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (PACKAGE, 3, "Lib", 0),
+    (PACKAGE, 4, "Ledger", 0),
+    (CLASS, 10, "Order", 1),
+    (CLASS, 11, "Item", 1),
+    (CLASS, 20, "Order", 2),
+    (CLASS, 21, "Money", 2),
+    (CLASS, 31, "Coin", 4),
+    (CLASS, 50, "Date", 3),
+    (CLASS, 37, "Ghost", 0),
+];
+
+/// [`REFERRING`] stored forwards or backwards, with Sales's ElementImport (80) of Shared's Money,
+/// the attributes `(n, class, name, type)` below, Item's generalization (70) of Shared's Order, and
+/// Shared's template signature (81) with its parameter (82), Sales's own template parameter. Ghost
+/// is destroyed last, so gone's type dangles.
+fn referring(reversed: bool) -> Store {
+    let mut st = build(REFERRING, &[(40, 1, 2), (41, 2, 4)], &[(80, 1, 21)], reversed);
+    let mut attributes =
+        [(60, 10, "total", 21), (61, 10, "when", 50), (62, 10, "peer", 10), (63, 11, "coin", 31), (64, 11, "gone", 37), (65, 21, "back", 11)];
+    if reversed {
+        attributes.reverse();
+    }
+    for (n, owner, name, ty) in attributes {
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        st.push(obj(&st, owner), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    }
+    let g = st.create_with_uuid(GENERALIZATION, id(70)).unwrap();
+    st.push(obj(&st, 11), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+    st.set(g, generalization::GENERAL, Value::Ref(obj(&st, 20))).unwrap();
+    let (signature, parameter) = (st.create_with_uuid(TEMPLATE_SIGNATURE, id(81)).unwrap(), st.create_with_uuid(TEMPLATE_PARAMETER, id(82)).unwrap());
+    st.set(obj(&st, 2), templateable_element::OWNED_TEMPLATE_SIGNATURE, Value::Ref(signature)).unwrap();
+    st.push(signature, template_signature::OWNED_PARAMETER, Value::Ref(parameter)).unwrap();
+    st.set(obj(&st, 1), parameterable_element::TEMPLATE_PARAMETER, Value::Ref(parameter)).unwrap();
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: obj(&st, 37), class: CLASS, uuid: id(37) }])).unwrap();
+    st
+}
+
+/// The transformed merges of Sales, then C7 and C5, checked as a proposed edit on a fresh budget:
+/// the transformation, the finished check and the work spent.
+fn referred(st: &Store) -> (Transformed, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    references(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, 1), &mut evaluation).unwrap();
+    (result, evaluation.finish().unwrap(), budget.spent())
+}
+
+/// C7: a receiving attribute typed by a merged class, one typed by a class of a package reached
+/// through a merged package (the diamond's farther side), and a receiving generalization of a merged
+/// class are violations, each naming the receiving element and the merged one. Not checked: the
+/// ElementImport of Money (exempt by the package rules' T2), the derived general Item has through
+/// its generalization, the type of peer, which T4 rewrites to the result Order made of Shared's
+/// Order too, a type outside the merge, a dangling type (the integrity error), the merged side's
+/// own references, and the receiving package's own template parameter, the package being no
+/// receiving element. The same in the reversed store order.
+#[test]
+fn c7_refuses_authored_references_from_receiving_to_merged_elements() {
+    let (result, checked, _) = referred(&referring(false));
+    assert_eq!(result.rewrites.get(&id(10)), Some(&Target::Result(result_key(CLASS, &[10, 20]))));
+    let generalization = format!("Sales::Item::{}", id(70));
+    let expected = vec![
+        found(Rule::DanglingType, FindingStatus::Violation, &[64], &["Sales::Item::gone"]),
+        found(Rule::GeneralC7, FindingStatus::Violation, &[60, 21], &["Sales::Order::total", "Shared::Money"]),
+        found(Rule::GeneralC7, FindingStatus::Violation, &[63, 31], &["Sales::Item::coin", "Ledger::Coin"]),
+        found(Rule::GeneralC7, FindingStatus::Violation, &[70, 20], &[&generalization, "Shared::Order"]),
+        c5(FindingStatus::Violation),
+    ];
+    assert_eq!((checked.outcome, checked.findings), (Outcome::Refused, expected));
+    assert_eq!(referred(&referring(true)), referred(&referring(false)));
+
+    // Sales held by a package it merges (a C2 case) keeps its own elements receiving ones and is no
+    // merged element itself: the nearest of a target and its holders decides.
+    let mut st = referring(false);
+    let outer = st.create_with_uuid(PACKAGE, id(5)).unwrap();
+    st.set(outer, named_element::NAME, Value::str("Outer")).unwrap();
+    st.push(outer, package::PACKAGED_ELEMENT, Value::Ref(obj(&st, 1))).unwrap();
+    let merge = st.create_with_uuid(PACKAGE_MERGE, id(42)).unwrap();
+    st.set(merge, package_merge::MERGED_PACKAGE, Value::Ref(outer)).unwrap();
+    st.push(obj(&st, 1), package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
+    let c7 = referred(&st).1.findings.into_iter().filter(|f| f.rule == Rule::GeneralC7.id()).map(|f| f.subjects);
+    assert_eq!(c7.collect::<Vec<_>>(), [[60, 21], [63, 31], [70, 20]].map(|pair| pair.map(id).into()));
+}
+
+/// C7 finds nothing when no receiving element refers to a merged element: total typed by Lib's
+/// Date, coin by Sales's Item and Item specializing Sales's Order, with the exempt ElementImport
+/// kept.
+#[test]
+fn c7_finds_nothing_without_a_reference_into_the_merged_packages() {
+    let mut st = referring(false);
+    st.set(obj(&st, 60), typed_element::TYPE, Value::Ref(obj(&st, 50))).unwrap();
+    st.set(obj(&st, 63), typed_element::TYPE, Value::Ref(obj(&st, 11))).unwrap();
+    st.set(obj(&st, 70), generalization::GENERAL, Value::Ref(obj(&st, 10))).unwrap();
+    let (_, checked, _) = referred(&st);
+    let expected = vec![found(Rule::DanglingType, FindingStatus::Violation, &[64], &["Sales::Item::gone"]), c5(FindingStatus::Violation)];
+    assert_eq!(checked.findings, expected);
+}
+
+/// C7 spends from the request's budget: one unit short of what the transformation, C7 and C5 need
+/// fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_c7_and_its_evaluation() {
+    let st = referring(false);
+    let needed = referred(&st).2;
+    // A target is looked up once: another attribute of Order typed Money costs C7 three units, the
+    // attribute walked and its type and class read, Money and Order known already.
+    let mut more = referring(false);
+    let a = more.create_with_uuid(PROPERTY, id(66)).unwrap();
+    more.set(a, typed_element::TYPE, Value::Ref(obj(&more, 21))).unwrap();
+    more.push(obj(&more, 10), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    let c7 = |st: &Store| referred(st).2 - transformed(st, 1).2;
+    assert_eq!(c7(&more), c7(&st) + 3);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| references(&st, &t, &mut evaluation))
+            .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// Sales (1) merges Shared (2); Lib (3) is outside. Each side's Order specializes its Base, and
+/// Shared's Order Extra too; Lib's Cash specializes Money; Ghost is in no package. Each side has a
+/// package Docs and Sales the interface Port.
+const REDEFINED: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (PACKAGE, 3, "Lib", 0),
+    (CLASS, 10, "Base", 1),
+    (CLASS, 11, "Order", 1),
+    (PACKAGE, 14, "Docs", 1),
+    (INTERFACE, 15, "Port", 1),
+    (PACKAGE, 25, "Docs", 2),
+    (CLASS, 20, "Base", 2),
+    (CLASS, 21, "Order", 2),
+    (CLASS, 22, "Extra", 2),
+    (CLASS, 50, "Money", 3),
+    (CLASS, 51, "Cash", 3),
+    (CLASS, 52, "Text", 3),
+    (CLASS, 37, "Ghost", 0),
+];
+
+/// [`REDEFINED`] stored forwards or backwards, with the generalizations `(n, specific, general)`,
+/// an attribute amount typed Money in each Base, Order and Extra and in Port, each Order's amount
+/// redefining its Base's and Shared's Extra's too, Sales's Port's as well; an attribute total in
+/// each Order and note in Sales's, which redefines Sales's total; and a class Line nested in each
+/// Base and Order, each Order's Line redefining its Base's.
+fn redefined(reversed: bool) -> Store {
+    let mut st = build(REDEFINED, &[(40, 1, 2)], &[], reversed);
+    let order = |n: usize| -> Vec<usize> { if reversed { (0..n).rev().collect() } else { (0..n).collect() } };
+    let generalizations = [(90, 11, 10), (91, 21, 20), (92, 21, 22), (93, 51, 50)];
+    for i in order(generalizations.len()) {
+        let (n, specific, general) = generalizations[i];
+        let g = st.create_with_uuid(GENERALIZATION, id(n)).unwrap();
+        st.push(obj(&st, specific), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        st.set(g, generalization::GENERAL, Value::Ref(obj(&st, general))).unwrap();
+    }
+    let members = [
+        (60, 10, "amount"),
+        (61, 11, "amount"),
+        (70, 20, "amount"),
+        (71, 21, "amount"),
+        (72, 22, "amount"),
+        (64, 15, "amount"),
+        (62, 11, "total"),
+        (73, 21, "total"),
+        (63, 11, "note"),
+        (13, 10, "Line"),
+        (12, 11, "Line"),
+        (24, 20, "Line"),
+        (23, 21, "Line"),
+    ];
+    for i in order(members.len()) {
+        let (n, owner, name) = members[i];
+        let m = st.create_with_uuid(if name == "Line" { CLASS } else { PROPERTY }, id(n)).unwrap();
+        st.set(m, named_element::NAME, Value::str(name)).unwrap();
+        let list = match (name, owner) {
+            ("Line", _) => class::NESTED_CLASSIFIER,
+            (_, 15) => interface::OWNED_ATTRIBUTE,
+            _ => class::OWNED_ATTRIBUTE,
+        };
+        if name != "Line" {
+            st.set(m, typed_element::TYPE, Value::Ref(obj(&st, 50))).unwrap();
+        }
+        st.push(obj(&st, owner), list, Value::Ref(m)).unwrap();
+    }
+    let redefinitions = [(61, 60), (71, 70), (71, 72), (61, 64), (63, 62), (12, 13), (23, 24)];
+    for i in order(redefinitions.len()) {
+        let (by, of) = redefinitions[i];
+        redefine(&mut st, by, of);
+    }
+    st
+}
+
+/// Makes `[by; 16]` redefine `[of; 16]`, a property or a classifier.
+fn redefine(st: &mut Store, by: u8, of: u8) {
+    let list = if st.class_of(obj(st, by)).unwrap() == PROPERTY { property::REDEFINED_PROPERTY } else { classifier::REDEFINED_CLASSIFIER };
+    st.push(obj(st, by), list, Value::Ref(obj(st, of))).unwrap();
+}
+
+/// The transformed merges of Sales, then C8 and C5, checked as a proposed edit on a fresh budget:
+/// the finished check and the work spent.
+fn redefinitions_of(st: &Store) -> (Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    redefinitions(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, 1), &mut evaluation).unwrap();
+    (evaluation.finish().unwrap(), budget.spent())
+}
+
+/// A finding of C8 with `status` about the redefinition `(by, of)` of [`redefined`].
+fn c8(status: FindingStatus, (by, of): (u8, u8)) -> Finding {
+    let path = |n: u8| match n {
+        10 => "Sales::Base",
+        11 => "Sales::Order",
+        73 => "Shared::Order::total",
+        60 => "Sales::Base::amount",
+        61 => "Sales::Order::amount",
+        70 => "Shared::Base::amount",
+        71 => "Shared::Order::amount",
+        72 => "Shared::Extra::amount",
+        12 => "Sales::Order::Line",
+        13 => "Sales::Base::Line",
+        23 => "Shared::Order::Line",
+        _ => "Shared::Base::Line",
+    };
+    found(Rule::GeneralC8, status, &[by, of], &[path(by), path(of)])
+}
+
+/// The C8 findings of [`redefined`] with `change` made: the Lines' unresolved ones (a classifier's
+/// isConsistentWith is RedefinableElement's default), then the amounts' redefinitions, each with
+/// `status` when given, then C5 at the worst.
+fn c8_after(change: impl FnOnce(&mut Store), status: Option<FindingStatus>) {
+    let mut st = redefined(false);
+    change(&mut st);
+    let mut expected = vec![c8(FindingStatus::Unresolved, (12, 13)), c8(FindingStatus::Unresolved, (23, 24))];
+    expected.extend(status.into_iter().flat_map(|s| [(61, 60), (71, 70), (71, 72)].map(|pair| c8(s, pair))));
+    expected.push(c5(status.unwrap_or(FindingStatus::Unresolved)));
+    assert_eq!(redefinitions_of(&st).0.findings, expected);
+}
+
+/// C8 holds for differing redefinitions that stay valid: the result Order's amount redefines the
+/// results Base's and Extra's amount, each in a context Order specializes, of a type that conforms,
+/// within its bounds and neither composite or both; also with Cash, which specializes Money, as the
+/// redefining type. The Lines' redefinitions are unresolved, never refused or passed. Not checked:
+/// the copied note, no matching element, whose redefinition of total in its own context would
+/// break; Port's amount, part of Port without a result, T12's to find unresolved; the packages
+/// Docs, which redefine nothing. The same in the reversed store order.
+#[test]
+fn c8_keeps_differing_redefinitions_that_stay_valid() {
+    c8_after(|_| {}, None);
+    c8_after(
+        |st| {
+            for n in [61, 71] {
+                st.set(obj(st, n), typed_element::TYPE, Value::Ref(obj(st, 51))).unwrap();
+            }
+        },
+        None,
+    );
+    let composite = |st: &mut Store| {
+        for n in [60, 61, 70, 71, 72] {
+            st.set(obj(st, n), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
+        }
+    };
+    c8_after(composite, None);
+    // A leaf on one side only is no leaf in the result (T13).
+    c8_after(|st| st.set(obj(st, 60), redefinable_element::IS_LEAF, Value::Bool(true)).unwrap(), None);
+    assert_eq!(redefinitions_of(&redefined(true)), redefinitions_of(&redefined(false)));
+}
+
+/// C8 refuses combined redefinitions that break UML's constraints on redefinition: redefining a
+/// result that is a leaf; a redefining type that does not conform; a result's lower bound below the
+/// redefined one's, the lesser of its elements' (T9); a composite redefined by one that is not; a
+/// redefinition context that does not specialize the redefined one's: Order's amount redefining
+/// total in Order itself, Order, held by a package, redefining Base, and Order no longer specializing
+/// Extra.
+#[test]
+fn c8_refuses_a_leaf_an_inconsistent_redefinition_or_a_foreign_context() {
+    let leaf = |st: &mut Store| {
+        for n in [60, 70, 72] {
+            st.set(obj(st, n), redefinable_element::IS_LEAF, Value::Bool(true)).unwrap();
+        }
+    };
+    c8_after(leaf, Some(FindingStatus::Violation));
+    let text = |st: &mut Store| {
+        for n in [61, 71] {
+            st.set(obj(st, n), typed_element::TYPE, Value::Ref(obj(st, 52))).unwrap();
+        }
+    };
+    c8_after(text, Some(FindingStatus::Violation));
+    let lower = |st: &mut Store| {
+        let zero = st.create_with_uuid(LITERAL_INTEGER, id(171)).unwrap();
+        st.set(zero, literal_integer::VALUE, Value::Int(0)).unwrap();
+        st.set(obj(st, 61), multiplicity_element::LOWER_VALUE, Value::Ref(zero)).unwrap();
+    };
+    c8_after(lower, Some(FindingStatus::Violation));
+    let composite = |st: &mut Store| {
+        for n in [60, 70, 72] {
+            st.set(obj(st, n), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
+        }
+    };
+    c8_after(composite, Some(FindingStatus::Violation));
+    let mut st = redefined(false);
+    st.set(obj(&st, 92), generalization::GENERAL, Value::Ref(obj(&st, 52))).unwrap();
+    redefine(&mut st, 71, 73);
+    redefine(&mut st, 11, 10);
+    let expected = vec![
+        c8(FindingStatus::Violation, (11, 10)),
+        c8(FindingStatus::Unresolved, (12, 13)),
+        c8(FindingStatus::Unresolved, (23, 24)),
+        c8(FindingStatus::Violation, (71, 72)),
+        c8(FindingStatus::Violation, (71, 73)),
+        c5(FindingStatus::Violation),
+    ];
+    assert_eq!(redefinitions_of(&st).0.findings, expected);
+}
+
+/// C8 is unresolved where no published formula settles it, never refused or passed: an upper bound
+/// on which Property's formula, written with the lower bounds, and the upper bounds disagree; an
+/// untyped or dangling redefining type, or one whose elements' types have no one result; a
+/// composite that differs between a result's elements; a classifier's consistency.
+#[test]
+fn c8_is_unresolved_where_no_formula_settles_it() {
+    let many = |st: &mut Store| {
+        let star = st.create_with_uuid(LITERAL_UNLIMITED_NATURAL, id(221)).unwrap();
+        st.set(star, literal_unlimited_natural::VALUE, Value::Unlimited(None)).unwrap();
+        st.set(obj(st, 71), multiplicity_element::UPPER_VALUE, Value::Ref(star)).unwrap();
+    };
+    c8_after(many, Some(FindingStatus::Unresolved));
+    let untyped = |st: &mut Store| {
+        for n in [61, 71] {
+            st.set(obj(st, n), typed_element::TYPE, Value::Null).unwrap();
+        }
+    };
+    c8_after(untyped, Some(FindingStatus::Unresolved));
+    c8_after(|st| st.set(obj(st, 71), typed_element::TYPE, Value::Ref(obj(st, 52))).unwrap(), Some(FindingStatus::Unresolved));
+    let composite = |st: &mut Store| {
+        for n in [60, 61, 70, 72] {
+            st.set(obj(st, n), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
+        }
+    };
+    c8_after(composite, Some(FindingStatus::Unresolved));
+    // Line redefining Base, which a package holds, so it has no redefinition context to break, is
+    // unsettled as a classifier.
+    let mut st = redefined(false);
+    redefine(&mut st, 12, 10);
+    let expected = [(12, 10), (12, 13), (23, 24)].map(|pair| c8(FindingStatus::Unresolved, pair));
+    assert_eq!(redefinitions_of(&st).0.findings, [expected.as_slice(), &[c5(FindingStatus::Unresolved)]].concat());
+    let mut st = redefined(false);
+    st.set(obj(&st, 71), typed_element::TYPE, Value::Ref(obj(&st, 37))).unwrap();
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: obj(&st, 37), class: CLASS, uuid: id(37) }])).unwrap();
+    let mut expected = vec![found(Rule::DanglingType, FindingStatus::Violation, &[71], &["Shared::Order::amount"])];
+    expected.extend([(12, 13), (23, 24), (61, 60), (71, 70), (71, 72)].map(|pair| c8(FindingStatus::Unresolved, pair)));
+    expected.push(c5(FindingStatus::Violation));
+    assert_eq!(redefinitions_of(&st).0.findings, expected);
+}
+
+/// C8 spends from the request's budget: one unit short of what the transformation, C8 and C5 need
+/// fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_c8_and_its_evaluation() {
+    let st = redefined(false);
+    let needed = redefinitions_of(&st).1;
+    // Each side is read once: Sales's amount also redefining Extra's costs C8 ten units, the
+    // redefinition read, Order's parents followed (eight) and Money's (one), its sides known already.
+    let mut more = redefined(false);
+    redefine(&mut more, 61, 72);
+    let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
+    assert_eq!(c8(&more), c8(&st) + 10);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| redefinitions(&st, &t, &mut evaluation))
+            .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
     }
 }
