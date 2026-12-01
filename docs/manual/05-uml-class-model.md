@@ -663,6 +663,14 @@ member hides; click one to select the element it is about.
 
 <!-- picture: workspace-package-import light | Sales's import of Shared selected; Properties shows its Importing package Package · Sales and Imported package Package · Shared with their paths, Visibility Public, and under Problems · 1 that Shared's CurrencyConverter is hidden by Sales's own -->
 
+A package and a classifier have a visibility within their owner too. Select one, and
+**Properties** shows its **Visibility**, under **Parent package** for a package and under **Name**
+and **Owner** for a classifier. **Public**, as every package and classifier is until you change it,
+lets a package that imports its owner use it and pass it on; **Private** keeps it to its owner, so
+no import brings it. Choose the other from its menu to change it, in one step you can undo. A
+built-in type, such as Integer, stays public and shows none. If the change is refused, for example
+while the model cannot be changed, the reason shows under **Visibility** and nothing changes.
+
 <!-- picture: workspace-package-default-fix light | The root's diagram with Lost and Foreign badged; Properties for Lost: Default diagram says No default diagram, with Choose… and New diagram under it, and its problem under Problems · 1 -->
 
 ### Move an element into a package

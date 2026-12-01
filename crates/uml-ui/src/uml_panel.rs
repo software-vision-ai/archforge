@@ -260,7 +260,8 @@ pub(crate) fn member_of(store: &Store, o: Obj) -> Option<(Obj, MemberKind)> {
     }
 }
 
-/// A classifier's panel: its name and owner (AR-132), then a class's Abstract, No subclasses (final) and
+/// A classifier's panel: its name and owner (AR-132), its Visibility within that owner but for a
+/// built-in type's (400-17b), then a class's Abstract, No subclasses (final) and
 /// No redefinition (leaf) for every kind but a built-in type (AR-137, AR-138), then a class's, an interface's or a data type's
 /// attributes and operations, or an enumeration's literals, each with its editor; a primitive type
 /// has none.
@@ -286,6 +287,14 @@ pub(crate) fn class_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
         paint.galley(pos2(r.left() + PAD, y), g, p.text_muted.into());
         y += tall + 14.0;
     }
+    // Its visibility within its owner (400-17b); a built-in type keeps its own, as final and leaf.
+    let visibility = if cx.session.as_ref().is_some_and(|s| !archforge_uml::members::is_built_in(s.doc(), class)) {
+        let field = visibility_field(cx, ui, p, r, y, class, CLASS_VISIBILITY_ID);
+        y = visibility_refusal(cx, ui, p, r, field.bottom() + 12.0, CLASS_VISIBILITY_ID);
+        Some(field)
+    } else {
+        None
+    };
     // An interface is abstract by what it is: it has no Abstract of its own.
     if kind == Classifier::Class {
         let was = cx.session.as_ref().is_some_and(|s| flag(s.doc(), class, archforge_uml::class::IS_ABSTRACT));
@@ -322,8 +331,60 @@ pub(crate) fn class_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     if cx.session.as_ref().is_some_and(|s| archforge_uml::constraints::is_context(s.doc(), class)) {
         crate::uml_constraints::section_of(cx, ui, p, r, y + 4.0, class, class_id);
     }
-    // The owner menu last, over the sections.
+    // The owner menu and the visibility menu last, over the sections.
     crate::uml_nesting::owner_menu(cx, ui, p, field, class, class_id);
+    if let Some(field) = visibility {
+        visibility_menu(cx, ui, p, field, CLASS_VISIBILITY_ID, ("uml.classifier.set", "classifier"), class_id);
+    }
+}
+
+/// The automation id of a classifier's Visibility select (400-17b); its menu's rows take it as
+/// their stem (`.0` Public, `.1` Private), and so does its refusal (`.refusal`).
+pub const CLASS_VISIBILITY_ID: &str = "workspace.properties.class.visibility";
+/// The automation id of a package's Visibility select (400-17b), its rows and refusal as a
+/// classifier's.
+pub const PACKAGE_VISIBILITY_ID: &str = "workspace.properties.package.visibility";
+
+/// The visibilities a classifier's or a package's select offers, in its menu's order, as the
+/// commands take them: a packaged element is public or private, never protected or package.
+const PACKAGED_VISIBILITIES: [&str; 2] = ["public", "private"];
+
+/// The Visibility select `id` of the classifier or package `o` at `y` (400-17b), the whole width:
+/// whether it is visible outside its owner, Public or Private, as the import resolver reads it.
+/// A visibility no packaged element takes, which only a file edited by hand holds, shows none.
+/// Gives the field.
+fn visibility_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, o: Obj, id: &str) -> Rect {
+    let width = (r.width() - 2.0 * PAD).max(0.0);
+    let shown = match cx.session.as_ref().and_then(|s| archforge_uml::commands::packaged_visibility(s.doc(), o)) {
+        Some(archforge_uml::VisibilityKind::Public) => tr("Public"),
+        Some(archforge_uml::VisibilityKind::Private) => tr("Private"),
+        _ => String::new(),
+    };
+    select_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, id, &tr("Visibility"), &shown, menus::PACKAGED_VISIBILITY)
+}
+
+/// Why the last change of the selection's visibility was refused, under its select `id` at `y`,
+/// while the selection stays (400-17b). Gives the y under it.
+fn visibility_refusal(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, id: &str) -> f32 {
+    match uml(cx.notation_states).and_then(|u| u.visibility_refused.clone()) {
+        Some(why) => crate::uml_stereotypes::refusal(cx, ui, p, r.left() + PAD, y, (r.width() - 2.0 * PAD).max(0.0), &why, &format!("{id}.refusal")),
+        None => y,
+    }
+}
+
+/// The open menu of the Visibility select `id` under `field` (400-17b): a pick runs `command` with
+/// the element `of` under its key on the revision shown ([`crate::uml_imports::set_visibility`]).
+/// A refusal is kept to show under the select, and a change taken clears the last one.
+fn visibility_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, (command, key): (&str, &str), of: Uuid) {
+    if cx.panels.menu != Some(menus::PACKAGED_VISIBILITY) {
+        return;
+    }
+    let words = [tr("Public"), tr("Private")];
+    let Some(&to) = menu_cx(cx, ui, p, field, id, &words).and_then(|i| PACKAGED_VISIBILITIES.get(i)) else { return };
+    let refusal = crate::uml_imports::set_visibility(cx, ui, (command, key), of, to);
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.visibility_refused = refusal;
+    }
 }
 
 /// The id of No subclasses (final), the design's own (AR-137).
@@ -548,10 +609,10 @@ fn leaf_check(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, cla
 }
 
 /// A package's panel: its name, and the package it sits in, a pick moving it there with what it
-/// holds and its diagram (AR-102), the keyboard's way to move it. The root package stays, so it
-/// shows its name alone.
+/// holds and its diagram (AR-102), the keyboard's way to move it; then its Visibility within that
+/// package (400-17b). The root package stays, so it shows its name alone.
 pub(crate) fn package_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
-    let (Some(package), Some(_)) = (subject.obj, subject.id) else { return };
+    let (Some(package), Some(package_id)) = (subject.obj, subject.id) else { return };
     let width = r.width() - 2.0 * PAD;
     archforge_shell_api::panels::name_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, subject, "uml.package.rename", "package");
     // Where it may go: every package but itself and those it holds, on a row of its own, so the
@@ -581,10 +642,13 @@ pub(crate) fn package_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         &here,
         menus::PACKAGE_PARENT,
     );
-    // Its default diagram (AR-584), its stereotypes (AR-135), the profiles it applies (AR-134, F5),
-    // its constraints (AR-133), then its problems (396-K).
+    // Its visibility within its owner (400-17b), its default diagram (AR-584), its stereotypes
+    // (AR-135), the profiles it applies (AR-134, F5), its constraints (AR-133), then its problems
+    // (396-K).
+    let visibility = visibility_field(cx, ui, p, r, field.bottom() + 12.0, package, PACKAGE_VISIBILITY_ID);
+    let below = visibility_refusal(cx, ui, p, r, visibility.bottom() + 12.0, PACKAGE_VISIBILITY_ID);
     if let Some(id) = subject.id {
-        let below = default_diagram_field(cx, ui, p, r, field.bottom() + 12.0, package, id);
+        let below = default_diagram_field(cx, ui, p, r, below, package, id);
         let below = crate::uml_stereotypes::section_for(cx, ui, p, r, below + 4.0, package);
         let below = crate::uml_profiles::applied_section(cx, ui, p, r, below, package, id);
         let below = crate::uml_constraints::section_of(cx, ui, p, r, below, package, id);
@@ -602,6 +666,7 @@ pub(crate) fn package_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
             }
         }
     }
+    visibility_menu(cx, ui, p, visibility, PACKAGE_VISIBILITY_ID, ("uml.package.set", "package"), package_id);
 }
 
 /// The automation id of a package's Default diagram select; its menu's rows and its refusal take it

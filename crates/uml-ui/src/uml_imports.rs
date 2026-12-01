@@ -63,7 +63,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     if cx.panels.menu == Some(menus::IMPORT_VISIBILITY) {
         let words = [tr("Public"), tr("Private")];
         if let Some(&to) = menu_cx(cx, ui, p, field, &visibility, &words).and_then(|i| VISIBILITIES.get(i)) {
-            set_visibility(cx, ui, id, to);
+            let refusal = set_visibility(cx, ui, ("uml.package-import.set", "relationship"), id, to);
+            if let Some(uml) = uml_mut(cx.notation_states) {
+                uml.import_refused = refusal;
+            }
         }
     }
 }
@@ -86,22 +89,21 @@ fn visibility_of(store: &Store, o: Obj) -> Option<VisibilityKind> {
     }
 }
 
-/// Makes the import `id` `to`, `public` or `private`, on the revision shown, one undo step; the
-/// visibility it has already changes nothing, as the command leaves no step for it. A refusal is
-/// kept to show under the select, and a change taken clears the last one.
-fn set_visibility(cx: &mut Ctx, ui: &egui::Ui, id: Uuid, to: &str) {
-    let Some(session) = cx.session.as_ref() else { return };
+/// Makes the element `id` `to`, `public` or `private`, with `command` taking it under `key`, on the
+/// revision shown, one undo step: a package import's here, a classifier's or a package's in their
+/// panels (400-17b). The visibility it has already changes nothing, as the command leaves no step
+/// for it. Gives the refusal, to show under the select; none for a change taken, which clears the
+/// last one.
+pub(crate) fn set_visibility(cx: &mut Ctx, ui: &egui::Ui, (command, key): (&str, &str), id: Uuid, to: &str) -> Option<String> {
+    let session = cx.session.as_ref()?;
     let at = session.token();
     let params = json!({
-        "relationship": id.to_string(),
+        key: id.to_string(),
         "visibility": to,
         "expected_revision": { "history": at.history, "revision": at.revision },
     });
-    let refusal = run_cx(cx, "uml.package-import.set", params).err();
-    if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.import_refused = refusal;
-    }
     ui.ctx().request_repaint();
+    run_cx(cx, command, params).err()
 }
 
 /// The findings of UML's one source at the revision shown that name the import `id` (`o`) among

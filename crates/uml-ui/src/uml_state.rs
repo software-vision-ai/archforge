@@ -81,6 +81,8 @@ pub mod menus {
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).
     pub const IMPORT_VISIBILITY: MenuId = uml("import-visibility");
+    /// A classifier's or a package's visibility within its owner, Public or Private (400-17b).
+    pub const PACKAGED_VISIBILITY: MenuId = uml("packaged-visibility");
     /// A generalization set's Add member, and a generalization's sets' `+` (AR-129).
     pub const SET_MEMBER: MenuId = uml("set-member");
     pub const SET_JOIN: MenuId = uml("set-join");
@@ -121,6 +123,9 @@ pub struct UmlState {
     /// Why the selected package import's change of visibility was refused: said under its
     /// Visibility until the selection moves on (400-14).
     pub import_refused: Option<String>,
+    /// Why the selected classifier's or package's change of visibility was refused: said under its
+    /// Visibility until the selection moves on (400-17b).
+    pub visibility_refused: Option<String>,
     /// A generalization set just made: its name field takes the keyboard once (AR-129).
     pub set_name_focus: Option<Uuid>,
     /// A reconnection refused on a generalization in a set, said in its Properties (AR-129).
@@ -244,6 +249,7 @@ impl NotationState for UmlState {
         self.leaf_refused = None;
         self.default_refused = None;
         self.import_refused = None;
+        self.visibility_refused = None;
         self.set_refused = None;
         self.profile_refused = None;
         // A value typed and not entered closes with the editors, as a member's editor does (AR-135).
