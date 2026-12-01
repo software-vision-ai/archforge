@@ -60,6 +60,8 @@ const MENU_WIDTH: f32 = 300.0;
 const MENU_PAD: f32 = 4.0;
 const ROW: f32 = 30.0;
 const DIVIDER: f32 = 9.0;
+/// The start of the id the open menu's scroll is kept by, among the menus' (`panels::State::menu_scroll`).
+const SCROLL: &str = "strip.menu.";
 
 /// The bar between frames: the group open, by id, and the action of a row chosen, waiting to run.
 #[derive(Default)]
@@ -81,6 +83,9 @@ pub(crate) struct Bar {
     /// Whether a click on the open menu's own title closed it: the keyboard goes back, as after Esc,
     /// once that click is over, since a field gives up a focus handed to it during a click elsewhere.
     closed_by_title: bool,
+    /// The row the keys were on when the open menu was last drawn: a row they move to is scrolled
+    /// into sight once, so the wheel still scrolls a menu while the keys stay on a row.
+    sighted: Option<&'static str>,
 }
 
 impl Bar {
@@ -117,6 +122,18 @@ pub(crate) fn keep_valid(shell: &mut Shell, ctx: &egui::Context) {
     }
     if shell.menu_bar.open.is_some() && !(shell.in_window_menu && actions::free(shell)) {
         shell.menu_bar.open = None;
+    }
+    // A menu closed opens at its top again.
+    if shell.menu_bar.open.is_none() {
+        forget_scroll(shell);
+    }
+}
+
+/// The bar's part of the menus' scroll forgotten: a menu of the bar opens at its top.
+fn forget_scroll(shell: &mut Shell) {
+    shell.menu_bar.sighted = None;
+    if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(SCROLL)) {
+        shell.panels.menu_scroll = None;
     }
 }
 
@@ -368,6 +385,8 @@ fn around(window: Rect, bar: Rect) -> [Rect; 4] {
 }
 
 /// The menu of `group` at `at`, kept inside the window: its rectangle and the row picked this frame.
+/// Its rows shrink to fit, down to a line of text; a menu longer still scrolls with the wheel over
+/// it, as the panels' menus do, and a row the keys move to is scrolled into sight.
 /// To a screen reader its rows are a menu under `title`, the group's item in the bar.
 /// Its layer covers the window around the bar, under the rows, so a press away from both lands on
 /// the layer: nothing behind the menu is pressed, dragged or pointed at, and the release that
@@ -375,11 +394,39 @@ fn around(window: Rect, bar: Rect) -> [Rect; 4] {
 fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: egui::Id, at: egui::Pos2) -> (Rect, Option<&'static str>) {
     let sections = (group.sections)(shell);
     let window = ui.ctx().content_rect();
+    let room = window.bottom() - at.y - 8.0;
     let (count, dividers) = (sections.iter().map(Vec::len).sum::<usize>() as f32, sections.len().saturating_sub(1) as f32 * DIVIDER);
-    let pitch = ((window.bottom() - at.y - 8.0 - 2.0 * MENU_PAD - dividers) / count).clamp(types::SMALL.line, ROW);
-    let height = 2.0 * MENU_PAD + count * pitch + dividers;
+    let pitch = ((room - 2.0 * MENU_PAD - dividers) / count).clamp(types::SMALL.line, ROW);
+    // Each row's top and each divider's (no row), from the menu's top edge.
+    let mut tops = Vec::new();
+    let mut y = MENU_PAD;
+    for (n, section) in sections.iter().enumerate() {
+        if n > 0 {
+            tops.push((None, y));
+            y += DIVIDER;
+        }
+        for id in section {
+            tops.push((Some(*id), y));
+            y += pitch;
+        }
+    }
+    let full = y + MENU_PAD;
+    let height = full.min(room.max(2.0 * MENU_PAD + pitch));
     let x = at.x.min(window.right() - MENU_WIDTH - 8.0).max(window.left() + 8.0);
     let m = Rect::from_min_size(pos2(x, at.y), vec2(MENU_WIDTH, height));
+    let scroll = format!("{SCROLL}{}", group.id);
+    let mut offset = archforge_shell_api::panels::menu_offset(&shell.panels, ui, &scroll, m);
+    let keyed = shell.menu_bar.row.filter(|row| shell.menu_bar.sighted != Some(*row));
+    if let Some(&(_, top)) = keyed.and_then(|row| tops.iter().find(|(id, _)| *id == Some(row))) {
+        offset = archforge_shell_api::panels::menu_into_sight(offset, height, MENU_PAD, (top, top + pitch));
+    }
+    let offset = offset.clamp(0.0, full - height);
+    // Another menu of the bar's scroll goes, so each opens at its top; one that fits keeps none.
+    forget_scroll(shell);
+    shell.menu_bar.sighted = shell.menu_bar.row;
+    if offset > 0.0 {
+        shell.panels.menu_scroll = Some((scroll, offset));
+    }
     // A pointer moving over the menu takes the highlight back from the keys.
     if ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO && i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
         shell.menu_bar.row = None;
@@ -394,20 +441,24 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
         for (n, part) in around(window, shell.menu_bar.rect.unwrap_or(Rect::NOTHING)).into_iter().enumerate() {
             ui.interact(part, widgets::egui_id(&format!("strip.menu.away.{n}")), Sense::CLICK | Sense::DRAG);
         }
-        let ui = &ui.new_child(egui::UiBuilder::new().accessibility_role(egui::accesskit::Role::Menu).accessibility_parent(title));
+        // The rows in sight, inside the padding; one scrolled out, or only touching the padding's
+        // edge, as the one beside a row the keys bring to the edge does, is neither drawn nor said.
+        let inside = m.shrink2(vec2(0.0, MENU_PAD));
+        let mut ui = ui.new_child(egui::UiBuilder::new().accessibility_role(egui::accesskit::Role::Menu).accessibility_parent(title));
+        ui.set_clip_rect(inside.intersect(ui.clip_rect()));
         let mut picked = None;
-        let mut y = m.top() + MENU_PAD;
-        for (n, section) in sections.iter().enumerate() {
-            if n > 0 {
-                let line = pos2(m.left() + MENU_PAD + 8.0, y + 4.0);
-                paint.rect_filled(Rect::from_min_size(line, vec2(MENU_WIDTH - 2.0 * (MENU_PAD + 8.0), 1.0)), 0.0, p.border);
-                y += DIVIDER;
-            }
-            for id in section {
-                let row = Rect::from_min_size(pos2(m.left() + MENU_PAD, y), vec2(MENU_WIDTH - 2.0 * MENU_PAD, pitch));
-                y += pitch;
-                if draw_row(shell, ui, p, id, row) {
-                    picked = Some(*id);
+        for (row, top) in tops {
+            let y = m.top() + top - offset;
+            match row {
+                None => {
+                    let line = pos2(m.left() + MENU_PAD + 8.0, y + 4.0);
+                    ui.painter().rect_filled(Rect::from_min_size(line, vec2(MENU_WIDTH - 2.0 * (MENU_PAD + 8.0), 1.0)), 0.0, p.border);
+                }
+                Some(id) => {
+                    let row = Rect::from_min_size(pos2(m.left() + MENU_PAD, y), vec2(MENU_WIDTH - 2.0 * MENU_PAD, pitch));
+                    if inside.intersect(row).height() > 0.0 && draw_row(shell, &ui, p, id, row) {
+                        picked = Some(id);
+                    }
                 }
             }
         }
