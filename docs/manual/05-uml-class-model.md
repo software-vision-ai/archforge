@@ -196,7 +196,13 @@ The menu's other kinds of line, for later:
   a saved project stays saved. Otherwise its line alone is added to the diagram and ends selected,
   one step that **Undo** takes back without the dependency, and its name and description stay as
   they are. If several dependencies already join them, as a project made with an earlier version
-  may have, none is added and the canvas says so. Each direction counts on its own: a dependency
+  may have, none is added: a list beside the line's end, **Choose existing dependency**, shows each
+  by its name, or **Unnamed dependency** with the end of its id, with its client and supplier and
+  what choosing it does. **Select** selects one the diagram shows, changing nothing; **Add to
+  diagram** adds the line of one it does not show, one step that **Undo** takes back. If the one
+  you choose was deleted or moved meanwhile, nothing else is chosen in its place: the list comes
+  back with those that still join the two and says why. **Escape** or a click outside the list
+  closes it, nothing added and the selection as it was. Each direction counts on its own: a dependency
   drawn the other way round is added unless one already goes that way. Not repeating a dependency
   is Archforge's rule, not UML's.
 - **Interface realization** and **Association class**: steps 9 and 10.

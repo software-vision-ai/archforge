@@ -50,6 +50,9 @@ str		{name} cannot have a diagram of this kind.	{name} cannot have a diagram of 
 str		A diagram of this kind does not show {name}.	A diagram of this kind does not show {name}.
 str		{name} is outside what this diagram shows.	{name} is outside what this diagram shows.
 str		This diagram shows {name} already.	This diagram shows {name} already.
+str	relationship reuse	Select	Select
+str		Add to diagram	Add to diagram
+str		{action}: {what}	{action}: {what}
 str		That box is on another diagram.	That box is on another diagram.
 str		Give at least one box.	Give at least one box.
 str		Give at least one diagram, box or line.	Give at least one diagram, box or line.

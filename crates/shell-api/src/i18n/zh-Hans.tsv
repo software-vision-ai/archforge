@@ -51,6 +51,9 @@ str		{name} cannot have a diagram of this kind.	{name} 不能拥有此类图。
 str		A diagram of this kind does not show {name}.	此类图不显示 {name}。
 str		{name} is outside what this diagram shows.	{name} 超出了此图显示的范围。
 str		This diagram shows {name} already.	此图已显示 {name}。
+str	relationship reuse	Select	选择
+str		Add to diagram	添加到图中
+str		{action}: {what}	{action}：{what}
 str		That box is on another diagram.	该框在另一个图上。
 str		Give at least one box.	请至少给出一个框。
 str		Give at least one diagram, box or line.	请至少给出一个图、框或线。

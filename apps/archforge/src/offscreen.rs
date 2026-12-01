@@ -258,6 +258,10 @@ screens! {
     /// CurrencyConverter in Shared, and Sales's dependency on it selected: Properties names its
     /// client and supplier by kind and owning path (AR-702, R1).
     "workspace-dependency" => WorkspaceDependency,
+    /// The sample class model with four dependencies from Order to Customer, as a project of an
+    /// earlier version may hold: places, whose line the diagram shows, audits and two without a
+    /// name. Drawn again, the canvas lists each to choose one (402-J2).
+    "workspace-relationship-reuse" => WorkspaceRelationshipReuse,
     /// The sample class model with Repository a template of T : Class and Key : DataType =
     /// Integer, its signature box over its card's top-right corner; Repository selected with the
     /// template parameter editor open on Key (AR-130, C1).
@@ -1029,6 +1033,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_dependency(&mut shell)?;
     }
+    if screen == Screen::WorkspaceRelationshipReuse {
+        testing::adopt_project(&mut shell);
+        testing::cx(&mut shell, uml_ui::open_sample)?;
+        sample_reuse(&mut shell)?;
+    }
     if screen == Screen::WorkspaceProfiles || screen == Screen::WorkspaceProfileRefused {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -1662,6 +1671,66 @@ fn sample_dependency(shell: &mut Shell) -> Result<(), String> {
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     Ok(())
+}
+
+/// Four dependencies from Order to Customer in the sample, `places` drawn on the diagram, `audits`
+/// and two without a name each first made to another class, then moved onto Customer as the model
+/// is read again, as a project of an earlier version may hold them; the Relationship tool then
+/// draws one more from Order to Customer, and the canvas lists the four to choose one (402-J2).
+fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
+    let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
+    let d = shell.canvas.active.ok_or("no diagram is open")?;
+    let card = |shell: &Shell, name: &str| -> Result<(String, String), String> {
+        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let nodes = store.list(store.by_uuid(d).ok_or("the diagram")?, archforge_diagram::diagram::NODE).map_err(|e| e.to_string())?;
+        let shows = |n: archforge_mof::Obj| {
+            store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref().filter(|e| archforge_core::name_of(store, *e) == name)
+        };
+        let (node, element) =
+            nodes.iter().filter_map(|v| v.as_ref()).find_map(|n| Some((n, shows(n)?))).ok_or_else(|| format!("no card of {name}"))?;
+        Ok((store.uuid(element).map_err(|e| e.to_string())?.to_string(), store.uuid(node).map_err(|e| e.to_string())?.to_string()))
+    };
+    let ((order, from), (customer, to)) = (card(shell, "Order")?, card(shell, "Customer")?);
+    let placed =
+        serde_json::json!({ "client": order, "supplier": customer, "name": "places", "diagram": d.to_string(), "source": from, "target": to });
+    testing::run(shell, "uml.dependency.add", placed)?;
+    let mut moved = Vec::new();
+    for (other, name) in [("Product", "audits"), ("Catalog", ""), ("Payment", "")] {
+        let supplier = card(shell, other)?.0;
+        moved.push(id(testing::run(shell, "uml.dependency.add", serde_json::json!({ "client": order, "supplier": supplier, "name": name }))?)?);
+    }
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let old = shell.session.take().ok_or("no project is open")?;
+    let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
+    // Ids made from here on, none here, at a later time than the shell's.
+    let mut n = 0u64;
+    let ids = Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_670_900_000, r)
+    });
+    let parse = |s: &str| archforge_mof::Uuid::parse(s).ok_or_else(|| format!("{s} is no id"));
+    let (customer, moved) = (parse(&customer)?, moved.iter().map(|m| parse(m)).collect::<Result<Vec<_>, _>>()?);
+    let rewire = |st: &mut archforge_mof::Store| {
+        let supplier = archforge_uml::dependency::SUPPLIER;
+        let pairs: Vec<_> = moved.iter().filter_map(|m| Some((st.by_uuid(*m)?, st.by_uuid(customer)?))).collect();
+        for (m, now) in pairs {
+            for was in st.list(m, supplier).map(|v| v.to_vec()).unwrap_or_default() {
+                let _ = st.remove_value(m, supplier, &was);
+            }
+            let _ = st.push(m, supplier, archforge_mof::Value::Ref(now));
+        }
+    };
+    shell.session = Some(archforge_notations::NOTATIONS.session_from_rows_repaired(&rows, ids, rewire).map_err(|e| format!("{e:?}"))?);
+    let diagram = shell.session.as_ref().and_then(|s| s.doc().by_uuid(d)).ok_or("the diagram")?;
+    let (from, to) = (parse(&from)?, parse(&to)?);
+    if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+        uml.relation = uml_relate::Relate::Dependency;
+    }
+    testing::cx(shell, |cx| uml_relate::connect(cx, diagram, from, to));
+    let said = shell.canvas.notice.clone().unwrap_or_default();
+    shell.canvas.reuse.as_ref().map(|_| ()).ok_or_else(|| format!("the four are not offered: {said}"))
 }
 
 /// The profile Persistence of F1 in the sample: its diagram open with Entity selected and the

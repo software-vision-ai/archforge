@@ -51,6 +51,9 @@ str		{name} cannot have a diagram of this kind.	{name} no puede tener un diagram
 str		A diagram of this kind does not show {name}.	Un diagrama de este tipo no muestra {name}.
 str		{name} is outside what this diagram shows.	{name} queda fuera de lo que muestra este diagrama.
 str		This diagram shows {name} already.	Este diagrama ya muestra {name}.
+str	relationship reuse	Select	Seleccionar
+str		Add to diagram	Añadir al diagrama
+str		{action}: {what}	{action}: {what}
 str		That box is on another diagram.	Esa caja está en otro diagrama.
 str		Give at least one box.	Indica al menos una caja.
 str		Give at least one diagram, box or line.	Indica al menos un diagrama, una caja o una línea.

@@ -5258,6 +5258,36 @@ fn reconnect_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collecti
     (h, made, [uses, feeds])
 }
 
+/// Moves the supplier of each of `dependencies` to `supplier` behind the commands' backs, as a
+/// project of an earlier version may join one client to one supplier by several dependencies: the
+/// open model is saved to rows, changed and opened again, its view kept; ids made afterwards are
+/// minted at a later time than the harness's, so none repeats one.
+fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof::Uuid], supplier: archforge_mof::Uuid) {
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let old = h.state_mut().session.take().unwrap();
+    let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();
+    let mut n = 0u64;
+    let mint = move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_680_000_000, r)
+    };
+    let mut st =
+        archforge_mof::rows::restore_into_empty(archforge_notations::NOTATIONS.store(Box::new(mint)).unwrap(), &rows, &tables, &junctions).unwrap();
+    let now = st.by_uuid(supplier).unwrap();
+    for d in dependencies {
+        let d = st.by_uuid(*d).unwrap();
+        for was in st.list(d, archforge_uml::dependency::SUPPLIER).unwrap().to_vec() {
+            st.remove_value(d, archforge_uml::dependency::SUPPLIER, &was).unwrap();
+        }
+        st.push(d, archforge_uml::dependency::SUPPLIER, archforge_mof::Value::Ref(now)).unwrap();
+    }
+    let (registry, view) = (archforge_notations::NOTATIONS.registry().unwrap(), old.view().clone());
+    h.state_mut().session = Some(archforge_engine::Session::with_view(registry, st, old.counter(), archforge_engine::Options::default(), view));
+    h.run();
+}
+
 /// Selects the line of `relationship` and drags its `end` handle to `to`.
 fn drag_end(h: &mut Harness<'static, Shell>, relationship: &str, end: &str, to: egui::Pos2) {
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [relationship] })).unwrap();
@@ -5360,7 +5390,7 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
         let (from, to) = (centre(&h, "Order"), centre(&h, "Customer"));
         relate_from(&mut h, Relate::Dependency, from, to);
         let what = format!("{theme:?}: drawn again on its line");
-        assert_eq!(h.state().canvas.notice, None, "{what}");
+        assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (None, None), "{what}: nothing said or offered");
         let doc = h.state().session.as_ref().unwrap().doc();
         assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![doc.by_uuid(uses_id).unwrap()], "{what}: its line selected");
         assert!(ids(&h).iter().any(|i| i == "workspace.properties.dependency.name"), "{what}: Properties shows it");
@@ -5386,6 +5416,154 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
         h.run();
         assert_eq!((lines(&h), history(&h).3), ((None, 1), gone.3), "{what}: Undo takes the line here back alone");
         assert_eq!((dependency_ends(&h), edge_count(&h)), (dependencies, edges - 1), "{what}: the dependency kept");
+    });
+}
+
+/// A dependency drawn again between two that four dependencies join already, two named and two
+/// not, as a project of an earlier version may hold, adds none: the canvas lists each to choose one
+/// (402-J2), its name or Unnamed dependency with the end of its id, its client and supplier by
+/// their paths, and Select for the one the diagram shows, Add to diagram for the rest, which each
+/// row's accessible name says too. Escape and a press outside close it with nothing added, the
+/// selection put back and the press taking nothing; Add to diagram adds that one's line alone, one
+/// undo step; Select selects with nothing changed. One reconnected or deleted since the list
+/// opened is never swapped for another: the list comes back without it and says why, and with none
+/// left, the canvas says so. In light and dark, in English and German.
+#[test]
+fn several_dependencies_drawn_again_are_offered_to_choose_one() {
+    use egui_kittest::kittest::Queryable;
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made, [uses, _]) = reconnect_sample(theme);
+        let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+        let [order, customer] = ["Order", "Customer"].map(|n| parse(&made[n].0));
+        // Three more from Order, one named, moved onto Customer behind the commands' backs.
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
+        };
+        let add = |h: &mut Harness<'static, Shell>, i: usize, name: &str| {
+            let to = owning_path_made(h, "uml.class.add", serde_json::json!({ "package": root, "name": format!("Elsewhere {i}") }));
+            parse(&owning_path_made(h, "uml.dependency.add", serde_json::json!({ "client": order.to_string(), "supplier": to, "name": name })))
+        };
+        let [ships, first, second] = [add(&mut h, 1, "ships"), add(&mut h, 2, ""), add(&mut h, 3, "")];
+        with_supplier(&mut h, &[ships, first, second], customer);
+        let uses = parse(&uses);
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [order.to_string()] })).unwrap();
+        h.run();
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let (from, to) = (centre(&h, "Order"), centre(&h, "Customer"));
+        let state = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            let selected: Vec<archforge_mof::Uuid> = s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap()).collect();
+            (selected, s.revision(), dependency_ends(h).len(), edge_count(h))
+        };
+        let row =
+            |h: &Harness<'static, Shell>, id: archforge_mof::Uuid| rect_of(h, &format!("workspace.canvas.relationship.reuse.row.{id}")).center();
+        let offered = |h: &Harness<'static, Shell>| h.state().canvas.reuse.as_ref().map(|c| c.candidates.iter().map(|c| c.id).collect::<Vec<_>>());
+        let before = state(&h);
+        assert_eq!(before.0, vec![order], "{theme:?}: Order selected");
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let what = format!("{theme:?}: drawn again");
+        let mut all = vec![uses, ships, first, second];
+        all.sort_by_key(|id| h.state().session.as_ref().unwrap().doc().by_uuid(*id));
+        assert_eq!((offered(&h), h.state().canvas.notice.clone()), (Some(all.clone()), None), "{what}: each offered, nothing said");
+        assert_eq!(state(&h), before, "{what}: nothing changed");
+        assert!(ids(&h).iter().any(|i| i == "workspace.canvas.relationship.reuse"), "{what}");
+        let short = |id: archforge_mof::Uuid| id.to_string()[28..].to_string();
+        let names = [(uses, "Select: uses".to_string()), (ships, "Add to diagram: ships".to_string())]
+            .into_iter()
+            .chain([first, second].map(|id| (id, format!("Add to diagram: Unnamed dependency · {}", short(id)))));
+        for (id, starts) in names {
+            let chooser = h.state().canvas.reuse.clone().unwrap();
+            let name = chooser.candidates.iter().find(|c| c.id == id).unwrap().accessible_name();
+            assert!(name.starts_with(&starts) && name.ends_with("Supplier: Commerce platform › Customer"), "{what}: {name}");
+            let _ = h.get_by_label(&name);
+        }
+        let texts = painted(&h);
+        for text in ["Choose existing dependency", "Client: Commerce platform › Order", "Select", "Add to diagram", "uses", "ships"] {
+            assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
+        }
+        // Escape and a press outside close it, the selection put back, the press taking nothing.
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((offered(&h), state(&h).0), (None, before.0.clone()), "{theme:?}: Escape closes it, Order selected again");
+        assert_eq!(
+            h.state().canvas.tool,
+            archforge_shell_api::canvas::Tool::Connect("relationship"),
+            "{theme:?}: the armed tool stays, as only the list takes Escape"
+        );
+        relate_from(&mut h, Relate::Dependency, from, to);
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        let outside = rect_of(&h, "workspace.canvas").left_top() + egui::vec2(24.0, 24.0);
+        click(&mut h, outside);
+        assert_eq!((offered(&h), state(&h)), (None, before.clone()), "{theme:?}: a press outside closes it, Order selected again");
+        assert!(h.state().canvas.gesture.is_none(), "{theme:?}: the press started nothing");
+        // Add to diagram: that one's line alone, selected, one undo step.
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let at = row(&h, ships);
+        click(&mut h, at);
+        let what = format!("{theme:?}: ships added to the diagram");
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!(offered(&h), None, "{what}: closed");
+        assert_eq!((state(&h).0, s.undo_label(), s.revision()), (vec![ships], Some("Add dependency"), before.1 + 1), "{what}");
+        assert_eq!((state(&h).2, state(&h).3), (before.2, before.3 + 1), "{what}: its line alone");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((state(&h).1, state(&h).2, state(&h).3), (before.1, before.2, before.3), "{what}: Undo takes the line back alone");
+        // Select: the one the diagram shows, nothing changed.
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let at = row(&h, uses);
+        click(&mut h, at);
+        assert_eq!((offered(&h), state(&h)), (None, (vec![uses], before.1, before.2, before.3)), "{theme:?}: uses selected");
+        // In German, in the catalogues' words.
+        h.state_mut().state.language = "de".into();
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let texts = painted(&h);
+        let unnamed = format!("Unbenannte Abhängigkeit · {}", short(first));
+        for text in ["Vorhandene Abhängigkeit wählen", "Auswählen", "Zum Diagramm hinzufügen", "Lieferant: Commerce platform › Customer", &unnamed]
+        {
+            assert!(texts.iter().any(|t| t == text), "{theme:?}: {text} painted in German: {texts:?}");
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().state.language = "en".into();
+        // One reconnected, then one deleted, since the list opened: it comes back without it, why
+        // said, nothing chosen in its place.
+        let why =
+            "The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.";
+        let elsewhere = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Elsewhere" }));
+        // Drawing again changes nothing, so the reconnect, first, is at the revision of now.
+        let at = h.state().session.as_ref().unwrap().token();
+        let at = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let reconnect = serde_json::json!({ "relationship": first.to_string(), "end": "target", "class": elsewhere, "expected_revision": at });
+        for (gone, change) in
+            [(first, ("uml.relationship.reconnect", reconnect)), (second, ("element.remove", serde_json::json!({ "ids": [second.to_string()] })))]
+        {
+            relate_from(&mut h, Relate::Dependency, from, to);
+            archforge_ui_egui::testing::run(h.state_mut(), change.0, change.1).unwrap();
+            h.run();
+            let was = state(&h);
+            let at = row(&h, gone);
+            click(&mut h, at);
+            all.retain(|id| *id != gone);
+            let what = format!("{theme:?}: {} gone", change.0);
+            assert_eq!(offered(&h), Some(all.clone()), "{what}: the list again without it");
+            let shown = h.state().canvas.reuse.as_ref().unwrap().candidates.iter().map(|c| (c.id, c.shown)).collect::<Vec<_>>();
+            assert_eq!(shown, all.iter().map(|id| (*id, *id == uses)).collect::<Vec<_>>(), "{what}: Select for uses alone");
+            assert_eq!(h.state().canvas.reuse.as_ref().unwrap().reason.as_deref(), Some(why), "{what}");
+            assert!(painted(&h).iter().any(|t| t == why), "{what}: why painted");
+            assert_eq!(state(&h), was, "{what}: nothing chosen in its place");
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        }
+        // With none left, the canvas says so.
+        relate_from(&mut h, Relate::Dependency, from, to);
+        archforge_ui_egui::testing::run(h.state_mut(), "element.remove", serde_json::json!({ "ids": [uses.to_string(), ships.to_string()] }))
+            .unwrap();
+        h.run();
+        let at = row(&h, ships);
+        click(&mut h, at);
+        let none = "The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.";
+        assert_eq!((offered(&h), h.state().canvas.notice.as_deref()), (None, Some(none)), "{theme:?}: none left");
     });
 }
 
@@ -6981,7 +7159,8 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
 /// The Relationship tool joins no association to or from an enumeration, saying so at the canvas's
 /// top; an enumeration specializes only an enumeration, the refusals said too, and a generalization
 /// dragged out of one onto empty canvas makes an enumeration; a dependency may touch it, and drawn
-/// again it is not repeated, nor added to where several join the two already (AR-699); an
+/// again it is not repeated, nor added to where several join the two already, which are offered
+/// instead (AR-699, 402-J2); an
 /// association's end dragged onto one is refused; in light and dark.
 #[test]
 fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_one_only_by_an_enumeration() {
@@ -7054,42 +7233,25 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
         // Two from OrderLine to OrderStatus, as a document of an earlier version may hold: drawn
-        // again, neither is added to, which is said, and nothing changes.
+        // again, neither is added to and both are offered to choose from, nothing changed (402-J2).
         let s = h.state_mut().session.as_mut().unwrap();
         let twin = s.execute("uml.dependency.add", &serde_json::json!({ "client": line.to_string(), "supplier": order.to_string() })).unwrap();
         let twin = archforge_mof::Uuid::parse(twin.value["id"].as_str().unwrap()).unwrap();
-        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-        let old = h.state_mut().session.take().unwrap();
-        let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();
-        let mut n = 0u64;
-        let mint = move || {
-            n += 1;
-            let mut r = [0u8; 10];
-            r[2..].copy_from_slice(&n.to_be_bytes());
-            archforge_mof::Uuid::v7(1_761_670_900_000, r)
-        };
-        let mut st =
-            archforge_mof::rows::restore_into_empty(archforge_notations::NOTATIONS.store(Box::new(mint)).unwrap(), &rows, &tables, &junctions)
-                .unwrap();
-        let (d, was, now) = (st.by_uuid(twin).unwrap(), st.by_uuid(order).unwrap(), st.by_uuid(order_status).unwrap());
-        st.remove_value(d, archforge_uml::dependency::SUPPLIER, &archforge_mof::Value::Ref(was)).unwrap();
-        st.push(d, archforge_uml::dependency::SUPPLIER, archforge_mof::Value::Ref(now)).unwrap();
-        let parallel = archforge_uml::matches::existing_matches(&st, archforge_uml::matches::Kind::Dependency, st.by_uuid(line).unwrap(), now);
-        assert_eq!(parallel.len(), 2, "{theme:?}: two parallel dependencies loaded");
-        let view = old.view().clone();
-        h.state_mut().session = Some(archforge_engine::Session::with_view(
-            archforge_notations::NOTATIONS.registry().unwrap(),
+        with_supplier(&mut h, &[twin], order_status);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let parallel = archforge_uml::matches::existing_matches(
             st,
-            old.counter(),
-            archforge_engine::Options::default(),
-            view,
-        ));
-        h.run();
+            archforge_uml::matches::Kind::Dependency,
+            st.by_uuid(line).unwrap(),
+            st.by_uuid(order_status).unwrap(),
+        );
+        assert_eq!(parallel.len(), 2, "{theme:?}: two parallel dependencies loaded");
         let (count, revision) = (dependencies(&h), h.state().session.as_ref().unwrap().revision());
         relate(&mut h, Relate::Dependency, from, to);
-        let several = "Several dependencies already join these two elements in this direction, so none was added.";
-        assert_eq!(h.state().canvas.notice.as_deref(), Some(several), "{theme:?}");
+        let offered = h.state().canvas.reuse.as_ref().map(|c| c.candidates.len());
+        assert_eq!((h.state().canvas.notice.as_deref(), offered), (None, Some(2)), "{theme:?}: both offered, nothing said");
         assert_eq!((dependencies(&h), edge_count(&h), h.state().session.as_ref().unwrap().revision()), (count, before + 2, revision), "{theme:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         // Refused, said, and nothing changes.
         let revision = h.state().session.as_ref().unwrap().revision();
         for (kind, from, to, why) in [

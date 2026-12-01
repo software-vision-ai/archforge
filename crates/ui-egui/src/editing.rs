@@ -1541,7 +1541,8 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
     }
 }
 
-/// Whether something open on the canvas holds its keys: an editor, a menu, something a notation
+/// Whether something open on the canvas holds its keys: an editor, a menu, the chooser among the
+/// relationships that join two elements already, which takes Escape itself, something a notation
 /// opened there ([`crate::notation_ui::NotationState::holds_keys`]), or a notation's menu that takes
 /// typing, Backspace, the arrows and Enter, as a picker filtered as it is typed does
 /// ([`crate::notation_ui::NotationState::menu_takes_keys`]).
@@ -1550,6 +1551,7 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
     c.rename.is_some()
         || c.note_edit.is_some()
         || c.menu.is_some()
+        || c.reuse.is_some()
         || shell.notation_states.holds_keys()
         || shell.notation_states.menu_takes_keys(shell.panels.menu)
 }

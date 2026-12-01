@@ -9197,6 +9197,11 @@ impl crate::kinds::DiagramKind for SketchKind {
         };
         self.asked(format!("connect {tool} {} {}", name(from).unwrap_or_default(), name(to).unwrap_or_default()));
     }
+    /// Writes down the candidate chosen in the chooser among existing relationships and how many it
+    /// listed.
+    fn reuse(&self, _: &mut crate::cx::Ctx, chooser: archforge_shell_api::relationship_reuse::Chooser, chosen: archforge_mof::Uuid) {
+        self.asked(format!("reuse {chosen} of {}", chooser.candidates.len()));
+    }
     /// Writes down the tool of a line dropped on empty canvas.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
         self.asked(format!("connect to new {tool}"));
@@ -9611,6 +9616,11 @@ impl crate::kinds::DiagramKind for OtherKind {
     fn connect(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: archforge_mof::Uuid) {
         other_asked("connect");
         sketch_call(format!("other: connect {tool}"));
+    }
+    /// Writes down `other: reuse`.
+    fn reuse(&self, _: &mut crate::cx::Ctx, _: archforge_shell_api::relationship_reuse::Chooser, _: archforge_mof::Uuid) {
+        other_asked("reuse");
+        sketch_call("other: reuse".to_string());
     }
     /// Writes down `other: connect to new`.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
@@ -10814,6 +10824,98 @@ fn sketch_drawn_harness(theme: ThemeKind) -> (Harness<'static, Shell>, String, S
     s.execute("sketch.class.rename", &serde_json::json!({ "class": customer.to_string(), "name": SKETCH_DRAWN })).unwrap();
     h.run();
     (h, d, a, b)
+}
+
+/// The canvas's chooser among the relationships that join two elements already, opened over the
+/// sketch's line from Customer to Party: each row shows its name, its ends and, under them, the
+/// lines of detail its kind gives, each a line taller, with what choosing it does, beside its node
+/// on the right, or on the left where the canvas has no room on the right; a row clicked
+/// hands the choice to the diagram's kind, the other kind asked nothing, and closes it. Escape
+/// closes it, selecting again what of the selection it opened over is left. It closes by itself
+/// once either node is off the diagram or the canvas shows another diagram. In light and dark.
+#[test]
+fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diagrams_kind() {
+    use archforge_shell_api::relationship_reuse::{Candidate, Chooser, ID};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, d, a, b, e) = sketch_harness();
+        h.state_mut().state.theme = theme;
+        let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+        let candidate = |id: archforge_mof::Uuid, name: &str, detail: Vec<String>, shown| Candidate {
+            id,
+            name: name.into(),
+            ends: ["From: Customer".into(), "To: Party".into()],
+            detail,
+            shown,
+        };
+        let (plain, detailed) = (parse(&e), parse(&d));
+        let chooser = Chooser {
+            title: "Choose one".into(),
+            candidates: vec![candidate(plain, "plain", Vec::new(), true), candidate(detailed, "detailed", vec!["Kind: special".into()], false)],
+            reason: None,
+            restore: Vec::new(),
+            diagram: parse(&d),
+            source: parse(&b),
+            target: parse(&a),
+        };
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        let what = format!("{theme:?}");
+        let texts = painted(&h);
+        let at = |t: &str| texts.iter().position(|x| x == t).unwrap_or_else(|| panic!("{what}: {t} painted: {texts:?}"));
+        assert!(at("Choose one") < at("plain") && at("plain") < at("Select"), "{what}");
+        assert!(at("detailed") < at("Add to diagram") && at("Add to diagram") < at("Kind: special"), "{what}: the detail after the row's name");
+        assert_eq!(texts.iter().filter(|t| *t == "From: Customer").count(), 2, "{what}: each row's ends");
+        let row = |h: &Harness<'static, Shell>, id: archforge_mof::Uuid| rect_of(h, &format!("{ID}.row.{id}"));
+        assert_eq!(row(&h, detailed).height() - row(&h, plain).height(), 17.0, "{what}: a line taller for its detail");
+        assert!(rect_of(&h, ID).contains(row(&h, detailed).center()), "{what}: inside the chooser");
+        let party = rect_of(&h, &format!("workspace.canvas.node.{a}"));
+        assert!(rect_of(&h, ID).left() > party.right() && rect_of(&h, ID).top() == party.top(), "{what}: beside Party, on its right");
+        // With no room on the right of its node, it stands on the node's left.
+        let canvas = rect_of(&h, "workspace.canvas");
+        h.state_mut().canvas.pan.x += canvas.right() - 40.0 - party.right();
+        h.run();
+        let party_now = rect_of(&h, &format!("workspace.canvas.node.{a}"));
+        assert!(rect_of(&h, ID).right() < party_now.left(), "{what}: beside Party, on its left, at the canvas's right edge");
+        h.state_mut().canvas.pan.x -= canvas.right() - 40.0 - party.right();
+        h.run();
+        // A row clicked: the choice goes to the diagram's kind, and the chooser closes.
+        let calls = sketch_calls().len();
+        let at = row(&h, detailed).center();
+        click(&mut h, at);
+        assert_eq!(h.state().canvas.reuse, None, "{what}: closed");
+        assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {detailed} of 2")], "{what}: the kind asked once");
+        // Escape closes it and selects again what was selected when it opened, of it what is left.
+        let party = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(crate::canvas::element_of(st, st.by_uuid(parse(&a)).unwrap(), archforge_diagram::node::ELEMENT).unwrap()).unwrap()
+        };
+        let gone = archforge_mof::Uuid::v7(1_761_690_000_000, [7; 10]);
+        h.state_mut().canvas.reuse = Some(Chooser { restore: vec![gone, party], ..chooser.clone() });
+        h.run();
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((h.state().canvas.reuse.as_ref(), selected_ids(&h), h.state().canvas.notice.as_deref()), (None, vec![party], None), "{what}");
+        // Over what is no node of its diagram, or once the canvas shows another diagram, it closes
+        // by itself.
+        for (source, diagram) in [(parse(&e), parse(&d)), (parse(&b), parse(&a))] {
+            h.state_mut().canvas.reuse = Some(Chooser { source, diagram, ..chooser.clone() });
+            h.run();
+            assert_eq!(h.state().canvas.reuse, None, "{what}: closed over {source} on {diagram}");
+        }
+        let other = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let package = s.doc().uuid(archforge_shell_api::editing::owner_of(s.doc(), s.doc().by_uuid(parse(&d)).unwrap()).unwrap()).unwrap();
+            s.execute("diagram.add", &serde_json::json!({ "kind": SKETCH, "element": package.to_string() })).unwrap().value["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        assert!(h.state().canvas.reuse.is_some(), "{what}: open over its diagram");
+        crate::canvas::open(h.state_mut(), parse(&other));
+        h.run();
+        assert_eq!(h.state().canvas.reuse, None, "{what}: closed once another diagram shows");
+    }
 }
 
 /// The elements selected, by id.

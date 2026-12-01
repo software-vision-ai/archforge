@@ -10,8 +10,9 @@
 //! the narrow context through which they reach the shell (`cx`), how a search or a
 //! filter matches what is typed (`search`), and the translations machinery (`i18n`), with which
 //! each crate registers its own catalogues. The shared controls the panels and a notation's screens
-//! draw are in `panels`, with the problems a selection shows (`problems`) and the key presses they
-//! take (`actions`). The screens registry's type is here (`screens`): the notations' screens parts
+//! draw are in `panels`, with the problems a selection shows (`problems`), the key presses they
+//! take (`actions`) and the canvas's chooser among the relationships that join two elements
+//! already (`relationship_reuse`). The screens registry's type is here (`screens`): the notations' screens parts
 //! the app registers, with the lists the shell reads made from them, so the shell knows the
 //! notations and diagram kinds it is given and no others. Behind the `testing` feature, the test
 //! context (`testing`) owns what the narrow context borrows, so a notation's screens are tested
@@ -31,6 +32,7 @@ pub mod menu_bar;
 pub mod notation_ui;
 pub mod panels;
 pub mod problems;
+pub mod relationship_reuse;
 pub mod screens;
 pub mod search;
 pub mod skill_tab;
