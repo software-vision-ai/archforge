@@ -341,6 +341,26 @@ fn the_dependency_tool_lists_its_diagram_and_nodes() {
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
 
+/// `uml.relationship.convert.preview` is listed to agents as `uml_relationship_convert_preview`
+/// (AR-708): the relationship and the kind it would become, one of the three, required, and the
+/// visibility, public or private, optional, as only an import takes it; a read-only query, which
+/// changes nothing.
+#[test]
+fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
+    let all = infos().unwrap();
+    let info = all.iter().find(|c| c["id"] == "uml.relationship.convert.preview").expect("in the command table");
+    let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["relationship", "target_kind", "visibility"]);
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_relationship_convert_preview").expect("listed as a tool");
+    let schema = &tool["inputSchema"];
+    assert_eq!(schema["required"], json!(["relationship", "target_kind"]));
+    assert_eq!(schema["properties"]["target_kind"]["enum"], json!(["dependency", "package_import", "package_merge"]));
+    assert_eq!(schema["properties"]["visibility"]["enum"], json!(["public", "private"]));
+    assert_eq!(tool["annotations"]["readOnlyHint"], true, "a query");
+}
+
 /// 400-3: `uml.package-import.set` is listed to agents as `uml_package_import_set`, the import
 /// required and every other field optional, its visibility public or private; and
 /// `uml_relationship_list` takes a `package` beside its `class`, neither required, as one of the

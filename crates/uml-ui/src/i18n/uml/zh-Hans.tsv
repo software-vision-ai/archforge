@@ -41,6 +41,12 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	此连接已存在：包访问 {import}。请选择现有的关系。
 str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	被导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
+str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	接收端是{what}，不是此模型中的包。包合并连接两个包；未做任何更改。
+str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	被合并端是{what}，不是此模型中的包。包合并连接两个包；未做任何更改。
+str		This relationship is a dependency already. Choose a package import or a package merge.	此关系已经是依赖。请选择包导入或包合并。
+str		This relationship is a package import already. Choose a dependency or a package merge.	此关系已经是包导入。请选择依赖或包合并。
+str		This relationship is a package merge already. Choose a dependency or a package import.	此关系已经是包合并。请选择依赖或包导入。
+str		A package import is public or private. Choose one of the two; nothing was changed.	包导入是公共或私有的。请选择其中之一；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。
