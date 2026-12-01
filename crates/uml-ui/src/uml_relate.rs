@@ -37,7 +37,7 @@ use archforge_shell_api::notation_ui::{NotationUi, Subject};
 use archforge_shell_api::panels::{
     Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
 };
-use archforge_shell_api::relationship_reuse::{Candidate, Chooser};
+use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End};
 use archforge_shell_api::widgets;
 
 /// What the Relationship tool draws.
@@ -567,11 +567,11 @@ fn candidate(store: &Store, c: &serde_json::Value) -> Option<Candidate> {
     let id = Uuid::parse(c.get("id")?.as_str()?)?;
     let name = c.get("name")?.as_str()?;
     let name = if name.is_empty() { unnamed(id) } else { name.to_string() };
-    let path = |key: &str| {
+    let end = |key: &str, label: String| {
         let end = store.by_uuid(Uuid::parse(c.get(key)?.as_str()?)?)?;
-        Some(end_parts(store, end).join(" › "))
+        Some(End { label, parts: end_parts(store, end) })
     };
-    let ends = [fmt(&tr("Client: {path}"), &[("path", &path("client")?)]), fmt(&tr("Supplier: {path}"), &[("path", &path("supplier")?)])];
+    let ends = [end("client", tr("Client"))?, end("supplier", tr("Supplier"))?];
     Some(Candidate { id, name, ends, detail: Vec::new(), shown: c.get("shown")?.as_bool()? })
 }
 

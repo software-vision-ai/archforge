@@ -54,6 +54,7 @@ str		This diagram shows {name} already.	Ce diagramme affiche déjà {name}.
 str	relationship reuse	Select	Sélectionner
 str		Add to diagram	Ajouter au diagramme
 str		{action}: {what}	{action} : {what}
+str		{end}: {path}	{end} : {path}
 str		That box is on another diagram.	Cette boîte est sur un autre diagramme.
 str		Give at least one box.	Indiquez au moins une boîte.
 str		Give at least one diagram, box or line.	Indiquez au moins un diagramme, une boîte ou une ligne.

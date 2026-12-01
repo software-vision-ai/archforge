@@ -53,6 +53,7 @@ str		This diagram shows {name} already.	This diagram shows {name} already.
 str	relationship reuse	Select	Select
 str		Add to diagram	Add to diagram
 str		{action}: {what}	{action}: {what}
+str		{end}: {path}	{end}: {path}
 str		That box is on another diagram.	That box is on another diagram.
 str		Give at least one box.	Give at least one box.
 str		Give at least one diagram, box or line.	Give at least one diagram, box or line.

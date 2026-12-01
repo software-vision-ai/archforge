@@ -5480,7 +5480,17 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
             let _ = h.get_by_label(&name);
         }
         let texts = painted(&h);
-        for text in ["Choose existing dependency", "Client: Commerce platform › Order", "Select", "Add to diagram", "uses", "ships"] {
+        for text in [
+            "Choose existing dependency",
+            "Client",
+            "Commerce platform › Order",
+            "Supplier",
+            "Commerce platform › Customer",
+            "Select",
+            "Add to diagram",
+            "uses",
+            "ships",
+        ] {
             assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
         }
         // Escape and a press outside close it, the selection put back, the press taking nothing.
@@ -5521,8 +5531,7 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         relate_from(&mut h, Relate::Dependency, from, to);
         let texts = painted(&h);
         let unnamed = format!("Unbenannte Abhängigkeit · {}", short(first));
-        for text in ["Vorhandene Abhängigkeit wählen", "Auswählen", "Zum Diagramm hinzufügen", "Lieferant: Commerce platform › Customer", &unnamed]
-        {
+        for text in ["Vorhandene Abhängigkeit wählen", "Auswählen", "Zum Diagramm hinzufügen", "Lieferant", &unnamed] {
             assert!(texts.iter().any(|t| t == text), "{theme:?}: {text} painted in German: {texts:?}");
         }
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);

@@ -47,8 +47,6 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contém {merged}, e um pacote não pode fundir um pacote contido nele. Escolha um pacote fora de {receiving}. Nada foi alterado.
 str		Choose existing dependency	Escolher uma dependência existente
 str		Unnamed dependency · {id}	Dependência sem nome · {id}
-str		Client: {path}	Cliente: {path}
-str		Supplier: {path}	Fornecedor: {path}
 str		No package is given. Give its id.	Não foi indicado nenhum pacote. Indique o seu identificador.
 str		{name} is not a package.	{name} não é um pacote.
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} não é um dos diagramas de {package}. Escolha um dos seus próprios diagramas de estrutura UML como diagrama predefinido.
