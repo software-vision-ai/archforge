@@ -458,7 +458,9 @@ pub fn field_inner(ui: &egui::Ui, field: Rect) -> Rect {
     )
 }
 
-/// A filled select showing `value`; a click opens or closes `menu`.
+/// A filled select showing `value`; a click, or Enter or Space on it, opens or closes `menu`. While
+/// the menu is open the select keeps the keyboard and the keys are the menu's: the arrows move its
+/// row, Enter picks it, Escape closes it.
 pub fn select_field_cx(
     cx: &mut Ctx,
     ui: &egui::Ui,
@@ -477,10 +479,25 @@ pub fn select_field_cx(
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     // Its label and what it shows, for assistive technology.
-    if control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}")).clicked() {
-        cx.panels.menu = if cx.panels.menu == Some(menu) { None } else { Some(menu) };
-    }
+    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}"));
+    select_pressed(cx, ui, &resp, menu);
     field
+}
+
+/// A select's press, `resp`: a click, or Enter or Space on it, opens or closes its `menu`, but for
+/// Enter while the menu is open, which is the menu's and picks the row the arrows reached. While the
+/// menu is open and the select holds the keyboard, the arrows and Escape stay with it: the arrows
+/// move the menu's row and never walk the keyboard to another control, and Escape closes the menu
+/// back onto the select. Once the menu is shut they move the keyboard again (AR-866).
+fn select_pressed(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, menu: MenuId) {
+    let open = cx.panels.menu == Some(menu);
+    if resp.clicked() && !(open && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+        cx.panels.menu = if open { None } else { Some(menu) };
+    }
+    // As the frame began: the toolkit draws the frame a press opens or closes the menu in again,
+    // and the press's release brings one more, before the next key.
+    let filter = egui::EventFilter { escape: open, horizontal_arrows: open, vertical_arrows: open, tab: false };
+    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
 }
 
 /// [`select_field_cx`] for a path of nested elements, its names from the top in `parts` (`Commerce
@@ -506,9 +523,7 @@ pub fn path_select_field_cx(
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {path}"));
     let resp = if path.is_empty() { resp } else { resp.on_hover_text(&path) };
-    if resp.clicked() {
-        cx.panels.menu = if cx.panels.menu == Some(menu) { None } else { Some(menu) };
-    }
+    select_pressed(cx, ui, &resp, menu);
     field
 }
 
