@@ -518,6 +518,16 @@ str		Dependency	Dépendance
 str		Package import	Importation de paquetage
 str		Package merge	Fusion de paquetages
 str		Package access	Accès au paquetage
+str		Package import «import»: from the importing package to the imported one, its members passed on	Importation de paquetage «import» : du paquetage importateur au paquetage importé, ses membres transmis
+str		Package access «access»: from the importing package to the imported one, its members kept to it	Accès au paquetage «access» : du paquetage importateur au paquetage importé, ses membres gardés pour lui
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	Ajouter une importation de paquetage
+str		Add package access	Ajouter un accès au paquetage
+str		A package import joins two packages, never a classifier	Une importation de paquetage joint deux paquetages, jamais un classificateur
+str		A package access joins two packages, never a classifier	Un accès au paquetage joint deux paquetages, jamais un classificateur
+str		Several imports join these two packages already; nothing was changed	Plusieurs importations joignent déjà ces deux paquetages ; rien n’a été modifié
+str		Choose an existing package	Choisissez un paquetage existant
 str		The other end has an aggregation already: only the part's end has one.	L'autre extrémité a déjà une agrégation : seule l'extrémité de la partie en a une.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Le tout d'une composition en admet un au plus : réglez d'abord la multiplicité de l'autre extrémité sur 1 ou 0..1.
 str		This end is a composition's whole, which allows one at most.	Cette extrémité est le tout d'une composition, qui en admet un au plus.
@@ -917,3 +927,5 @@ str	access	model.relate.realization	R
 str	access	model.relate.association-class	D
 str	access	model.relate.n-ary	S
 str	access	model.relate.template-binding	M
+str	access	model.relate.package-import	B
+str	access	model.relate.package-access	H

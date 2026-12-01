@@ -163,6 +163,7 @@ static MENU_ROWS: &[&[ModelRow]] = &[
     ],
     &[relation_row!("model.relate.realization", Realization), relation_row!("model.relate.association-class", AssociationClass)],
     &[relation_row!("model.relate.n-ary", NAry), relation_row!("model.relate.template-binding", TemplateBinding)],
+    &[relation_row!("model.relate.package-import", PackageImport), relation_row!("model.relate.package-access", PackageAccess)],
 ];
 
 impl DiagramKind for UmlKind {
