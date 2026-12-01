@@ -15,13 +15,15 @@
 //!    result type among conforming ones, and none is invented or chosen: it is unresolved;
 //! 6. other different types do not conform: a violation;
 //! 7. a type reference to no element is `merge.integrity.dangling-type`, a violation about the
-//!    element holding it, never an absent or unresolved type.
+//!    element holding it, never an absent or unresolved type. The transformation's walk reports it
+//!    for every typed element it meets, matched or owned by one.
 //!
 //! A type held inside a result's element without a result of its own, such as a nested classifier,
-//! has no rewrite yet (its owner's metatype rules key it), so its result type is unresolved too. A
-//! violation or a dangling type gives its result no type: the merge is refused. Each source's type
-//! read and each classifier's generalizations read spend one unit of the evaluation's budget, and
-//! reaching its cap fails the evaluation. The answer is the same in whatever order the store holds
+//! has no rewrite yet (its owner's metatype rules key it), so its result type is unresolved too,
+//! unless the types that have one already conflict, a violation. A violation or a dangling type
+//! gives its result no type: the merge is refused. Each source's type read, each classifier's
+//! generalizations read and each generalization followed spend one unit of the evaluation's budget,
+//! and reaching its cap fails the evaluation. The answer is the same in whatever order the store holds
 //! things: the results and their sources come sorted, and supertypes are compared as sets.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,8 +52,8 @@ pub enum ResultType {
     Unresolved(Box<[(Uuid, Option<Uuid>)]>),
 }
 
-/// Finds `merge.general.C6` and `merge.integrity.dangling-type` in the transformed merges of one
-/// receiving package, and gives each result's type by the index of its contributions: none for a
+/// Finds `merge.general.C6` in the transformed merges of one receiving package, whose walk found
+/// the dangling types, and gives each result's type by the index of its contributions: none for a
 /// result that is no typed element, whose type dangles or whose types do not conform. Findings go
 /// into `evaluation` in the results' order, before C5, which reads them.
 pub fn types(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<Vec<Option<ResultType>>, MatchingError> {
@@ -76,18 +78,14 @@ fn type_of(
     keyed: &BTreeMap<Uuid, &Arc<LocalKey>>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<ResultType>, MatchingError> {
-    let (mut sources, mut dangling) = (Vec::new(), false);
+    let mut sources = Vec::new();
     for &uuid in result.receiving.iter().chain(&result.merged) {
         evaluation.spend(1)?;
         let element = store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?;
-        let ty = store.get(element, typed_element::TYPE)?.as_ref();
-        if ty.is_some_and(|ty| !store.is_alive(ty)) {
-            dangling = true;
-            find(store, Rule::DanglingType, FindingStatus::Violation, &[(uuid, element)], evaluation);
-        }
-        sources.push((uuid, element, ty));
+        sources.push((uuid, element, store.get(element, typed_element::TYPE)?.as_ref()));
     }
-    if dangling {
+    // The transformation's walk has reported a dangling type.
+    if sources.iter().any(|&(_, _, ty)| ty.is_some_and(|ty| !store.is_alive(ty))) {
         return Ok(None);
     }
     let elements: Vec<(Uuid, Obj)> = sources.iter().map(|&(uuid, element, _)| (uuid, element)).collect();
@@ -95,14 +93,22 @@ fn type_of(
     if present.is_empty() {
         return Ok(Some(ResultType::Absent));
     }
-    let mapped: Option<BTreeSet<Target>> =
-        present.iter().map(|&ty| store.uuid(ty).map(|uuid| transformed.rewrites.get(&uuid).cloned())).collect::<Result<_, _>>()?;
-    let distinct = mapped.unwrap_or_default();
-    if distinct.len() == 1 && present.len() == sources.len() {
+    // The types with a rewrite, compared as their results, apart from those without one yet.
+    let (mut known, mut distinct, mut missing) = (Vec::new(), BTreeSet::new(), false);
+    for &ty in &present {
+        match transformed.rewrites.get(&store.uuid(ty)?) {
+            Some(target) => {
+                known.push(ty);
+                distinct.insert(target.clone());
+            }
+            None => missing = true,
+        }
+    }
+    if distinct.len() == 1 && !missing && present.len() == sources.len() {
         return Ok(distinct.into_iter().next().map(ResultType::Resolved));
     }
     let family = |ty: &Obj| store.class_of(*ty).is_ok_and(|c| [CLASS, DATA_TYPE].iter().any(|&f| store.universe().conforms(c, TypeRef::Class(f))));
-    if distinct.len() > 1 && !(present.iter().all(family) && common_supertype(store, &present, keyed, evaluation)?) {
+    if distinct.len() > 1 && !(known.iter().all(family) && common_supertype(store, &known, keyed, evaluation)?) {
         find(store, Rule::GeneralC6, FindingStatus::Violation, &elements, evaluation);
         return Ok(None);
     }
@@ -113,7 +119,8 @@ fn type_of(
 
 /// Whether the classifiers `types` have a common supertype: the sets of each of them with every
 /// classifier above it meet, a classifier compared as its result, or as itself when it is no
-/// result's source. Each classifier's generalizations are read once per type, at one unit.
+/// result's source. Each classifier's generalizations are read once per type, at one unit, and each
+/// generalization followed, to a classifier seen or not, costs one more.
 fn common_supertype(
     store: &Store,
     types: &[Obj],
@@ -123,14 +130,17 @@ fn common_supertype(
     let mut common: Option<BTreeSet<Target>> = None;
     for &ty in types {
         let (mut seen, mut work, mut above) = (BTreeSet::new(), vec![ty], BTreeSet::new());
+        seen.insert(ty);
         while let Some(at) = work.pop() {
-            if !seen.insert(at) {
-                continue;
-            }
             evaluation.spend(1)?;
             let uuid = store.uuid(at)?;
             above.insert(keyed.get(&uuid).map_or(Target::Authored(uuid), |&key| Target::Result(Arc::clone(key))));
-            work.extend(generals(store, at));
+            for general in generals(store, at) {
+                evaluation.spend(1)?;
+                if seen.insert(general) {
+                    work.push(general);
+                }
+            }
         }
         common = Some(match common {
             Some(common) => common.intersection(&above).cloned().collect(),

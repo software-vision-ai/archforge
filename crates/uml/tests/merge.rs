@@ -1191,8 +1191,8 @@ fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
     }
 }
 
-/// Sales (1) merges Shared (2), each with a class Amount and a class Tier, Sales also Order with
-/// Line nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
+/// Sales (1) merges Shared (2), which merges Extra (4); Sales and Shared each have a class Amount
+/// and a class Tier, Sales also Order with Line nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
 /// (both specializing Base), Plain (specializing itself, as a damaged model might), Bronze and Iron
 /// (specializing Sales's and Shared's Tier), and the interfaces Port and Plug, both specializing
 /// Socket; Ghost is held by nothing.
@@ -1200,6 +1200,7 @@ const TYPES: &[Part] = &[
     (PACKAGE, 1, "Sales", 0),
     (PACKAGE, 2, "Shared", 0),
     (PACKAGE, 3, "Lib", 0),
+    (PACKAGE, 4, "Extra", 0),
     (CLASS, 15, "Amount", 1),
     (CLASS, 17, "Tier", 1),
     (CLASS, 18, "Order", 1),
@@ -1221,8 +1222,24 @@ const TYPES: &[Part] = &[
 /// [`TYPES`] with the instance values `(n, package, name, type)` (type 0 for none), stored forwards
 /// or backwards, and Ghost then destroyed without its references, so a type of Ghost dangles.
 fn typed(values: &[(u8, u8, &'static str, u8)], reversed: bool) -> Store {
+    typed_with(values, &[], reversed)
+}
+
+/// [`typed`] with the attributes `(n, class, name, type)` too, each typed, added in the order given
+/// or in reverse.
+fn typed_with(values: &[(u8, u8, &'static str, u8)], attributes: &[(u8, u8, &str, u8)], reversed: bool) -> Store {
     let parts: Vec<Part> = TYPES.iter().copied().chain(values.iter().map(|&(n, holder, name, _)| (INSTANCE_VALUE, n, name, holder))).collect();
-    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let mut st = build(&parts, &[(40, 1, 2), (41, 2, 4)], &[], reversed);
+    let mut attributes = attributes.to_vec();
+    if reversed {
+        attributes.reverse();
+    }
+    for (n, owner, name, ty) in attributes {
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        st.push(obj(&st, owner), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    }
     let line = st.create_with_uuid(CLASS, id(19)).unwrap();
     st.set(line, named_element::NAME, Value::str("Line")).unwrap();
     st.push(obj(&st, 18), class::NESTED_CLASSIFIER, Value::Ref(line)).unwrap();
@@ -1320,9 +1337,10 @@ fn c6_different_classes_conform_by_a_common_supertype_none_invented() {
     let values = [(60, 1, "prize", 32), (70, 2, "prize", 33), (61, 1, "rank", 32), (71, 2, "rank", 30), (62, 1, "step", 38), (72, 2, "step", 39)];
     let st = typed(&values, false);
     let run = typed_run(&st, Checking::ProposedEdit);
-    // The 6 types read; Gold, Base, Silver and Base, Gold, Base and Base, Bronze, Tier, Iron and
-    // Tier walked up; and C5's one merge read.
-    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 11 + 1);
+    // The 6 types read; Gold, Base and Silver, Base walked up with one generalization each, Gold,
+    // Base and Base with one, and Bronze, Tier and Iron, Tier with one each: 10 classifiers and
+    // 6 generalizations; and C5's one merge read.
+    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 10 + 6 + 1);
     let mut expected = Vec::new();
     for ((a, ta), (b, tb), name) in [((60, 32), (70, 33), "prize"), ((61, 32), (71, 30), "rank"), ((62, 38), (72, 39), "step")] {
         let alternatives = Box::new([(id(a), Some(id(ta))), (id(b), Some(id(tb)))]);
@@ -1355,29 +1373,52 @@ fn c6_other_different_types_are_a_violation_that_dominates() {
 
 /// Case 7: a type reference to no element is the integrity error about the element holding it,
 /// matched or not, never an absent or unresolved type: it refuses an edit and makes a stored model
-/// invalid.
+/// invalid. An attribute owned by the copied class Order, no result of its own, is found too.
 #[test]
 fn c6_a_dangling_type_is_an_integrity_error_never_unresolved() {
-    let st = typed(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], false);
+    let st = typed_with(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], &[(80, 18, "ref", 37)], false);
     let run = typed_run(&st, Checking::ProposedEdit);
     assert_eq!((type_at(&run, &[60, 70]), type_at(&run, &[61])), (None, None));
     let expected = vec![
         found(Rule::DanglingType, FindingStatus::Violation, &[60], &["Sales::gone"]),
         found(Rule::DanglingType, FindingStatus::Violation, &[61], &["Sales::lost"]),
+        found(Rule::DanglingType, FindingStatus::Violation, &[80], &["Sales::Order::ref"]),
         c5(FindingStatus::Violation),
     ];
     assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, expected.clone()));
     let stored = typed_run(&st, Checking::StoredModel).2;
     assert_eq!((stored.outcome, stored.findings), (Outcome::InvalidStoredModel, expected));
+    // A dangling reference read costs what a live one does, and each path a step up per holder:
+    // gone and lost one to Sales, ref two to Order and Sales.
+    let mut alive = typed_with(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], &[(80, 18, "ref", 37)], false);
+    let ghost = alive.get(obj(&alive, 60), typed_element::TYPE).unwrap().as_ref().unwrap();
+    alive.apply_delta(&Delta(vec![Op::Create { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
+    assert_eq!(transformed(&st, 1).2, transformed(&alive, 1).2 + 4);
 }
 
 /// A type held inside a result's element without a result of its own, Line nested in Order, has no
-/// rewrite yet: its result type is unresolved, not taken as itself.
+/// rewrite yet: its result type is unresolved, not taken as itself, nor as Money beside it.
 #[test]
 fn c6_a_type_without_a_rewrite_yet_is_unresolved() {
-    let run = typed_run(&typed(&[(60, 1, "line", 19)], false), Checking::ProposedEdit);
+    let run = typed_run(&typed(&[(60, 1, "line", 19), (61, 1, "mix", 31), (71, 2, "mix", 19)], false), Checking::ProposedEdit);
     assert_eq!(type_at(&run, &[60]), Some(ResultType::Unresolved(Box::new([(id(60), Some(id(19)))]))));
-    assert_eq!(run.2.findings, vec![found(Rule::GeneralC6, FindingStatus::Unresolved, &[60], &["Sales::line"]), c5(FindingStatus::Unresolved)]);
+    assert_eq!(type_at(&run, &[61, 71]), Some(ResultType::Unresolved(Box::new([(id(61), Some(id(31))), (id(71), Some(id(19)))]))));
+    let expected = vec![
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[60], &["Sales::line"]),
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[61, 71], &["Sales::mix", "Shared::mix"]),
+        c5(FindingStatus::Unresolved),
+    ];
+    assert_eq!(run.2.findings, expected);
+}
+
+/// A type without a rewrite yet hides no conflict among the types that have one: Port and Plug in
+/// Sales and Shared beside Line in Extra are a violation, not unresolved.
+#[test]
+fn c6_a_type_without_a_rewrite_yet_hides_no_violation() {
+    let run = typed_run(&typed(&[(60, 1, "plug", 35), (70, 2, "plug", 36), (76, 4, "plug", 19)], false), Checking::ProposedEdit);
+    let c6 = found(Rule::GeneralC6, FindingStatus::Violation, &[60, 70, 76], &["Sales::plug", "Shared::plug", "Extra::plug"]);
+    assert_eq!(type_at(&run, &[60, 70, 76]), None);
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, vec![c6, c5(FindingStatus::Violation)]));
 }
 
 /// Every case at once: [`typed`]'s instance values for each.
@@ -1397,11 +1438,16 @@ const EVERY_CASE: [(u8, u8, &str, u8); 13] = [
     (67, 1, "line", 19),
 ];
 
-/// The same types, findings and work with everything stored in reverse.
+/// The same types, findings and work with everything stored in reverse, Order's attributes with a
+/// dangling type among them, so walked in another order.
 #[test]
 fn the_same_types_in_the_reversed_store_order() {
+    let attributes = [(80, 18, "ref", 37), (81, 18, "back", 37)];
     for checking in [Checking::ProposedEdit, Checking::StoredModel] {
-        assert_eq!(typed_run(&typed(&EVERY_CASE, true), checking), typed_run(&typed(&EVERY_CASE, false), checking));
+        assert_eq!(
+            typed_run(&typed_with(&EVERY_CASE, &attributes, true), checking),
+            typed_run(&typed_with(&EVERY_CASE, &attributes, false), checking)
+        );
     }
 }
 

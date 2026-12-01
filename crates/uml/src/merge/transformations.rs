@@ -15,12 +15,15 @@
 //! the results' context, which has no key, and the receiving package to itself; and a target
 //! outside the receiving package and the packages it merges to the authored target itself. A target
 //! held inside a result's element without a result of its own, such as a member, a nested
-//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it.
+//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it. A
+//! reference to no element has no rewrite either; a typed element's type that dangles so, matched
+//! or owned by a result's element, is `merge.integrity.dangling-type`, reported once the walk is
+//! done, in the order of the elements' UUIDs.
 //!
 //! The answer is the same in whatever order the store holds, adds or walks things: each object is
 //! walked once and each target looked up once, by UUID. Each object walked, each reference read and
-//! each step up from a target to its holders spends one unit of the evaluation's budget, and
-//! reaching its cap fails the evaluation. Nothing in the store is changed: the result is a value
+//! each step up from a target to its holders, or from a dangling type's element for its display
+//! path, spends one unit of the evaluation's budget, and reaching its cap fails the evaluation. Nothing in the store is changed: the result is a value
 //! built from it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,11 +31,13 @@ use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, Uuid, Value};
 
-use super::Evaluation;
 use super::contributions::{Contributions, contributions};
 use super::general::specialised;
-use super::matching::MatchingError;
+use super::matching::{MatchingError, name, shown};
+use super::{Evaluation, Rule};
 use crate::effective::LocalKey;
+use crate::findings::FindingStatus;
+use crate::typed_element;
 
 /// How a result is made from its elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +71,7 @@ pub struct Transformed {
 }
 
 /// The transformed merges of `receiving`, read at the evaluation's revision. Findings of the
-/// matching go into `evaluation`, which every step spends from.
+/// matching and of dangling types go into `evaluation`, which every step spends from.
 pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<Transformed, MatchingError> {
     let graph = contributions(store, receiving, evaluation)?;
     let (mut sources, mut made) = (BTreeMap::new(), Vec::with_capacity(graph.matched.len()));
@@ -84,7 +89,7 @@ pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>)
         });
     }
     let context = graph.matched.first().map(|root| root.receiving.iter().chain(&root.merged).copied().collect()).unwrap_or_default();
-    let mut rewrite = Rewrite { store, sources, context, receiving: store.uuid(receiving)?, found: BTreeMap::new() };
+    let mut rewrite = Rewrite { store, sources, context, receiving: store.uuid(receiving)?, found: BTreeMap::new(), dangling: BTreeMap::new() };
     let (mut seen, mut work) = (BTreeSet::new(), Vec::new());
     for &uuid in rewrite.sources.keys() {
         work.push(store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?);
@@ -94,25 +99,30 @@ pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>)
             rewrite.walk(at, &mut work, evaluation)?;
         }
     }
+    for (uuid, element) in rewrite.dangling {
+        let path = held_path(store, element, evaluation)?.into();
+        evaluation.find(Rule::DanglingType, FindingStatus::Violation, Box::new([uuid]), Box::new([path]));
+    }
     let rewrites = rewrite.found.into_iter().filter_map(|(uuid, target)| target.map(|target| (uuid, target))).collect();
     Ok(Transformed { contributions: graph, made, rewrites })
 }
 
 /// The rewrite under way: each result's sources with its key, the receiving package and the
-/// packages it merges, and each target looked up so far with its rewrite, none for one held inside
-/// a result's element.
+/// packages it merges, each target looked up so far with its rewrite, none for one held inside a
+/// result's element, and each typed element met whose type dangles, by UUID.
 struct Rewrite<'s> {
     store: &'s Store,
     sources: BTreeMap<Uuid, Arc<LocalKey>>,
     context: BTreeSet<Uuid>,
     receiving: Uuid,
     found: BTreeMap<Uuid, Option<Target>>,
+    dangling: BTreeMap<Uuid, Obj>,
 }
 
 impl Rewrite<'_> {
     /// Walks `at`, one unit: what it owns goes on `work`, and each target it refers to, one unit
     /// each, is looked up. The reference to its owner is where it sits, not a reference it holds,
-    /// and a reference to no element, a dangling one, has no rewrite: the integrity rules report it.
+    /// and a reference to no element, a dangling one, has no rewrite; a dangling type is noted.
     fn walk(&mut self, at: Obj, work: &mut Vec<Obj>, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         evaluation.spend(1)?;
         let (store, universe) = (self.store, self.store.universe());
@@ -122,12 +132,18 @@ impl Rewrite<'_> {
                 continue;
             }
             let values = if p.is_many() { store.list(at, prop)? } else { vec![store.get(at, prop)?] };
-            for target in values.iter().filter_map(Value::as_ref).filter(|&target| store.is_alive(target)) {
+            for target in values.iter().filter_map(Value::as_ref) {
                 if p.is_composite {
-                    work.push(target);
-                } else {
-                    evaluation.spend(1)?;
+                    if store.is_alive(target) {
+                        work.push(target);
+                    }
+                    continue;
+                }
+                evaluation.spend(1)?;
+                if store.is_alive(target) {
                     self.look_up(target, evaluation)?;
+                } else if prop == typed_element::TYPE {
+                    self.dangling.insert(store.uuid(at)?, at);
                 }
             }
         }
@@ -162,4 +178,17 @@ impl Rewrite<'_> {
         self.found.insert(uuid, rewrite);
         Ok(())
     }
+}
+
+/// The display path of `element`: the names of the elements holding it, from the top, and its own,
+/// joined by `::`, each without a name by its UUID. Each step up costs one unit.
+fn held_path(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<String, MatchingError> {
+    let (mut names, mut at) = (vec![shown(store, element, name(store, element)?)?], element);
+    while let Some((holder, _)) = store.container(at)? {
+        evaluation.spend(1)?;
+        names.push(shown(store, holder, name(store, holder)?)?);
+        at = holder;
+    }
+    names.reverse();
+    Ok(names.join("::"))
 }
