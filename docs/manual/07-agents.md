@@ -851,11 +851,38 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   so `status` is always `notFullyVerified`, never a clean result, and the one finding, `rule`
   `merge.unchecked` with `status` `unresolved`, names those rule groups under `unchecked`, with
   the ids of the merge and its two packages under `subjects` and their paths under `paths`. A merge
-  of two packages that one joins already is added again for now. Show it on a UML structure
+  that already makes the receiving package merge the merged package is reused, never repeated, as
+  an import is, once every check a new merge meets has passed: with one, it is returned and
+  selected (`"selected"`), with nothing changed and no undo step; with several, as a project from
+  an earlier version may hold, nothing changes and `id` is null (`"choiceRequired"`), so call again
+  with `existing` set to the id of the candidate to use; with none, the merge is added
+  (`"created"`). Every result keeps the fields above and adds `outcome` and `candidates`, each
+  candidate with its `id`, `name` (empty), `receiving_package`, `merged_package` and its `detail`,
+  the merge's current `status`. An `existing` that was removed or changed since, or never joined
+  the two, is refused under `existing`, naming the ids of those that join them now. The merge
+  commands take no diagram yet. Show it on a UML structure
   diagram with `diagram_connect`, from the receiving package's node to the merged package's, or
   with `diagram_connect_all`: a dashed line with an open arrow at the merged package, labelled
-  «merge», never translated, and with no name. A diagram shows a merge once. Changing, listing
-  and removing merges come in later versions.
+  «merge», never translated, and with no name. A diagram shows a merge once.
+  `uml_package_merge_set` changes the merge `relationship` in place, keeping its id: its
+  `receiving_package`, which then holds it instead, and its `merged_package`, each left out kept.
+  It needs `expected_revision` likewise, and the merge as changed is checked as a new one is,
+  the merge itself not counted in the cycle it would close: turning it the other way round is
+  allowed. A refusal names the parameter of the end that moved, or `relationship` when none did,
+  so a merge a project holds that breaks `merge.general.C1`, `C2` or `C3` is refused until a
+  change mends it. An end that stays and is no package of the model is refused under
+  `relationship` until that end is given as well. Moving it onto the two packages another merge
+  joins in the same direction is refused under `relationship`, naming that merge by its id and,
+  typed as `package merge`, by its packages as its line runs, Sales → Shared. It answers as
+  `uml_package_merge_add` does for a merge added, without `outcome` and `candidates`; its lines
+  follow its ends as an import's do, and a change of nothing adds no undo step.
+  `uml_relationship_list` given `package` lists its merges too, those it holds and those of it,
+  each with its `kind` `package_merge`, `receiving`, `merged` and `status`: `notFullyVerified`,
+  or `violations` for a merge a project holds that breaks `merge.general.C1`, `C2` or `C3`.
+  `element_remove` of a merge removes it alone, with its lines: both packages stay.
+  `element_remove` of a package removes, in the same step, the merges it holds and the merges
+  of it, and those of every package it takes along, never moving an end onto another package; a
+  package a removed package hands up keeps its merges. `relationships` counts them.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

@@ -715,10 +715,11 @@ fn held(store: &Store, pkg: Obj) -> Vec<Obj> {
 /// The relationships of one of `kinds`, or of a kind specializing one, that refer to any of
 /// `packages` through a stored reference, each once, in the order the packages are given (AR-698):
 /// a dependency or a usage whose client or supplier one of them is, say, or a package import that
-/// names one of them as its imported package or as its importing namespace (AR-592). Of what a
-/// package holds only its imports are among them: the package refers to the rest through a
+/// names one of them as its imported package or as its importing namespace (AR-592), or a package
+/// merge that names one of them as its merged or its receiving package (AR-611). Of what a package
+/// holds only its imports and merges are among them: the package refers to the rest through a
 /// composite property, and nothing the rest stores refers back to the package. Removing packages
-/// takes these along (AR-698, AR-592); AR-611 calls it with its own kinds.
+/// takes these along (AR-698, AR-592, AR-611).
 pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[ClassId]) -> Vec<Obj> {
     let of_kind = |c: ClassId| kinds.iter().any(|k| store.universe().conforms(c, archforge_mof::TypeRef::Class(*k)));
     let (mut out, mut seen) = (Vec::new(), std::collections::BTreeSet::new());
@@ -731,10 +732,11 @@ pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[Cla
 }
 
 /// The relationships at the packages that go when `objs` are removed ([`incident_to_packages`]):
-/// each dependency whose client or supplier is such a package (AR-698), and each package import
-/// such a package holds or imports (AR-592), never retargeted. Such a package is one among `objs`,
-/// or one that something among them other than a nested package takes along, a package with no
-/// parent say; a nested package hands up the packages it holds, and they keep their imports. Such
+/// each dependency whose client or supplier is such a package (AR-698), each package import such a
+/// package holds or imports (AR-592), and each package merge such a package holds or is merged by
+/// (AR-611), never retargeted. Such a package is one among `objs`, or one that something among them
+/// other than a nested package takes along, a package with no parent say; a nested package hands
+/// up the packages it holds, and they keep their imports and merges. Such
 /// a package is one of any kind specializing Package, a profile among them, as a loaded document
 /// may import one or depend on it. Each once, those at a package named first. Worked out on the
 /// model as it is, so the checks before anything goes know them: the stereotype applications on
@@ -752,7 +754,7 @@ pub fn at_packages_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let any_package =
         |o: Obj| store.is_alive(o) && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, archforge_mof::TypeRef::Class(PACKAGE)));
     let packages: Vec<Obj> = objs.iter().chain(&taken).copied().filter(|o| any_package(*o)).collect();
-    incident_to_packages(store, &packages, &[crate::DEPENDENCY, crate::PACKAGE_IMPORT])
+    incident_to_packages(store, &packages, &[crate::DEPENDENCY, crate::PACKAGE_IMPORT, crate::PACKAGE_MERGE])
 }
 
 /// What goes along when `objs` are removed, beside what they hold, worked out on the model as it is
@@ -931,7 +933,8 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// applications, never moving such an end onto another element, while a nested package hands up
 /// those it holds whose ends both stay (AR-698, [`incident_to_packages`]); such a package takes its
 /// own imports and the imports of it along too, never retargeting one, while a package handed up
-/// keeps its imports and an import removed alone leaves both its packages (AR-592); a member's type that goes is
+/// keeps its imports and an import removed alone leaves both its packages (AR-592), and so are its
+/// merges and the merges of it (AR-611); a member's type that goes is
 /// dropped from what had it, and so is a default that is a literal that goes (AR-126), as the
 /// property's own type would be. An element a constraint names leaves the constraint's elements, and
 /// a constraint left naming none goes too, in the same step (AR-133,
@@ -972,6 +975,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::STEREOTYPE,
         crate::TEMPLATE_BINDING,
         crate::PACKAGE_IMPORT,
+        crate::PACKAGE_MERGE,
     ];
     // Template parameters a binding stands in the way of stay: one it substitutes, or a template's
     // last while a binding names its signature (AR-130). A template going too takes its parameters

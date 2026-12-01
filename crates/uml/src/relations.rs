@@ -1440,6 +1440,14 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
             "imported": to,
             "visibility": crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| json!(v.literal())),
         }),
+        // A package merge goes by its two packages and its current validation status (AR-611).
+        Some(c) if c == crate::PACKAGE_MERGE => json!({
+            "id": id(r),
+            "kind": "package_merge",
+            "receiving": from,
+            "merged": to,
+            "status": crate::package_relationships::merge_status(store, r),
+        }),
         _ => json!({ "id": id(r), "kind": "dependency", "name": name_of(store, r), "client": from, "supplier": to }),
     };
     if let Some(fields) = out.as_object_mut() {
@@ -1451,7 +1459,8 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
 
 /// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
 /// data type or a primitive type, given as `class`, or a package, given as `package`: its imports
-/// either way and its dependencies (AR-590); exactly one of the two is given. Each comes with UML's
+/// either way and its dependencies (AR-590), and its merges either way (AR-611); exactly one of the
+/// two is given. Each comes with UML's
 /// findings about it, read at the revision the call runs on from the thread's one findings source,
 /// which collects once for a state (400-10a2).
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
@@ -1616,7 +1625,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "class: string?; the class's, interface's, enumeration's, data type's, primitive type's or association class's id; give it or package, not both\n",
-                "package: string?; a package's id, to list its imports, those it holds and those that import it, and its dependencies either way; give it or class, not both"
+                "package: string?; a package's id, to list its imports, those it holds and those that import it, its merges, those it holds and those that merge it, and its dependencies either way; give it or class, not both"
             ),
             has_related,
             relationship_list
