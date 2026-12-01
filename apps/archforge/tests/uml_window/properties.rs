@@ -1918,6 +1918,165 @@ fn a_refused_visibility_change_is_said_under_the_select() {
     }
 }
 
+/// A model for a classifier's and a package's Visibility (400-17b), Properties open at `panel` wide
+/// in `language`: the package Sales holding the class Order, whose attribute `count : Integer`
+/// makes the built-in type Integer. Gives the harness, Sales and Order.
+fn visibility_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'static, Shell>, [String; 2]) {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let sales = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+    let order = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": sales, "name": "Order" }));
+    owning_path_made(&mut h, "uml.attribute.add", serde_json::json!({ "class": order, "name": "count", "type": "Integer" }));
+    h.state_mut().state.language = language.into();
+    h.state_mut().state.panel_width = panel;
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    select_dependency(&mut h, &order);
+    (h, [sales, order])
+}
+
+/// A classifier's or a package's visibility in the model (400-17b).
+fn packaged_visibility(h: &Harness<'static, Shell>, element: &str) -> Option<archforge_uml::VisibilityKind> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    archforge_uml::commands::packaged_visibility(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap())
+}
+
+/// Picks the row `row` of the Visibility menu `id` with the pointer, and draws the frames it starts.
+fn pick_packaged_visibility(h: &mut Harness<'static, Shell>, id: &str, row: usize) {
+    let at = rect_of(h, id).center();
+    click(h, at);
+    let at = rect_of(h, &format!("{id}.{row}")).center();
+    click(h, at);
+    h.run();
+}
+
+/// A classifier's and a package's Visibility in Properties (400-17b), in English and German, light
+/// and dark, wide and at their narrowest: under the classifier's name and owner, and under the
+/// package's Parent package, the whole row wide, it says Public, and its menu offers Public and
+/// Private; a built-in type has none, as it keeps its own.
+#[test]
+fn a_classifier_and_a_package_show_their_visibility() {
+    use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
+    let words = [("en", ["Visibility", "Public", "Private"]), ("de", ["Sichtbarkeit", "Öffentlich", "Privat"])];
+    for (language, [label, public, private]) in words {
+        in_both_appearances(|theme| {
+            for panel in [420.0, 240.0] {
+                let (mut h, [sales, _]) = visibility_sample(theme, panel, language);
+                let at = format!("{language} {theme:?} {panel}");
+                for (id, beside, sibling) in
+                    [(CLASS_VISIBILITY_ID, "workspace.properties.name", "workspace.properties.class.owner"), (PACKAGE_VISIBILITY_ID, "", "")]
+                {
+                    if id == PACKAGE_VISIBILITY_ID {
+                        select_dependency(&mut h, &sales);
+                    }
+                    let found = ids(&h);
+                    assert!(found.contains(&id.to_string()), "{at}: {id} in {found:?}");
+                    assert!(!found.contains(&format!("{id}.refusal")), "{at}: nothing refused");
+                    assert_eq!(lines_in(&h, id), [public.to_string()], "{at}: {id}");
+                    assert!(painted(&h).iter().any(|t| t == label), "{at}: {label}");
+                    // The whole row: from the name's left to the owner's right, or the parent's.
+                    let field = rect_of(&h, id);
+                    let (left, right) = match beside {
+                        "" => (rect_of(&h, "workspace.properties.package.parent").left(), rect_of(&h, "workspace.properties.package.parent").right()),
+                        _ => (rect_of(&h, beside).left(), rect_of(&h, sibling).right()),
+                    };
+                    assert_eq!((field.left(), field.right()), (left, right), "{at}: {id} the row wide");
+                    let above = if beside.is_empty() { "workspace.properties.package.parent" } else { sibling };
+                    assert!(field.top() > rect_of(&h, above).bottom(), "{at}: {id} under {above}");
+                    let at_field = field.center();
+                    click(&mut h, at_field);
+                    assert_eq!(h.state().panels.menu, Some(uml_state::menus::PACKAGED_VISIBILITY), "{at}: {id}'s menu");
+                    // Each row's words, over what the panel shows under the menu.
+                    for (row, word, not) in [(0, public, private), (1, private, public)] {
+                        let shown = lines_in(&h, &format!("{id}.{row}"));
+                        assert!(shown.iter().any(|t| t == word) && !shown.iter().any(|t| t == not), "{at}: {id}.{row} {shown:?}");
+                    }
+                    assert!(!ids(&h).contains(&format!("{id}.2")), "{at}: two rows");
+                    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                    assert_eq!(h.state().panels.menu, None, "{at}: Escape closes {id}'s menu");
+                }
+                // The built-in type Integer, made by Order's attribute, keeps its own.
+                select_named(&mut h, archforge_uml::PRIMITIVE_TYPE, "Integer");
+                assert!(!ids(&h).contains(&CLASS_VISIBILITY_ID.to_string()), "{at}: none for a built-in type");
+            }
+            archforge_ui_egui::i18n::set_language("en");
+        });
+    }
+}
+
+/// A classifier's and a package's Visibility changed in Properties (400-17b), light and dark: the
+/// visibility it has already, chosen again, changes nothing; Private makes it private, in the model
+/// and in the select, in one undo step, which brings Public back.
+#[test]
+fn changing_a_classifiers_or_a_packages_visibility_is_one_undo_step() {
+    use archforge_uml::VisibilityKind::{Private, Public};
+    use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
+    in_both_appearances(|theme| {
+        let (mut h, [sales, order]) = visibility_sample(theme, 420.0, "en");
+        for (id, element, label) in [(CLASS_VISIBILITY_ID, &order, "Set classifier"), (PACKAGE_VISIBILITY_ID, &sales, "Set package")] {
+            select_dependency(&mut h, element);
+            let before = revision(&h);
+            let last = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
+            pick_packaged_visibility(&mut h, id, 0);
+            assert_eq!((revision(&h), packaged_visibility(&h, element)), (before, Some(Public)), "{theme:?} {id}: Public again changes nothing");
+            pick_packaged_visibility(&mut h, id, 1);
+            assert_eq!(packaged_visibility(&h, element), Some(Private), "{theme:?} {id}");
+            assert_eq!(lines_in(&h, id), ["Private"], "{theme:?} {id}");
+            assert!(!ids(&h).contains(&format!("{id}.refusal")), "{theme:?} {id}: nothing refused");
+            let s = h.state_mut().session.as_mut().unwrap();
+            assert_eq!(s.undo_label(), Some(label), "{theme:?} {id}");
+            s.undo().unwrap();
+            assert_eq!(s.undo_label().map(str::to_string), last, "{theme:?} {id}: one step");
+            h.run();
+            assert_eq!(packaged_visibility(&h, element), Some(Public), "{theme:?} {id}: undone");
+            assert_eq!(lines_in(&h, id), ["Public"], "{theme:?} {id}");
+        }
+    });
+}
+
+/// A classifier's and a package's change of visibility refused while the model cannot be changed
+/// (400-17b): the reason is said under the select, in English and German, light and dark, and
+/// nothing changes; it goes once the selection moves on, and a change taken clears it.
+#[test]
+fn a_refused_change_of_a_classifiers_or_a_packages_visibility_is_said_under_it() {
+    use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
+    let refused = [
+        ("en", "The model cannot be changed at the moment; nothing was changed."),
+        ("de", "Das Modell kann gerade nicht geändert werden; nichts wurde geändert."),
+    ];
+    for (language, said) in refused {
+        in_both_appearances(|theme| {
+            let (mut h, [sales, order]) = visibility_sample(theme, 420.0, language);
+            for (id, element, other) in [(CLASS_VISIBILITY_ID, &order, &sales), (PACKAGE_VISIBILITY_ID, &sales, &order)] {
+                let at = format!("{language} {theme:?} {id}");
+                select_dependency(&mut h, element);
+                h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+                let before = revision(&h);
+                pick_packaged_visibility(&mut h, id, 1);
+                let refusal = format!("{id}.refusal");
+                assert!(ids(&h).contains(&refusal), "{at}: the refusal's id");
+                assert!(lines_in(&h, &refusal).iter().any(|t| t == said), "{at}: {:?}", lines_in(&h, &refusal));
+                assert!(rect_of(&h, &refusal).top() > rect_of(&h, id).bottom(), "{at}: under the select");
+                assert_eq!(
+                    (revision(&h), packaged_visibility(&h, element)),
+                    (before, Some(archforge_uml::VisibilityKind::Public)),
+                    "{at}: nothing changed"
+                );
+                // The refusal goes once the selection moves on, and stays gone on the way back.
+                select_dependency(&mut h, other);
+                select_dependency(&mut h, element);
+                assert!(!ids(&h).contains(&refusal), "{at}: the refusal went with the selection");
+                // Refused again, then taken: the change clears it.
+                pick_packaged_visibility(&mut h, id, 1);
+                assert!(ids(&h).contains(&refusal), "{at}: refused again");
+                h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+                pick_packaged_visibility(&mut h, id, 1);
+                assert!(!ids(&h).contains(&refusal), "{at}: a change taken clears it");
+                assert_eq!(packaged_visibility(&h, element), Some(archforge_uml::VisibilityKind::Private), "{at}");
+            }
+            archforge_ui_egui::i18n::set_language("en");
+        });
+    }
+}
+
 /// A model for a dependency's Properties (R1), Properties open at `panel` wide: the packages Sales,
 /// Shared and Legacy under the root, and a class CurrencyConverter in both Shared and Legacy; the
 /// dependency of Sales on Shared's CurrencyConverter, and of that class on Legacy's namesake. Gives

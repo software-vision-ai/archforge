@@ -341,7 +341,7 @@ pub fn bounded_path_up(leaf: Obj, mut name: impl FnMut(Obj) -> String, mut up: i
 
 /// The path of the package `o` in `store`, bounded ([`bounded_path_up`]): the names of the
 /// packages it sits in and its own, each without a name by its id.
-fn bounded_path_of(store: &Store, o: Obj) -> Box<str> {
+pub(crate) fn bounded_path_of(store: &Store, o: Obj) -> Box<str> {
     bounded_path_up(o, |p| crate::applications::name_or_id(store, p), |p| crate::commands::package_of(store, p))
 }
 
@@ -388,7 +388,7 @@ fn merge_violation(store: &Store, (key, rule): (&str, &'static str), route: &[Ob
 /// over every merge but `except`, the one checked when it is stored already; the merged package
 /// holding the receiving one (C2); or the receiving package holding the merged one (C3), at any
 /// depth ([`Store::contains`]).
-fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), except: Option<Obj>, key: &str) -> Option<CommandError> {
+pub(crate) fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), except: Option<Obj>, key: &str) -> Option<CommandError> {
     if let Some(back) = merge_route(store, merged, receiving, except) {
         let route: Vec<Obj> = std::iter::once(receiving).chain(back).collect();
         let said = |r: &str| format!("the merge would close a cycle of merges, {r}; a package never merges itself, directly or through others");
@@ -408,7 +408,7 @@ fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), except: Option<
 /// The status a merge answered by [`merge_answer`] has: not fully verified, as agents read
 /// [`crate::effective::Status::NotFullyVerified`], until the rules about what its packages hold
 /// are checked.
-const UNVERIFIED: &str = "notFullyVerified";
+pub(crate) const UNVERIFIED: &str = "notFullyVerified";
 
 /// The current validation status of the stored merge `m`, as agents read it: `violations`
 /// ([`crate::effective::Status::Violations`]) when it breaks a merge rule about its two packages
@@ -423,20 +423,24 @@ pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
     }
 }
 
+/// The one finding a merge from `receiving` to `merged` has while the rules about what the packages
+/// hold are not checked yet: unresolved, naming them under `unchecked`, about the merge `m`, when
+/// there is one already, and its two packages, with their paths, each bounded
+/// ([`bounded_path_of`]); a merge only previewed (AR-708) has no id yet, so its packages alone.
+pub(crate) fn unchecked_finding(store: &Store, m: Option<Obj>, receiving: Obj, merged: Obj) -> R {
+    let [r, g] = [receiving, merged].map(|o| bounded_path_of(store, o).into_string());
+    let subjects = m.into_iter().chain([receiving, merged]).map(|o| uuid_of(store, o)).collect::<Result<Vec<String>, CommandError>>()?;
+    let paths = if m.is_some() { vec![format!("{r}{ARROW}{g}"), r, g] } else { vec![r, g] };
+    Ok(json!({ "rule": MERGE_UNCHECKED, "status": "unresolved", "subjects": subjects, "paths": paths, "unchecked": UNCHECKED_MERGE_RULES }))
+}
+
 /// The merge's answer: its id, its two packages, its status, `notFullyVerified`
 /// ([`crate::effective::Status::NotFullyVerified`] as agents read it), and its findings, all of
 /// them and their `total`: the one finding, unresolved, that the rules about what the packages
-/// hold are not checked yet, naming them under `unchecked`, about the merge and its two packages,
-/// with their paths, each bounded ([`bounded_path_of`]). A merge is never said to have no violations until they are.
+/// hold are not checked yet ([`unchecked_finding`]). A merge is never said to have no violations
+/// until they are.
 fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
-    let [r, g] = [receiving, merged].map(|o| bounded_path_of(store, o).into_string());
-    let finding = json!({
-        "rule": MERGE_UNCHECKED,
-        "status": "unresolved",
-        "subjects": [uuid_of(store, m)?, uuid_of(store, receiving)?, uuid_of(store, merged)?],
-        "paths": [format!("{r}{ARROW}{g}"), r, g],
-        "unchecked": UNCHECKED_MERGE_RULES,
-    });
+    let finding = unchecked_finding(store, Some(m), receiving, merged)?;
     Ok(json!({
         "id": uuid_of(store, m)?,
         "receiving_package": uuid_of(store, receiving)?,

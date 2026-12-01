@@ -883,6 +883,36 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `element_remove` of a package removes, in the same step, the merges it holds and the merges
   of it, and those of every package it takes along, never moving an end onto another package; a
   package a removed package hands up keeps its merges. `relationships` counts them.
+- **Converting a relationship, previewed**: `uml_relationship_convert_preview` says what
+  converting the ordinary dependency, package import or package merge `relationship` to
+  `target_kind`, `dependency`, `package_import` or `package_merge`, would do, and changes nothing:
+  it is a query, with no undo step and no new revision. A usage or another specialised dependency,
+  and a dependency of several clients or suppliers, is no relationship it takes. The direction is
+  kept: the client, the importing package and the receiving package stand for one another, and so
+  do the supplier, the imported package and the merged package. `ends` gives each end's `id`, its
+  `path`, the `role` it has and the role it `becomes`. A relationship is never converted to the
+  kind it is (refused under `target_kind`, typed `SameKind`). An import and a merge join two
+  packages of the model only, so a dependency with a class or another classifier at either end is
+  refused under `target_kind` as the wrong end of the new kind, naming the end by its role. An
+  import needs `visibility`, `public` or `private`, which is never assumed: left out it is refused
+  (`VisibilityNeeded`); a dependency and a merge take none here, and one given is refused. A
+  merge meets the merge rules about its two packages, refused as `uml_package_merge_add` refuses
+  them (`merge.general.C1`, `C2`, `C3`). `final` gives the new relationship's fields: its `owner`,
+  the end drawn from (the client's package for a dependency whose client is a classifier); a new
+  dependency's `name` (empty), `name_expression` (null) and `visibility` (`public`, as
+  `uml_dependency_add` leaves one); an import's `visibility`; a merge has none. `removed` lists the
+  fields the old relationship has and the new kind has not, each with its `value`: a dependency's
+  `name` when it has one, its `name_expression` by its id, and its own `visibility`; an import's
+  `visibility`. `losses` says what it stops doing, each by its `loss` code and a fixed English
+  sentence under `said`, never as a list of members: `importAvailability`, the imported members no
+  longer available in the importing package, and for a public import `importReexport`, no longer
+  passed on; `mergeContribution`, the merged package's contents no longer taken in, though no member
+  is deleted. A dependency loses nothing beyond its fields. `validation` gives `status`, `total`
+  and `findings`: `noViolations` for a dependency or an import, and for a merge `notFullyVerified`
+  with the one finding `merge.unchecked`, as `uml_package_merge_add` answers, its `subjects` and
+  `paths` the two packages. `token` holds the `history` and `revision` the preview read and a
+  `digest` of everything else it says, so the same preview has the same digest and any change to
+  what it says gives another.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

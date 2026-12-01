@@ -1484,6 +1484,7 @@ workspace-packages	button	workspace.panel.collapse
 workspace-packages	field	workspace.properties.description
 workspace-packages	field	workspace.properties.name
 workspace-packages	select	workspace.properties.package.parent
+workspace-packages	select	workspace.properties.package.visibility
 workspace-packages	select	workspace.properties.package.defaultDiagram
 workspace-packages	button	workspace.properties.package.profiles.add
 workspace-packages	button	workspace.properties.constraints.add
@@ -1610,6 +1611,7 @@ workspace-package-parent	button	workspace.panel.collapse
 workspace-package-parent	field	workspace.properties.description
 workspace-package-parent	field	workspace.properties.name
 workspace-package-parent	select	workspace.properties.package.parent
+workspace-package-parent	select	workspace.properties.package.visibility
 workspace-package-parent	select	workspace.properties.package.defaultDiagram
 workspace-package-parent	button	workspace.properties.package.profiles.add
 workspace-package-parent	button	workspace.properties.constraints.add
@@ -1680,6 +1682,7 @@ workspace-package-default	button	workspace.panel.collapse
 workspace-package-default	field	workspace.properties.description
 workspace-package-default	field	workspace.properties.name
 workspace-package-default	select	workspace.properties.package.parent
+workspace-package-default	select	workspace.properties.package.visibility
 workspace-package-default	select	workspace.properties.package.defaultDiagram
 workspace-package-default	menu-item	workspace.properties.package.defaultDiagram.0
 workspace-package-default	menu-item	workspace.properties.package.defaultDiagram.1
@@ -1746,6 +1749,7 @@ workspace-package-top	button	workspace.panel.collapse
 workspace-package-top	field	workspace.properties.description
 workspace-package-top	field	workspace.properties.name
 workspace-package-top	select	workspace.properties.package.parent
+workspace-package-top	select	workspace.properties.package.visibility
 workspace-package-top	select	workspace.properties.package.defaultDiagram
 workspace-package-top	button	workspace.properties.package.profiles.add
 workspace-package-top	button	workspace.properties.constraints.add
@@ -2093,6 +2097,7 @@ workspace-package-default-fix	button	workspace.panel.collapse
 workspace-package-default-fix	field	workspace.properties.description
 workspace-package-default-fix	field	workspace.properties.name
 workspace-package-default-fix	select	workspace.properties.package.parent
+workspace-package-default-fix	select	workspace.properties.package.visibility
 workspace-package-default-fix	select	workspace.properties.package.defaultDiagram
 workspace-package-default-fix	button	workspace.properties.package.defaultDiagram.choose
 workspace-package-default-fix	button	workspace.properties.package.defaultDiagram.new
@@ -3358,6 +3363,7 @@ workspace-class-members	button	workspace.panel.collapse
 workspace-class-members	field	workspace.properties.description
 workspace-class-members	field	workspace.properties.name
 workspace-class-members	select	workspace.properties.class.owner
+workspace-class-members	select	workspace.properties.class.visibility
 workspace-class-members	check	workspace.properties.class.abstract
 workspace-class-members	check	workspace.properties.classifier.isFinalSpecialization
 workspace-class-members	check	workspace.properties.element.isLeaf
@@ -3368,9 +3374,6 @@ workspace-class-members	row	workspace.properties.attribute.019a2bc3-2280-7000-80
 workspace-class-members	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-00008000000d.edit
 workspace-class-members	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-00008000000e
 workspace-class-members	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-00008000000e.edit
-workspace-class-members	button	workspace.properties.operations.add
-workspace-class-members	row	workspace.properties.operation.019a2bc3-2280-7000-8000-00008000000f
-workspace-class-members	button	workspace.properties.operation.019a2bc3-2280-7000-8000-00008000000f.edit
 workspace-class-members	divider	workspace.panel.resize
 workspace-class-members	tab	workspace.panels.agent
 workspace-class-members	tab	workspace.panels.appearance
@@ -3537,6 +3540,7 @@ workspace-inline-member	button	workspace.panel.collapse
 workspace-inline-member	field	workspace.properties.description
 workspace-inline-member	field	workspace.properties.name
 workspace-inline-member	select	workspace.properties.class.owner
+workspace-inline-member	select	workspace.properties.class.visibility
 workspace-inline-member	check	workspace.properties.class.abstract
 workspace-inline-member	check	workspace.properties.classifier.isFinalSpecialization
 workspace-inline-member	check	workspace.properties.element.isLeaf
@@ -3546,7 +3550,6 @@ workspace-inline-member	button	workspace.properties.attributes.add
 workspace-inline-member	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-000080000019
 workspace-inline-member	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-000080000019.edit
 workspace-inline-member	button	workspace.properties.operations.add
-workspace-inline-member	button	workspace.properties.constraints.add
 workspace-inline-member	divider	workspace.panel.resize
 workspace-inline-member	tab	workspace.panels.agent
 workspace-inline-member	tab	workspace.panels.appearance
@@ -3968,6 +3971,7 @@ workspace-interface	button	workspace.panel.collapse
 workspace-interface	field	workspace.properties.description
 workspace-interface	field	workspace.properties.name
 workspace-interface	select	workspace.properties.class.owner
+workspace-interface	select	workspace.properties.class.visibility
 workspace-interface	check	workspace.properties.classifier.isFinalSpecialization
 workspace-interface	check	workspace.properties.element.isLeaf
 workspace-interface	button	workspace.properties.class.nested.add
@@ -3978,8 +3982,6 @@ workspace-interface	button	workspace.properties.attribute.019a2bc3-2280-7000-800
 workspace-interface	button	workspace.properties.operations.add
 workspace-interface	row	workspace.properties.operation.019a2bc3-2280-7000-8000-00000000000c
 workspace-interface	button	workspace.properties.operation.019a2bc3-2280-7000-8000-00000000000c.edit
-workspace-interface	row	workspace.properties.operation.019a2bc3-2280-7000-8000-000000000010
-workspace-interface	button	workspace.properties.operation.019a2bc3-2280-7000-8000-000000000010.edit
 workspace-interface	divider	workspace.panel.resize
 workspace-interface	tab	workspace.panels.agent
 workspace-interface	tab	workspace.panels.appearance
@@ -4047,6 +4049,7 @@ workspace-enumeration	button	workspace.panel.collapse
 workspace-enumeration	field	workspace.properties.description
 workspace-enumeration	field	workspace.properties.name
 workspace-enumeration	select	workspace.properties.class.owner
+workspace-enumeration	select	workspace.properties.class.visibility
 workspace-enumeration	check	workspace.properties.classifier.isFinalSpecialization
 workspace-enumeration	check	workspace.properties.element.isLeaf
 workspace-enumeration	button	workspace.properties.literals.add
@@ -4127,6 +4130,7 @@ workspace-data-type	button	workspace.panel.collapse
 workspace-data-type	field	workspace.properties.description
 workspace-data-type	field	workspace.properties.name
 workspace-data-type	select	workspace.properties.class.owner
+workspace-data-type	select	workspace.properties.class.visibility
 workspace-data-type	check	workspace.properties.classifier.isFinalSpecialization
 workspace-data-type	check	workspace.properties.element.isLeaf
 workspace-data-type	button	workspace.properties.class.templateParameters.add
@@ -4201,6 +4205,7 @@ workspace-primitive-type	button	workspace.panel.collapse
 workspace-primitive-type	field	workspace.properties.description
 workspace-primitive-type	field	workspace.properties.name
 workspace-primitive-type	select	workspace.properties.class.owner
+workspace-primitive-type	select	workspace.properties.class.visibility
 workspace-primitive-type	check	workspace.properties.classifier.isFinalSpecialization
 workspace-primitive-type	check	workspace.properties.element.isLeaf
 workspace-primitive-type	button	workspace.properties.constraints.add
@@ -4271,6 +4276,7 @@ workspace-literals	button	workspace.panel.collapse
 workspace-literals	field	workspace.properties.description
 workspace-literals	field	workspace.properties.name
 workspace-literals	select	workspace.properties.class.owner
+workspace-literals	select	workspace.properties.class.visibility
 workspace-literals	check	workspace.properties.classifier.isFinalSpecialization
 workspace-literals	check	workspace.properties.element.isLeaf
 workspace-literals	button	workspace.properties.literals.add
@@ -4354,6 +4360,7 @@ workspace-classifier-kinds	button	workspace.panel.collapse
 workspace-classifier-kinds	field	workspace.properties.description
 workspace-classifier-kinds	field	workspace.properties.name
 workspace-classifier-kinds	select	workspace.properties.class.owner
+workspace-classifier-kinds	select	workspace.properties.class.visibility
 workspace-classifier-kinds	check	workspace.properties.classifier.isFinalSpecialization
 workspace-classifier-kinds	check	workspace.properties.element.isLeaf
 workspace-classifier-kinds	button	workspace.properties.class.nested.add
@@ -4364,8 +4371,6 @@ workspace-classifier-kinds	button	workspace.properties.attribute.019a2bc3-2280-7
 workspace-classifier-kinds	button	workspace.properties.operations.add
 workspace-classifier-kinds	row	workspace.properties.operation.019a2bc3-2280-7000-8000-00000000000c
 workspace-classifier-kinds	button	workspace.properties.operation.019a2bc3-2280-7000-8000-00000000000c.edit
-workspace-classifier-kinds	row	workspace.properties.operation.019a2bc3-2280-7000-8000-000000000010
-workspace-classifier-kinds	button	workspace.properties.operation.019a2bc3-2280-7000-8000-000000000010.edit
 workspace-classifier-kinds	divider	workspace.panel.resize
 workspace-classifier-kinds	tab	workspace.panels.agent
 workspace-classifier-kinds	tab	workspace.panels.appearance
@@ -4670,6 +4675,7 @@ workspace-final	button	workspace.panel.collapse
 workspace-final	field	workspace.properties.description
 workspace-final	field	workspace.properties.name
 workspace-final	select	workspace.properties.class.owner
+workspace-final	select	workspace.properties.class.visibility
 workspace-final	check	workspace.properties.class.abstract
 workspace-final	check	workspace.properties.classifier.isFinalSpecialization
 workspace-final	text	workspace.properties.classifier.isFinalSpecialization.refusal
@@ -4677,9 +4683,6 @@ workspace-final	button	workspace.properties.classifier.isFinalSpecialization.sel
 workspace-final	check	workspace.properties.element.isLeaf
 workspace-final	button	workspace.properties.class.nested.add
 workspace-final	button	workspace.properties.class.templateParameters.add
-workspace-final	button	workspace.properties.attributes.add
-workspace-final	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-00008000001b
-workspace-final	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-00008000001b.edit
 workspace-final	divider	workspace.panel.resize
 workspace-final	tab	workspace.panels.agent
 workspace-final	tab	workspace.panels.appearance
@@ -5123,6 +5126,7 @@ workspace-nested-classifiers	button	workspace.panel.collapse
 workspace-nested-classifiers	field	workspace.properties.description
 workspace-nested-classifiers	field	workspace.properties.name
 workspace-nested-classifiers	select	workspace.properties.class.owner
+workspace-nested-classifiers	select	workspace.properties.class.visibility
 workspace-nested-classifiers	check	workspace.properties.classifier.isFinalSpecialization
 workspace-nested-classifiers	check	workspace.properties.element.isLeaf
 workspace-nested-classifiers	button	workspace.properties.literals.add
@@ -5445,8 +5449,7 @@ workspace-template	toggle	workspace.tools.grid
 workspace-template	button	workspace.tools.arrange
 workspace-template	button	workspace.panel.collapse
 workspace-template	field	workspace.properties.description
-workspace-template	field	workspace.properties.name
-workspace-template	select	workspace.properties.class.owner
+workspace-template	select	workspace.properties.class.visibility
 workspace-template	check	workspace.properties.class.abstract
 workspace-template	check	workspace.properties.classifier.isFinalSpecialization
 workspace-template	check	workspace.properties.element.isLeaf
@@ -5535,8 +5538,7 @@ workspace-template-kinds	toggle	workspace.tools.grid
 workspace-template-kinds	button	workspace.tools.arrange
 workspace-template-kinds	button	workspace.panel.collapse
 workspace-template-kinds	field	workspace.properties.description
-workspace-template-kinds	field	workspace.properties.name
-workspace-template-kinds	select	workspace.properties.class.owner
+workspace-template-kinds	select	workspace.properties.class.visibility
 workspace-template-kinds	check	workspace.properties.class.abstract
 workspace-template-kinds	check	workspace.properties.classifier.isFinalSpecialization
 workspace-template-kinds	check	workspace.properties.element.isLeaf
@@ -5634,8 +5636,7 @@ workspace-template-in-use	toggle	workspace.tools.grid
 workspace-template-in-use	button	workspace.tools.arrange
 workspace-template-in-use	button	workspace.panel.collapse
 workspace-template-in-use	field	workspace.properties.description
-workspace-template-in-use	field	workspace.properties.name
-workspace-template-in-use	select	workspace.properties.class.owner
+workspace-template-in-use	select	workspace.properties.class.visibility
 workspace-template-in-use	check	workspace.properties.class.abstract
 workspace-template-in-use	check	workspace.properties.classifier.isFinalSpecialization
 workspace-template-in-use	check	workspace.properties.element.isLeaf
@@ -5819,6 +5820,7 @@ workspace-profile-refused	button	workspace.panel.collapse
 workspace-profile-refused	field	workspace.properties.description
 workspace-profile-refused	field	workspace.properties.name
 workspace-profile-refused	select	workspace.properties.package.parent
+workspace-profile-refused	select	workspace.properties.package.visibility
 workspace-profile-refused	select	workspace.properties.package.defaultDiagram
 workspace-profile-refused	button	workspace.properties.stereotypes.add
 workspace-profile-refused	check	workspace.properties.stereotypes.showValues
@@ -6270,6 +6272,7 @@ workspace-stereotypes	button	workspace.panel.collapse
 workspace-stereotypes	field	workspace.properties.description
 workspace-stereotypes	field	workspace.properties.name
 workspace-stereotypes	select	workspace.properties.class.owner
+workspace-stereotypes	select	workspace.properties.class.visibility
 workspace-stereotypes	check	workspace.properties.class.abstract
 workspace-stereotypes	check	workspace.properties.classifier.isFinalSpecialization
 workspace-stereotypes	check	workspace.properties.element.isLeaf
@@ -6279,7 +6282,6 @@ workspace-stereotypes	button	workspace.properties.stereotypes.applied.019a2bc3-2
 workspace-stereotypes	field	workspace.properties.stereotypes.applied.019a2bc3-2280-7000-8000-000100000018.value.019a2bc3-2280-7000-8000-000100000020
 workspace-stereotypes	select	workspace.properties.stereotypes.applied.019a2bc3-2280-7000-8000-000100000018.value.019a2bc3-2280-7000-8000-000100000021
 workspace-stereotypes	check	workspace.properties.stereotypes.showValues
-workspace-stereotypes	button	workspace.properties.class.nested.add
 workspace-stereotypes	divider	workspace.panel.resize
 workspace-stereotypes	tab	workspace.panels.agent
 workspace-stereotypes	tab	workspace.panels.appearance
@@ -6363,6 +6365,7 @@ workspace-stereotype-picker	button	workspace.panel.collapse
 workspace-stereotype-picker	field	workspace.properties.description
 workspace-stereotype-picker	field	workspace.properties.name
 workspace-stereotype-picker	select	workspace.properties.class.owner
+workspace-stereotype-picker	select	workspace.properties.class.visibility
 workspace-stereotype-picker	check	workspace.properties.class.abstract
 workspace-stereotype-picker	check	workspace.properties.classifier.isFinalSpecialization
 workspace-stereotype-picker	check	workspace.properties.element.isLeaf
@@ -6372,7 +6375,6 @@ workspace-stereotype-picker	button	workspace.properties.stereotypes.applied.019a
 workspace-stereotype-picker	field	workspace.properties.stereotypes.applied.019a2bc3-2280-7000-8000-000100000018.value.019a2bc3-2280-7000-8000-000100000020
 workspace-stereotype-picker	select	workspace.properties.stereotypes.applied.019a2bc3-2280-7000-8000-000100000018.value.019a2bc3-2280-7000-8000-000100000021
 workspace-stereotype-picker	check	workspace.properties.stereotypes.showValues
-workspace-stereotype-picker	button	workspace.properties.class.nested.add
 workspace-stereotype-picker	divider	workspace.panel.resize
 workspace-stereotype-picker	tab	workspace.panels.agent
 workspace-stereotype-picker	tab	workspace.panels.appearance
@@ -6435,6 +6437,7 @@ workspace-guide-classes	button	workspace.panel.collapse
 workspace-guide-classes	field	workspace.properties.description
 workspace-guide-classes	field	workspace.properties.name
 workspace-guide-classes	select	workspace.properties.class.owner
+workspace-guide-classes	select	workspace.properties.class.visibility
 workspace-guide-classes	check	workspace.properties.class.abstract
 workspace-guide-classes	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-classes	check	workspace.properties.element.isLeaf
@@ -6701,6 +6704,7 @@ workspace-guide-literals	button	workspace.panel.collapse
 workspace-guide-literals	field	workspace.properties.description
 workspace-guide-literals	field	workspace.properties.name
 workspace-guide-literals	select	workspace.properties.class.owner
+workspace-guide-literals	select	workspace.properties.class.visibility
 workspace-guide-literals	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-literals	check	workspace.properties.element.isLeaf
 workspace-guide-literals	button	workspace.properties.literals.add
@@ -6775,6 +6779,7 @@ workspace-guide-data-type	button	workspace.panel.collapse
 workspace-guide-data-type	field	workspace.properties.description
 workspace-guide-data-type	field	workspace.properties.name
 workspace-guide-data-type	select	workspace.properties.class.owner
+workspace-guide-data-type	select	workspace.properties.class.visibility
 workspace-guide-data-type	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-data-type	check	workspace.properties.element.isLeaf
 workspace-guide-data-type	button	workspace.properties.class.templateParameters.add
@@ -6849,6 +6854,7 @@ workspace-guide-primitive-type	button	workspace.panel.collapse
 workspace-guide-primitive-type	field	workspace.properties.description
 workspace-guide-primitive-type	field	workspace.properties.name
 workspace-guide-primitive-type	select	workspace.properties.class.owner
+workspace-guide-primitive-type	select	workspace.properties.class.visibility
 workspace-guide-primitive-type	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-primitive-type	check	workspace.properties.element.isLeaf
 workspace-guide-primitive-type	button	workspace.properties.constraints.add
@@ -7810,6 +7816,7 @@ workspace-guide-nested	button	workspace.panel.collapse
 workspace-guide-nested	field	workspace.properties.description
 workspace-guide-nested	field	workspace.properties.name
 workspace-guide-nested	select	workspace.properties.class.owner
+workspace-guide-nested	select	workspace.properties.class.visibility
 workspace-guide-nested	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-nested	check	workspace.properties.element.isLeaf
 workspace-guide-nested	button	workspace.properties.literals.add
@@ -7889,8 +7896,7 @@ workspace-guide-template	toggle	workspace.tools.grid
 workspace-guide-template	button	workspace.tools.arrange
 workspace-guide-template	button	workspace.panel.collapse
 workspace-guide-template	field	workspace.properties.description
-workspace-guide-template	field	workspace.properties.name
-workspace-guide-template	select	workspace.properties.class.owner
+workspace-guide-template	select	workspace.properties.class.visibility
 workspace-guide-template	check	workspace.properties.class.abstract
 workspace-guide-template	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-template	check	workspace.properties.element.isLeaf
@@ -8125,6 +8131,7 @@ workspace-guide-stereotype	button	workspace.panel.collapse
 workspace-guide-stereotype	field	workspace.properties.description
 workspace-guide-stereotype	field	workspace.properties.name
 workspace-guide-stereotype	select	workspace.properties.class.owner
+workspace-guide-stereotype	select	workspace.properties.class.visibility
 workspace-guide-stereotype	check	workspace.properties.class.abstract
 workspace-guide-stereotype	check	workspace.properties.classifier.isFinalSpecialization
 workspace-guide-stereotype	check	workspace.properties.element.isLeaf

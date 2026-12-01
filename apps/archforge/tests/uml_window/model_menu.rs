@@ -1,5 +1,5 @@
 //! The Model menu on a class diagram: each of UML's rows is off where its tool cannot be used, and
-//! the longest menu fits the lowest window.
+//! every row of the longest menu can be reached in the lowest window and a lower one.
 
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::state::Explorer;
@@ -66,13 +66,23 @@ fn every_row_is_off_where_its_tool_cannot_be_used() {
     }
 }
 
-/// In the lowest window the class diagram's whole menu still fits, each row a line of text high.
+/// In the lowest window, and in a lower one where it does not fit, every row of the class
+/// diagram's whole menu can be reached: the arrow keys bring each into sight, inside the window
+/// and a line of text high, and Enter picks the last.
 #[test]
-fn the_longest_menu_fits_the_lowest_window() {
-    for theme in BOTH {
-        let mut h = uml_sized(theme, egui::vec2(640.0, 400.0));
+fn every_row_of_the_longest_menu_can_be_reached() {
+    for (theme, height) in BOTH.into_iter().flat_map(|theme| [(theme, 400.0), (theme, 300.0)]) {
+        let mut h = uml_sized(theme, egui::vec2(640.0, height));
         click_menu(&mut h, "strip.menu.model");
-        let last = rect_of(&h, "strip.menu.row.model.link");
-        assert!(last.bottom() <= 400.0 && last.height() >= 17.0, "{theme:?}: {last:?}");
+        let rows = archforge_ui_egui::model_menu::sections(h.state()).concat();
+        assert_eq!(rows.last(), Some(&"model.link"), "{theme:?}");
+        for want in &rows {
+            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            assert_eq!(archforge_ui_egui::testing::menu_row(h.state()), Some(*want), "{theme:?} {height}");
+            let row = rect_of(&h, &format!("strip.menu.row.{want}"));
+            assert!(row.top() >= 0.0 && row.bottom() <= height - 8.0 && row.height() >= 17.0, "{theme:?} {height}: {want} {row:?}");
+        }
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.state().canvas.tool, Tool::Link, "{theme:?} {height}: the last row picked");
     }
 }
