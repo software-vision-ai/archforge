@@ -503,6 +503,7 @@ str		The whole's end of an aggregation or composition is not navigable.	集約�
 str		Dependency · model	依存 · モデル
 str		Package import · model	パッケージインポート · モデル
 str		Package access · model	パッケージアクセス · モデル
+str		Package merge · model	パッケージマージ · モデル
 str		Directed association	有向関連
 str		Relationship kinds	関係の種類
 str		Shared	共有
@@ -720,6 +721,7 @@ str		On this association class · {n}	この関連クラスに · {n}
 str		On this dependency · {n}	この依存に · {n}
 str		On this package import · {n}	このパッケージインポートに · {n}
 str		On this package access · {n}	このパッケージアクセスに · {n}
+str		On this package merge · {n}	このパッケージマージに · {n}
 str		On this generalization · {n}	この汎化に · {n}
 str		On this interface realization · {n}	このインターフェース実現に · {n}
 str		Only a class implements an interface	インターフェースを実装できるのはクラスだけです
@@ -736,6 +738,7 @@ str		This class realizes that interface already	このクラスはそのイン�
 str		This dependency	この依存
 str		This package import	このパッケージインポート
 str		This package access	このパッケージアクセス
+str		This package merge	このパッケージマージ
 str		This generalization	この汎化
 str		This interface realization	このインターフェース実現
 str		To	終点

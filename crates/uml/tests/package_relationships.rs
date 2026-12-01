@@ -3,7 +3,7 @@
 //! a package importing itself, a visibility that is no import's and a stale revision refused with
 //! nothing changed and no undo step; imports saved as rows and read back; kept apart from the
 //! classifier relationships; drawn on a structure diagram as dashed open arrows labelled «import»
-//! or «access», once each (AR-591); imports removed alone or with their packages, counted, as one
+//! or «access», once each (AR-591), as merges are, labelled «merge» (AR-612); imports removed alone or with their packages, counted, as one
 //! undo step, their lines going with them, while a line removed keeps its import (AR-592); an
 //! import added again between the same two packages reused rather than repeated (AR-602); the
 //! sweep.
@@ -13,7 +13,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::testing::sweep_with;
 use archforge_engine::{End, EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Store, Uuid, Value};
-use archforge_uml::{ALONE, PACKAGE_IMPORT, namespace, package_import, registry};
+use archforge_uml::{ALONE, PACKAGE_IMPORT, PACKAGE_MERGE, namespace, package_import, registry};
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
 
@@ -291,11 +291,11 @@ fn imports_come_back_from_their_rows_with_their_ends_and_visibility() {
     }
 }
 
-/// Imports are package relationships, not among the classifier ones: `uml.relationship.reconnect`
-/// takes no import, with nothing changed.
+/// Imports, and merges (AR-612), are package relationships, not among the classifier ones:
+/// `uml.relationship.reconnect` takes no import, with nothing changed.
 #[test]
 fn imports_are_package_relationships_and_reconnect_takes_none() {
-    assert_eq!(archforge_uml::PACKAGE_RELATIONSHIPS, [PACKAGE_IMPORT]);
+    assert_eq!(archforge_uml::PACKAGE_RELATIONSHIPS, [PACKAGE_IMPORT, PACKAGE_MERGE]);
     assert!(archforge_uml::PACKAGE_RELATIONSHIPS.iter().all(|c| !archforge_uml::is_relationship(*c)), "kept apart");
     let mut s = session();
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
@@ -537,41 +537,49 @@ fn a_nested_package_handed_up_keeps_its_imports_and_the_one_that_goes_drops_its_
 }
 
 /// A structure diagram draws an import as a line from its importing package to its imported one,
-/// dashed in a relationship's own look with an open arrow at the imported package, as a dependency
-/// is, and labelled with its keyword as UML writes it, untranslated: «import» for a public import,
-/// «access» for a private one. It has no name and no texts at its ends (AR-591).
+/// and a merge from its receiving package to its merged one, dashed in a relationship's own look
+/// with an open arrow at the imported or merged package, as a dependency is, and labelled with its
+/// keyword as UML writes it, untranslated: «import» for a public import, «access» for a private
+/// one (AR-591), «merge» for a merge (AR-612). It has no name and no texts at its ends.
 #[test]
-fn an_import_is_a_dashed_open_arrow_to_the_imported_package_labelled_import_or_access() {
+fn an_import_or_a_merge_is_a_dashed_open_arrow_to_the_far_package_labelled_import_access_or_merge() {
     use archforge_diagram::Notation;
     use archforge_diagram::figure::EndMark;
     let uml = archforge_uml::UmlNotation;
-    assert!(uml.connects(archforge_uml::STRUCTURE_DIAGRAM, PACKAGE_IMPORT), "a structure diagram draws imports");
-    assert!(uml.text_slots(PACKAGE_IMPORT).is_empty(), "no name, nor any other text along it");
+    for class in [PACKAGE_IMPORT, PACKAGE_MERGE] {
+        assert!(uml.connects(archforge_uml::STRUCTURE_DIAGRAM, class), "{class:?}: a structure diagram draws it");
+        assert!(uml.text_slots(class).is_empty(), "{class:?}: no name, nor any other text along it");
+    }
     let mut s = session();
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     let public = add(&mut s, &sales, &shared, "public");
     let private = add(&mut s, &billing, &shared, "private");
-    for (i, importing, keyword) in [(&public, &sales, "«import»"), (&private, &billing, "«access»")] {
+    let merged = merge(&mut s, &shared, &billing);
+    for (i, from, to, keyword) in
+        [(&public, &sales, &shared, "«import»"), (&private, &billing, &shared, "«access»"), (&merged, &shared, &billing, "«merge»")]
+    {
         let i = obj(&s, i);
-        assert_eq!(uml.ends(s.doc(), i), Some((obj(&s, importing), obj(&s, &shared))), "{keyword}: from the importer to the imported package");
+        assert_eq!(uml.ends(s.doc(), i), Some((obj(&s, from), obj(&s, to))), "{keyword}: from the importer or receiver to the far package");
         let line = uml.line(s.doc(), i).unwrap();
-        assert_eq!(line.ends.each_ref().map(|e| e.mark), [EndMark::None, EndMark::OpenArrow], "{keyword}: the arrow at the imported package");
+        assert_eq!(line.ends.each_ref().map(|e| e.mark), [EndMark::None, EndMark::OpenArrow], "{keyword}: the arrow at the far package");
         assert!(line.dashed && line.styled, "{keyword}: dashed, in a relationship's own look");
         assert!(line.ends.iter().all(|e| e.text.is_none() && e.role.is_none()), "{keyword}: nothing at its ends");
         assert_eq!(line.keyword.as_deref(), Some(keyword));
     }
 }
 
-/// A stereotype on an import, as a project's rows may hold one, is written after the import's
-/// keyword in the same guillemets, the keyword first: «import, Audited», «access, Audited».
+/// A stereotype on an import or a merge, as a project's rows may hold one, is written after its
+/// keyword in the same guillemets, the keyword first: «import, Audited», «access, Audited»,
+/// «merge, Audited» (AR-612).
 #[test]
-fn an_imports_keyword_comes_before_its_stereotypes() {
+fn an_imports_or_a_merges_keyword_comes_before_its_stereotypes() {
     let mut s = session();
     let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
     let audited = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Audited", "extends": ["Package"] }));
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     let public = add(&mut s, &sales, &shared, "public");
     let private = add(&mut s, &billing, &shared, "private");
+    let merged = merge(&mut s, &shared, &billing);
     let (tables, junctions) = tables();
     let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut st = store(1000);
@@ -579,7 +587,7 @@ fn an_imports_keyword_comes_before_its_stereotypes() {
     let model = archforge_uml::commands::model(&st).unwrap();
     let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
     let stereotype = at(&st, &audited);
-    for (i, keyword) in [(&public, "«import, Audited»"), (&private, "«access, Audited»")] {
+    for (i, keyword) in [(&public, "«import, Audited»"), (&private, "«access, Audited»"), (&merged, "«merge, Audited»")] {
         let i = at(&st, i);
         let application = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
         st.push(application, archforge_uml::instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
@@ -589,32 +597,35 @@ fn an_imports_keyword_comes_before_its_stereotypes() {
     }
 }
 
-/// `diagram.connect` draws an import between the two packages a diagram shows, from the importer's
-/// node to the imported package's, as one undo step; the other way round, and a second line for
-/// the same import, are refused with nothing changed; `diagram.connect-all` draws it too (AR-591).
+/// `diagram.connect` draws an import, or a merge, between the two packages a diagram shows, from
+/// the importer's or the receiver's node to the far package's, as one undo step; the other way
+/// round, and a second line for the same import or merge, are refused with nothing changed;
+/// `diagram.connect-all` draws it too (AR-591, AR-612).
 #[test]
-fn an_import_between_two_packages_on_a_diagram_is_connected_once() {
+fn an_import_or_a_merge_between_two_packages_on_a_diagram_is_connected_once() {
     let mut s = session();
     let [commerce, sales, shared] = ["Commerce", "Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
     let [from, to] = [(&sales, 0), (&shared, 400)].map(|(p, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
-    let i = add(&mut s, &sales, &shared, "public");
     let edges = |s: &S| s.doc().list(obj(s, &d), archforge_diagram::diagram::EDGE).unwrap();
-    let before = state(&s);
-    let edge = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": i, "source": from, "target": to }));
-    assert_eq!(edges(&s), vec![Value::Ref(obj(&s, &edge))], "one line on the diagram");
-    assert_eq!(s.doc().get(obj(&s, &edge), archforge_diagram::edge::ELEMENT).unwrap(), Value::Ref(obj(&s, &i)), "it shows the import");
-    let after = state(&s);
-    for (source, target, why) in [(&to, &from, Reason::NotAtEnd { end: End::Source }), (&from, &to, Reason::ShownAlready { name: i.clone() })] {
-        let p = json!({ "diagram": d, "element": i, "source": source, "target": target });
-        let Err(EngineError::Failed { error, .. }) = s.execute("diagram.connect", &p) else { panic!("{p} is refused") };
-        assert_eq!(error.reason, Some(why), "{p}: {}", error.message);
-        assert_eq!(state(&s), after, "{p}: nothing changed and no undo step");
+    for kind in ["import", "merge"] {
+        let i = if kind == "import" { add(&mut s, &sales, &shared, "public") } else { merge(&mut s, &sales, &shared) };
+        let before = state(&s);
+        let edge = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": i, "source": from, "target": to }));
+        assert_eq!(edges(&s), vec![Value::Ref(obj(&s, &edge))], "{kind}: one line on the diagram");
+        assert_eq!(s.doc().get(obj(&s, &edge), archforge_diagram::edge::ELEMENT).unwrap(), Value::Ref(obj(&s, &i)), "{kind}: it shows it");
+        let after = state(&s);
+        for (source, target, why) in [(&to, &from, Reason::NotAtEnd { end: End::Source }), (&from, &to, Reason::ShownAlready { name: i.clone() })] {
+            let p = json!({ "diagram": d, "element": i, "source": source, "target": target });
+            let Err(EngineError::Failed { error, .. }) = s.execute("diagram.connect", &p) else { panic!("{kind} {p} is refused") };
+            assert_eq!(error.reason, Some(why), "{kind} {p}: {}", error.message);
+            assert_eq!(state(&s), after, "{kind} {p}: nothing changed and no undo step");
+        }
+        s.undo().unwrap();
+        assert_eq!(state(&s), before, "{kind}: one undo step");
     }
-    s.undo().unwrap();
-    assert_eq!(state(&s), before, "one undo step");
-    assert_eq!(s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value["added"], 1);
-    assert_eq!(edges(&s).len(), 1, "connect-all draws it");
+    assert_eq!(s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value["added"], 2);
+    assert_eq!(edges(&s).len(), 2, "connect-all draws both");
 }
 
 /// A line removed from a diagram keeps its import: `diagram.disconnect` on an import's line takes

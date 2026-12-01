@@ -96,12 +96,13 @@ fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visi
 /// A comparison words a package import by its visibility, in English and in German (AR-593): its
 /// card is a package import, public, or a package access, private, named by its packages as its
 /// line runs, Sales → Shared; and the card of a package it joins lists it among its relationships
-/// in the same words, to the far package. In light and dark.
+/// in the same words, to the far package. A package merge likewise, as a package merge (AR-612).
+/// In light and dark.
 #[test]
-fn a_comparison_words_a_package_import_by_its_visibility() {
+fn a_comparison_words_a_package_import_by_its_visibility_and_a_merge_as_a_merge() {
     use archforge_ui_egui::i18n::{fmt, tr};
-    let words = [("en", "Package import", "Package access"), ("de", "Paketimport", "Paketzugriff")];
-    for (language, public, private) in words {
+    let words = [("en", "Package import", "Package access", "Package merge"), ("de", "Paketimport", "Paketzugriff", "Paketverschmelzung")];
+    for (language, public, private, merged) in words {
         in_both_appearances(|theme| {
             let (mut h, host) = versions_panel(theme);
             h.state_mut().state.language = language.into();
@@ -113,6 +114,9 @@ fn a_comparison_words_a_package_import_by_its_visibility() {
             let sales = edit(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
             let shared = edit(&mut h, "uml.package.add", serde_json::json!({ "name": "Shared" }));
             let (imports, accesses) = (import(&mut h, &sales, &shared, "public"), import(&mut h, &shared, &sales, "private"));
+            let at = h.state().session.as_ref().unwrap().token();
+            let p = serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+            let merges = edit(&mut h, "uml.package-merge.add", p);
             list_still(&mut h);
             let open = |h: &mut Harness<'static, Shell>, id: &str| {
                 let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == id).cloned().expect(id);
@@ -120,13 +124,15 @@ fn a_comparison_words_a_package_import_by_its_visibility() {
                 h.run_steps(2);
                 frames_until(h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
             };
-            for (id, kind, name) in [(&imports, public, "Sales → Shared"), (&accesses, private, "Shared → Sales")] {
+            for (id, kind, name) in
+                [(&imports, public, "Sales → Shared"), (&accesses, private, "Shared → Sales"), (&merges, merged, "Sales → Shared")]
+            {
                 open(&mut h, id);
                 assert_eq!(h.query_all_by_label(&format!("{kind}, {name}")).count(), 1, "{language} {theme:?}: the added card");
             }
             open(&mut h, &sales);
             let heading = tr("Relationships");
-            for kind in [public, private] {
+            for kind in [public, private, merged] {
                 let said = format!("{heading}, {}", fmt(&tr("{name} → {to}{note}"), &[("name", kind), ("to", "Shared"), ("note", "")]));
                 assert_eq!(h.query_all_by_label(&said).count(), 1, "{language} {theme:?}: {said}");
             }

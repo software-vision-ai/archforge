@@ -503,6 +503,7 @@ str		The whole's end of an aggregation or composition is not navigable.	L'extré
 str		Dependency · model	Dépendance · modèle
 str		Package import · model	Importation de paquetage · modèle
 str		Package access · model	Accès au paquetage · modèle
+str		Package merge · model	Fusion de paquetages · modèle
 str		Directed association	Association orientée
 str		Relationship kinds	Types de relation
 str		Shared	Partagée
@@ -720,6 +721,7 @@ str		On this association class · {n}	Sur cette classe d’association · {n}
 str		On this dependency · {n}	Sur cette dépendance · {n}
 str		On this package import · {n}	Sur cette importation de paquetage · {n}
 str		On this package access · {n}	Sur cet accès au paquetage · {n}
+str		On this package merge · {n}	Sur cette fusion de paquetages · {n}
 str		On this generalization · {n}	Sur cette généralisation · {n}
 str		On this interface realization · {n}	Sur cette réalisation d’interface · {n}
 str		Only a class implements an interface	Seule une classe implémente une interface
@@ -736,6 +738,7 @@ str		This class realizes that interface already	Cette classe réalise déjà cet
 str		This dependency	Cette dépendance
 str		This package import	Cette importation de paquetage
 str		This package access	Cet accès au paquetage
+str		This package merge	Cette fusion de paquetages
 str		This generalization	Cette généralisation
 str		This interface realization	Cette réalisation d’interface
 str		To	Vers

@@ -840,8 +840,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   so `status` is always `notFullyVerified`, never a clean result, and the one finding, `rule`
   `merge.unchecked` with `status` `unresolved`, names those rule groups under `unchecked`, with
   the ids of the merge and its two packages under `subjects` and their paths under `paths`. A merge
-  of two packages that one joins already is added again for now. Changing, listing, drawing and
-  removing merges come in later versions.
+  of two packages that one joins already is added again for now. Show it on a UML structure
+  diagram with `diagram_connect`, from the receiving package's node to the merged package's, or
+  with `diagram_connect_all`: a dashed line with an open arrow at the merged package, labelled
+  «merge», never translated, and with no name. A diagram shows a merge once. Changing, listing
+  and removing merges come in later versions.
 - **Constraints**: `uml_constraint_add`, `uml_constraint_set`, `uml_constraint_move` and
   `uml_constraint_show`, which shows a constraint on a UML structure diagram as braces or as a linked
   note. The expression is kept exactly as sent and never evaluated; an empty one, or an element

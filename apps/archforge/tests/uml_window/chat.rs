@@ -635,10 +635,11 @@ fn the_app_notations_count_their_kinds_in_their_words() {
         "uml_usage",
         "uml_interface_realization",
         "uml_package_import",
+        "uml_package_merge",
         "er_relationship",
         "er_generalization",
     ];
-    assert_eq!(tool_words(uis, &read(&lines)).0, "Read 11 lines", "every relationship of either notation, a package import among them");
+    assert_eq!(tool_words(uis, &read(&lines)).0, "Read 12 lines", "every relationship of either notation, a package import and merge among them");
     assert_eq!(tool_words(uis, &read(&["uml_data_type", "uml_primitive_type", "er_entity"])).0, "Read 2 data types, 1 table");
     let parts = ["diagram_node", "diagram_edge", "core_comment", "uml_comment", "er_entity"];
     assert_eq!(tool_words(uis, &read(&parts)).0, "Read 1 table", "a diagram's parts and a description's comment are not counted");
