@@ -26,9 +26,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
-use super::{Evaluation, Failed, Rule, classifiers};
+use super::classifiers::{self, conforms};
+use super::{Evaluation, Failed, Rule};
 use crate::findings::FindingStatus;
 use crate::imports::ImportRoute;
 use crate::{CLASSIFIER, NAMESPACE, PACKAGE, VisibilityKind, element_import, named_element, namespace, package, package_merge};
@@ -308,13 +309,8 @@ fn kept(store: &Store, packages: &[Obj], evaluation: &mut Evaluation<'_>) -> Res
     Ok(routes.into())
 }
 
-/// Whether the metaclass `class` is `of` or a kind of it.
-fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
-    store.universe().conforms(class, TypeRef::Class(of))
-}
-
 /// The name of `element`; none when it has none or an empty one.
-fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
+pub(super) fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
     Ok(match store.get(element, named_element::NAME)? {
         Value::Str(name) if !name.is_empty() => Some(Box::from(&*name)),
         _ => None,
@@ -322,7 +318,7 @@ fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
 }
 
 /// How `element`, named `own`, reads in a display path: its name, or its UUID when it has none.
-fn shown(store: &Store, element: Obj, own: Option<Box<str>>) -> Result<String, Invalid> {
+pub(super) fn shown(store: &Store, element: Obj, own: Option<Box<str>>) -> Result<String, Invalid> {
     Ok(match own {
         Some(own) => own.into(),
         None => store.uuid(element)?.to_string(),

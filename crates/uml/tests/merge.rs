@@ -31,6 +31,22 @@
 //! results, a merged package at the receiving package and an outside target at itself (T4); the
 //! source store is unchanged; the same answer in every order; the work cap fails the evaluation.
 //!
+//! Types (AR-618), C6's seven cases one fixture each: an unmatched untyped element and untyped
+//! exact copies keep an absent type; a type absent on one side is unresolved, never a violation;
+//! one type, or types with one result, give that result; different classes with a common supertype,
+//! also through the results, are unresolved with every alternative and no supertype invented, and
+//! unrelated ones a violation; other different types a violation, which dominates; a dangling type
+//! the integrity error, never unresolved; a type no rewrite reaches yet unresolved; the same answer
+//! in the reversed store order; the work cap fails the evaluation.
+//!
+//! Fields (AR-620): each combined result's fields by T5–T13, one paired-value fixture per field, each
+//! receiving value with each merged one in both directions: private only when both are (T5);
+//! abstract, final and leaf only when both are, derived when either is (T6–T8, T13); the lesser
+//! lower and the greater upper bound, over three too (T9, T10); every stereotype with all its
+//! applications, differing values unresolved (T11); every redefinition once where T4 points it, one
+//! with no result yet unresolved (T12); C5 last; the same in the reversed store order; the work cap
+//! fails the evaluation.
+//!
 //! Class and data type rules (AR-621): a class's owned attributes are matched under its result
 //! (T1) and its nested classifiers merged recursively, two levels deep keyed under their holders and
 //! rewritten (T2); an Enumeration and a PrimitiveType merge as DataTypes; an Interface is no Class,
@@ -40,8 +56,8 @@
 //! rules; the same answer in the reversed store order; the work and depth caps fail the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value};
-use std::collections::BTreeMap;
+use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdge, RouteKind, SourceRef, Status};
@@ -50,15 +66,19 @@ use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
 use archforge_uml::merge::classifiers::merges_members;
 use archforge_uml::merge::contributions::{Contributions, contributions};
+use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
+use archforge_uml::merge::types::{ResultType, types};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
     ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, CLASSIFIERS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, ENUMERATION_LITERAL,
-    INTERFACE, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, VisibilityKind, association,
-    behavioral_feature, class, constraint, data_type, dependency, element_import, enumeration, interface, named_element, namespace,
-    opaque_expression, package, package_merge, typed_element,
+    GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION,
+    OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE, VisibilityKind, association,
+    behavioral_feature, class, classifier, constraint, data_type, dependency, element_import, enumeration, generalization, instance_specification,
+    interface, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression,
+    package, package_merge, packageable_element, profiles, redefinable_element, slot, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -1191,6 +1211,648 @@ fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
             let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
             assert_eq!((result, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
         }
+    }
+}
+
+/// Sales (1) merges Shared (2), which merges Extra (4); Sales and Shared each have a class Amount
+/// and a class Tier, Sales also the class Order with Line nested in it and the interface Gate with
+/// Hook nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
+/// (both specializing Base), Plain (specializing itself, as a damaged model might), Bronze and Iron
+/// (specializing Sales's and Shared's Tier), and the interfaces Port and Plug, both specializing
+/// Socket; Ghost is held by nothing.
+const TYPES: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (PACKAGE, 3, "Lib", 0),
+    (PACKAGE, 4, "Extra", 0),
+    (CLASS, 15, "Amount", 1),
+    (CLASS, 17, "Tier", 1),
+    (CLASS, 18, "Order", 1),
+    (INTERFACE, 16, "Gate", 1),
+    (CLASS, 25, "Amount", 2),
+    (CLASS, 27, "Tier", 2),
+    (CLASS, 30, "Base", 3),
+    (CLASS, 31, "Money", 3),
+    (CLASS, 32, "Gold", 3),
+    (CLASS, 33, "Silver", 3),
+    (CLASS, 34, "Plain", 3),
+    (INTERFACE, 35, "Port", 3),
+    (INTERFACE, 36, "Plug", 3),
+    (CLASS, 37, "Ghost", 0),
+    (CLASS, 38, "Bronze", 3),
+    (CLASS, 39, "Iron", 3),
+    (INTERFACE, 42, "Socket", 3),
+];
+
+/// [`TYPES`] with the instance values `(n, package, name, type)` (type 0 for none), stored forwards
+/// or backwards, and Ghost then destroyed without its references, so a type of Ghost dangles.
+fn typed(values: &[(u8, u8, &'static str, u8)], reversed: bool) -> Store {
+    typed_with(values, &[], reversed)
+}
+
+/// [`typed`] with the attributes `(n, class, name, type)` too, each typed, added in the order given
+/// or in reverse.
+fn typed_with(values: &[(u8, u8, &'static str, u8)], attributes: &[(u8, u8, &str, u8)], reversed: bool) -> Store {
+    let parts: Vec<Part> = TYPES.iter().copied().chain(values.iter().map(|&(n, holder, name, _)| (INSTANCE_VALUE, n, name, holder))).collect();
+    let mut st = build(&parts, &[(40, 1, 2), (41, 2, 4)], &[], reversed);
+    let mut attributes = attributes.to_vec();
+    if reversed {
+        attributes.reverse();
+    }
+    for (n, owner, name, ty) in attributes {
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        st.push(obj(&st, owner), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    }
+    let line = st.create_with_uuid(CLASS, id(19)).unwrap();
+    st.set(line, named_element::NAME, Value::str("Line")).unwrap();
+    st.push(obj(&st, 18), class::NESTED_CLASSIFIER, Value::Ref(line)).unwrap();
+    let hook = st.create_with_uuid(CLASS, id(29)).unwrap();
+    st.set(hook, named_element::NAME, Value::str("Hook")).unwrap();
+    st.push(obj(&st, 16), interface::NESTED_CLASSIFIER, Value::Ref(hook)).unwrap();
+    for (n, specific, general) in [(90, 32, 30), (91, 33, 30), (92, 38, 17), (93, 39, 27), (94, 35, 42), (95, 36, 42), (96, 34, 34)] {
+        let g = st.create_with_uuid(GENERALIZATION, id(n)).unwrap();
+        st.push(obj(&st, specific), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        st.set(g, generalization::GENERAL, Value::Ref(obj(&st, general))).unwrap();
+    }
+    let mut values = values.to_vec();
+    if reversed {
+        values.reverse();
+    }
+    for (n, _, _, ty) in values.into_iter().filter(|&(.., ty)| ty != 0) {
+        st.set(obj(&st, n), typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+    }
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: obj(&st, 37), class: CLASS, uuid: id(37) }])).unwrap();
+    st
+}
+
+/// The transformed merges of Sales, checked as `checking` on a fresh budget, then C6, then C5: the
+/// transformation, the result types, the finished check and the work spent.
+fn typed_run(st: &Store, checking: Checking) -> (Transformed, Vec<Option<ResultType>>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(checking, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    let found = types(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, 1), &mut evaluation).unwrap();
+    let checked = evaluation.finish().unwrap();
+    (result, found, checked, budget.spent())
+}
+
+/// The type of the instance value result made of `sources`, from a run.
+fn type_at(run: &(Transformed, Vec<Option<ResultType>>, Checked, u64), sources: &[u8]) -> Option<ResultType> {
+    let key = result_key(INSTANCE_VALUE, sources);
+    let keys = run.0.contributions.keys.iter().zip(&run.1);
+    keys.filter(|(k, _)| k.as_ref() == Some(&key)).map(|(_, ty)| ty.clone()).next().flatten()
+}
+
+/// The C5 finding over Sales's merge of Shared with `status`.
+fn c5(status: FindingStatus) -> Finding {
+    found(Rule::GeneralC5, status, &[40], &["Sales → Shared"])
+}
+
+/// Case 1: an untyped element without a match is copied (T1) with its type absent, and nothing is
+/// found about it.
+#[test]
+fn c6_an_unmatched_untyped_element_keeps_its_absent_type() {
+    let run = typed_run(&typed(&[(60, 1, "solo", 0)], false), Checking::ProposedEdit);
+    assert_eq!((type_at(&run, &[60]), made(&run.0, &result_key(INSTANCE_VALUE, &[60]))), (Some(ResultType::Absent), Some(Made::Copied(id(60)))));
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::NoneFound, vec![]));
+}
+
+/// Case 2: untyped exact copies keep the receiving definition (T2), absent type included, with
+/// nothing found by C4 or C6.
+#[test]
+fn c6_untyped_exact_copies_keep_the_receiving_absent_type() {
+    let st = typed(&[(60, 1, "blank", 0), (70, 2, "blank", 0)], false);
+    let run = typed_run(&st, Checking::ProposedEdit);
+    assert_eq!(made(&run.0, &result_key(INSTANCE_VALUE, &[60, 70])), Some(Made::Kept(id(60))));
+    assert_eq!((type_at(&run, &[60, 70]), run.2.findings), (Some(ResultType::Absent), vec![]));
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    exact_copies(&st, &run.0.contributions.matched, &mut evaluation).unwrap();
+    assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+}
+
+/// Case 3: a type absent on one side is no violation; the result type is unresolved with each
+/// source's own, Not fully verified.
+#[test]
+fn c6_a_type_absent_on_one_side_is_unresolved_never_a_violation() {
+    let run = typed_run(&typed(&[(60, 1, "half", 31), (70, 2, "half", 0)], false), Checking::ProposedEdit);
+    assert_eq!(type_at(&run, &[60, 70]), Some(ResultType::Unresolved(Box::new([(id(60), Some(id(31))), (id(70), None)]))));
+    let c6 = found(Rule::GeneralC6, FindingStatus::Unresolved, &[60, 70], &["Sales::half", "Shared::half"]);
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::NotFullyVerified, vec![c6, c5(FindingStatus::Unresolved)]));
+}
+
+/// Case 4: one type gives its result through T4's rewrites: Money, outside the merge, itself, and
+/// Sales's and Shared's Amount the one result Amount; an unmatched typed element the same way.
+#[test]
+fn c6_the_same_type_maps_to_its_result() {
+    let values = [(60, 1, "cost", 31), (70, 2, "cost", 31), (61, 1, "fee", 15), (71, 2, "fee", 25), (62, 1, "own", 31)];
+    let run = typed_run(&typed(&values, false), Checking::ProposedEdit);
+    let money = Some(ResultType::Resolved(Target::Authored(id(31))));
+    assert_eq!((type_at(&run, &[60, 70]), type_at(&run, &[62])), (money.clone(), money));
+    assert_eq!(type_at(&run, &[61, 71]), Some(ResultType::Resolved(Target::Result(result_key(CLASS, &[15, 25])))));
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::NoneFound, vec![]));
+}
+
+/// Case 5: different classes conform through a common supertype, Gold and Silver through Base,
+/// Gold and Base, and Bronze and Iron through the result Tier their supertypes make; each result
+/// type is unresolved with every alternative, never Base or Tier invented. Each source's type and
+/// each classifier's generalizations cost one unit. Gold and the unrelated Plain are a violation.
+#[test]
+fn c6_different_classes_conform_by_a_common_supertype_none_invented() {
+    let values = [(60, 1, "prize", 32), (70, 2, "prize", 33), (61, 1, "rank", 32), (71, 2, "rank", 30), (62, 1, "step", 38), (72, 2, "step", 39)];
+    let st = typed(&values, false);
+    let run = typed_run(&st, Checking::ProposedEdit);
+    // The 6 types read; Gold, Base and Silver, Base walked up with one generalization each, Gold,
+    // Base and Base with one, and Bronze, Tier and Iron, Tier with one each: 10 classifiers and
+    // 6 generalizations; and C5's one merge read.
+    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 10 + 6 + 1);
+    let mut expected = Vec::new();
+    for ((a, ta), (b, tb), name) in [((60, 32), (70, 33), "prize"), ((61, 32), (71, 30), "rank"), ((62, 38), (72, 39), "step")] {
+        let alternatives = Box::new([(id(a), Some(id(ta))), (id(b), Some(id(tb)))]);
+        assert_eq!(type_at(&run, &[a, b]), Some(ResultType::Unresolved(alternatives)), "{name}");
+        expected.push(found(Rule::GeneralC6, FindingStatus::Unresolved, &[a, b], &[&format!("Sales::{name}"), &format!("Shared::{name}")]));
+    }
+    expected.push(c5(FindingStatus::Unresolved));
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::NotFullyVerified, expected));
+
+    let run = typed_run(&typed(&[(60, 1, "odd", 32), (70, 2, "odd", 34)], false), Checking::ProposedEdit);
+    let c6 = found(Rule::GeneralC6, FindingStatus::Violation, &[60, 70], &["Sales::odd", "Shared::odd"]);
+    assert_eq!((type_at(&run, &[60, 70]), run.2.findings), (None, vec![c6, c5(FindingStatus::Violation)]));
+}
+
+/// Case 6: other different types do not conform, two interfaces even with a common supertype, or a
+/// class and an interface: a violation that dominates a type unresolved beside it.
+#[test]
+fn c6_other_different_types_are_a_violation_that_dominates() {
+    let values = [(60, 1, "half", 31), (70, 2, "half", 0), (61, 1, "link", 35), (71, 2, "link", 36), (62, 1, "mixed", 32), (72, 2, "mixed", 35)];
+    let run = typed_run(&typed(&values, false), Checking::ProposedEdit);
+    assert_eq!((type_at(&run, &[61, 71]), type_at(&run, &[62, 72])), (None, None));
+    let expected = vec![
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[60, 70], &["Sales::half", "Shared::half"]),
+        found(Rule::GeneralC6, FindingStatus::Violation, &[61, 71], &["Sales::link", "Shared::link"]),
+        found(Rule::GeneralC6, FindingStatus::Violation, &[62, 72], &["Sales::mixed", "Shared::mixed"]),
+        c5(FindingStatus::Violation),
+    ];
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, expected));
+}
+
+/// Case 7: a type reference to no element is the integrity error about the element holding it,
+/// matched or not, never an absent or unresolved type: it refuses an edit and makes a stored model
+/// invalid. An attribute owned by the copied class Order, no result of its own, is found too. A
+/// dangling reference that is no type, Order's generalization of Ghost, fails the walk as before.
+#[test]
+fn c6_a_dangling_type_is_an_integrity_error_never_unresolved() {
+    let st = typed_with(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], &[(80, 18, "ref", 37)], false);
+    let run = typed_run(&st, Checking::ProposedEdit);
+    assert_eq!((type_at(&run, &[60, 70]), type_at(&run, &[61])), (None, None));
+    let expected = vec![
+        found(Rule::DanglingType, FindingStatus::Violation, &[60], &["Sales::gone"]),
+        found(Rule::DanglingType, FindingStatus::Violation, &[61], &["Sales::lost"]),
+        found(Rule::DanglingType, FindingStatus::Violation, &[80], &["Sales::Order::ref"]),
+        c5(FindingStatus::Violation),
+    ];
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, expected.clone()));
+    let stored = typed_run(&st, Checking::StoredModel).2;
+    assert_eq!((stored.outcome, stored.findings), (Outcome::InvalidStoredModel, expected));
+    // A dangling reference read costs what a live one does, and each path a step up per holder:
+    // gone and lost one to Sales, ref two to Order and Sales.
+    let mut alive = typed_with(&[(60, 1, "gone", 37), (70, 2, "gone", 31), (61, 1, "lost", 37)], &[(80, 18, "ref", 37)], false);
+    let ghost = alive.get(obj(&alive, 60), typed_element::TYPE).unwrap().as_ref().unwrap();
+    alive.apply_delta(&Delta(vec![Op::Create { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
+    assert_eq!(transformed(&st, 1).2, transformed(&alive, 1).2 + 4);
+
+    let g = alive.create_with_uuid(GENERALIZATION, id(97)).unwrap();
+    alive.push(obj(&alive, 18), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+    alive.set(g, generalization::GENERAL, Value::Ref(ghost)).unwrap();
+    alive.apply_delta(&Delta(vec![Op::Destroy { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    assert_eq!(transform(&alive, obj(&alive, 1), &mut evaluation).err(), Some(MatchingError::Store(Invalid::Dead(ghost))));
+}
+
+/// A type held inside a result's element without a result of its own, Hook nested in the interface
+/// Gate, whose members are part of it, has no rewrite yet: its result type is unresolved, not taken
+/// as itself, nor as Money beside it. Line, nested in the class Order, is a result of its own
+/// (class T2), so a type of Line is that result.
+#[test]
+fn c6_a_type_without_a_rewrite_yet_is_unresolved() {
+    let values = [(60, 1, "hook", 29), (61, 1, "mix", 31), (71, 2, "mix", 29), (62, 1, "line", 19)];
+    let run = typed_run(&typed(&values, false), Checking::ProposedEdit);
+    assert_eq!(type_at(&run, &[60]), Some(ResultType::Unresolved(Box::new([(id(60), Some(id(29)))]))));
+    assert_eq!(type_at(&run, &[61, 71]), Some(ResultType::Unresolved(Box::new([(id(61), Some(id(31))), (id(71), Some(id(29)))]))));
+    let line = held(Role::Element, CLASS, &result_key(CLASS, &[18]), &[19]);
+    assert_eq!(type_at(&run, &[62]), Some(ResultType::Resolved(Target::Result(line))));
+    let expected = vec![
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[60], &["Sales::hook"]),
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[61, 71], &["Sales::mix", "Shared::mix"]),
+        c5(FindingStatus::Unresolved),
+    ];
+    assert_eq!(run.2.findings, expected);
+}
+
+/// A type without a rewrite yet hides no conflict among the types that have one: Port and Plug in
+/// Sales and Shared beside Hook in Extra are a violation, not unresolved.
+#[test]
+fn c6_a_type_without_a_rewrite_yet_hides_no_violation() {
+    let run = typed_run(&typed(&[(60, 1, "plug", 35), (70, 2, "plug", 36), (76, 4, "plug", 29)], false), Checking::ProposedEdit);
+    let c6 = found(Rule::GeneralC6, FindingStatus::Violation, &[60, 70, 76], &["Sales::plug", "Shared::plug", "Extra::plug"]);
+    assert_eq!(type_at(&run, &[60, 70, 76]), None);
+    assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, vec![c6, c5(FindingStatus::Violation)]));
+}
+
+/// Every case at once: [`typed`]'s instance values for each.
+const EVERY_CASE: [(u8, u8, &str, u8); 13] = [
+    (60, 1, "solo", 0),
+    (61, 1, "blank", 0),
+    (71, 2, "blank", 0),
+    (62, 1, "half", 31),
+    (72, 2, "half", 0),
+    (63, 1, "fee", 15),
+    (73, 2, "fee", 25),
+    (64, 1, "prize", 32),
+    (74, 2, "prize", 33),
+    (65, 1, "link", 35),
+    (75, 2, "link", 36),
+    (66, 1, "gone", 37),
+    (67, 1, "line", 19),
+];
+
+/// The same types, findings and work with everything stored in reverse, Order's attributes with a
+/// dangling type among them, so walked in another order.
+#[test]
+fn the_same_types_in_the_reversed_store_order() {
+    let attributes = [(80, 18, "ref", 37), (81, 18, "back", 37)];
+    for checking in [Checking::ProposedEdit, Checking::StoredModel] {
+        assert_eq!(
+            typed_run(&typed_with(&EVERY_CASE, &attributes, true), checking),
+            typed_run(&typed_with(&EVERY_CASE, &attributes, false), checking)
+        );
+    }
+}
+
+/// C6 spends from the request's budget: one unit short of what it needs fails the evaluation,
+/// never giving types; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_types_and_their_evaluation() {
+    let st = typed(&EVERY_CASE, false);
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    types(&st, &transform(&st, obj(&st, 1), &mut evaluation).unwrap(), &mut evaluation).unwrap();
+    drop(evaluation);
+    let needed = budget.spent();
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation).unwrap();
+        let found = types(&st, &result, &mut evaluation);
+        let finished = evaluation.finish();
+        if passes {
+            assert!(found.is_ok() && finished.is_ok());
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+            assert_eq!((found, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
+        }
+    }
+}
+
+/// The fields of the results of the package `[n; 16]`'s merges that T3 combines, by key, checked
+/// as a proposed edit on a fresh budget with C5 last, the finished check and the work spent.
+fn combined(st: &Store, n: u8) -> (BTreeMap<Arc<LocalKey>, Fields>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, n), &mut evaluation).unwrap();
+    let found = fields(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, n), &mut evaluation).unwrap();
+    let keyed = result.contributions.keys.iter().zip(found).filter_map(|(key, fields)| Some((key.clone()?, fields?))).collect();
+    (keyed, evaluation.finish().unwrap(), budget.spent())
+}
+
+/// The names of paired elements, one for each pair.
+const PAIRED: [&str; 7] = ["E0", "E1", "E2", "E3", "E4", "E5", "E6"];
+
+/// Sales (1) merging Shared (2), each with an element of `metatype` named `E<i>` for each pair of
+/// `values`: Sales's `[10 + i; 16]` holds the pair's first value in `prop`, Shared's `[30 + i; 16]`
+/// its second. Stored forwards or backwards.
+fn paired(metatype: ClassId, prop: PropId, values: &[(Value, Value)], reversed: bool) -> Store {
+    let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0)];
+    for (i, name) in (0..).zip(PAIRED.iter().take(values.len())) {
+        parts.extend([(metatype, 10 + i, *name, 1), (metatype, 30 + i, *name, 2)]);
+    }
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    for (i, (receiving, merged)) in (0..).zip(values) {
+        st.set(obj(&st, 10 + i), prop, receiving.clone()).unwrap();
+        st.set(obj(&st, 30 + i), prop, merged.clone()).unwrap();
+    }
+    st
+}
+
+/// The keys of the paired results of `metatype`, one for each of `count` pairs.
+fn pair_keys(metatype: ClassId, count: u8) -> Vec<Arc<LocalKey>> {
+    (0..count).map(|i| result_key(metatype, &[10 + i, 30 + i])).collect()
+}
+
+/// T6, T7 and T13: a class is abstract, final or a leaf only when both are; T8: an association is
+/// derived when either is. Each receiving value with each merged one, in both directions, in either
+/// store order, and nothing found.
+#[test]
+fn t6_to_t8_and_t13_take_both_or_either_value() {
+    let (t, f) = (Value::Bool(true), Value::Bool(false));
+    let pairs = [(f.clone(), f.clone()), (f.clone(), t.clone()), (t.clone(), f), (t.clone(), t)];
+    let both = [false, false, false, true].map(Some);
+    let cases: [(ClassId, PropId, [Option<bool>; 4], fn(&Fields) -> Option<bool>); 4] = [
+        (CLASS, class::IS_ABSTRACT, both, |f| f.is_abstract),
+        (CLASS, classifier::IS_FINAL_SPECIALIZATION, both, |f| f.is_final_specialization),
+        (ASSOCIATION, association::IS_DERIVED, [false, true, true, true].map(Some), |f| f.is_derived),
+        (CLASS, redefinable_element::IS_LEAF, both, |f| f.is_leaf),
+    ];
+    for (metatype, prop, expected, read) in cases {
+        for reversed in [false, true] {
+            let (results, checked, _) = combined(&paired(metatype, prop, &pairs, reversed), 1);
+            let got: Vec<Option<bool>> = pair_keys(metatype, 4).iter().map(|key| read(&results[key])).collect();
+            assert_eq!(got, expected, "{prop:?}");
+            assert_eq!(checked.findings, vec![]);
+        }
+    }
+}
+
+/// T5: private only when both are, public otherwise, protected and package visibility included;
+/// a class has no derived flag or bounds, no stereotype and no redefinition here.
+#[test]
+fn t5_makes_a_result_private_only_when_both_are() {
+    use VisibilityKind::{Package, Private, Protected, Public};
+    let pairs = [
+        (Private, Private),
+        (Private, Public),
+        (Public, Private),
+        (Protected, Private),
+        (Private, Package),
+        (Package, Package),
+        (Protected, Protected),
+    ];
+    let values: Vec<(Value, Value)> = pairs.iter().map(|(r, m)| (Value::Enum(r.index()), Value::Enum(m.index()))).collect();
+    let (results, _, _) = combined(&paired(CLASS, packageable_element::VISIBILITY, &values, false), 1);
+    let got: Vec<Option<VisibilityKind>> = pair_keys(CLASS, 7).iter().map(|key| results[key].visibility).collect();
+    assert_eq!(got, [Private, Public, Public, Public, Public, Public, Public].map(Some));
+    let first = &results[&pair_keys(CLASS, 1)[0]];
+    assert_eq!((first.is_derived, first.bounds, first.stereotypes.len(), first.redefinitions.clone()), (None, None, 0, Some(BTreeSet::new())));
+}
+
+/// A property `[n; 16]` with the lower bound `lower` and the upper `upper`, each a value of the
+/// class given (`[n + 100; 16]` and `[n + 150; 16]`), or none.
+fn bounded(st: &mut Store, n: u8, lower: Option<(ClassId, PropId, Value)>, upper: Option<(ClassId, PropId, Value)>) {
+    let p = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+    for (bound, at, slot) in [(lower, 100, multiplicity_element::LOWER_VALUE), (upper, 150, multiplicity_element::UPPER_VALUE)] {
+        let Some((class, prop, value)) = bound else { continue };
+        let v = st.create_with_uuid(class, id(n + at)).unwrap();
+        st.set(v, prop, value).unwrap();
+        st.set(p, slot, Value::Ref(v)).unwrap();
+    }
+}
+
+/// T9 and T10: the lesser lower bound and the greater upper one, many above every number, in both
+/// directions and over three; a bound not given is 1, and so is one that is no literal of its kind.
+#[test]
+fn t9_and_t10_take_the_lesser_lower_and_the_greater_upper_bound() {
+    let low = |n: i64| Some((LITERAL_INTEGER, literal_integer::VALUE, Value::Int(n)));
+    let up = |n: Option<u64>| Some((LITERAL_UNLIMITED_NATURAL, literal_unlimited_natural::VALUE, Value::Unlimited(n)));
+    let text = || Some((LITERAL_STRING, literal_string::VALUE, Value::str("n")));
+    let mut st = bare();
+    bounded(&mut st, 10, low(0), up(Some(1)));
+    bounded(&mut st, 11, low(1), up(None));
+    bounded(&mut st, 12, None, None);
+    bounded(&mut st, 13, low(2), up(Some(5)));
+    bounded(&mut st, 14, low(3), up(Some(4)));
+    bounded(&mut st, 15, low(2), up(Some(3)));
+    bounded(&mut st, 16, text(), up(Some(7)));
+    bounded(&mut st, 17, low(4), text());
+    let cases = [
+        ([10, 11], (0, None)),
+        ([12, 13], (1, Some(5))),
+        ([14, 15], (2, Some(4))),
+        ([16, 15], (1, Some(7))),
+        ([17, 13], (2, Some(5))),
+        ([17, 12], (1, Some(1))),
+    ];
+    let bounds_of = |st: &Store, sources: &[u8]| {
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let sources: Vec<Uuid> = sources.iter().copied().map(id).collect();
+        let fields = combine(st, PROPERTY, &sources, &[], &BTreeMap::new(), &mut evaluation).unwrap();
+        assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+        fields.bounds
+    };
+    for ([a, b], expected) in cases {
+        assert_eq!((bounds_of(&st, &[a, b]), bounds_of(&st, &[b, a])), (Some(expected), Some(expected)), "{a} and {b}");
+    }
+    assert_eq!(bounds_of(&st, &[14, 10, 13]), Some((0, Some(5))));
+}
+
+/// Sales (1) merging Shared (2), each with the classes E0 to E3, and the stereotypes A (5) and B
+/// (6). Applied: Sales's E0 A, Shared's E0 B; both E1s A with the value x; Sales's E2 A with x and
+/// Shared's with y; Shared's E3 B. Each application `[n; 16]` from 70, its slot `[n + 10; 16]` and
+/// value `[n + 20; 16]`, its link `[n + 30; 16]`. Stored forwards or backwards.
+fn applied(reversed: bool) -> Store {
+    let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (STEREOTYPE, 5, "A", 0), (STEREOTYPE, 6, "B", 0)];
+    for (i, name) in (0..).zip(&PAIRED[..4]) {
+        parts.extend([(CLASS, 10 + i, *name, 1), (CLASS, 30 + i, *name, 2)]);
+    }
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let mut applications = vec![(70, 5, 10, None), (71, 6, 30, None), (72, 5, 11, Some("x")), (73, 5, 31, Some("x"))];
+    applications.extend([(74, 5, 12, Some("x")), (75, 5, 32, Some("y")), (76, 6, 33, None)]);
+    if reversed {
+        applications.reverse();
+    }
+    for (n, stereotype, element, value) in applications {
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, id(n)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(obj(&st, stereotype))).unwrap();
+        if let Some(value) = value {
+            let (s, v) = (st.create_with_uuid(SLOT, id(n + 10)).unwrap(), st.create_with_uuid(LITERAL_STRING, id(n + 20)).unwrap());
+            st.set(v, literal_string::VALUE, Value::str(value)).unwrap();
+            st.push(s, slot::VALUE, Value::Ref(v)).unwrap();
+            st.push(instance, instance_specification::SLOT, Value::Ref(s)).unwrap();
+        }
+        let link = st.create_with_uuid(archforge_core::LINK, id(n + 30)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(obj(&st, element))).unwrap();
+    }
+    st
+}
+
+/// T11: every stereotype applied to either class applies to the result, with all its
+/// applications. Two applications of A with the same value are copies; with x and y no rule picks
+/// one, so the result keeps both, unresolved, and C5 follows. The same in either store order.
+#[test]
+fn t11_applies_every_stereotype_and_leaves_differing_values_unresolved() {
+    let first = combined(&applied(false), 1);
+    let (results, checked, _) = &first;
+    let applied_as = |pairs: &[(u8, &[u8])]| -> BTreeMap<Uuid, Box<[Uuid]>> {
+        pairs.iter().map(|(stereotype, applications)| (id(*stereotype), applications.iter().copied().map(id).collect())).collect()
+    };
+    let got: Vec<_> = pair_keys(CLASS, 4).iter().map(|key| results[key].stereotypes.clone()).collect();
+    assert_eq!(got, [applied_as(&[(5, &[70]), (6, &[71])]), applied_as(&[(5, &[72, 73])]), applied_as(&[(5, &[74, 75])]), applied_as(&[(6, &[76])])]);
+    let t11 = found(Rule::GeneralT11, FindingStatus::Unresolved, &[12, 32], &["Sales::E2", "Shared::E2"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Unresolved, &[40], &["Sales → Shared"]);
+    assert_eq!((checked.outcome, &checked.findings), (Outcome::NotFullyVerified, &vec![t11, c5]));
+    assert_eq!(combined(&applied(true), 1), first);
+    // The 8 classes and 7 applications read, the two comparisons of A's applications and C5's merge.
+    let st = applied(false);
+    let compared: u64 = [(72, 73), (74, 75)]
+        .iter()
+        .map(|&(a, b)| {
+            let mut budget = Budget::new();
+            exact_copy(&st, obj(&st, a), obj(&st, b), &mut Evaluation::new(Checking::ProposedEdit, HERE, &mut budget)).unwrap();
+            budget.spent()
+        })
+        .sum();
+    assert_eq!(first.2, transformed(&st, 1).2 + 8 + 7 + compared + 1);
+}
+
+/// Sales (1) merging Shared (2), and Lib (3) with Money (50), merged by neither. Sales's Order (10)
+/// redefines its Base (11) and Money; Shared's Order (30) its Base (31) and Extra (33), which Sales
+/// lacks. Sales's Line (14) redefines Part (13), nested in Sales's interface Item (12); Shared has a
+/// Line (34). Both have a package Docs (15, 35). Stored forwards or backwards.
+fn redefining(reversed: bool) -> Store {
+    redefining_in(INTERFACE, reversed)
+}
+
+/// [`redefining`] with Item of the metaclass `item`, an interface or a class.
+fn redefining_in(item: ClassId, reversed: bool) -> Store {
+    let parts = [
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (PACKAGE, 3, "Lib", 0),
+        (CLASS, 50, "Money", 3),
+        (CLASS, 10, "Order", 1),
+        (CLASS, 11, "Base", 1),
+        (item, 12, "Item", 1),
+        (CLASS, 14, "Line", 1),
+        (CLASS, 30, "Order", 2),
+        (CLASS, 31, "Base", 2),
+        (CLASS, 33, "Extra", 2),
+        (CLASS, 34, "Line", 2),
+        (PACKAGE, 15, "Docs", 1),
+        (PACKAGE, 35, "Docs", 2),
+    ];
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let part = st.create_with_uuid(CLASS, id(13)).unwrap();
+    st.set(part, named_element::NAME, Value::str("Part")).unwrap();
+    let nested = if item == CLASS { class::NESTED_CLASSIFIER } else { interface::NESTED_CLASSIFIER };
+    st.push(obj(&st, 12), nested, Value::Ref(part)).unwrap();
+    let mut redefinitions = vec![(10, 11), (10, 50), (30, 31), (30, 33), (14, 13)];
+    if reversed {
+        redefinitions.reverse();
+    }
+    for (by, of) in redefinitions {
+        st.push(obj(&st, by), classifier::REDEFINED_CLASSIFIER, Value::Ref(obj(&st, of))).unwrap();
+    }
+    st
+}
+
+/// Fields with every field none and no stereotype.
+fn fields_of_none() -> Fields {
+    let stereotypes = BTreeMap::new();
+    Fields {
+        visibility: None,
+        is_abstract: None,
+        is_final_specialization: None,
+        is_derived: None,
+        bounds: None,
+        stereotypes,
+        redefinitions: None,
+        is_leaf: None,
+    }
+}
+
+/// T12: the result Order redefines the result Base once for both Bases, the result Extra and Money,
+/// outside the merge, itself; Base and the package Docs redefine nothing. Line's Part, nested in the
+/// interface Item, whose members are part of it, has no result to point at yet, so Line's
+/// redefinitions are unresolved. Nested in a class Item, Part is a result of its own (class T2),
+/// which Line redefines. The same in either store order.
+#[test]
+fn t12_applies_every_redefinition_once_where_t4_points_it() {
+    let first = combined(&redefining(false), 1);
+    let (results, checked, _) = &first;
+    let order = [Target::Result(result_key(CLASS, &[11, 31])), Target::Result(result_key(CLASS, &[33])), Target::Authored(id(50))];
+    assert_eq!(results[&result_key(CLASS, &[10, 30])].redefinitions, Some(BTreeSet::from(order)));
+    assert_eq!(results[&result_key(CLASS, &[11, 31])].redefinitions, Some(BTreeSet::new()));
+    assert_eq!(results[&result_key(CLASS, &[14, 34])].redefinitions, None);
+    // A package has a visibility and no redefinition, and none of the other fields.
+    let docs = Fields { visibility: Some(VisibilityKind::Public), redefinitions: Some(BTreeSet::new()), ..fields_of_none() };
+    assert_eq!(results[&result_key(PACKAGE, &[15, 35])], docs);
+    let t12 = found(Rule::GeneralT12, FindingStatus::Unresolved, &[14, 34], &["Sales::Line", "Shared::Line"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Unresolved, &[40], &["Sales → Shared"]);
+    assert_eq!(checked.findings, vec![t12, c5]);
+    assert_eq!(combined(&redefining(true), 1), first);
+    // Copied results have no fields of their own; the 6 classes, 2 packages and 5 redefinitions
+    // read, and C5's merge.
+    assert!(!results.contains_key(&result_key(CLASS, &[33])) && !results.contains_key(&result_key(CLASS, &[12])));
+    assert_eq!(first.2, transformed(&redefining(false), 1).2 + 8 + 5 + 1);
+    let (results, checked, _) = combined(&redefining_in(CLASS, false), 1);
+    let part = held(Role::Element, CLASS, &result_key(CLASS, &[12]), &[13]);
+    assert_eq!(results[&result_key(CLASS, &[14, 34])].redefinitions, Some(BTreeSet::from([Target::Result(part)])));
+    assert_eq!(checked.findings, vec![]);
+}
+
+/// A combination spends for its receiving and merged elements before it looks any up or collects
+/// them: with one unit short, even unknown elements fail on the budget, never as unknown, and with
+/// one unit for each it finds the first unknown.
+#[test]
+fn a_combination_with_no_budget_left_looks_up_nothing() {
+    let st = bare();
+    let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+    for (left, expected) in [(1, MatchingError::Failed(reached)), (2, MatchingError::Unknown(id(8)))] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        assert_eq!(combine(&st, CLASS, &[id(8)], &[id(9)], &BTreeMap::new(), &mut evaluation), Err(expected));
+    }
+}
+
+/// A result copied (T1) or kept (T2) has no fields and costs nothing: with not one unit left after
+/// the transformation, the fields of Sales's merge of Shared, where Plug is kept and Solo and
+/// Other copied, are all none, and the evaluation finishes.
+#[test]
+fn results_copied_or_kept_cost_nothing() {
+    let parts = [
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (INTERFACE, 10, "Plug", 1),
+        (INTERFACE, 30, "Plug", 2),
+        (CLASS, 11, "Solo", 1),
+        (CLASS, 31, "Other", 2),
+    ];
+    let st = build(&parts, &[(40, 1, 2)], &[], false);
+    let (_, _, needed) = transformed(&st, 1);
+    let mut budget = Budget::new();
+    budget.spend(MAX_WORK - needed).unwrap();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(&st, obj(&st, 1), &mut evaluation).unwrap();
+    assert_eq!(result.made, [None, Some(Made::Copied(id(31))), Some(Made::Kept(id(10))), Some(Made::Copied(id(11)))]);
+    assert_eq!(fields(&st, &result, &mut evaluation).unwrap(), [None, None, None, None]);
+    assert_eq!(evaluation.finish().map(|checked| checked.findings), Ok(vec![]));
+}
+
+/// The fields spend from the request's budget, C5 after them: one unit short of what they need
+/// fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_fields_and_their_evaluation() {
+    let st = applied(false);
+    let (_, _, needed) = combined(&st, 1);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| fields(&st, &t, &mut evaluation))
+            .and_then(|_| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
     }
 }
 

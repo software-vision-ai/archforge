@@ -148,7 +148,7 @@ the link (*navigability*).
    current one highlighted.
 2. Choose **Association**.
 
-<!-- picture: workspace-guide-relate-kinds light | The Relationship tool's menu open over Customer and Order: Association highlighted, then the other kinds of line, Interface realization and Association class below a line, and N-ary association and Template binding below another -->
+<!-- picture: workspace-guide-relate-kinds light | The Relationship tool's menu open over Customer and Order: Association highlighted, then the other kinds of line, Interface realization and Association class below a line, N-ary association and Template binding below another, and Package import and Package access below a third -->
 
 3. Press on *Customer*, drag onto *Order*, and let go.
 
@@ -206,6 +206,19 @@ The menu's other kinds of line, for later:
   drawn the other way round is added unless one already goes that way. Not repeating a dependency
   is Archforge's rule, not UML's.
 - **Interface realization** and **Association class**: steps 9 and 10.
+- **Package import** and **Package access**, the menu's last group: one package imports another,
+  drawn as a dashed line with an open arrow at the imported package, labelled `«import»` or
+  `«access»`. Drag from the importing package's card to the imported package's card. A package
+  import is public: it passes the imported members on to whatever imports the importing package. A
+  package access is private: it keeps them to the importing package. The line is one step that
+  **Undo** takes back, and the import ends selected, with **Properties** showing it. Both ends are
+  packages: a class at either end is refused, and the canvas says so. Let go on empty canvas, it
+  makes no package: the canvas asks you to choose an existing package, and nothing changes. Drawn
+  again between two packages an import already joins that way, it adds no second one, whichever
+  of the two you picked: the existing import is selected, or its line alone is added if this
+  diagram does not show it, and it keeps its own visibility. If several imports already join the
+  two, as a project edited by hand may have, the canvas says so and nothing changes; change one in
+  its **Properties** instead.
 
 ## 5. Give an order a status: an enumeration
 
@@ -1324,8 +1337,9 @@ moves to another package, its path follows, and the dependency keeps that end.
 ### What each line can join
 
 When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas. Only
-a dependency joins a package: any other line started at a package, or dropped on one, is refused
-and the canvas says what that line joins.
+a dependency, a package import and a package access join a package: any other line started at a
+package, or dropped on one, is refused and the canvas says what that line joins. A package import
+or access joins nothing but packages, and is refused at a class in the same way.
 
 | Line | Can join |
 |---|---|
@@ -1335,10 +1349,12 @@ and the canvas says what that line joins.
 | Interface realization | From a class (or an association class) to an interface, once per pair. |
 | Association class | Two classes, never the same class at both ends. |
 | N-ary association | Three or more classes and interfaces, a class at several ends when their roles differ. Never an enumeration, a data type or a primitive type. |
+| Package import, package access | Two packages, from the importing package to the imported one, never a package to itself. Never a classifier. |
 
 When you let go on empty canvas, the line makes a new card there, its name ready to type: a new
 interface for an interface realization, a new class for an association class, and for a
-generalization a new element of the kind it started from.
+generalization a new element of the kind it started from. A package import or access makes no
+package there: nothing changes, and the canvas asks you to choose an existing package.
 
 ### Names, types and packages
 

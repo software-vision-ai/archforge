@@ -745,7 +745,7 @@ pub(crate) fn model_end(
 
 /// The package that owns a dependency from `client`: the client itself when it is a package, its
 /// home package otherwise; a classifier in no package is refused under `key` (AR-696).
-fn dependency_owner(store: &Store, client: Obj, key: &str) -> Result<Obj, CommandError> {
+pub(crate) fn dependency_owner(store: &Store, client: Obj, key: &str) -> Result<Obj, CommandError> {
     if store.class_of(client).ok() == Some(PACKAGE) {
         return Ok(client);
     }
@@ -1629,6 +1629,19 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             ),
             has_related,
             relationship_list
+        ),
+        cmd!(
+            query "uml.relationship.convert.preview",
+            "Preview relationship conversion",
+            &["Dependency", "Package import", "Package merge"],
+            None,
+            concat!(
+                "relationship: string; the id of the ordinary dependency (one client, one supplier; never a usage or another specialised dependency), package import or package merge to convert; nothing changes\n",
+                "target_kind: string, dependency|package_import|package_merge; the kind it would become, never the kind it is (refused as SameKind); direction kept: client, importing package and receiving package stand for one another, as do supplier, imported package and merged package; an import or a merge joins two packages of the model only, a classifier end refused as WrongEnd; a merge meets merge.general.C1-C3 and is notFullyVerified until the rules about what the packages hold are checked\n",
+                "visibility: string?, public|private; the new import's visibility, needed for package_import and never assumed (refused as VisibilityNeeded when left out); refused for dependency and package_merge, which take none here"
+            ),
+            crate::commands::has_packages,
+            crate::convert::preview
         ),
     ]
 }

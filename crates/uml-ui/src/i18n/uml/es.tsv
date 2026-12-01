@@ -41,6 +41,12 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	Esta conexión ya existe: el acceso a paquete {import}. Selecciona la relación existente.
 str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	El extremo importador es {what}, no un paquete de este modelo. Una importación de paquete une dos paquetes; no se ha cambiado nada.
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	El extremo importado es {what}, no un paquete de este modelo. Una importación de paquete une dos paquetes; no se ha cambiado nada.
+str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	El extremo receptor es {what}, no un paquete de este modelo. Una fusión de paquetes une dos paquetes; no se ha cambiado nada.
+str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	El extremo fusionado es {what}, no un paquete de este modelo. Una fusión de paquetes une dos paquetes; no se ha cambiado nada.
+str		This relationship is a dependency already. Choose a package import or a package merge.	Esta relación ya es una dependencia. Elija una importación de paquete o una fusión de paquetes.
+str		This relationship is a package import already. Choose a dependency or a package merge.	Esta relación ya es una importación de paquete. Elija una dependencia o una fusión de paquetes.
+str		This relationship is a package merge already. Choose a dependency or a package import.	Esta relación ya es una fusión de paquetes. Elija una dependencia o una importación de paquete.
+str		A package import is public or private. Choose one of the two; nothing was changed.	Una importación de paquete es pública o privada. Elija una de las dos; no se ha cambiado nada.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une. Vuelve a elegir entre las que sí los unen. No se ha cambiado nada.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	La relación elegida no une estos dos elementos, o ya no los une, y ahora ninguna los une. No se ha cambiado nada.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Esta fusión cerraría un ciclo de fusiones: {route}. Un paquete nunca se fusiona consigo mismo, ni directamente ni a través de otros. No se ha cambiado nada.
@@ -512,6 +518,16 @@ str		Dependency	Dependencia
 str		Package import	Importación de paquete
 str		Package merge	Fusión de paquetes
 str		Package access	Acceso a paquete
+str		Package import «import»: from the importing package to the imported one, its members passed on	Importación de paquete «import»: del paquete importador al importado, sus miembros transmitidos
+str		Package access «access»: from the importing package to the imported one, its members kept to it	Acceso a paquete «access»: del paquete importador al importado, sus miembros reservados a él
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	Añadir importación de paquete
+str		Add package access	Añadir acceso a paquete
+str		A package import joins two packages, never a classifier	Una importación de paquete une dos paquetes, nunca un clasificador
+str		A package access joins two packages, never a classifier	Un acceso a paquete une dos paquetes, nunca un clasificador
+str		Several imports join these two packages already; nothing was changed	Varias importaciones unen ya estos dos paquetes; no se ha cambiado nada
+str		Choose an existing package	Elige un paquete existente
 str		The other end has an aggregation already: only the part's end has one.	El otro extremo ya tiene una agregación: solo la tiene el extremo de la parte.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	El todo de una composición admite uno como máximo: establezca primero la multiplicidad del otro extremo en 1 o 0..1.
 str		This end is a composition's whole, which allows one at most.	Este extremo es el todo de una composición, que admite uno como máximo.
@@ -911,3 +927,5 @@ str	access	model.relate.realization	R
 str	access	model.relate.association-class	C
 str	access	model.relate.n-ary	S
 str	access	model.relate.template-binding	V
+str	access	model.relate.package-import	B
+str	access	model.relate.package-access	F

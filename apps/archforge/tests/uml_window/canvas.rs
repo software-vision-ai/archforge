@@ -5255,6 +5255,231 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
     }
 }
 
+/// Each package import in the open project: the import, its importing and imported packages by
+/// name, and its visibility.
+fn import_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, String, Option<archforge_uml::VisibilityKind>)> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    st.alive()
+        .filter(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE_IMPORT))
+        .filter_map(|i| {
+            let (importing, imported) = archforge_uml::figures::ends(st, i)?;
+            let visibility = archforge_uml::package_relationships::visibility_of(st, i);
+            Some((i, archforge_core::name_of(st, importing), archforge_core::name_of(st, imported), visibility))
+        })
+        .collect()
+}
+
+/// The Relationship menu ends with Package import and Package access under a separator of their
+/// own, each row's accessible name saying its keyword and direction; picked, each draws from one
+/// package to another its import, public «import» or private «access», as one undo step, the
+/// import selected and Properties showing it, its keyword at the line's middle; Undo takes the
+/// import and its line back, Redo brings them again. In light and dark.
+#[test]
+fn the_relationship_tool_draws_a_package_import_or_access_between_two_packages_as_one_step() {
+    use archforge_uml::VisibilityKind;
+    use egui_kittest::kittest::Queryable;
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
+        click(&mut h, at);
+        let [binding, import, access] =
+            ["template-binding", "package-import", "package-access"].map(|k| rect_of(&h, &format!("workspace.relate.{k}")));
+        let step = access.top() - import.top();
+        assert!(import.top() - binding.top() > step + 8.0, "{theme:?}: a separator above Package import: {binding:?} {import:?}");
+        for said in [
+            "Package import «import»: from the importing package to the imported one, its members passed on",
+            "Package access «access»: from the importing package to the imported one, its members kept to it",
+        ] {
+            assert!(h.query_by_label(said).is_some(), "{theme:?}: {said}");
+        }
+        // Each row's sample: a dashed line under its keyword, as the canvas draws an import.
+        let texts = painted(&h);
+        assert!(["«import»", "«access»"].iter().all(|k| texts.iter().any(|t| t == k)), "{theme:?}: the samples' keywords, {texts:?}");
+        for row in [import, access] {
+            /// Counts the segments under `s` that lie inside `r`.
+            fn count(s: &egui::Shape, r: egui::Rect) -> usize {
+                match s {
+                    egui::Shape::LineSegment { points, .. } => usize::from(points.iter().all(|p| r.contains(*p))),
+                    egui::Shape::Vec(v) => v.iter().map(|s| count(s, r)).sum(),
+                    _ => 0,
+                }
+            }
+            let sample = egui::Rect::from_min_max(row.min, egui::pos2(row.left() + 66.0, row.bottom()));
+            let dashes: usize = h.output().shapes.iter().map(|c| count(&c.shape, sample)).sum();
+            assert!(dashes > 6, "{theme:?}: a dashed sample in {row:?}, {dashes} segments");
+        }
+        click(&mut h, access.center());
+        assert_eq!(uml_of(h.state()).relation, Relate::PackageAccess, "{theme:?}: a pick arms the tool");
+        for (kind, from, to, visibility, keyword, step) in [
+            (Relate::PackageImport, "Sales", "Archive", VisibilityKind::Public, "«import»", "Add package import"),
+            (Relate::PackageAccess, "Archive", "Sales", VisibilityKind::Private, "«access»", "Add package access"),
+        ] {
+            let what = format!("{theme:?}: {kind:?} from {from} to {to}");
+            let (edges, revision) = (edge_count(&h), h.state().session.as_ref().unwrap().revision());
+            let (a, b) = (centre(&h, from), centre(&h, to));
+            relate_from(&mut h, kind, a, b);
+            assert_eq!(h.state().canvas.notice, None, "{what}");
+            assert_eq!(edge_count(&h), edges + 1, "{what}: its line");
+            let [(i, ..)] = import_ends(&h).into_iter().filter(|(_, f, t, v)| f == from && t == to && *v == Some(visibility)).collect::<Vec<_>>()[..]
+            else {
+                panic!("{what}: one import, {:?}", import_ends(&h))
+            };
+            let s = h.state().session.as_ref().unwrap();
+            assert_eq!(s.view().selection, vec![i], "{what}: the import selected");
+            assert_eq!((s.undo_label(), s.revision()), (Some(step), revision + 1), "{what}: one undo step");
+            assert!(ids(&h).iter().any(|i| i == "workspace.properties.package-import.visibility"), "{what}: Properties shows it");
+            let edge = {
+                let st = h.state().session.as_ref().unwrap().doc();
+                st.uuid(archforge_diagram::views_of(st, i).1[0]).unwrap()
+            };
+            assert!(ids(&h).contains(&format!("workspace.canvas.edge.{edge}.stereotypes")), "{what}: its keyword on the line");
+            assert!(painted(&h).iter().any(|t| t == keyword), "{what}: {keyword}");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!((edge_count(&h), import_ends(&h).iter().any(|e| e.0 == i)), (edges, false), "{what}: Undo takes both back");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+            assert_eq!((edge_count(&h), import_ends(&h).len()), (edges + 1, edges + 1), "{what}: Redo brings them again");
+        }
+    });
+}
+
+/// An import or an access started at a class, or dropped on one, draws nothing, and the canvas
+/// says that it joins two packages, in English and in German; dropped on empty canvas it makes no
+/// package: the canvas asks for an existing one, and the model and its history stay as they were.
+/// In light and dark.
+#[test]
+fn an_import_refuses_a_class_in_words_and_a_drop_on_empty_canvas_changes_nothing() {
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let history = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.undo_label().map(str::to_string), s.revision(), s.can_redo(), edge_count(h))
+        };
+        let before = history(&h);
+        let import = ("A package import joins two packages, never a classifier", "Ein Paketimport verbindet zwei Pakete, nie einen Klassifikator");
+        let access = ("A package access joins two packages, never a classifier", "Ein Paketzugriff verbindet zwei Pakete, nie einen Klassifikator");
+        for (language, pick) in [("en", 0), ("de", 1)] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            let said = |words: (&'static str, &'static str)| if pick == 0 { words.0 } else { words.1 };
+            for (kind, from, to, words) in [
+                (Relate::PackageImport, "Sales", "Order", import),
+                (Relate::PackageAccess, "Archive", "Customer", access),
+                (Relate::PackageImport, "Order", "Sales", import),
+                (Relate::PackageAccess, "Customer", "Archive", access),
+            ] {
+                let (a, b) = (centre(&h, from), centre(&h, to));
+                relate_from(&mut h, kind, a, b);
+                let what = format!("{theme:?} {language}: {kind:?} from {from} to {to}");
+                assert_eq!(h.state().canvas.notice.as_deref(), Some(said(words)), "{what}");
+                assert!(painted(&h).iter().any(|t| t == said(words)), "{what}: said at the canvas's top");
+                assert_eq!(history(&h), before, "{what}: nothing drawn");
+            }
+        }
+        h.state_mut().state.language = "en".into();
+        h.run();
+        for kind in [Relate::PackageImport, Relate::PackageAccess] {
+            let (from, to) = (centre(&h, "Sales"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
+            relate_from(&mut h, kind, from, to);
+            let what = format!("{theme:?}: {kind:?} dropped on empty canvas");
+            assert_eq!(h.state().canvas.notice.as_deref(), Some("Choose an existing package"), "{what}");
+            assert_eq!((history(&h), h.state().canvas.rename.is_none()), (before.clone(), true), "{what}: nothing made, no undo step");
+            assert!(import_ends(&h).is_empty(), "{what}");
+        }
+        // Started at a class, it starts no line, though let go on empty canvas.
+        let (from, to) = (centre(&h, "Order"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(import.0), "{theme:?}: from a class to empty canvas");
+        assert_eq!(history(&h), before, "{theme:?}: nothing made");
+    });
+}
+
+/// An import drawn again between the two packages an import joins already reuses it, whichever
+/// visibility the row asks: with the diagram showing it, its line is selected with nothing changed
+/// and no undo step; with its line gone, the line alone comes back, selected, one undo step, its
+/// visibility kept. Where several imports join the two, as a project edited by hand may hold, none
+/// is added to and the canvas says so, nothing changed. In light and dark.
+#[test]
+fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageImport, sales, archive);
+        let [(import, ..)] = import_ends(&h)[..] else { panic!("{theme:?}: one import, {:?}", h.state().canvas.notice) };
+        let history = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            (s.undo_label().map(str::to_string), s.revision(), edge_count(h))
+        };
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        let before = history(&h);
+        // Shown: an access drawn the same way selects the public import, nothing changed.
+        relate_from(&mut h, Relate::PackageAccess, sales, archive);
+        let what = format!("{theme:?}: drawn again on its line");
+        assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (None, None), "{what}: nothing said or offered");
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![import], "{what}: selected");
+        assert_eq!((history(&h), import_ends(&h).len()), (before.clone(), 1), "{what}: no step, no import");
+        // Its line gone: the line alone comes back, one undo step, the import public still.
+        let s = h.state_mut().session.as_mut().unwrap();
+        let line = archforge_diagram::views_of(s.doc(), import).1[0];
+        let edge = s.doc().uuid(line).unwrap().to_string();
+        s.execute("diagram.disconnect", &serde_json::json!({ "edge": edge })).unwrap();
+        h.run();
+        let gone = history(&h);
+        relate_from(&mut h, Relate::PackageAccess, sales, archive);
+        let what = format!("{theme:?}: drawn again with no line here");
+        assert_eq!(h.state().canvas.notice, None, "{what}");
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![import], "{what}: selected");
+        assert_eq!(history(&h), (Some("Add package access".to_string()), gone.1 + 1, gone.2 + 1), "{what}: its line, one undo step");
+        assert_eq!(import_ends(&h)[..].iter().map(|e| e.3).collect::<Vec<_>>(), [Some(archforge_uml::VisibilityKind::Public)], "{what}: kept");
+        // A second import of Sales, of Operations, moved onto Archive behind the commands' backs.
+        let rows = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let id = |o| st.uuid(o).unwrap().to_string();
+            let operations =
+                st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Operations");
+            let (sales, operations) = (made["Sales"].0.clone(), id(operations.unwrap()));
+            let at = h.state().session.as_ref().unwrap().token();
+            let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+            let p = serde_json::json!({ "importing_package": sales, "imported_package": operations, "visibility": "private", "expected_revision": revision });
+            let second = owning_path_made(&mut h, "uml.package-import.add", p);
+            let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+            let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
+            archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
+            let (i, to) = (
+                st.by_uuid(archforge_mof::Uuid::parse(&second).unwrap()).unwrap(),
+                st.by_uuid(archforge_mof::Uuid::parse(&made["Archive"].0).unwrap()).unwrap(),
+            );
+            st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(to)).unwrap();
+            archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+        };
+        let top = h.state().canvas.active.unwrap();
+        h.state_mut().open_project(archforge_ui_egui::Opened {
+            name: "Commerce platform".into(),
+            path: "/tmp/Imports.archforge".into(),
+            model: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        });
+        h.run();
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.run();
+        let (before, imports) = (history(&h), import_ends(&h));
+        assert_eq!(imports.iter().filter(|e| (e.1.as_str(), e.2.as_str()) == ("Sales", "Archive")).count(), 2, "{theme:?}: two join them");
+        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageImport, sales, archive);
+        let what = format!("{theme:?}: drawn where two join them");
+        let said = "Several imports join these two packages already; nothing was changed";
+        assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (Some(said), None), "{what}: said, no list");
+        assert_eq!((history(&h), import_ends(&h)), (before, imports), "{what}: nothing changed");
+    });
+}
+
 /// A dependency's package end dragged and let go on its own package, at the card's middle or just
 /// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
 /// class end dropped back on its class neither; let go on another package, it moves there, while an

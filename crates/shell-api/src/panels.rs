@@ -848,6 +848,27 @@ fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, 
 /// A menu row's height.
 const MENU_ROW: f32 = 30.0;
 
+/// How far the open menu `id` is scrolled: as `panels` keeps it, nothing for another menu's, moved
+/// by the wheel while the pointer is over its frame `r`. The caller keeps it within the menu's rows.
+pub fn menu_offset(panels: &State, ui: &egui::Ui, id: &str, r: Rect) -> f32 {
+    let kept = panels.menu_scroll.as_ref().filter(|(of, _)| of == id).map_or(0.0, |(_, o)| *o);
+    let over = ui.input(|i| i.pointer.hover_pos().is_some_and(|at| r.contains(at)));
+    if over { kept - ui.input(|i| i.smooth_scroll_delta.y) } else { kept }
+}
+
+/// A menu's `offset` moved only as far as it takes to bring its row from `top` to `bottom`, in
+/// the menu's own height from its top edge, into its frame `height` tall, inside the frame's
+/// `inset` at each end.
+pub fn menu_into_sight(offset: f32, height: f32, inset: f32, (top, bottom): (f32, f32)) -> f32 {
+    if top < offset + inset {
+        top - inset
+    } else if bottom > offset + height - inset {
+        bottom - height + inset
+    } else {
+        offset
+    }
+}
+
 /// How long, in seconds, a click on a twin row picks nothing after the menu's rows changed.
 const TWIN_HOLD: f64 = 0.5;
 /// The most noted rows a menu measures for its width: a note marks a name several types share,
@@ -882,10 +903,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
     paint.rect_stroke(r, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
-    let mut offset = cx.panels.menu_scroll.as_ref().filter(|(of, _)| of == id).map_or(0.0, |(_, o)| *o);
-    if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| r.contains(at))) {
-        offset -= ui.input(|i| i.smooth_scroll_delta.y);
-    }
+    let mut offset = menu_offset(cx.panels, ui, id, r);
     // The arrow keys reach a row, scrolled into sight; Enter picks it. The row is kept by its text
     // and note too: rows that come or go before it (Open, while a folder pick waits) move the reach
     // with it, never onto another row, and a row gone, or there twice, is reached no more (AR-749).
@@ -908,16 +926,8 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
         }
     }
     // A row scrolled into sight: the menu's offset moved only as far as it takes.
-    let into_sight = |row: usize, offset: f32| {
-        let (top, bottom) = (4.0 + row as f32 * MENU_ROW, 4.0 + (row + 1) as f32 * MENU_ROW);
-        if top < offset + 4.0 {
-            top - 4.0
-        } else if bottom > offset + r.height() - 4.0 {
-            bottom - r.height() + 4.0
-        } else {
-            offset
-        }
-    };
+    let into_sight =
+        |row: usize, offset: f32| menu_into_sight(offset, r.height(), 4.0, (4.0 + row as f32 * MENU_ROW, 4.0 + (row + 1) as f32 * MENU_ROW));
     if let Some(d) = &drawn
         && reached.is_some_and(|i| key_of(i) != Some(as_key(&d.row)))
     {
@@ -1007,7 +1017,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
         let key = key_of(i).unwrap_or((item.as_str(), ""));
         let nth = nths.get(i.saturating_sub(first)).copied().unwrap_or(0);
         let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * MENU_ROW - offset), vec2(r.width() - 8.0, MENU_ROW));
-        if !rows.intersects(row) {
+        // A row only touching the rows in sight, as the one beside a row scrolled to the edge does,
+        // shows nothing and is neither drawn nor said.
+        if rows.intersect(row).height() <= 0.0 {
             continue;
         }
         let note = notes.get(i).filter(|n| !n.is_empty());

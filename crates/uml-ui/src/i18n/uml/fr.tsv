@@ -41,6 +41,12 @@ str		This connection already exists: the package import {import}. Select the exi
 str		This connection already exists: the package access {import}. Select the existing relationship.	Cette connexion existe déjà : l’accès au paquetage {import}. Sélectionnez la relation existante.
 str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	L'extrémité importatrice est {what}, et non un paquetage de ce modèle. Une importation de paquetage relie deux paquetages ; rien n'a été modifié.
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	L'extrémité importée est {what}, et non un paquetage de ce modèle. Une importation de paquetage relie deux paquetages ; rien n'a été modifié.
+str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	L'extrémité réceptrice est {what}, et non un paquetage de ce modèle. Une fusion de paquetages relie deux paquetages ; rien n'a été modifié.
+str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	L'extrémité fusionnée est {what}, et non un paquetage de ce modèle. Une fusion de paquetages relie deux paquetages ; rien n'a été modifié.
+str		This relationship is a dependency already. Choose a package import or a package merge.	Cette relation est déjà une dépendance. Choisissez une importation de paquetage ou une fusion de paquetages.
+str		This relationship is a package import already. Choose a dependency or a package merge.	Cette relation est déjà une importation de paquetage. Choisissez une dépendance ou une fusion de paquetages.
+str		This relationship is a package merge already. Choose a dependency or a package import.	Cette relation est déjà une fusion de paquetages. Choisissez une dépendance ou une importation de paquetage.
+str		A package import is public or private. Choose one of the two; nothing was changed.	Une importation de paquetage est publique ou privée. Choisissez l'une des deux ; rien n'a été modifié.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	La relation choisie ne relie pas ces deux éléments, ou ne les relie plus. Choisissez à nouveau parmi celles qui les relient. Rien n'a été modifié.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	La relation choisie ne relie pas ces deux éléments, ou ne les relie plus, et aucune ne les relie désormais. Rien n'a été modifié.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Cette fusion fermerait un cycle de fusions : {route}. Un paquetage ne fusionne jamais avec lui-même, ni directement ni par d’autres. Rien n'a été modifié.
@@ -512,6 +518,16 @@ str		Dependency	Dépendance
 str		Package import	Importation de paquetage
 str		Package merge	Fusion de paquetages
 str		Package access	Accès au paquetage
+str		Package import «import»: from the importing package to the imported one, its members passed on	Importation de paquetage «import» : du paquetage importateur au paquetage importé, ses membres transmis
+str		Package access «access»: from the importing package to the imported one, its members kept to it	Accès au paquetage «access» : du paquetage importateur au paquetage importé, ses membres gardés pour lui
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	Ajouter une importation de paquetage
+str		Add package access	Ajouter un accès au paquetage
+str		A package import joins two packages, never a classifier	Une importation de paquetage joint deux paquetages, jamais un classificateur
+str		A package access joins two packages, never a classifier	Un accès au paquetage joint deux paquetages, jamais un classificateur
+str		Several imports join these two packages already; nothing was changed	Plusieurs importations joignent déjà ces deux paquetages ; rien n’a été modifié
+str		Choose an existing package	Choisissez un paquetage existant
 str		The other end has an aggregation already: only the part's end has one.	L'autre extrémité a déjà une agrégation : seule l'extrémité de la partie en a une.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Le tout d'une composition en admet un au plus : réglez d'abord la multiplicité de l'autre extrémité sur 1 ou 0..1.
 str		This end is a composition's whole, which allows one at most.	Cette extrémité est le tout d'une composition, qui en admet un au plus.
@@ -911,3 +927,5 @@ str	access	model.relate.realization	R
 str	access	model.relate.association-class	D
 str	access	model.relate.n-ary	S
 str	access	model.relate.template-binding	M
+str	access	model.relate.package-import	B
+str	access	model.relate.package-access	H

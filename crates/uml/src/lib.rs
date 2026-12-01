@@ -40,6 +40,7 @@ pub mod applications;
 pub mod bindings;
 pub mod commands;
 pub mod constraints;
+pub mod convert;
 pub mod defaults;
 pub mod descriptions;
 pub mod effective;
