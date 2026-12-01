@@ -19,7 +19,9 @@
 //! from the importing package to the imported one, public or private as chosen, as one undo step,
 //! the import selected, an import that joins the two already reused as a dependency is. Their ends
 //! are packages alone: a classifier is refused in words, and empty canvas makes no package, so a
-//! drop there asks for an existing one with nothing changed.
+//! drop there asks for an existing one with nothing changed. A selected import's end drags onto
+//! another package, the import keeping its id; a classifier there is refused in words, and empty
+//! canvas changes nothing.
 //!
 //! An association class (AR-125) is drawn between two classes as an association is: its line and
 //! its card above the line's middle come as one element and one undo step, the card's name open
@@ -887,13 +889,15 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
     }
 }
 
-/// Moves the source or target end of `element` to the element of `to_node`, a classifier, or for a
-/// dependency a classifier or a package ([`moved_end`]), only while the model is at `at`, the
-/// revision the drag began on; dropped back on its own element it changes nothing, and a refusal is
-/// said at the canvas's top: a realization's, a generalization's, an association's moved onto an
-/// enumeration, a data type or a primitive type, any end but a dependency's moved onto a package,
-/// and the model's typed refusals (a dependency onto the pair another has, or onto the element at
-/// its other end), in the user's words.
+/// Moves the source or target end of `element` to the element of `to_node`, a classifier, for a
+/// dependency a classifier or a package, and for a package import, public or private, a package
+/// ([`moved_end`]), only while the model is at `at`, the revision the drag began on; dropped back on
+/// its own element it changes nothing, and a refusal is said at the canvas's top: a realization's,
+/// a generalization's, an association's moved onto an enumeration, a data type or a primitive
+/// type, any end but a dependency's or an import's moved onto a package, an import's onto a
+/// classifier, and the model's typed refusals (a dependency or an import onto the pair another
+/// has, or onto the element at its other end), in the user's words. An import keeps its id: its
+/// importing or imported package changes through `uml.package-import.set`.
 pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
     cx.canvas.notice = None;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -979,12 +983,19 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
         }
     }
     let Ok(class) = store.uuid(target) else { return };
-    let end = if source { "source" } else { "target" };
-    // The revision the drag began on, which a dependency's reconnect needs: a model no longer at it
-    // when the end is dropped makes the drop stale (AR-697).
+    // The revision the drag began on, which a dependency's reconnect and an import's change need: a
+    // model no longer at it when the end is dropped makes the drop stale (AR-697).
     let revision = json!({ "history": at.history, "revision": at.revision });
-    let params = json!({ "relationship": element.to_string(), "end": end, "class": class.to_string(), "expected_revision": revision });
-    match run_cx(cx, "uml.relationship.reconnect", params) {
+    let (relationship, class) = (element.to_string(), class.to_string());
+    // An import's end is its importing or its imported package, changed in place.
+    let (command, params) = if line.is_some_and(|l| store.class_of(l).ok() == Some(archforge_uml::PACKAGE_IMPORT)) {
+        let end = if source { "importing_package" } else { "imported_package" };
+        ("uml.package-import.set", json!({ "relationship": relationship, end: class, "expected_revision": revision }))
+    } else {
+        let end = if source { "source" } else { "target" };
+        ("uml.relationship.reconnect", json!({ "relationship": relationship, "end": end, "class": class, "expected_revision": revision }))
+    };
+    match run_cx(cx, command, params) {
         // What the moved ends no longer subset or redefine went in the same step: said.
         Ok(out) => {
             let names: Vec<&str> =
@@ -998,18 +1009,35 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     }
 }
 
-/// The element a moved end of `line` lands on at node `to_node`, by the line's kind, as
-/// [`end_of_node`] decides a drawn one's: a classifier or a package for a dependency, a classifier
-/// for every other line. Else why not, in the user's words: a package, which only a dependency
-/// joins, or what a dependency joins, or that a relationship joins classifiers.
+/// The element a moved end of `line` lands on at node `to_node`, by the line's kind
+/// ([`moved_kind`]), as [`end_of_node`] decides a drawn one's: a classifier or a package for a
+/// dependency, a package for an import, a classifier for every other line. Else why not, in the
+/// user's words: what a dependency or an import joins, a package, which only those join, or that a
+/// relationship joins classifiers.
 fn moved_end(store: &Store, line: Option<Obj>, to_node: Uuid) -> Result<Obj, String> {
-    let dependency = line.is_some_and(|l| store.class_of(l).ok() == Some(archforge_uml::DEPENDENCY));
-    let kind = if dependency { Relate::Dependency } else { Relate::Association };
+    let kind = line.map_or(Relate::Association, |l| moved_kind(store, l));
     end_of_node(kind, store, to_node).ok_or_else(|| match kind {
-        Relate::Dependency => joins(kind),
+        Relate::Dependency | Relate::PackageImport | Relate::PackageAccess => joins(kind),
         _ if shows_package(store, to_node) => tr("A line's end moves onto a classifier, never onto a package"),
         _ => tr("A relationship joins two classes or interfaces"),
     })
+}
+
+/// The kind of line whose ends' rules a moved end of `line` keeps: a dependency's; a package
+/// access's for a private import and a package import's for any other, as its keyword says; an
+/// association's for every other line, whose ends are classifiers alone.
+fn moved_kind(store: &Store, line: Obj) -> Relate {
+    match store.class_of(line) {
+        Ok(c) if c == archforge_uml::DEPENDENCY => Relate::Dependency,
+        Ok(c) if c == archforge_uml::PACKAGE_IMPORT => {
+            if archforge_uml::package_relationships::visibility_of(store, line) == Some(archforge_uml::VisibilityKind::Private) {
+                Relate::PackageAccess
+            } else {
+                Relate::PackageImport
+            }
+        }
+        _ => Relate::Association,
+    }
 }
 
 /// An association's ends' role and multiplicity as typed in Properties, until they are written.
