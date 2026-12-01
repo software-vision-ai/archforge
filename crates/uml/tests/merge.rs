@@ -1315,7 +1315,7 @@ fn t9_and_t10_take_the_lesser_lower_and_the_greater_upper_bound() {
         let mut budget = Budget::new();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let sources: Vec<Uuid> = sources.iter().copied().map(id).collect();
-        let fields = combine(st, PROPERTY, &sources, &BTreeMap::new(), &mut evaluation).unwrap();
+        let fields = combine(st, PROPERTY, &sources, &[], &BTreeMap::new(), &mut evaluation).unwrap();
         assert_eq!(evaluation.finish().unwrap().findings, vec![]);
         fields.bounds
     };
@@ -1460,19 +1460,43 @@ fn t12_applies_every_redefinition_once_where_t4_points_it() {
     assert_eq!(first.2, transformed(&redefining(false), 1).2 + 8 + 5 + 1);
 }
 
-/// A combination spends for its sources before it looks any up: with no unit left, even an
-/// unknown source fails on the budget, never as unknown, and with one unit per source it is found
-/// unknown.
+/// A combination spends for its receiving and merged elements before it looks any up or collects
+/// them: with one unit short, even unknown elements fail on the budget, never as unknown, and with
+/// one unit for each it finds the first unknown.
 #[test]
 fn a_combination_with_no_budget_left_looks_up_nothing() {
     let st = bare();
     let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
-    for (left, expected) in [(0, MatchingError::Failed(reached)), (1, MatchingError::Unknown(id(9)))] {
+    for (left, expected) in [(1, MatchingError::Failed(reached)), (2, MatchingError::Unknown(id(8)))] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
-        assert_eq!(combine(&st, CLASS, &[id(9)], &BTreeMap::new(), &mut evaluation), Err(expected));
+        assert_eq!(combine(&st, CLASS, &[id(8)], &[id(9)], &BTreeMap::new(), &mut evaluation), Err(expected));
     }
+}
+
+/// A result copied (T1) or kept (T2) has no fields and costs nothing: with not one unit left after
+/// the transformation, the fields of Sales's merge of Shared, where Plug is kept and Solo and
+/// Other copied, are all none, and the evaluation finishes.
+#[test]
+fn results_copied_or_kept_cost_nothing() {
+    let parts = [
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (INTERFACE, 10, "Plug", 1),
+        (INTERFACE, 30, "Plug", 2),
+        (CLASS, 11, "Solo", 1),
+        (CLASS, 31, "Other", 2),
+    ];
+    let st = build(&parts, &[(40, 1, 2)], &[], false);
+    let (_, _, needed) = transformed(&st, 1);
+    let mut budget = Budget::new();
+    budget.spend(MAX_WORK - needed).unwrap();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(&st, obj(&st, 1), &mut evaluation).unwrap();
+    assert_eq!(result.made, [None, Some(Made::Copied(id(31))), Some(Made::Kept(id(10))), Some(Made::Copied(id(11)))]);
+    assert_eq!(fields(&st, &result, &mut evaluation).unwrap(), [None, None, None, None]);
+    assert_eq!(evaluation.finish().map(|checked| checked.findings), Ok(vec![]));
 }
 
 /// The fields spend from the request's budget, C5 after them: one unit short of what they need

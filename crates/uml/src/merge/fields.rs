@@ -61,37 +61,41 @@ pub struct Fields {
 }
 
 /// The fields of each result of `transformed` that T3 combines, by the index of its contributions:
-/// none for a result copied or kept. Findings go into `evaluation` in the results' order, before
-/// C5, which reads them.
+/// none for a result copied or kept, which costs nothing. Findings go into `evaluation` in the
+/// results' order, before C5, which reads them.
 pub fn fields(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<Vec<Option<Fields>>, MatchingError> {
     let graph = &transformed.contributions;
     let mut out = Vec::with_capacity(graph.matched.len());
     for (result, made) in graph.matched.iter().zip(&transformed.made) {
-        let sources: Vec<Uuid> = result.receiving.iter().chain(&result.merged).copied().collect();
-        let combined = *made == Some(Made::Combined);
-        out.push(if combined { Some(combine(store, result.metatype, &sources, &transformed.rewrites, evaluation)?) } else { None });
+        if *made != Some(Made::Combined) {
+            out.push(None);
+            continue;
+        }
+        out.push(Some(combine(store, result.metatype, &result.receiving, &result.merged, &transformed.rewrites, evaluation)?));
     }
     Ok(out)
 }
 
-/// The fields of one result of `metatype` made of the matching `sources`, receiving first, by the
-/// module's rules, its redefinitions rewritten by `rewrites`. The property rules take it for
+/// The fields of one result of `metatype` made of the matching `receiving` and `merged` elements,
+/// by the module's rules, its redefinitions rewritten by `rewrites`. The property rules take it for
 /// matching properties too.
 pub fn combine(
     store: &Store,
     metatype: ClassId,
-    sources: &[Uuid],
+    receiving: &[Uuid],
+    merged: &[Uuid],
     rewrites: &BTreeMap<Uuid, Target>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Fields, MatchingError> {
-    // Spent before any source is looked up, so an exhausted budget reads nothing.
-    evaluation.spend(u64::try_from(sources.len()).unwrap_or(u64::MAX))?;
-    let elements = sources.iter().map(|&uuid| store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))).collect::<Result<Vec<Obj>, _>>()?;
+    // Spent before any element is looked up or collected, so an exhausted budget reads nothing.
+    evaluation.spend(u64::try_from(receiving.len().saturating_add(merged.len())).unwrap_or(u64::MAX))?;
+    let sources = receiving.iter().chain(merged);
+    let elements = sources.map(|&uuid| store.by_uuid(uuid).map(|o| (uuid, o)).ok_or(MatchingError::Unknown(uuid))).collect::<Result<Vec<_>, _>>()?;
     let universe = store.universe();
     let field = |family| own(universe, metatype, family);
     let holds = |prop: Option<PropId>, value: Value, any: bool| -> Result<Option<bool>, MatchingError> {
         let Some(prop) = prop else { return Ok(None) };
-        let values = elements.iter().map(|&o| store.get(o, prop).map(|v| v == value)).collect::<Result<Vec<bool>, _>>()?;
+        let values = elements.iter().map(|&(_, o)| store.get(o, prop).map(|v| v == value)).collect::<Result<Vec<bool>, _>>()?;
         Ok(Some(if any { values.contains(&true) } else { !values.contains(&false) }))
     };
     let (yes, private) = (Value::Bool(true), Value::Enum(VisibilityKind::Private.index()));
@@ -99,7 +103,7 @@ pub fn combine(
     let derived = field(property::IS_DERIVED).or_else(|| field(association::IS_DERIVED));
     let mut bounds = None;
     if universe.has(metatype, multiplicity_element::LOWER_VALUE) {
-        for &o in &elements {
+        for &(_, o) in &elements {
             let (l, u) = bounds_of(store, o)?;
             bounds = Some(bounds.map_or((l, u), |(lower, upper): (i64, Option<u64>)| (lower.min(l), upper.zip(u).map(|(a, b)| a.max(b)))));
         }
@@ -110,8 +114,8 @@ pub fn combine(
         is_final_specialization: holds(field(classifier::IS_FINAL_SPECIALIZATION), yes.clone(), false)?,
         is_derived: holds(derived, yes.clone(), true)?,
         bounds,
-        stereotypes: stereotypes(store, sources, &elements, evaluation)?,
-        redefinitions: redefinitions(store, metatype, sources, &elements, rewrites, evaluation)?,
+        stereotypes: stereotypes(store, &elements, evaluation)?,
+        redefinitions: redefinitions(store, metatype, &elements, rewrites, evaluation)?,
         is_leaf: holds(field(redefinable_element::IS_LEAF), yes, false)?,
     })
 }
@@ -144,16 +148,11 @@ fn own(universe: &Universe, metatype: ClassId, family: PropId) -> Option<PropId>
     universe.info(metatype)?.all_props.iter().copied().find(|&prop| redefines(universe, prop, family))
 }
 
-/// T11 over `elements`, the result's `sources`: every stereotype applied, each with its
+/// T11 over a result's `elements`, each with its UUID: every stereotype applied, each with its
 /// applications; an unresolved finding when two of one stereotype are not exact copies.
-fn stereotypes(
-    store: &Store,
-    sources: &[Uuid],
-    elements: &[Obj],
-    evaluation: &mut Evaluation<'_>,
-) -> Result<BTreeMap<Uuid, Box<[Uuid]>>, MatchingError> {
+fn stereotypes(store: &Store, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) -> Result<BTreeMap<Uuid, Box<[Uuid]>>, MatchingError> {
     let mut applied: BTreeMap<Uuid, Vec<(Uuid, Obj)>> = BTreeMap::new();
-    for &o in elements {
+    for &(_, o) in elements {
         for (stereotype, application) in applied_to(store, o) {
             evaluation.spend(1)?;
             applied.entry(store.uuid(stereotype)?).or_default().push((store.uuid(application)?, application));
@@ -170,18 +169,17 @@ fn stereotypes(
         }
     }
     if differ {
-        unresolved(store, Rule::GeneralT11, sources, elements, evaluation);
+        unresolved(store, Rule::GeneralT11, elements, evaluation);
     }
     Ok(applied.into_iter().map(|(stereotype, applications)| (stereotype, applications.into_iter().map(|(uuid, _)| uuid).collect())).collect())
 }
 
-/// T12 over `elements`, the result's `sources`, of `metatype`: every redefinition rewritten by
+/// T12 over a result's `elements` of `metatype`, each with its UUID: every redefinition rewritten by
 /// `rewrites`, each once; none and an unresolved finding when one has no rewrite.
 fn redefinitions(
     store: &Store,
     metatype: ClassId,
-    sources: &[Uuid],
-    elements: &[Obj],
+    elements: &[(Uuid, Obj)],
     rewrites: &BTreeMap<Uuid, Target>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<BTreeSet<Target>>, MatchingError> {
@@ -190,7 +188,7 @@ fn redefinitions(
         return Ok(Some(found));
     }
     let mut resolved = true;
-    for &o in elements {
+    for &(_, o) in elements {
         for target in store.list(o, redefinable_element::REDEFINED_ELEMENT)?.iter().filter_map(Value::as_ref) {
             evaluation.spend(1)?;
             if let Some(rewrite) = rewrites.get(&store.uuid(target)?) {
@@ -201,13 +199,13 @@ fn redefinitions(
         }
     }
     if !resolved {
-        unresolved(store, Rule::GeneralT12, sources, elements, evaluation);
+        unresolved(store, Rule::GeneralT12, elements, evaluation);
     }
     Ok(resolved.then_some(found))
 }
 
-/// Records `rule` as unresolved about a result's `sources`, `elements` in the same order.
-fn unresolved(store: &Store, rule: Rule, sources: &[Uuid], elements: &[Obj], evaluation: &mut Evaluation<'_>) {
-    let paths = elements.iter().map(|&o| path_of(store, o).into()).collect();
-    evaluation.find(rule, FindingStatus::Unresolved, sources.into(), paths);
+/// Records `rule` as unresolved about a result's `elements`, each with its UUID, in their order.
+fn unresolved(store: &Store, rule: Rule, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
+    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(uuid, o)| (uuid, path_of(store, o).into())).unzip();
+    evaluation.find(rule, FindingStatus::Unresolved, subjects.into(), paths.into());
 }
