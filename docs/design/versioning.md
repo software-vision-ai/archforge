@@ -739,6 +739,8 @@ has none, as the window's frame minimises and maximises it there.
 On macOS a **Help** menu ends the bar after Window (AR-490). It is the application's help menu, so macOS adds its own
 search field to it, which finds the bar's rows; it has no rows of Archforge's own yet (a row that opens the manual is
 its own ticket). The in-window bar's Help holds About Archforge…, which macOS keeps in its application menu.
+An in-window menu shrinks its rows to fit the window, down to a line of text; one longer still scrolls with the wheel,
+a row the arrow keys move to is brought into sight, and it opens at its top again (AR-867).
 Wording that follows the system (AR-454) is decided in one place, by whether the bar is the system's own
 (`actions::native_bar`): Quit Archforge and Exit; Select All in the native bar and Select all in the window's; and in
 German the File menu's title, Ablage in the native bar and Datei in the window's. Open project… reads the same in File, the

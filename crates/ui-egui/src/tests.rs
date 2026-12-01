@@ -5001,13 +5001,16 @@ fn a_click_moves_the_menu_or_closes_it() {
 /// menu's row `id` and whether it is in sight, inside the menu's padding and the window, and said
 /// to a screen reader.
 fn strip_row_in_sight(h: &Harness<'static, Shell>, id: &str) -> Option<f32> {
-    use egui_kittest::kittest::{NodeT, Queryable, by};
-    let auto = format!("strip.menu.row.{id}");
-    let r = h.state().widgets().iter().find(|w| w.id == auto).map(|w| (w.rect[1], w.rect[3]))?;
+    let r = h.state().widgets().iter().find(|w| w.id == format!("strip.menu.row.{id}")).map(|w| (w.rect[1], w.rect[3]))?;
     let bottom = h.ctx.content_rect().bottom() - 8.0 - 4.0;
-    let node = crate::widgets::egui_id(&auto).accesskit_id();
-    let said = h.query_all(by().predicate(|n| n.locate().0 == node)).count() == 1;
-    (r.1 <= bottom && r.1 - r.0 >= crate::ux::types::SMALL.line && said).then_some(r.0)
+    (r.1 <= bottom && r.1 - r.0 >= crate::ux::types::SMALL.line && strip_row_said(h, id)).then_some(r.0)
+}
+
+/// Whether a screen reader is told of the open menu's row `id`.
+fn strip_row_said(h: &Harness<'static, Shell>, id: &str) -> bool {
+    use egui_kittest::kittest::{Queryable, by};
+    let node = crate::widgets::egui_id(&format!("strip.menu.row.{id}")).accesskit_id();
+    h.query_all(by().predicate(|n| n.locate().0 == node)).count() == 1
 }
 
 /// How far the open menu of the bar is scrolled, by its group.
@@ -5036,7 +5039,7 @@ fn strip_wheel(h: &mut Harness<'static, Shell>, at: Option<egui::Pos2>, dy: f32,
 /// top again; and a menu that fits does not scroll.
 #[test]
 fn a_menu_longer_than_the_window_scrolls_to_every_row() {
-    use egui::Key::{ArrowDown, Enter};
+    use egui::Key::{ArrowDown, ArrowUp, Enter};
     let (first, last) = ("view.find", "view.skills");
     let rows: Vec<&str> = crate::view_menu::VIEW_MENU.concat();
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5046,11 +5049,18 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         click_menu(&mut h, "strip.menu.view");
         let top = strip_row_in_sight(&h, first).expect("the first row in sight");
         assert_eq!(top, rect_of(&h, "strip.menu.view").center().y + 16.0 + 4.0, "{theme:?}: under the strip");
-        assert!(strip_row_in_sight(&h, last).is_none() && strip_scroll(&h).is_none(), "{theme:?}: the last row below, nothing scrolled");
+        assert!(!strip_row_said(&h, last) && strip_scroll(&h).is_none(), "{theme:?}: the last row below, unsaid, nothing scrolled");
+        // A row cut by the menu's foot takes no click in the padding below its part in sight.
+        let foot = egui::pos2(rect_of(&h, "strip.menu.view").left() + 40.0, h.ctx.content_rect().bottom() - 8.0 - 2.0);
+        let cut = menu_ids(&h).into_iter().find(|id| id.starts_with("strip.menu.row.") && rect_of(&h, id).contains(foot));
+        let cut = cut.and_then(|id| crate::view_menu::VIEW_MENU.concat().into_iter().find(|row| id.ends_with(row))).expect("a row cut by the foot");
+        let before = crate::actions::ticked(h.state(), cut);
+        click(&mut h, foot);
+        assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), cut)), (Some("view"), before), "{theme:?}: {cut} not picked");
         // The wheel, as far as the last row and no further.
         let over = rect_of(&h, &format!("strip.menu.row.{first}")).center();
         strip_wheel(&mut h, Some(over), -1200.0, 4);
-        assert!(strip_row_in_sight(&h, last).is_some() && strip_row_in_sight(&h, first).is_none(), "{theme:?}: scrolled to the last row");
+        assert!(strip_row_in_sight(&h, last).is_some() && !strip_row_said(&h, first), "{theme:?}: scrolled to the last row");
         let ticked = crate::actions::ticked(h.state(), last);
         click_menu(&mut h, &format!("strip.menu.row.{last}"));
         h.run();
@@ -5076,17 +5086,15 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
             assert!(strip_row_in_sight(&h, row).is_some(), "{theme:?}: {row} in sight");
         }
         assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}");
+        // Round to the first row and back to the last, each scrolled into sight.
+        menu_press(&mut h, ArrowDown);
+        assert_eq!((h.state().menu_bar.row, strip_row_in_sight(&h, first)), (Some(first), Some(top)), "{theme:?}: round to the first row");
+        menu_press(&mut h, ArrowUp);
+        assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: back to the last");
         // The wheel still scrolls while the keys stay on a row.
         strip_wheel(&mut h, None, 1200.0, 4);
         assert_eq!((strip_row_in_sight(&h, first), strip_scroll(&h)), (Some(top), None), "{theme:?}: the wheel back to the top");
         assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}: the keys still on the last row");
-        menu_press(&mut h, ArrowDown);
-        menu_press(&mut h, ArrowDown);
-        assert!(strip_row_in_sight(&h, rows[1]).is_some(), "{theme:?}: round to the second row");
-        for _ in 0..rows.len() - 2 {
-            menu_press(&mut h, ArrowDown);
-        }
-        assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: the last again");
         menu_press(&mut h, Enter);
         h.run();
         assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), last)), (None, ticked), "{theme:?}: picked by the keys");
