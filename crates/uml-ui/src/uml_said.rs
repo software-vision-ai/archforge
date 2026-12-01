@@ -1,7 +1,7 @@
 //! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion and its lines),
+//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion, its lines and the model's references to it),
 //! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
@@ -162,6 +162,14 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         // A conversion's line it cannot carry over, as only a damaged document holds (AR-709).
         Reason::InvalidLabelSlot { slot, diagram } => fmt(&invalid_label_slot(), &[("slot", slot), ("diagram", diagram)]),
         Reason::DuplicateAppearanceIntegrity { diagram, edges } => fmt(&shown_twice(), &[("diagram", diagram), ("edges", &edges.join(", "))]),
+        // A reference to a converted relationship the new kind cannot carry (AR-710).
+        Reason::UnsupportedReferenceMapping { referrer, field } => fmt(&unsupported_reference(), &[("referrer", referrer), ("field", field)]),
+        Reason::InapplicableStereotype { stereotype, metaclass } => {
+            fmt(&inapplicable_stereotype(), &[("stereotype", stereotype), ("metaclass", metaclass)])
+        }
+        Reason::ConflictingStereotype { stereotype, property } => {
+            fmt(&conflicting_stereotype(), &[("stereotype", stereotype), ("property", property)])
+        }
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }
@@ -457,4 +465,23 @@ fn invalid_label_slot() -> String {
 /// (AR-709).
 fn shown_twice() -> String {
     tr("The diagram {diagram} shows this relationship as more than one line: {edges}. Remove the extra lines first; nothing was changed.")
+}
+
+/// The words for a conversion refused over a reference the new kind cannot fill (AR-710).
+#[rustfmt::skip]
+fn unsupported_reference() -> String {
+    tr("{referrer} refers to this relationship as its {field}, which the new kind cannot be. Change that reference first; nothing was changed.")
+}
+
+/// The words for a conversion refused over a stereotype that does not extend the new kind (AR-710).
+#[rustfmt::skip]
+fn inapplicable_stereotype() -> String {
+    tr("The stereotype «{stereotype}» on this relationship does not extend {metaclass}, the new kind. Remove it from this relationship first; nothing was changed.")
+}
+
+/// The words for a conversion refused over a stereotype the relationship chosen in its place
+/// carries with other values (AR-710).
+#[rustfmt::skip]
+fn conflicting_stereotype() -> String {
+    tr("«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.")
 }

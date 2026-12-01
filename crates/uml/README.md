@@ -216,7 +216,12 @@ owning path, the original's line kept with its route, style and the labels the n
 kind has removed with its offset and text and one neither kind has refused as `Reason::InvalidLabelSlot`, a survivor's line
 beside it removed with its note links moved (a note linked to both keeping one link), a diagram of the survivor alone left
 as it is, a relationship shown twice in a diagram refused as `Reason::DuplicateAppearanceIntegrity`, and the lines before
-and after;
+and after; and the model's references to it (AR-710, `convert::references`, which takes the survivor too, and
+`convert::references_json`): its `comments`, each kept by its identity, after a survivor's own; every other reference
+(a comment's annotation, a constraint's constrained element) redirected where its field takes the new kind and refused as
+`Reason::UnsupportedReferenceMapping` where it does not; its stereotype `applications` kept where the stereotype extends a
+metaclass the new kind is, refused as `Reason::InapplicableStereotype` otherwise and as `Reason::ConflictingStereotype`
+where the survivor carries it with other values;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

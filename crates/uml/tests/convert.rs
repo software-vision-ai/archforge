@@ -9,13 +9,20 @@
 //! removed with its offset and text, an unknown one refused; a survivor's line beside it removed,
 //! its note links moved or, for a note linked to both, removed, and a diagram of the survivor alone
 //! left as it is; a relationship shown twice in a diagram refused, naming the lines; the digest
-//! following the lines.
+//! following the lines. And the model's references (AR-710): the comments kept by their identity,
+//! a survivor's first; annotations and a constraint's constrained element redirected, and a
+//! dependency's supplier refused for an import, naming the referrer and the field; a stereotype
+//! kept where it extends the new kind, refused where it does not or where a survivor carries it
+//! with other values; the digest following the references.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
 use archforge_engine::{End, EngineError, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Store, Uuid, Value};
-use archforge_uml::{ALONE, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, convert, package_import, packageable_element, registry};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_uml::{
+    ALONE, COMMENT, DEPENDENCY, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, comment, convert, element, named_element, package_import, packageable_element,
+    registry,
+};
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
 
@@ -601,4 +608,177 @@ fn the_digest_changes_when_a_line_changes() {
     let first = to_merge(&mut s);
     run(&mut s, "diagram.route", json!({ "edge": d.line, "points": [{ "x": 210, "y": 150 }] }));
     assert_ne!(to_merge(&mut s), first, "another route");
+}
+
+/// A comment `owner` owns in `st` that says `body` and annotates `annotated`, by its id.
+fn comment_on(st: &mut Store, owner: Obj, annotated: &[Obj], body: &str) -> String {
+    let c = st.create(COMMENT).unwrap();
+    st.set(c, comment::BODY, Value::str(body)).unwrap();
+    st.push(owner, element::OWNED_COMMENT, Value::Ref(c)).unwrap();
+    for a in annotated {
+        st.push(c, comment::ANNOTATED_ELEMENT, Value::Ref(*a)).unwrap();
+    }
+    st.uuid(c).unwrap().to_string()
+}
+
+/// The references a preview redirects: each referrer's id, the field and whether it joins the
+/// survivor, in the preview's order.
+fn redirected(refs: &Json) -> Vec<(String, String, bool)> {
+    let one = |r: &Json| (r["referrer"].as_str().unwrap().into(), r["field"].as_str().unwrap().into(), r["joins_survivor"].as_bool().unwrap());
+    refs.as_array().unwrap().iter().map(one).collect()
+}
+
+/// The dependency's description keeps its identity and passes to the new relationship; its
+/// annotation of the dependency, another comment's and a constraint's constrained element are
+/// redirected, ordered by the referrer; adding the constraint gives another digest. Nothing
+/// changes, and a relationship nothing refers to has none.
+#[test]
+fn comments_keep_their_identity_and_references_are_redirected() {
+    let (mut s, m) = model();
+    run(&mut s, "element.describe", json!({ "element": m.dependency, "text": "Looked up nightly" }));
+    let to_import = json!({ "target_kind": "package_import", "visibility": "public" });
+    let before = preview(&mut s, &m.dependency, to_import.clone());
+    let p = json!({ "context": m.sales, "expression": "prices current", "constrained": [m.dependency] });
+    let constraint = run(&mut s, "uml.constraint.add", p);
+    let mut st = read_back(&s);
+    let d = obj(&st, &m.dependency);
+    let description = st.list(d, element::OWNED_COMMENT).unwrap()[0].as_ref().unwrap();
+    let description = st.uuid(description).unwrap().to_string();
+    let sales = obj(&st, &m.sales);
+    let note = comment_on(&mut st, sales, &[d], "See the price list");
+    let mut s = over(st);
+    let out = preview(&mut s, &m.dependency, to_import);
+    assert_eq!(out["comments"], json!([{ "comment": description, "body": "Looked up nightly", "from": "original" }]));
+    let mut want = vec![
+        (description.clone(), "annotatedElement".to_string(), false),
+        (constraint, "constrainedElement".into(), false),
+        (note, "annotatedElement".into(), false),
+    ];
+    want.sort();
+    assert_eq!(redirected(&out["references"]), want);
+    assert_eq!(out["applications"], json!([]));
+    assert_ne!(out["token"]["digest"], before["token"]["digest"], "a reference moved, another digest");
+    let out = preview(&mut s, &m.merge, json!({ "target_kind": "dependency" }));
+    assert_eq!((out["comments"].clone(), out["references"].clone()), (json!([]), json!([])));
+}
+
+/// A dependency whose supplier is the dependency to convert takes no import and no merge, neither
+/// being a named element: refused under `target_kind`, naming the referrer and the field, and
+/// nothing changes.
+#[test]
+fn a_typed_reference_the_new_kind_cannot_fill_is_refused_naming_the_referrer_and_field() {
+    let (s, m) = model();
+    let mut st = read_back(&s);
+    let (shared, d) = (obj(&st, &m.shared), obj(&st, &m.dependency));
+    let trail = st.create(DEPENDENCY).unwrap();
+    st.set(trail, named_element::NAME, Value::str("Audit trail")).unwrap();
+    st.push(shared, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(trail)).unwrap();
+    st.push(trail, archforge_uml::dependency::CLIENT, Value::Ref(shared)).unwrap();
+    st.push(trail, archforge_uml::dependency::SUPPLIER, Value::Ref(d)).unwrap();
+    let mut s = over(st);
+    for (target, metaclass) in [("package_import", "PackageImport"), ("package_merge", "PackageMerge")] {
+        let (key, reason, message) = refused(&mut s, &m.dependency, to(target));
+        let want = Reason::UnsupportedReferenceMapping { referrer: "Audit trail".into(), field: "supplier".into() };
+        assert_eq!((key.as_deref(), reason), (Some("target_kind"), Some(want)), "{target}");
+        let said = format!("the Dependency Audit trail refers to the relationship as its supplier, which a {metaclass} cannot be; change that first");
+        assert_eq!(message, said);
+    }
+}
+
+/// The profile Audit, applied to Sales, with Tracked (its property level, a String) applied to the
+/// class Order with level high and to the class Customer with level `customer`, and Legacy
+/// applied to the interface Port; read back with Tracked's metaclass renamed
+/// `DirectedRelationship` and Legacy's `Dependency`, as a document may hold them, and Order's
+/// application moved onto the dependency: the store, and the applications' ids (Order's,
+/// Customer's, Port's).
+fn stereotyped(customer: &str) -> (Store, Model, [String; 3]) {
+    let (mut s, m) = model();
+    let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
+    let tracked = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Tracked", "extends": ["Class"] }));
+    run(&mut s, "uml.attribute.add", json!({ "class": tracked, "name": "level", "type": "String" }));
+    let legacy = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Legacy", "extends": ["Interface"] }));
+    run(&mut s, "uml.profile.apply", json!({ "package": m.sales, "profile": audit }));
+    let mut applied = Vec::new();
+    for (kind, name, stereotype, level) in [
+        ("uml.class.add", "Order", &tracked, Some("high")),
+        ("uml.class.add", "Customer", &tracked, Some(customer)),
+        ("uml.interface.add", "Port", &legacy, None),
+    ] {
+        let e = run(&mut s, kind, json!({ "package": m.sales, "name": name }));
+        applied.push(run(&mut s, "uml.stereotype.apply", json!({ "element": e, "stereotype": stereotype })));
+        if let Some(level) = level {
+            run(&mut s, "uml.stereotype.set-value", json!({ "element": e, "stereotype": stereotype, "property": "level", "values": [level] }));
+        }
+    }
+    let mut st = read_back(&s);
+    for (from, to) in [("Class", "DirectedRelationship"), ("Interface", "Dependency")] {
+        let metaclass = archforge_uml::profiles::metaclass(&st, from).unwrap();
+        st.set(metaclass, named_element::NAME, Value::str(to)).unwrap();
+    }
+    let applied: [String; 3] = applied.try_into().unwrap();
+    move_application(&mut st, &applied[0], &m.dependency);
+    (st, m, applied)
+}
+
+/// Moves the application `application` in `st` onto the element `onto`, by its core link.
+fn move_application(st: &mut Store, application: &str, onto: &str) {
+    let link = st.referrers(obj(st, application)).into_iter().find(|(_, p)| *p == archforge_core::link::SOURCE).unwrap().0;
+    st.set(link, archforge_core::link::TARGET, Value::Ref(obj(st, onto))).unwrap();
+}
+
+/// A stereotype that extends a metaclass the new kind is, DirectedRelationship, is kept with its
+/// values; one extending Dependency alone is refused for an import, naming the stereotype and the
+/// new kind, and nothing changes.
+#[test]
+fn a_stereotype_is_kept_where_it_extends_the_new_kind_and_refused_where_not() {
+    let (st, m, [order, _, port]) = stereotyped("low");
+    let tracked = archforge_uml::applications::stereotype_of(&st, obj(&st, &order)).unwrap();
+    let tracked = st.uuid(tracked).unwrap().to_string();
+    let mut s = over(st);
+    let out = preview(&mut s, &m.dependency, to("package_import"));
+    assert_eq!(out["applications"], json!([{ "application": order, "stereotype": tracked, "name": "Tracked", "joins": null }]));
+    let mut st = read_back(&s);
+    move_application(&mut st, &port, &m.dependency);
+    let mut s = over(st);
+    let (key, reason, message) = refused(&mut s, &m.dependency, to("package_import"));
+    let want = Reason::InapplicableStereotype { stereotype: "Legacy".into(), metaclass: "PackageImport".into() };
+    assert_eq!((key.as_deref(), reason), (Some("target_kind"), Some(want)));
+    assert_eq!(
+        message,
+        "the stereotype Legacy applied to the relationship extends no metaclass a PackageImport is; remove it from the relationship first"
+    );
+}
+
+/// With a survivor (402-K3 chooses it; given here to the module directly) its comments come
+/// first, then the original's, each kept; a comment annotating both joins the survivor, its
+/// reference to the original going; a stereotype both carry with the same values joins the
+/// survivor's application, and one they carry with other values is refused, naming the property.
+#[test]
+fn a_survivor_s_comments_come_first_and_its_stereotypes_must_agree() {
+    let (mut st, m, [order, customer, _]) = stereotyped("high");
+    move_application(&mut st, &customer, &m.import);
+    let (d, i) = (obj(&st, &m.dependency), obj(&st, &m.import));
+    let first = comment_on(&mut st, i, &[i], "Kept");
+    let second = comment_on(&mut st, i, &[], "Also kept");
+    let moved = comment_on(&mut st, d, &[d], "Moved");
+    let sales = obj(&st, &m.sales);
+    let both = comment_on(&mut st, sales, &[i, d], "On both");
+    let changes = convert::references(&st, d, PACKAGE_IMPORT, Some(i)).unwrap();
+    let [comments, references, applications] = convert::references_json(&st, &changes).unwrap();
+    let from: Vec<(&str, &str)> =
+        comments.as_array().unwrap().iter().map(|c| (c["comment"].as_str().unwrap(), c["from"].as_str().unwrap())).collect();
+    assert_eq!(from, [(first.as_str(), "survivor"), (second.as_str(), "survivor"), (moved.as_str(), "original")]);
+    let mut want = vec![(moved, "annotatedElement".to_string(), false), (both, "annotatedElement".into(), true)];
+    want.sort();
+    assert_eq!(redirected(&references), want);
+    assert_eq!((applications[0]["application"].as_str(), applications[0]["joins"].as_str()), (Some(order.as_str()), Some(customer.as_str())));
+
+    let (mut st, m, [_, customer, _]) = stereotyped("low");
+    move_application(&mut st, &customer, &m.import);
+    let got = convert::references(&st, obj(&st, &m.dependency), PACKAGE_IMPORT, Some(obj(&st, &m.import))).unwrap_err();
+    assert_eq!(
+        (got.key.as_deref(), got.reason),
+        (Some("survivor"), Some(Reason::ConflictingStereotype { stereotype: "Tracked".into(), property: "level".into() }))
+    );
+    assert_eq!(got.message, "the stereotype Tracked is applied to the survivor too, with other values of level; make them agree first");
 }

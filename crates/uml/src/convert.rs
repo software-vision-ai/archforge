@@ -26,20 +26,27 @@
 //! the kept line, a note linked to both keeping its link to the kept line alone; a diagram showing
 //! only the survivor stays as it is. A relationship shown twice in one diagram is refused, naming
 //! the lines, and no line is ever created. The lines before and after are counted.
+//!
+//! And what becomes of the model's references to it (AR-710): the comments it owns keep their
+//! identity and pass to the new relationship, after a survivor's own; every reference to it, a
+//! comment's annotation and a constraint's constrained element among them, is redirected where
+//! the field takes the new kind, and refused naming the referrer and the field where it does not;
+//! a stereotype applied to it is kept where the stereotype extends a metaclass the new kind is,
+//! its values unchanged, and refused otherwise, as is one the survivor carries with other values.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
 
 use archforge_diagram::{DiagramView, ProjectView, diagram, edge, label};
 use archforge_engine::{CommandError, Ctx, End, Params, Reason};
-use archforge_mof::{ClassId, Obj, Store, Value};
+use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
 use crate::commands::{a_what, packaged_visibility, refuse, short, text, uuid_of, what};
 use crate::matches::Kind;
 use crate::package_relationships::{UNVERIFIED, bounded_path_of, merge_problem, unchecked_finding, visibility_of};
-use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, named_element};
+use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
 
 type R = Result<Json, CommandError>;
 
@@ -224,6 +231,7 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
     // The end drawn from owns the new relationship: an import's and a merge's, and a dependency's
     // when it is a package, as every end checked here is but a damaged document's.
     let owner = if to == Kind::Dependency { crate::relations::dependency_owner(store, ends.0, key)? } else { ends.0 };
+    let [comments, redirected, carried] = references_json(store, &references(store, r, class(to), None)?)?;
     let end = |o: Obj, i: usize| -> R {
         Ok(json!({ "id": uuid_of(store, o)?, "path": &*bounded_path_of(store, o), "role": roles(from)[i], "becomes": roles(to)[i] }))
     };
@@ -236,6 +244,9 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
         "removed": removed(store, from, r)?,
         "losses": losses(store, from, r),
         "validation": validation,
+        "comments": comments,
+        "references": redirected,
+        "applications": carried,
         "appearances": appearances_json(store, r, &appearance(store, view, r, class(to), None)?)?,
     }))
 }
@@ -413,6 +424,126 @@ pub fn appearances_json(store: &Store, original: Obj, changes: &[DiagramChange])
         }));
     }
     Ok(Json::Array(out))
+}
+
+/// What a conversion does to the model's references to the relationship converted (AR-710).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReferenceChanges {
+    /// The comments the result owns, each with whether the survivor owns it already: the
+    /// survivor's first, in its order, then the original's, moved over in theirs, each the same
+    /// comment, never joined to another.
+    pub comments: Vec<(Obj, bool)>,
+    /// The references redirected to the result, each its referrer and field, and whether the
+    /// field lists the survivor already, so the reference to the original goes, not doubled.
+    pub redirected: Vec<(Obj, PropId, bool)>,
+    /// The stereotype applications carried over, each with the survivor's application of the
+    /// same stereotype, with the same values, that it joins, when the survivor carries one.
+    pub applications: Vec<(Obj, Option<Obj>)>,
+}
+
+/// Whether `stereotype` extends a metaclass that the class `target` is or specializes, by UML's
+/// name, as a document may hold one extending `Dependency` or `DirectedRelationship`.
+fn extends(store: &Store, stereotype: Obj, target: ClassId) -> bool {
+    let u = store.universe();
+    profiles::extensions(store, stereotype).into_iter().any(|e| {
+        let name = crate::commands::name_of(store, e.metaclass);
+        u.classes().any(|c| c.metamodel() == crate::INDEX && u.class_name(c) == name && u.conforms(target, TypeRef::Class(c)))
+    })
+}
+
+/// The stereotype applications on `original` as a conversion to the class `target` carries them,
+/// each with the `survivor`'s application of the same stereotype it joins. One whose stereotype
+/// extends no metaclass the new kind is, is refused; so is one the survivor carries with other
+/// values of a property, as an element takes a stereotype once. The values themselves stay valid:
+/// they are read by the stereotype's properties, which the conversion leaves as they are.
+fn carried(store: &Store, original: Obj, target: ClassId, survivor: Option<Obj>) -> Result<Vec<(Obj, Option<Obj>)>, CommandError> {
+    let mut out = Vec::new();
+    for (s, instance) in applications::applied_to(store, original) {
+        let stereotype = name_or_id(store, s);
+        if !extends(store, s, target) {
+            let metaclass = store.universe().class_name(target);
+            let said = format!(
+                "the stereotype {stereotype} applied to the relationship extends no metaclass a {metaclass} is; remove it from the relationship first"
+            );
+            let why = Reason::InapplicableStereotype { stereotype: stereotype.into(), metaclass: metaclass.into() };
+            return Err(refuse("target_kind", said).because(why));
+        }
+        let joins = survivor.and_then(|v| applications::application(store, v, s));
+        let differs = |j| {
+            profiles::properties(store, s)
+                .into_iter()
+                .find(|p| applications::value_texts(store, instance, *p) != applications::value_texts(store, j, *p))
+        };
+        if let Some(p) = joins.and_then(differs) {
+            let property = name_or_id(store, p);
+            let said = format!("the stereotype {stereotype} is applied to the survivor too, with other values of {property}; make them agree first");
+            return Err(refuse("survivor", said).because(Reason::ConflictingStereotype { stereotype: stereotype.into(), property: property.into() }));
+        }
+        out.push((instance, joins));
+    }
+    Ok(out)
+}
+
+/// What converting `original` to a relationship of the class `target`, or to the `survivor` of
+/// that class chosen in its place (402-K3), does to the model's references to it: its comments
+/// after the survivor's; every reference to it but its lines (see [`appearance`]) and its
+/// stereotype applications ([`carried`]) redirected, ordered by the referrer's id and the field,
+/// where the field takes the new kind, and refused naming the referrer and the field where it does
+/// not, as a dependency's supplier takes no import.
+pub fn references(store: &Store, original: Obj, target: ClassId, survivor: Option<Obj>) -> Result<ReferenceChanges, CommandError> {
+    let owned = |o: Obj| store.list(o, element::OWNED_COMMENT).unwrap_or_default().iter().filter_map(Value::as_ref).collect::<Vec<_>>();
+    let mut comments: Vec<(Obj, bool)> = survivor.map(owned).unwrap_or_default().into_iter().map(|c| (c, true)).collect();
+    comments.extend(owned(original).into_iter().map(|c| (c, false)));
+    let applied = |link: Obj| {
+        store.get(link, archforge_core::link::SOURCE).ok().and_then(|v| v.as_ref()).is_some_and(|i| applications::is_application(store, i))
+    };
+    let u = store.universe();
+    let mut redirected = Vec::new();
+    for (o, prop) in store.referrers(original) {
+        if prop == edge::ELEMENT || (prop == archforge_core::link::TARGET && applied(o)) {
+            continue;
+        }
+        let Some(field) = u.prop(prop) else { continue };
+        if !u.conforms(target, field.ty) {
+            let (referrer, metaclass) = (name_or_id(store, o), u.class_name(target));
+            let kind = store.class_of(o).map(|c| u.class_name(c)).unwrap_or_default();
+            let said =
+                format!("the {kind} {referrer} refers to the relationship as its {}, which a {metaclass} cannot be; change that first", field.name);
+            return Err(
+                refuse("target_kind", said).because(Reason::UnsupportedReferenceMapping { referrer: referrer.into(), field: (*field.name).into() })
+            );
+        }
+        let joins = survivor.is_some_and(|s| store.list(o, prop).unwrap_or_default().contains(&Value::Ref(s)));
+        redirected.push((o, prop, joins));
+    }
+    redirected.sort_by_cached_key(|(o, prop, _)| (store.uuid(*o).ok(), *prop));
+    Ok(ReferenceChanges { comments, redirected, applications: carried(store, original, target, survivor)? })
+}
+
+/// The changes to the model's references as a preview says them: the `comments`, each by its id
+/// with its body and whether it is the survivor's or moved from the original; the `references`
+/// redirected, each its referrer's id, UML's name of the field, and whether the field lists the
+/// survivor already; and the stereotype `applications` carried over, each by its id with its
+/// stereotype's id and name and the survivor's application it joins.
+pub fn references_json(store: &Store, changes: &ReferenceChanges) -> Result<[Json; 3], CommandError> {
+    let id = |o: Obj| uuid_of(store, o);
+    let mut comments = Vec::with_capacity(changes.comments.len());
+    for (c, survivor) in &changes.comments {
+        let body = store.get(*c, comment::BODY).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+        comments.push(json!({ "comment": id(*c)?, "body": body, "from": if *survivor { "survivor" } else { "original" } }));
+    }
+    let mut redirected = Vec::with_capacity(changes.redirected.len());
+    for (o, prop, joins) in &changes.redirected {
+        let field = store.universe().prop(*prop).map(|p| p.name.to_string()).unwrap_or_default();
+        redirected.push(json!({ "referrer": id(*o)?, "field": field, "joins_survivor": joins }));
+    }
+    let mut carried = Vec::with_capacity(changes.applications.len());
+    for (instance, joins) in &changes.applications {
+        let s = applications::stereotype_of(store, *instance);
+        let (stereotype, name) = (s.map(id).transpose()?, s.map(|s| name_or_id(store, s)));
+        carried.push(json!({ "application": id(*instance)?, "stereotype": stereotype, "name": name, "joins": joins.map(id).transpose()? }));
+    }
+    Ok([Json::Array(comments), Json::Array(redirected), Json::Array(carried)])
 }
 
 /// The digest of a preview's `body`: a hash of its text, which holds its final values and every
