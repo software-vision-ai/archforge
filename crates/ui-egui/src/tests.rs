@@ -4997,6 +4997,109 @@ fn a_click_moves_the_menu_or_closes_it() {
     }
 }
 
+/// The bar's View menu in a window too low for its rows at one line of text each: the top of the
+/// menu's row `id` and whether it is in sight, inside the menu's padding and the window, and said
+/// to a screen reader.
+fn strip_row_in_sight(h: &Harness<'static, Shell>, id: &str) -> Option<f32> {
+    use egui_kittest::kittest::{NodeT, Queryable, by};
+    let auto = format!("strip.menu.row.{id}");
+    let r = h.state().widgets().iter().find(|w| w.id == auto).map(|w| (w.rect[1], w.rect[3]))?;
+    let bottom = h.ctx.content_rect().bottom() - 8.0 - 4.0;
+    let node = crate::widgets::egui_id(&auto).accesskit_id();
+    let said = h.query_all(by().predicate(|n| n.locate().0 == node)).count() == 1;
+    (r.1 <= bottom && r.1 - r.0 >= crate::ux::types::SMALL.line && said).then_some(r.0)
+}
+
+/// How far the open menu of the bar is scrolled, by its group.
+fn strip_scroll(h: &Harness<'static, Shell>) -> Option<(String, f32)> {
+    h.state().panels.menu_scroll.clone().filter(|(of, _)| of.starts_with("strip.menu."))
+}
+
+/// The wheel turned `ticks` times, over the point `at` or else where the pointer rests.
+fn strip_wheel(h: &mut Harness<'static, Shell>, at: Option<egui::Pos2>, dy: f32, ticks: usize) {
+    if let Some(at) = at {
+        h.event(egui::Event::PointerMoved(at));
+        h.run();
+    }
+    for _ in 0..ticks {
+        let (unit, modifiers, phase, source) =
+            (egui::MouseWheelUnit::Point, egui::Modifiers::NONE, egui::TouchPhase::Move, egui::MouseWheelSource::Wheel);
+        h.event(egui::Event::MouseWheel { unit, delta: egui::vec2(0.0, dy), modifiers, phase, source });
+        h.run_steps(30);
+    }
+}
+
+/// A menu of the bar with more rows than the window has room for at a line of text each stays
+/// inside the window, its rows a line high, and scrolls: the wheel over it reaches its last row,
+/// and so do the arrow keys, each row they move to brought into sight while the wheel still
+/// scrolls; the last row is picked either way; a menu closed, or left for another, opens at its
+/// top again; and a menu that fits does not scroll.
+#[test]
+fn a_menu_longer_than_the_window_scrolls_to_every_row() {
+    use egui::Key::{ArrowDown, Enter};
+    let (first, last) = ("view.find", "view.skills");
+    let rows: Vec<&str> = crate::view_menu::VIEW_MENU.concat();
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(640.0, 240.0));
+        h.state_mut().in_window_menu = true;
+        h.run();
+        click_menu(&mut h, "strip.menu.view");
+        let top = strip_row_in_sight(&h, first).expect("the first row in sight");
+        assert_eq!(top, rect_of(&h, "strip.menu.view").center().y + 16.0 + 4.0, "{theme:?}: under the strip");
+        assert!(strip_row_in_sight(&h, last).is_none() && strip_scroll(&h).is_none(), "{theme:?}: the last row below, nothing scrolled");
+        // The wheel, as far as the last row and no further.
+        let over = rect_of(&h, &format!("strip.menu.row.{first}")).center();
+        strip_wheel(&mut h, Some(over), -1200.0, 4);
+        assert!(strip_row_in_sight(&h, last).is_some() && strip_row_in_sight(&h, first).is_none(), "{theme:?}: scrolled to the last row");
+        let ticked = crate::actions::ticked(h.state(), last);
+        click_menu(&mut h, &format!("strip.menu.row.{last}"));
+        h.run();
+        assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), last)), (None, ticked.map(|on| !on)), "{theme:?}: picked");
+        assert_eq!(strip_scroll(&h), None, "{theme:?}: forgotten once closed");
+        click_menu(&mut h, "strip.menu.view");
+        assert_eq!(strip_row_in_sight(&h, first), Some(top), "{theme:?}: reopened at its top");
+        // Scrolled, then left for another menu and back: at its top again.
+        strip_wheel(&mut h, Some(over), -1200.0, 4);
+        click_menu(&mut h, "strip.menu.model");
+        click_menu(&mut h, "strip.menu.view");
+        assert_eq!(strip_row_in_sight(&h, first), Some(top), "{theme:?}: back from another menu at its top");
+        // The keys walk every row, each brought into sight, to the last, which Enter picks; the
+        // pointer rests over the menu.
+        h.event(egui::Event::PointerMoved(over));
+        h.run();
+        for _ in 0..rows.len() {
+            if h.state().menu_bar.row == Some(last) {
+                break;
+            }
+            menu_press(&mut h, ArrowDown);
+            let row = h.state().menu_bar.row.expect("a row under the keys");
+            assert!(strip_row_in_sight(&h, row).is_some(), "{theme:?}: {row} in sight");
+        }
+        assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}");
+        // The wheel still scrolls while the keys stay on a row.
+        strip_wheel(&mut h, None, 1200.0, 4);
+        assert_eq!((strip_row_in_sight(&h, first), strip_scroll(&h)), (Some(top), None), "{theme:?}: the wheel back to the top");
+        assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}: the keys still on the last row");
+        menu_press(&mut h, ArrowDown);
+        menu_press(&mut h, ArrowDown);
+        assert!(strip_row_in_sight(&h, rows[1]).is_some(), "{theme:?}: round to the second row");
+        for _ in 0..rows.len() - 2 {
+            menu_press(&mut h, ArrowDown);
+        }
+        assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: the last again");
+        menu_press(&mut h, Enter);
+        h.run();
+        assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), last)), (None, ticked), "{theme:?}: picked by the keys");
+        assert_eq!(strip_scroll(&h), None, "{theme:?}: forgotten once closed");
+        // A menu that fits keeps its rows where they are under the wheel.
+        let mut h = menu_harness(theme, true);
+        click_menu(&mut h, "strip.menu.view");
+        let at = rect_of(&h, &format!("strip.menu.row.{first}"));
+        strip_wheel(&mut h, Some(at.center()), -1200.0, 4);
+        assert_eq!((rect_of(&h, &format!("strip.menu.row.{first}")), strip_scroll(&h)), (at, None), "{theme:?}: a menu that fits");
+    }
+}
+
 /// While a menu is open the keys stay from the window behind and the shortcuts, from the frame a click
 /// opens it in; Esc closes it and stops there; a press elsewhere and a dialog over the window close it too.
 #[test]
