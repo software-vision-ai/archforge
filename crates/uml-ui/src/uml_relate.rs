@@ -37,6 +37,7 @@ use archforge_shell_api::notation_ui::{NotationUi, Subject};
 use archforge_shell_api::panels::{
     Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
 };
+use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End};
 use archforge_shell_api::widgets;
 
 /// What the Relationship tool draws.
@@ -518,7 +519,7 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         Ok(())
     });
     match out {
-        Ok(o) if placed => reused(cx, o.value.get(0).and_then(|v| v.get("outcome")).and_then(|v| v.as_str())),
+        Ok(o) if placed => reused(cx, o.value.get(0), (diagram, from_node, to_node)),
         Ok(o) => {
             if let Some(id) = o.value.get(0).and_then(|v| v.get("id")).and_then(|v| v.as_str())
                 && let Err(e) = run_cx(cx, "view.select", json!({ "ids": [id] }))
@@ -530,16 +531,109 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     }
 }
 
-/// What the canvas does with the `outcome` of a placed kind's add command ([`Relate::placed`]),
-/// which selected the relationship itself, so Properties shows it: `created`, a new one with its
-/// line, and `appearanceAdded`, its line alone added, each one undo step; `selected`, the one the
-/// diagram shows, with nothing changed and no undo step. With several joining the two ends
-/// (`choiceRequired`), as a document of an earlier version may hold, none is added to, which is
-/// said; the canvas offers no choice among them yet.
-fn reused(cx: &mut Ctx, outcome: Option<&str>) {
-    if outcome == Some("choiceRequired") {
-        cx.canvas.notice = Some(tr("Several dependencies already join these two elements in this direction, so none was added."));
+/// What the canvas does with the result `out` of a placed kind's add command ([`Relate::placed`])
+/// drawn on the diagram `at` holds between its two nodes, which selected the relationship itself, so
+/// Properties shows it: `created`, a new one with its line, and `appearanceAdded`, its line alone
+/// added, each one undo step; `selected`, the one the diagram shows, with nothing changed and no
+/// undo step. With several joining the two ends (`choiceRequired`), as a document of an earlier
+/// version may hold, none is added to, and the canvas lists them to choose one (402-J2).
+fn reused(cx: &mut Ctx, out: Option<&serde_json::Value>, at: (Uuid, Uuid, Uuid)) {
+    let Some(out) = out.filter(|o| o.get("outcome").and_then(|v| v.as_str()) == Some("choiceRequired")) else { return };
+    let candidates = out.get("candidates").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or_default();
+    let restore = cx.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default();
+    choose_among(cx, candidates, at, restore, None);
+}
+
+/// Opens the canvas's chooser among the dependencies `candidates`, as `uml.dependency.add` gives
+/// them, over the diagram and nodes `at` holds, closing to the selection `restore`, with `reason`
+/// said above them when the list was refreshed.
+fn choose_among(
+    cx: &mut Ctx,
+    candidates: &[serde_json::Value],
+    (diagram, source, target): (Uuid, Uuid, Uuid),
+    restore: Vec<Uuid>,
+    reason: Option<String>,
+) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let candidates = candidates.iter().filter_map(|c| candidate(store, c)).collect();
+    let title = tr("Choose existing dependency");
+    cx.canvas.reuse = Some(Chooser { title, candidates, reason, restore, diagram, source, target });
+}
+
+/// A dependency `uml.dependency.add` gives as a candidate, as the chooser's row shows it: its name,
+/// or Unnamed dependency with the end of its id, which tells unnamed ones apart; its client and
+/// supplier by their owning paths. A dependency has no detail.
+fn candidate(store: &Store, c: &serde_json::Value) -> Option<Candidate> {
+    let id = Uuid::parse(c.get("id")?.as_str()?)?;
+    let name = c.get("name")?.as_str()?;
+    let name = if name.is_empty() { unnamed(id) } else { name.to_string() };
+    let end = |key: &str, label: String| {
+        let end = store.by_uuid(Uuid::parse(c.get(key)?.as_str()?)?)?;
+        Some(End { label, parts: end_parts(store, end) })
+    };
+    let ends = [end("client", tr("Client"))?, end("supplier", tr("Supplier"))?];
+    // Whether the diagram shows it the chooser reads from the diagram itself, as it draws.
+    Some(Candidate { id, name, ends, detail: Vec::new(), shown: false })
+}
+
+/// A dependency without a name, as the chooser names it: Unnamed dependency and the last eight
+/// characters of its id, where ids made together differ.
+fn unnamed(id: Uuid) -> String {
+    let id = id.to_string();
+    let short: String = id.chars().skip(id.chars().count().saturating_sub(8)).collect();
+    fmt(&tr("Unnamed dependency · {id}"), &[("id", &short)])
+}
+
+/// The choice of `chosen` in the canvas's chooser `chooser` among the dependencies that join the
+/// elements of its two nodes ([`reused`]), checked again as `uml.dependency.add` reuses it with its
+/// line on the chooser's diagram: the diagram showing it, it is selected with nothing changed;
+/// else its line alone is added, one undo step. What its row said choosing would do must still
+/// hold: a line taken off or added since makes the chooser open again over those that join the two
+/// now, saying so, with nothing done. One deleted or reconnected since is never swapped for
+/// another: refused, the chooser opens again likewise, saying why, or, with none left, the canvas
+/// says why.
+pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
+    let kind = Relate::Dependency;
+    let Some(session) = cx.session.as_mut() else { return };
+    let store = session.doc();
+    // The chooser shows only while both its nodes are on its diagram, so both have their ends.
+    let (Some(from), Some(to)) = (end_of_node(kind, store, chooser.source), end_of_node(kind, store, chooser.target)) else { return };
+    let said = chooser.candidates.iter().find(|c| c.id == chosen).map(|c| c.shown);
+    let d = store.by_uuid(chooser.diagram);
+    let shown =
+        store.by_uuid(chosen).filter(|r| store.is_alive(*r)).zip(d).map(|(r, d)| !archforge_diagram::commands::edges_showing(store, d, r).is_empty());
+    if shown.is_some() && said.is_some() && shown != said {
+        let why = tr("The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.");
+        refresh(cx, chooser, (from, to), why);
+        return;
     }
+    let (Ok(client), Ok(supplier)) = (store.uuid(from), store.uuid(to)) else { return };
+    let (cmd, mut params, label) = kind.command(client, supplier);
+    if let Some(fields) = params.as_object_mut() {
+        for (key, id) in [("diagram", chooser.diagram), ("source", chooser.source), ("target", chooser.target), ("existing", chosen)] {
+            fields.insert(key.to_string(), json!(id.to_string()));
+        }
+    }
+    let Err(e) = session.batch(&tr(label), |b| b.execute(cmd, &params).map(|_| ())) else { return };
+    let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
+    refresh(cx, chooser, (from, to), why);
+}
+
+/// Opens the chooser `chooser` again over the dependencies that join `from` to `to` now, saying
+/// `why` above them; with none left, it stays closed and the canvas says `why`.
+fn refresh(cx: &mut Ctx, chooser: Chooser, (from, to): (Obj, Obj), why: String) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let now = archforge_uml::matches::existing_matches(store, archforge_uml::matches::Kind::Dependency, from, to);
+    if now.is_empty() {
+        cx.canvas.notice = Some(why);
+        return;
+    }
+    let candidates: Vec<serde_json::Value> = now
+        .into_iter()
+        .filter_map(|r| archforge_uml::matches::candidate_json(store, archforge_uml::matches::Kind::Dependency, r, ["client", "supplier"]).ok())
+        .collect();
+    let at = (chooser.diagram, chooser.source, chooser.target);
+    choose_among(cx, &candidates, at, chooser.restore, Some(why));
 }
 
 /// How far above its line's middle an association class's card sits, to the card's foot.

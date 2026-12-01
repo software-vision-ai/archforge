@@ -51,6 +51,10 @@ str		{name} cannot have a diagram of this kind.	{name} にはこの種類の図�
 str		A diagram of this kind does not show {name}.	この種類の図には {name} を表示できません。
 str		{name} is outside what this diagram shows.	{name} はこの図が表示する範囲の外にあります。
 str		This diagram shows {name} already.	この図にはすでに {name} が表示されています。
+str	relationship reuse	Select	選択
+str		Add to diagram	図に追加
+str		{action}: {what}	{action}：{what}
+str		{end}: {path}	{end}：{path}
 str		That box is on another diagram.	そのボックスは別の図にあります。
 str		Give at least one box.	ボックスを 1 つ以上指定してください。
 str		Give at least one diagram, box or line.	図、ボックス、線のいずれかを 1 つ以上指定してください。

@@ -9197,6 +9197,11 @@ impl crate::kinds::DiagramKind for SketchKind {
         };
         self.asked(format!("connect {tool} {} {}", name(from).unwrap_or_default(), name(to).unwrap_or_default()));
     }
+    /// Writes down the candidate chosen in the chooser among existing relationships and how many it
+    /// listed.
+    fn reuse(&self, _: &mut crate::cx::Ctx, chooser: archforge_shell_api::relationship_reuse::Chooser, chosen: archforge_mof::Uuid) {
+        self.asked(format!("reuse {chosen} of {}", chooser.candidates.len()));
+    }
     /// Writes down the tool of a line dropped on empty canvas.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
         self.asked(format!("connect to new {tool}"));
@@ -9611,6 +9616,11 @@ impl crate::kinds::DiagramKind for OtherKind {
     fn connect(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: archforge_mof::Uuid) {
         other_asked("connect");
         sketch_call(format!("other: connect {tool}"));
+    }
+    /// Writes down `other: reuse`.
+    fn reuse(&self, _: &mut crate::cx::Ctx, _: archforge_shell_api::relationship_reuse::Chooser, _: archforge_mof::Uuid) {
+        other_asked("reuse");
+        sketch_call("other: reuse".to_string());
     }
     /// Writes down `other: connect to new`.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
@@ -10814,6 +10824,256 @@ fn sketch_drawn_harness(theme: ThemeKind) -> (Harness<'static, Shell>, String, S
     s.execute("sketch.class.rename", &serde_json::json!({ "class": customer.to_string(), "name": SKETCH_DRAWN })).unwrap();
     h.run();
     (h, d, a, b)
+}
+
+/// The canvas's chooser among the relationships that join two elements already, opened over the
+/// sketch's line from Customer to Party: each row shows its name, its ends and, under them, the
+/// lines of detail its kind gives, each a line taller, with what choosing it does, which follows
+/// the diagram while it is open (a line taken off turns Select into Add to diagram), beside its node
+/// on the right, or on the left where the canvas has no room on the right; a row clicked
+/// hands the choice to the diagram's kind, the other kind asked nothing, and closes it. Escape
+/// closes it, selecting again what of the selection it opened over is left. It closes by itself
+/// once either node is off the diagram or the canvas shows another diagram. In light and dark.
+#[test]
+fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diagrams_kind() {
+    use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End, ID};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, d, a, b, e) = sketch_harness();
+        h.state_mut().state.theme = theme;
+        let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+        let candidate = |id: archforge_mof::Uuid, name: &str, detail: Vec<String>, shown| Candidate {
+            id,
+            name: name.into(),
+            ends: [End { label: "From".into(), parts: vec!["Customer".into()] }, End { label: "To".into(), parts: vec!["Party".into()] }],
+            detail,
+            shown,
+        };
+        // The line's own relationship, which the diagram shows, and an id of no relationship.
+        let plain = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(crate::canvas::element_of(st, st.by_uuid(parse(&e)).unwrap(), archforge_diagram::edge::ELEMENT).unwrap()).unwrap()
+        };
+        let detailed = parse(&d);
+        let chooser = Chooser {
+            title: "Choose one".into(),
+            candidates: vec![candidate(plain, "plain", Vec::new(), true), candidate(detailed, "detailed", vec!["Kind: special".into()], false)],
+            reason: None,
+            restore: Vec::new(),
+            diagram: parse(&d),
+            source: parse(&b),
+            target: parse(&a),
+        };
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        let what = format!("{theme:?}");
+        let texts = painted(&h);
+        let at = |t: &str| texts.iter().position(|x| x == t).unwrap_or_else(|| panic!("{what}: {t} painted: {texts:?}"));
+        assert!(at("Choose one") < at("plain") && at("plain") < at("Select"), "{what}");
+        assert!(at("detailed") < at("Add to diagram") && at("Add to diagram") < at("Kind: special"), "{what}: the detail after the row's name");
+        assert_eq!(texts.iter().filter(|t| *t == "From").count(), 2, "{what}: each row's ends");
+        let row = |h: &Harness<'static, Shell>, id: archforge_mof::Uuid| rect_of(h, &format!("{ID}.row.{id}"));
+        assert_eq!(row(&h, detailed).height() - row(&h, plain).height(), 17.0, "{what}: a line taller for its detail");
+        assert!(rect_of(&h, ID).contains(row(&h, detailed).center()), "{what}: inside the chooser");
+        let party = rect_of(&h, &format!("workspace.canvas.node.{a}"));
+        assert!(rect_of(&h, ID).left() > party.right() && rect_of(&h, ID).top() == party.top(), "{what}: beside Party, on its right");
+        // With no room on the right of its node, it stands on the node's left.
+        let canvas = rect_of(&h, "workspace.canvas");
+        h.state_mut().canvas.pan.x += canvas.right() - 40.0 - party.right();
+        h.run();
+        let party_now = rect_of(&h, &format!("workspace.canvas.node.{a}"));
+        assert!(rect_of(&h, ID).right() < party_now.left(), "{what}: beside Party, on its left, at the canvas's right edge");
+        h.state_mut().canvas.pan.x -= canvas.right() - 40.0 - party.right();
+        h.run();
+        // Its line taken off while the chooser is open, the row's Select becomes Add to diagram.
+        crate::testing::run(h.state_mut(), "diagram.disconnect", serde_json::json!({ "edge": e })).unwrap();
+        h.run();
+        let open = h.state().canvas.reuse.clone().unwrap();
+        assert_eq!(open.candidates.iter().map(|c| c.shown).collect::<Vec<_>>(), vec![false, false], "{what}: neither shown now");
+        assert_eq!(painted(&h).iter().filter(|t| *t == "Add to diagram").count(), 2, "{what}: both rows say Add to diagram");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert!(h.state().canvas.reuse.as_ref().unwrap().candidates[0].shown, "{what}: its line back, Select again");
+        // A row clicked: the choice goes to the diagram's kind, and the chooser closes.
+        let calls = sketch_calls().len();
+        let at = row(&h, detailed).center();
+        click(&mut h, at);
+        assert_eq!(h.state().canvas.reuse, None, "{what}: closed");
+        assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {detailed} of 2")], "{what}: the kind asked once");
+        // Escape closes it and selects again what was selected when it opened, of it what is left.
+        let party = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(crate::canvas::element_of(st, st.by_uuid(parse(&a)).unwrap(), archforge_diagram::node::ELEMENT).unwrap()).unwrap()
+        };
+        let gone = archforge_mof::Uuid::v7(1_761_690_000_000, [7; 10]);
+        h.state_mut().canvas.reuse = Some(Chooser { restore: vec![gone, party], ..chooser.clone() });
+        h.run();
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((h.state().canvas.reuse.as_ref(), selected_ids(&h), h.state().canvas.notice.as_deref()), (None, vec![party], None), "{what}");
+        // Over what is no node of its diagram, or once the canvas shows another diagram, it closes
+        // by itself.
+        for (source, diagram) in [(parse(&e), parse(&d)), (parse(&b), parse(&a))] {
+            h.state_mut().canvas.reuse = Some(Chooser { source, diagram, ..chooser.clone() });
+            h.run();
+            assert_eq!(h.state().canvas.reuse, None, "{what}: closed over {source} on {diagram}");
+        }
+        let other = {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let package = s.doc().uuid(archforge_shell_api::editing::owner_of(s.doc(), s.doc().by_uuid(parse(&d)).unwrap()).unwrap()).unwrap();
+            s.execute("diagram.add", &serde_json::json!({ "kind": SKETCH, "element": package.to_string() })).unwrap().value["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        assert!(h.state().canvas.reuse.is_some(), "{what}: open over its diagram");
+        crate::canvas::open(h.state_mut(), parse(&other));
+        h.run();
+        assert_eq!(h.state().canvas.reuse, None, "{what}: closed once another diagram shows");
+    }
+}
+
+/// The canvas's chooser among existing relationships keeps inside the canvas however many rows it
+/// lists: the rows below its foot are out of sight and take no press until the wheel over it
+/// brings them up, and the last, scrolled to, is chosen with a click. Each text keeps to one line:
+/// a long name is cut at its end, a deep path from its front so the element it names shows, and no
+/// text runs into another; the whole row is its tooltip and accessible name. The reason for a
+/// refreshed list is shown whole above the rows. Opened again, it starts at its top. On a canvas
+/// 300 wide it is no wider than the canvas, and on one 200 high its whole body scrolls to the last
+/// row. In light and dark.
+#[test]
+fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_text_to_one_line() {
+    use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End, ID};
+    use egui_kittest::kittest::Queryable;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, d, a, b, _e) = sketch_harness();
+        h.state_mut().state.theme = theme;
+        let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+        let long_name = "A dependency whose name goes on and on far past the width of its row".repeat(2);
+        let deep: Vec<String> = (0..16).map(|i| format!("Package {i}")).chain(["Leaf".to_string()]).collect();
+        let candidates: Vec<Candidate> = (0..30u8)
+            .map(|i| Candidate {
+                id: archforge_mof::Uuid::v7(1_761_690_000_000, [i; 10]),
+                name: if i == 0 { long_name.clone() } else { format!("uses {i}") },
+                ends: [End { label: "From".into(), parts: deep.clone() }, End { label: "To".into(), parts: vec!["Party".into()] }],
+                detail: Vec::new(),
+                shown: false,
+            })
+            .collect();
+        let (first, last) = (candidates[0].clone(), candidates[29].id);
+        let why = "The chosen relationship no longer joins these two elements, so the list shows those that do now, and nothing was changed.";
+        let chooser = Chooser {
+            title: "Choose one".into(),
+            candidates,
+            reason: Some(why.into()),
+            restore: Vec::new(),
+            diagram: parse(&d),
+            source: parse(&b),
+            target: parse(&a),
+        };
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        let what = format!("{theme:?}");
+        let (chooser_at, canvas) = (rect_of(&h, ID), rect_of(&h, "workspace.canvas"));
+        assert!(canvas.contains_rect(chooser_at), "{what}: {chooser_at:?} inside the canvas {canvas:?}");
+        // Each text of the first row on one line, none over another; the name cut at its end, the
+        // path from its front.
+        let row = rect_of(&h, &format!("{ID}.row.{}", first.id));
+        /// Collects every text under `s`, with where it is drawn, its rows and whether it was cut.
+        fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect, usize, bool)>) {
+            match s {
+                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect(), t.galley.rows.len(), t.galley.elided)),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+        // The reason whole, on as many lines as it takes, above the first row.
+        let reason = texts.iter().find(|(t, ..)| t == why).expect("the reason painted");
+        assert!(reason.2 > 1 && !reason.3 && reason.1.bottom() <= row.top(), "{what}: the reason whole above the rows: {reason:?}");
+        // Each row listed lies inside the chooser, a row its foot cuts only as far as it shows.
+        let listed: Vec<_> = h.state().widgets().iter().filter(|w| w.id.starts_with(&format!("{ID}.row."))).map(|w| w.rect).collect();
+        assert!(listed.len() < 30 && listed.iter().all(|r| r[3] <= chooser_at.bottom()), "{what}: {} rows listed, each inside", listed.len());
+        let in_row: Vec<_> = texts.into_iter().filter(|(_, r, ..)| row.contains(r.center())).collect();
+        assert_eq!(in_row.len(), 6, "{what}: the name, the action, two labels and two paths: {in_row:?}");
+        for (i, (text, r, rows, _)) in in_row.iter().enumerate() {
+            assert_eq!(*rows, 1, "{what}: {text} on one line");
+            for (other, o, ..) in &in_row[i + 1..] {
+                assert!(!r.intersects(*o), "{what}: {text} at {r:?} runs into {other} at {o:?}");
+            }
+        }
+        assert!(in_row.iter().any(|(t, _, _, cut)| *cut && long_name.starts_with(t.trim_end_matches('…'))), "{what}: the name cut at its end");
+        assert!(in_row.iter().any(|(t, ..)| t.starts_with('…') && t.ends_with("Leaf")), "{what}: the path cut from its front");
+        let _ = h.get_by_label(&first.accessible_name());
+        assert!(first.accessible_name().contains(&deep.join(" › ")), "{what}: the whole path said");
+        h.event(egui::Event::PointerMoved(row.center()));
+        for _ in 0..45 {
+            h.step();
+        }
+        assert!(painted(&h).iter().any(|t| t.contains(&long_name) && t.contains(&deep.join(" › "))), "{what}: the whole row its tooltip");
+        // The last row is out of sight until the wheel over the chooser brings it up.
+        let last_id = format!("{ID}.row.{last}");
+        assert!(!ids(&h).contains(&last_id), "{what}: the last row below the chooser's foot");
+        assert!(!painted(&h).iter().any(|t| t == "uses 29"), "{what}: a row out of sight not even laid out");
+        h.event(egui::Event::PointerMoved(chooser_at.center()));
+        for _ in 0..8 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -1200.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run_steps(30);
+        }
+        assert!(!ids(&h).contains(&format!("{ID}.row.{}", first.id)), "{what}: the first row scrolled out of sight");
+        let reached = rect_of(&h, &last_id);
+        assert!(chooser_at.contains_rect(reached) && rect_of(&h, ID) == chooser_at, "{what}: the last row in sight, the chooser where it was");
+        let calls = sketch_calls().len();
+        click(&mut h, reached.center());
+        assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {last} of 30")], "{what}: the last row chosen");
+        // Opened again, it starts at its top.
+        h.state_mut().canvas.reuse = Some(chooser.clone());
+        h.run();
+        assert!(ids(&h).contains(&format!("{ID}.row.{}", first.id)), "{what}: opened again at its first row");
+        // On a narrow canvas it is no wider than the canvas, and on a short one its body scrolls,
+        // title and reason with the rows, as far as the last row, which is chosen with a click.
+        h.state_mut().state.explorer_collapsed = true;
+        h.state_mut().state.panel_collapsed = true;
+        h.run();
+        let full = rect_of(&h, "workspace.canvas");
+        for (size, narrow) in [(egui::vec2(1600.0 - full.width() + 300.0, 1000.0), true), (egui::vec2(1600.0, 1000.0 - full.height() + 200.0), false)]
+        {
+            h.set_size(size);
+            h.state_mut().canvas.reuse = Some(chooser.clone());
+            h.run();
+            let (at, canvas) = (rect_of(&h, ID), rect_of(&h, "workspace.canvas"));
+            let what = format!("{what}: a canvas {canvas:?}");
+            assert!(if narrow { canvas.width() <= 300.0 } else { canvas.height() <= 200.0 }, "{what}: as small as asked");
+            assert!(canvas.contains_rect(at) && (!narrow || at.width() == canvas.width() - 16.0), "{what}: the chooser {at:?} inside it");
+            let rows: Vec<_> = h.state().widgets().iter().filter(|w| w.id.starts_with(&format!("{ID}.row."))).map(|w| w.rect).collect();
+            assert!(!rows.is_empty() && rows.iter().all(|r| r[0] >= at.left() && r[2] <= at.right()), "{what}: rows in reach, inside it");
+            h.event(egui::Event::PointerMoved(at.center()));
+            for _ in 0..12 {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -1200.0),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                });
+                h.run_steps(30);
+            }
+            let reached = rect_of(&h, &last_id);
+            let calls = sketch_calls().len();
+            click(&mut h, reached.center());
+            assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {last} of 30")], "{what}: the last row chosen");
+        }
+        h.set_size(egui::vec2(1600.0, 1000.0));
+        h.state_mut().state.explorer_collapsed = false;
+        h.state_mut().state.panel_collapsed = false;
+    }
 }
 
 /// The elements selected, by id.

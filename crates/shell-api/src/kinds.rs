@@ -267,6 +267,14 @@ pub trait DiagramKind: Sync {
     fn reconnects(&self) -> Option<String> {
         None
     }
+    /// Runs the choice of `chosen` in `chooser`, the chooser among the relationships that join two
+    /// elements already ([`crate::relationship_reuse`]), which a line the kind drew on diagram
+    /// `chooser.diagram` opened: checks it again, reuses the relationship chosen, or opens the
+    /// chooser anew with its list refreshed and the reason ([`crate::canvas::State::reuse`]).
+    /// Nothing by default: the chooser closes, nothing added.
+    fn reuse(&self, cx: &mut Ctx, chooser: crate::relationship_reuse::Chooser, chosen: Uuid) {
+        let _ = (cx, chooser, chosen);
+    }
     /// Moves the source or target end of the line element `element` to the element of `to_node`,
     /// only while the model is at `at`, the revision the drag began on, where the command checks one.
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {

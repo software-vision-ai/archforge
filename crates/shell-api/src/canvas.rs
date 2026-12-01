@@ -488,6 +488,9 @@ pub struct State {
     /// A press closed a tool's menu of kinds: the canvas ignores that press until the
     /// button lets go, so it places, selects and drags nothing.
     pub dismissing: bool,
+    /// The chooser among the relationships that join two elements already, while it is open over
+    /// the canvas ([`crate::relationship_reuse`]).
+    pub reuse: Option<crate::relationship_reuse::Chooser>,
     pub toast: Option<Toast>,
     /// A note's text being typed in place (slice E4).
     pub note_edit: Option<crate::editing::NoteEdit>,
@@ -598,6 +601,7 @@ impl Default for State {
             popover: None,
             menu_focus: None,
             dismissing: false,
+            reuse: None,
             toast: None,
             note_edit: None,
             skills: Vec::new(),

@@ -499,6 +499,13 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         }
     }
     toolbar(shell, ui, p, r);
+    // The chooser among the relationships that join two elements already, over the rest; a choice
+    // goes to the diagram's kind.
+    if let Some((chooser, chosen)) = shell.cx(|cx| archforge_shell_api::relationship_reuse::draw(cx, ui, p, r, view))
+        && let Some(kind) = kind
+    {
+        shell.cx(|cx| kind.reuse(cx, chooser, chosen));
+    }
     // What a drawing under way has so far, as the diagram's kind says (a figure drawn click by
     // click).
     if let Some(kind) = kind {

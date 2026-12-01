@@ -47,7 +47,9 @@ str		This merge would close a cycle of merges: {route}. A package never merges i
 plural		… and {n} more package	… et {n} autre paquetage|… et {n} autres paquetages
 str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} contient {receiving}, et un paquetage ne peut pas fusionner un paquetage qui le contient. Choisissez un paquetage qui ne contient pas {receiving}. Rien n'a été modifié.
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contient {merged}, et un paquetage ne peut pas fusionner un paquetage qu’il contient. Choisissez un paquetage hors de {receiving}. Rien n'a été modifié.
-str		Several dependencies already join these two elements in this direction, so none was added.	Plusieurs dépendances relient déjà ces deux éléments dans ce sens, aucune n'a donc été ajoutée.
+str		Choose existing dependency	Choisir une dépendance existante
+str		Unnamed dependency · {id}	Dépendance sans nom · {id}
+str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	Le diagramme a changé pendant que la liste était ouverte ; ce que fait le choix de chacune est donc affiché à nouveau. Rien n'a été modifié.
 str		No package is given. Give its id.	Aucun paquetage n’est indiqué. Indiquez son identifiant.
 str		{name} is not a package.	{name} n’est pas un paquetage.
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} n’est pas l’un des diagrammes de {package}. Choisissez l’un de ses propres diagrammes de structure UML comme diagramme par défaut.
