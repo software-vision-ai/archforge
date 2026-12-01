@@ -134,9 +134,7 @@ impl Rewrite<'_> {
             let values = if p.is_many() { store.list(at, prop)? } else { vec![store.get(at, prop)?] };
             for target in values.iter().filter_map(Value::as_ref) {
                 if p.is_composite {
-                    if store.is_alive(target) {
-                        work.push(target);
-                    }
+                    work.push(target);
                     continue;
                 }
                 evaluation.spend(1)?;
