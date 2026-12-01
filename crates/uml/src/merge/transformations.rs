@@ -14,12 +14,15 @@
 //! to the key of the result the target is a source of; a merged package to the receiving package,
 //! the results' context, which has no key, and the receiving package to itself; and a target
 //! outside the receiving package and the packages it merges to the authored target itself. A target
-//! held inside a result's element without a result of its own, such as a member, a nested
-//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it. A typed
-//! element's type that refers to no element, matched or owned by a result's element, has no
-//! rewrite either: it is `merge.integrity.dangling-type`, reported once the walk is done, in the
-//! order of the elements' UUIDs. Any other reference to no element fails the walk, as a store that
-//! cannot be read.
+//! held inside a result's element without a result of its own has no rewrite here: it is part of
+//! that element. Such are an operation and an association's own end, until the operation and
+//! association rules match them, a member of an interface or of any other result that does not
+//! merge its members, and a merge. A class's or data type's attributes, other members and nested
+//! classifiers are results of their own ([`classifiers`](super::classifiers)), so they are
+//! rewritten. A typed element's type that refers to no element, matched or owned by a result's
+//! element, has no rewrite either: it is `merge.integrity.dangling-type`, reported once the walk is
+//! done, in the order of the elements' UUIDs. Any other reference to no element fails the walk, as
+//! a store that cannot be read.
 //!
 //! The answer is the same in whatever order the store holds, adds or walks things: each object is
 //! walked once and each target looked up once, by UUID. Each object walked, each reference read and

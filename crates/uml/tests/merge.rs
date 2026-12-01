@@ -46,6 +46,14 @@
 //! applications, differing values unresolved (T11); every redefinition once where T4 points it, one
 //! with no result yet unresolved (T12); C5 last; the same in the reversed store order; the work cap
 //! fails the evaluation.
+//!
+//! Class and data type rules (AR-621): a class's owned attributes are matched under its result
+//! (T1) and its nested classifiers merged recursively, two levels deep keyed under their holders and
+//! rewritten (T2); an Enumeration and a PrimitiveType merge as DataTypes; an Interface is no Class,
+//! an exact copy by the general rules; an AssociationClass takes the class rules and leaves its ends
+//! to the association rules; a member of a kind with no rules of its own gets a general record, C4
+//! naming it by its path from its package of any kind, and an operation is left to the operation
+//! rules; the same answer in the reversed store order; the work and depth caps fail the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -56,6 +64,7 @@ use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdg
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
+use archforge_uml::merge::classifiers::merges_members;
 use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
@@ -64,11 +73,12 @@ use archforge_uml::merge::transformations::{Made, Target, Transformed, transform
 use archforge_uml::merge::types::{ResultType, types};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
-    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, GENERALIZATION,
-    INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, PACKAGE,
-    PACKAGE_MERGE, PROFILE, PROPERTY, SLOT, STEREOTYPE, VisibilityKind, association, class, classifier, constraint, dependency, element_import,
-    generalization, instance_specification, interface, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element,
-    named_element, namespace, opaque_expression, package, package_merge, packageable_element, profiles, redefinable_element, slot, typed_element,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, CLASSIFIERS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, ENUMERATION_LITERAL,
+    GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION,
+    OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE, VisibilityKind, association,
+    behavioral_feature, class, classifier, constraint, data_type, dependency, element_import, enumeration, generalization, instance_specification,
+    interface, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression,
+    package, package_merge, packageable_element, profiles, redefinable_element, slot, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -1116,16 +1126,17 @@ fn t3_combines_matching_elements_of_a_specialised_metatype() {
 
 /// T4: references inside the result point at the results: Shared's Fee, a merged element, at the
 /// result Amount, merged too, as Sales's Fee does; Shared's Order at the results Tax and Invoice,
-/// which nothing matches; the dependency at the result Order and, for Shared, a merged package, at
-/// Sales, the results' context. Money, outside the merge, stays itself, and Order's tax, inside a
-/// result without one of its own, is left to the class rules. Each result target is the graph's own
-/// key, and each object is walked and each target looked up once.
+/// which nothing matches; the dependency at the result Order, at Order's tax, a member with a result
+/// of its own under Order's (class T1), and, for Shared, a merged package, at Sales, the results'
+/// context. Money, outside the merge, stays itself. Each result target is the graph's own key, and
+/// each object is walked and each target looked up once.
 #[test]
 fn t4_rewrites_references_inside_the_result_to_the_results() {
     let st = results(&RESULTS_MERGES, false);
     let (result, checked, spent) = transformed(&st, 1);
     assert_eq!(checked.outcome, Outcome::NoneFound);
     let (amount, order, tax) = (result_key(CLASS, &[15, 25]), result_key(CLASS, &[16, 26]), result_key(CLASS, &[27]));
+    let attribute = Arc::new(LocalKey::new(Role::Member, PROPERTY, Some(order.clone()), [id(52)]));
     let expected = BTreeMap::from([
         (id(2), Target::Authored(id(1))),
         (id(15), Target::Result(amount.clone())),
@@ -1134,6 +1145,7 @@ fn t4_rewrites_references_inside_the_result_to_the_results() {
         (id(27), Target::Result(tax)),
         (id(30), Target::Authored(id(30))),
         (id(33), Target::Result(invoice())),
+        (id(52), Target::Result(attribute)),
     ]);
     assert_eq!(result.rewrites, expected);
     for target in result.rewrites.values() {
@@ -1141,9 +1153,9 @@ fn t4_rewrites_references_inside_the_result_to_the_results() {
             assert!(result.contributions.keys.iter().flatten().any(|k| Arc::ptr_eq(k, key)), "a second key for {key:?}");
         }
     }
-    // The 13 results' sources and the 7 attributes walked, the 10 references read, and a step up
-    // from Money to Lib and from tax to Order.
-    assert_eq!(spent, contributed(&st, 1).2 + 13 + 7 + 10 + 2);
+    // The 16 results' sources, Order's three attributes among them, and the interfaces' 4
+    // attributes walked, the 10 references read, and a step up from Money to Lib.
+    assert_eq!(spent, contributed(&st, 1).2 + 16 + 4 + 10 + 1);
 }
 
 /// Every live object of `st` by UUID: its metaclass and the values of each stored property.
@@ -1203,7 +1215,8 @@ fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
 }
 
 /// Sales (1) merges Shared (2), which merges Extra (4); Sales and Shared each have a class Amount
-/// and a class Tier, Sales also Order with Line nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
+/// and a class Tier, Sales also the class Order with Line nested in it and the interface Gate with
+/// Hook nested in it; Lib (3), outside the merge, has the classes Base, Money, Gold and Silver
 /// (both specializing Base), Plain (specializing itself, as a damaged model might), Bronze and Iron
 /// (specializing Sales's and Shared's Tier), and the interfaces Port and Plug, both specializing
 /// Socket; Ghost is held by nothing.
@@ -1215,6 +1228,7 @@ const TYPES: &[Part] = &[
     (CLASS, 15, "Amount", 1),
     (CLASS, 17, "Tier", 1),
     (CLASS, 18, "Order", 1),
+    (INTERFACE, 16, "Gate", 1),
     (CLASS, 25, "Amount", 2),
     (CLASS, 27, "Tier", 2),
     (CLASS, 30, "Base", 3),
@@ -1254,6 +1268,9 @@ fn typed_with(values: &[(u8, u8, &'static str, u8)], attributes: &[(u8, u8, &str
     let line = st.create_with_uuid(CLASS, id(19)).unwrap();
     st.set(line, named_element::NAME, Value::str("Line")).unwrap();
     st.push(obj(&st, 18), class::NESTED_CLASSIFIER, Value::Ref(line)).unwrap();
+    let hook = st.create_with_uuid(CLASS, id(29)).unwrap();
+    st.set(hook, named_element::NAME, Value::str("Hook")).unwrap();
+    st.push(obj(&st, 16), interface::NESTED_CLASSIFIER, Value::Ref(hook)).unwrap();
     for (n, specific, general) in [(90, 32, 30), (91, 33, 30), (92, 38, 17), (93, 39, 27), (94, 35, 42), (95, 36, 42), (96, 34, 34)] {
         let g = st.create_with_uuid(GENERALIZATION, id(n)).unwrap();
         st.push(obj(&st, specific), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
@@ -1416,15 +1433,20 @@ fn c6_a_dangling_type_is_an_integrity_error_never_unresolved() {
     assert_eq!(transform(&alive, obj(&alive, 1), &mut evaluation).err(), Some(MatchingError::Store(Invalid::Dead(ghost))));
 }
 
-/// A type held inside a result's element without a result of its own, Line nested in Order, has no
-/// rewrite yet: its result type is unresolved, not taken as itself, nor as Money beside it.
+/// A type held inside a result's element without a result of its own, Hook nested in the interface
+/// Gate, whose members are part of it, has no rewrite yet: its result type is unresolved, not taken
+/// as itself, nor as Money beside it. Line, nested in the class Order, is a result of its own
+/// (class T2), so a type of Line is that result.
 #[test]
 fn c6_a_type_without_a_rewrite_yet_is_unresolved() {
-    let run = typed_run(&typed(&[(60, 1, "line", 19), (61, 1, "mix", 31), (71, 2, "mix", 19)], false), Checking::ProposedEdit);
-    assert_eq!(type_at(&run, &[60]), Some(ResultType::Unresolved(Box::new([(id(60), Some(id(19)))]))));
-    assert_eq!(type_at(&run, &[61, 71]), Some(ResultType::Unresolved(Box::new([(id(61), Some(id(31))), (id(71), Some(id(19)))]))));
+    let values = [(60, 1, "hook", 29), (61, 1, "mix", 31), (71, 2, "mix", 29), (62, 1, "line", 19)];
+    let run = typed_run(&typed(&values, false), Checking::ProposedEdit);
+    assert_eq!(type_at(&run, &[60]), Some(ResultType::Unresolved(Box::new([(id(60), Some(id(29)))]))));
+    assert_eq!(type_at(&run, &[61, 71]), Some(ResultType::Unresolved(Box::new([(id(61), Some(id(31))), (id(71), Some(id(29)))]))));
+    let line = held(Role::Element, CLASS, &result_key(CLASS, &[18]), &[19]);
+    assert_eq!(type_at(&run, &[62]), Some(ResultType::Resolved(Target::Result(line))));
     let expected = vec![
-        found(Rule::GeneralC6, FindingStatus::Unresolved, &[60], &["Sales::line"]),
+        found(Rule::GeneralC6, FindingStatus::Unresolved, &[60], &["Sales::hook"]),
         found(Rule::GeneralC6, FindingStatus::Unresolved, &[61, 71], &["Sales::mix", "Shared::mix"]),
         c5(FindingStatus::Unresolved),
     ];
@@ -1432,10 +1454,10 @@ fn c6_a_type_without_a_rewrite_yet_is_unresolved() {
 }
 
 /// A type without a rewrite yet hides no conflict among the types that have one: Port and Plug in
-/// Sales and Shared beside Line in Extra are a violation, not unresolved.
+/// Sales and Shared beside Hook in Extra are a violation, not unresolved.
 #[test]
 fn c6_a_type_without_a_rewrite_yet_hides_no_violation() {
-    let run = typed_run(&typed(&[(60, 1, "plug", 35), (70, 2, "plug", 36), (76, 4, "plug", 19)], false), Checking::ProposedEdit);
+    let run = typed_run(&typed(&[(60, 1, "plug", 35), (70, 2, "plug", 36), (76, 4, "plug", 29)], false), Checking::ProposedEdit);
     let c6 = found(Rule::GeneralC6, FindingStatus::Violation, &[60, 70, 76], &["Sales::plug", "Shared::plug", "Extra::plug"]);
     assert_eq!(type_at(&run, &[60, 70, 76]), None);
     assert_eq!((run.2.outcome, run.2.findings), (Outcome::Refused, vec![c6, c5(FindingStatus::Violation)]));
@@ -1692,9 +1714,14 @@ fn t11_applies_every_stereotype_and_leaves_differing_values_unresolved() {
 
 /// Sales (1) merging Shared (2), and Lib (3) with Money (50), merged by neither. Sales's Order (10)
 /// redefines its Base (11) and Money; Shared's Order (30) its Base (31) and Extra (33), which Sales
-/// lacks. Sales's Line (14) redefines Part (13), nested in Sales's Item (12); Shared has a Line (34).
-/// Both have a package Docs (15, 35). Stored forwards or backwards.
+/// lacks. Sales's Line (14) redefines Part (13), nested in Sales's interface Item (12); Shared has a
+/// Line (34). Both have a package Docs (15, 35). Stored forwards or backwards.
 fn redefining(reversed: bool) -> Store {
+    redefining_in(INTERFACE, reversed)
+}
+
+/// [`redefining`] with Item of the metaclass `item`, an interface or a class.
+fn redefining_in(item: ClassId, reversed: bool) -> Store {
     let parts = [
         (PACKAGE, 1, "Sales", 0),
         (PACKAGE, 2, "Shared", 0),
@@ -1702,7 +1729,7 @@ fn redefining(reversed: bool) -> Store {
         (CLASS, 50, "Money", 3),
         (CLASS, 10, "Order", 1),
         (CLASS, 11, "Base", 1),
-        (CLASS, 12, "Item", 1),
+        (item, 12, "Item", 1),
         (CLASS, 14, "Line", 1),
         (CLASS, 30, "Order", 2),
         (CLASS, 31, "Base", 2),
@@ -1714,7 +1741,8 @@ fn redefining(reversed: bool) -> Store {
     let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
     let part = st.create_with_uuid(CLASS, id(13)).unwrap();
     st.set(part, named_element::NAME, Value::str("Part")).unwrap();
-    st.push(obj(&st, 12), class::NESTED_CLASSIFIER, Value::Ref(part)).unwrap();
+    let nested = if item == CLASS { class::NESTED_CLASSIFIER } else { interface::NESTED_CLASSIFIER };
+    st.push(obj(&st, 12), nested, Value::Ref(part)).unwrap();
     let mut redefinitions = vec![(10, 11), (10, 50), (30, 31), (30, 33), (14, 13)];
     if reversed {
         redefinitions.reverse();
@@ -1741,8 +1769,10 @@ fn fields_of_none() -> Fields {
 }
 
 /// T12: the result Order redefines the result Base once for both Bases, the result Extra and Money,
-/// outside the merge, itself; Base and the package Docs redefine nothing. Line's Part, nested in Item, has no result
-/// to point at yet, so Line's redefinitions are unresolved. The same in either store order.
+/// outside the merge, itself; Base and the package Docs redefine nothing. Line's Part, nested in the
+/// interface Item, whose members are part of it, has no result to point at yet, so Line's
+/// redefinitions are unresolved. Nested in a class Item, Part is a result of its own (class T2),
+/// which Line redefines. The same in either store order.
 #[test]
 fn t12_applies_every_redefinition_once_where_t4_points_it() {
     let first = combined(&redefining(false), 1);
@@ -1762,6 +1792,10 @@ fn t12_applies_every_redefinition_once_where_t4_points_it() {
     // read, and C5's merge.
     assert!(!results.contains_key(&result_key(CLASS, &[33])) && !results.contains_key(&result_key(CLASS, &[12])));
     assert_eq!(first.2, transformed(&redefining(false), 1).2 + 8 + 5 + 1);
+    let (results, checked, _) = combined(&redefining_in(CLASS, false), 1);
+    let part = held(Role::Element, CLASS, &result_key(CLASS, &[12]), &[13]);
+    assert_eq!(results[&result_key(CLASS, &[14, 34])].redefinitions, Some(BTreeSet::from([Target::Result(part)])));
+    assert_eq!(checked.findings, vec![]);
 }
 
 /// A combination spends for its receiving and merged elements before it looks any up or collects
@@ -1819,5 +1853,281 @@ fn a_reached_work_cap_fails_the_fields_and_their_evaluation() {
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
         assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// Sales (1) merges Shared (2), each holding the class Order, the enumeration Kind, the primitive
+/// type Cents, the interface Port, the association class Job and the data type Money.
+const CLASSES: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (CLASS, 10, "Order", 1),
+    (ENUMERATION, 13, "Kind", 1),
+    (PRIMITIVE_TYPE, 14, "Cents", 1),
+    (INTERFACE, 15, "Port", 1),
+    (ASSOCIATION_CLASS, 16, "Job", 1),
+    (DATA_TYPE, 17, "Money", 1),
+    (CLASS, 20, "Order", 2),
+    (ENUMERATION, 23, "Kind", 2),
+    (PRIMITIVE_TYPE, 24, "Cents", 2),
+    (INTERFACE, 25, "Port", 2),
+    (ASSOCIATION_CLASS, 26, "Job", 2),
+    (DATA_TYPE, 27, "Money", 2),
+];
+
+/// What [`CLASSES`]' classifiers own: each element's metaclass, byte, name, owner and the list
+/// holding it. Each Order nests Line, which nests Note, whose attribute is text; Sales's Order has
+/// id, typed by its Note, Shared's has id and total, typed by its Note; both have the reception
+/// ping and the operation run, Shared's the reception pong too. Each Kind has the literal high,
+/// Shared's low too; each Cents and Money one attribute, raw and amount; each Port the attribute
+/// peer; each Job the attribute hours and its own end worker.
+const OWNED: &[(ClassId, u8, &str, u8, PropId)] = &[
+    (CLASS, 11, "Line", 10, class::NESTED_CLASSIFIER),
+    (CLASS, 12, "Note", 11, class::NESTED_CLASSIFIER),
+    (CLASS, 21, "Line", 20, class::NESTED_CLASSIFIER),
+    (CLASS, 22, "Note", 21, class::NESTED_CLASSIFIER),
+    (PROPERTY, 60, "text", 12, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 61, "text", 22, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 50, "id", 10, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 51, "id", 20, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 52, "total", 20, class::OWNED_ATTRIBUTE),
+    (RECEPTION, 53, "ping", 10, class::OWNED_RECEPTION),
+    (RECEPTION, 54, "ping", 20, class::OWNED_RECEPTION),
+    (RECEPTION, 55, "pong", 20, class::OWNED_RECEPTION),
+    (OPERATION, 56, "run", 10, class::OWNED_OPERATION),
+    (OPERATION, 57, "run", 20, class::OWNED_OPERATION),
+    (ENUMERATION_LITERAL, 62, "high", 13, enumeration::OWNED_LITERAL),
+    (ENUMERATION_LITERAL, 63, "high", 23, enumeration::OWNED_LITERAL),
+    (ENUMERATION_LITERAL, 64, "low", 23, enumeration::OWNED_LITERAL),
+    (PROPERTY, 65, "raw", 14, data_type::OWNED_ATTRIBUTE),
+    (PROPERTY, 66, "raw", 24, data_type::OWNED_ATTRIBUTE),
+    (PROPERTY, 67, "amount", 17, data_type::OWNED_ATTRIBUTE),
+    (PROPERTY, 68, "amount", 27, data_type::OWNED_ATTRIBUTE),
+    (PROPERTY, 70, "peer", 15, interface::OWNED_ATTRIBUTE),
+    (PROPERTY, 71, "peer", 25, interface::OWNED_ATTRIBUTE),
+    (PROPERTY, 72, "hours", 16, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 73, "hours", 26, class::OWNED_ATTRIBUTE),
+    (PROPERTY, 74, "worker", 16, association::OWNED_END),
+    (PROPERTY, 75, "worker", 26, association::OWNED_END),
+];
+
+/// [`CLASSES`] with what they own ([`OWNED`]), merged, stored forwards or backwards. When `differ`,
+/// Shared's ping is abstract and Shared's Port's attribute is named peers.
+fn classes(differ: bool, reversed: bool) -> Store {
+    let mut st = build(CLASSES, &[(40, 1, 2)], &[], reversed);
+    let mut owned = OWNED.to_vec();
+    if reversed {
+        owned.reverse();
+    }
+    for &(kind, n, name, _, _) in &owned {
+        let o = st.create_with_uuid(kind, id(n)).unwrap();
+        let name = if differ && n == 71 { "peers" } else { name };
+        st.set(o, named_element::NAME, Value::str(name)).unwrap();
+    }
+    for &(_, n, _, owner, list) in &owned {
+        st.push(obj(&st, owner), list, Value::Ref(obj(&st, n))).unwrap();
+    }
+    for (attribute, ty) in [(50, 12), (52, 22)] {
+        st.set(obj(&st, attribute), typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+    }
+    if differ {
+        st.set(obj(&st, 54), behavioral_feature::IS_ABSTRACT, Value::Bool(true)).unwrap();
+    }
+    st
+}
+
+/// The key of a result of `role` and `metatype` held by the result keyed `parent`, made of the
+/// sources `[n; 16]`.
+fn held(role: Role, metatype: ClassId, parent: &Arc<LocalKey>, sources: &[u8]) -> Arc<LocalKey> {
+    Arc::new(LocalKey::new(role, metatype, Some(parent.clone()), sources.iter().copied().map(id)))
+}
+
+/// Whether any result of the transformed merges has the source `[n; 16]`.
+fn has_result(result: &Transformed, n: u8) -> bool {
+    result.contributions.keys.iter().flatten().any(|key| key.sources().contains(&id(n)))
+}
+
+/// Class T1: the matching classes' owned attributes are matched by name and metatype, members of
+/// the result Order keyed under it: the two ids are one result for the property rules to combine,
+/// Shared's total, with no match, a copy; each attribute's provenance names its own source by its
+/// path and the merge it enters by.
+#[test]
+fn class_t1_matches_owned_attributes_for_the_property_rules() {
+    let (result, checked, _) = transformed(&classes(false, false), 1);
+    assert_eq!(checked.outcome, Outcome::NoneFound);
+    let order = result_key(CLASS, &[10, 20]);
+    assert_eq!(made(&result, &order), Some(Made::Combined));
+    let id_key = held(Role::Member, PROPERTY, &order, &[50, 51]);
+    assert_eq!(made(&result, &id_key), Some(Made::Combined));
+    assert_eq!(made(&result, &held(Role::Member, PROPERTY, &order, &[52])), Some(Made::Copied(id(52))));
+    let ids: Vec<&Contribution> = result.contributions.provenance.contributions.iter().filter(|c| c.result == id_key).collect();
+    assert_eq!(ids, [&by(&id_key, 50, 1, 0, "Sales::Order::id"), &by(&id_key, 51, 2, 40, "Shared::Order::id")]);
+}
+
+/// Class T2: nested classifiers merge recursively by the same rules: Line, nested in Order, and
+/// Note, nested in Line two levels down, are each one result keyed under its holder's, Note's
+/// attribute text matched inside it; the attributes typed by either side's Note point at the one
+/// result Note.
+#[test]
+fn class_t2_merges_nested_classifiers_at_any_depth_keyed_and_rewritten() {
+    let (result, _, _) = transformed(&classes(false, false), 1);
+    let line = held(Role::Element, CLASS, &result_key(CLASS, &[10, 20]), &[11, 21]);
+    let note = held(Role::Element, CLASS, &line, &[12, 22]);
+    for key in [&line, &note, &held(Role::Member, PROPERTY, &note, &[60, 61])] {
+        assert_eq!(made(&result, key), Some(Made::Combined), "{key:?}");
+    }
+    for n in [12, 22] {
+        assert_eq!(result.rewrites.get(&id(n)), Some(&Target::Result(note.clone())));
+    }
+    // An unnamed class nested in each Order matches nothing, a copy each, and the package rules,
+    // which check a package's classifiers, find nothing about it.
+    let mut st =
+        build(&[(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (CLASS, 10, "Order", 1), (CLASS, 20, "Order", 2)], &[(40, 1, 2)], &[], false);
+    for (n, owner) in [(11, 10), (21, 20)] {
+        let nested = st.create_with_uuid(CLASS, id(n)).unwrap();
+        st.push(obj(&st, owner), class::NESTED_CLASSIFIER, Value::Ref(nested)).unwrap();
+    }
+    let (result, checked, _) = transformed(&st, 1);
+    for n in [11, 21] {
+        assert_eq!(made(&result, &held(Role::Element, CLASS, &result_key(CLASS, &[10, 20]), &[n])), Some(Made::Copied(id(n))));
+    }
+    assert_eq!((checked.outcome, checked.findings), (Outcome::NoneFound, vec![]));
+}
+
+/// An Enumeration and a PrimitiveType are kinds of DataType, so they merge by the data type rules
+/// as the DataType Money does: Kind's literals matched by name, high one result and Shared's low a
+/// copy, and Cents's and Money's attributes one result each. Every classifier family is decided by
+/// metaclass: the classes, data types and association classes merge their members, an interface
+/// and a plain association do not.
+#[test]
+fn enumerations_and_primitive_types_merge_as_data_types() {
+    let st = classes(false, false);
+    let (result, _, _) = transformed(&st, 1);
+    let kind = result_key(ENUMERATION, &[13, 23]);
+    assert_eq!(made(&result, &held(Role::Member, ENUMERATION_LITERAL, &kind, &[62, 63])), Some(Made::Combined));
+    assert_eq!(made(&result, &held(Role::Member, ENUMERATION_LITERAL, &kind, &[64])), Some(Made::Copied(id(64))));
+    for (metatype, holder, attribute) in [(PRIMITIVE_TYPE, [14, 24], [65, 66]), (DATA_TYPE, [17, 27], [67, 68])] {
+        let attribute = held(Role::Member, PROPERTY, &result_key(metatype, &holder), &attribute);
+        assert_eq!(made(&result, &attribute), Some(Made::Combined));
+    }
+    let families: Vec<(ClassId, bool)> = CLASSIFIERS.iter().chain([&ASSOCIATION]).map(|&c| (c, merges_members(&st, c))).collect();
+    let expected = [CLASS, ENUMERATION, DATA_TYPE, PRIMITIVE_TYPE, ASSOCIATION_CLASS];
+    assert_eq!(families, CLASSIFIERS.iter().chain([&ASSOCIATION]).map(|&c| (c, expected.contains(&c))).collect::<Vec<_>>());
+}
+
+/// An Interface is not a Class: matching interfaces are exact copies by the general rules, the
+/// receiving Port kept and its attribute part of it with no result of its own; when the two Ports'
+/// attributes differ, C4 refuses them, which the class rules would have merged.
+#[test]
+fn an_interface_is_not_merged_as_a_class() {
+    let (result, _, _) = transformed(&classes(false, false), 1);
+    assert_eq!(made(&result, &result_key(INTERFACE, &[15, 25])), Some(Made::Kept(id(15))));
+    assert!(!has_result(&result, 70) && !has_result(&result, 71));
+    let checked = general(&classes(true, false), 1);
+    let port = found(Rule::GeneralC4, FindingStatus::Violation, &[15, 25], &["Sales::Port", "Shared::Port"]);
+    assert!(checked.findings.contains(&port), "{:?}", checked.findings);
+}
+
+/// An AssociationClass is a Class and an Association at once: the matching Jobs are one result to
+/// combine, their attribute hours matched by the class rules, and their own ends left to the
+/// association rules, part of the result with none of their own.
+#[test]
+fn an_association_class_takes_the_class_rules_and_leaves_its_ends() {
+    let (result, _, _) = transformed(&classes(false, false), 1);
+    let job = result_key(ASSOCIATION_CLASS, &[16, 26]);
+    assert_eq!(made(&result, &job), Some(Made::Combined));
+    assert_eq!(made(&result, &held(Role::Member, PROPERTY, &job, &[72, 73])), Some(Made::Combined));
+    assert!(!has_result(&result, 74) && !has_result(&result, 75));
+}
+
+/// A member of a kind with no merge rules of its own, a reception, gets a result by the general
+/// rules: the two pings, exact copies, are one result kept as the receiving one, Shared's pong a
+/// copy; when the pings differ, C4 refuses them, named by their paths from their packages, and C5
+/// the merge. The operations are left to the operation rules, which match them by signature.
+#[test]
+fn members_with_no_rules_of_their_own_get_general_records() {
+    let (result, _, _) = transformed(&classes(false, false), 1);
+    let order = result_key(CLASS, &[10, 20]);
+    assert_eq!(made(&result, &held(Role::Member, RECEPTION, &order, &[53, 54])), Some(Made::Kept(id(53))));
+    assert_eq!(made(&result, &held(Role::Member, RECEPTION, &order, &[55])), Some(Made::Copied(id(55))));
+    assert!(!has_result(&result, 56) && !has_result(&result, 57));
+    // Sales sits in the project's model, which its path does not name.
+    let mut st = classes(true, false);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    archforge_core::ModelObj::set_name(&mut st, model, Some("Shop")).unwrap();
+    let sales = obj(&st, 1);
+    archforge_core::ModelObj::push_member(&mut st, model, Value::Ref(sales)).unwrap();
+    let checked = general(&st, 1);
+    let ping = found(Rule::GeneralC4, FindingStatus::Violation, &[53, 54], &["Sales::Order::ping", "Shared::Order::ping"]);
+    assert!(checked.findings.contains(&ping), "{:?}", checked.findings);
+    assert_eq!(checked.outcome, Outcome::Refused);
+}
+
+/// A member's C4 path runs from the package nearest it, of any kind: Sales merges the profile
+/// Audit, both in the project's model, and each holds the class Log with the reception ping, Audit's
+/// abstract. The two pings are named from Sales and from Audit, never from the model above them.
+#[test]
+fn a_member_s_c4_path_runs_from_its_package_of_any_kind() {
+    let mut st =
+        build(&[(PACKAGE, 1, "Sales", 0), (PROFILE, 2, "Audit", 0), (CLASS, 10, "Log", 1), (CLASS, 20, "Log", 2)], &[(40, 1, 2)], &[], false);
+    for (n, owner) in [(11, 10), (21, 20)] {
+        let ping = st.create_with_uuid(RECEPTION, id(n)).unwrap();
+        st.set(ping, named_element::NAME, Value::str("ping")).unwrap();
+        st.push(obj(&st, owner), class::OWNED_RECEPTION, Value::Ref(ping)).unwrap();
+    }
+    st.set(obj(&st, 21), behavioral_feature::IS_ABSTRACT, Value::Bool(true)).unwrap();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    archforge_core::ModelObj::set_name(&mut st, model, Some("Shop")).unwrap();
+    for n in [1, 2] {
+        let package = obj(&st, n);
+        archforge_core::ModelObj::push_member(&mut st, model, Value::Ref(package)).unwrap();
+    }
+    let ping = found(Rule::GeneralC4, FindingStatus::Violation, &[11, 21], &["Sales::Log::ping", "Audit::Log::ping"]);
+    let c5 = found(Rule::GeneralC5, FindingStatus::Violation, &[40], &["Sales → Audit"]);
+    assert_eq!(general(&st, 1).findings, vec![ping, c5]);
+}
+
+/// The same results, keys, rewrites, findings and work with everything stored backwards.
+#[test]
+fn the_same_classifier_merge_in_the_reversed_store_order() {
+    for differ in [false, true] {
+        assert_eq!(transformed(&classes(differ, true), 1), transformed(&classes(differ, false), 1));
+        assert_eq!(general(&classes(differ, true), 1), general(&classes(differ, false), 1));
+    }
+}
+
+/// Matching members spends from the request's budget: one unit short of what it needs fails the
+/// evaluation; and classes nested deeper than the depth cap fail it, at the cap they are matched.
+#[test]
+fn a_reached_cap_fails_the_classifier_merge_and_its_evaluation() {
+    let st = classes(false, false);
+    let (_, _, needed) = transformed(&st, 1);
+    let mut budget = Budget::new();
+    budget.spend(MAX_WORK - needed + 1).unwrap();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(&st, obj(&st, 1), &mut evaluation);
+    let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+    assert_eq!((result.map(|_| ()), evaluation.finish().map(|_| ())), (Err(MatchingError::Failed(reached)), Err(reached)));
+    // Sales holds one class, and each class nests the next: the package's results are one level
+    // down, each nested class one more.
+    for (levels, passes) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false)] {
+        let mut st = build(&[(PACKAGE, 1, "Sales", 0), (CLASS, 2, "Outer", 1)], &[], &[], false);
+        let mut at = obj(&st, 2);
+        for level in 1..levels {
+            let [high, low] = u16::try_from(level).unwrap().to_be_bytes();
+            let nested = st.create_with_uuid(CLASS, Uuid([0xEE, high, low, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+            st.set(nested, named_element::NAME, Value::str("Inner")).unwrap();
+            st.push(at, class::NESTED_CLASSIFIER, Value::Ref(nested)).unwrap();
+            at = nested;
+        }
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::StoredModel, HERE, &mut budget);
+        let matched = matching(&st, obj(&st, 1), &mut evaluation);
+        if passes {
+            assert_eq!(matched.map(|m| m.len()).ok(), Some(usize::try_from(levels).unwrap() + 1));
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Depth, attempted: MAX_DEPTH + 1, cap: MAX_DEPTH });
+            assert_eq!((matched, evaluation.finish()), (Err(MatchingError::Failed(reached)), Err(reached)));
+        }
     }
 }

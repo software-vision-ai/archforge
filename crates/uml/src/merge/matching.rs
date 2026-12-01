@@ -4,7 +4,9 @@
 //! receiving package and of its merged packages with one name and one metaclass is one [`Matched`],
 //! and an unnamed element matches nothing. Matching nested packages are matched again inside, at
 //! any depth (T1), so the whole receiving context is matched, not only its direct members; a nested
-//! package of a merged package with no match is copied, its contents with it.
+//! package of a merged package with no match is copied, its contents with it. A result that is a
+//! kind of Class or DataType is matched again inside too, its members by name and metatype, a nested
+//! classifier at any depth ([`classifiers`](super::classifiers), §12.2.3.5 T1–T2).
 //!
 //! The receiving packages' ElementImports are kept (T2) and their targets are not merged: an
 //! imported element is no receiving element, so nothing matches it, unless the receiving package
@@ -14,7 +16,8 @@
 //! qualified name, its name and those of every namespace above it, and must be distinguishable in
 //! its package: no other member shares its name with a metaclass conforming to its own, or its own
 //! to the other's (UML's isDistinguishableFrom). Two nested packages that cannot be told apart leave
-//! the package they would match unsettled (T1): no order picks one.
+//! the package they would match unsettled (T1): no order picks one. These are the package rules: a
+//! classifier nested in a classifier is the class rules', not checked by them.
 //!
 //! The answer depends on the store's contents alone, never on the order its merges, members or
 //! imports are stored or found in: each is read in the order of its UUID. Every read and every
@@ -23,8 +26,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
+use super::classifiers::{self, conforms};
 use super::{Evaluation, Failed, Rule};
 use crate::findings::FindingStatus;
 use crate::imports::ImportRoute;
@@ -69,18 +73,21 @@ impl From<Invalid> for MatchingError {
     }
 }
 
-/// A package being matched: its UUID, its display path, whether it has a qualified name, its own
-/// name and those of every namespace above it, and on the merged side the merged package at the
-/// top of the tree it was found in (none on the receiving side).
+/// A package or classifier being matched: its UUID, its display path, whether it has a qualified
+/// name, its own name and those of every namespace above it, on the merged side the merged package
+/// at the top of the tree it was found in (none on the receiving side), and the package nearest it,
+/// itself for a package, which holds what is found in it.
 struct Place {
     uuid: Uuid,
-    package: Obj,
+    element: Obj,
     path: Box<str>,
     named: bool,
     top: Option<Uuid>,
+    within: Uuid,
 }
 
-/// A packaged element as it is read, with its place and the UUID of the package that holds it.
+/// A packaged element or a classifier's member as it is read, with its place and the UUID of the
+/// package nearest it.
 struct Member {
     class: ClassId,
     name: Option<Box<str>>,
@@ -98,13 +105,15 @@ pub(super) struct Found {
     pub(super) top: Option<Uuid>,
 }
 
-/// The packages of one result to match the contents of: the result's index, its packages on the
-/// receiving and on the merged side, and how deep below the receiving package it is.
+/// The packages or classifiers of one result to match the contents of: the result's index, its
+/// elements on the receiving and on the merged side, how deep below the receiving package it is,
+/// and whether they are packages, whose classifiers the package rules check.
 struct Level {
     at: usize,
     receiving: Vec<Place>,
     merged: Vec<Place>,
     depth: u64,
+    packages: bool,
 }
 
 /// What a result is found by: its name and metaclass, and for an unnamed element its own UUID.
@@ -161,7 +170,7 @@ pub(super) fn matched(
         top.top = Some(uuid);
         sides.1.push(top);
     }
-    let mut levels = VecDeque::from([Level { at: 0, receiving: sides.0, merged: sides.1, depth: 0 }]);
+    let mut levels = VecDeque::from([Level { at: 0, receiving: sides.0, merged: sides.1, depth: 0, packages: true }]);
     // A package met twice, as a merged package that another one nests, is checked once.
     let mut checked = BTreeSet::new();
     while let Some(level) = levels.pop_front() {
@@ -170,7 +179,7 @@ pub(super) fn matched(
         for (rule, places, receiving) in [(Rule::PackageC2, &level.receiving, true), (Rule::PackageC1, &level.merged, false)] {
             for holder in places {
                 let members = members(store, holder, evaluation)?;
-                if checked.insert(holder.package) {
+                if level.packages && checked.insert(holder.element) {
                     distinguish(store, rule, &members, evaluation)?;
                 }
                 for member in members {
@@ -183,8 +192,8 @@ pub(super) fn matched(
         for ((name, metatype, _), (mut receiving, mut merged)) in groups {
             receiving.sort_by_key(|m| m.place.uuid);
             merged.sort_by_key(|m| m.place.uuid);
-            let nests = conforms(store, metatype, PACKAGE);
-            let packages: Vec<Obj> = receiving.iter().map(|m| m.place.package).collect();
+            let (nests, holds) = (conforms(store, metatype, PACKAGE), classifiers::merges_members(store, metatype));
+            let packages: Vec<Obj> = receiving.iter().map(|m| m.place.element).collect();
             let imports = if nests { kept(store, &packages, evaluation)? } else { Box::default() };
             let uuids = |side: &[Member]| side.iter().map(|m| m.place.uuid).collect();
             let found = receiving.iter().chain(&merged);
@@ -192,9 +201,10 @@ pub(super) fn matched(
             let at = out.len();
             let result = Matched { parent: Some(level.at), metatype, name, receiving: uuids(&receiving), merged: uuids(&merged), imports };
             out.push((result, found));
-            if nests {
+            if nests || holds {
                 let places = |side: Vec<Member>| side.into_iter().map(|m| m.place).collect();
-                levels.push_back(Level { at, receiving: places(receiving), merged: places(merged), depth: level.depth.saturating_add(1) });
+                let depth = level.depth.saturating_add(1);
+                levels.push_back(Level { at, receiving: places(receiving), merged: places(merged), depth, packages: nests });
             }
         }
     }
@@ -217,18 +227,26 @@ fn place(store: &Store, package: Obj, evaluation: &mut Evaluation<'_>) -> Result
         at = holder;
     }
     path.reverse();
-    Ok(Place { uuid: store.uuid(package)?, package, path: path.join("::").into(), named, top: None })
+    let uuid = store.uuid(package)?;
+    Ok(Place { uuid, element: package, path: path.join("::").into(), named, top: None, within: uuid })
 }
 
-/// The packaged elements of `holder`, ordered by UUID, one unit each.
+/// The packaged elements of `holder`, a package, or the members a classifier's result matches,
+/// ordered by UUID, one unit each read, each held by the package nearest it.
 fn members(store: &Store, holder: &Place, evaluation: &mut Evaluation<'_>) -> Result<Vec<Member>, MatchingError> {
+    let classifier = !conforms(store, store.class_of(holder.element)?, PACKAGE);
+    let list = if classifier { namespace::OWNED_MEMBER } else { package::PACKAGED_ELEMENT };
     let mut found = Vec::new();
-    for element in refs(store.list(holder.package, package::PACKAGED_ELEMENT)?) {
+    for element in refs(store.list(holder.element, list)?) {
         evaluation.spend(1)?;
-        let own = name(store, element)?;
+        if classifiers::left(store, element)? {
+            continue;
+        }
+        let (own, class, uuid) = (name(store, element)?, store.class_of(element)?, store.uuid(element)?);
         let path = format!("{}::{}", holder.path, shown(store, element, own.clone())?).into();
-        let place = Place { uuid: store.uuid(element)?, package: element, path, named: holder.named && own.is_some(), top: holder.top };
-        found.push(Member { class: store.class_of(element)?, name: own, holder: holder.uuid, place });
+        let within = if conforms(store, class, PACKAGE) { uuid } else { holder.within };
+        let place = Place { uuid, element, path, named: holder.named && own.is_some(), top: holder.top, within };
+        found.push(Member { class, name: own, holder: holder.within, place });
     }
     found.sort_by_key(|m| m.place.uuid);
     Ok(found)
@@ -289,11 +307,6 @@ fn kept(store: &Store, packages: &[Obj], evaluation: &mut Evaluation<'_>) -> Res
     }
     routes.sort_unstable();
     Ok(routes.into())
-}
-
-/// Whether the metaclass `class` is `of` or a kind of it.
-fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
-    store.universe().conforms(class, TypeRef::Class(of))
 }
 
 /// The name of `element`; none when it has none or an empty one.

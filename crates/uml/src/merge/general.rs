@@ -23,8 +23,10 @@ use std::collections::BTreeSet;
 
 use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Uuid, Value};
 
+use super::classifiers::conforms;
 use super::matching::{Matched, MatchingError, merges};
 use super::{Evaluation, Rule};
+use crate::applications::name_or_id;
 use crate::defaults::path_of;
 use crate::findings::FindingStatus;
 use crate::{ASSOCIATION, CLASS, CONSTRAINT, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, OPERATION, PACKAGE, PROPERTY};
@@ -64,12 +66,31 @@ pub(super) fn specialised(store: &Store, metatype: ClassId) -> bool {
 /// result's elements in their order: a receiving one before a merged one stays first, and two of
 /// one side, sorted by UUID, go by path.
 fn violation(store: &Store, first: (bool, Uuid, Obj), second: (bool, Uuid, Obj), evaluation: &mut Evaluation<'_>) {
-    let mut named = [(first.1, path_of(store, first.2)), (second.1, path_of(store, second.2))];
+    let mut named = [(first.1, path(store, first.2)), (second.1, path(store, second.2))];
     if first.0 == second.0 && named[1].1 < named[0].1 {
         named.swap(0, 1);
     }
     let [(a, path_a), (b, path_b)] = named;
     evaluation.find(Rule::GeneralC4, FindingStatus::Violation, Box::new([a, b]), Box::new([path_a.into(), path_b.into()]));
+}
+
+/// The display path of `element`, a result's source: the path of the package nearest it, of any
+/// kind of Package (a profile, a model), then the names of what holds it below that package, such as
+/// a class holding a member, and its own last. The walk up ends: the store refuses an element that
+/// contains itself.
+fn path(store: &Store, element: Obj) -> String {
+    let package = |at: Obj| store.class_of(at).is_ok_and(|class| conforms(store, class, PACKAGE));
+    let (mut inner, mut at) = (Vec::new(), element);
+    while let Some((holder, _)) = store.container(at).ok().flatten().filter(|_| !package(at)) {
+        inner.push(name_or_id(store, at));
+        at = holder;
+    }
+    let mut path = path_of(store, at);
+    for name in inner.iter().rev() {
+        path.push_str("::");
+        path.push_str(name);
+    }
+    path
 }
 
 /// Whether `a` and `b` are exact copies, compared as the module says.
