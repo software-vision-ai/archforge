@@ -118,6 +118,13 @@ impl Relate {
         !matches!(self, Relate::Generalization | Relate::Realization | Relate::AssociationClass | Relate::TemplateBinding | Relate::NAry)
     }
 
+    /// Whether its add command takes the placement too, the diagram and the two nodes, and draws
+    /// the line itself, reusing the relationship that joins the two ends already and saying how in
+    /// its outcome (AR-700): a dependency.
+    fn placed(self) -> bool {
+        self == Relate::Dependency
+    }
+
     /// Whether it draws an association, of any kind.
     fn associates(self) -> bool {
         matches!(self, Relate::Association | Relate::Directed | Relate::Aggregation | Relate::Composition)
@@ -439,7 +446,9 @@ pub(crate) fn tool_hint(cx: &CtxRef) -> Option<String> {
 /// selects it. A refusal is said at the canvas's top, in the user's words where the shell knows the
 /// rule (a realization's, a generalization's, an association's at an enumeration, a data type or a
 /// primitive type, any kind but a dependency's at a package). A dependency drawn again reuses the
-/// one that joins the two already, and several are refused rather than added to (AR-699).
+/// one that joins the two already (AR-699): the diagram showing it, it is selected with nothing
+/// changed and no undo step; else its line alone is added (AR-706), as [`reused`] says; several are
+/// refused rather than added to.
 pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     cx.canvas.notice = None;
     let kind = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
@@ -484,16 +493,19 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         }
         return;
     }
-    // A dependency drawn again reuses the one there is (AR-699); several, as a document of an
-    // earlier version may hold, are never added to, and the canvas offers no choice among them yet.
-    if kind == Relate::Dependency && archforge_uml::matches::existing_matches(store, archforge_uml::matches::Kind::Dependency, from, to).len() > 1 {
-        cx.canvas.notice = Some(tr("Several dependencies already join these two elements in this direction, so none was added."));
-        return;
-    }
     let (Ok(from), Ok(to), Ok(diagram)) = (store.uuid(from), store.uuid(to), store.uuid(d)) else { return };
-    let (cmd, params, label) = kind.command(from, to);
+    let (cmd, mut params, label) = kind.command(from, to);
+    let placed = kind.placed();
+    if placed && let Some(fields) = params.as_object_mut() {
+        for (key, id) in [("diagram", diagram), ("source", from_node), ("target", to_node)] {
+            fields.insert(key.to_string(), json!(id.to_string()));
+        }
+    }
     let out = session.batch(&tr(label), |b| {
         let r = b.execute(cmd, &params)?;
+        if placed {
+            return Ok(());
+        }
         let element = r.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
         let e = b.execute(
             "diagram.connect",
@@ -506,6 +518,7 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         Ok(())
     });
     match out {
+        Ok(o) if placed => reused(cx, o.value.get(0).and_then(|v| v.get("outcome")).and_then(|v| v.as_str())),
         Ok(o) => {
             if let Some(id) = o.value.get(0).and_then(|v| v.get("id")).and_then(|v| v.as_str())
                 && let Err(e) = run_cx(cx, "view.select", json!({ "ids": [id] }))
@@ -514,6 +527,18 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
             }
         }
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
+    }
+}
+
+/// What the canvas does with the `outcome` of a placed kind's add command ([`Relate::placed`]),
+/// which selected the relationship itself, so Properties shows it: `created`, a new one with its
+/// line, and `appearanceAdded`, its line alone added, each one undo step; `selected`, the one the
+/// diagram shows, with nothing changed and no undo step. With several joining the two ends
+/// (`choiceRequired`), as a document of an earlier version may hold, none is added to, which is
+/// said; the canvas offers no choice among them yet.
+fn reused(cx: &mut Ctx, outcome: Option<&str>) {
+    if outcome == Some("choiceRequired") {
+        cx.canvas.notice = Some(tr("Several dependencies already join these two elements in this direction, so none was added."));
     }
 }
 
