@@ -339,6 +339,26 @@ fn removed_labels(store: &Store, (original, target): (Obj, ClassId), (d, line): 
     Ok(out)
 }
 
+/// The refusal of the reference of `o` to the relationship converted through its field `field`,
+/// which `why` the new kind cannot take, naming the referrer and the field: never skipped, as a
+/// reference left on the old relationship would be lost when it is retired.
+fn unmapped(store: &Store, o: Obj, field: &str, why: &str) -> CommandError {
+    let referrer = name_or_id(store, o);
+    let kind = store.class_of(o).map(|c| store.universe().class_name(c)).unwrap_or_default();
+    let said = format!("the {kind} {referrer} refers to the relationship as its {field}, {why}");
+    refuse("target_kind", said).because(Reason::UnsupportedReferenceMapping { referrer: referrer.into(), field: field.into() })
+}
+
+/// The field `prop` through which `o` refers to the relationship converted, as the metamodels
+/// declare it. One none declares is refused as a reference no conversion maps, named by its id:
+/// the store records a reference only when it is set through a declared property of the
+/// referrer's class (`Store::set` and `Store::insert` check it, as reading a document does), so
+/// none reaches here, and none is ever skipped.
+fn field_of(store: &Store, o: Obj, prop: PropId) -> Result<&archforge_mof::Property, CommandError> {
+    let u = store.universe();
+    u.prop(prop).ok_or_else(|| unmapped(store, o, &u.prop_name(prop), "which no metamodel of this project declares; change that first"))
+}
+
 /// What converting `original` to a relationship of the class `target`, or to the `survivor` of that
 /// class chosen in its place (402-K3), does to the diagrams: a change for each diagram that shows
 /// either, ordered by the diagram's owning path, then its name, then its id. A diagram showing one
@@ -503,15 +523,10 @@ pub fn references(store: &Store, original: Obj, target: ClassId, survivor: Optio
         if prop == edge::ELEMENT || (prop == archforge_core::link::TARGET && applied(o)) {
             continue;
         }
-        let Some(field) = u.prop(prop) else { continue };
+        let field = field_of(store, o, prop)?;
         if !u.conforms(target, field.ty) {
-            let (referrer, metaclass) = (name_or_id(store, o), u.class_name(target));
-            let kind = store.class_of(o).map(|c| u.class_name(c)).unwrap_or_default();
-            let said =
-                format!("the {kind} {referrer} refers to the relationship as its {}, which a {metaclass} cannot be; change that first", field.name);
-            return Err(
-                refuse("target_kind", said).because(Reason::UnsupportedReferenceMapping { referrer: referrer.into(), field: (*field.name).into() })
-            );
+            let said = format!("which a {} cannot be; change that first", u.class_name(target));
+            return Err(unmapped(store, o, &field.name, &said));
         }
         let joins = survivor.is_some_and(|s| store.list(o, prop).unwrap_or_default().contains(&Value::Ref(s)));
         redirected.push((o, prop, joins));
@@ -534,8 +549,7 @@ pub fn references_json(store: &Store, changes: &ReferenceChanges) -> Result<[Jso
     }
     let mut redirected = Vec::with_capacity(changes.redirected.len());
     for (o, prop, joins) in &changes.redirected {
-        let field = store.universe().prop(*prop).map(|p| p.name.to_string()).unwrap_or_default();
-        redirected.push(json!({ "referrer": id(*o)?, "field": field, "joins_survivor": joins }));
+        redirected.push(json!({ "referrer": id(*o)?, "field": &*field_of(store, *o, *prop)?.name, "joins_survivor": joins }));
     }
     let mut carried = Vec::with_capacity(changes.applications.len());
     for (instance, joins) in &changes.applications {
