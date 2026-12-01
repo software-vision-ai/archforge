@@ -12,7 +12,9 @@
 //! is not walked again.
 //!
 //! Each result is keyed by the effective results' one structural key, [`LocalKey`]: an element's
-//! role, its metatype, its holder's key and the UUIDs of every authored element it is made of. Its
+//! role, its metatype, its holder's key and the UUIDs of every authored element it is made of. A
+//! package's results and a classifier's nested classifiers are elements, a classifier's other
+//! members members, each keyed under the result that holds it. Its
 //! [`Provenance`] has one [`Contribution`] for each of those elements and each merge of the
 //! receiving package it enters by (none for the receiving package's own), with its package, the
 //! revision read and its display path from the same snapshot, and one [`RouteEdge`] for each merge
@@ -27,8 +29,9 @@ use std::sync::Arc;
 use archforge_mof::{Obj, Store, Uuid};
 
 use super::Evaluation;
+use super::classifiers::role;
 use super::matching::{Matched, MatchingError, matched, merges};
-use crate::effective::{Contribution, LocalKey, Provenance, Role, RouteEdge, RouteKind, SourceRef};
+use crate::effective::{Contribution, LocalKey, Provenance, RouteEdge, RouteKind, SourceRef};
 
 /// The contribution graph of one receiving package: its matching with every package it reaches
 /// through merges, the receiving package first and each holder before what it holds; each result's
@@ -51,9 +54,10 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
     let packages = reached.iter().map(|(&uuid, &(package, _))| (uuid, package)).collect();
     let (mut out, mut keys, mut contributions) = (Vec::new(), Vec::<Option<Arc<LocalKey>>>::new(), Vec::new());
     for (result, found) in matched(store, receiving, packages, evaluation)? {
-        let key = result.parent.map(|parent| {
+        let key = result.parent.and_then(|parent| Some((parent, out.get(parent)?))).map(|(parent, holder): (usize, &Matched)| {
             let sources = result.receiving.iter().chain(&result.merged).copied();
-            Arc::new(LocalKey::new(Role::Element, result.metatype, keys.get(parent).cloned().flatten(), sources))
+            let role = role(store, holder.metatype, result.metatype);
+            Arc::new(LocalKey::new(role, result.metatype, keys.get(parent).cloned().flatten(), sources))
         });
         for (key, found) in key.iter().flat_map(|key| found.iter().map(move |found| (key, found))) {
             // A receiving element is the package's own; a merged one enters by each merge of the

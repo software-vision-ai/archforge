@@ -25,7 +25,12 @@
 //! every rule it needs holds.
 //! [`transformations`] makes the results by T1–T4: copies of what has no match, exact copies kept
 //! once, matches combined, and every reference inside the result rewritten to point at the results.
+//! [`classifiers`] says which results merge their members by the class and data type rules
+//! (§12.2.3.5 T1–T2), kinds of Class and DataType, and which members matching matches inside them:
+//! their attributes, their nested classifiers at any depth, and every other member by the general
+//! rules.
 
+pub mod classifiers;
 pub mod contributions;
 pub mod general;
 pub mod matching;
