@@ -67,20 +67,33 @@ impl From<Invalid> for MatchingError {
     }
 }
 
-/// A package being matched: its UUID, its display path and whether it has a qualified name, its
-/// own name and those of every namespace above it.
+/// A package being matched: its UUID, its display path, whether it has a qualified name, its own
+/// name and those of every namespace above it, and on the merged side the merged package at the
+/// top of the tree it was found in (none on the receiving side).
 struct Place {
     uuid: Uuid,
     package: Obj,
     path: Box<str>,
     named: bool,
+    top: Option<Uuid>,
 }
 
-/// A packaged element as it is read, with its place in the package that holds it.
+/// A packaged element as it is read, with its place and the UUID of the package that holds it.
 struct Member {
     class: ClassId,
     name: Option<Box<str>>,
+    holder: Uuid,
     place: Place,
+}
+
+/// Where one source of a result was found: its UUID, the package holding it, its display path and,
+/// for a merged element, the merged package at the top of the tree it was found in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Found {
+    pub(super) source: Uuid,
+    pub(super) package: Uuid,
+    pub(super) path: Box<str>,
+    pub(super) top: Option<Uuid>,
 }
 
 /// The packages of one result to match the contents of: the result's index, its packages on the
@@ -101,24 +114,50 @@ type Key = (Option<Box<str>>, ClassId, Option<Uuid>);
 /// `evaluation`, which every step spends from.
 pub fn matching(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<Matched>, MatchingError> {
     let mut merged = BTreeMap::new();
-    for merge in refs(store.list(receiving, package::PACKAGE_MERGE)?) {
-        evaluation.spend(1)?;
-        // A stored merge without its merged package is invalid and merges nothing; reporting it is
-        // the integrity check's work.
-        let Some(package) = store.get(merge, package_merge::MERGED_PACKAGE)?.as_ref() else { continue };
-        merged.insert(store.uuid(package)?, package);
+    for (_, uuid, package) in merges(store, receiving, evaluation)? {
+        merged.insert(uuid, package);
     }
-    let mut out = vec![Matched {
-        parent: None,
-        metatype: store.class_of(receiving)?,
-        name: name(store, receiving)?,
-        receiving: Box::new([store.uuid(receiving)?]),
-        merged: merged.keys().copied().collect(),
-        imports: kept(store, &[receiving], evaluation)?,
-    }];
+    Ok(matched(store, receiving, merged, evaluation)?.into_iter().map(|(matched, _)| matched).collect())
+}
+
+/// The merges `package` owns, each with its own UUID, its merged package's UUID and the merged
+/// package, one unit each. A stored merge without its merged package is invalid and merges
+/// nothing; reporting it is the integrity check's work.
+pub(super) fn merges(store: &Store, package: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<(Uuid, Uuid, Obj)>, MatchingError> {
+    let mut found = Vec::new();
+    for merge in refs(store.list(package, package::PACKAGE_MERGE)?) {
+        evaluation.spend(1)?;
+        let Some(merged) = store.get(merge, package_merge::MERGED_PACKAGE)?.as_ref() else { continue };
+        found.push((store.uuid(merge)?, store.uuid(merged)?, merged));
+    }
+    Ok(found)
+}
+
+/// The matching of `receiving` with the `merged` packages, by UUID, as [`matching`] gives it, each
+/// result with where each of its sources was found: the receiving ones first, then the merged
+/// ones, each side sorted.
+pub(super) fn matched(
+    store: &Store,
+    receiving: Obj,
+    merged: BTreeMap<Uuid, Obj>,
+    evaluation: &mut Evaluation<'_>,
+) -> Result<Vec<(Matched, Vec<Found>)>, MatchingError> {
+    let mut out = vec![(
+        Matched {
+            parent: None,
+            metatype: store.class_of(receiving)?,
+            name: name(store, receiving)?,
+            receiving: Box::new([store.uuid(receiving)?]),
+            merged: merged.keys().copied().collect(),
+            imports: kept(store, &[receiving], evaluation)?,
+        },
+        Vec::new(),
+    )];
     let mut sides = (vec![place(store, receiving, evaluation)?], Vec::new());
-    for package in merged.into_values() {
-        sides.1.push(place(store, package, evaluation)?);
+    for (uuid, package) in merged {
+        let mut top = place(store, package, evaluation)?;
+        top.top = Some(uuid);
+        sides.1.push(top);
     }
     let mut levels = VecDeque::from([Level { at: 0, receiving: sides.0, merged: sides.1, depth: 0 }]);
     // A package met twice, as a merged package that another one nests, is checked once.
@@ -146,8 +185,11 @@ pub fn matching(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) 
             let packages: Vec<Obj> = receiving.iter().map(|m| m.place.package).collect();
             let imports = if nests { kept(store, &packages, evaluation)? } else { Box::default() };
             let uuids = |side: &[Member]| side.iter().map(|m| m.place.uuid).collect();
+            let found = receiving.iter().chain(&merged);
+            let found = found.map(|m| Found { source: m.place.uuid, package: m.holder, path: m.place.path.clone(), top: m.place.top }).collect();
             let at = out.len();
-            out.push(Matched { parent: Some(level.at), metatype, name, receiving: uuids(&receiving), merged: uuids(&merged), imports });
+            let result = Matched { parent: Some(level.at), metatype, name, receiving: uuids(&receiving), merged: uuids(&merged), imports };
+            out.push((result, found));
             if nests {
                 let places = |side: Vec<Member>| side.into_iter().map(|m| m.place).collect();
                 levels.push_back(Level { at, receiving: places(receiving), merged: places(merged), depth: level.depth.saturating_add(1) });
@@ -173,7 +215,7 @@ fn place(store: &Store, package: Obj, evaluation: &mut Evaluation<'_>) -> Result
         at = holder;
     }
     path.reverse();
-    Ok(Place { uuid: store.uuid(package)?, package, path: path.join("::").into(), named })
+    Ok(Place { uuid: store.uuid(package)?, package, path: path.join("::").into(), named, top: None })
 }
 
 /// The packaged elements of `holder`, ordered by UUID, one unit each.
@@ -183,8 +225,8 @@ fn members(store: &Store, holder: &Place, evaluation: &mut Evaluation<'_>) -> Re
         evaluation.spend(1)?;
         let own = name(store, element)?;
         let path = format!("{}::{}", holder.path, shown(store, element, own.clone())?).into();
-        let place = Place { uuid: store.uuid(element)?, package: element, path, named: holder.named && own.is_some() };
-        found.push(Member { class: store.class_of(element)?, name: own, place });
+        let place = Place { uuid: store.uuid(element)?, package: element, path, named: holder.named && own.is_some(), top: holder.top };
+        found.push(Member { class: store.class_of(element)?, name: own, holder: holder.uuid, place });
     }
     found.sort_by_key(|m| m.place.uuid);
     Ok(found)
