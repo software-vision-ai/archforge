@@ -502,6 +502,7 @@ str		The whole's end of an aggregation or composition is not navigable.	The whol
 str		Dependency · model	Dependency · model
 str		Package import · model	Package import · model
 str		Package access · model	Package access · model
+str		Package merge · model	Package merge · model
 str		Directed association	Directed association
 str		Relationship kinds	Relationship kinds
 str		Shared	Shared
@@ -719,6 +720,7 @@ str		On this association class · {n}	On this association class · {n}
 str		On this dependency · {n}	On this dependency · {n}
 str		On this package import · {n}	On this package import · {n}
 str		On this package access · {n}	On this package access · {n}
+str		On this package merge · {n}	On this package merge · {n}
 str		On this generalization · {n}	On this generalization · {n}
 str		On this interface realization · {n}	On this interface realization · {n}
 str		Only a class implements an interface	Only a class implements an interface
@@ -735,6 +737,7 @@ str		This class realizes that interface already	This class realizes that interfa
 str		This dependency	This dependency
 str		This package import	This package import
 str		This package access	This package access
+str		This package merge	This package merge
 str		This generalization	This generalization
 str		This interface realization	This interface realization
 str		To	To

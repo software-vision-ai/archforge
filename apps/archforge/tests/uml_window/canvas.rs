@@ -3861,32 +3861,41 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     assert!(slid, "{before:?} → {after:?}");
 }
 
-/// A package import is drawn from the importing package's card to the imported package's, dashed
-/// in the line's own ink to an open arrow at the imported package, with its keyword at its middle
-/// and no name: «import» for a public import, «access» for a private one, the same in German, as
-/// UML's keywords are never translated (AR-591). In light and dark.
+/// A package import is drawn from the importing package's card to the imported package's, and a
+/// package merge from the receiving package's to the merged package's, dashed in the line's own ink
+/// to an open arrow at the far package, with its keyword at its middle and no name: «import» for a
+/// public import, «access» for a private one (AR-591), «merge» for a merge (AR-612), the same in
+/// German, as UML's keywords are never translated. In light and dark.
 #[test]
-fn a_package_import_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_name() {
+fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_name() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, top) = owning_path_harness(theme);
-        let packages = ["Sales", "Shared", "Billing"].map(|n| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": n })));
+        let packages = ["Sales", "Shared", "Billing", "Core"].map(|n| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": n })));
         let nodes: Vec<String> = packages
             .iter()
-            .zip([40, 340, 640])
-            .map(|(p, x)| {
-                let place = serde_json::json!({ "diagram": top, "element": p, "x": x, "y": 80, "width": 180, "height": 140 });
+            .zip([(40, 80), (340, 80), (640, 80), (340, 400)])
+            .map(|(p, (x, y))| {
+                let place = serde_json::json!({ "diagram": top, "element": p, "x": x, "y": y, "width": 180, "height": 140 });
                 owning_path_made(&mut h, "diagram.place", place)
             })
             .collect();
-        // Sales imports Shared publicly, Billing privately; each import drawn on Top.
+        // Sales imports Shared publicly, Billing privately, and Shared, above Core, merges it; each
+        // drawn on Top.
+        let [sales, shared, billing, core] = &packages;
+        let import =
+            |importing, visibility| serde_json::json!({ "importing_package": importing, "imported_package": shared, "visibility": visibility });
+        let made = [
+            ("uml.package-import.add", import(sales, "public"), 0, 1, "«import»"),
+            ("uml.package-import.add", import(billing, "private"), 2, 1, "«access»"),
+            ("uml.package-merge.add", serde_json::json!({ "receiving_package": shared, "merged_package": core }), 1, 3, "«merge»"),
+        ];
         let mut drawn = Vec::new();
-        for (from, visibility) in [(0, "public"), (2, "private")] {
+        for (command, mut p, from, to, keyword) in made {
             let at = h.state().session.as_ref().unwrap().token();
-            let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
-            let p = serde_json::json!({ "importing_package": packages[from], "imported_package": packages[1], "visibility": visibility, "expected_revision": revision });
-            let i = owning_path_made(&mut h, "uml.package-import.add", p);
-            let p = serde_json::json!({ "diagram": top, "element": i, "source": nodes[from], "target": nodes[1] });
-            drawn.push((owning_path_made(&mut h, "diagram.connect", p), from));
+            p["expected_revision"] = serde_json::json!({ "history": at.history, "revision": at.revision });
+            let i = owning_path_made(&mut h, command, p);
+            let p = serde_json::json!({ "diagram": top, "element": i, "source": nodes[from], "target": nodes[to] });
+            drawn.push((owning_path_made(&mut h, "diagram.connect", p), from, to, keyword));
         }
         // Nothing selected, so each line draws in its own ink.
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
@@ -3906,25 +3915,32 @@ fn a_package_import_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_nam
             out
         };
         let card = |n: usize| rect_of(&h, &format!("workspace.canvas.node.{}", nodes[n]));
-        let shared = card(1);
         let found = ids(&h);
-        for ((edge, from), keyword) in drawn.iter().zip(["«import»", "«access»"]) {
-            let from = card(*from);
-            let gap = (from.right().min(shared.right()), from.left().max(shared.left()));
-            let between = |q: egui::Pos2| gap.0 - 1.0 <= q.x && q.x <= gap.1 + 1.0 && from.top() < q.y && q.y < from.bottom();
+        for (edge, from, to, keyword) in &drawn {
+            // Read across the gap between the two cards: side by side as they are, one above the
+            // other turned a quarter, x for y.
+            let (from, far) = (card(*from), card(*to));
+            let stacked = from.left() < far.right() && far.left() < from.right();
+            let turn = |p: egui::Pos2| if stacked { egui::pos2(p.y, p.x) } else { p };
+            let (from, far) = (egui::Rect::from_two_pos(turn(from.min), turn(from.max)), egui::Rect::from_two_pos(turn(far.min), turn(far.max)));
+            let gap = (from.right().min(far.right()), from.left().max(far.left()));
+            let between = |q: egui::Pos2| {
+                let q = turn(q);
+                gap.0 - 1.0 <= q.x && q.x <= gap.1 + 1.0 && from.top() < q.y && q.y < from.bottom()
+            };
             let dashes = segments.iter().filter(|[a, b]| between(*a) && between(*b)).count();
             assert!(dashes > 8, "{theme:?} {keyword}: dashed between the cards, {dashes} segments");
-            // The arrow's two strokes meet at its tip, on Shared's border facing the importer.
-            let near = if from.left() < shared.left() { shared.left() } else { shared.right() };
+            // The arrow's two strokes meet at its tip, on the far card's border facing the near one.
+            let near = if from.left() < far.left() { far.left() } else { far.right() };
             let tips = segments
                 .iter()
                 .enumerate()
                 .flat_map(|(i, a)| segments[i + 1..].iter().flat_map(move |b| a.iter().filter(move |p| b.contains(p)).copied()))
-                .filter(|p| (p.x - near).abs() < 1.0 && between(*p))
+                .filter(|p| (turn(*p).x - near).abs() < 1.0 && between(*p))
                 .count();
-            assert_eq!(tips, 1, "{theme:?} {keyword}: one open arrow, its tip at Shared");
-            let label = rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes"));
-            assert!(gap.0 < label.center().x && label.center().x < gap.1, "{theme:?} {keyword}: at the line's middle, {label:?}");
+            assert_eq!(tips, 1, "{theme:?} {keyword}: one open arrow, its tip at the far package");
+            let label = turn(rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes")).center());
+            assert!(gap.0 < label.x && label.x < gap.1, "{theme:?} {keyword}: at the line's middle, {label:?}");
             assert_eq!(text_ink(&h, keyword), Some(ink), "{theme:?}: {keyword} in the secondary ink");
             let texts: Vec<&String> = found.iter().filter(|i| i.starts_with(&format!("workspace.canvas.edge.{edge}."))).collect();
             assert_eq!(texts, [&format!("workspace.canvas.edge.{edge}.stereotypes")], "{theme:?} {keyword}: its keyword, no name");
@@ -3933,7 +3949,7 @@ fn a_package_import_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_nam
             archforge_ui_egui::i18n::set_language(language);
             h.run();
             let texts = painted(&h);
-            for keyword in ["«import»", "«access»"] {
+            for keyword in ["«import»", "«access»", "«merge»"] {
                 assert_eq!(texts.iter().filter(|t| *t == keyword).count(), 1, "{theme:?} {language}: {keyword} once, untranslated");
             }
         }

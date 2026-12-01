@@ -503,6 +503,7 @@ str		The whole's end of an aggregation or composition is not navigable.	聚合�
 str		Dependency · model	依赖 · 模型
 str		Package import · model	包导入 · 模型
 str		Package access · model	包访问 · 模型
+str		Package merge · model	包合并 · 模型
 str		Directed association	有向关联
 str		Relationship kinds	关系类型
 str		Shared	共享
@@ -720,6 +721,7 @@ str		On this association class · {n}	在此关联类上 · {n}
 str		On this dependency · {n}	在此依赖上 · {n}
 str		On this package import · {n}	在此包导入上 · {n}
 str		On this package access · {n}	在此包访问上 · {n}
+str		On this package merge · {n}	在此包合并上 · {n}
 str		On this generalization · {n}	在此泛化上 · {n}
 str		On this interface realization · {n}	在此接口实现上 · {n}
 str		Only a class implements an interface	只有类能实现接口
@@ -736,6 +738,7 @@ str		This class realizes that interface already	此类已经实现了该接口
 str		This dependency	此依赖
 str		This package import	此包导入
 str		This package access	此包访问
+str		This package merge	此包合并
 str		This generalization	此泛化
 str		This interface realization	此接口实现
 str		To	到

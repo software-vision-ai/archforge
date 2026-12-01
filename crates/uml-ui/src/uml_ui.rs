@@ -1478,10 +1478,10 @@ impl NotationUi for UmlUi {
         (class(store, obj)? == archforge_uml::CLASS).then(|| tr("Class"))
     }
 
-    /// Every relationship, a package import among them, counts as a line, a primitive type as a
-    /// data type and a description's comment as a part of its element; a class, an interface, an
-    /// enumeration, a data type, a package, an attribute, an operation and a literal as kinds of
-    /// their own.
+    /// Every relationship, a package import and a package merge among them, counts as a line, a
+    /// primitive type as a data type and a description's comment as a part of its element; a
+    /// class, an interface, an enumeration, a data type, a package, an attribute, an operation and
+    /// a literal as kinds of their own.
     fn chat_kind(&self, table: &str) -> Option<ChatKind> {
         Some(match table {
             "uml_association"
@@ -1492,7 +1492,8 @@ impl NotationUi for UmlUi {
             | "uml_abstraction"
             | "uml_usage"
             | "uml_interface_realization"
-            | "uml_package_import" => ChatKind::Line,
+            | "uml_package_import"
+            | "uml_package_merge" => ChatKind::Line,
             "uml_data_type" | "uml_primitive_type" => ChatKind::Own("uml_data_type"),
             "uml_class" => ChatKind::Own("uml_class"),
             "uml_interface" => ChatKind::Own("uml_interface"),
@@ -1658,6 +1659,9 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
         }
         c if c == archforge_uml::PACKAGE_IMPORT => {
             words(tr("Package import · model"), tr("Package import"), tr("This package import"), tr("On this package import · {n}"))
+        }
+        c if c == archforge_uml::PACKAGE_MERGE => {
+            words(tr("Package merge · model"), tr("Package merge"), tr("This package merge"), tr("On this package merge · {n}"))
         }
         c if c == archforge_uml::INTERFACE_REALIZATION => words(
             tr("Interface realization · model"),

@@ -409,7 +409,8 @@ scrolls with the cards.
   `Generalization → Shape`. *Not available on this side* means nothing is set there.
 - A UML package import goes by its visibility: a public one is a *Package import* and a private
   one a *Package access*, on its own card, named by its packages such as *Sales → Shared*, and on
-  the cards of both packages, such as `Package access → Shared`.
+  the cards of both packages, such as `Package access → Shared`. A package merge is a *Package
+  merge*, named and listed the same way, such as `Package merge → Shared`.
 - An element with no name goes by what it joins or says, such as *Customer → Order*. Renaming
   *Customer* isn't marked as a change to it.
 

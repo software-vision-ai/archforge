@@ -161,7 +161,7 @@ its line there in the same undo step, a match the diagram shows is `selected` wi
 gets its line and nothing else (`appearanceAdded`), its visibility kept, every candidate then has `shown`, and nodes that
 do not show the two packages are refused as `diagram.connect` refuses them, with nothing changed; any other end refused as a dependency's is
 (`relations::model_end`: `Reason::WrongEnd`, `UmlOwn`, outside the model), a package importing itself as
-`Reason::Itself`; imports are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
+`Reason::Itself`; imports, and merges, are kept out of `RELATIONSHIPS`, in `PACKAGE_RELATIONSHIPS`, so the classifier relationships'
 commands take none; `element.remove` (AR-592) removes an import alone, both its packages and their members staying, and a
 package that goes, named or taken along by a package with no parent, takes its own imports and the imports of it along in
 the same step, never retargeting one (`commands::at_packages_going`), while a package a nested package hands up keeps its
@@ -186,7 +186,9 @@ deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start and read 
 `bounded_path_up`; `MERGE_ROUTE_BYTES` the route, which keeps its first
 packages and the receiving package last and counts those left out as `omitted`); its answer gives its id, both packages, `status` `notFullyVerified`, `total` and `findings`: until the other merge rules
 are checked (401-14), one unresolved finding, `merge.unchecked`, naming them under `unchecked`, so a merge is never said to
-be clean; changing, listing, drawing and removing merges come later;
+be clean; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
+the receiving package to the merged one, dashed to an open arrow labelled «merge», its keyword before its stereotypes and
+never translated, with no name; changing, listing and removing merges come later;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
