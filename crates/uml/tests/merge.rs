@@ -24,9 +24,16 @@
 //! that reaches a cap is a failed check, never a pass; C5 follows the worst other finding; the same
 //! findings in the reversed store order. C4 compares every two elements of a result (AR-865), merged
 //! ones with each other too, naming a receiving one first and two of one side by path.
+//!
+//! Transformations (AR-617): an element without a match is copied (T1); matching exact copies are
+//! one result, the receiving element or, with none, the copies' values (T2); matches of a
+//! specialised metatype are one result to combine (T3); references inside the result point at the
+//! results, a merged package at the receiving package and an outside target at itself (T4); the
+//! source store is unchanged; the same answer in every order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdge, RouteKind, SourceRef, Status};
@@ -36,11 +43,12 @@ use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource}
 use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
+use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
     ACTOR, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION, INTERFACE, OPAQUE_EXPRESSION, PACKAGE,
-    PACKAGE_MERGE, PROFILE, PROPERTY, VisibilityKind, class, constraint, element_import, interface, named_element, namespace, opaque_expression,
-    package, package_merge, typed_element,
+    PACKAGE_MERGE, PROFILE, PROPERTY, VisibilityKind, class, constraint, dependency, element_import, interface, named_element, namespace,
+    opaque_expression, package, package_merge, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -956,6 +964,220 @@ fn c5_follows_the_worst_finding_of_the_other_rules() {
             let c5: Vec<Finding> = evaluation.finish().unwrap().findings.into_iter().filter(|f| f.rule == Rule::GeneralC5.id()).collect();
             let want = expected.filter(|_| merges).map(|status| found(Rule::GeneralC5, status, &[40, 41], &["Sales → Shared", "Sales → Lib"]));
             assert_eq!(c5, want.into_iter().collect::<Vec<_>>());
+        }
+    }
+}
+
+/// Sales (1) merges Shared (2) and Extra (6); Lib (3) holds Money and is merged by none. Sales
+/// holds the interface Fee, the classes Amount and Order and Solo, which nothing matches; Shared
+/// holds its own Fee, Amount and Order, Tax and the package Billing with Invoice, which nothing
+/// matches, the interface Plug and an unnamed dependency; Extra holds its own Plug.
+const RESULTS: &[Part] = &[
+    (PACKAGE, 1, "Sales", 0),
+    (PACKAGE, 2, "Shared", 0),
+    (PACKAGE, 3, "Lib", 0),
+    (PACKAGE, 6, "Extra", 0),
+    (CLASS, 30, "Money", 3),
+    (INTERFACE, 10, "Fee", 1),
+    (CLASS, 15, "Amount", 1),
+    (CLASS, 16, "Order", 1),
+    (CLASS, 17, "Solo", 1),
+    (INTERFACE, 20, "Fee", 2),
+    (INTERFACE, 21, "Plug", 2),
+    (CLASS, 25, "Amount", 2),
+    (CLASS, 26, "Order", 2),
+    (CLASS, 27, "Tax", 2),
+    (DEPENDENCY, 28, "", 2),
+    (PACKAGE, 29, "Billing", 2),
+    (CLASS, 33, "Invoice", 29),
+    (INTERFACE, 61, "Plug", 6),
+];
+
+/// [`RESULTS`] with the merges `(n, receiving, merged)` in the order given and everything else
+/// stored forwards or backwards. Each Fee's attribute amount is typed by its side's Amount, Shared's
+/// Order has tax, typed Tax, cost, typed Money, and bill, typed Invoice, and each Plug's attribute
+/// to is typed Money.
+/// The dependency goes from Shared's Order to Shared and to Order's tax.
+fn results(merges: &[(u8, u8, u8)], reversed: bool) -> Store {
+    let mut st = build(RESULTS, merges, &[], reversed);
+    let mut attributes = vec![
+        (50, 10, interface::OWNED_ATTRIBUTE, "amount", 15),
+        (51, 20, interface::OWNED_ATTRIBUTE, "amount", 25),
+        (52, 26, class::OWNED_ATTRIBUTE, "tax", 27),
+        (53, 26, class::OWNED_ATTRIBUTE, "cost", 30),
+        (54, 21, interface::OWNED_ATTRIBUTE, "to", 30),
+        (55, 61, interface::OWNED_ATTRIBUTE, "to", 30),
+        (56, 26, class::OWNED_ATTRIBUTE, "bill", 33),
+    ];
+    if reversed {
+        attributes.reverse();
+    }
+    for (n, owner, list, name, ty) in attributes {
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        st.push(obj(&st, owner), list, Value::Ref(a)).unwrap();
+    }
+    let dependency = obj(&st, 28);
+    st.push(dependency, dependency::CLIENT, Value::Ref(obj(&st, 26))).unwrap();
+    let suppliers = if reversed { [52, 2] } else { [2, 52] };
+    for n in suppliers {
+        st.push(dependency, dependency::SUPPLIER, Value::Ref(obj(&st, n))).unwrap();
+    }
+    st
+}
+
+/// [`RESULTS`]' merges: Sales's of Shared (40) and of Extra (41).
+const RESULTS_MERGES: [(u8, u8, u8); 2] = [(40, 1, 2), (41, 1, 6)];
+
+/// The transformed merges of the package `[n; 16]`, checked as a proposed edit on a fresh budget,
+/// its finished check and the work spent.
+fn transformed(st: &Store, n: u8) -> (Transformed, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, n), &mut evaluation).unwrap();
+    let checked = evaluation.finish().unwrap();
+    (result, checked, budget.spent())
+}
+
+/// The key of a result of the receiving package, of `metatype`, made of the sources `[n; 16]`.
+fn result_key(metatype: ClassId, sources: &[u8]) -> Arc<LocalKey> {
+    Arc::new(LocalKey::new(Role::Element, metatype, None, sources.iter().copied().map(id)))
+}
+
+/// How the result keyed `key` is made, from the transformed merges.
+fn made(result: &Transformed, key: &Arc<LocalKey>) -> Option<Made> {
+    let keys = result.contributions.keys.iter().zip(&result.made);
+    keys.filter(|(k, _)| k.as_ref() == Some(key)).map(|(_, made)| *made).next().flatten()
+}
+
+/// T1: an element without a match, receiving (Solo) or merged (Tax, the unnamed dependency, the
+/// package Billing), is copied, the one source of its result, and Billing's Invoice with it; the
+/// receiving package is the results' context, made of nothing.
+#[test]
+fn t1_copies_an_element_without_a_match() {
+    let (result, _, _) = transformed(&results(&RESULTS_MERGES, false), 1);
+    assert_eq!(result.made.first(), Some(&None));
+    for (metatype, n) in [(CLASS, 17), (CLASS, 27), (DEPENDENCY, 28), (PACKAGE, 29)] {
+        assert_eq!(made(&result, &result_key(metatype, &[n])), Some(Made::Copied(id(n))));
+    }
+    assert_eq!(made(&result, &invoice()), Some(Made::Copied(id(33))));
+}
+
+/// The key of the result Invoice, held by the result Billing.
+fn invoice() -> Arc<LocalKey> {
+    Arc::new(LocalKey::new(Role::Element, CLASS, Some(result_key(PACKAGE, &[29])), [id(33)]))
+}
+
+/// T2: matching exact copies outside the specialised metatypes are one result keyed by all of
+/// them: the receiving Fee, or, with no receiving Plug, the values of Shared's, the first of the
+/// copies. C4, comparing every two of them, finds them copies.
+#[test]
+fn t2_keeps_exact_copies_once_with_or_without_a_receiving_element() {
+    let st = results(&RESULTS_MERGES, false);
+    let (result, _, _) = transformed(&st, 1);
+    assert_eq!(made(&result, &result_key(INTERFACE, &[10, 20])), Some(Made::Kept(id(10))));
+    assert_eq!(made(&result, &result_key(INTERFACE, &[21, 61])), Some(Made::Kept(id(21))));
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    exact_copies(&st, &result.contributions.matched, &mut evaluation).unwrap();
+    assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+}
+
+/// T3: matching elements of a specialised metatype, the classes Amount and Order, are one result
+/// each, keyed by both, for the class rules to combine, even when they differ.
+#[test]
+fn t3_combines_matching_elements_of_a_specialised_metatype() {
+    let (result, _, _) = transformed(&results(&RESULTS_MERGES, false), 1);
+    for sources in [[15, 25], [16, 26]] {
+        assert_eq!(made(&result, &result_key(CLASS, &sources)), Some(Made::Combined));
+    }
+}
+
+/// T4: references inside the result point at the results: Shared's Fee, a merged element, at the
+/// result Amount, merged too, as Sales's Fee does; Shared's Order at the results Tax and Invoice,
+/// which nothing matches; the dependency at the result Order and, for Shared, a merged package, at
+/// Sales, the results' context. Money, outside the merge, stays itself, and Order's tax, inside a
+/// result without one of its own, is left to the class rules. Each result target is the graph's own
+/// key, and each object is walked and each target looked up once.
+#[test]
+fn t4_rewrites_references_inside_the_result_to_the_results() {
+    let st = results(&RESULTS_MERGES, false);
+    let (result, checked, spent) = transformed(&st, 1);
+    assert_eq!(checked.outcome, Outcome::NoneFound);
+    let (amount, order, tax) = (result_key(CLASS, &[15, 25]), result_key(CLASS, &[16, 26]), result_key(CLASS, &[27]));
+    let expected = BTreeMap::from([
+        (id(2), Target::Authored(id(1))),
+        (id(15), Target::Result(amount.clone())),
+        (id(25), Target::Result(amount)),
+        (id(26), Target::Result(order)),
+        (id(27), Target::Result(tax)),
+        (id(30), Target::Authored(id(30))),
+        (id(33), Target::Result(invoice())),
+    ]);
+    assert_eq!(result.rewrites, expected);
+    for target in result.rewrites.values() {
+        if let Target::Result(key) = target {
+            assert!(result.contributions.keys.iter().flatten().any(|k| Arc::ptr_eq(k, key)), "a second key for {key:?}");
+        }
+    }
+    // The 13 results' sources and the 7 attributes walked, the 10 references read, and a step up
+    // from Money to Lib and from tax to Order.
+    assert_eq!(spent, contributed(&st, 1).2 + 13 + 7 + 10 + 2);
+}
+
+/// Every live object of `st` by UUID: its metaclass and the values of each stored property.
+fn dump(st: &Store) -> Vec<(Uuid, ClassId, Vec<Vec<Value>>)> {
+    let mut objects: Vec<_> = st
+        .alive()
+        .map(|o| {
+            let class = st.class_of(o).unwrap();
+            let stored = st.universe().info(class).map(|info| info.stored.clone()).unwrap_or_default();
+            (st.uuid(o).unwrap(), class, stored.into_iter().map(|p| st.list(o, p).or_else(|_| st.get(o, p).map(|v| vec![v])).unwrap()).collect())
+        })
+        .collect();
+    objects.sort_by_key(|(uuid, _, _)| *uuid);
+    objects
+}
+
+/// The source store is unchanged by a run: every object, value and change count as before.
+#[test]
+fn transforming_leaves_the_source_store_unchanged() {
+    let st = results(&RESULTS_MERGES, false);
+    let (before, changes) = (dump(&st), st.changes());
+    transformed(&st, 1);
+    assert_eq!((dump(&st), st.changes()), (before, changes));
+}
+
+/// The same results, rewrites, findings and work with the merges added in either order and
+/// everything stored forwards or backwards, so walked in other orders.
+#[test]
+fn the_same_transformation_in_every_insertion_storage_and_traversal_order() {
+    let first = transformed(&results(&RESULTS_MERGES, false), 1);
+    for merges in [RESULTS_MERGES, [RESULTS_MERGES[1], RESULTS_MERGES[0]]] {
+        for reversed in [false, true] {
+            assert_eq!(transformed(&results(&merges, reversed), 1), first);
+        }
+    }
+}
+
+/// The transformation spends from the request's budget: one unit short of what it needs fails the
+/// evaluation, never giving a partial result; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_transformation_and_its_evaluation() {
+    let st = results(&RESULTS_MERGES, false);
+    let (_, _, needed) = transformed(&st, 1);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation);
+        let finished = evaluation.finish();
+        if passes {
+            assert!(result.is_ok() && finished.is_ok());
+        } else {
+            let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+            assert_eq!((result, finished), (Err(MatchingError::Failed(reached)), Err(reached)));
         }
     }
 }
