@@ -17,7 +17,8 @@
 //!
 //! A package import, «import», and a package access, «access», the menu's last group, are drawn
 //! from the importing package to the imported one, public or private as chosen, as one undo step,
-//! the import selected, an import that joins the two already reused as a dependency is. Their ends
+//! the import selected, an import that joins the two already reused as a dependency is, and several
+//! offered in the same chooser, each row saying Package import or Package access. Their ends
 //! are packages alone: a classifier is refused in words, and empty canvas makes no package, so a
 //! drop there asks for an existing one with nothing changed. A selected import's end drags onto
 //! another package, the import keeping its id; a classifier there is refused in words, and empty
@@ -149,6 +150,17 @@ impl Relate {
     /// Whether it draws a package import, public or private, whose ends are packages alone.
     fn imports(self) -> bool {
         matches!(self, Relate::PackageImport | Relate::PackageAccess)
+    }
+
+    /// How the model matches a placed kind drawn again ([`Relate::placed`]), and the names its
+    /// candidates give their two ends: a dependency's client and supplier; an import's importing
+    /// and imported package, public and private alike.
+    fn matched(self) -> (archforge_uml::matches::Kind, [&'static str; 2]) {
+        if self.imports() {
+            (archforge_uml::matches::Kind::PackageImport, ["importing_package", "imported_package"])
+        } else {
+            (archforge_uml::matches::Kind::Dependency, ["client", "supplier"])
+        }
     }
 
     /// The keyword its sample in the menu carries over its line, as the canvas's line does.
@@ -550,15 +562,8 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     let (Ok(from), Ok(to), Ok(diagram)) = (store.uuid(from), store.uuid(to), store.uuid(d)) else { return };
     let (cmd, mut params, label) = kind.command(from, to);
     let placed = kind.placed();
-    if placed && let Some(fields) = params.as_object_mut() {
-        for (key, id) in [("diagram", diagram), ("source", from_node), ("target", to_node)] {
-            fields.insert(key.to_string(), json!(id.to_string()));
-        }
-        // An import is added only on the revision its caller read, the one shown.
-        if kind.imports() {
-            let at = session.token();
-            fields.insert("expected_revision".to_string(), json!({ "history": at.history, "revision": at.revision }));
-        }
+    if placed {
+        place(kind, session, &mut params, &[("diagram", diagram), ("source", from_node), ("target", to_node)]);
     }
     let out = session.batch(&tr(label), |b| {
         let r = b.execute(cmd, &params)?;
@@ -589,74 +594,102 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     }
 }
 
+/// Puts on `params`, the add command's of the placed `kind` ([`Relate::placed`]), each of `ids`
+/// under its key, and for an import the revision `session` shows, the only one it is added on.
+fn place(
+    kind: Relate,
+    session: &archforge_engine::Session<Store, archforge_diagram::ProjectView>,
+    params: &mut serde_json::Value,
+    ids: &[(&str, Uuid)],
+) {
+    let Some(fields) = params.as_object_mut() else { return };
+    for (key, id) in ids {
+        fields.insert((*key).to_string(), json!(id.to_string()));
+    }
+    if kind.imports() {
+        let at = session.token();
+        fields.insert("expected_revision".to_string(), json!({ "history": at.history, "revision": at.revision }));
+    }
+}
+
 /// What the canvas does with the result `out` of a placed kind's add command ([`Relate::placed`])
 /// drawn on the diagram `at` holds between its two nodes, which selected the relationship itself, so
 /// Properties shows it: `created`, a new one with its line, and `appearanceAdded`, its line alone
 /// added, each one undo step; `selected`, the one the diagram shows, with nothing changed and no
 /// undo step. With several joining the two ends (`choiceRequired`), as a document of an earlier
-/// version may hold, none is added to, and the canvas lists the dependencies to choose one
-/// (402-J2); for an import of `kind` it says so, the chooser listing dependencies alone so far.
+/// version or one edited by hand may hold, none is added to, and the canvas lists those of `kind`
+/// to choose one (402-J2).
 fn reused(cx: &mut Ctx, kind: Relate, out: Option<&serde_json::Value>, at: (Uuid, Uuid, Uuid)) {
     let Some(out) = out.filter(|o| o.get("outcome").and_then(|v| v.as_str()) == Some("choiceRequired")) else { return };
-    if kind.imports() {
-        cx.canvas.notice = Some(tr("Several imports join these two packages already; nothing was changed"));
-        return;
-    }
     let candidates = out.get("candidates").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or_default();
     let restore = cx.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default();
-    choose_among(cx, candidates, at, restore, None);
+    choose_among(cx, kind, candidates, at, restore, None);
 }
 
-/// Opens the canvas's chooser among the dependencies `candidates`, as `uml.dependency.add` gives
-/// them, over the diagram and nodes `at` holds, closing to the selection `restore`, with `reason`
-/// said above them when the list was refreshed.
+/// Opens the canvas's chooser among the relationships of `kind` `candidates`, as its add command
+/// gives them, over the diagram and nodes `at` holds, closing to the selection `restore`, with
+/// `reason` said above them when the list was refreshed: dependencies, or imports, public and
+/// private together.
 fn choose_among(
     cx: &mut Ctx,
+    kind: Relate,
     candidates: &[serde_json::Value],
     (diagram, source, target): (Uuid, Uuid, Uuid),
     restore: Vec<Uuid>,
     reason: Option<String>,
 ) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let candidates = candidates.iter().filter_map(|c| candidate(store, c)).collect();
-    let title = tr("Choose existing dependency");
-    cx.canvas.reuse = Some(Chooser { title, candidates, reason, restore, diagram, source, target });
+    let candidates = candidates.iter().filter_map(|c| candidate(store, kind, c)).collect();
+    let title = if kind.imports() { tr("Choose existing import") } else { tr("Choose existing dependency") };
+    cx.canvas.reuse = Some(Chooser { title, kind: kind.key(), candidates, reason, restore, diagram, source, target });
 }
 
-/// A dependency `uml.dependency.add` gives as a candidate, as the chooser's row shows it: its name,
-/// or Unnamed dependency with the end of its id, which tells unnamed ones apart; its client and
-/// supplier by their owning paths. A dependency has no detail.
-fn candidate(store: &Store, c: &serde_json::Value) -> Option<Candidate> {
+/// A relationship of `kind` its add command gives as a candidate, as the chooser's row shows it:
+/// its name, or, with none, its kind with the end of its id, which tells unnamed ones apart; its two
+/// ends by their owning paths, a dependency's client and supplier, an import's importing and
+/// imported package. A dependency has no detail; an import's is its visibility in its tool's
+/// words, Package access for a private one and Package import for any other, as its keyword says.
+fn candidate(store: &Store, kind: Relate, c: &serde_json::Value) -> Option<Candidate> {
     let id = Uuid::parse(c.get("id")?.as_str()?)?;
     let name = c.get("name")?.as_str()?;
-    let name = if name.is_empty() { unnamed(id) } else { name.to_string() };
+    let name = if name.is_empty() { unnamed(kind, id) } else { name.to_string() };
     let end = |key: &str, label: String| {
         let end = store.by_uuid(Uuid::parse(c.get(key)?.as_str()?)?)?;
         Some(End { label, parts: end_parts(store, end) })
     };
-    let ends = [end("client", tr("Client"))?, end("supplier", tr("Supplier"))?];
+    let [from, to] = kind.matched().1;
+    let (ends, detail) = if kind.imports() {
+        let private = c.get("detail").and_then(|d| d.get("visibility")).and_then(|v| v.as_str()) == Some("private");
+        let visibility = if private { tr("Package access") } else { tr("Package import") };
+        ([end(from, tr("Importing package"))?, end(to, tr("Imported package"))?], vec![visibility])
+    } else {
+        ([end(from, tr("Client"))?, end(to, tr("Supplier"))?], Vec::new())
+    };
     // Whether the diagram shows it the chooser reads from the diagram itself, as it draws.
-    Some(Candidate { id, name, ends, detail: Vec::new(), shown: false })
+    Some(Candidate { id, name, ends, detail, shown: false })
 }
 
-/// A dependency without a name, as the chooser names it: Unnamed dependency and the last eight
-/// characters of its id, where ids made together differ.
-fn unnamed(id: Uuid) -> String {
+/// A relationship of `kind` without a name, as the chooser names it: Unnamed dependency, or Import,
+/// as no import has a name, and the last eight characters of its id, where ids made together
+/// differ.
+fn unnamed(kind: Relate, id: Uuid) -> String {
     let id = id.to_string();
     let short: String = id.chars().skip(id.chars().count().saturating_sub(8)).collect();
-    fmt(&tr("Unnamed dependency · {id}"), &[("id", &short)])
+    let said = if kind.imports() { tr("Import · {id}") } else { tr("Unnamed dependency · {id}") };
+    fmt(&said, &[("id", &short)])
 }
 
-/// The choice of `chosen` in the canvas's chooser `chooser` among the dependencies that join the
-/// elements of its two nodes ([`reused`]), checked again as `uml.dependency.add` reuses it with its
-/// line on the chooser's diagram: the diagram showing it, it is selected with nothing changed;
-/// else its line alone is added, one undo step. What its row said choosing would do must still
+/// The choice of `chosen` in the canvas's chooser `chooser` among the relationships of its kind
+/// that join the elements of its two nodes ([`reused`]), dependencies or imports, checked again as
+/// its add command reuses it with its line on the chooser's diagram, an import keeping its own
+/// visibility: the diagram showing it, it is selected with nothing changed; else its line alone is
+/// added, one undo step. What its row said choosing would do must still
 /// hold: a line taken off or added since makes the chooser open again over those that join the two
 /// now, saying so, with nothing done. One deleted or reconnected since is never swapped for
 /// another: refused, the chooser opens again likewise, saying why, or, with none left, the canvas
 /// says why.
 pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
-    let kind = Relate::Dependency;
+    let Some(kind) = Relate::ALL.into_iter().find(|k| k.key() == chooser.kind) else { return };
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
     // The chooser shows only while both its nodes are on its diagram, so both have their ends.
@@ -667,36 +700,32 @@ pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
         store.by_uuid(chosen).filter(|r| store.is_alive(*r)).zip(d).map(|(r, d)| !archforge_diagram::commands::edges_showing(store, d, r).is_empty());
     if shown.is_some() && said.is_some() && shown != said {
         let why = tr("The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.");
-        refresh(cx, chooser, (from, to), why);
+        refresh(cx, kind, chooser, (from, to), why);
         return;
     }
-    let (Ok(client), Ok(supplier)) = (store.uuid(from), store.uuid(to)) else { return };
-    let (cmd, mut params, label) = kind.command(client, supplier);
-    if let Some(fields) = params.as_object_mut() {
-        for (key, id) in [("diagram", chooser.diagram), ("source", chooser.source), ("target", chooser.target), ("existing", chosen)] {
-            fields.insert(key.to_string(), json!(id.to_string()));
-        }
-    }
+    let (Ok(from_id), Ok(to_id)) = (store.uuid(from), store.uuid(to)) else { return };
+    let (cmd, mut params, label) = kind.command(from_id, to_id);
+    let ids = [("diagram", chooser.diagram), ("source", chooser.source), ("target", chooser.target), ("existing", chosen)];
+    place(kind, session, &mut params, &ids);
     let Err(e) = session.batch(&tr(label), |b| b.execute(cmd, &params).map(|_| ())) else { return };
     let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
-    refresh(cx, chooser, (from, to), why);
+    refresh(cx, kind, chooser, (from, to), why);
 }
 
-/// Opens the chooser `chooser` again over the dependencies that join `from` to `to` now, saying
-/// `why` above them; with none left, it stays closed and the canvas says `why`.
-fn refresh(cx: &mut Ctx, chooser: Chooser, (from, to): (Obj, Obj), why: String) {
+/// Opens the chooser `chooser` again over the relationships of `kind` that join `from` to `to` now,
+/// saying `why` above them; with none left, it stays closed and the canvas says `why`.
+fn refresh(cx: &mut Ctx, kind: Relate, chooser: Chooser, (from, to): (Obj, Obj), why: String) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let now = archforge_uml::matches::existing_matches(store, archforge_uml::matches::Kind::Dependency, from, to);
+    let (matched, names) = kind.matched();
+    let now = archforge_uml::matches::existing_matches(store, matched, from, to);
     if now.is_empty() {
         cx.canvas.notice = Some(why);
         return;
     }
-    let candidates: Vec<serde_json::Value> = now
-        .into_iter()
-        .filter_map(|r| archforge_uml::matches::candidate_json(store, archforge_uml::matches::Kind::Dependency, r, ["client", "supplier"]).ok())
-        .collect();
+    let candidates: Vec<serde_json::Value> =
+        now.into_iter().filter_map(|r| archforge_uml::matches::candidate_json(store, matched, r, names).ok()).collect();
     let at = (chooser.diagram, chooser.source, chooser.target);
-    choose_among(cx, &candidates, at, chooser.restore, Some(why));
+    choose_among(cx, kind, &candidates, at, chooser.restore, Some(why));
 }
 
 /// How far above its line's middle an association class's card sits, to the card's foot.

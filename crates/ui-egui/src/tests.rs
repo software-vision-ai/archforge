@@ -10991,6 +10991,7 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
         let detailed = parse(&d);
         let chooser = Chooser {
             title: "Choose one".into(),
+            kind: "sketch-line",
             candidates: vec![candidate(plain, "plain", Vec::new(), true), candidate(detailed, "detailed", vec!["Kind: special".into()], false)],
             reason: None,
             restore: Vec::new(),
@@ -11099,6 +11100,7 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
         let why = "The chosen relationship no longer joins these two elements, so the list shows those that do now, and nothing was changed.";
         let chooser = Chooser {
             title: "Choose one".into(),
+            kind: "sketch-line",
             candidates,
             reason: Some(why.into()),
             restore: Vec::new(),

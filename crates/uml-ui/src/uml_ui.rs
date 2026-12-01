@@ -362,7 +362,8 @@ impl DiagramKind for UmlKind {
         crate::uml_relate::connect(cx, d, from_node, to_node);
     }
 
-    /// A dependency chosen among those that join the two ends of a line drawn again (402-J2).
+    /// A dependency or an import chosen among those of its kind that join the two ends of a line
+    /// drawn again (402-J2).
     fn reuse(&self, cx: &mut Ctx, chooser: archforge_shell_api::relationship_reuse::Chooser, chosen: Uuid) {
         crate::uml_relate::choose(cx, chooser, chosen);
     }

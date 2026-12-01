@@ -83,6 +83,9 @@ impl Candidate {
 pub struct Chooser {
     /// Its title in the notation's words, such as `Choose existing dependency`.
     pub title: String,
+    /// Which kind of relationship it lists, by the notation's own key for it, such as its tool's,
+    /// which the kind's choice reads to choose and to list again; the shell reads none.
+    pub kind: &'static str,
     /// The relationships that join the two ends, a row each, in the order given.
     pub candidates: Vec<Candidate>,
     /// Why the list was refreshed, when a choice no longer held.

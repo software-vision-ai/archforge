@@ -57,6 +57,8 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contém {merged}, e um pacote não pode fundir um pacote contido nele. Escolha um pacote fora de {receiving}. Nada foi alterado.
 str		Choose existing dependency	Escolher uma dependência existente
 str		Unnamed dependency · {id}	Dependência sem nome · {id}
+str		Choose existing import	Escolher uma importação existente
+str		Import · {id}	Importação · {id}
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	O diagrama mudou enquanto a lista estava aberta, pelo que o que faz escolher cada uma é mostrado de novo. Nada foi alterado.
 str		No package is given. Give its id.	Não foi indicado nenhum pacote. Indique o seu identificador.
 str		{name} is not a package.	{name} não é um pacote.
@@ -529,7 +531,6 @@ str		Add package import	Adicionar importação de pacote
 str		Add package access	Adicionar acesso a pacote
 str		A package import joins two packages, never a classifier	Uma importação de pacote liga dois pacotes, nunca um classificador
 str		A package access joins two packages, never a classifier	Um acesso a pacote liga dois pacotes, nunca um classificador
-str		Several imports join these two packages already; nothing was changed	Várias importações já ligam estes dois pacotes; nada foi alterado
 str		Choose an existing package	Escolha um pacote existente
 str		The other end has an aggregation already: only the part's end has one.	A outra ponta já tem uma agregação: só a ponta da parte tem uma.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	O todo de uma composição admite no máximo um: defina primeiro a multiplicidade da outra ponta como 1 ou 0..1.

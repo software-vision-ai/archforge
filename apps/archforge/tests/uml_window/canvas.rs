@@ -5402,8 +5402,7 @@ fn an_import_refuses_a_class_in_words_and_a_drop_on_empty_canvas_changes_nothing
 /// An import drawn again between the two packages an import joins already reuses it, whichever
 /// visibility the row asks: with the diagram showing it, its line is selected with nothing changed
 /// and no undo step; with its line gone, the line alone comes back, selected, one undo step, its
-/// visibility kept. Where several imports join the two, as a project edited by hand may hold, none
-/// is added to and the canvas says so, nothing changed. In light and dark.
+/// visibility kept. In light and dark.
 #[test]
 fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
     use uml_relate::Relate;
@@ -5438,45 +5437,125 @@ fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
         assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![import], "{what}: selected");
         assert_eq!(history(&h), (Some("Add package access".to_string()), gone.1 + 1, gone.2 + 1), "{what}: its line, one undo step");
         assert_eq!(import_ends(&h)[..].iter().map(|e| e.3).collect::<Vec<_>>(), [Some(archforge_uml::VisibilityKind::Public)], "{what}: kept");
-        // A second import of Sales, of Operations, moved onto Archive behind the commands' backs.
-        let rows = {
+    });
+}
+
+/// An import drawn again between two packages that a public import and a private one join already,
+/// as a project edited by hand may hold, adds none: the canvas lists both in the chooser
+/// dependencies use, Choose existing import, each as Import with the end of its id, its importing
+/// and imported package by their paths, and Package import or Package access by its visibility,
+/// which each row's accessible name says with what choosing it does, in English and in German.
+/// Escape closes it with nothing added, the selection put back and the history as it was; Add to
+/// diagram adds the access's line alone, one undo step, its visibility kept; Select selects the
+/// import with nothing changed. One deleted since the list opened is never swapped for the other:
+/// the list comes back without it and says why. In light and dark.
+#[test]
+fn several_imports_drawn_again_are_offered_to_choose_one() {
+    use archforge_uml::VisibilityKind;
+    use egui_kittest::kittest::Queryable;
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let (from, to) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        let import = import_ends(&h).first().map(|e| h.state().session.as_ref().unwrap().doc().uuid(e.0).unwrap()).unwrap();
+        // A private import of Sales, of Operations, moved onto Archive behind the commands' backs.
+        let operations = {
             let st = h.state().session.as_ref().unwrap().doc();
-            let id = |o| st.uuid(o).unwrap().to_string();
-            let operations =
-                st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Operations");
-            let (sales, operations) = (made["Sales"].0.clone(), id(operations.unwrap()));
-            let at = h.state().session.as_ref().unwrap().token();
-            let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
-            let p = serde_json::json!({ "importing_package": sales, "imported_package": operations, "visibility": "private", "expected_revision": revision });
-            let second = owning_path_made(&mut h, "uml.package-import.add", p);
-            let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-            let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
-            archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
-            let (i, to) = (
-                st.by_uuid(archforge_mof::Uuid::parse(&second).unwrap()).unwrap(),
-                st.by_uuid(archforge_mof::Uuid::parse(&made["Archive"].0).unwrap()).unwrap(),
-            );
-            st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(to)).unwrap();
-            archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap()
+            let found = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Operations");
+            st.uuid(found.unwrap()).unwrap().to_string()
         };
-        let top = h.state().canvas.active.unwrap();
-        h.state_mut().open_project(archforge_ui_egui::Opened {
-            name: "Commerce platform".into(),
-            path: "/tmp/Imports.archforge".into(),
-            model: Some(std::sync::Arc::new(rows)),
-            ..Default::default()
+        let at = h.state().session.as_ref().unwrap().token();
+        let p = serde_json::json!({
+            "importing_package": made["Sales"].0, "imported_package": operations, "visibility": "private",
+            "expected_revision": { "history": at.history, "revision": at.revision },
         });
+        let access = parse(&owning_path_made(&mut h, "uml.package-import.add", p));
+        let archive = parse(&made["Archive"].0);
+        edited_by_hand(&mut h, |st| {
+            let (i, to) = (st.by_uuid(access).unwrap(), st.by_uuid(archive).unwrap());
+            st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(to)).unwrap();
+        });
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [made["Sales"].0] })).unwrap();
         h.run();
-        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        let state = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            let selected: Vec<archforge_mof::Uuid> = s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap()).collect();
+            (selected, s.revision(), s.undo_label().map(str::to_string), s.can_redo(), import_ends(h).len(), edge_count(h))
+        };
+        let offered = |h: &Harness<'static, Shell>| h.state().canvas.reuse.as_ref().map(|c| c.candidates.iter().map(|c| c.id).collect::<Vec<_>>());
+        let row =
+            |h: &Harness<'static, Shell>, id: archforge_mof::Uuid| rect_of(h, &format!("workspace.canvas.relationship.reuse.row.{id}")).center();
+        let before = state(&h);
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        let what = format!("{theme:?}: drawn again");
+        let mut all = vec![import, access];
+        all.sort_by_key(|id| h.state().session.as_ref().unwrap().doc().by_uuid(*id));
+        assert_eq!((offered(&h), h.state().canvas.notice.clone()), (Some(all.clone()), None), "{what}: both offered, nothing said");
+        assert_eq!(state(&h), before, "{what}: nothing changed");
+        let short = |id: archforge_mof::Uuid| id.to_string()[28..].to_string();
+        let ends = "Importing package: Commerce platform › Sales · Imported package: Commerce platform › Operations › Archive";
+        for (id, action, visibility) in [(import, "Select", "Package import"), (access, "Add to diagram", "Package access")] {
+            let said = format!("{action}: Import · {} · {ends} · {visibility}", short(id));
+            let name = h.state().canvas.reuse.as_ref().unwrap().candidates.iter().find(|c| c.id == id).unwrap().accessible_name();
+            assert_eq!(name, said, "{what}");
+            let _ = h.get_by_label(&said);
+        }
+        let texts = painted(&h);
+        for text in
+            ["Choose existing import", "Importing package", "Imported package", "Package import", "Package access", "Commerce platform › Sales"]
+        {
+            assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
+        }
+        // Escape closes it: nothing added, Sales selected again, the history as it was.
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((offered(&h), state(&h)), (None, before.clone()), "{theme:?}: Escape closes it, as it was");
+        // Add to diagram: the access's line alone, selected, one undo step, still private.
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        let at = row(&h, access);
+        click(&mut h, at);
+        let what = format!("{theme:?}: the access added to the diagram");
+        let now = state(&h);
+        assert_eq!(offered(&h), None, "{what}: closed");
+        assert_eq!((now.0, now.1, now.2.as_deref()), (vec![access], before.1 + 1, Some("Add package import")), "{what}: one undo step");
+        assert_eq!((now.4, now.5), (before.4, before.5 + 1), "{what}: its line alone");
+        let kept = import_ends(&h).iter().map(|e| e.3).collect::<Vec<_>>();
+        assert!(kept.contains(&Some(VisibilityKind::Private)) && kept.contains(&Some(VisibilityKind::Public)), "{what}: {kept:?}");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        let (before, imports) = (history(&h), import_ends(&h));
-        assert_eq!(imports.iter().filter(|e| (e.1.as_str(), e.2.as_str()) == ("Sales", "Archive")).count(), 2, "{theme:?}: two join them");
-        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
-        relate_from(&mut h, Relate::PackageImport, sales, archive);
-        let what = format!("{theme:?}: drawn where two join them");
-        let said = "Several imports join these two packages already; nothing was changed";
-        assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (Some(said), None), "{what}: said, no list");
-        assert_eq!((history(&h), import_ends(&h)), (before, imports), "{what}: nothing changed");
+        assert_eq!((state(&h).1, state(&h).4, state(&h).5), (before.1, before.4, before.5), "{what}: Undo takes the line back alone");
+        // Select, from the access tool too: the import the diagram shows, nothing changed.
+        let redo = state(&h);
+        relate_from(&mut h, Relate::PackageAccess, from, to);
+        assert_eq!(h.state().canvas.reuse.as_ref().map(|c| c.title.as_str()), Some("Choose existing import"), "{theme:?}");
+        let at = row(&h, import);
+        click(&mut h, at);
+        let selected = (vec![import], redo.1, redo.2.clone(), redo.3, redo.4, redo.5);
+        assert_eq!((offered(&h), state(&h)), (None, selected), "{theme:?}: the import selected, nothing changed");
+        // In German, in the catalogues' words.
+        h.state_mut().state.language = "de".into();
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        let texts = painted(&h);
+        for text in ["Vorhandenen Import wählen", "Paketimport", "Paketzugriff", "Importierendes Paket", "Importiertes Paket", "Auswählen"] {
+            assert!(texts.iter().any(|t| t == text), "{theme:?}: {text} painted in German: {texts:?}");
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().state.language = "en".into();
+        // The access deleted since the list opened: the list comes back without it, why said.
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        archforge_ui_egui::testing::run(h.state_mut(), "element.remove", serde_json::json!({ "ids": [access.to_string()] })).unwrap();
+        h.run();
+        let was = state(&h);
+        let at = row(&h, access);
+        click(&mut h, at);
+        let why =
+            "The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.";
+        assert_eq!(offered(&h), Some(vec![import]), "{theme:?}: the list again without it");
+        assert_eq!(h.state().canvas.reuse.as_ref().unwrap().reason.as_deref(), Some(why), "{theme:?}");
+        assert_eq!(state(&h), was, "{theme:?}: nothing chosen in its place");
     });
 }
 

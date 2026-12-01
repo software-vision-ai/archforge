@@ -56,6 +56,8 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.
 str		Choose existing dependency	Choose existing dependency
 str		Unnamed dependency · {id}	Unnamed dependency · {id}
+str		Choose existing import	Choose existing import
+str		Import · {id}	Import · {id}
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.
 str		No package is given. Give its id.	No package is given. Give its id.
 str		{name} is not a package.	{name} is not a package.
@@ -528,7 +530,6 @@ str		Add package import	Add package import
 str		Add package access	Add package access
 str		A package import joins two packages, never a classifier	A package import joins two packages, never a classifier
 str		A package access joins two packages, never a classifier	A package access joins two packages, never a classifier
-str		Several imports join these two packages already; nothing was changed	Several imports join these two packages already; nothing was changed
 str		Choose an existing package	Choose an existing package
 str		The other end has an aggregation already: only the part's end has one.	The other end has an aggregation already: only the part's end has one.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.

@@ -57,6 +57,8 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contient {merged}, et un paquetage ne peut pas fusionner un paquetage qu’il contient. Choisissez un paquetage hors de {receiving}. Rien n'a été modifié.
 str		Choose existing dependency	Choisir une dépendance existante
 str		Unnamed dependency · {id}	Dépendance sans nom · {id}
+str		Choose existing import	Choisir une importation existante
+str		Import · {id}	Importation · {id}
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	Le diagramme a changé pendant que la liste était ouverte ; ce que fait le choix de chacune est donc affiché à nouveau. Rien n'a été modifié.
 str		No package is given. Give its id.	Aucun paquetage n’est indiqué. Indiquez son identifiant.
 str		{name} is not a package.	{name} n’est pas un paquetage.
@@ -529,7 +531,6 @@ str		Add package import	Ajouter une importation de paquetage
 str		Add package access	Ajouter un accès au paquetage
 str		A package import joins two packages, never a classifier	Une importation de paquetage joint deux paquetages, jamais un classificateur
 str		A package access joins two packages, never a classifier	Un accès au paquetage joint deux paquetages, jamais un classificateur
-str		Several imports join these two packages already; nothing was changed	Plusieurs importations joignent déjà ces deux paquetages ; rien n’a été modifié
 str		Choose an existing package	Choisissez un paquetage existant
 str		The other end has an aggregation already: only the part's end has one.	L'autre extrémité a déjà une agrégation : seule l'extrémité de la partie en a une.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Le tout d'une composition en admet un au plus : réglez d'abord la multiplicité de l'autre extrémité sur 1 ou 0..1.
