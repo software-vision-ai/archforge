@@ -211,3 +211,52 @@ fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
         }
     });
 }
+
+/// A classifier's and a package's Visibility chosen by the keyboard alone (400-17b), light and dark:
+/// Tab reaches the select, Enter opens its menu, the arrows walk down to Private and Enter takes it,
+/// one undo step that changes nothing else, no other menu open; back on the select, Space opens the
+/// menu again and Escape closes it, nothing changed.
+#[test]
+fn a_classifiers_or_a_packages_visibility_is_chosen_by_the_keyboard() {
+    use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
+    in_both_appearances(|theme| {
+        let (mut h, order, _) = order_properties(theme);
+        let commerce = named(&h, archforge_uml::PACKAGE, "Commerce").to_string();
+        for (id, element, label) in [(CLASS_VISIBILITY_ID, order, "Set classifier"), (PACKAGE_VISIBILITY_ID, commerce, "Set package")] {
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [element] })).unwrap();
+            h.run();
+            let visibility = |h: &Harness<'static, Shell>| {
+                let st = h.state().session.as_ref().unwrap().doc();
+                archforge_uml::commands::packaged_visibility(st, st.by_uuid(archforge_mof::Uuid::parse(&element).unwrap()).unwrap())
+            };
+            let rows = rows_now(&h);
+            tab_to(&mut h, id, Modifiers::NONE);
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_eq!(h.state().panels.menu, Some(uml_state::menus::PACKAGED_VISIBILITY), "{theme:?} {id}: Enter opens its menu");
+            key(&mut h, Key::ArrowDown, Modifiers::NONE);
+            key(&mut h, Key::ArrowDown, Modifiers::NONE);
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_eq!(visibility(&h), Some(archforge_uml::VisibilityKind::Private), "{theme:?} {id}: Enter took Private");
+            assert_eq!(h.state().panels.menu, None, "{theme:?} {id}: the menu closed, and no other opened");
+            // Nothing else changed: the one step undone gives back the model as it was.
+            let s = h.state_mut().session.as_mut().unwrap();
+            assert_eq!(s.undo_label(), Some(label), "{theme:?} {id}");
+            s.undo().unwrap();
+            assert_eq!(rows_now(&h), rows, "{theme:?} {id}: one step, and nothing else changed");
+            redo_last(&mut h);
+            assert_eq!(visibility(&h), Some(archforge_uml::VisibilityKind::Private), "{theme:?} {id}: redone");
+            let before = revision(&h);
+            tab_to(&mut h, id, Modifiers::SHIFT);
+            key(&mut h, Key::Space, Modifiers::NONE);
+            assert_eq!(h.state().panels.menu, Some(uml_state::menus::PACKAGED_VISIBILITY), "{theme:?} {id}: Space opens it again");
+            key(&mut h, Key::Escape, Modifiers::NONE);
+            assert_eq!((h.state().panels.menu, revision(&h)), (None, before), "{theme:?} {id}: Escape closes it, nothing changed");
+        }
+    });
+}
+
+/// Redoes the step just undone and draws the frames it starts.
+fn redo_last(h: &mut Harness<'static, Shell>) {
+    h.state_mut().session.as_mut().unwrap().redo().unwrap();
+    h.run();
+}

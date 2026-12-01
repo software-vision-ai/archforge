@@ -4305,7 +4305,7 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         let st = h.state().session.as_ref().unwrap().doc();
         let op = st.uuid(archforge_uml::members::operations(st, st.by_uuid(class).unwrap())[1]).unwrap();
         h.run();
-        let at = rect_of(&h, &format!("workspace.properties.operation.{op}.edit")).center();
+        let at = reached_in_properties(&mut h, &format!("workspace.properties.operation.{op}.edit"));
         click(&mut h, at);
         uml_of_mut(h.state_mut()).member.as_mut().unwrap().name = "approveAll".into();
         let at = rect_of(&h, "workspace.properties.member.apply").center();
@@ -6972,7 +6972,7 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Constraints · 0"), "the section shows on a class");
-        let at = rect_of(&h, "workspace.properties.constraints.add").center();
+        let at = reached_in_properties(&mut h, "workspace.properties.constraints.add");
         click(&mut h, at);
         let edit = uml_of(h.state()).constraint.clone().expect("the editor");
         assert_eq!((edit.target, edit.context, edit.elements.clone()), (None, order, vec![order]), "the selected element is constrained");

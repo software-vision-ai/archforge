@@ -485,6 +485,12 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         shell,
     );
     harness.run();
+    // The editor's bin pressed once the panel has brought the editor into view, as a person
+    // presses it: the refusal and Show the binding take its place, in view (AR-130).
+    if screen == Screen::WorkspaceTemplateInUse {
+        testing::cx(harness.state_mut(), uml_samples::remove_sample);
+        harness.run();
+    }
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
@@ -1823,15 +1829,13 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
 
 /// In the sample class model, Repository made a template of T and Key, selected, with the editor
 /// open on Key; its Kind menu open for `WorkspaceTemplateKinds`; for `WorkspaceTemplateInUse`
-/// OrderRepository binding it and Key's removal refused (AR-130).
+/// OrderRepository binding it, Key's removal refused once the editor is drawn ([`drawn`]) (AR-130).
 fn sample_template(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let in_use = screen == Screen::WorkspaceTemplateInUse;
     let (repo, [_, key]) = testing::cx(shell, |cx| uml_ui::put_repository(cx, in_use))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     testing::cx(shell, |cx| uml_templates::open(cx, repo, Some(key)));
-    if in_use {
-        testing::cx(shell, uml_samples::remove_sample);
-    } else if screen == Screen::WorkspaceTemplateKinds {
+    if screen == Screen::WorkspaceTemplateKinds {
         shell.panels.menu = Some(menus::TEMPLATE_KIND);
     }
     shell.panels.editors_for = Some(repo);

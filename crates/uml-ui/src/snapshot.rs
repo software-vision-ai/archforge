@@ -27,12 +27,12 @@ pub mod uml_classifier {
 }
 
 /// Properties for a class, a member and a package: the member editor, the type and target
-/// menus' choices, and a package's Default diagram.
+/// menus' choices, a package's Default diagram, and a classifier's and a package's Visibility.
 pub mod uml_panel {
     pub use crate::uml_panel::{
-        DEFAULT_DIAGRAM_ID, FINAL_ID, LEAF_ID, MEMBER_LEAF_ID, MemberEdit, MemberKind, TypeChoices, choices_for_menu, command_of, edit_of,
-        keep_choices, keep_targets, leaf_refusal, member_leaf_refusal, open, package_parts, path_parts, take_targets, type_choices, type_notes,
-        write_in_sight,
+        CLASS_VISIBILITY_ID, DEFAULT_DIAGRAM_ID, FINAL_ID, LEAF_ID, MEMBER_LEAF_ID, MemberEdit, MemberKind, PACKAGE_VISIBILITY_ID, TypeChoices,
+        choices_for_menu, command_of, edit_of, keep_choices, keep_targets, leaf_refusal, member_leaf_refusal, open, package_parts, path_parts,
+        take_targets, type_choices, type_notes, write_in_sight,
     };
 }
 
