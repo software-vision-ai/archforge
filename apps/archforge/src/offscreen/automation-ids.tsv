@@ -3902,6 +3902,8 @@ workspace-relate-kinds	menu-item	workspace.relate.realization
 workspace-relate-kinds	menu-item	workspace.relate.association-class
 workspace-relate-kinds	menu-item	workspace.relate.n-ary
 workspace-relate-kinds	menu-item	workspace.relate.template-binding
+workspace-relate-kinds	menu-item	workspace.relate.package-import
+workspace-relate-kinds	menu-item	workspace.relate.package-access
 workspace-relate-kinds	button	workspace.panel.collapse
 workspace-relate-kinds	field	workspace.properties.name
 workspace-relate-kinds	select	workspace.properties.schema
@@ -6508,6 +6510,8 @@ workspace-guide-relate-kinds	menu-item	workspace.relate.realization
 workspace-guide-relate-kinds	menu-item	workspace.relate.association-class
 workspace-guide-relate-kinds	menu-item	workspace.relate.n-ary
 workspace-guide-relate-kinds	menu-item	workspace.relate.template-binding
+workspace-guide-relate-kinds	menu-item	workspace.relate.package-import
+workspace-guide-relate-kinds	menu-item	workspace.relate.package-access
 workspace-guide-relate-kinds	button	workspace.panel.collapse
 workspace-guide-relate-kinds	button	workspace.properties.name
 workspace-guide-relate-kinds	divider	workspace.panel.resize

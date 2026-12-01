@@ -518,6 +518,16 @@ str		Dependency	依赖
 str		Package import	包导入
 str		Package merge	包合并
 str		Package access	包访问
+str		Package import «import»: from the importing package to the imported one, its members passed on	包导入 «import»：从导入包指向被导入包，其成员向外传递
+str		Package access «access»: from the importing package to the imported one, its members kept to it	包访问 «access»：从导入包指向被导入包，其成员仅限该包使用
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	添加包导入
+str		Add package access	添加包访问
+str		A package import joins two packages, never a classifier	包导入连接两个包，从不连接分类器
+str		A package access joins two packages, never a classifier	包访问连接两个包，从不连接分类器
+str		Several imports join these two packages already; nothing was changed	已有多个导入连接这两个包；未做任何更改
+str		Choose an existing package	请选择一个现有的包
 str		The other end has an aggregation already: only the part's end has one.	另一端已有聚合：只有部分一端才有聚合。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	组合的整体一端最多只允许一个：请先把另一端的多重性设为 1 或 0..1。
 str		This end is a composition's whole, which allows one at most.	此端是组合的整体，最多只允许一个。
@@ -917,3 +927,5 @@ str	access	model.relate.realization	F
 str	access	model.relate.association-class	O
 str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
+str	access	model.relate.package-import	H
+str	access	model.relate.package-access	J

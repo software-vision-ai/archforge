@@ -518,6 +518,16 @@ str		Dependency	Abhängigkeit
 str		Package import	Paketimport
 str		Package merge	Paketverschmelzung
 str		Package access	Paketzugriff
+str		Package import «import»: from the importing package to the imported one, its members passed on	Paketimport «import»: vom importierenden Paket zum importierten, seine Elemente weitergegeben
+str		Package access «access»: from the importing package to the imported one, its members kept to it	Paketzugriff «access»: vom importierenden Paket zum importierten, seine Elemente bei ihm behalten
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	Paketimport hinzufügen
+str		Add package access	Paketzugriff hinzufügen
+str		A package import joins two packages, never a classifier	Ein Paketimport verbindet zwei Pakete, nie einen Klassifikator
+str		A package access joins two packages, never a classifier	Ein Paketzugriff verbindet zwei Pakete, nie einen Klassifikator
+str		Several imports join these two packages already; nothing was changed	Mehrere Importe verbinden diese beiden Pakete bereits; es wurde nichts geändert
+str		Choose an existing package	Wählen Sie ein vorhandenes Paket
 str		The other end has an aggregation already: only the part's end has one.	Das andere Ende hat bereits eine Aggregation: Nur das Ende des Teils hat eine.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Das Ganze einer Komposition lässt höchstens eins zu: Setzen Sie zuerst die Multiplizität des anderen Endes auf 1 oder 0..1.
 str		This end is a composition's whole, which allows one at most.	Dieses Ende ist das Ganze einer Komposition, das höchstens eins zulässt.
@@ -917,3 +927,5 @@ str	access	model.relate.realization	C
 str	access	model.relate.association-class	Z
 str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
+str	access	model.relate.package-import	I
+str	access	model.relate.package-access	F

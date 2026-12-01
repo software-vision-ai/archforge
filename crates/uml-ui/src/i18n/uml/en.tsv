@@ -517,6 +517,16 @@ str		Dependency	Dependency
 str		Package import	Package import
 str		Package merge	Package merge
 str		Package access	Package access
+str		Package import «import»: from the importing package to the imported one, its members passed on	Package import «import»: from the importing package to the imported one, its members passed on
+str		Package access «access»: from the importing package to the imported one, its members kept to it	Package access «access»: from the importing package to the imported one, its members kept to it
+str		«import»	«import»
+str		«access»	«access»
+str		Add package import	Add package import
+str		Add package access	Add package access
+str		A package import joins two packages, never a classifier	A package import joins two packages, never a classifier
+str		A package access joins two packages, never a classifier	A package access joins two packages, never a classifier
+str		Several imports join these two packages already; nothing was changed	Several imports join these two packages already; nothing was changed
+str		Choose an existing package	Choose an existing package
 str		The other end has an aggregation already: only the part's end has one.	The other end has an aggregation already: only the part's end has one.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.
 str		This end is a composition's whole, which allows one at most.	This end is a composition's whole, which allows one at most.
@@ -916,3 +926,5 @@ str	access	model.relate.realization	F
 str	access	model.relate.association-class	O
 str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
+str	access	model.relate.package-import	H
+str	access	model.relate.package-access	J
