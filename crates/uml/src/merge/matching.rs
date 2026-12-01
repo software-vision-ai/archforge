@@ -297,7 +297,7 @@ fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
 }
 
 /// The name of `element`; none when it has none or an empty one.
-fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
+pub(super) fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
     Ok(match store.get(element, named_element::NAME)? {
         Value::Str(name) if !name.is_empty() => Some(Box::from(&*name)),
         _ => None,
@@ -305,7 +305,7 @@ fn name(store: &Store, element: Obj) -> Result<Option<Box<str>>, Invalid> {
 }
 
 /// How `element`, named `own`, reads in a display path: its name, or its UUID when it has none.
-fn shown(store: &Store, element: Obj, own: Option<Box<str>>) -> Result<String, Invalid> {
+pub(super) fn shown(store: &Store, element: Obj, own: Option<Box<str>>) -> Result<String, Invalid> {
     Ok(match own {
         Some(own) => own.into(),
         None => store.uuid(element)?.to_string(),
