@@ -57,10 +57,11 @@ pub fn visibility_of(store: &Store, i: Obj) -> Option<VisibilityKind> {
     VisibilityKind::from_index(v).filter(|v| IMPORT_VISIBILITIES.contains(v))
 }
 
-/// The visibility under `visibility`, public or private; a word outside them, which the
+/// The visibility under `visibility`, public or private, an import's, a package's or a
+/// classifier's (AR-607); a word outside them, which the
 /// parameter's choices refuse before the handler runs, is still refused here rather than read as
 /// another visibility.
-fn visibility(p: &Params) -> Result<VisibilityKind, CommandError> {
+pub(crate) fn visibility(p: &Params) -> Result<VisibilityKind, CommandError> {
     let word = text(p, "visibility");
     IMPORT_VISIBILITIES.into_iter().find(|v| v.literal() == word).ok_or_else(|| refuse("visibility", format!("{word:?} is not public or private")))
 }

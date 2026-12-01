@@ -343,3 +343,29 @@ fn the_import_change_tool_and_the_package_list_parameter_are_listed() {
     assert_eq!(listed["inputSchema"]["properties"]["class"]["type"], "string");
     assert!(listed["inputSchema"]["required"].as_array().is_none_or(|r| r.is_empty()), "{}", listed["inputSchema"]);
 }
+
+/// 400-17a: `uml_package_set` is listed to agents with the package required and its visibility,
+/// public or private, and the expected revision optional, so a call without it reaches the
+/// command's typed refusal; `uml_classifier_set` takes the same visibility and an optional expected
+/// revision beside final and leaf. Both are undoable changes.
+#[test]
+fn the_package_and_classifier_set_tools_take_a_visibility() {
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = |name: &str| list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} listed")).clone();
+    for (name, required, keys) in [
+        ("uml_package_set", "package", &["package", "visibility", "expected_revision"][..]),
+        ("uml_classifier_set", "classifier", &["classifier", "final", "leaf", "visibility", "expected_revision"][..]),
+    ] {
+        let set = tool(name);
+        let schema = &set["inputSchema"];
+        for key in keys {
+            assert!(schema["properties"].get(key).is_some(), "{name}: {key}");
+        }
+        assert_eq!(schema["required"], json!([required]), "{name}");
+        assert_eq!(schema["properties"]["visibility"]["enum"], json!(["public", "private"]), "{name}");
+        assert_eq!(schema["properties"]["expected_revision"]["type"], "object", "{name}");
+        assert_eq!(set["annotations"]["destructiveHint"], true, "{name}: an undoable change");
+    }
+}

@@ -797,6 +797,96 @@ fn a_package_move_or_rename_the_root_or_the_package_types_refuses_carries_its_re
     assert!(message.starts_with("its contents cannot move up: "), "{message}");
 }
 
+/// The revision `s` is at, as `expected_revision` takes it.
+fn token(s: &S) -> Json {
+    let at = s.token();
+    json!({ "history": at.history, "revision": at.revision })
+}
+
+/// The visibility `uml.package.list` gives the package `id`.
+fn listed_visibility(s: &mut S, id: &str) -> Json {
+    let list = s.execute("uml.package.list", &json!({})).unwrap().value;
+    list["packages"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["visibility"].clone()
+}
+
+/// The ids of the members the package `ns` admits, its own and those its imports bring, as the
+/// import resolver gives them.
+fn admitted(s: &S, ns: &str) -> Vec<String> {
+    let members = archforge_uml::imports::members(s.doc(), obj(s, ns), &mut archforge_uml::limits::Budget::new()).unwrap();
+    members.admitted.iter().map(|m| m.identity.to_string()).collect()
+}
+
+/// A package is made private and public again with `uml.package.set` on the revision its caller
+/// read (AR-607), each one undo step, `uml.package.list` and the answer giving its visibility; the
+/// import resolver of a package that imports its owner sees each change; left out, it is kept with
+/// no step; it comes back from its rows private. A visibility other than public or private, one
+/// without the revision read or on another, and anything but a package are refused, the model,
+/// the revision and the history as they were.
+#[test]
+fn a_package_is_made_private_and_public_on_the_revision_read_and_the_resolver_sees_it() {
+    use archforge_engine::{EngineError, Reason};
+    let mut s = session();
+    let outer = run(&mut s, "uml.package.add", json!({ "name": "Outer" }));
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Inner", "parent": outer }));
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let import = json!({ "importing_package": shop, "imported_package": outer, "visibility": "public", "expected_revision": token(&s) });
+    run(&mut s, "uml.package-import.add", import);
+    assert_eq!(listed_visibility(&mut s, &inner), "public", "public until set");
+    assert!(admitted(&s, &shop).contains(&inner), "imported while public");
+    let before = snapshot(&s);
+    let p = json!({ "package": inner, "visibility": "private", "expected_revision": token(&s) });
+    round_trip(&mut s, "uml.package.set", p);
+    assert_eq!(listed_visibility(&mut s, &inner), "private");
+    assert!(!admitted(&s, &shop).contains(&inner), "the resolver no longer offers it");
+    // Left out, or the one it has, it is kept with nothing changed and no step.
+    let kept = |s: &S| (snapshot(s), s.token(), s.undo_label().map(str::to_string));
+    let same = kept(&s);
+    for p in [
+        json!({ "package": inner, "expected_revision": token(&s) }),
+        json!({ "package": inner, "visibility": "private", "expected_revision": token(&s) }),
+    ] {
+        let answer = s.execute("uml.package.set", &p).unwrap().value;
+        assert_eq!((answer, kept(&s)), (json!({ "id": inner, "visibility": "private" }), same.clone()), "{p}");
+    }
+    let p = json!({ "package": inner, "visibility": "public", "expected_revision": token(&s) });
+    round_trip(&mut s, "uml.package.set", p);
+    assert!(admitted(&s, &shop).contains(&inner), "offered again");
+    assert_eq!(snapshot(&s), before, "public again, every value and id as it was");
+    // Saved and opened again, it is still private.
+    let p = json!({ "package": inner, "visibility": "private", "expected_revision": token(&s) });
+    run(&mut s, "uml.package.set", p);
+    let (tables, junctions) = tables();
+    let saved = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut back = store(1 << 20);
+    archforge_mof::rows::restore(&mut back, &saved, &tables, &junctions).unwrap();
+    assert_eq!(archforge_mof::rows::snapshot(&back, &tables, &junctions).unwrap(), saved);
+    let reopened = back.by_uuid(Uuid::parse(&inner).unwrap()).unwrap();
+    assert_eq!(archforge_uml::commands::packaged_visibility(&back, reopened), Some(archforge_uml::VisibilityKind::Private), "reopened private");
+    // Refusals.
+    let before = kept(&s);
+    let refused_choice = s.execute("uml.package.set", &json!({ "package": inner, "visibility": "package", "expected_revision": token(&s) }));
+    assert!(
+        matches!(&refused_choice, Err(EngineError::NotAChoice { key, choices }) if key == "visibility" && *choices == ["public", "private"]),
+        "{refused_choice:?}"
+    );
+    assert_eq!(kept(&s), before, "no choice: nothing changed, no undo step");
+    let at = s.token();
+    let later = archforge_engine::Revision { revision: at.revision + 1, ..at };
+    for (p, expected) in [
+        (json!({ "package": inner, "visibility": "public" }), None),
+        (json!({ "package": inner, "visibility": "public", "expected_revision": null }), None),
+        (
+            json!({ "package": inner, "visibility": "public", "expected_revision": { "history": later.history, "revision": later.revision } }),
+            Some(later),
+        ),
+    ] {
+        assert_eq!(refusal(&mut s, "uml.package.set", p.clone()).0, Some(Reason::StaleRevision { expected, current: at }), "{p}");
+    }
+    let order = run(&mut s, "uml.class.add", json!({ "package": inner, "name": "Order" }));
+    let p = json!({ "package": order, "visibility": "public", "expected_revision": token(&s) });
+    refused(&mut s, "uml.package.set", p, "is not a package");
+}
+
 /// A nested package's card on its parent's structure diagram lists and counts none of its 60
 /// classes, however many it holds.
 #[test]

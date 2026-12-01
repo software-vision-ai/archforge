@@ -10,13 +10,20 @@
 //! `element.remove` and `element.describe` (a description is a Comment the element owns,
 //! `descriptions`); a nested package removed hands what it holds up to its
 //! parent (owner decision, for every notation).
+//!
+//! A package is made public or private within its owner with `uml.package.set` (AR-607), as a
+//! classifier is with `uml.classifier.set`: UML's `PackageableElement::visibility`, the one the
+//! import resolver reads. Every element holds one, public until it is set otherwise.
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd, expected_revision};
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::{ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, enumeration, named_element, package};
+use crate::{
+    ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, VisibilityKind, enumeration, named_element, package,
+    packageable_element,
+};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
@@ -380,6 +387,35 @@ fn package_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, pkg)? }))
 }
 
+/// The visibility the packageable element `o` holds, a package or a classifier: UML's
+/// `PackageableElement::visibility`, which redefines a named element's and is read through its
+/// own property, as the import resolver reads it (AR-607). None for an element without one.
+pub fn packaged_visibility(store: &Store, o: Obj) -> Option<VisibilityKind> {
+    match store.get(o, packageable_element::VISIBILITY) {
+        Ok(Value::Enum(i)) => VisibilityKind::from_index(i),
+        _ => None,
+    }
+}
+
+/// Gives the packageable element `o` the visibility `to` (AR-607); the one it holds already is no
+/// change, so the engine keeps no undo step for it.
+pub(crate) fn set_packaged_visibility(store: &mut Store, o: Obj, to: VisibilityKind) -> Result<(), CommandError> {
+    store.set(o, packageable_element::VISIBILITY, Value::Enum(to.index())).map_err(fail)
+}
+
+/// `uml.package.set`: the package under `package` changed on the revision its caller read (AR-607):
+/// its visibility within its owner, public or private, left out kept. A change of nothing leaves
+/// no undo step. The answer gives its id and its visibility.
+fn package_set(ctx: &mut C<'_>, p: &Params) -> R {
+    expected_revision(ctx, p)?;
+    let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
+    if p.str("visibility").is_some() {
+        let to = crate::package_relationships::visibility(p)?;
+        set_packaged_visibility(ctx.doc, pkg, to)?;
+    }
+    Ok(json!({ "id": uuid_of(ctx.doc, pkg)?, "visibility": packaged_visibility(ctx.doc, pkg).map(VisibilityKind::literal) }))
+}
+
 /// Takes `obj` out of whatever holds it, so it can be put elsewhere.
 fn detach(store: &mut Store, obj: Obj) -> Result<(), CommandError> {
     if let Some((owner, prop)) = store.container(obj).map_err(fail)? {
@@ -582,7 +618,8 @@ fn association_class_move(ctx: &mut C<'_>, p: &Params) -> R {
 }
 
 /// `uml.package.list`: every package with its parent, the names of its owners from the root down
-/// as its card gives them (`path`, AR-562), its description (AR-186) and how many classes,
+/// as its card gives them (`path`, AR-562), its visibility, public or private (AR-607), its
+/// description (AR-186) and how many classes,
 /// interfaces, enumerations, data types, primitive types and association classes it holds, and
 /// UML's findings about it, read at the revision the call runs on from the thread's one findings
 /// source, which collects once for a state (400-10a2).
@@ -597,6 +634,7 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
             json!({
                 "id": uuid_of(store, pkg).unwrap_or_default(), "name": name_of(store, pkg), "parent": parent,
                 "path": crate::figures::owner_path(store, pkg),
+                "visibility": packaged_visibility(store, pkg).map(VisibilityKind::literal),
                 "description": crate::descriptions::description_of(store, pkg),
                 "classes": classes(store, pkg).len(), "interfaces": interfaces(store, pkg).len(),
                 "enumerations": enumerations(store, pkg).len(), "data_types": data_types(store, pkg).len(),
@@ -1273,6 +1311,19 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "package: string; the package's id; the package Types keeps its name while it holds the built-in types\nname: string; the new name; a package directly under the root is named Types only while there is no package Types and it holds no classifier with a built-in type's name",
             has_packages,
             package_rename
+        ),
+        cmd!(
+            "uml.package.set",
+            "Set package",
+            &["Package"],
+            None,
+            concat!(
+                "package: string; the package's id; every field left out keeps its value\n",
+                "visibility: string?, public|private; whether the package is visible outside its owner: public, as every package is until set, passes it on to what imports its owner; private keeps it to its owner; left out, kept\n",
+                "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
+            ),
+            has_packages,
+            package_set
         ),
         cmd!(
             "uml.class.add",

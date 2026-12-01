@@ -53,12 +53,14 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reaso
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, classifier_of, fail, id_of, name_of, refuse, set_name, text, uuid_of, what};
+use crate::commands::{
+    a_what, classifier_of, fail, id_of, name_of, packaged_visibility, refuse, set_name, set_packaged_visibility, text, uuid_of, what,
+};
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
-    PRIMITIVE_TYPE, PROPERTY, association, behaviored_classifier, classifier, dependency, generalization, interface_realization, package, property,
-    typed_element,
+    PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, generalization, interface_realization,
+    package, property, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -208,14 +210,27 @@ pub fn final_problem(store: &Store, c: Obj) -> Option<String> {
     Some(format!("{id} is specialized by {}; remove those generalizations (element.remove) before making it final", names.join(", ")))
 }
 
-/// `uml.classifier.set`: a classifier of any kind made final (AR-137) or leaf (AR-138) or not; a
-/// field left out keeps its value. Made final only while nothing specializes it, and leaf only
-/// while nothing redefines it, both checked before anything changes; cleared, either changes
-/// nothing else.
+/// `uml.classifier.set`: a classifier of any kind made final (AR-137) or leaf (AR-138) or not, and
+/// public or private (AR-607); a field left out keeps its value. Made final only while nothing
+/// specializes it, and leaf only while nothing redefines it, both checked before anything changes;
+/// cleared, either changes nothing else. A visibility is set only on the revision its caller read,
+/// and a built-in type keeps its own; without a visibility, the revision is checked when given.
 fn classifier_set(ctx: &mut C<'_>, p: &Params) -> R {
+    let visibility = p.str("visibility").map(|_| crate::package_relationships::visibility(p)).transpose()?;
+    if visibility.is_some() {
+        expected_revision(ctx, p)?;
+    } else {
+        expected_revision_if_given(ctx, p)?;
+    }
     let c = classifier_of(ctx.doc, p, "classifier")?;
     let final_on = p.bool("final");
     let leaf_on = p.bool("leaf");
+    if let Some(to) = visibility
+        && packaged_visibility(ctx.doc, c) != Some(to)
+        && let Some(why) = crate::members::built_in_problem(ctx.doc, c, &format!("made {}", to.literal()))
+    {
+        return Err(refuse("visibility", why));
+    }
     if final_on == Some(true)
         && !is_final(ctx.doc, c)
         && let Some(why) = final_problem(ctx.doc, c)
@@ -234,7 +249,11 @@ fn classifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some(on) = leaf_on.filter(|on| *on != is_leaf(ctx.doc, c)) {
         ctx.doc.set(c, crate::redefinable_element::IS_LEAF, Value::Bool(on)).map_err(fail)?;
     }
-    Ok(json!({ "id": uuid_of(ctx.doc, c)?, "final": is_final(ctx.doc, c), "leaf": is_leaf(ctx.doc, c) }))
+    if let Some(to) = visibility {
+        set_packaged_visibility(ctx.doc, c, to)?;
+    }
+    let visibility = packaged_visibility(ctx.doc, c).map(VisibilityKind::literal);
+    Ok(json!({ "id": uuid_of(ctx.doc, c)?, "final": is_final(ctx.doc, c), "leaf": is_leaf(ctx.doc, c), "visibility": visibility }))
 }
 
 /// The aggregation of an association's end, as an index into [`AGGREGATIONS`].
@@ -1531,7 +1550,9 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "classifier: string; the id of the class, interface, enumeration, data type, primitive type or association class; every field left out keeps its value\n",
                 "final: bool?; nothing may specialize it (UML's isFinalSpecialization, not the leaf setting): made final only while no generalization specializes it and never for a built-in type; cleared, other classifiers may specialize it again; left out, kept\n",
-                "leaf: bool?; nothing may redefine it (UML's isLeaf), written {leaf} after its name: made leaf only while nothing redefines it and never for a built-in type; cleared, it may be redefined again; left out, kept"
+                "leaf: bool?; nothing may redefine it (UML's isLeaf), written {leaf} after its name: made leaf only while nothing redefines it and never for a built-in type; cleared, it may be redefined again; left out, kept\n",
+                "visibility: string?, public|private; whether it is visible outside its owner: public, as every classifier is until set, passes it on to what imports its package; private keeps it to its owner; never changed for a built-in type; left out, kept\n",
+                "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed with visibility, refused when left out, null or not the revision the model is at; without visibility checked whenever given, and left out or null not checked"
             ),
             has_classes,
             classifier_set
