@@ -645,6 +645,18 @@ import leaves out is a problem of the package that imports: two imported members
 told apart, an imported member hidden by one the package owns, or a member whose import cannot be
 decided because the imports go round in a cycle.
 
+Select a package import, and **Properties** shows its **Importing package** and its **Imported
+package**, each by its kind and name with its path under it, as a dependency's ends read. Under
+them, **Visibility** says whether it is **Public**, a package import that passes the imported
+members on, or **Private**, a package access that keeps them to the importing package. Choose the
+other from its menu to change it, in one step you can undo; the heading of **Properties** and the
+line's keyword follow. If the change is refused, for example because the import was found held by a
+class in a file edited by hand, the reason shows under **Visibility** and nothing changes. Last come
+the problems that concern the import, such as a member it brings that the importing package's own
+member hides; click one to select the element it is about.
+
+<!-- picture: workspace-package-import light | Sales's import of Shared selected; Properties shows its Importing package Package · Sales and Imported package Package · Shared with their paths, Visibility Public, and under Problems · 1 that Shared's CurrencyConverter is hidden by Sales's own -->
+
 <!-- picture: workspace-package-default-fix light | The root's diagram with Lost and Foreign badged; Properties for Lost: Default diagram says No default diagram, with Choose… and New diagram under it, and its problem under Problems · 1 -->
 
 ### Move an element into a package

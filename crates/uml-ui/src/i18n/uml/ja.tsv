@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	この接続はすでに存在します（依存 {dependency}）。既存のリレーションシップを選択してください。
 str		This connection already exists: the package import {import}. Select the existing relationship.	この接続はすでに存在します（パッケージインポート {import}）。既存のリレーションシップを選択してください。
 str		This connection already exists: the package access {import}. Select the existing relationship.	この接続はすでに存在します（パッケージアクセス {import}）。既存のリレーションシップを選択してください。
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	インポートする側の端は{what}で、このモデルのパッケージではありません。パッケージインポートは2つのパッケージを結びます。何も変更されていません。
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	インポートされる側の端は{what}で、このモデルのパッケージではありません。パッケージインポートは2つのパッケージを結びます。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでいません。結んでいるものの中からもう一度選択してください。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでおらず、現在結んでいるものはありません。何も変更されていません。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	このマージはマージの循環を閉じてしまいます：{route}。パッケージは、直接にも他を経由しても、それ自身をマージすることはありません。何も変更されていません。
@@ -498,6 +500,8 @@ str		Add interface realization	インターフェース実現を追加
 str		Association · model	関連 · モデル
 str		Clear	クリア
 str		Client	クライアント
+str		Importing package	インポートするパッケージ
+str		Imported package	インポートされるパッケージ
 str		Composition	コンポジション
 str		Aggregation	集約
 str		Association	関連

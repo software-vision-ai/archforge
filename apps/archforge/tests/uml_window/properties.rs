@@ -1690,6 +1690,234 @@ fn a_package_relationships_header_says_import_access_or_merge() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
+/// The automation id of a package import's control `part` in Properties (400-14).
+fn import_part(part: &str) -> String {
+    format!("workspace.properties.package-import.{part}")
+}
+
+/// A model for a package import's Properties (400-14), Properties open at `panel` wide in
+/// `language`: the packages Sales and Shared, each holding a class CurrencyConverter, and Sales's
+/// public import of Shared, selected, whose CurrencyConverter Sales's own hides. Gives the harness,
+/// the import, Sales and Sales's CurrencyConverter.
+fn import_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'static, Shell>, [String; 3]) {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let [sales, shared] = ["Sales", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+    let [own, _] = [&sales, &shared]
+        .map(|package| owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": package, "name": "CurrencyConverter" })));
+    let at = h.state().session.as_ref().unwrap().token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let params = serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": revision });
+    let import = owning_path_made(&mut h, "uml.package-import.add", params);
+    h.state_mut().state.language = language.into();
+    h.state_mut().state.panel_width = panel;
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    select_dependency(&mut h, &import);
+    (h, [import, sales, own])
+}
+
+/// The words of the finding row `id`, without its mark.
+fn finding_words(h: &Harness<'static, Shell>, id: &str) -> Vec<String> {
+    lines_in(h, id).into_iter().filter(|t| t != "!").collect()
+}
+
+/// Picks the row `row` of a package import's Visibility menu, and draws the frames it starts.
+fn pick_visibility(h: &mut Harness<'static, Shell>, row: usize) {
+    let at = rect_of(h, &import_part("visibility")).center();
+    click(h, at);
+    let at = rect_of(h, &import_part(&format!("visibility.{row}"))).center();
+    click(h, at);
+    h.run();
+}
+
+/// A package import's visibility in the model.
+fn import_visibility(h: &Harness<'static, Shell>, import: &str) -> Option<archforge_uml::VisibilityKind> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let i = st.by_uuid(archforge_mof::Uuid::parse(import).unwrap()).unwrap();
+    match st.get(i, archforge_uml::package_import::VISIBILITY) {
+        Ok(archforge_mof::Value::Enum(v)) => archforge_uml::VisibilityKind::from_index(v),
+        _ => None,
+    }
+}
+
+/// A package import's Properties (400-14), in English and German, light and dark, wide and at
+/// their narrowest: its Importing and Imported package by kind and owning path, its Visibility, and
+/// the finding that names it, from UML's one source in the words the importing package's Problems
+/// say it with; a click on the finding selects that package.
+#[test]
+fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
+    let words = [
+        ("en", ["Importing package", "Imported package", "Package", "Public"], "{member} is not imported into {namespace}: it is hidden by {others}"),
+        (
+            "de",
+            ["Importierendes Paket", "Importiertes Paket", "Paket", "Öffentlich"],
+            "{member} wird nicht in {namespace} importiert: Es wird von {others} verdeckt",
+        ),
+    ];
+    for (language, [importing, imported, package, public], hidden) in words {
+        in_both_appearances(|theme| {
+            for panel in [420.0, 240.0] {
+                let (mut h, [_, sales, _]) = import_sample(theme, panel, language);
+                let root = root_name(&h);
+                let found = ids(&h);
+                for part in ["importing", "imported", "visibility", "findings", "findings.0"] {
+                    assert!(found.contains(&import_part(part)), "{language} {theme:?} {panel}: {part} in {found:?}");
+                }
+                assert!(!found.contains(&import_part("refusal")), "{language} {theme:?} {panel}: nothing refused");
+                assert!(!found.contains(&import_part("findings.1")), "{language} {theme:?} {panel}: one finding");
+                let texts = painted(&h);
+                for label in [importing, imported] {
+                    assert!(texts.iter().any(|t| t == label), "{language} {theme:?} {panel}: {label} in {texts:?}");
+                }
+                assert_eq!(lines_in(&h, &import_part("visibility")), [public.to_string()], "{language} {theme:?} {panel}");
+                for (part, name) in [("importing", "Sales"), ("imported", "Shared")] {
+                    let shown = lines_in(&h, &import_part(part));
+                    assert_eq!(shown[0], format!("{package} · {name}"), "{language} {theme:?} {panel}");
+                    assert!(shown[1].ends_with(&format!(" › {name}")), "{language} {theme:?} {panel}: {shown:?}");
+                    let panel_right = rect_of(&h, &import_part("visibility")).right();
+                    assert!(rect_of(&h, &import_part(part)).right() <= panel_right + 0.5, "{language} {theme:?} {panel}: inside the panel");
+                }
+                if panel < 300.0 {
+                    continue;
+                }
+                assert_eq!(lines_in(&h, &import_part("importing"))[1], format!("{root} › Sales"), "{language} {theme:?}");
+                // Its words wrap, whole, inside its row, and the list holds the row.
+                let said = finding_words(&h, &import_part("findings.0"));
+                let whole = hidden
+                    .replace("{member}", &format!("{root}::Shared::CurrencyConverter"))
+                    .replace("{namespace}", &format!("{root}::Sales"))
+                    .replace("{others}", &format!("{root}::Sales::CurrencyConverter"));
+                assert_eq!(said, [whole], "{language} {theme:?}");
+                assert!(rect_of(&h, &import_part("findings.0")).height() > 28.0, "{language} {theme:?}: on more than one line");
+                assert!(rect_of(&h, &import_part("findings")).bottom() >= rect_of(&h, &import_part("findings.0")).bottom(), "{language} {theme:?}");
+                // The same finding, in the same words, under the importing package's Problems.
+                let at = rect_of(&h, &import_part("findings.0")).center();
+                click(&mut h, at);
+                h.run();
+                let selected = h.state().session.as_ref().unwrap().view().selection.clone();
+                let st = h.state().session.as_ref().unwrap().doc();
+                assert_eq!(
+                    selected.iter().map(|o| st.uuid(*o).unwrap().to_string()).collect::<Vec<_>>(),
+                    std::slice::from_ref(&sales),
+                    "{language} {theme:?}"
+                );
+                assert_eq!(finding_words(&h, "workspace.properties.problem.0"), said, "{language} {theme:?}");
+            }
+            archforge_ui_egui::i18n::set_language("en");
+        });
+    }
+}
+
+/// A package import's Visibility changed in Properties (400-14), light and dark: Private makes it a
+/// package access, header and select alike, in one undo step, which brings Public back; the
+/// visibility it has already, chosen again, changes nothing.
+#[test]
+fn changing_a_package_imports_visibility_is_one_undo_step() {
+    use archforge_uml::VisibilityKind::{Private, Public};
+    in_both_appearances(|theme| {
+        let (mut h, [import, _, own]) = import_sample(theme, 420.0, "en");
+        let before = revision(&h);
+        pick_visibility(&mut h, 0);
+        assert_eq!((revision(&h), import_visibility(&h, &import)), (before, Some(Public)), "{theme:?}: Public again changes nothing");
+        pick_visibility(&mut h, 1);
+        assert_eq!(import_visibility(&h, &import), Some(Private), "{theme:?}");
+        assert_eq!(lines_in(&h, &import_part("visibility")), ["Private"], "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t == "Package access"), "{theme:?}: the header follows");
+        assert!(!ids(&h).contains(&import_part("refusal")), "{theme:?}: nothing refused");
+        let s = h.state_mut().session.as_mut().unwrap();
+        assert_eq!(s.undo_label(), Some("Set package import"), "{theme:?}");
+        s.undo().unwrap();
+        assert_eq!(s.undo_label(), Some("Add package import"), "{theme:?}: one step");
+        h.run();
+        assert_eq!(import_visibility(&h, &import), Some(Public), "{theme:?}: undone");
+        assert_eq!(lines_in(&h, &import_part("visibility")), ["Public"], "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t == "Package import"), "{theme:?}: the header follows back");
+        // Sales's class renamed, nothing hides Shared's: no finding names the import, and no list
+        // shows, though Billing's import of Common, whose Money Billing's own hides, has one.
+        assert!(ids(&h).contains(&import_part("findings")), "{theme:?}: hidden");
+        let [billing, common] = ["Billing", "Common"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+        for package in [&billing, &common] {
+            owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": package, "name": "Money" }));
+        }
+        let at = h.state().session.as_ref().unwrap().token();
+        let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let params =
+            serde_json::json!({ "importing_package": billing, "imported_package": common, "visibility": "public", "expected_revision": revision });
+        let other = owning_path_made(&mut h, "uml.package-import.add", params);
+        select_dependency(&mut h, &other);
+        assert!(ids(&h).contains(&import_part("findings.0")), "{theme:?}: Billing's import has its finding");
+        h.state_mut().session.as_mut().unwrap().execute("uml.class.rename", &serde_json::json!({ "class": own, "name": "Converter" })).unwrap();
+        select_dependency(&mut h, &import);
+        let found = ids(&h);
+        assert!(!found.iter().any(|i| i.starts_with(&import_part("findings"))), "{theme:?}: no findings in {found:?}");
+    });
+}
+
+/// A loaded package import held by a class, as no command leaves it (400-14): Properties name the
+/// class as its importing end, and a change of its visibility is refused under the select, in
+/// English and German, light and dark, with nothing changed.
+#[test]
+fn a_refused_visibility_change_is_said_under_the_select() {
+    let refused = [
+        (
+            "en",
+            "Class · Order",
+            "The importing end is a class, not a package of this model. A package import joins two packages; nothing was changed.",
+        ),
+        (
+            "de",
+            "Klasse · Order",
+            "Das importierende Ende ist eine Klasse, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.",
+        ),
+    ];
+    for (language, end, said) in refused {
+        in_both_appearances(|theme| {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let sales_id = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+            let order = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": sales_id, "name": "Order" }));
+            let (rows, import) = {
+                let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+                let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
+                archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
+                let by = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+                let (sales, order) = (by(&sales_id), by(&order));
+                let i = st.create(archforge_uml::PACKAGE_IMPORT).unwrap();
+                st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(sales)).unwrap();
+                // Package visibility, which no import takes: the select shows none.
+                let package = archforge_mof::Value::Enum(archforge_uml::VisibilityKind::Package.index());
+                st.set(i, archforge_uml::package_import::VISIBILITY, package).unwrap();
+                st.push(order, archforge_uml::namespace::PACKAGE_IMPORT, archforge_mof::Value::Ref(i)).unwrap();
+                let import = st.uuid(i).unwrap().to_string();
+                (archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap(), import)
+            };
+            h.state_mut().open_project(archforge_ui_egui::Opened {
+                name: "Commerce platform".into(),
+                path: "/tmp/Held by a class.archforge".into(),
+                model: Some(std::sync::Arc::new(rows)),
+                ..Default::default()
+            });
+            h.run();
+            h.state_mut().state.language = language.into();
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            select_dependency(&mut h, &import);
+            assert_eq!(lines_in(&h, &import_part("importing"))[0], end, "{language} {theme:?}");
+            let shown = lines_in(&h, &import_part("visibility"));
+            assert!(shown.concat().is_empty(), "{language} {theme:?}: neither public nor private: {shown:?}");
+            let before = revision(&h);
+            pick_visibility(&mut h, 1);
+            assert!(ids(&h).contains(&import_part("refusal")), "{language} {theme:?}: the refusal's id");
+            let shown = lines_in(&h, &import_part("refusal"));
+            assert!(shown.iter().any(|t| t == said), "{language} {theme:?}: {shown:?}");
+            assert_eq!(import_visibility(&h, &import), Some(archforge_uml::VisibilityKind::Package), "{language} {theme:?}: nothing changed");
+            assert_eq!(revision(&h), before, "{language} {theme:?}: no step");
+            // The refusal goes once the selection moves on, and stays gone on the way back.
+            select_dependency(&mut h, &sales_id);
+            select_dependency(&mut h, &import);
+            assert!(!ids(&h).contains(&import_part("refusal")), "{language} {theme:?}: the refusal went with the selection");
+            archforge_ui_egui::i18n::set_language("en");
+        });
+    }
+}
+
 /// A model for a dependency's Properties (R1), Properties open at `panel` wide: the packages Sales,
 /// Shared and Legacy under the root, and a class CurrencyConverter in both Shared and Legacy; the
 /// dependency of Sales on Shared's CurrencyConverter, and of that class on Legacy's namesake. Gives

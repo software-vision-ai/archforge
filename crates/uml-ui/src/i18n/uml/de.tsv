@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Diese Verbindung besteht bereits: die Abhängigkeit {dependency}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketimport {import}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketzugriff {import}. Wählen Sie die bestehende Beziehung aus.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	Das importierende Ende ist {what}, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	Das importierte Ende ist {what}, kein Paket dieses Modells. Ein Paketimport verbindet zwei Pakete; es wurde nichts geändert.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr. Wählen Sie erneut unter denen, die sie verbinden. Es wurde nichts geändert.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr, und keine andere tut es jetzt. Es wurde nichts geändert.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: {route}. Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert.
@@ -498,6 +500,8 @@ str		Add interface realization	Schnittstellenrealisierung hinzufügen
 str		Association · model	Assoziation · Modell
 str		Clear	Leeren
 str		Client	Client
+str		Importing package	Importierendes Paket
+str		Imported package	Importiertes Paket
 str		Composition	Komposition
 str		Aggregation	Aggregation
 str		Association	Assoziation

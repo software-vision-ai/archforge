@@ -39,6 +39,8 @@ str		{package} has another element's diagram as its default, so that diagram sta
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Esta ligação já existe: a dependência {dependency}. Selecione a relação existente.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Esta ligação já existe: a importação de pacote {import}. Selecione a relação existente.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Esta ligação já existe: o acesso a pacote {import}. Selecione a relação existente.
+str		The importing end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	A extremidade importadora é {what}, não um pacote deste modelo. Uma importação de pacote liga dois pacotes; nada foi alterado.
+str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	A extremidade importada é {what}, não um pacote deste modelo. Uma importação de pacote liga dois pacotes; nada foi alterado.
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	A relação escolhida não liga estes dois elementos, ou já não os liga. Escolha novamente entre as que os ligam. Nada foi alterado.
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	A relação escolhida não liga estes dois elementos, ou já não os liga, e nenhuma os liga agora. Nada foi alterado.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	Esta fusão fecharia um ciclo de fusões: {route}. Um pacote nunca se funde consigo próprio, nem diretamente nem através de outros. Nada foi alterado.
@@ -498,6 +500,8 @@ str		Add interface realization	Adicionar realização de interface
 str		Association · model	Associação · modelo
 str		Clear	Limpar
 str		Client	Cliente
+str		Importing package	Pacote importador
+str		Imported package	Pacote importado
 str		Composition	Composição
 str		Aggregation	Agregação
 str		Association	Associação
