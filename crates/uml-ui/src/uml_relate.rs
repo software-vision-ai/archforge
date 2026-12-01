@@ -562,7 +562,7 @@ fn choose_among(
 
 /// A dependency `uml.dependency.add` gives as a candidate, as the chooser's row shows it: its name,
 /// or Unnamed dependency with the end of its id, which tells unnamed ones apart; its client and
-/// supplier by their owning paths; whether the diagram shows it. A dependency has no detail.
+/// supplier by their owning paths. A dependency has no detail.
 fn candidate(store: &Store, c: &serde_json::Value) -> Option<Candidate> {
     let id = Uuid::parse(c.get("id")?.as_str()?)?;
     let name = c.get("name")?.as_str()?;
@@ -572,7 +572,8 @@ fn candidate(store: &Store, c: &serde_json::Value) -> Option<Candidate> {
         Some(End { label, parts: end_parts(store, end) })
     };
     let ends = [end("client", tr("Client"))?, end("supplier", tr("Supplier"))?];
-    Some(Candidate { id, name, ends, detail: Vec::new(), shown: c.get("shown")?.as_bool()? })
+    // Whether the diagram shows it the chooser reads from the diagram itself, as it draws.
+    Some(Candidate { id, name, ends, detail: Vec::new(), shown: false })
 }
 
 /// A dependency without a name, as the chooser names it: Unnamed dependency and the last eight
@@ -586,15 +587,26 @@ fn unnamed(id: Uuid) -> String {
 /// The choice of `chosen` in the canvas's chooser `chooser` among the dependencies that join the
 /// elements of its two nodes ([`reused`]), checked again as `uml.dependency.add` reuses it with its
 /// line on the chooser's diagram: the diagram showing it, it is selected with nothing changed;
-/// else its line alone is added, one undo step. One deleted or reconnected since is never swapped
-/// for another: refused, the chooser opens again over those that join the two now, saying why, or,
-/// with none left, the canvas says why.
+/// else its line alone is added, one undo step. What its row said choosing would do must still
+/// hold: a line taken off or added since makes the chooser open again over those that join the two
+/// now, saying so, with nothing done. One deleted or reconnected since is never swapped for
+/// another: refused, the chooser opens again likewise, saying why, or, with none left, the canvas
+/// says why.
 pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
     let kind = Relate::Dependency;
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
     // The chooser shows only while both its nodes are on its diagram, so both have their ends.
     let (Some(from), Some(to)) = (end_of_node(kind, store, chooser.source), end_of_node(kind, store, chooser.target)) else { return };
+    let said = chooser.candidates.iter().find(|c| c.id == chosen).map(|c| c.shown);
+    let d = store.by_uuid(chooser.diagram);
+    let shown =
+        store.by_uuid(chosen).filter(|r| store.is_alive(*r)).zip(d).map(|(r, d)| !archforge_diagram::commands::edges_showing(store, d, r).is_empty());
+    if shown.is_some() && said.is_some() && shown != said {
+        let why = tr("The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.");
+        refresh(cx, chooser, (from, to), why);
+        return;
+    }
     let (Ok(client), Ok(supplier)) = (store.uuid(from), store.uuid(to)) else { return };
     let (cmd, mut params, label) = kind.command(client, supplier);
     if let Some(fields) = params.as_object_mut() {
@@ -604,8 +616,13 @@ pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
     }
     let Err(e) = session.batch(&tr(label), |b| b.execute(cmd, &params).map(|_| ())) else { return };
     let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
+    refresh(cx, chooser, (from, to), why);
+}
+
+/// Opens the chooser `chooser` again over the dependencies that join `from` to `to` now, saying
+/// `why` above them; with none left, it stays closed and the canvas says `why`.
+fn refresh(cx: &mut Ctx, chooser: Chooser, (from, to): (Obj, Obj), why: String) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let Some(d) = store.by_uuid(chooser.diagram) else { return };
     let now = archforge_uml::matches::existing_matches(store, archforge_uml::matches::Kind::Dependency, from, to);
     if now.is_empty() {
         cx.canvas.notice = Some(why);
@@ -613,12 +630,7 @@ pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
     }
     let candidates: Vec<serde_json::Value> = now
         .into_iter()
-        .filter_map(|r| {
-            let mut c = archforge_uml::matches::candidate_json(store, archforge_uml::matches::Kind::Dependency, r, ["client", "supplier"]).ok()?;
-            let shown = !archforge_diagram::commands::edges_showing(store, d, r).is_empty();
-            c.as_object_mut()?.insert("shown".to_string(), json!(shown));
-            Some(c)
-        })
+        .filter_map(|r| archforge_uml::matches::candidate_json(store, archforge_uml::matches::Kind::Dependency, r, ["client", "supplier"]).ok())
         .collect();
     let at = (chooser.diagram, chooser.source, chooser.target);
     choose_among(cx, &candidates, at, chooser.restore, Some(why));

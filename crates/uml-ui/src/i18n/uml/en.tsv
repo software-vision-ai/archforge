@@ -46,6 +46,7 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.
 str		Choose existing dependency	Choose existing dependency
 str		Unnamed dependency · {id}	Unnamed dependency · {id}
+str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.
 str		No package is given. Give its id.	No package is given. Give its id.
 str		{name} is not a package.	{name} is not a package.
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.

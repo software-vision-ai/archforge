@@ -47,6 +47,7 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} 包含 {merged}，而包不能合并它所包含的包。请选择 {receiving} 之外的包。未做任何更改。
 str		Choose existing dependency	选择现有依赖
 str		Unnamed dependency · {id}	未命名依赖 · {id}
+str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	列表打开期间图已更改，因此重新显示选择每一项的效果。未做任何更改。
 str		No package is given. Give its id.	未给出包。请给出其 ID。
 str		{name} is not a package.	{name} 不是包。
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} 不是 {package} 的图。请选择它自己的一个UML结构图作为默认图。

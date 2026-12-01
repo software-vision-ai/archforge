@@ -5425,8 +5425,9 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
 /// their paths, and Select for the one the diagram shows, Add to diagram for the rest, which each
 /// row's accessible name says too. Escape and a press outside close it with nothing added, the
 /// selection put back and the press taking nothing; Add to diagram adds that one's line alone, one
-/// undo step; Select selects with nothing changed. One reconnected or deleted since the list
-/// opened is never swapped for another: the list comes back without it and says why, and with none
+/// undo step; Select selects with nothing changed. A line taken off while it is open turns that
+/// row's Select into Add to diagram, and a Select no longer true when chosen refreshes the list.
+/// One reconnected or deleted since the list opened is never swapped for another: the list comes back without it and says why, and with none
 /// left, the canvas says so. In light and dark, in English and German.
 #[test]
 fn several_dependencies_drawn_again_are_offered_to_choose_one() {
@@ -5526,6 +5527,43 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         let at = row(&h, uses);
         click(&mut h, at);
         assert_eq!((offered(&h), state(&h)), (None, (vec![uses], before.1, before.2, before.3)), "{theme:?}: uses selected");
+        // The line of uses taken off while the list is open: its row says Add to diagram now, and
+        // choosing it adds the line back, one undo step.
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let edge = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let (d, u) = (st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), st.by_uuid(uses).unwrap());
+            st.uuid(archforge_diagram::commands::edges_showing(st, d, u)[0]).unwrap().to_string()
+        };
+        archforge_ui_egui::testing::run(h.state_mut(), "diagram.disconnect", serde_json::json!({ "edge": edge })).unwrap();
+        h.run();
+        let what = format!("{theme:?}: uses's line taken off while open");
+        let said = h.state().canvas.reuse.as_ref().unwrap().candidates.iter().find(|c| c.id == uses).map(|c| c.action());
+        assert_eq!(said.as_deref(), Some("Add to diagram"), "{what}");
+        assert!(!painted(&h).iter().any(|t| t == "Select"), "{what}: no row says Select");
+        let gone = state(&h);
+        let at = row(&h, uses);
+        click(&mut h, at);
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!((state(&h).0, state(&h).3, s.undo_label()), (vec![uses], gone.3 + 1, Some("Add dependency")), "{what}: its line added back");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        // Chosen as Select once its line is gone, as only a list not drawn since could say, it is
+        // not acted on: the list comes back, saying the diagram changed.
+        relate_from(&mut h, Relate::Dependency, from, to);
+        let mut stale = h.state_mut().canvas.reuse.take().unwrap();
+        stale.candidates.iter_mut().filter(|c| c.id == uses).for_each(|c| c.shown = true);
+        let was = state(&h);
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::kinds::DiagramKind::reuse(&uml_ui::UmlKind, cx, stale, uses));
+        h.run();
+        let changed = "The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.";
+        let open = h.state().canvas.reuse.clone();
+        assert_eq!(open.as_ref().and_then(|c| c.reason.as_deref()), Some(changed), "{theme:?}: a Select no longer true refreshes the list");
+        assert_eq!(open.map(|c| c.candidates.iter().find(|c| c.id == uses).map(|c| c.shown)), Some(Some(false)), "{theme:?}");
+        assert_eq!(state(&h), was, "{theme:?}: nothing done");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
         // In German, in the catalogues' words.
         h.state_mut().state.language = "de".into();
         relate_from(&mut h, Relate::Dependency, from, to);

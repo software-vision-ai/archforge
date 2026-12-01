@@ -6,8 +6,10 @@
 //! diagram, which its accessible name says too. Each text keeps to one line, a name cut at its end
 //! and a path from its front so the element it names shows, the whole row its tooltip and its
 //! accessible name, as a read-only path field does (`crate::panels::path_field_cx`). The chooser
-//! keeps inside the canvas, its rows scrolling with the wheel as a menu's do
-//! (`crate::panels::State::menu_scroll`). A choice goes to the diagram's kind
+//! keeps inside the canvas, no wider than it, its body scrolling with the wheel as a panel's does,
+//! title and reason with the rows, its offset kept as a menu's is
+//! (`crate::panels::State::menu_scroll`). What choosing a candidate does is read from the diagram
+//! each frame, so a line taken off or added while it is open changes its row's action. A choice goes to the diagram's kind
 //! ([`crate::kinds::DiagramKind::reuse`]), which checks it again and may open the chooser anew, its
 //! list refreshed with the reason. Escape or a press outside it closes it, nothing added and the
 //! selection as it was when it opened.
@@ -115,7 +117,8 @@ fn row_height(c: &Candidate) -> f32 {
 }
 
 /// Draws the open chooser of `cx.canvas` over the canvas `r` seen through `view`, beside its target
-/// node and inside the canvas, and reads it: the wheel over it scrolls its rows; a row clicked takes
+/// node and inside the canvas, as wide as the canvas lets it be, each row's action following the
+/// diagram as it is now, and reads it: the wheel over it scrolls its body; a row clicked takes
 /// the chooser out and gives it with that row's candidate, for the diagram's kind to choose; Escape
 /// or a press outside it closes it and restores the selection it opened over, the press then taking
 /// nothing on the canvas. It closes as well, with no selection restored, once the canvas shows
@@ -123,7 +126,9 @@ fn row_height(c: &Candidate) -> f32 {
 pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Option<(Chooser, Uuid)> {
     let c = cx.canvas.reuse.as_ref()?;
     // Both nodes still on the diagram the canvas shows; the chooser stands beside the target's.
-    let node = cx.session.as_ref().filter(|_| cx.canvas.active == Some(c.diagram)).and_then(|s| {
+    // What choosing each candidate does follows the diagram as it is now: a line taken off or
+    // added while the chooser is open changes Select to Add to diagram, or back.
+    let now = cx.session.as_ref().filter(|_| cx.canvas.active == Some(c.diagram)).and_then(|s| {
         let st = s.doc();
         let d = st.by_uuid(c.diagram)?;
         let on = |id: Uuid| {
@@ -131,19 +136,27 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
                 st.is_alive(*n) && st.class_of(*n).ok() == Some(archforge_diagram::NODE) && archforge_diagram::diagram_of(st, *n) == Some(d)
             })
         };
-        on(c.source).and(on(c.target)).map(|n| view.rect(&archforge_diagram::grid::bounds_of(st, n)))
+        let node = on(c.source).and(on(c.target)).map(|n| view.rect(&archforge_diagram::grid::bounds_of(st, n)))?;
+        Some((node, c.candidates.iter().map(|c| shows(st, d, c.id)).collect::<Vec<bool>>()))
     });
-    let Some(node) = node else {
+    let Some((node, shown)) = now else {
         end(cx);
         return None;
     };
+    if let Some(open) = cx.canvas.reuse.as_mut() {
+        open.candidates.iter_mut().zip(shown).for_each(|(c, shown)| c.shown = shown);
+    }
+    let c = cx.canvas.reuse.as_ref()?;
     let paint = ui.painter().clone();
-    let reason = c.reason.as_ref().map(|why| ux::galley_rows(&paint, why, types::SMALL, p.warning, Some(WIDTH - 32.0), REASON_ROWS));
+    // As wide as the canvas lets it be; its texts are cut to that width.
+    let width = WIDTH.min(r.width() - 16.0).max(0.0);
+    let reason = c.reason.as_ref().map(|why| ux::galley_rows(&paint, why, types::SMALL, p.warning, Some((width - 32.0).max(0.0)), REASON_ROWS));
     let reason_height = reason.as_ref().map_or(0.0, |g| g.size().y + 8.0);
-    let full: f32 = c.candidates.iter().map(row_height).sum();
-    // Kept inside the canvas: a list longer than it has room for scrolls.
-    let head = HEAD + reason_height;
-    let size = vec2(WIDTH, (head + full + 8.0).min((r.height() - 16.0).max(head + 8.0)));
+    let rows_height: f32 = c.candidates.iter().map(row_height).sum();
+    // Kept inside the canvas: longer than it has room for, its whole body scrolls, title and reason
+    // with the rows, as a panel's body does, so a short canvas still shows rows to reach.
+    let full = HEAD + reason_height + rows_height + 8.0;
+    let size = vec2(width, full.min((r.height() - 16.0).max(0.0)));
     // Beside the target node, on its right where the canvas has room, else on its left.
     let right = node.right() + 12.0;
     let x = if right + size.x <= r.right() - 8.0 { right } else { node.left() - 12.0 - size.x };
@@ -156,31 +169,33 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
     ux::shadow(&paint, m, 10.0, p.shadow);
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    ux::text(&paint, m.min + vec2(16.0, 12.0), &c.title, types::UI_STRONG, p.text, Some(WIDTH - 32.0));
-    if let Some(g) = reason {
-        paint.galley(pos2(m.left() + 16.0, m.top() + HEAD), g, p.warning.into());
-    }
-    // The rows' area, as far as they scroll: the wheel over the chooser moves them.
-    let area = Rect::from_min_max(pos2(m.left(), m.top() + head), pos2(m.right(), m.bottom() - 8.0));
-    let most = (full - area.height()).max(0.0);
+    // The wheel over the chooser scrolls its body.
+    let most = (full - m.height()).max(0.0);
     let mut offset = cx.panels.menu_scroll.as_ref().filter(|(of, _)| of == ID).map_or(0.0, |(_, o)| *o);
     if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
         offset -= ui.input(|i| i.smooth_scroll_delta.y);
     }
     let offset = offset.clamp(0.0, most);
     cx.panels.menu_scroll = Some((ID.to_string(), offset));
+    let area = m;
     let rows_paint = paint.with_clip_rect(area);
+    let top = m.top() - offset;
+    ux::text(&rows_paint, pos2(m.left() + 16.0, top + 12.0), &c.title, types::UI_STRONG, p.text, Some((width - 32.0).max(0.0)));
+    if let Some(g) = reason {
+        rows_paint.galley(pos2(m.left() + 16.0, top + HEAD), g, p.warning.into());
+    }
     let label_width = c
         .candidates
         .iter()
         .flat_map(|c| &c.ends)
         .map(|e| ux::galley(&paint, &e.label, types::SMALL, p.text_secondary, None).size().x)
         .fold(0.0, f32::max)
-        .min(LABEL_MOST);
+        .min(LABEL_MOST)
+        .min((width - 32.0).max(0.0) / 3.0);
     let mut chosen = None;
-    let mut top = area.top() - offset;
+    let mut top = top + HEAD + reason_height;
     for candidate in &c.candidates {
-        let row = Rect::from_min_size(pos2(m.left() + 8.0, top), vec2(WIDTH - 16.0, row_height(candidate)));
+        let row = Rect::from_min_size(pos2(m.left() + 8.0, top), vec2((width - 16.0).max(0.0), row_height(candidate)));
         top = row.bottom();
         // Only a row in sight is listed and takes a press, and only where it shows.
         if !row.intersects(area) {
@@ -193,7 +208,8 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
         if resp.hovered() {
             rows_paint.rect_filled(row, 6.0, p.page);
         }
-        let action = ux::galley(&rows_paint, &candidate.action(), types::SMALL_STRONG, p.accent, None);
+        // The action takes at most half the row, the name the rest.
+        let action = ux::galley(&rows_paint, &candidate.action(), types::SMALL_STRONG, p.accent, Some((row.width() - 16.0).max(0.0) / 2.0));
         let name_width = (row.width() - 16.0 - action.size().x - 12.0).max(0.0);
         ux::text(&rows_paint, row.min + vec2(8.0, 8.0), &candidate.name, types::UI_STRONG, p.text, Some(name_width));
         rows_paint.galley(pos2(row.right() - 8.0 - action.size().x, row.top() + 9.0), action, p.accent.into());
@@ -202,7 +218,16 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
         for end in &candidate.ends {
             ux::text_mid(&rows_paint, row.left() + 8.0, line, &end.label, types::SMALL, p.text_secondary, Some(label_width));
             let sep = crate::panels::PATH_SEP;
-            ux::text_mid_front(&rows_paint, path_left, line, &end.parts, sep, types::SMALL, p.text_secondary, row.right() - 8.0 - path_left);
+            ux::text_mid_front(
+                &rows_paint,
+                path_left,
+                line,
+                &end.parts,
+                sep,
+                types::SMALL,
+                p.text_secondary,
+                (row.right() - 8.0 - path_left).max(0.0),
+            );
             line += LINE;
         }
         for text in &candidate.detail {
@@ -225,6 +250,11 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
         cx.canvas.dismissing |= outside;
     }
     None
+}
+
+/// Whether the diagram `d` shows the relationship `id`, by a line of its own.
+fn shows(store: &archforge_mof::Store, d: archforge_mof::Obj, id: Uuid) -> bool {
+    store.by_uuid(id).is_some_and(|r| store.is_alive(r) && !archforge_diagram::commands::edges_showing(store, d, r).is_empty())
 }
 
 /// Ends the open chooser of `cx.canvas` and its rows' scrolling, so the next opens at its top.

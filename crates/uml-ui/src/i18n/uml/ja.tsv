@@ -47,6 +47,7 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} は {merged} を含んでいます。パッケージは、それが含むパッケージをマージできません。{receiving} の外にあるパッケージを選択してください。何も変更されていません。
 str		Choose existing dependency	既存の依存を選択
 str		Unnamed dependency · {id}	名前のない依存 · {id}
+str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	リストを開いている間に図が変更されたため、それぞれを選んだときの動作を表示し直しました。何も変更されていません。
 str		No package is given. Give its id.	パッケージが指定されていません。その ID を指定してください。
 str		{name} is not a package.	{name} はパッケージではありません。
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} は {package} の図ではありません。このパッケージ自身のUML構造図のいずれかを既定の図として選んでください。
