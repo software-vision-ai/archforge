@@ -621,11 +621,14 @@ fn the_error_tail_is_capped_and_carried_by_the_exit_error() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// An interrupt reaches the runtime as SIGINT and leaves it running for the next turn.
+/// An interrupt reaches the runtime as SIGINT and leaves it running for the next turn. The fake
+/// waits in a loop of built-ins, never starting a program: macOS's `/bin/sh` now and then loses a
+/// trapped SIGINT while it runs programs in a loop (`a_refused_stop_request_falls_back_to_sigint` in
+/// `tests/claude.rs` says more).
 #[test]
 fn an_interrupt_stops_the_turn_and_the_runtime_stays_up() {
     let base = scratch("sigint");
-    let (runtime, folder) = claude(&base, "trap 'echo interrupted' INT; echo ready; while :; do /bin/sleep 0.05; done");
+    let (runtime, folder) = claude(&base, "trap 'echo interrupted' INT; echo ready; while :; do :; done");
     let mut process = spawn(&runtime, &folder, SpawnRequest::default()).unwrap();
     assert_eq!(next_line(&process), "ready");
     process.interrupt().unwrap();
