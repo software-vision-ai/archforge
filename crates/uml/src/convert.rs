@@ -447,7 +447,7 @@ fn extends(store: &Store, stereotype: Obj, target: ClassId) -> bool {
     let u = store.universe();
     profiles::extensions(store, stereotype).into_iter().any(|e| {
         let name = crate::commands::name_of(store, e.metaclass);
-        u.classes().any(|c| c.metamodel() == crate::INDEX && u.class_name(c) == name && u.conforms(target, TypeRef::Class(c)))
+        u.classes().any(|c| u.class_name(c) == name && u.conforms(target, TypeRef::Class(c)))
     })
 }
 

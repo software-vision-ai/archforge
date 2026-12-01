@@ -472,6 +472,7 @@ fn the_original_line_is_kept_with_its_route_and_style_and_its_name_label_removed
     );
     assert_eq!(lines[1]["diagram"].as_str(), Some(d.original_only.as_str()));
     assert_eq!(lines[1]["removed_labels"], json!([]), "no label on that line");
+    assert_eq!(out["references"], json!([]), "a line is no reference; the lines are the appearances");
 
     let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
     let rows = per_diagram(&out["appearances"]);
@@ -737,6 +738,7 @@ fn a_stereotype_is_kept_where_it_extends_the_new_kind_and_refused_where_not() {
     let mut s = over(st);
     let out = preview(&mut s, &m.dependency, to("package_import"));
     assert_eq!(out["applications"], json!([{ "application": order, "stereotype": tracked, "name": "Tracked", "joins": null }]));
+    assert_eq!(out["references"], json!([]), "an application's link is no reference; the applications list it");
     let mut st = read_back(&s);
     move_application(&mut st, &port, &m.dependency);
     let mut s = over(st);
