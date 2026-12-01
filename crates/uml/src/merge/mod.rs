@@ -23,10 +23,13 @@
 //! provenance: what contributes to it and the merges each contribution comes by. [`general`]
 //! checks the general rules C4, exact copies compared structurally, and C5, a merge valid only when
 //! every rule it needs holds.
+//! [`transformations`] makes the results by T1–T4: copies of what has no match, exact copies kept
+//! once, matches combined, and every reference inside the result rewritten to point at the results.
 
 pub mod contributions;
 pub mod general;
 pub mod matching;
+pub mod transformations;
 
 use archforge_mof::Uuid;
 

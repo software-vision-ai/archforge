@@ -37,8 +37,7 @@ const SPECIALISED: [ClassId; 9] = [PACKAGE, CLASS, DATA_TYPE, PROPERTY, ASSOCIAT
 /// both. The pairs go in the result's order, its receiving elements before its merged ones; a
 /// violation names a receiving element first, and two of one side by path, then by UUID.
 pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
-    let general =
-        matched.iter().filter(|result| !SPECIALISED.iter().any(|&family| store.universe().conforms(result.metatype, TypeRef::Class(family))));
+    let general = matched.iter().filter(|result| !specialised(store, result.metatype));
     for result in general {
         let sides = result.receiving.iter().map(|&uuid| (true, uuid)).chain(result.merged.iter().map(|&uuid| (false, uuid)));
         let elements = sides
@@ -53,6 +52,12 @@ pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluat
         }
     }
     Ok(())
+}
+
+/// Whether `metatype` is one of [`SPECIALISED`] or a kind of one, whose matches have merge rules
+/// of their own.
+pub(super) fn specialised(store: &Store, metatype: ClassId) -> bool {
+    SPECIALISED.iter().any(|&family| store.universe().conforms(metatype, TypeRef::Class(family)))
 }
 
 /// Records `merge.general.C4` about `first` and `second`, each `(receiving, uuid, element)`, of one

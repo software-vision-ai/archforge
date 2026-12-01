@@ -1,0 +1,164 @@
+//! The general merge transformations T1–T4 (UML 2.5.1 §12.2.3.3; design, "General merge T1–T4"):
+//! how each result of a receiving package's merges is made, and where the references inside the
+//! result point.
+//!
+//! T1: an element without a match, receiving or merged, is copied into the result with what it
+//! owns. T2: elements that match outside the metatypes with merge rules of their own are exact
+//! copies (C4 compares every two of them), so the result is the receiving element, or, with none,
+//! the copies' values, read from the first by UUID. T3: matching elements of a metatype with rules
+//! of its own are one result, which those rules combine. Every result is keyed by the contribution
+//! graph's structural key, with each element it is made of as a source, and traced by its
+//! provenance: nothing is keyed or traced a second time.
+//!
+//! T4: every reference held by a result's sources, or by what they own, is rewritten by its target:
+//! to the key of the result the target is a source of; a merged package to the receiving package,
+//! the results' context, which has no key, and the receiving package to itself; and a target
+//! outside the receiving package and the packages it merges to the authored target itself. A target
+//! held inside a result's element without a result of its own, such as a member, a nested
+//! classifier or a merge, has no rewrite here: the rules of its owner's metatype key it.
+//!
+//! The answer is the same in whatever order the store holds, adds or walks things: each object is
+//! walked once and each target looked up once, by UUID. Each object walked, each reference read and
+//! each step up from a target to its holders spends one unit of the evaluation's budget, and
+//! reaching its cap fails the evaluation. Nothing in the store is changed: the result is a value
+//! built from it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use archforge_mof::{Obj, Store, Uuid, Value};
+
+use super::Evaluation;
+use super::contributions::{Contributions, contributions};
+use super::general::specialised;
+use super::matching::MatchingError;
+use crate::effective::LocalKey;
+
+/// How a result is made from its elements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    /// T1: the one element, without a match, copied with what it owns.
+    Copied(Uuid),
+    /// T2: exact copies, whose values the result takes from this one: the receiving element, or
+    /// with none the first merged one by UUID.
+    Kept(Uuid),
+    /// T3: matching elements combined by their metatype's rules.
+    Combined,
+}
+
+/// Where a reference inside the result points.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The result its authored target is a source of.
+    Result(Arc<LocalKey>),
+    /// An authored element: the target itself outside the merge, or the receiving package.
+    Authored(Uuid),
+}
+
+/// The transformed merges of one receiving package: the contribution graph; how each of its results
+/// is made, by the graph's index (none for the receiving package, the results' context); and the
+/// rewrite of each reference target met inside the result, by the target's UUID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transformed {
+    pub contributions: Contributions,
+    pub made: Vec<Option<Made>>,
+    pub rewrites: BTreeMap<Uuid, Target>,
+}
+
+/// The transformed merges of `receiving`, read at the evaluation's revision. Findings of the
+/// matching go into `evaluation`, which every step spends from.
+pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<Transformed, MatchingError> {
+    let graph = contributions(store, receiving, evaluation)?;
+    let (mut sources, mut made) = (BTreeMap::new(), Vec::with_capacity(graph.matched.len()));
+    for (result, key) in graph.matched.iter().zip(&graph.keys) {
+        let Some(key) = key else {
+            made.push(None);
+            continue;
+        };
+        let elements: Vec<Uuid> = result.receiving.iter().chain(&result.merged).copied().collect();
+        sources.extend(elements.iter().map(|&uuid| (uuid, Arc::clone(key))));
+        made.push(match elements.as_slice() {
+            [only] => Some(Made::Copied(*only)),
+            [first, ..] if !specialised(store, result.metatype) => Some(Made::Kept(*first)),
+            _ => Some(Made::Combined),
+        });
+    }
+    let context = graph.matched.first().map(|root| root.receiving.iter().chain(&root.merged).copied().collect()).unwrap_or_default();
+    let mut rewrite = Rewrite { store, sources, context, receiving: store.uuid(receiving)?, found: BTreeMap::new() };
+    let (mut seen, mut work) = (BTreeSet::new(), Vec::new());
+    for &uuid in rewrite.sources.keys() {
+        work.push(store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?);
+    }
+    while let Some(at) = work.pop() {
+        if seen.insert(at) {
+            rewrite.walk(at, &mut work, evaluation)?;
+        }
+    }
+    let rewrites = rewrite.found.into_iter().filter_map(|(uuid, target)| target.map(|target| (uuid, target))).collect();
+    Ok(Transformed { contributions: graph, made, rewrites })
+}
+
+/// The rewrite under way: each result's sources with its key, the receiving package and the
+/// packages it merges, and each target looked up so far with its rewrite, none for one held inside
+/// a result's element.
+struct Rewrite<'s> {
+    store: &'s Store,
+    sources: BTreeMap<Uuid, Arc<LocalKey>>,
+    context: BTreeSet<Uuid>,
+    receiving: Uuid,
+    found: BTreeMap<Uuid, Option<Target>>,
+}
+
+impl Rewrite<'_> {
+    /// Walks `at`, one unit: what it owns goes on `work`, and each target it refers to, one unit
+    /// each, is looked up. The reference to its owner is where it sits, not a reference it holds.
+    fn walk(&mut self, at: Obj, work: &mut Vec<Obj>, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+        evaluation.spend(1)?;
+        let (store, universe) = (self.store, self.store.universe());
+        let stored = universe.info(store.class_of(at)?).into_iter().flat_map(|info| &info.stored);
+        for (prop, p) in stored.filter_map(|&prop| universe.prop(prop).map(|p| (prop, p))) {
+            if p.opposite.and_then(|o| universe.prop(o)).is_some_and(|o| o.is_composite) {
+                continue;
+            }
+            let values = if p.is_many() { store.list(at, prop)? } else { vec![store.get(at, prop)?] };
+            for target in values.iter().filter_map(Value::as_ref) {
+                if p.is_composite {
+                    work.push(target);
+                } else {
+                    evaluation.spend(1)?;
+                    self.look_up(target, evaluation)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds the rewrite of `target` once, as the module says: a step up to each of its holders,
+    /// one unit each, finds whether it is held inside the merge.
+    fn look_up(&mut self, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+        let uuid = self.store.uuid(target)?;
+        if self.found.contains_key(&uuid) {
+            return Ok(());
+        }
+        let rewrite = if let Some(key) = self.sources.get(&uuid) {
+            Some(Target::Result(Arc::clone(key)))
+        } else if self.context.contains(&uuid) {
+            Some(Target::Authored(self.receiving))
+        } else {
+            let mut at = target;
+            let mut outside = true;
+            while let Some((holder, _)) = self.store.container(at)? {
+                evaluation.spend(1)?;
+                let held = self.store.uuid(holder)?;
+                if self.sources.contains_key(&held) || self.context.contains(&held) {
+                    outside = false;
+                    break;
+                }
+                at = holder;
+            }
+            outside.then_some(Target::Authored(uuid))
+        };
+        self.found.insert(uuid, rewrite);
+        Ok(())
+    }
+}
