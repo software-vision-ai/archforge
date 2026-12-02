@@ -22,7 +22,13 @@
 //! cycle excludes rather than picking the first one visited; a cycle without one stable answer
 //! leaves its candidates unresolved, downstream too; settling a cycle spends from the request's
 //! budget, up to its cap and one past it.
-#![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+//!
+//! The import table through the commands (400-16): public and private imports, a private one made
+//! public, two distinct Orders, one identity reached twice, an owned conflict, an import and a
+//! package removed; a cycle that converges and one left unresolved; ElementImport precedence over
+//! an import made by command. Undo and Redo give back each point exactly, and each point saved as
+//! rows and opened again holds the same.
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{RouteEdge, RouteKind};
@@ -42,13 +48,18 @@ fn id(n: u8) -> Uuid {
 
 /// An empty store of the core, the diagrams and UML.
 fn bare() -> Store {
+    with_ids(Box::new(|| Uuid([0; 16])))
+}
+
+/// An empty store of the core, the diagrams and UML, its new elements' ids from `ids`.
+fn with_ids(ids: Box<dyn FnMut() -> Uuid + Send>) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
         .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
         .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
         .and_then(archforge_diagram::with_slabs)
         .unwrap();
-    Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
+    Store::new(universe, Box::new(slabs), ids)
 }
 
 /// The visibility `public` or private as stored.
@@ -789,4 +800,249 @@ fn a_deep_graph_is_decomposed_without_running_out_of_stack() {
     let packages: Box<[Uuid]> = (0..20_000).map(level).collect();
     assert_eq!(components(&st, ring[0], &mut Budget::new()), Ok(vec![Component { packages, cyclic: true }]));
     assert_eq!(members(&st, ring[0], &mut Budget::new()), Ok(nothing()));
+}
+
+/// A session over the core, the diagrams and UML, as a project opens one.
+type S = archforge_engine::Session<Store, archforge_diagram::ProjectView>;
+
+/// A store like [`bare`] whose new ids count up from `start`, so commands can make elements and a
+/// store read back from rows never meets a used id.
+fn counted(start: u64) -> Store {
+    let mut n = start;
+    with_ids(Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    }))
+}
+
+/// A session over `st`, which holds the project's Model.
+fn over(st: Store) -> S {
+    let view = archforge_diagram::ProjectView::new(archforge_uml::ALONE);
+    archforge_engine::Session::with_view(archforge_uml::registry().unwrap(), st, 1, archforge_engine::Options::default(), view)
+}
+
+/// Runs `cmd`, which must succeed, an import's command on the revision `s` is at, and gives the id
+/// it made.
+fn run(s: &mut S, cmd: &str, mut p: serde_json::Value) -> String {
+    if cmd.starts_with("uml.package-import.") {
+        let at = s.token();
+        p["expected_revision"] = serde_json::json!({ "history": at.history, "revision": at.revision });
+    }
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// Imports `imported` into `importing` through `uml.package-import.add`, and gives the import's id.
+fn import_by_command(s: &mut S, importing: &str, imported: &str, visibility: &str) -> String {
+    let p = serde_json::json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility });
+    run(s, "uml.package-import.add", p)
+}
+
+/// The tables and junctions a project stores.
+fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
+    (
+        archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
+        archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect(),
+    )
+}
+
+/// The session's model saved as rows and opened again in a session of its own.
+fn reopened(s: &S) -> S {
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = counted(1 << 32);
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    over(st)
+}
+
+/// An element's name and its owner's, `Owner::Name`.
+fn owned_name(st: &Store, identity: Uuid) -> String {
+    let name = |o: Obj| match st.get(o, named_element::NAME) {
+        Ok(Value::Str(s)) => s.to_string(),
+        _ => String::new(),
+    };
+    let o = st.by_uuid(identity).unwrap();
+    format!("{}::{}", st.container(o).unwrap().map(|(owner, _)| name(owner)).unwrap_or_default(), name(o))
+}
+
+/// What the package `ns` holds, a line a candidate, sorted: `+` admitted, with why, its names
+/// there, whether it passes on and how many imports bring it; `-` excluded; `?` unresolved.
+fn held(s: &S, ns: &str) -> Vec<String> {
+    let st = s.doc();
+    let found = members(st, st.by_uuid(Uuid::parse(ns).unwrap()).unwrap(), &mut Budget::new()).unwrap();
+    let mut out: Vec<String> = found
+        .admitted
+        .iter()
+        .map(|m| {
+            let onward = if m.public { "public" } else { "private" };
+            format!("+ {} {:?} as {} {onward} by {}", owned_name(st, m.identity), m.origin, m.names.join(", "), m.routes.len())
+        })
+        .chain(found.excluded.iter().map(|x| format!("- {}", owned_name(st, x.candidate.identity))))
+        .chain(found.unresolved.iter().map(|u| format!("? {}", owned_name(st, u.candidate.identity))))
+        .collect();
+    out.sort();
+    out
+}
+
+/// One point of a session's history: the rows it would save, what each of the packages holds and
+/// UML's findings, read as at one fixed revision so a session opened again compares.
+#[derive(Debug, PartialEq)]
+struct Point {
+    rows: String,
+    held: Vec<Vec<String>>,
+    findings: Vec<archforge_uml::findings::Finding>,
+}
+
+/// The point `s` is at, for the packages `ns`.
+fn point(s: &S, ns: &[&str]) -> Point {
+    let (tables, junctions) = tables();
+    let at = archforge_uml::effective::Inspected::Working { history: 0, revision: 0 };
+    Point {
+        rows: format!("{:?}", archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()),
+        held: ns.iter().map(|n| held(s, n)).collect(),
+        findings: archforge_uml::findings::collect(s.doc(), &at, archforge_uml::findings::CONTRIBUTORS),
+    }
+}
+
+/// Walks `s` back over its last `points.len() - 1` steps by Undo, each giving the point and the
+/// revision it had, then forward by Redo; each point saved as rows and opened again holds the same.
+fn walk(s: &mut S, ns: &[&str], points: &[(Point, archforge_engine::Revision)]) {
+    for (i, (was, at)) in points.iter().enumerate().rev().skip(1) {
+        s.undo().unwrap();
+        assert_eq!((&point(s, ns), s.token()), (was, *at), "Undo back to point {i}");
+    }
+    for (i, (was, at)) in points.iter().enumerate() {
+        if i > 0 {
+            s.redo().unwrap();
+        }
+        assert_eq!((&point(s, ns), s.token()), (was, *at), "Redo to point {i}");
+        assert_eq!(&point(&reopened(s), ns), was, "point {i} saved and opened again");
+    }
+}
+
+/// The spec's import table authored through the commands (400-16): a public import passes on what
+/// it admits and a private one nothing, until made public; two distinct Orders are both excluded,
+/// downstream too; one identity reached twice is one member with both routes; an owned Money
+/// shadows Shared's, and the two Moneys Reports then meets exclude each other; an import removed
+/// takes its contribution and restores what it excluded; a package removed takes the imports of
+/// it. Undo and Redo give back each point exactly, and each comes back from its rows.
+#[test]
+fn the_import_table_holds_through_the_commands_undo_redo_and_reopening() {
+    let mut st = counted(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let mut s = over(st);
+    let [shared, billing, sales, reports] =
+        ["Shared", "Billing", "Sales", "Reports"].map(|n| run(&mut s, "uml.package.add", serde_json::json!({ "name": n })));
+    for (package, name) in [(&shared, "Order"), (&shared, "Money"), (&billing, "Order"), (&billing, "Tax")] {
+        run(&mut s, "uml.class.add", serde_json::json!({ "package": package, "name": name }));
+    }
+    let ns = [sales.as_str(), reports.as_str()];
+    let mut points = vec![(point(&s, &ns), s.token())];
+    let mut step = |s: &mut S, expected: [&[&str]; 2]| {
+        let now = point(s, &ns);
+        assert_eq!(now.held, expected.map(|lines| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>()), "point {}", points.len());
+        points.push((now, s.token()));
+    };
+    let (money, order, tax) =
+        ("+ Shared::Money Package as Money public by", "+ Shared::Order Package as Order public by", "+ Billing::Tax Package as Tax");
+    let by = |line: &str, n: u8| format!("{line} {n}");
+    import_by_command(&mut s, &sales, &shared, "public");
+    step(&mut s, [&[&by(money, 1), &by(order, 1)], &[]]);
+    import_by_command(&mut s, &reports, &sales, "public");
+    step(&mut s, [&[&by(money, 1), &by(order, 1)], &[&by(money, 1), &by(order, 1)]]);
+    let access = import_by_command(&mut s, &sales, &billing, "private");
+    let excluded = ["- Billing::Order", "- Shared::Order"];
+    step(&mut s, [&[&format!("{tax} private by 1"), &by(money, 1), excluded[0], excluded[1]], &[&by(money, 1)]]);
+    run(&mut s, "uml.package-import.set", serde_json::json!({ "relationship": access, "visibility": "public" }));
+    let tax = format!("{tax} public by 1");
+    step(&mut s, [&[&tax, &by(money, 1), excluded[0], excluded[1]], &[&tax, &by(money, 1)]]);
+    import_by_command(&mut s, &reports, &shared, "public");
+    step(&mut s, [&[&tax, &by(money, 1), excluded[0], excluded[1]], &[&tax, &by(money, 2), &by(order, 1)]]);
+    run(&mut s, "uml.class.add", serde_json::json!({ "package": sales, "name": "Money" }));
+    let (own, moneys) = ("+ Sales::Money Owned as Money public by 0", ["- Sales::Money", "- Shared::Money"]);
+    step(&mut s, [&[&tax, own, excluded[0], moneys[1], excluded[1]], &[&tax, &by(order, 1), moneys[0], moneys[1]]]);
+    s.execute("element.remove", &serde_json::json!({ "ids": [access] })).unwrap();
+    step(&mut s, [&[own, &by(order, 1), moneys[1]], &[&by(order, 2), moneys[0], moneys[1]]]);
+    s.execute("element.remove", &serde_json::json!({ "ids": [shared] })).unwrap();
+    step(&mut s, [&[own], &["+ Sales::Money Package as Money public by 1"]]);
+    walk(&mut s, &ns, &points);
+}
+
+/// A session over a store with the project's Model and the packages `names`, by their ids.
+fn packages_by_command<const N: usize>(names: [&str; N]) -> (S, [String; N]) {
+    let mut st = counted(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let mut s = over(st);
+    let ids = names.map(|n| run(&mut s, "uml.package.add", serde_json::json!({ "name": n })));
+    (s, ids)
+}
+
+/// The rules of the findings at `p`, each once, sorted.
+fn rules(p: &Point) -> Vec<&'static str> {
+    let mut rules: Vec<&'static str> = p.findings.iter().map(|f| f.rule).collect();
+    rules.dedup();
+    rules
+}
+
+/// Cycles authored through the commands (400-16): A and B importing each other converge on C's one
+/// Order, with no finding; B's import of D, with another Order, leaves both unresolved in A and B
+/// (`ns.unresolved`), never one picked. Undo settles the cycle again, Redo unsettles it, and each
+/// point comes back from its rows.
+#[test]
+fn a_cycle_authored_through_the_commands_converges_or_stays_unresolved_through_undo_and_reopening() {
+    let (mut s, [a, b, c, d]) = packages_by_command(["A", "B", "C", "D"]);
+    for package in [&c, &d] {
+        run(&mut s, "uml.class.add", serde_json::json!({ "package": package, "name": "Order" }));
+    }
+    for (importing, imported) in [(&a, &c), (&a, &b), (&b, &a)] {
+        import_by_command(&mut s, importing, imported, "public");
+    }
+    let ns = [a.as_str(), b.as_str()];
+    let settled = (point(&s, &ns), s.token());
+    let one = |n: u8| vec![format!("+ C::Order Package as Order public by {n}")];
+    assert_eq!(settled.0.held, [one(2), one(1)], "A by C and by B, B by A");
+    assert_eq!(rules(&settled.0), Vec::<&str>::new(), "a cycle that settles has no finding");
+    import_by_command(&mut s, &b, &d, "public");
+    let open = (point(&s, &ns), s.token());
+    let both = vec!["? C::Order".to_string(), "? D::Order".to_string()];
+    assert_eq!(open.0.held, [both.clone(), both], "neither Order picked");
+    assert_eq!(rules(&open.0), ["ns.unresolved"]);
+    assert_eq!(open.0.findings.len(), 4, "each Order in A and in B");
+    walk(&mut s, &ns, &[settled, open]);
+}
+
+/// ElementImport precedence (UML-I3) in a loaded model, as no command authors one (400-16): Sales
+/// imports Shared::Money privately and Shared::Rate as Fx publicly and as Quote privately. Shared
+/// imported publicly through the command adds no route or name to either: Money stays private and
+/// reaches Reports, importing Sales, not at all, and Rate reaches it as Fx and Quote, one identity.
+/// Undo and Redo give back each point exactly, and each comes back from its rows.
+#[test]
+fn element_import_precedence_holds_over_an_import_made_by_command_through_undo_and_reopening() {
+    let mut st = counted(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let (shared, sales) = (package(&mut st, 1, "Shared"), package(&mut st, 2, "Sales"));
+    package(&mut st, 3, "Reports");
+    let model = st.alive().find(|o| st.class_of(*o).unwrap() == archforge_core::MODEL).unwrap();
+    for p in [shared, sales, obj(&st, 3)] {
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    }
+    let (money, rate) = (class_in(&mut st, 10, "Money", shared, true), class_in(&mut st, 11, "Rate", shared, true));
+    element_import(&mut st, 20, sales, money, None, false);
+    element_import(&mut st, 21, sales, rate, Some("Fx"), true);
+    element_import(&mut st, 22, sales, rate, Some("Quote"), false);
+    let mut s = over(st);
+    let [shared, sales, reports] = [1, 2, 3].map(|n| id(n).to_string());
+    let ns = [sales.as_str(), reports.as_str()];
+    let explicit = ["+ Shared::Money Explicit as Money private by 1", "+ Shared::Rate Explicit as Fx, Quote public by 2"].map(String::from);
+    let mut points = vec![(point(&s, &ns), s.token())];
+    assert_eq!(points[0].0.held, [explicit.to_vec(), vec![]]);
+    import_by_command(&mut s, &sales, &shared, "public");
+    points.push((point(&s, &ns), s.token()));
+    assert_eq!(points[1].0.held, [explicit.to_vec(), vec![]], "the package route adds nothing to an explicitly imported identity");
+    import_by_command(&mut s, &reports, &sales, "public");
+    points.push((point(&s, &ns), s.token()));
+    assert_eq!(points[2].0.held, [explicit.to_vec(), vec!["+ Shared::Rate Package as Fx, Quote public by 1".to_string()]]);
+    walk(&mut s, &ns, &points);
 }

@@ -7,7 +7,8 @@
 //! its candidates `ns.unresolved`, one that settles none; a namespace the work budget does not reach
 //! is unresolved, never clean, and which ones does not depend on the store's order;
 //! `uml.relationship.list` and `uml.package.list` give each its findings from one source that
-//! collects once for a state, a batch's states told apart.
+//! collects once for a state, a batch's states told apart; a read-only session over an earlier
+//! version lists that version's imports and findings at its own revision (400-16).
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -516,4 +517,62 @@ fn a_budget_running_out_leaves_the_same_namespaces_unresolved_in_any_store_order
     }
     assert!(partial, "some budget reaches some namespaces and not others");
     assert!(unresolved_with(&forward, whole.spent()).is_empty(), "the whole budget reaches every one");
+}
+
+/// Runs `cmd` with `p`, which must succeed, and gives the id it made.
+fn made(s: &mut Session<Store, ProjectView>, cmd: &str, p: Json) -> String {
+    s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// The package `package` as `uml.package.list` gives it, and the imports `uml.relationship.list`
+/// gives of it: each finding's rule and the revision it was read at, and each import's id.
+fn as_listed(s: &mut Session<Store, ProjectView>, package: &str) -> (Vec<(Json, Json)>, Vec<Json>) {
+    let packages = s.execute("uml.package.list", &json!({})).unwrap().value;
+    let it = packages["packages"].as_array().unwrap().iter().find(|p| p["id"] == package).unwrap().clone();
+    let found = it["findings"].as_array().unwrap().iter().map(|f| (f["rule"].clone(), f["inspected"].clone())).collect();
+    let related = s.execute("uml.relationship.list", &json!({ "package": package })).unwrap().value;
+    (found, related["relationships"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect())
+}
+
+/// Historical isolation on a model made through the commands (400-16): Sales imports Shared and
+/// Billing, each holding an Order, and its listing names the two Orders left out; Billing's import
+/// removed, it names none. A read-only session over the version saved before the removal still
+/// lists both imports and both findings, at its own revision, as does a second one over the same
+/// version at its own, and the working session's listing stays its own.
+#[test]
+fn an_earlier_versions_session_lists_its_own_imports_and_findings_at_its_own_revision() {
+    let mut st = bare();
+    st.create(archforge_core::MODEL).unwrap();
+    let mut s = over(st);
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| made(&mut s, "uml.package.add", json!({ "name": n })));
+    let mut imports = Vec::new();
+    for package in [&shared, &billing] {
+        made(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        let at = s.token();
+        let read = json!({ "history": at.history, "revision": at.revision });
+        let p = json!({ "importing_package": sales, "imported_package": package, "visibility": "public", "expected_revision": read });
+        imports.push(json!(made(&mut s, "uml.package-import.add", p)));
+    }
+    let revision = |s: &Session<Store, ProjectView>| json!({ "history": s.token().history, "revision": s.token().revision });
+    let distinguishable = (json!("ns.members-distinguishable"), revision(&s));
+    let both = (vec![distinguishable.clone(), distinguishable], imports.clone());
+    assert_eq!(as_listed(&mut s, &sales), both, "both Orders left out");
+    let then = archforge_mof::rows::snapshot(s.doc(), &tables().0, &tables().1).unwrap();
+    made(&mut s, "element.remove", json!({ "ids": [imports[1]] }));
+    let now = (vec![], vec![imports[0].clone()]);
+    assert_eq!(as_listed(&mut s, &sales), now, "Billing's import and its findings gone");
+    let version = || {
+        let mut st = bare();
+        archforge_mof::rows::restore(&mut st, &then, &tables().0, &tables().1).unwrap();
+        let mut earlier = over(st);
+        earlier.set_read_only(true).unwrap();
+        earlier
+    };
+    // Two sessions over the version, each at the same revision of a history of its own.
+    for mut earlier in [version(), version()] {
+        assert_ne!(revision(&earlier), revision(&s), "a history of its own");
+        let distinguishable = (json!("ns.members-distinguishable"), revision(&earlier));
+        assert_eq!(as_listed(&mut earlier, &sales), (vec![distinguishable.clone(), distinguishable], imports.clone()), "the version's own");
+    }
+    assert_eq!(as_listed(&mut s, &sales), now, "the working session's own");
 }

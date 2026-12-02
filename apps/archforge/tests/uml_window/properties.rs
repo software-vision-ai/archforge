@@ -1852,6 +1852,85 @@ fn changing_a_package_imports_visibility_is_one_undo_step() {
     });
 }
 
+/// Whether the Properties body is wheeled down until the control `id` is wholly inside it, stopping
+/// at the body's foot.
+fn wheeled_to(h: &mut Harness<'static, Shell>, id: &str) -> bool {
+    for _ in 0..120 {
+        let body = h.state().panels.body.expect("the Properties body");
+        let inside = h
+            .state()
+            .widgets()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3])));
+        if inside.is_some_and(|r| body.contains_rect(r)) {
+            return true;
+        }
+        let before = h.state().panels.scroll;
+        wheel_properties(h, -60.0);
+        if (h.state().panels.scroll - before).abs() < 0.5 {
+            return false;
+        }
+    }
+    false
+}
+
+/// The words of each row `{stem}.{i}` of the Properties body, in order, each read wholly in view.
+fn rows_of(h: &mut Harness<'static, Shell>, stem: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    while wheeled_to(h, &format!("{stem}.{}", out.len())) {
+        out.push(finding_words(h, &format!("{stem}.{}", out.len())).concat());
+    }
+    out
+}
+
+/// Agent and window say the same of imports (400-16): Sales imports Shared publicly and Billing
+/// privately, each holding an Order, and owns a Money that hides Shared's. Each import's Properties
+/// list, one row for one, in order, the findings `uml.relationship.list` gives it, each in its
+/// rule's words, which are those of a row under Sales's Problems; Sales's Problems list as many as
+/// `uml.package.list` gives Sales. In light and dark.
+#[test]
+fn imports_findings_listed_for_agents_are_those_properties_and_problems_show() {
+    in_both_appearances(|theme| {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let made = |h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value| owning_path_made(h, cmd, p);
+        let [sales, shared, billing] =
+            ["Sales", "Shared", "Billing"].map(|name| made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+        for (package, name) in [(&shared, "Order"), (&billing, "Order"), (&shared, "Money"), (&sales, "Money")] {
+            made(&mut h, "uml.class.add", serde_json::json!({ "package": package, "name": name }));
+        }
+        let imports = [(&shared, "public"), (&billing, "private")].map(|(package, visibility)| {
+            let at = h.state().session.as_ref().unwrap().token();
+            let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+            let p = serde_json::json!({ "importing_package": sales, "imported_package": package, "visibility": visibility, "expected_revision": revision });
+            made(&mut h, "uml.package-import.add", p)
+        });
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        select_dependency(&mut h, &sales);
+        let problems = rows_of(&mut h, "workspace.properties.problem");
+        let listed = archforge_ui_egui::testing::run(h.state_mut(), "uml.package.list", serde_json::json!({})).unwrap();
+        let of_sales = listed["packages"].as_array().unwrap().iter().find(|p| p["id"] == sales.as_str()).unwrap()["findings"].clone();
+        assert_eq!(problems.len(), of_sales.as_array().unwrap().len(), "{theme:?}: {problems:?} for {of_sales}");
+        assert_eq!(problems.len(), 3, "{theme:?}: two Orders left out and Shared's Money hidden");
+        let related = archforge_ui_egui::testing::run(h.state_mut(), "uml.relationship.list", serde_json::json!({ "package": sales })).unwrap();
+        let mut rules_shown = Vec::new();
+        for import in &imports {
+            let item = related["relationships"].as_array().unwrap().iter().find(|r| r["id"] == import.as_str()).unwrap().clone();
+            let rules: Vec<String> = item["findings"].as_array().unwrap().iter().map(|f| f["rule"].as_str().unwrap().to_string()).collect();
+            select_dependency(&mut h, import);
+            let shown = rows_of(&mut h, &import_part("findings"));
+            assert_eq!(shown.len(), rules.len(), "{theme:?}: {shown:?} for {rules:?}");
+            for (rule, words) in rules.iter().zip(&shown) {
+                let said = if rule == "ns.shadowing" { "it is hidden by" } else { "it cannot be told apart from" };
+                assert!(rule.starts_with("ns.") && words.contains(said), "{theme:?}: {rule} said as {words}");
+                assert!(problems.contains(words), "{theme:?}: {words} under Sales's Problems too");
+            }
+            rules_shown.push(rules);
+        }
+        assert_eq!(rules_shown, [vec!["ns.members-distinguishable", "ns.shadowing"], vec!["ns.members-distinguishable"]], "{theme:?}");
+    });
+}
+
 /// A loaded package import held by a class, as no command leaves it (400-14): Properties name the
 /// class as its importing end, and a change of its visibility is refused under the select, in
 /// English and German, light and dark, with nothing changed.
