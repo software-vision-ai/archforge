@@ -33,6 +33,13 @@ pub(crate) fn unnamed(store: &Store, obj: Obj) -> Option<String> {
     }
 }
 
+/// What the line of the relationship `obj` writes as its keyword, as its notation writes it and
+/// never translated: a package import's `«import»` or `«access»`, a merge's `«merge»`, each with its
+/// stereotypes; none when its line writes none.
+pub(crate) fn keyword(store: &Store, obj: Obj) -> Option<String> {
+    uml::figures::line(store, obj)?.keyword
+}
+
 /// The live element `prop` of `obj` refers to.
 fn target(store: &Store, obj: Obj, prop: PropId) -> Option<Obj> {
     store.get(obj, prop).ok()?.as_ref().filter(|o| store.is_alive(*o))

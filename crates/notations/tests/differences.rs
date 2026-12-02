@@ -6,8 +6,8 @@ use archforge_engine::EngineError;
 use archforge_mof::rows::{self, Cell, Rows};
 use archforge_mof::{ClassId, DataKind, PropId, Store, TypeRef, Uuid, Value};
 use archforge_notations::differences::{
-    Apart, Area, CardField, CardList, ChangeKind, ClassifyError, DiagramSide, DiagramSides, Difference, ElementCard, ElementSides, ListKind, Named,
-    Placing, classified, diagram_sides, element_sides,
+    Apart, Area, CardField, CardList, ChangeKind, ClassifyError, Converted, DiagramSide, DiagramSides, Difference, ElementCard, ElementSides,
+    ListKind, Named, Placing, classified, diagram_sides, element_sides,
 };
 use archforge_notations::{NOTATIONS, Session};
 use archforge_uml::defaults::{DefaultDiagram, resolve};
@@ -692,7 +692,7 @@ fn a_uml_dependency_at_a_package_goes_by_the_packages_name_and_path() {
 /// `rows` with `edit` made straight in a store of their own, for a state no command makes.
 fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();
-    let mut st = rows::restore_into_empty(archforge_notations::NOTATIONS.store(ids()).unwrap(), rows, &tables, &junctions).unwrap();
+    let mut st = rows::restore_into_empty(archforge_notations::NOTATIONS.store(other_ids()).unwrap(), rows, &tables, &junctions).unwrap();
     edit(&mut st);
     rows::snapshot(&st, &tables, &junctions).unwrap()
 }
@@ -1627,4 +1627,235 @@ fn a_historical_revision_of_a_mixed_diagram_stays_isolated_from_the_project() {
         s.undo().unwrap();
     }
     assert_eq!(state(&s), then, "the project's history steps back to the revision");
+}
+
+/// Sales and Shared, each placed on Sales's diagram, for a conversion's comparison (402-M).
+struct Converting {
+    s: Session,
+    sales: String,
+    shared: String,
+    diagram: String,
+    boxes: [String; 2],
+}
+
+/// [`Converting`] with no relationship yet.
+fn converting() -> Converting {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let boxes = [(&sales, 0), (&shared, 400)].map(|(e, x)| run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": e, "x": x, "y": 0 })));
+    Converting { s, sales, shared, diagram, boxes }
+}
+
+/// Adds a relationship of `kind` from `from` to `to`, an import with `visibility`, and gives its id.
+fn relate(s: &mut Session, kind: &str, (from, to): (&str, &str), visibility: &str) -> String {
+    let at = s.token();
+    let at = json!({ "history": at.history, "revision": at.revision });
+    let (command, p) = match kind {
+        "dependency" => ("uml.dependency.add", json!({ "client": from, "supplier": to })),
+        "package_import" => (
+            "uml.package-import.add",
+            json!({ "importing_package": from, "imported_package": to, "visibility": visibility, "expected_revision": at }),
+        ),
+        _ => ("uml.package-merge.add", json!({ "receiving_package": from, "merged_package": to, "expected_revision": at })),
+    };
+    run(s, command, p)
+}
+
+/// Converts `r` as `uml.relationship.convert` previews and applies it, to `target` with the
+/// further parameters `more`, and gives the id of what it became.
+fn convert(s: &mut Session, r: &str, target: &str, more: Json) -> String {
+    let mut p = json!({ "relationship": r, "target_kind": target });
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    p["token"] = s.execute("uml.relationship.convert.preview", &p).unwrap().value["token"].clone();
+    run(s, "uml.relationship.convert.apply", p)
+}
+
+impl Converting {
+    /// Adds a relationship of `kind` from Sales to Shared, an import with `visibility`, and gives its id.
+    fn relate(&mut self, kind: &str, visibility: &str) -> String {
+        relate(&mut self.s, kind, (&self.sales, &self.shared), visibility)
+    }
+
+    /// Draws the relationship `r` between the two boxes and gives its line's id.
+    fn draw(&mut self, r: &str) -> String {
+        let [from, to] = &self.boxes;
+        run(&mut self.s, "diagram.connect", json!({ "diagram": self.diagram, "element": r, "source": from, "target": to }))
+    }
+}
+
+/// What a conversion's comparison says of the model: each change as its id, kind and name, and
+/// what it was.
+fn in_the_model(found: &[Difference]) -> Vec<(String, ChangeKind, Option<&str>, Option<&Converted>)> {
+    found.iter().filter(|d| d.area == Area::Model).map(|d| (d.id.to_string(), d.kind, d.name.as_deref(), d.converted.as_ref())).collect()
+}
+
+/// Each of the six directions, applied, is one change of the model: the relationship it became,
+/// Changed, by the packages it joins, Sales → Shared, saying what it was, the literal each kind is
+/// worded by (a private import is a package access) and the keyword its line writes now; the one
+/// it was is no change of its own. Its line, kept with its route and retargeted, is one changed line
+/// of the diagram, never a line removed and another added.
+#[test]
+fn each_conversion_is_one_change_saying_what_it_was_and_its_line_a_diagram_change() {
+    use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, package_import};
+    let by = |v: VisibilityKind| Some((package_import::VISIBILITY, v.index()));
+    let (public, private) = (by(VisibilityKind::Public), by(VisibilityKind::Private));
+    let to_import = |v: &str| json!({ "visibility": v });
+    let cases = [
+        (("dependency", DEPENDENCY, None), ("package_import", PACKAGE_IMPORT, public), to_import("public"), Some("«import»")),
+        (("dependency", DEPENDENCY, None), ("package_merge", PACKAGE_MERGE, None), json!({}), Some("«merge»")),
+        (("package_import", PACKAGE_IMPORT, private), ("dependency", DEPENDENCY, None), json!({}), None),
+        (("package_import", PACKAGE_IMPORT, public), ("package_merge", PACKAGE_MERGE, None), json!({}), Some("«merge»")),
+        (("package_merge", PACKAGE_MERGE, None), ("dependency", DEPENDENCY, None), json!({}), None),
+        (("package_merge", PACKAGE_MERGE, None), ("package_import", PACKAGE_IMPORT, private), to_import("private"), Some("«access»")),
+    ];
+    for ((kind, class, worded_by), (target, now, now_worded_by), more, keyword) in cases {
+        let mut c = converting();
+        let original = c.relate(kind, if worded_by == private { "private" } else { "public" });
+        let line = c.draw(&original);
+        let before = state(&c.s);
+        let became = convert(&mut c.s, &original, target, more);
+        let after = state(&c.s);
+        let found = differences(&before, &after);
+        let was = Converted { from: uuid(&original), class, worded_by, now_worded_by, keyword: keyword.map(str::to_string) };
+        assert_eq!(in_the_model(&found), [(became.clone(), ChangeKind::Changed, Some("Sales → Shared"), Some(&was))], "{kind} to {target}");
+        assert_eq!(about(&found, &became).class, now, "{kind} to {target}");
+        let drawing: Vec<_> = found.iter().filter(|d| d.area == Area::Diagram).map(|d| (d.id.to_string(), d.kind, d.name.as_deref())).collect();
+        assert_eq!(drawing, [(line.clone(), ChangeKind::Changed, Some("Sales → Shared"))], "{kind} to {target}: the line kept");
+        assert_eq!(apart(&drawn(&before, &after, &line).apart).1, [("Sales → Shared", Placing::Changed, true)], "{kind} to {target}");
+    }
+}
+
+/// A survivor reused in a conversion's place (Decision 20): the original removed and an existing
+/// relationship of the new kind kept, built here as 402-L2 will leave it. When the survivor took
+/// over the original's line, or the comment it held, the original became the survivor, one change
+/// named by it, as an added one is; taken over by one the other way round, or removed with nothing
+/// passed to the survivor, it is only removed, and the import beside it no change.
+#[test]
+fn a_survivor_reused_in_a_conversions_place_is_what_the_original_became() {
+    use archforge_uml::commands::remove_elements;
+    use archforge_uml::{comment, element};
+    let mut c = converting();
+    let dependency = c.relate("dependency", "");
+    let import = c.relate("package_import", "public");
+    let reverse = relate(&mut c.s, "package_import", (&c.shared.clone(), &c.sales.clone()), "public");
+    let line = c.draw(&dependency);
+    let before = state(&c.s);
+    let at = |st: &Store, id: &str| st.by_uuid(uuid(id)).unwrap();
+    let reused_by = |by: &str| {
+        let (dependency, line, by) = (dependency.clone(), line.clone(), by.to_string());
+        move |st: &mut Store| {
+            let (d, i) = (at(st, &dependency), at(st, &by));
+            st.set(at(st, &line), archforge_diagram::edge::ELEMENT, Value::Ref(i)).unwrap();
+            remove_elements(st, &[d]).unwrap();
+        }
+    };
+    let public = Some((archforge_uml::package_import::VISIBILITY, archforge_uml::VisibilityKind::Public.index()));
+    let was = Converted {
+        from: uuid(&dependency),
+        class: archforge_uml::DEPENDENCY,
+        worded_by: None,
+        now_worded_by: public,
+        keyword: Some("«import»".into()),
+    };
+    let found = differences(&before, &edited(&before, reused_by(&import)));
+    assert_eq!(in_the_model(&found), [(import.clone(), ChangeKind::Changed, Some("Sales → Shared"), Some(&was))], "by the line taken over");
+    assert_eq!(told(about(&found, &line)).0, ChangeKind::Changed, "its line a diagram change");
+    // Taken over by one between the same two packages the other way round, it was not converted.
+    let found = differences(&before, &edited(&before, reused_by(&reverse)));
+    assert_eq!(in_the_model(&found), [(dependency.clone(), ChangeKind::Removed, Some("Sales → Shared"), None)], "the other way round");
+    // Undrawn and described: the description passes to the survivor.
+    let described = edited(&before, |st| {
+        st.destroy(at(st, &line)).unwrap();
+        let note = st.create(archforge_uml::COMMENT).unwrap();
+        st.set(note, comment::BODY, Value::str("Prices")).unwrap();
+        st.push(at(st, &dependency), element::OWNED_COMMENT, Value::Ref(note)).unwrap();
+    });
+    let moved = edited(&described, |st| {
+        let (d, i) = (at(st, &dependency), at(st, &import));
+        let note = st.list(d, element::OWNED_COMMENT).unwrap()[0].as_ref().unwrap();
+        st.remove_value(d, element::OWNED_COMMENT, &Value::Ref(note)).unwrap();
+        st.push(i, element::OWNED_COMMENT, Value::Ref(note)).unwrap();
+        remove_elements(st, &[d]).unwrap();
+    });
+    assert_eq!(in_the_model(&differences(&described, &moved)), [(import.clone(), ChangeKind::Changed, Some("Sales → Shared"), Some(&was))]);
+    let removed = edited(&described, |st| {
+        remove_elements(st, &[at(st, &dependency)]).unwrap();
+    });
+    let found = differences(&described, &removed);
+    assert!(found.iter().all(|d| d.converted.is_none() && d.id != uuid(&import)), "{found:?}");
+    assert_eq!(told(about(&found, &dependency)).0, ChangeKind::Removed);
+}
+
+/// A removed and an added relationship that no conversion explains stay two changes: between other
+/// ends, the same two in the other order, of the same kind, with two of other kinds added between
+/// the same ends, which leaves no telling which one it became, or of a kind no conversion makes.
+#[test]
+fn a_removed_and_an_added_relationship_that_are_no_conversion_stay_two_changes() {
+    let cases: [&[(&str, bool)]; 4] =
+        [&[("package_import", false)], &[("reversed", true)], &[("dependency", true)], &[("package_import", true), ("package_merge", true)]];
+    for added in cases {
+        let mut c = converting();
+        let (sales, shared) = (c.sales.clone(), c.shared.clone());
+        let billing = run(&mut c.s, "uml.package.add", json!({ "name": "Billing" }));
+        let dependency = c.relate("dependency", "");
+        let before = state(&c.s);
+        run(&mut c.s, "element.remove", json!({ "ids": [dependency] }));
+        let made: Vec<String> = added
+            .iter()
+            .map(|(kind, same)| match (*kind, same) {
+                ("reversed", _) => relate(&mut c.s, "package_import", (&shared, &sales), "public"),
+                (kind, true) => relate(&mut c.s, kind, (&sales, &shared), "public"),
+                (kind, false) => relate(&mut c.s, kind, (&sales, &billing), "public"),
+            })
+            .collect();
+        let found = differences(&before, &state(&c.s));
+        assert!(found.iter().all(|d| d.converted.is_none()), "{added:?}: {found:?}");
+        assert_eq!(told(about(&found, &dependency)).0, ChangeKind::Removed, "{added:?}");
+        assert!(made.iter().all(|m| about(&found, m).kind == ChangeKind::Added), "{added:?}");
+    }
+    // Nor does a kind no conversion makes: a generalization where a dependency was.
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let [order, item] = ["Order", "Item"].map(|n| run(&mut s, "uml.class.add", json!({ "package": sales, "name": n })));
+    let dependency = relate(&mut s, "dependency", (&order, &item), "");
+    let before = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [dependency] }));
+    let is_a = run(&mut s, "uml.generalization.add", json!({ "specific": order, "general": item }));
+    let found = differences(&before, &state(&s));
+    assert_eq!([&dependency, &is_a].map(|id| told(about(&found, id)).0), [ChangeKind::Removed, ChangeKind::Added], "{found:?}");
+}
+
+/// Ids that never repeat within a test and never meet [`ids`]'s, for a second session over the same rows.
+fn other_ids() -> Box<dyn FnMut() -> Uuid + Send> {
+    let mut made = ids();
+    Box::new(move || {
+        let Uuid(mut bytes) = made();
+        bytes[8] ^= 0x20;
+        Uuid(bytes)
+    })
+}
+
+/// A revision opened as its own session before a conversion keeps the dependency as it was saved
+/// while the project converts it, and converting it there changes nothing in the project; compared
+/// with the project, the conversion is one change from the revision's dependency to the project's
+/// import, and the project's own history steps back to the revision.
+#[test]
+fn a_historical_revision_of_a_conversion_stays_isolated_from_the_project() {
+    let mut c = converting();
+    let dependency = c.relate("dependency", "");
+    c.draw(&dependency);
+    let then = state(&c.s);
+    let mut revision = NOTATIONS.session_from_rows(&then, other_ids()).unwrap();
+    let import = convert(&mut c.s, &dependency, "package_import", json!({ "visibility": "public" }));
+    let now = state(&c.s);
+    assert_eq!(state(&revision), then, "the project's conversion changed nothing in the revision");
+    let merge = convert(&mut revision, &dependency, "package_merge", json!({}));
+    assert_ne!(merge, import);
+    assert_eq!(state(&c.s), now, "converting the revision changed nothing in the project");
+    let from = |found: &[Difference]| in_the_model(found).into_iter().map(|m| (m.0, m.1, m.3.map(|w| w.from.to_string()))).collect::<Vec<_>>();
+    assert_eq!(from(&differences(&then, &now)), [(import.clone(), ChangeKind::Changed, Some(dependency.clone()))], "the project's");
+    assert_eq!(from(&differences(&then, &state(&revision))), [(merge, ChangeKind::Changed, Some(dependency.clone()))], "the revision's");
+    c.s.undo().unwrap();
+    assert_eq!(state(&c.s), then, "the project's history steps back to the revision");
 }

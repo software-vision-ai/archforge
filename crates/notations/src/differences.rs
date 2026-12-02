@@ -51,6 +51,27 @@ pub struct Difference {
     pub name: Option<String>,
     /// The names of what contains the item, outermost first, from the same side as its name.
     pub path: Vec<String>,
+    /// What a relationship was before it became another kind, when it is one (402-M); none for any
+    /// other item.
+    pub converted: Option<Converted>,
+}
+
+/// A relationship that became another kind between the same two ends in the same order, as a
+/// comparison pairs the one removed with the one it became, for a view to word as "Dependency
+/// Sales → Shared became Package import «import»". The [`Difference`] is the one it became.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Converted {
+    /// The relationship it was, gone on the after side.
+    pub from: Uuid,
+    /// The kind it was.
+    pub class: ClassId,
+    /// The stored literal the kind it was is worded by ([`ElementCard::worded_by`]).
+    pub worded_by: Option<(PropId, u32)>,
+    /// The stored literal the kind it became is worded by.
+    pub now_worded_by: Option<(PropId, u32)>,
+    /// What its line writes now, as its notation writes it and never translated: `«import»`,
+    /// `«access»` or `«merge»`; none when it writes nothing.
+    pub keyword: Option<String>,
 }
 
 /// What an element is and is called on one side of a comparison.
@@ -293,12 +314,77 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
     let (tables, junctions) = notations.storage();
     let (old, old_rows) = repaired(notations, "before", before, &tables, &junctions, &repair)?;
     let (new, new_rows) = repaired(notations, "after", after, &tables, &junctions, &repair)?;
-    let kinds = kinds_between(&old_rows, &new_rows, &tables, &junctions)?;
+    let mut kinds = kinds_between(&old_rows, &new_rows, &tables, &junctions)?;
+    // A relationship that became another kind is one change, the one it became's (402-M).
+    let mut became = BTreeMap::new();
+    for (was, is) in conversions(&old, &new, &kinds) {
+        let (Some(from), Some(to)) = (old.by_uuid(was), new.by_uuid(is)) else { continue };
+        let (Ok(class), Ok(now)) = (old.class_of(from), new.class_of(to)) else { continue };
+        kinds.remove(&(was, class));
+        kinds.insert((is, now), ChangeKind::Changed);
+        let keyword = labels::keyword(&new, to);
+        became.insert(is, Converted { from: was, class, worded_by: worded_by(&old, from, class), now_worded_by: worded_by(&new, to, now), keyword });
+    }
     let named = |((id, class), kind): ((Uuid, ClassId), ChangeKind)| {
         let (name, path) = name_and_path(if kind == ChangeKind::Removed { &old } else { &new }, id);
-        Difference { id, class, area: area_of(class), kind, name, path }
+        Difference { id, class, area: area_of(class), kind, name, path, converted: became.remove(&id) }
     };
     Ok(kinds.into_iter().map(named).collect())
+}
+
+/// The kinds a relationship is converted among (`uml.relationship.convert`): an ordinary
+/// dependency, a package import and a package merge.
+const CONVERTED: [ClassId; 3] = [archforge_uml::DEPENDENCY, archforge_uml::PACKAGE_IMPORT, archforge_uml::PACKAGE_MERGE];
+
+/// The kind of `obj` in `store` when it is one [`CONVERTED`], with the ids of its two ends in order.
+fn converted_kind(store: &Store, obj: Obj) -> Option<(ClassId, [Uuid; 2])> {
+    let class = store.class_of(obj).ok().filter(|c| CONVERTED.contains(c))?;
+    let (from, to) = archforge_uml::figures::ends(store, obj)?;
+    Some((class, [store.uuid(from).ok()?, store.uuid(to).ok()?]))
+}
+
+/// Each relationship of `kinds` removed between `old` and `new` with the one of another kind it
+/// became, `(removed, became)`, both [`CONVERTED`] and joining the same two ends in the same order:
+/// one added, or one on both sides that took over its line, a comment or a reference, a survivor
+/// reused in its place. Nothing in the rows says which became which, so a pair is made only when
+/// neither has another to pair with.
+fn conversions(old: &Store, new: &Store, kinds: &BTreeMap<(Uuid, ClassId), ChangeKind>) -> Vec<(Uuid, Uuid)> {
+    let on = |store: &Store, id: Uuid| store.by_uuid(id).and_then(|o| converted_kind(store, o));
+    // The added ones by their ends, so each removed one meets only those between its own.
+    let mut added: BTreeMap<[Uuid; 2], Vec<Uuid>> = BTreeMap::new();
+    for ((id, _), _) in kinds.iter().filter(|(_, k)| **k == ChangeKind::Added) {
+        if let Some((_, ends)) = on(new, *id) {
+            added.entry(ends).or_default().push(*id);
+        }
+    }
+    let mut pairs = BTreeSet::new();
+    for ((removed, _), _) in kinds.iter().filter(|(_, k)| **k == ChangeKind::Removed) {
+        let Some((class, ends)) = on(old, *removed) else { continue };
+        for is in added.get(&ends).into_iter().flatten().copied().chain(took_over(old, new, *removed)) {
+            if on(new, is).is_some_and(|(now, joined)| now != class && joined == ends) {
+                pairs.insert((*removed, is));
+            }
+        }
+    }
+    let alone = |pick: fn(&(Uuid, Uuid)) -> Uuid, id: Uuid| pairs.iter().filter(|p| pick(p) == id).count() == 1;
+    pairs.iter().filter(|p| alone(|p| p.0, p.0) && alone(|p| p.1, p.1)).copied().collect()
+}
+
+/// What took over from the element `id` of `old` in `new`: what each of its referrers' same field
+/// refers to there, a line's element among them, and the new owner of each comment it held.
+fn took_over(old: &Store, new: &Store, id: Uuid) -> Vec<Uuid> {
+    let Some(was) = old.by_uuid(id) else { return Vec::new() };
+    let there = |o: Obj| old.uuid(o).ok().and_then(|id| new.by_uuid(id));
+    let mut found = Vec::new();
+    for (by, prop) in old.referrers(was) {
+        let Some(now) = there(by) else { continue };
+        let values = new.get(now, prop).map(|v| vec![v]).or_else(|_| new.list(now, prop)).unwrap_or_default();
+        found.extend(values.iter().filter_map(Value::as_ref).filter_map(|o| new.uuid(o).ok()));
+    }
+    for part in old.owned_elements(was).unwrap_or_default() {
+        found.extend(there(part).and_then(|p| new.container(p).ok().flatten()).and_then(|(up, _)| new.uuid(up).ok()));
+    }
+    found
 }
 
 /// The area an item of `class` lies in. A package's default-diagram binding is stored with the

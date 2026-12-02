@@ -324,6 +324,12 @@ it holds. In a version's details they come in the same order under **Changed ite
 count for them all, such as *3 changed items*. A diagram that changed, or a box or line on one, is
 listed under **Diagrams**.
 
+A relationship changed to another kind is one row, marked **C**, that says both kinds, such as
+*Dependency Sales → Shared became Package import «import»*, rather than one relationship removed and
+another added. The same holds when it was replaced by an existing relationship of the new kind
+that took over its line or its comments. Its line, kept where it was, is one changed line under
+**Diagrams**.
+
 Under **Working changes** the list keeps up as you work, and once it holds more than 12 changes, the
 field **Filter changes…** above it narrows it to the rows whose name holds what you type. Click a
 row there, or press Enter on it, to open it in the centre beside your last version, as the next

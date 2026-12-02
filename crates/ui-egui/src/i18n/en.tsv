@@ -548,6 +548,8 @@ plural		{n} value changed	{n} value changed|{n} values changed
 str		The cards show no difference	The cards show no difference
 str		The name changed from {from} to {to}.	The name changed from {from} to {to}.
 str		The kind changed from {from} to {to}.	The kind changed from {from} to {to}.
+str		{was} {name} became {now}	{was} {name} became {now}
+str		{was} {name} became {now} {keyword}	{was} {name} became {now} {keyword}
 str		{property} changed from {from} to {to}.	{property} changed from {from} to {to}.
 str		{property} is only on the Before side.	{property} is only on the Before side.
 str		{property} is only on the After side.	{property} is only on the After side.

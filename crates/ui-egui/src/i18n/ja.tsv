@@ -549,6 +549,8 @@ plural		{n} value changed	{n} 件の値が変更されました
 str		The cards show no difference	カードに違いはありません
 str		The name changed from {from} to {to}.	名前が {from} から {to} に変わりました。
 str		The kind changed from {from} to {to}.	種類が {from} から {to} に変わりました。
+str		{was} {name} became {now}	{was} {name} は {now} になりました
+str		{was} {name} became {now} {keyword}	{was} {name} は {now} {keyword} になりました
 str		{property} changed from {from} to {to}.	{property} が {from} から {to} に変わりました。
 str		{property} is only on the Before side.	{property} は変更前の側にのみあります。
 str		{property} is only on the After side.	{property} は変更後の側にのみあります。
