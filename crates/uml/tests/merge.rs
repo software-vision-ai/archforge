@@ -74,6 +74,14 @@
 //! or comments, references compared where T4 points them, unordered lists of references or
 //! comments in any order and ordered ones in theirs, and none a rule settles; only combined
 //! properties are read; the same in the reversed store order; the work cap fails the evaluation.
+//!
+//! Property T5–T8 (AR-623): a result subsets every derived union either property subsets, once,
+//! where T4 points it, one outside the merge as itself and one without a rewrite unresolved, and a
+//! subset of a derived union is no difference T2 finds, while any other subset is (T5); every
+//! constraint of either applies to the result once, matching ones as their one result, and one held
+//! inside a result's element without a result of its own leaves them unresolved (T6); a result is
+//! unique only when both are (T7); its type is the result of their types (T8); the same fields,
+//! findings and work in the reversed store order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -1801,6 +1809,10 @@ fn fields_of_none() -> Fields {
         is_leaf: None,
         is_read_only: None,
         is_ordered: None,
+        is_derived_union: None,
+        subsets: None,
+        constraints: None,
+        is_unique: None,
     }
 }
 
@@ -2670,9 +2682,10 @@ fn a_reached_work_cap_fails_c8_and_its_evaluation() {
     let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
     assert_eq!(c8(&more), c8(&st) + 13);
     // A side not read before costs a unit for each of its elements: redefining the result total too
-    // costs thirteen as above and two more, one for each of its elements.
+    // costs thirteen as above, two more, one for each of its elements, and one for the property T6
+    // reading Sales's amount among Shared's total's referrers.
     redefine(&mut more, 61, 73);
-    assert_eq!(c8(&more), c8(&st) + 28);
+    assert_eq!(c8(&more), c8(&st) + 29);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();
@@ -2730,7 +2743,7 @@ fn property_run(st: &Store) -> (Transformed, BTreeMap<Arc<LocalKey>, Fields>, Ch
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
     let found = fields(st, &result, &mut evaluation).unwrap();
-    properties(st, &result, &mut evaluation).unwrap();
+    properties(st, &result, &found, &mut evaluation).unwrap();
     valid(st, obj(st, 1), &mut evaluation).unwrap();
     let keyed = result.contributions.keys.iter().zip(found).filter_map(|(key, fields)| Some((key.clone()?, fields?))).collect();
     (result, keyed, evaluation.finish().unwrap(), budget.spent())
@@ -2838,9 +2851,13 @@ fn qualifiers(st: &mut Store, n: u8, names: &[&str], at: u8) {
 /// the Links, which differ (Shared's is derived) but are one result; the E2s commented "a" and "b",
 /// in either order. The E3s differ only where a rule settles it: visibility (T5), read-only (T3),
 /// ordered (T4), leaf (T13), derived (T8), bounds (T9, T10), type (C6), redefinitions (T12) and
-/// subsets (the property T5).
+/// the derived unions they subset (the property T5): Sales's subsets its E2, a derived union as
+/// Shared's is.
 fn agreeing(reversed: bool) -> Store {
     let mut st = attributed(reversed);
+    for n in [52, 62] {
+        st.set(obj(&st, n), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+    }
     default_value(&mut st, 50, 1, 150);
     default_value(&mut st, 60, 1, 160);
     qualifiers(&mut st, 50, &["k", "j"], 152);
@@ -2867,13 +2884,14 @@ fn agreeing(reversed: bool) -> Store {
 
 /// Property T2: matching properties give one result whose characteristics no rule settles agree, so
 /// nothing is found for [`agreeing`]. A differing default value or aggregation, qualifiers in another
-/// order, an end of another association, a comment of another text or one comment more leaves the
-/// result unsettled: unresolved about both, Sales's first, and C5 follows. The same in the reversed
-/// store order.
+/// order, an end of another association, a comment of another text, one comment more or a subset of
+/// a property that is no derived union, which the property T5 leaves alone, leaves the result
+/// unsettled: unresolved about both, Sales's first, and C5 follows. The same in the reversed store
+/// order.
 #[test]
 fn property_t2_leaves_a_difference_no_rule_settles_unresolved() {
     let unsettled = |i: u8| vec![about(Rule::PropertyT2, FindingStatus::Unresolved, i), c5(FindingStatus::Unresolved)];
-    let changes: [(fn(&mut Store), u8); 6] = [
+    let changes: [(fn(&mut Store), u8); 7] = [
         (|st| default_value(st, 60, 2, 161), 0),
         (|st| st.set(obj(st, 50), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap(), 0),
         (
@@ -2887,6 +2905,7 @@ fn property_t2_leaves_a_difference_no_rule_settles_unresolved() {
         (|st| st.set(obj(st, 61), property::ASSOCIATION, Value::Ref(obj(st, 22))).unwrap(), 1),
         (|st| st.set(obj(st, 181), comment::BODY, Value::str("c")).unwrap(), 2),
         (|st| comments(st, 62, &["a"], 182), 2),
+        (|st| subset(st, 63, &[64]), 3),
     ];
     for reversed in [false, true] {
         assert_eq!(property_run(&agreeing(reversed)).2.findings, vec![]);
@@ -2913,16 +2932,19 @@ fn constrain(st: &mut Store, n: u8, owner: u8, name: &str, body: &str, on: &[u8]
 
 /// [`attributed`] with constraints on the matching properties that are known not to conflict: each
 /// E0 a pos of one expression; Sales's E1 two of its own, which were together before the merge;
-/// both E2s one constraint, both; each E3 an interval constraint range of an empty interval, whose
-/// specification is an interval constraint's own. When `differ`, Shared's pos reads otherwise.
+/// both E2s one constraint, both, which the package Lib (3) outside the merge holds, as no receiving
+/// element may refer to a merged one (C7); each E3 an interval constraint range of an empty
+/// interval, whose specification is an interval constraint's own. When `differ`, Shared's pos reads
+/// otherwise.
 fn constrained(differ: bool, reversed: bool) -> Store {
     let mut st = attributed(reversed);
+    st.create_with_uuid(PACKAGE, id(3)).unwrap();
     let mut rules = vec![
         (70, 10, "pos", "x > 0", vec![50]),
         (80, 20, "pos", if differ { "x >= 0" } else { "x > 0" }, vec![60]),
         (71, 10, "low", "y > 0", vec![51]),
         (72, 10, "high", "y < 9", vec![51]),
-        (73, 10, "both", "z > 0", vec![52, 62]),
+        (73, 3, "both", "z > 0", vec![52, 62]),
     ];
     if reversed {
         rules.reverse();
@@ -2953,6 +2975,7 @@ fn property_c3_leaves_differing_constraints_unresolved() {
     ];
     for reversed in [false, true] {
         assert_eq!(property_run(&constrained(false, reversed)).2.findings, vec![]);
+        assert_eq!(referred(&constrained(false, reversed)).1.findings, vec![]);
         assert_eq!(property_run(&constrained(true, reversed)).2.findings, pos);
         let mut st = constrained(false, reversed);
         st.set(obj(&st, 80), constraint::SPECIFICATION, Value::Null).unwrap();
@@ -2965,30 +2988,32 @@ fn property_c3_leaves_differing_constraints_unresolved() {
     }
 }
 
-/// The work of the property rules alone over the merges of Sales, checked as a proposed edit.
+/// The work of the property rules alone over the merges of Sales, checked as a proposed edit, after
+/// the transformation and its fields.
 fn property_work(st: &Store) -> u64 {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
-    properties(st, &result, &mut evaluation).unwrap();
+    let found = fields(st, &result, &mut evaluation).unwrap();
+    properties(st, &result, &found, &mut evaluation).unwrap();
     drop(evaluation);
-    budget.spent() - transformed(st, 1).2
+    budget.spent() - transformed(st, 1).2 - fields_work(st)
 }
 
 /// The property rules read only the results T3 combines: each pair of [`attributed`]'s E0…E3 costs
-/// twenty units, one for the pair, eleven for the characteristics no rule settles and eight for the
-/// single values among them compared; a constraint on Shared's note, copied, costs nothing.
+/// twenty-one units, one for the pair, twelve for the characteristics no rule settles and eight for
+/// the single values among them compared; a constraint on Shared's note, copied, costs nothing.
 /// [`constrained`]'s constraints cost thirteen more: one for each constraint read for a property
 /// (eight, both E2s reading their one constraint), one for each of the three pairs compared, and
 /// one for each pair of specifications compared that are two (the E0s' and the E3s').
 #[test]
 fn the_property_rules_read_only_combined_properties() {
     let st = attributed(false);
-    assert_eq!(property_work(&st), 80);
-    assert_eq!(property_work(&constrained(false, false)), 93);
+    assert_eq!(property_work(&st), 84);
+    assert_eq!(property_work(&constrained(false, false)), 97);
     let mut noted = attributed(false);
     constrain(&mut noted, 79, 20, "short", "len < 9", &[64]);
-    assert_eq!(property_work(&noted), 80);
+    assert_eq!(property_work(&noted), 84);
 }
 
 /// Every property rule at once, in either store order: the same fields, findings and work. C1 and
@@ -3025,8 +3050,8 @@ fn a_reached_work_cap_fails_the_property_rules_and_their_evaluation() {
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let result = transform(&st, obj(&st, 1), &mut evaluation)
-            .and_then(|t| fields(&st, &t, &mut evaluation).map(|_| t))
-            .and_then(|t| properties(&st, &t, &mut evaluation))
+            .and_then(|t| fields(&st, &t, &mut evaluation).map(|f| (t, f)))
+            .and_then(|(t, f)| properties(&st, &t, &f, &mut evaluation))
             .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
@@ -3057,9 +3082,282 @@ fn t2_compares_an_unordered_reference_list_in_any_order_and_an_ordered_one_in_it
         let mut budget = Budget::new();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let differs = |metatype, pair: [u8; 2], evaluation: &mut Evaluation<'_>| {
-            unsettled(&st, metatype, &pair.map(|n| obj(&st, n)), &BTreeMap::new(), evaluation).unwrap()
+            unsettled(&st, metatype, &pair.map(|n| obj(&st, n)), (&BTreeMap::new(), &BTreeMap::new()), evaluation).unwrap()
         };
         assert!(!differs(CLASS, [20, 21], &mut evaluation));
         assert!(differs(CONSTRAINT, [30, 31], &mut evaluation));
+    }
+}
+
+/// Creates the property `[n; 16]` named `name`, a derived union when `union`, in `list` of
+/// `[owner; 16]`.
+fn attribute_in(st: &mut Store, n: u8, name: &str, union: bool, (owner, list): (u8, PropId)) {
+    let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+    st.set(a, named_element::NAME, Value::str(name)).unwrap();
+    st.set(a, property::IS_DERIVED_UNION, Value::Bool(union)).unwrap();
+    st.push(obj(st, owner), list, Value::Ref(a)).unwrap();
+}
+
+/// Makes `[by; 16]` subset each of `of`.
+fn subset(st: &mut Store, by: u8, of: &[u8]) {
+    for &n in of {
+        st.push(obj(st, by), property::SUBSETTED_PROPERTY, Value::Ref(obj(st, n))).unwrap();
+    }
+}
+
+/// [`attributed`] with Lib (3), outside the merge, holding Cash (33) with the derived union all
+/// (90), and Shared's Link the own end ends (91), a derived union. Both E0s are derived unions;
+/// Sales's E1 subsets its E0 and Shared's E1 nothing; each E2 subsets its own side's E3, no derived
+/// union; both E3s subset all.
+fn subsetting(reversed: bool) -> Store {
+    let mut st = attributed(reversed);
+    let lib = st.create_with_uuid(PACKAGE, id(3)).unwrap();
+    let cash = st.create_with_uuid(CLASS, id(33)).unwrap();
+    st.push(lib, package::PACKAGED_ELEMENT, Value::Ref(cash)).unwrap();
+    attribute_in(&mut st, 90, "all", true, (33, class::OWNED_ATTRIBUTE));
+    attribute_in(&mut st, 91, "ends", true, (21, association::OWNED_END));
+    for n in [50, 60] {
+        st.set(obj(&st, n), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+    }
+    subset(&mut st, 51, &[50]);
+    subset(&mut st, 52, &[53]);
+    subset(&mut st, 62, &[63]);
+    subset(&mut st, 53, &[90]);
+    subset(&mut st, 63, &[90]);
+    st
+}
+
+/// Property T5: Sales's E1 subsets the derived union E0 and Shared's does not, so the result does,
+/// once, where T4 points it, its E0's result; the E2s subset no derived union, so their result
+/// takes none by T5, their one other subset the same where T4 points it, so T2 finds nothing;
+/// the E3s subset Lib's all, outside the merge, as itself. A subset of a derived union is no
+/// characteristic T2 compares, so nothing is found, even with Shared's E1 subsetting its own E0
+/// too, which points at the same result. A derived union held inside a result's element without a
+/// result of its own, Shared's Link's own end, leaves the E3s' subsets unresolved. The same in
+/// either store order.
+#[test]
+fn property_t5_subsets_every_derived_union_either_subsets() {
+    for reversed in [false, true] {
+        let (_, fields, checked, _) = property_run(&subsetting(reversed));
+        let subsets = |i: u8| fields[&attribute(i)].subsets.clone();
+        assert_eq!(subsets(1), Some(BTreeSet::from([Target::Result(attribute(0))])));
+        assert_eq!((subsets(0), subsets(2)), (Some(BTreeSet::new()), Some(BTreeSet::new())));
+        assert_eq!(subsets(3), Some(BTreeSet::from([Target::Authored(id(90))])));
+        assert_eq!(checked.findings, vec![]);
+        let mut st = subsetting(reversed);
+        subset(&mut st, 61, &[60]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(1)].subsets, Some(BTreeSet::from([Target::Result(attribute(0))])));
+        assert_eq!(checked.findings, vec![]);
+        subset(&mut st, 63, &[91]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(3)].subsets, None);
+        assert_eq!(checked.findings, vec![about(Rule::PropertyT5, FindingStatus::Unresolved, 3), c5(FindingStatus::Unresolved)]);
+    }
+    // A class has no subsets.
+    let (_, fields, _, _) = property_run(&subsetting(false));
+    assert_eq!(fields[&result_key(CLASS, &[10, 20])].subsets, None);
+}
+
+/// The key of the constraint result made of `sources` in the result Order, of `metatype`.
+fn rule_of_order(metatype: ClassId, sources: &[u8]) -> Arc<LocalKey> {
+    held(Role::Member, metatype, &result_key(CLASS, &[10, 20]), sources)
+}
+
+/// Property T6, over [`constrained`]: the E0s' two pos, which match, apply to the result once, as
+/// the E3s' two range do; Sales's E1's low and high both apply to the result, which Shared's E1
+/// lacked; the E2s' one constraint both applies once, as before. A constraint held inside a
+/// result's element without a result of its own, a precondition of Sales's operation run, or by the
+/// receiving package itself, which no result holds, leaves the E0s' constraints unresolved. The
+/// same in either store order; a class takes none.
+#[test]
+fn property_t6_applies_every_constraint_of_either_once() {
+    for reversed in [false, true] {
+        let (_, fields, checked, _) = property_run(&constrained(false, reversed));
+        let applied = |i: u8| fields[&attribute(i)].constraints.clone();
+        let one = |metatype, sources: &[u8]| Some(BTreeSet::from([Target::Result(rule_of_order(metatype, sources))]));
+        assert_eq!(applied(0), one(CONSTRAINT, &[70, 80]));
+        let both = [Target::Result(rule_of_order(CONSTRAINT, &[71])), Target::Result(rule_of_order(CONSTRAINT, &[72]))];
+        assert_eq!(applied(1), Some(BTreeSet::from(both)));
+        assert_eq!(applied(2), Some(BTreeSet::from([Target::Authored(id(73))])));
+        assert_eq!(applied(3), one(INTERVAL_CONSTRAINT, &[74, 84]));
+        assert_eq!(checked.findings, vec![]);
+        assert_eq!(fields[&result_key(CLASS, &[10, 20])].constraints, None);
+        let mut st = constrained(false, reversed);
+        let run = st.create_with_uuid(OPERATION, id(95)).unwrap();
+        st.set(run, named_element::NAME, Value::str("run")).unwrap();
+        st.push(obj(&st, 10), class::OWNED_OPERATION, Value::Ref(run)).unwrap();
+        constrain(&mut st, 96, 95, "pre", "x > 0", &[50]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(0)].constraints, None);
+        assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
+        // A rule the receiving package owns is its own in the result (owner, 2026-12-02).
+        let mut st = constrained(false, reversed);
+        constrain(&mut st, 97, 1, "top", "x > 0", &[50]);
+        let (_, fields, checked, _) = property_run(&st);
+        let pos_and_top = [Target::Result(rule_of_order(CONSTRAINT, &[70, 80])), Target::Authored(id(97))];
+        assert_eq!(fields[&attribute(0)].constraints, Some(BTreeSet::from(pos_and_top)));
+        assert_eq!(checked.findings, vec![]);
+        // A merged package's rule is not: it stays part of its package, unresolved.
+        let mut st = constrained(false, reversed);
+        constrain(&mut st, 97, 2, "top", "x > 0", &[60]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(0)].constraints, None);
+        assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
+    }
+}
+
+/// T4 keeps only a rule the receiving package owns as itself: Sales's ElementImport (99), held by
+/// Sales otherwise, and the expression (197) of Sales's rule top (97), held below it, are part of
+/// the receiving package and have no rewrite, when a constraint of Sales's Order names both.
+#[test]
+fn t4_keeps_only_a_rule_the_receiving_package_owns_as_itself() {
+    let mut st = constrained(false, false);
+    constrain(&mut st, 97, 1, "top", "x > 0", &[50]);
+    let import = st.create_with_uuid(ELEMENT_IMPORT, id(99)).unwrap();
+    st.set(import, element_import::IMPORTED_ELEMENT, Value::Ref(obj(&st, 3))).unwrap();
+    st.push(obj(&st, 1), namespace::ELEMENT_IMPORT, Value::Ref(import)).unwrap();
+    constrain(&mut st, 94, 10, "odd", "x > 2", &[99, 197]);
+    let rewrites = transformed(&st, 1).0.rewrites;
+    assert_eq!((rewrites.get(&id(99)), rewrites.get(&id(197))), (None, None));
+    assert_eq!(rewrites.get(&id(50)), Some(&Target::Result(attribute(0))));
+}
+
+/// Property T7: a result is unique only when both properties are, each receiving value with each
+/// merged one, in either store order; C2 refuses the two that differ, naming both.
+#[test]
+fn property_t7_makes_a_result_unique_only_when_both_are() {
+    let (t, f) = (Value::Bool(true), Value::Bool(false));
+    let pairs = [(f.clone(), f.clone()), (f.clone(), t.clone()), (t.clone(), f), (t.clone(), t)];
+    for reversed in [false, true] {
+        let mut st = attributed(reversed);
+        for (i, (receiving, merged)) in (0..).zip(&pairs) {
+            st.set(obj(&st, 50 + i), multiplicity_element::IS_UNIQUE, receiving.clone()).unwrap();
+            st.set(obj(&st, 60 + i), multiplicity_element::IS_UNIQUE, merged.clone()).unwrap();
+        }
+        let (_, fields, checked, _) = property_run(&st);
+        let got: Vec<Option<bool>> = (0..4).map(|i| fields[&attribute(i)].is_unique).collect();
+        assert_eq!(got, [false, false, false, true].map(Some));
+        let c2 = |i| about(Rule::PropertyC2, FindingStatus::Violation, i);
+        assert_eq!(checked.findings, vec![c2(1), c2(2), c5(FindingStatus::Violation)]);
+        assert_eq!(fields[&result_key(CLASS, &[10, 20])].is_unique, None);
+    }
+}
+
+/// Property T8: the type of a combined property is the result of its properties' types where T4
+/// points them: the E0s, typed by their own side's Order, are typed by the result Order, which
+/// neither was; the E1s, typed by Lib's Cash outside the merge, by Cash itself, as both were. The
+/// same in either store order, with nothing found.
+#[test]
+fn property_t8_types_the_result_by_the_resulting_type() {
+    for reversed in [false, true] {
+        let mut st = subsetting(reversed);
+        for (n, ty) in [(50, 10), (60, 20), (51, 33), (61, 33)] {
+            st.set(obj(&st, n), typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        }
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation).unwrap();
+        let found = types(&st, &result, &mut evaluation).unwrap();
+        let type_of = |i: u8| result.contributions.keys.iter().position(|key| key.as_ref() == Some(&attribute(i))).and_then(|at| found[at].clone());
+        assert_eq!(type_of(0), Some(ResultType::Resolved(Target::Result(result_key(CLASS, &[10, 20])))));
+        assert_eq!(type_of(1), Some(ResultType::Resolved(Target::Authored(id(33)))));
+        assert_eq!(evaluation.finish().unwrap().findings, vec![]);
+    }
+}
+
+/// The property T5 reads a subsetted property as the merge result has it (owner, 2026-12-02). Both
+/// E2s derived unions: the result E2 is one, and Sales's E3 subsetting its E2 is a subset of a
+/// derived union, T5's, which Shared's E3 lacks; nothing is found. Sales's E2 a read-only derived
+/// union and Shared's an ordinary writable property: no rule settles whether the result is a
+/// derived union, so it is none, an unresolved T2 finding, and no writable derived union is made;
+/// Sales's E3 subsetting it is neither T5's nor T2's, an unresolved T5 finding, and no subsets. The
+/// same in either store order.
+#[test]
+fn property_t5_reads_a_derived_union_as_the_merge_result_has_it() {
+    for reversed in [false, true] {
+        let mut st = attributed(reversed);
+        for n in [52, 62] {
+            st.set(obj(&st, n), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+        }
+        subset(&mut st, 53, &[52]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(3)].subsets, Some(BTreeSet::from([Target::Result(attribute(2))])));
+        assert_eq!(fields[&attribute(2)].is_derived_union, Some(true));
+        assert_eq!(checked.findings, vec![]);
+        for (n, prop) in [(62, property::IS_DERIVED_UNION), (52, structural_feature::IS_READ_ONLY), (52, property::IS_DERIVED)] {
+            st.set(obj(&st, n), prop, Value::Bool(n == 52)).unwrap();
+        }
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!((fields[&attribute(2)].is_derived_union, fields[&attribute(2)].is_read_only), (None, Some(false)));
+        assert_eq!(fields[&attribute(3)].subsets, None);
+        let expected = vec![
+            about(Rule::PropertyT5, FindingStatus::Unresolved, 3),
+            about(Rule::PropertyT2, FindingStatus::Unresolved, 2),
+            c5(FindingStatus::Unresolved),
+        ];
+        assert_eq!(checked.findings, expected);
+    }
+}
+
+/// The work of the transformation's fields alone over the merges of Sales.
+fn fields_work(st: &Store) -> u64 {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    fields(st, &result, &mut evaluation).unwrap();
+    drop(evaluation);
+    budget.spent() - transformed(st, 1).2
+}
+
+/// T2 spends a unit for each subsetted property it reads to tell a derived union apart, kept or
+/// not: both E3s subsetting all, a derived union of Cash (33) outside the merge, cost two units
+/// more, though T2 compares nothing of them. A constraint outside the merge, held two packages deep, is found once
+/// for the whole pass: constraining the E0s and the E1s costs one unit for each property it names
+/// and two for its one walk up, not one walk for each result.
+#[test]
+fn the_property_rules_spend_for_every_subset_and_walk_up_from_a_constraint_once() {
+    let mut st = attributed(false);
+    st.create_with_uuid(CLASS, id(33)).unwrap();
+    attribute_in(&mut st, 90, "all", true, (33, class::OWNED_ATTRIBUTE));
+    let before = property_work(&st);
+    subset(&mut st, 53, &[90]);
+    subset(&mut st, 63, &[90]);
+    assert_eq!(property_work(&st), before + 2);
+    let st = constrained(false, false);
+    let mut far = constrained(false, false);
+    let (lib, inner) = (obj(&far, 3), far.create_with_uuid(PACKAGE, id(4)).unwrap());
+    far.push(lib, package::PACKAGED_ELEMENT, Value::Ref(inner)).unwrap();
+    constrain(&mut far, 98, 4, "far", "x > 1", &[50, 51]);
+    assert_eq!(fields_work(&far), fields_work(&st) + 2 + 2);
+}
+
+/// Every property transformation at once, in either store order: the same fields, findings and
+/// work; and the property T5 and T6 spend from the request's budget, one unit short of what the
+/// transformation, T5–T13, the property rules and C5 need failing the evaluation.
+#[test]
+fn the_same_property_transformations_in_the_reversed_store_order_within_the_budget() {
+    let every = |reversed| {
+        let mut st = subsetting(reversed);
+        constrain(&mut st, 70, 10, "pos", "x > 0", &[50, 51]);
+        constrain(&mut st, 80, 20, "pos", "x > 0", &[60, 63]);
+        st.set(obj(&st, 62), multiplicity_element::IS_UNIQUE, Value::Bool(false)).unwrap();
+        subset(&mut st, 63, &[91]);
+        st
+    };
+    let (forwards, backwards) = (property_run(&every(false)), property_run(&every(true)));
+    assert_eq!((&forwards.1, &forwards.2, forwards.3), (&backwards.1, &backwards.2, backwards.3));
+    let st = every(false);
+    for (left, passes) in [(forwards.3, true), (forwards.3 - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| fields(&st, &t, &mut evaluation).map(|f| (t, f)))
+            .and_then(|(t, f)| properties(&st, &t, &f, &mut evaluation))
+            .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
     }
 }
