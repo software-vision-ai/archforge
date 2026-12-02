@@ -841,6 +841,49 @@ fn a_cycle_of_dependencies_through_packages_and_classifiers_is_closed_by_adding_
     assert_eq!((on(&mut s, &order), on(&mut s, &invoice)), (3, 0), "both cycles stand");
 }
 
+/// `uml.relationship.list` given a package, from the package side: Sales › Orders lists each
+/// dependency it is the client or the supplier of, to and from a package and a classifier of
+/// another branch, Operations › Archive, with its name and its two ends as drawn, beside its import
+/// and its merge; a dependency Orders holds between two of its classes, and one of a package
+/// nested in it, are not its own. The other end lists the same dependency alike (AR-722).
+#[test]
+fn a_package_lists_its_dependencies_either_way_with_their_ends_beside_its_import_and_merge() {
+    let mut s = session();
+    let [sales, operations] = ["Sales", "Operations"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [orders, archive] =
+        [("Orders", &sales), ("Archive", &operations)].map(|(n, p)| run(&mut s, "uml.package.add", json!({ "name": n, "parent": p })));
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Inner", "parent": orders }));
+    let [order, line] = ["Order", "Line"].map(|n| run(&mut s, "uml.class.add", json!({ "package": orders, "name": n })));
+    let invoice = run(&mut s, "uml.class.add", json!({ "package": archive, "name": "Invoice" }));
+    let ends = [(&orders, &archive, "stores"), (&orders, &invoice, "bills"), (&archive, &orders, ""), (&invoice, &orders, "")];
+    let deps = ends.map(|(c, sup, name)| run(&mut s, "uml.dependency.add", json!({ "client": c, "supplier": sup, "name": name })));
+    for (client, supplier) in [(&order, &line), (&inner, &archive)] {
+        run(&mut s, "uml.dependency.add", json!({ "client": client, "supplier": supplier }));
+    }
+    let p = json!({ "importing_package": orders, "imported_package": archive, "visibility": "public", "expected_revision": token(&s) });
+    let import = run(&mut s, "uml.package-import.add", p);
+    let p = json!({ "receiving_package": orders, "merged_package": operations, "expected_revision": token(&s) });
+    let merge = run(&mut s, "uml.package-merge.add", p);
+    let list = |s: &mut S, p: Json| s.execute("uml.relationship.list", &p).unwrap().value["relationships"].as_array().unwrap().clone();
+    let listed = list(&mut s, json!({ "package": orders }));
+    let by = |listed: &[Json], id: &str| listed.iter().find(|r| r["id"] == id).cloned();
+    let mut ids: Vec<&str> = listed.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    let mut want: Vec<&str> = deps.iter().chain([&import, &merge]).map(String::as_str).collect();
+    want.sort_unstable();
+    assert_eq!(ids, want, "its four dependencies, its import and its merge, nothing it only holds");
+    for (id, (client, supplier, name)) in deps.iter().zip(ends) {
+        let said = json!({ "id": id, "kind": "dependency", "name": name, "client": client, "supplier": supplier, "description": "", "findings": [] });
+        assert_eq!(by(&listed, id), Some(said), "{id}: its ends as drawn");
+    }
+    let kinds = [&import, &merge].map(|id| by(&listed, id).map(|r| (r["kind"].clone(), r["importing"].clone(), r["receiving"].clone())));
+    assert_eq!(kinds, [Some((json!("package_import"), json!(orders), Json::Null)), Some((json!("package_merge"), Json::Null, json!(orders)))]);
+    let far = [list(&mut s, json!({ "package": archive })), list(&mut s, json!({ "class": invoice }))];
+    for (id, side) in deps.iter().zip([&far[0], &far[1], &far[0], &far[1]]) {
+        assert_eq!(by(side, id), by(&listed, id), "the other end lists {id} alike");
+    }
+}
+
 #[test]
 fn a_reconnected_relationship_moves_its_line_on_a_diagram_that_shows_the_new_class_and_leaves_one_that_does_not() {
     let mut s = session();
