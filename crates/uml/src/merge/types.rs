@@ -146,7 +146,7 @@ fn common_supertype(
 
 /// The classifier `ty` with every classifier above it in the results, each compared as its result,
 /// or as itself when it is no result's source. A result has the generalizations of all its sources
-/// (T3), so every other source of a result reached is followed too. Each classifier's
+/// (T3), so the other sources of a result reached are followed too, once a walk. Each classifier's
 /// generalizations are read once, at one unit, and each generalization or other source followed,
 /// to a classifier seen or not, costs one more.
 pub(super) fn above(
@@ -162,9 +162,11 @@ pub(super) fn above(
         let uuid = store.uuid(at)?;
         let mut next = generals(store, at);
         if let Some(&(key, result)) = keyed.get(&uuid) {
-            above.insert(Target::Result(Arc::clone(key)));
-            for &source in result.receiving.iter().chain(&result.merged).filter(|&&source| source != uuid) {
-                next.push(store.by_uuid(source).ok_or(MatchingError::Unknown(source))?);
+            // A result's other sources are followed once, from the first of them the walk reaches.
+            if above.insert(Target::Result(Arc::clone(key))) {
+                for &source in result.receiving.iter().chain(&result.merged).filter(|&&source| source != uuid) {
+                    next.push(store.by_uuid(source).ok_or(MatchingError::Unknown(source))?);
+                }
             }
         } else {
             above.insert(Target::Authored(uuid));

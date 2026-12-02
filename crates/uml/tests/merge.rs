@@ -1379,10 +1379,18 @@ fn c6_different_classes_conform_by_a_common_supertype_none_invented() {
     let st = typed(&values, false);
     let run = typed_run(&st, Checking::ProposedEdit);
     // The 6 types read; Gold, Base and Silver, Base walked up with one generalization each; Gold,
-    // Base and Base with one; Bronze, Tier, Tier and Iron, Tier, Tier with one generalization and
-    // each Tier's other source followed, the result Tier being made of both: 13 classifiers, and
-    // 5 generalizations and 4 other sources followed; and C5's one merge read.
-    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 13 + 9 + 1);
+    // Base and Base with one; Bronze, Tier, Tier and Iron, Tier, Tier with one generalization and,
+    // once per walk, the result Tier's other source followed: 13 classifiers, and 5 generalizations
+    // and 2 other sources followed; and C5's one merge read.
+    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 13 + 7 + 1);
+    // A third Tier, in Extra, which Shared merges, makes the result Tier one of three sources: each
+    // of the two walks through it reads one more classifier and follows one more source, a cost
+    // linear in the result's sources.
+    let mut wide = typed(&values, false);
+    let tier = wide.create_with_uuid(CLASS, id(26)).unwrap();
+    wide.set(tier, named_element::NAME, Value::str("Tier")).unwrap();
+    wide.push(obj(&wide, 4), package::PACKAGED_ELEMENT, Value::Ref(tier)).unwrap();
+    assert_eq!(typed_run(&wide, Checking::ProposedEdit).3, transformed(&wide, 1).2 + 6 + 15 + 9 + 1);
     let mut expected = Vec::new();
     for ((a, ta), (b, tb), name) in [((60, 32), (70, 33), "prize"), ((61, 32), (71, 30), "rank"), ((62, 38), (72, 39), "step")] {
         let alternatives = Box::new([(id(a), Some(id(ta))), (id(b), Some(id(tb)))]);
@@ -2253,6 +2261,27 @@ fn c7_refuses_authored_references_from_receiving_to_merged_elements() {
     st.push(obj(&st, 10), class::OWNED_ATTRIBUTE, Value::Ref(lock)).unwrap();
     let c7 = referred(&st).1.findings.into_iter().filter(|f| f.rule == Rule::GeneralC7.id()).map(|f| f.subjects);
     assert_eq!(c7.collect::<Vec<_>>(), [[60, 21], [63, 31], [67, 32], [70, 20]].map(|pair| pair.map(id).into()));
+
+    // Sales merging Vault, a package it holds itself (C3's to refuse), walks no further into it:
+    // Vault's Lock with a key typed by Vault's Key is a merged element's reference, not a receiving
+    // element's.
+    let mut st = referring(false);
+    let vault = st.create_with_uuid(PACKAGE, id(6)).unwrap();
+    st.set(vault, named_element::NAME, Value::str("Vault")).unwrap();
+    st.push(obj(&st, 1), package::PACKAGED_ELEMENT, Value::Ref(vault)).unwrap();
+    for (n, name) in [(33, "Lock"), (34, "Key")] {
+        let class = st.create_with_uuid(CLASS, id(n)).unwrap();
+        st.set(class, named_element::NAME, Value::str(name)).unwrap();
+        st.push(vault, package::PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
+    }
+    let key = st.create_with_uuid(PROPERTY, id(68)).unwrap();
+    st.set(key, typed_element::TYPE, Value::Ref(obj(&st, 34))).unwrap();
+    st.push(obj(&st, 33), class::OWNED_ATTRIBUTE, Value::Ref(key)).unwrap();
+    let merge = st.create_with_uuid(PACKAGE_MERGE, id(43)).unwrap();
+    st.set(merge, package_merge::MERGED_PACKAGE, Value::Ref(vault)).unwrap();
+    st.push(obj(&st, 1), package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
+    let c7 = referred(&st).1.findings.into_iter().filter(|f| f.rule == Rule::GeneralC7.id()).map(|f| f.subjects);
+    assert_eq!(c7.collect::<Vec<_>>(), [[60, 21], [63, 31], [70, 20]].map(|pair| pair.map(id).into()));
 }
 
 /// C7 finds nothing when no receiving element refers to a merged element: total typed by Lib's
@@ -2618,18 +2647,18 @@ fn c8_is_unresolved_where_no_formula_settles_it() {
 fn a_reached_work_cap_fails_c8_and_its_evaluation() {
     let st = redefined(false);
     let needed = redefinitions_of(&st).1;
-    // Each side is read once: Sales's amount also redefining Extra's costs fifteen units, T12
+    // Each side is read once: Sales's amount also redefining Extra's costs thirteen units, T12
     // reading the redefinition (one) and C8 reading it (one), walking up from the result Order
-    // (twelve: both Orders, both Bases and Extra, with three generalizations and four other sources
-    // of a result followed) and from Money (one), its sides known already.
+    // (ten: both Orders, both Bases and Extra, with three generalizations followed and the other
+    // source of the results Order and Base once each) and from Money (one), its sides known already.
     let mut more = redefined(false);
     redefine(&mut more, 61, 72);
     let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
-    assert_eq!(c8(&more), c8(&st) + 15);
+    assert_eq!(c8(&more), c8(&st) + 13);
     // A side not read before costs a unit for each of its elements: redefining the result total too
-    // costs fifteen as above and two more, one for each of its elements.
+    // costs thirteen as above and two more, one for each of its elements.
     redefine(&mut more, 61, 73);
-    assert_eq!(c8(&more), c8(&st) + 32);
+    assert_eq!(c8(&more), c8(&st) + 28);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();

@@ -1,12 +1,14 @@
 //! The general merge rule C7 (UML 2.5.1 §12.2.3.3; design, "General merge C7–C8" and the merge
 //! diamond): a receiving element has no explicit reference to a merged element.
 //!
-//! A receiving element is an element the receiving package holds, at any depth; a merged element
-//! one that a package the receiving package reaches through merges holds, at any depth, the
-//! diamond's farther packages too ([`contributions`](super::contributions)). The packages
-//! themselves are neither, so a merge's or a package import's reference to a merged package is no
-//! C7 case, even when another merged package holds it. The nearest of a target and its holders that is the receiving package or a merged one
-//! decides, so a receiving package held by a package it merges (C2's to refuse) keeps its own.
+//! A receiving element is an element the receiving package holds, at any depth, outside a merged
+//! package it holds (C3's to refuse); a merged element one that a package the receiving package
+//! reaches through merges holds, at any depth, the diamond's farther packages too
+//! ([`contributions`](super::contributions)). The packages themselves are neither, so a merge's or
+//! a package import's reference to a merged package is no C7 case, even when another merged
+//! package holds it. The nearest of a target and its holders that is the receiving package or a
+//! merged one decides, so a receiving package held by a package it merges (C2's to refuse) keeps
+//! its own.
 //!
 //! Only authored references count: the stored references a receiving element holds (the one to its
 //! owner leads to a receiving element), never a derived one such as a classifier's generals, nor
@@ -53,7 +55,10 @@ pub fn references(store: &Store, transformed: &Transformed, evaluation: &mut Eva
             let values = if p.is_many() { store.list(at, prop)? } else { vec![store.get(at, prop)?] };
             for target in values.iter().filter_map(Value::as_ref).filter(|&t| store.is_alive(t)) {
                 if p.is_composite {
-                    work.push(target);
+                    // A merged package the receiving package holds holds merged elements.
+                    if !sides.merged.contains(&store.uuid(target)?) {
+                        work.push(target);
+                    }
                     continue;
                 }
                 evaluation.spend(1)?;
