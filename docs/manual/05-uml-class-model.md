@@ -217,8 +217,11 @@ The menu's other kinds of line, for later:
   again between two packages an import already joins that way, it adds no second one, whichever
   of the two you picked: the existing import is selected, or its line alone is added if this
   diagram does not show it, and it keeps its own visibility. If several imports already join the
-  two, as a project edited by hand may have, the canvas says so and nothing changes; change one in
-  its **Properties** instead.
+  two, as a project edited by hand may have, none is added: the same list, **Choose existing
+  import**, shows each by its importing and imported package, with **Package import** for a public
+  one and **Package access** for a private one, and what choosing it does, **Select** or **Add to
+  diagram**, as for dependencies. Choosing one keeps its visibility; **Escape** or a click outside
+  the list closes it, nothing added and the selection as it was.
 
 ## 5. Give an order a status: an enumeration
 

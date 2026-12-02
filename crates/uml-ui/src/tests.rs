@@ -504,6 +504,53 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     set_language("en");
 }
 
+/// The reuse chooser's rows of unnamed imports, and of unnamed dependencies, whose ids end in the
+/// same eight characters show as many more as tell them apart, the whole id where only its first
+/// differs, so no two rows, tooltips or accessible names read the same; one whose last eight are
+/// its own, and a named one, keep theirs; in English and German.
+#[test]
+fn unnamed_reuse_rows_whose_ids_end_alike_show_enough_of_each_id_to_tell_them_apart() {
+    use crate::uml_relate::Relate;
+    let tc = context();
+    let st = tc.session.as_ref().unwrap().doc();
+    let model = st.uuid(st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap()).unwrap().to_string();
+    let ids = [
+        "019a2bc3-2280-7000-8000-000011112222",
+        "019a2bc3-2280-7000-8000-000111112222",
+        "019a2bc3-2280-7000-8000-000000003333",
+        "119a2bc3-2280-7000-8000-000000004444",
+        "019a2bc3-2280-7000-8000-000000004444",
+        "019a2bc3-2280-7000-8000-100000003333",
+    ];
+    for (language, import, dependency) in [("en", "Import", "Unnamed dependency"), ("de", "Import", "Unbenannte Abhängigkeit")] {
+        set_language(language);
+        for (kind, word, [from, to]) in
+            [(Relate::PackageImport, import, ["importing_package", "imported_package"]), (Relate::Dependency, dependency, ["client", "supplier"])]
+        {
+            // The last a named one, which ends as the third does but tells itself apart by its name.
+            let candidates: Vec<serde_json::Value> = ids
+                .iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let name = if i == 5 { "Named" } else { "" };
+                    serde_json::json!({ "id": id, "name": name, from: model, to: model, "detail": { "visibility": "public" } })
+                })
+                .collect();
+            let rows = crate::uml_relate::rows(st, kind, &candidates);
+            let names: Vec<String> = rows.iter().map(|c| c.name.clone()).collect();
+            let shown = ["011112222", "111112222", "00003333", "119a2bc3-2280-7000-8000-000000004444", "019a2bc3-2280-7000-8000-000000004444"];
+            let mut said: Vec<String> = shown.iter().map(|id| format!("{word} · {id}")).collect();
+            said.push("Named".into());
+            assert_eq!(names, said, "{language} {kind:?}");
+            let mut accessible: Vec<String> = rows.iter().map(|c| c.accessible_name()).collect();
+            accessible.sort();
+            accessible.dedup();
+            assert_eq!(accessible.len(), rows.len(), "{language} {kind:?}: every row's accessible name its own");
+        }
+    }
+    set_language("en");
+}
+
 /// A template binding rule broken is said in the chosen language in the canvas's words, never in
 /// the engine's English: an enumeration binding, a class with no parameter as the template, a data
 /// type binding a class template, a template binding itself, a second binding and a cycle; on the

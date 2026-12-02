@@ -60,6 +60,9 @@ str		{merged} holds {receiving}, and a package cannot merge a package that holds
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} contiene {merged}, y un paquete no puede fusionar un paquete contenido en él. Elige un paquete fuera de {receiving}. No se ha cambiado nada.
 str		Choose existing dependency	Elegir una dependencia existente
 str		Unnamed dependency · {id}	Dependencia sin nombre · {id}
+str		Choose existing import	Elegir una importación existente
+str		Import · {id}	Importación · {id}
+str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Una relación de la lista cambió mientras estaba abierta, así que la lista se muestra de nuevo. No se ha cambiado nada.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	El diagrama cambió mientras la lista estaba abierta, así que se vuelve a mostrar lo que hace elegir cada una. No se ha cambiado nada.
 str		No package is given. Give its id.	No se ha indicado ningún paquete. Indica su identificador.
 str		{name} is not a package.	{name} no es un paquete.
@@ -532,7 +535,6 @@ str		Add package import	Añadir importación de paquete
 str		Add package access	Añadir acceso a paquete
 str		A package import joins two packages, never a classifier	Una importación de paquete une dos paquetes, nunca un clasificador
 str		A package access joins two packages, never a classifier	Un acceso a paquete une dos paquetes, nunca un clasificador
-str		Several imports join these two packages already; nothing was changed	Varias importaciones unen ya estos dos paquetes; no se ha cambiado nada
 str		Choose an existing package	Elige un paquete existente
 str		The other end has an aggregation already: only the part's end has one.	El otro extremo ya tiene una agregación: solo la tiene el extremo de la parte.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	El todo de una composición admite uno como máximo: establezca primero la multiplicidad del otro extremo en 1 o 0..1.

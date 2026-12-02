@@ -9,7 +9,9 @@
 //! keeps inside the canvas, no wider than it, its body scrolling with the wheel as a panel's does,
 //! title and reason with the rows, its offset kept as a menu's is
 //! (`crate::panels::State::menu_scroll`). What choosing a candidate does is read from the diagram
-//! each frame, so a line taken off or added while it is open changes its row's action. A choice goes to the diagram's kind
+//! each frame, so a line taken off or added while it is open changes its row's action, and so are
+//! its lines of detail, as the diagram's kind reads them from the model
+//! ([`crate::kinds::DiagramKind::reuse_detail`]). A choice goes to the diagram's kind
 //! ([`crate::kinds::DiagramKind::reuse`]), which checks it again and may open the chooser anew, its
 //! list refreshed with the reason. Escape or a press outside it closes it, nothing added and the
 //! selection as it was when it opened.
@@ -83,6 +85,9 @@ impl Candidate {
 pub struct Chooser {
     /// Its title in the notation's words, such as `Choose existing dependency`.
     pub title: String,
+    /// Which kind of relationship it lists, by the notation's own key for it, such as its tool's,
+    /// which the kind's choice reads to choose and to list again; the shell reads none.
+    pub kind: &'static str,
     /// The relationships that join the two ends, a row each, in the order given.
     pub candidates: Vec<Candidate>,
     /// Why the list was refreshed, when a choice no longer held.
@@ -118,16 +123,18 @@ fn row_height(c: &Candidate) -> f32 {
 
 /// Draws the open chooser of `cx.canvas` over the canvas `r` seen through `view`, beside its target
 /// node and inside the canvas, as wide as the canvas lets it be, each row's action following the
-/// diagram as it is now, and reads it: the wheel over it scrolls its body; a row clicked takes
-/// the chooser out and gives it with that row's candidate, for the diagram's kind to choose; Escape
+/// diagram as it is now and its detail the model as the diagram's `kind` reads it, and reads it:
+/// the wheel over it scrolls its body; a row clicked takes the chooser out and gives it as last
+/// drawn, what each row said then, with that row's candidate, for the diagram's kind to choose; Escape
 /// or a press outside it closes it and restores the selection it opened over, the press then taking
 /// nothing on the canvas. It closes as well, with no selection restored, once the canvas shows
 /// another diagram or either node is off it.
-pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Option<(Chooser, Uuid)> {
+pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, kind: Option<&dyn crate::kinds::DiagramKind>) -> Option<(Chooser, Uuid)> {
     let c = cx.canvas.reuse.as_ref()?;
     // Both nodes still on the diagram the canvas shows; the chooser stands beside the target's.
     // What choosing each candidate does follows the diagram as it is now: a line taken off or
-    // added while the chooser is open changes Select to Add to diagram, or back.
+    // added while the chooser is open changes Select to Add to diagram, or back. Its lines of
+    // detail follow the model likewise, where the kind reads them.
     let now = cx.session.as_ref().filter(|_| cx.canvas.active == Some(c.diagram)).and_then(|s| {
         let st = s.doc();
         let d = st.by_uuid(c.diagram)?;
@@ -137,14 +144,23 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
             })
         };
         let node = on(c.source).and(on(c.target)).map(|n| view.rect(&archforge_diagram::grid::bounds_of(st, n)))?;
-        Some((node, c.candidates.iter().map(|c| shows(st, d, c.id)).collect::<Vec<bool>>()))
+        let detail = |id| kind.and_then(|k| k.reuse_detail(st, c.kind, id));
+        Some((node, c.candidates.iter().map(|c| (shows(st, d, c.id), detail(c.id))).collect::<Vec<_>>()))
     });
-    let Some((node, shown)) = now else {
+    let Some((node, rows)) = now else {
         end(cx);
         return None;
     };
+    // The rows as last drawn, which a click this frame was aimed at: a choice is given with what
+    // its row said then, for the kind to check against the model before acting on it.
+    let seen = cx.canvas.reuse.clone();
     if let Some(open) = cx.canvas.reuse.as_mut() {
-        open.candidates.iter_mut().zip(shown).for_each(|(c, shown)| c.shown = shown);
+        for (c, (shown, detail)) in open.candidates.iter_mut().zip(rows) {
+            c.shown = shown;
+            if let Some(detail) = detail {
+                c.detail = detail;
+            }
+        }
     }
     let c = cx.canvas.reuse.as_ref()?;
     let paint = ui.painter().clone();
@@ -239,9 +255,8 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View) -> Op
         }
     }
     if let Some(id) = chosen {
-        let taken = cx.canvas.reuse.clone().map(|c| (c, id));
         end(cx);
-        return taken;
+        return seen.map(|c| (c, id));
     }
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| m.contains(at)));
     if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
