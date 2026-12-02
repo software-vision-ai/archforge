@@ -783,7 +783,7 @@ fn a_conversion_refused_over_its_lines_is_said_in_the_chosen_language() {
 /// A conversion refused over the model's references to it is said in the chosen language
 /// (AR-710): a reference the new kind cannot fill, by the referrer and the field; a stereotype that
 /// does not extend the new kind; and one the relationship chosen in its place carries with other
-/// values.
+/// values. And over the relationship to reuse in its place (AR-711): several, none chosen.
 #[test]
 fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -792,12 +792,14 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
         Reason::UnsupportedReferenceMapping { referrer: "Audit trail".into(), field: "supplier".into() },
         Reason::InapplicableStereotype { stereotype: "Legacy".into(), metaclass: "PackageImport".into() },
         Reason::ConflictingStereotype { stereotype: "Tracked".into(), property: "level".into() },
+        Reason::SurvivorNeeded { candidates: Box::new(["d-1".into(), "d-2".into()]) },
     ];
     let _ = context();
     let english = [
         "Audit trail refers to this relationship as its supplier, which the new kind cannot be. Change that reference first; nothing was changed.",
         "The stereotype «Legacy» on this relationship does not extend PackageImport, the new kind. Remove it from this relationship first; nothing was changed.",
         "«Tracked» is applied to the relationship chosen in its place too, with other values of level. Make them agree first; nothing was changed.",
+        "Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.",
     ];
     assert_eq!(reasons.each_ref().map(said), english.map(|e| Some(e.to_string())));
     set_language("de");
@@ -805,6 +807,7 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
         "Audit trail verweist auf diese Beziehung als supplier, was die neue Art nicht sein kann. Ändern Sie zuerst diesen Verweis; es wurde nichts geändert.",
         "Der Stereotyp «Legacy» an dieser Beziehung erweitert nicht PackageImport, die neue Art. Entfernen Sie ihn zuerst von dieser Beziehung; es wurde nichts geändert.",
         "«Tracked» ist auch auf die an ihrer Stelle gewählte Beziehung angewendet, mit anderen Werten von level. Gleichen Sie sie zuerst an; es wurde nichts geändert.",
+        "Mehrere Beziehungen der neuen Art verbinden diese beiden Elemente bereits in dieser Richtung. Wählen Sie die, die an ihrer Stelle wiederverwendet werden soll; es wurde nichts geändert.",
     ];
     assert_eq!(reasons.each_ref().map(said), german.map(|g| Some(g.to_string())));
     set_language("en");

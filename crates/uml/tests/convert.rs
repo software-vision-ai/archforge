@@ -13,15 +13,19 @@
 //! a survivor's first; annotations and a constraint's constrained element redirected, and a
 //! dependency's supplier refused for an import, naming the referrer and the field; a stereotype
 //! kept where it extends the new kind, refused where it does not or where a survivor carries it
-//! with other values; the digest following the references.
+//! with other values; the digest following the references. And the survivor (AR-711): none, one
+//! offered and several refused until one is chosen, each by its candidates; an existing private
+//! import kept private against a public one requested, an explicit final public listed as a
+//! change and private again restoring the preview; the survivor reaching the lines, the comments
+//! and a merge's validation; the digest following the survivor chosen.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
 use archforge_engine::{End, EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::{
-    ALONE, COMMENT, DEPENDENCY, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, comment, convert, element, named_element, package_import, packageable_element,
-    registry,
+    ALONE, COMMENT, DEPENDENCY, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, comment, convert, dependency, element, named_element, package_import,
+    packageable_element, registry,
 };
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
@@ -128,6 +132,7 @@ fn refused(s: &mut S, relationship: &str, more: Json) -> (Option<String>, Option
 struct Model {
     sales: String,
     shared: String,
+    billing: String,
     dependency: String,
     import: String,
     private: String,
@@ -146,7 +151,21 @@ fn model() -> (S, Model) {
     let (import, private) = (import(&mut s, &sales, "public"), import(&mut s, &billing, "private"));
     let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": token(&s) });
     let merge = run(&mut s, "uml.package-merge.add", p);
-    (s, Model { sales, shared, dependency, import, private, merge })
+    (s, Model { sales, shared, billing, dependency, import, private, merge })
+}
+
+/// Removes the elements `ids` from the model.
+fn remove(s: &mut S, ids: &[&String]) {
+    run(s, "element.remove", json!({ "ids": ids }));
+}
+
+/// [`model`] with `keep` the only relationship from Sales to Shared, so that converting it finds no
+/// existing one of the new kind to reuse.
+fn lone(keep: fn(&Model) -> &String) -> (S, Model) {
+    let (mut s, m) = model();
+    let gone: Vec<&String> = [&m.dependency, &m.import, &m.merge].into_iter().filter(|r| *r != keep(&m)).collect();
+    remove(&mut s, &gone);
+    (s, m)
 }
 
 /// The ends as a preview gives them: each id, its role and the role it becomes.
@@ -160,15 +179,15 @@ fn losses(out: &Json) -> Vec<&str> {
     out["losses"].as_array().unwrap().iter().map(|l| l["loss"].as_str().unwrap()).collect()
 }
 
-/// Each of the six directions keeps the direction, the end drawn from owning the result, with its
-/// final fields, the fields removed with their values and the losses in fixed sentences: a
+/// Each of the six directions, with no relationship of the new kind to reuse, keeps the direction,
+/// the end drawn from owning the result, with its final fields, the fields removed with their values and the losses in fixed sentences: a
 /// dependency's name and its own visibility, public as every new one is, are removed; an import's visibility, and with
 /// it the availability of its members and, for a public one only, their passing on; a merge's
 /// contribution, with no member deleted. A dependency and an import meet every rule checked; a
 /// merge is not fully verified, naming the rules unchecked. Nothing changes.
 #[test]
 fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
-    let (mut s, m) = model();
+    let (mut s, m) = lone(|m| &m.dependency);
     let (sales, shared) = (m.sales.as_str(), m.shared.as_str());
     let roles = |from: [&str; 2], to: [&str; 2]| vec![(sales.into(), from[0].into(), to[0].into()), (shared.into(), from[1].into(), to[1].into())];
     let [dependency, import, merge] = [["client", "supplier"], ["importing_package", "imported_package"], ["receiving_package", "merged_package"]];
@@ -198,6 +217,7 @@ fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     unverified(&out);
 
     let new_dependency = json!({ "owner": sales, "name": "", "name_expression": null, "visibility": "public" });
+    let (mut s, m) = lone(|m| &m.import);
     let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
     assert_eq!(ends(&out), roles(import, dependency));
     assert_eq!((out["final"].clone(), out["removed"].clone()), (new_dependency.clone(), visibility_removed.clone()));
@@ -215,6 +235,7 @@ fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     assert_eq!((out["removed"].clone(), losses(&out)), (json!([{ "field": "visibility", "value": "private" }]), vec!["importAvailability"]));
     assert_eq!(out["final"]["owner"], out["ends"][0]["id"], "the importing package, a package, owns the dependency");
 
+    let (mut s, m) = lone(|m| &m.merge);
     let out = preview(&mut s, &m.merge, json!({ "target_kind": "dependency" }));
     assert_eq!(ends(&out), roles(merge, dependency));
     assert_eq!((out["final"].clone(), out["removed"].clone(), losses(&out)), (new_dependency, json!([]), vec!["mergeContribution"]));
@@ -443,7 +464,8 @@ fn per_diagram(out: &Json) -> Vec<(String, Json, Json, Json, u64, u64)> {
     out.as_array().unwrap().iter().map(row).collect()
 }
 
-/// With no survivor, the original's line is kept in every diagram that shows it, with its
+/// With no survivor, the other relationships from Sales to Shared removed, the original's line is
+/// kept in every diagram that shows it, with its
 /// waypoints, its style and its owning path, and retargeted; a dependency's name label, a slot an
 /// import has not, is removed with its place, offset and the name it shows; an import's line
 /// converted to a dependency loses nothing; a relationship with no line changes no diagram.
@@ -451,6 +473,7 @@ fn per_diagram(out: &Json) -> Vec<(String, Json, Json, Json, u64, u64)> {
 fn the_original_line_is_kept_with_its_route_and_style_and_its_name_label_removed() {
     let (mut s, m) = model();
     let d = drawn(&mut s, &m);
+    remove(&mut s, &[&m.import, &m.merge]);
     let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_import", "visibility": "public" }));
     let lines = &out["appearances"];
     let both = &lines[0];
@@ -474,6 +497,9 @@ fn the_original_line_is_kept_with_its_route_and_style_and_its_name_label_removed
     assert_eq!(lines[1]["removed_labels"], json!([]), "no label on that line");
     assert_eq!(out["references"], json!([]), "a line is no reference; the lines are the appearances");
 
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    remove(&mut s, &[&m.dependency]);
     let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
     let rows = per_diagram(&out["appearances"]);
     assert_eq!(
@@ -505,7 +531,7 @@ fn a_label_the_new_kind_has_is_kept_and_an_unknown_one_refused() {
     labelled(&mut st, &d.line, "colour");
     let mut s = over(st);
     let out = preview(&mut s, &m.import, json!({ "target_kind": "dependency" }));
-    let shared = &out["appearances"][1];
+    let shared = out["appearances"].as_array().unwrap().iter().find(|a| a["name"] == "Shared overview").unwrap();
     assert_eq!((shared["name"].as_str(), shared["removed_labels"].clone()), (Some("Shared overview"), json!([])));
     assert_eq!(shared["kept"]["labels"][0]["id"].as_str(), Some(name.as_str()));
     let (key, reason, message) = refused(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
@@ -659,7 +685,7 @@ fn comments_keep_their_identity_and_references_are_redirected() {
     assert_eq!(redirected(&out["references"]), want);
     assert_eq!(out["applications"], json!([]));
     assert_ne!(out["token"]["digest"], before["token"]["digest"], "a reference moved, another digest");
-    let out = preview(&mut s, &m.merge, json!({ "target_kind": "dependency" }));
+    let out = preview(&mut s, &m.private, json!({ "target_kind": "dependency" }));
     assert_eq!((out["comments"].clone(), out["references"].clone()), (json!([]), json!([])));
 }
 
@@ -783,4 +809,109 @@ fn a_survivor_s_comments_come_first_and_its_stereotypes_must_agree() {
         (Some("survivor"), Some(Reason::ConflictingStereotype { stereotype: "Tracked".into(), property: "level".into() }))
     );
     assert_eq!(got.message, "the stereotype Tracked is applied to the survivor too, with other values of level; make them agree first");
+}
+
+/// With no relationship of the new kind between the two ends the conversion makes a new one, with
+/// no candidate, no survivor and the values asked for; with one it is offered as the survivor, its
+/// own values final, chosen or not, and "Reuse existing and remove original" said; a new one's
+/// values only requested. Nothing changes.
+#[test]
+fn no_match_makes_a_new_relationship_and_one_match_is_offered_as_survivor() {
+    let (mut s, m) = model();
+    let out = preview(&mut s, &m.private, to("dependency"));
+    let new = json!({ "owner": m.billing, "name": "", "name_expression": null, "visibility": "public" });
+    assert_eq!((out["candidates"].clone(), out["survivor"].clone(), out["existing"].clone()), (json!([]), Json::Null, Json::Null));
+    assert_eq!((out["requested"].clone(), out["final"].clone(), out["changes"].clone()), (new.clone(), new, json!([])));
+    let out = preview(&mut s, &m.import, to("dependency"));
+    let candidate = json!({ "id": m.dependency, "name": "Pricing lookup", "detail": {}, "client": m.sales, "supplier": m.shared });
+    assert_eq!(out["candidates"], json!([candidate]));
+    let mut offered = candidate;
+    offered["action"] = json!("Reuse existing and remove original");
+    assert_eq!(out["survivor"], offered);
+    let existing = json!({ "owner": m.sales, "name": "Pricing lookup", "name_expression": null, "visibility": "public" });
+    assert_eq!((out["existing"].clone(), out["final"].clone(), out["changes"].clone()), (existing.clone(), existing, json!([])));
+    assert_eq!(out["requested"]["name"], "", "a new one's name, requested only");
+    assert_eq!(preview(&mut s, &m.import, json!({ "target_kind": "dependency", "survivor": m.dependency })), out, "the only one, chosen or not");
+}
+
+/// Several dependencies from Sales to Shared, as a document from before reuse may hold: converting
+/// the import to a dependency without a survivor is refused under `survivor`, naming them all; each
+/// chosen gives its own values and another digest; one that is no candidate is refused naming those
+/// that are, and none when none is. Nothing changes.
+#[test]
+fn several_matches_need_a_survivor_chosen_among_them() {
+    let (s, m) = model();
+    let mut st = read_back(&s);
+    let (sales, shared) = (obj(&st, &m.sales), obj(&st, &m.shared));
+    let second = st.create(DEPENDENCY).unwrap();
+    st.push(sales, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(second)).unwrap();
+    st.push(second, dependency::CLIENT, Value::Ref(sales)).unwrap();
+    st.push(second, dependency::SUPPLIER, Value::Ref(shared)).unwrap();
+    let second = st.uuid(second).unwrap().to_string();
+    let mut s = over(st);
+    let candidates = || -> Box<[Box<str>]> { Box::new([m.dependency.as_str().into(), second.as_str().into()]) };
+    let (key, reason, message) = refused(&mut s, &m.import, to("dependency"));
+    assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::SurvivorNeeded { candidates: candidates() })));
+    assert_eq!(message, format!("{}, {second} join Sales to Shared as a dependency already; choose one of them as survivor", m.dependency));
+    let chosen = |s: &mut S, survivor: &str| preview(s, &m.import, json!({ "target_kind": "dependency", "survivor": survivor }));
+    let (first, other) = (chosen(&mut s, &m.dependency), chosen(&mut s, &second));
+    assert_eq!((first["survivor"]["id"].as_str(), other["survivor"]["id"].as_str()), (Some(m.dependency.as_str()), Some(second.as_str())));
+    assert_eq!(other["candidates"].as_array().unwrap().len(), 2);
+    assert_eq!((first["final"]["name"].as_str(), other["final"]["name"].as_str()), (Some("Pricing lookup"), Some("")), "each its own values");
+    assert_ne!(first["token"]["digest"], other["token"]["digest"], "another survivor, another digest");
+    let (key, reason, _) = refused(&mut s, &m.import, json!({ "target_kind": "dependency", "survivor": m.merge }));
+    assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::StaleChoice { candidates: candidates() })));
+    let (key, reason, _) = refused(&mut s, &m.private, json!({ "target_kind": "dependency", "survivor": m.dependency }));
+    assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::StaleChoice { candidates: Box::new([]) })));
+}
+
+/// A dependency from Billing to Shared converted to a public import reuses Billing's private one:
+/// Private stays final, Public only requested, with no change; an explicit final Public is listed
+/// as a change to the import, with another digest; Private again restores the preview, digest and
+/// all. A final visibility is refused without a survivor and for a merge reused. Nothing changes.
+#[test]
+fn an_existing_private_import_stays_private_unless_a_final_visibility_changes_it() {
+    let (mut s, m) = model();
+    let uses = run(&mut s, "uml.dependency.add", json!({ "client": m.billing, "supplier": m.shared }));
+    let ask = |s: &mut S, more: Json| {
+        let mut p = json!({ "target_kind": "package_import", "visibility": "public" });
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        preview(s, &uses, p)
+    };
+    let kept = ask(&mut s, json!({}));
+    assert_eq!(kept["survivor"]["id"].as_str(), Some(m.private.as_str()));
+    let private = json!({ "owner": m.billing, "visibility": "private" });
+    assert_eq!((kept["existing"].clone(), kept["requested"]["visibility"].clone()), (private.clone(), json!("public")));
+    assert_eq!((kept["final"].clone(), kept["changes"].clone()), (private, json!([])), "Private kept, no change");
+    let public = ask(&mut s, json!({ "final_visibility": "public" }));
+    assert_eq!(public["final"], json!({ "owner": m.billing, "visibility": "public" }));
+    assert_eq!(public["changes"], json!([{ "field": "visibility", "existing": "private", "final": "public" }]));
+    assert_ne!(public["token"]["digest"], kept["token"]["digest"], "a change to the import, another digest");
+    assert_eq!(ask(&mut s, json!({ "final_visibility": "private" })), kept, "Private again restores the preview");
+    let unmatched = run(&mut s, "uml.dependency.add", json!({ "client": m.shared, "supplier": m.sales }));
+    let p = json!({ "target_kind": "package_import", "visibility": "public", "final_visibility": "public" });
+    let (key, reason, message) = refused(&mut s, &unmatched, p);
+    assert_eq!((key.as_deref(), reason), (Some("final_visibility"), None));
+    assert_eq!(message, "only an existing package import reused in the relationship's place takes a final visibility; leave it out");
+    let (key, _, _) = refused(&mut s, &m.dependency, json!({ "target_kind": "package_merge", "final_visibility": "public" }));
+    assert_eq!(key.as_deref(), Some("final_visibility"), "a merge reused takes none");
+}
+
+/// The survivor offered through the query reaches the lines (its line beside the kept one removed,
+/// a diagram of it alone left as it is), the comments (its own first) and a merge's validation (the
+/// merge reused named first, as adding it answers).
+#[test]
+fn the_survivor_offered_reaches_the_lines_the_comments_and_the_validation() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    run(&mut s, "element.describe", json!({ "element": m.dependency, "text": "Looked up nightly" }));
+    let out = preview(&mut s, &m.import, to("dependency"));
+    assert_eq!(out["survivor"]["id"].as_str(), Some(m.dependency.as_str()));
+    let rows = per_diagram(&out["appearances"]);
+    assert_eq!(rows[0], ("Billing view".into(), json!(d.beside), json!(d.line), json!([d.line]), 2, 1));
+    assert_eq!((rows[1].0.as_str(), &rows[1].1, rows[1].3.clone()), ("Sales overview", &Json::Null, json!([])), "the survivor's alone, as it is");
+    assert_eq!(rows[2], ("Shared overview".into(), json!(d.alone), Json::Null, json!([]), 1, 1));
+    assert_eq!((out["comments"][0]["body"].as_str(), out["comments"][0]["from"].as_str()), (Some("Looked up nightly"), Some("survivor")));
+    let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
+    assert_eq!(out["validation"]["findings"][0]["subjects"], json!([m.merge, m.sales, m.shared]), "the merge reused named first");
 }

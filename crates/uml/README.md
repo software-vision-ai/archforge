@@ -221,7 +221,11 @@ and after; and the model's references to it (AR-710, `convert::references`, whic
 (a comment's annotation, a constraint's constrained element) redirected where its field takes the new kind and refused as
 `Reason::UnsupportedReferenceMapping` where it does not; its stereotype `applications` kept where the stereotype extends a
 metaclass the new kind is, refused as `Reason::InapplicableStereotype` otherwise and as `Reason::ConflictingStereotype`
-where the survivor carries it with other values;
+where the survivor carries it with other values; and the survivor (AR-711): the `candidates`, `matches::existing_matches`
+of the new kind between the same ends in the same order, the one chosen under `survivor` (refused as `Reason::StaleChoice`
+under `survivor` when it is none of them) or else the only one, several refused as `Reason::SurvivorNeeded`; its `existing`
+values, the `requested` ones a new one would take, the `final` ones starting from its own with an import's
+`final_visibility` listed under `changes`, and the survivor passed to the lines, the references and a merge's validation;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
