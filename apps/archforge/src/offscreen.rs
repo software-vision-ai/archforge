@@ -267,6 +267,10 @@ screens! {
     /// earlier version may hold: places, whose line the diagram shows, audits and two without a
     /// name. Drawn again, the canvas lists each to choose one (402-J2).
     "workspace-relationship-reuse" => WorkspaceRelationshipReuse,
+    /// The sample class model with a dependency from Order let go on empty canvas right of the
+    /// diagram: the canvas asks Create supplier, In Commerce platform, Class or Package, with
+    /// nothing written yet (402-I1).
+    "workspace-dependency-supplier" => WorkspaceDependencySupplier,
     /// The sample class model with Repository a template of T : Class and Key : DataType =
     /// Integer, its signature box over its card's top-right corner; Repository selected with the
     /// template parameter editor open on Key (AR-130, C1).
@@ -1054,6 +1058,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_reuse(&mut shell)?;
     }
+    if screen == Screen::WorkspaceDependencySupplier {
+        testing::adopt_project(&mut shell);
+        testing::cx(&mut shell, uml_ui::open_sample)?;
+        sample_supplier(&mut shell)?;
+    }
     if screen == Screen::WorkspaceProfiles || screen == Screen::WorkspaceProfileRefused {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -1766,6 +1775,34 @@ fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
     testing::cx(shell, |cx| uml_relate::connect(cx, diagram, from, to));
     let said = shell.canvas.notice.clone().unwrap_or_default();
     shell.canvas.reuse.as_ref().map(|_| ()).ok_or_else(|| format!("the four are not offered: {said}"))
+}
+
+/// A dependency from Order in the sample let go on empty canvas right of the diagram, which asks
+/// what its new supplier is, Class or Package, writing nothing (402-I1).
+fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
+    let d = shell.canvas.active.ok_or("no diagram is open")?;
+    let (diagram, order, at) = {
+        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let diagram = store.by_uuid(d).ok_or("the diagram")?;
+        let nodes = store.list(diagram, archforge_diagram::diagram::NODE).map_err(|e| e.to_string())?;
+        let of_order = |n: &archforge_mof::Obj| {
+            store
+                .get(*n, archforge_diagram::node::ELEMENT)
+                .ok()
+                .and_then(|e| e.as_ref())
+                .is_some_and(|e| archforge_core::name_of(store, e) == "Order")
+        };
+        let order = nodes.iter().filter_map(|v| v.as_ref()).find(of_order).ok_or("no card of Order")?;
+        let bounds = archforge_shell_api::canvas::diagram_bounds(store, diagram).ok_or("the diagram is empty")?;
+        (diagram, store.uuid(order).map_err(|e| e.to_string())?, (f64::from(bounds.right()) + 80.0, f64::from(bounds.top()) + 40.0))
+    };
+    if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+        uml.relation = uml_relate::Relate::Dependency;
+    }
+    let kind: &dyn archforge_shell_api::kinds::DiagramKind = &uml_ui::UmlKind;
+    testing::cx(shell, |cx| kind.connect_to_new(cx, "relationship", diagram, order, at.0, at.1));
+    let open = archforge_uml_ui::snapshot::uml_state::uml(testing::notation_states_of(shell)).is_some_and(|u| u.supplier.is_some());
+    open.then_some(()).ok_or_else(|| format!("no supplier is asked for: {:?}", shell.canvas.notice))
 }
 
 /// The profile Persistence of F1 in the sample: its diagram open with Entity selected and the

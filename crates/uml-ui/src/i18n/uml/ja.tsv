@@ -537,6 +537,8 @@ str		Add package access	パッケージアクセスを追加
 str		A package import joins two packages, never a classifier	パッケージインポートは 2 つのパッケージを結び、分類子は結びません
 str		A package access joins two packages, never a classifier	パッケージアクセスは 2 つのパッケージを結び、分類子は結びません
 str		Choose an existing package	既存のパッケージを選んでください
+str		Create supplier	サプライヤーを作成
+str		In {path}	{path} 内
 str		The other end has an aggregation already: only the part's end has one.	もう一方の端にはすでに集約があります。集約を持てるのは部分側の端だけです。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	コンポジションの全体側は最大 1 つしか許しません。先にもう一方の端の多重度を 1 または 0..1 にしてください。
 str		This end is a composition's whole, which allows one at most.	この端はコンポジションの全体側で、最大 1 つしか許しません。

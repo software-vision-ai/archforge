@@ -537,6 +537,8 @@ str		Add package access	添加包访问
 str		A package import joins two packages, never a classifier	包导入连接两个包，从不连接分类器
 str		A package access joins two packages, never a classifier	包访问连接两个包，从不连接分类器
 str		Choose an existing package	请选择一个现有的包
+str		Create supplier	创建供应者
+str		In {path}	位于 {path}
 str		The other end has an aggregation already: only the part's end has one.	另一端已有聚合：只有部分一端才有聚合。
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	组合的整体一端最多只允许一个：请先把另一端的多重性设为 1 或 0..1。
 str		This end is a composition's whole, which allows one at most.	此端是组合的整体，最多只允许一个。

@@ -48,6 +48,10 @@ pub mod uml_relate {
 }
 
 /// N-ary associations: drawn end by end, their ends' editor and the sample that recommends one.
+pub mod uml_supplier {
+    pub use crate::uml_supplier::{ID, Pending};
+}
+
 pub mod uml_nary {
     pub use crate::uml_nary::{DraftEnd, Nary, RemoveAsk, armed, click, end_types, leg_start, open, put_recommends};
 }

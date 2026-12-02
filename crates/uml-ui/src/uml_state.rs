@@ -163,6 +163,9 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
+    /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
+    /// on empty canvas.
+    pub supplier: Option<crate::uml_supplier::Pending>,
     /// What a UML structure diagram's Relationship tool draws.
     pub relation: crate::uml_relate::Relate,
     /// What a UML structure diagram's classifier tool places: kept while the window lives, a new
@@ -186,7 +189,8 @@ pub fn uml_mut(states: &mut NotationStates) -> Option<&mut UmlState> {
 impl NotationState for UmlState {
     /// Drops an editor, a draft or a refusal whose element is gone, an association's ends once the
     /// association is, a drawing that no longer holds on the diagram `canvas` shows
-    /// ([`crate::uml_nary::retain`]), and the route of a tab `canvas` no longer has.
+    /// ([`crate::uml_nary::retain`]), the chooser of a new supplier once its diagram is not the one
+    /// `canvas` shows, and the route of a tab `canvas` no longer has.
     fn retain_valid(&mut self, store: &Store, canvas: &archforge_shell_api::canvas::State) {
         crate::uml_panel::retain_valid(&mut self.member, store);
         crate::uml_constraints::retain_valid(&mut self.constraint, store);
@@ -205,6 +209,11 @@ impl NotationState for UmlState {
             self.ends = None;
         }
         crate::uml_nary::retain(self, canvas, store);
+        // The chooser of a new supplier goes once its diagram no longer shows, whichever diagram or
+        // none the canvas shows instead.
+        if self.supplier.as_ref().is_some_and(|s| canvas.active != Some(s.diagram)) {
+            self.supplier = None;
+        }
         crate::uml_inline::retain_valid(&mut self.inline, store);
         self.nav.keep_open(&canvas.tabs);
     }
@@ -278,10 +287,10 @@ impl NotationState for UmlState {
         self.nary_remove = None;
     }
 
-    /// A member typed in place on its card, or the menu of generalization lines or of an n-ary
-    /// association.
+    /// A member typed in place on its card, the menu of generalization lines or of an n-ary
+    /// association, or the chooser of a new dependency's supplier.
     fn holds_keys(&self) -> bool {
-        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some()
+        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some()
     }
 
     /// The Stereotypes picker, which takes typing, Backspace, the arrows and Enter (AR-135).
