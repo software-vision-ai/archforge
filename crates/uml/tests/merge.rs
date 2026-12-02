@@ -3689,9 +3689,14 @@ fn an_operation_whose_parameter_type_points_nowhere_matches_nothing_unresolved()
         let hook = st.create_with_uuid(CLASS, id(13)).unwrap();
         st.set(hook, named_element::NAME, Value::str("Hook")).unwrap();
         st.push(port, interface::NESTED_CLASSIFIER, Value::Ref(hook)).unwrap();
-        operate(&mut st, (67, 10, "hook"), &[(68, "h", 13, false)]);
-        operate(&mut st, (78, 20, "hook"), &[(79, "h", 13, false)]);
-        operate(&mut st, (81, 20, "lost"), &[(82, "g", 39, false)]);
+        let mut added =
+            [((67, 10, "hook"), [(68, "h", 13, false)]), ((78, 20, "hook"), [(79, "h", 13, false)]), ((81, 20, "lost"), [(82, "g", 39, false)])];
+        if reversed {
+            added.reverse();
+        }
+        for (op, params) in added {
+            operate(&mut st, op, &params);
+        }
         st.apply_delta(&Delta(vec![Op::Destroy { obj: obj(&st, 39), class: CLASS, uuid: id(39) }])).unwrap();
         let (result, _, checked, _) = operation_run(&st);
         for (n, how) in [(67, Made::Copied(id(67))), (78, Made::Copied(id(78))), (81, Made::Copied(id(81)))] {

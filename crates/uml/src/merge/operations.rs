@@ -44,7 +44,7 @@ use super::fields::{Fields, unions};
 use super::general::{path, violation};
 use super::matching::{Found, Matched, MatchingError, name, shown};
 use super::properties::{differs, unsettled};
-use super::transformations::{Made, Scope, Target, Transformed};
+use super::transformations::{Scope, Target, Transformed};
 use super::{Evaluation, Rule};
 use crate::findings::FindingStatus;
 use crate::{
@@ -198,15 +198,16 @@ pub(super) fn parameter(store: &Store, matched: &[Matched], result: &Matched) ->
     result.parent.and_then(|parent| matched.get(parent)).is_some_and(|holder| conforms(store, holder.metatype, OPERATION))
 }
 
-/// Finds `merge.operation.C1`, `C2` and `T2` in the results of `transformed` that T3 combines, as
-/// the module says, a subsetted property read as its result's `fields` have it. Findings go into
-/// `evaluation` in the results' order, before C5, which reads them.
+/// Finds `merge.operation.C1`, `C2` and `T2` in the results of `transformed`, as the module says, a
+/// subsetted property read as its result's `fields` have it. Findings go into `evaluation` in the
+/// results' order, before C5, which reads them.
 pub fn operations(store: &Store, transformed: &Transformed, fields: &[Option<Fields>], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
     let graph = &transformed.contributions;
     let unions = unions(graph, fields);
-    for (result, made) in graph.matched.iter().zip(&transformed.made) {
+    for result in &graph.matched {
         let op = conforms(store, result.metatype, OPERATION);
-        if *made != Some(Made::Combined) || !(op || parameter(store, &graph.matched, result)) {
+        // A result copied (T1) has one element, so nothing to compare.
+        if !(op || parameter(store, &graph.matched, result)) {
             continue;
         }
         let sides = result.receiving.iter().map(|&uuid| (true, uuid)).chain(result.merged.iter().map(|&uuid| (false, uuid)));
