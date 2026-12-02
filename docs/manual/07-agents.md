@@ -748,8 +748,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   ```
 
   `diagram.add` gives the new package its own diagram, its default from the start, as the window
-  does. For a class, the first step is `uml.class.add` with `package` and `name`, its card 160 ×
-  96, and there is no `diagram.add`. One Undo takes back the supplier, its card, a package's
+  does. For a class, the first step is `uml.class.add` with `package` and `name`, its card 240 ×
+  146, and there is no `diagram.add`. One Undo takes back the supplier, its card, a package's
   diagram, the dependency and its line. A reply larger than the control
   channel's 16 MiB is replaced whole by an error saying so. Reusing a dependency rather than
   repeating it is Archforge's rule, not UML's, which allows parallel dependencies; parallel

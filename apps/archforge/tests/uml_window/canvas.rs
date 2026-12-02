@@ -5522,7 +5522,7 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
             let top = agent.state().canvas.active.unwrap().to_string();
             let (first, (w, h)) = match kind {
                 "package" => (json!({ "command": "uml.package.add", "params": { "name": "Package 1", "parent": root } }), (240, 148)),
-                _ => (json!({ "command": "uml.class.add", "params": { "package": root, "name": "Class 1" } }), (160, 96)),
+                _ => (json!({ "command": "uml.class.add", "params": { "package": root, "name": "Class 1" } }), (240, 146)),
             };
             let place = json!({ "diagram": top, "element": "$0.id", "x": 350 - w / 2, "y": 320 - h / 2, "width": w, "height": h });
             let mut steps = vec![first, json!({ "command": "diagram.place", "params": place })];
