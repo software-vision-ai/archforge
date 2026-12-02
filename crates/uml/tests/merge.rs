@@ -68,10 +68,12 @@
 //! Property rules (AR-622): a property without a match is copied as it is (T1); matching ones are
 //! combined, read-only only when both are and ordered when either is (T3, T4); C1 and C2 refuse
 //! differing static or unique flags, naming both; C3 leaves constraints of different expressions
-//! unresolved, and one constraint, copies of one expression or one property's own constraints
-//! alone; T2 leaves a difference no rule settles unresolved, a default value, an aggregation, an
-//! association or a comment, references compared where T4 points them and comments in any order;
-//! the same in the reversed store order; the work cap fails the evaluation.
+//! unresolved, one finding a pair, and one constraint, copies of one expression, an interval
+//! constraint's own specification or one property's own constraints alone; T2 leaves a difference
+//! no rule settles unresolved, a default value, an aggregation, qualifiers' order, an association
+//! or comments, references compared where T4 points them and comments in any order, and none a
+//! rule settles; only combined properties are read; the same in the reversed store order; the work
+//! cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -95,13 +97,13 @@ use archforge_uml::merge::types::{ResultType, types};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
     ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, COMMENT, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT,
-    ENUMERATION, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING,
-    LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE,
-    TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class, classifier, comment, constraint, data_type,
-    dependency, element, element_import, enumeration, feature, generalization, instance_specification, interface, literal_integer, literal_string,
-    literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression, package, package_merge, packageable_element,
-    parameterable_element, profiles, property, redefinable_element, slot, structural_feature, template_signature, templateable_element,
-    typed_element,
+    ENUMERATION, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, INTERVAL, INTERVAL_CONSTRAINT,
+    LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE,
+    PROPERTY, RECEPTION, SLOT, STEREOTYPE, TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class,
+    classifier, comment, constraint, data_type, dependency, element, element_import, enumeration, feature, generalization, instance_specification,
+    interface, interval_constraint, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace,
+    opaque_expression, package, package_merge, packageable_element, parameterable_element, profiles, property, redefinable_element, slot,
+    structural_feature, template_signature, templateable_element, typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -2822,45 +2824,77 @@ fn comments(st: &mut Store, n: u8, bodies: &[&str], at: u8) {
     }
 }
 
+/// Gives `[n; 16]` the qualifiers `names`, new properties `[at; 16]` onwards, in that order.
+fn qualifiers(st: &mut Store, n: u8, names: &[&str], at: u8) {
+    for (i, name) in (0..).zip(names) {
+        let qualifier = st.create_with_uuid(PROPERTY, id(at + i)).unwrap();
+        st.set(qualifier, named_element::NAME, Value::str(name)).unwrap();
+        st.push(obj(st, n), property::QUALIFIER, Value::Ref(qualifier)).unwrap();
+    }
+}
+
 /// [`attributed`] whose matching properties agree on every characteristic no rule settles: each E0
-/// a default value 1, two literals alike; the E1s ends of the Links, which are one result; the E2s
-/// commented "a" and "b", in either order. They differ only where a rule settles it: Sales's E3 is
-/// private (T5), Shared's read-only (T3).
+/// a default value 1, two literals alike, and the qualifiers k and j in that order; the E1s ends of
+/// the Links, which differ (Shared's is derived) but are one result; the E2s commented "a" and "b",
+/// in either order. The E3s differ only where a rule settles it: visibility (T5), read-only (T3),
+/// ordered (T4), leaf (T13), derived (T8), bounds (T9, T10), type (C6), redefinitions (T12) and
+/// subsets (the property T5).
 fn agreeing(reversed: bool) -> Store {
     let mut st = attributed(reversed);
     default_value(&mut st, 50, 1, 150);
     default_value(&mut st, 60, 1, 160);
+    qualifiers(&mut st, 50, &["k", "j"], 152);
+    qualifiers(&mut st, 60, &["k", "j"], 162);
     for (n, link) in [(51, 11), (61, 21)] {
         st.set(obj(&st, n), property::ASSOCIATION, Value::Ref(obj(&st, link))).unwrap();
     }
+    st.set(obj(&st, 21), association::IS_DERIVED, Value::Bool(true)).unwrap();
     comments(&mut st, 52, &["a", "b"], 170);
     comments(&mut st, 62, &["b", "a"], 180);
+    let yes = Value::Bool(true);
     st.set(obj(&st, 53), named_element::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
-    st.set(obj(&st, 63), structural_feature::IS_READ_ONLY, Value::Bool(true)).unwrap();
+    st.set(obj(&st, 63), structural_feature::IS_READ_ONLY, yes.clone()).unwrap();
+    st.set(obj(&st, 53), multiplicity_element::IS_ORDERED, yes.clone()).unwrap();
+    st.set(obj(&st, 63), redefinable_element::IS_LEAF, yes.clone()).unwrap();
+    st.set(obj(&st, 53), property::IS_DERIVED, yes).unwrap();
+    lower_bound(&mut st, 63, 0, 190);
+    upper_bound(&mut st, 53, None, 191);
+    st.set(obj(&st, 53), typed_element::TYPE, Value::Ref(obj(&st, 10))).unwrap();
+    redefine(&mut st, 63, 64);
+    st.push(obj(&st, 53), property::SUBSETTED_PROPERTY, Value::Ref(obj(&st, 52))).unwrap();
     st
 }
 
 /// Property T2: matching properties give one result whose characteristics no rule settles agree, so
-/// nothing is found for [`agreeing`]. A differing default value, a differing aggregation, an end of
-/// another association or a comment of another text leaves the result unsettled: unresolved about
-/// both, Sales's first, and C5 follows. The same in the reversed store order.
+/// nothing is found for [`agreeing`]. A differing default value or aggregation, qualifiers in another
+/// order, an end of another association, a comment of another text or one comment more leaves the
+/// result unsettled: unresolved about both, Sales's first, and C5 follows. The same in the reversed
+/// store order.
 #[test]
 fn property_t2_leaves_a_difference_no_rule_settles_unresolved() {
     let unsettled = |i: u8| vec![about(Rule::PropertyT2, FindingStatus::Unresolved, i), c5(FindingStatus::Unresolved)];
+    let changes: [(fn(&mut Store), u8); 6] = [
+        (|st| default_value(st, 60, 2, 161), 0),
+        (|st| st.set(obj(st, 50), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap(), 0),
+        (
+            |st| {
+                st.set(obj(st, 162), named_element::NAME, Value::str("j"))
+                    .and_then(|()| st.set(obj(st, 163), named_element::NAME, Value::str("k")))
+                    .unwrap()
+            },
+            0,
+        ),
+        (|st| st.set(obj(st, 61), property::ASSOCIATION, Value::Ref(obj(st, 22))).unwrap(), 1),
+        (|st| st.set(obj(st, 181), comment::BODY, Value::str("c")).unwrap(), 2),
+        (|st| comments(st, 62, &["a"], 182), 2),
+    ];
     for reversed in [false, true] {
         assert_eq!(property_run(&agreeing(reversed)).2.findings, vec![]);
-        let mut st = agreeing(reversed);
-        default_value(&mut st, 60, 2, 161);
-        assert_eq!(property_run(&st).2.findings, unsettled(0));
-        let mut st = agreeing(reversed);
-        st.set(obj(&st, 50), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
-        assert_eq!(property_run(&st).2.findings, unsettled(0));
-        let mut st = agreeing(reversed);
-        st.set(obj(&st, 61), property::ASSOCIATION, Value::Ref(obj(&st, 22))).unwrap();
-        assert_eq!(property_run(&st).2.findings, unsettled(1));
-        let mut st = agreeing(reversed);
-        st.set(obj(&st, 181), comment::BODY, Value::str("c")).unwrap();
-        assert_eq!(property_run(&st).2.findings, unsettled(2));
+        for (change, i) in changes {
+            let mut st = agreeing(reversed);
+            change(&mut st);
+            assert_eq!(property_run(&st).2.findings, unsettled(i));
+        }
     }
 }
 
@@ -2879,7 +2913,8 @@ fn constrain(st: &mut Store, n: u8, owner: u8, name: &str, body: &str, on: &[u8]
 
 /// [`attributed`] with constraints on the matching properties that are known not to conflict: each
 /// E0 a pos of one expression; Sales's E1 two of its own, which were together before the merge;
-/// both E2s one constraint, both. When `differ`, Shared's pos reads otherwise.
+/// both E2s one constraint, both; each E3 an interval constraint range of an empty interval, whose
+/// specification is an interval constraint's own. When `differ`, Shared's pos reads otherwise.
 fn constrained(differ: bool, reversed: bool) -> Store {
     let mut st = attributed(reversed);
     let mut rules = vec![
@@ -2895,20 +2930,61 @@ fn constrained(differ: bool, reversed: bool) -> Store {
     for (n, owner, name, body, on) in rules {
         constrain(&mut st, n, owner, name, body, &on);
     }
+    for (n, owner, on) in [(74, 10, 53), (84, 20, 63)] {
+        let (c, interval) = (st.create_with_uuid(INTERVAL_CONSTRAINT, id(n)).unwrap(), st.create_with_uuid(INTERVAL, id(n + 100)).unwrap());
+        st.set(c, named_element::NAME, Value::str("range")).unwrap();
+        st.set(c, interval_constraint::SPECIFICATION, Value::Ref(interval)).unwrap();
+        st.push(c, constraint::CONSTRAINED_ELEMENT, Value::Ref(obj(&st, on))).unwrap();
+        st.push(obj(&st, owner), namespace::OWNED_RULE, Value::Ref(c)).unwrap();
+    }
     st
 }
 
-/// Property C3: constraints of matching properties that are one constraint, of one expression, or
-/// of one property only, find nothing. Sales's pos and Shared's pos of another expression are never
-/// evaluated, so they are unresolved, never refused, named in the order of their UUIDs, and C5
-/// follows. The same in the reversed store order.
+/// Property C3: constraints of matching properties of one expression, one constraint of both, or
+/// of one property only, find nothing. Sales's pos and Shared's pos of another expression, or
+/// without one, are never evaluated, so they are unresolved, never refused, and C5 follows. A pair
+/// two results find, Sales's w on both its E0 and E1 and Shared's w on both of its, is one finding,
+/// named in the order of their UUIDs. The same in the reversed store order.
 #[test]
 fn property_c3_leaves_differing_constraints_unresolved() {
+    let pos = vec![
+        found(Rule::PropertyC3, FindingStatus::Unresolved, &[70, 80], &["Sales::Order::pos", "Shared::Order::pos"]),
+        c5(FindingStatus::Unresolved),
+    ];
     for reversed in [false, true] {
         assert_eq!(property_run(&constrained(false, reversed)).2.findings, vec![]);
-        let c3 = found(Rule::PropertyC3, FindingStatus::Unresolved, &[70, 80], &["Sales::Order::pos", "Shared::Order::pos"]);
-        assert_eq!(property_run(&constrained(true, reversed)).2.findings, vec![c3, c5(FindingStatus::Unresolved)]);
+        assert_eq!(property_run(&constrained(true, reversed)).2.findings, pos);
+        let mut st = constrained(false, reversed);
+        st.set(obj(&st, 80), constraint::SPECIFICATION, Value::Null).unwrap();
+        assert_eq!(property_run(&st).2.findings, pos);
+        let mut st = attributed(reversed);
+        constrain(&mut st, 76, 10, "w", "w > 0", &[50, 51]);
+        constrain(&mut st, 65, 20, "w", "w > 1", &[60, 61]);
+        let w = found(Rule::PropertyC3, FindingStatus::Unresolved, &[65, 76], &["Shared::Order::w", "Sales::Order::w"]);
+        assert_eq!(property_run(&st).2.findings, vec![w, c5(FindingStatus::Unresolved)]);
     }
+}
+
+/// The work of the property rules alone over the merges of Sales, checked as a proposed edit.
+fn property_work(st: &Store) -> u64 {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    properties(st, &result, &mut evaluation).unwrap();
+    drop(evaluation);
+    budget.spent() - transformed(st, 1).2
+}
+
+/// The property rules read only the results T3 combines: each pair of [`attributed`]'s E0…E3 costs
+/// twenty units, one for the pair, eleven for the characteristics no rule settles and eight for the
+/// single values among them compared; a constraint on Shared's note, copied, costs nothing.
+#[test]
+fn the_property_rules_read_only_combined_properties() {
+    let st = attributed(false);
+    assert_eq!(property_work(&st), 80);
+    let mut noted = attributed(false);
+    constrain(&mut noted, 79, 20, "short", "len < 9", &[64]);
+    assert_eq!(property_work(&noted), 80);
 }
 
 /// Every property rule at once, in either store order: the same fields, findings and work. C1 and

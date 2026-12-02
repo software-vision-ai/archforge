@@ -19,7 +19,9 @@
 //! - T13: a redefinable element is a leaf only when every element is.
 //!
 //! A property takes two more, by the property rules (§12.2.3.6), which [`properties`](super::properties)
-//! checks: read-only only when every element is (T3), and ordered when any element is (T4).
+//! checks: read-only only when every element is (T3), and ordered when any element is (T4). A
+//! result of another metatype with these fields, such as an operation's parameter, takes them by the
+//! property rules too (§12.2.3.8 T2).
 //!
 //! A field the result's metatype does not have is none. Each element read, each application and
 //! each redefinition spends one unit of the evaluation's budget, and reaching its cap fails the
@@ -29,7 +31,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
 
-use super::classifiers::conforms;
 use super::general::exact_copy;
 use super::matching::MatchingError;
 use super::transformations::{Made, Target, Transformed};
@@ -38,7 +39,7 @@ use crate::applications::applied_to;
 use crate::defaults::path_of;
 use crate::findings::FindingStatus;
 use crate::{
-    LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, PROPERTY, VisibilityKind, association, classifier, literal_integer, literal_unlimited_natural,
+    LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, VisibilityKind, association, classifier, literal_integer, literal_unlimited_natural,
     multiplicity_element, named_element, property, redefinable_element, structural_feature,
 };
 
@@ -101,7 +102,6 @@ pub fn combine(
     let elements = sources.map(|&uuid| store.by_uuid(uuid).map(|o| (uuid, o)).ok_or(MatchingError::Unknown(uuid))).collect::<Result<Vec<_>, _>>()?;
     let universe = store.universe();
     let field = |family| own(universe, metatype, family);
-    let of_property = |family| field(family).filter(|_| conforms(store, metatype, PROPERTY));
     let holds = |prop: Option<PropId>, value: Value, any: bool| -> Result<Option<bool>, MatchingError> {
         let Some(prop) = prop else { return Ok(None) };
         let values = elements.iter().map(|&(_, o)| store.get(o, prop).map(|v| v == value)).collect::<Result<Vec<bool>, _>>()?;
@@ -126,8 +126,8 @@ pub fn combine(
         stereotypes: stereotypes(store, &elements, evaluation)?,
         redefinitions: redefinitions(store, metatype, &elements, rewrites, evaluation)?,
         is_leaf: holds(field(redefinable_element::IS_LEAF), yes.clone(), false)?,
-        is_read_only: holds(of_property(structural_feature::IS_READ_ONLY), yes.clone(), false)?,
-        is_ordered: holds(of_property(multiplicity_element::IS_ORDERED), yes, true)?,
+        is_read_only: holds(field(structural_feature::IS_READ_ONLY), yes.clone(), false)?,
+        is_ordered: holds(field(multiplicity_element::IS_ORDERED), yes, true)?,
     })
 }
 

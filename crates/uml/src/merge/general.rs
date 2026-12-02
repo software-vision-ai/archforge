@@ -99,7 +99,7 @@ pub fn exact_copy(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>
 }
 
 /// Whether the values `xs` and `ys` of one property, `ordered` or not, are copies, compared as the
-/// module says: an unordered list pairs off in any order.
+/// module says: an ordered list value by value, an unordered one paired off in any order.
 pub(super) fn same_values(
     store: &Store,
     ordered: bool,
@@ -115,11 +115,7 @@ pub(super) fn same_values(
         return copies.pairs(xs, ys, 0, evaluation);
     }
     for (x, y) in xs.into_iter().zip(ys) {
-        let same = match (&x, &y) {
-            (Value::Ref(a), Value::Ref(b)) => copies.same(*a, *b, 0, evaluation)?,
-            _ => x == y,
-        };
-        if !same {
+        if !copies.pairs(vec![x], vec![y], 0, evaluation)? {
             return Ok(false);
         }
     }

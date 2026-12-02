@@ -9,18 +9,20 @@
 //!   receiving one first, two of one side by path.
 //! - C3: the constraints of matching properties, each constraint naming one among its constrained
 //!   elements, do not conflict. A constraint is never evaluated (design, "Constraint C1, T1"), so
-//!   two constraints of different properties of one result are no conflict only when they are one
-//!   constraint or their specifications are exact copies, the same stored expression; any other two
-//!   are unresolved, never a violation, one finding a pair, in the order of their UUIDs. One
-//!   property's own constraints were together before the merge, so they are not compared.
+//!   two constraints of different properties of one result are no conflict only when their
+//!   specifications are exact copies, the same stored expression, as one constraint's are; any
+//!   other two, one without a specification included, are unresolved, never a violation, one
+//!   finding a pair, in the order of their UUIDs, however many results find it. One property's own
+//!   constraints were together before the merge, so they are not compared.
 //! - T1: a property without a match is the general T1's copy, as it is.
 //! - T2: matching properties give one result, T3's combination, with their name and
 //!   characteristics, those that differ settled by their rules: the general T5–T13 and these T3 and
 //!   T4 ([`fields`](super::fields)), C6 and T8 its type ([`types`](super::types)), C1 and C2 here,
 //!   T5–T7 its subsets and uniqueness. A characteristic no rule settles that differs, such as a
 //!   default value, an aggregation or a comment, leaves the result unsettled, since no rule picks
-//!   one: an unresolved finding about all its properties. References are compared where T4 points
-//!   them, owned values as exact copies.
+//!   one: an unresolved finding about all its properties. A reference is compared where T4 points
+//!   it (each such characteristic of a property holds one), an owned or other value as an exact
+//!   copy, an unordered list in any order. Where a property sits is no characteristic.
 //! - T3, T4: read-only only when every property is, ordered when any is, in the result's
 //!   [`Fields`](super::fields::Fields).
 //!
@@ -42,12 +44,11 @@ use super::{Evaluation, Rule};
 use crate::findings::FindingStatus;
 use crate::{PROPERTY, constraint, feature, multiplicity_element, named_element, property, redefinable_element, structural_feature, typed_element};
 
-/// The characteristics of a property a rule settles, each with those that subset or redefine it:
-/// its name by matching; its visibility, bounds, leaf, redefinitions and derived flag by the general
+/// The characteristics of a property a rule settles, each with those that subset or redefine it
+/// (its name, the same by matching, is compared too): its visibility, bounds, leaf, redefinitions and derived flag by the general
 /// T5–T13; its type by C6; static and unique by C1 and C2; read-only and ordered by T3 and T4; the
 /// properties it subsets by T5.
-const RULED: [PropId; 13] = [
-    named_element::NAME,
+const RULED: [PropId; 12] = [
     named_element::VISIBILITY,
     multiplicity_element::LOWER_VALUE,
     multiplicity_element::UPPER_VALUE,
@@ -125,18 +126,17 @@ fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> 
     Ok(found.into_iter().map(|(_, by)| by).collect())
 }
 
-/// Whether the constraints `a` and `b` are known not to conflict: they are one, or their
-/// specifications are exact copies, or neither has one.
+/// Whether the constraints `a` and `b` are known not to conflict: their specifications are exact
+/// copies.
 fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
     let specification = |c: Obj| -> Result<Option<Obj>, MatchingError> {
         let prop = own(store.universe(), store.class_of(c)?, constraint::SPECIFICATION).unwrap_or(constraint::SPECIFICATION);
         Ok(store.get(c, prop)?.as_ref())
     };
-    Ok(a == b
-        || match (specification(a)?, specification(b)?) {
-            (Some(x), Some(y)) => exact_copy(store, x, y, evaluation)?,
-            (x, y) => x == y,
-        })
+    Ok(match (specification(a)?, specification(b)?) {
+        (Some(x), Some(y)) => exact_copy(store, x, y, evaluation)?,
+        _ => false,
+    })
 }
 
 /// Whether a characteristic of the `properties` of one result of `metatype` that no rule settles
@@ -169,14 +169,11 @@ fn unsettled(
                         let uuid = value.as_ref().map(|o| store.uuid(o)).transpose()?;
                         targets.push(uuid.map(|uuid| rewrites.get(&uuid).cloned().unwrap_or(Target::Authored(uuid))));
                     }
-                    if !p.is_ordered {
-                        targets.sort_unstable();
-                    }
                     Ok(targets)
                 };
                 targets(&xs)? == targets(&ys)?
             } else {
-                same_values(store, p.is_ordered || !p.is_many(), xs.clone(), ys, evaluation)?
+                same_values(store, p.is_ordered, xs.clone(), ys, evaluation)?
             };
             if !same {
                 return Ok(true);
