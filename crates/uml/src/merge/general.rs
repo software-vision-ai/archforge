@@ -48,7 +48,7 @@ pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluat
         for (at, &first) in elements.iter().enumerate() {
             for &second in &elements[at + 1..] {
                 if !exact_copy(store, first.2, second.2, evaluation)? {
-                    violation(store, first, second, evaluation);
+                    violation(store, Rule::GeneralC4, first, second, evaluation);
                 }
             }
         }
@@ -62,16 +62,16 @@ pub(super) fn specialised(store: &Store, metatype: ClassId) -> bool {
     SPECIALISED.iter().any(|&family| store.universe().conforms(metatype, TypeRef::Class(family)))
 }
 
-/// Records `merge.general.C4` about `first` and `second`, each `(receiving, uuid, element)`, of one
-/// result's elements in their order: a receiving one before a merged one stays first, and two of
-/// one side, sorted by UUID, go by path.
-fn violation(store: &Store, first: (bool, Uuid, Obj), second: (bool, Uuid, Obj), evaluation: &mut Evaluation<'_>) {
+/// Records a violation of `rule` about `first` and `second`, each `(receiving, uuid, element)`, of
+/// one result's elements in their order: a receiving one before a merged one stays first, and two
+/// of one side, sorted by UUID, go by path.
+pub(super) fn violation(store: &Store, rule: Rule, first: (bool, Uuid, Obj), second: (bool, Uuid, Obj), evaluation: &mut Evaluation<'_>) {
     let mut named = [(first.1, path(store, first.2)), (second.1, path(store, second.2))];
     if first.0 == second.0 && named[1].1 < named[0].1 {
         named.swap(0, 1);
     }
     let [(a, path_a), (b, path_b)] = named;
-    evaluation.find(Rule::GeneralC4, FindingStatus::Violation, Box::new([a, b]), Box::new([path_a.into(), path_b.into()]));
+    evaluation.find(rule, FindingStatus::Violation, Box::new([a, b]), Box::new([path_a.into(), path_b.into()]));
 }
 
 /// The display path of `element`, a result's source: the path of the package nearest it, of any
@@ -96,6 +96,30 @@ pub(super) fn path(store: &Store, element: Obj) -> String {
 /// Whether `a` and `b` are exact copies, compared as the module says.
 pub fn exact_copy(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
     Copies { store, assumed: BTreeSet::new(), taken: Vec::new() }.same(a, b, 0, evaluation)
+}
+
+/// Whether the values `xs` and `ys` of one property, `ordered` or not, are copies, compared as the
+/// module says: an ordered list value by value, an unordered one paired off in any order.
+pub(super) fn same_values(
+    store: &Store,
+    ordered: bool,
+    xs: Vec<Value>,
+    ys: Vec<Value>,
+    evaluation: &mut Evaluation<'_>,
+) -> Result<bool, MatchingError> {
+    let mut copies = Copies { store, assumed: BTreeSet::new(), taken: Vec::new() };
+    if xs.len() != ys.len() {
+        return Ok(false);
+    }
+    if !ordered {
+        return copies.pairs(xs, ys, 0, evaluation);
+    }
+    for (x, y) in xs.into_iter().zip(ys) {
+        if !copies.pairs(vec![x], vec![y], 0, evaluation)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// One comparison under way: the pairs it holds to be copies unless something differs, and the
