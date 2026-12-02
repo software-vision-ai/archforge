@@ -1,7 +1,7 @@
 //! The diagram metamodel through the engine over the MOF core's toy metamodel, with a test notation
 //! whose diagrams show classes as nodes and generalizations as edges: every command's round trip,
 //! refusals that change nothing, the cascades, the grid, the rules over hand-made data, the sweep,
-//! and seeded random sequences.
+//! and seeded random sequences; and a project's view with a preview token spent.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
