@@ -1150,3 +1150,20 @@ fn a_view_with_preview_tokens_equals_one_without() {
     assert_eq!(used.previews.spent(1).map(|s| &*s.new), Some("b"));
     assert!(used.previews.vouches_for(2, "d2") && !used.previews.vouches_for(2, "d1"));
 }
+
+/// Tokens applied out of their previews' order raise the highest number forgotten to the highest
+/// forgotten, never back down: the second preview's token, applied first and forgotten first, is
+/// not vouched for once the first preview's token is forgotten after it (AR-713).
+#[test]
+fn the_highest_number_forgotten_never_goes_down() {
+    let mut tokens = PreviewTokens::default();
+    let (first, second) = (tokens.give("d1"), tokens.give("d2"));
+    let spent = |number: u64| SpentToken { number, old: "a".into(), new: "b".into() };
+    tokens.spend(spent(second));
+    tokens.spend(spent(first));
+    for n in 0..TOKENS_KEPT {
+        tokens.spend(spent(100 + n as u64));
+    }
+    assert!(tokens.spent(first).is_none() && tokens.spent(second).is_none(), "both forgotten");
+    assert!(!tokens.vouches_for(second, "d2"));
+}
