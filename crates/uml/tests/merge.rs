@@ -3869,7 +3869,8 @@ fn enumeration_c1_refuses_matching_literals_in_another_order() {
 /// Enumeration T1: Shared's mid and a, with no match, join the result, every literal once in an
 /// order keeping both Kinds': low, mid, high, then Shared's a and Sales's b, free to come next
 /// together, in the order of their UUIDs, so a before b, and b first once its UUID is less, whichever
-/// side holds it. Nothing is found.
+/// side holds it. Nothing is found. Sales's Kind listing low twice orders it where it first stands,
+/// and Sales's Solo, copied, gets no order.
 #[test]
 fn enumeration_t1_keeps_every_order_and_breaks_ties_by_uuid() {
     let kind = |a| [(50, "low", 10), (52, "high", 10), (57, "b", 10), (60, "low", 20), (61, "mid", 20), (62, "high", 20), (a, "a", 20)];
@@ -3878,6 +3879,14 @@ fn enumeration_t1_keeps_every_order_and_breaks_ties_by_uuid() {
     assert_eq!(checked.findings, vec![]);
     let (order, _, _, _) = enumeration_run(&enumerated(&kind(58), false, false), &[10, 20]);
     assert_eq!(order, Some(literals_of(&[10, 20], &[&[50, 60], &[61], &[52, 62], &[57], &[58]])));
+    // A literal listed twice counts where it first stands; a copied enumeration has no order to make.
+    let mut st = enumerated(&[(50, "low", 10), (51, "high", 10), (53, "low", 10), (60, "low", 20), (61, "high", 20)], false, false);
+    let solo = st.create_with_uuid(ENUMERATION, id(11)).unwrap();
+    st.set(solo, named_element::NAME, Value::str("Solo")).unwrap();
+    st.push(obj(&st, 1), package::PACKAGED_ELEMENT, Value::Ref(solo)).unwrap();
+    let (order, checked, _, _) = enumeration_run(&st, &[10, 20]);
+    assert_eq!((order, checked.findings), (Some(literals_of(&[10, 20], &[&[50, 53, 60], &[51, 61]])), vec![]));
+    assert_eq!(enumeration_run(&st, &[11]).0, None);
 }
 
 /// The same transformation, literal order, findings and work in either store order, for an order
@@ -3973,10 +3982,11 @@ fn c1(pair: [u8; 2], paths: [&str; 2]) -> Finding {
 
 /// Constraint C1: Sales's invariant inv on its Order and Shared's rule on its own, a body no parser
 /// could read, are brought together by the result Order and never evaluated: unresolved, never a
-/// violation, and C5 follows; the same text finds nothing. Lib's p and q on the two Ports, exact
+/// violation, named in the order of their UUIDs, and C5 follows; the same text finds nothing. Lib's p and q on the two Ports, exact
 /// copies kept as one, are unresolved too, and the constraints of the two pays' parameters a.
-/// Matching constraints are one result: two invs constraining nothing with other bodies are
-/// unresolved, differing in visibility alone they are not, and [`constrained`]'s pos, matching,
+/// Matching constraints are one result: two invs on the Orders with other bodies are unresolved,
+/// once though both the Order and the inv results bring them together, differing in visibility
+/// alone they are not, and [`constrained`]'s pos, matching,
 /// is unresolved once with another body. Matching properties' own constraints are the property C3's.
 /// The same in the reversed store order.
 #[test]
@@ -3985,11 +3995,11 @@ fn constraint_c1_leaves_constraints_brought_together_unresolved_never_evaluated(
         let invariants = |body| {
             let mut st = ruled(reversed);
             constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
-            constrain(&mut st, 86, 20, "rule", body, &[20]);
+            constrain(&mut st, 75, 20, "rule", body, &[20]);
             constraint_run(&st).1
         };
         let checked = invariants("1 / 0 >>> (( not OCL");
-        let expected = vec![c1([76, 86], ["Sales::Order::inv", "Shared::Order::rule"]), c5(FindingStatus::Unresolved)];
+        let expected = vec![c1([75, 76], ["Shared::Order::rule", "Sales::Order::inv"]), c5(FindingStatus::Unresolved)];
         assert_eq!((checked.outcome, checked.findings), (Outcome::NotFullyVerified, expected));
         assert_eq!(invariants("x > 0").findings, vec![]);
         let mut st = ruled(reversed);
@@ -4004,8 +4014,8 @@ fn constraint_c1_leaves_constraints_brought_together_unresolved_never_evaluated(
         assert_eq!(constraint_run(&st).1.findings, expected);
         let matching = |shared: &str, private| {
             let mut st = ruled(reversed);
-            constrain(&mut st, 76, 10, "inv", "x > 0", &[]);
-            constrain(&mut st, 86, 20, "inv", shared, &[]);
+            constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
+            constrain(&mut st, 86, 20, "inv", shared, &[20]);
             if private {
                 st.set(obj(&st, 86), packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
             }
