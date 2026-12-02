@@ -539,6 +539,7 @@ str		A package access joins two packages, never a classifier	Ein Paketzugriff ve
 str		Choose an existing package	Wählen Sie ein vorhandenes Paket
 str		Create supplier	Lieferanten anlegen
 str		In {path}	In {path}
+str		The source element is no longer available. Nothing was created.	Das Quellelement ist nicht mehr verfügbar. Es wurde nichts angelegt.
 str		The other end has an aggregation already: only the part's end has one.	Das andere Ende hat bereits eine Aggregation: Nur das Ende des Teils hat eine.
 str		A composition's whole allows one at most: set the other end's multiplicity to 1 or 0..1 first.	Das Ganze einer Komposition lässt höchstens eins zu: Setzen Sie zuerst die Multiplizität des anderen Endes auf 1 oder 0..1.
 str		This end is a composition's whole, which allows one at most.	Dieses Ende ist das Ganze einer Komposition, das höchstens eins zulässt.

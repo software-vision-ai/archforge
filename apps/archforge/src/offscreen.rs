@@ -271,6 +271,9 @@ screens! {
     /// diagram: the canvas asks Create supplier, In Commerce platform, Class or Package, with
     /// nothing written yet (402-I1).
     "workspace-dependency-supplier" => WorkspaceDependencySupplier,
+    /// The same chooser once Order is removed while it is open: Class and Package are off, and it
+    /// says the source element is no longer available and nothing was created (402-I2).
+    "workspace-dependency-supplier-gone" => WorkspaceDependencySupplierGone,
     /// The sample class model with Repository a template of T : Class and Key : DataType =
     /// Integer, its signature box over its card's top-right corner; Repository selected with the
     /// template parameter editor open on Key (AR-130, C1).
@@ -1058,10 +1061,16 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_reuse(&mut shell)?;
     }
-    if screen == Screen::WorkspaceDependencySupplier {
+    if screen == Screen::WorkspaceDependencySupplier || screen == Screen::WorkspaceDependencySupplierGone {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_supplier(&mut shell)?;
+    }
+    if screen == Screen::WorkspaceDependencySupplierGone {
+        let source = archforge_uml_ui::snapshot::uml_state::uml(testing::notation_states_of(&shell)).and_then(|u| u.supplier.clone());
+        let source = source.ok_or("no supplier is asked for")?.source.to_string();
+        let session = shell.session.as_mut().ok_or("no project is open")?;
+        session.execute("element.remove", &serde_json::json!({ "ids": [source] })).map_err(|e| e.to_string())?;
     }
     if screen == Screen::WorkspaceProfiles || screen == Screen::WorkspaceProfileRefused {
         testing::adopt_project(&mut shell);

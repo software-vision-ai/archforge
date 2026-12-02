@@ -209,9 +209,15 @@ The menu's other kinds of line, for later:
   of the package the diagram is of (which may not be the package of the element you started from,
   on a diagram that shows another branch), and offers **Class** and **Package**. The arrow keys
   move through it and **Enter** chooses; **Escape** or a click outside it closes it. Opening or
-  closing it changes nothing in the model, adds nothing to undo and keeps the selection; choosing
-  closes it too, and creating the supplier from it is still to come. While it is open, the
-  canvas's keys, such as **Delete**, wait.
+  closing it changes nothing in the model, adds nothing to undo and keeps the selection. While it
+  is open, the canvas's keys, such as **Delete**, wait. Choosing makes the supplier there, a class
+  or a package with the next free name (**Class 1**, **Package 1**) in that package, a package
+  with its own diagram as its default as the Package tool makes one, and the dependency to it with
+  its line and name, all one step that a single **Undo** takes back. The new supplier is selected
+  with its name ready to type; **Escape** there leaves its name as it is and keeps what was made.
+  If the element you started from leaves the diagram while the menu is open, by a deletion or by
+  **Undo**, or the diagram's package is deleted, the menu's choices turn grey and it says **The
+  source element is no longer available. Nothing was created.**; close it with **Escape**.
 - **Interface realization** and **Association class**: steps 9 and 10.
 - **Package import** and **Package access**, the menu's last group: one package imports another,
   drawn as a dashed line with an open arrow at the imported package, labelled `«import»` or

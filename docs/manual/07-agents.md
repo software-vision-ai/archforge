@@ -732,7 +732,25 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   so a choice among several can tell those on the diagram apart. Nodes that do not show the
   client and the supplier in that order, a node of another diagram, and `source` or `target`
   without `diagram` are refused as `diagram_connect` refuses them, and nothing changes. Without
-  `diagram`, nothing is drawn. A reply larger than the control
+  `diagram`, nothing is drawn. A new supplier and its dependency, which the window makes when a
+  dependency is let go on empty canvas and **Class** or **Package** is chosen, take no command of
+  their own: send them as one `batch`, naming the kind and the diagram yourself, and a step
+  refused rolls back every step before it. For a package on the diagram `D` of the package `P`,
+  from the element `S` its node `N` shows:
+
+  ```json
+  {"label": "Add dependency", "steps": [
+    {"command": "uml.package.add", "params": {"name": "Package 1", "parent": "P"}},
+    {"command": "diagram.place", "params": {"diagram": "D", "element": "$0.id", "x": 300, "y": 240, "width": 240, "height": 148}},
+    {"command": "diagram.add", "params": {"kind": "uml.structure", "element": "$0.id", "name": "Package 1"}},
+    {"command": "uml.dependency.add", "params": {"client": "S", "supplier": "$0.id", "diagram": "D", "source": "N", "target": "$1.id"}}
+  ]}
+  ```
+
+  `diagram.add` gives the new package its own diagram, its default from the start, as the window
+  does. For a class, the first step is `uml.class.add` with `package` and `name`, its card 160 ×
+  96, and there is no `diagram.add`. One Undo takes back the supplier, its card, a package's
+  diagram, the dependency and its line. A reply larger than the control
   channel's 16 MiB is replaced whole by an error saying so. Reusing a dependency rather than
   repeating it is Archforge's rule, not UML's, which allows parallel dependencies; parallel
   dependencies loaded from earlier versions stay as they are. `element_remove` of a package
