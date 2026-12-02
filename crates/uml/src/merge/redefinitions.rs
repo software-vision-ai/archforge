@@ -13,15 +13,13 @@
 //!   parents are the classifiers above it through generalizations, followed up to their results.
 //! - `redefinition_consistent`: the redefined element `isConsistentWith` the redefining one, by
 //!   the redefined element's metatype. For a property: the redefining type conforms to the redefined
-//!   one, the redefining lower bound is not below the redefined one, the upper bounds' clause holds
-//!   and a composite redefined property is redefined by a composite one. A result's bounds are T9's
+//!   one, its lower bound is not below the redefined one, its upper bound not above it, and a
+//!   composite redefined property is redefined by a composite one. A result's bounds are T9's
 //!   and T10's, its type the one result of its elements' types and its aggregation theirs.
 //!
 //! Where no published formula settles a case the check is unresolved, never passed or refused: a
-//! type that is absent (OCL's conformsTo of no type), not one result, or a composite that differs
-//! between a result's elements; the upper bounds' clause, which UML 2.5.1 and UML.xmi write as
-//! `prop.lowerBound() <= self.lowerBound()` where the upper bounds are meant, when that formula and
-//! the upper bounds disagree; and every metatype other than Property, whose isConsistentWith is
+//! type that is absent (OCL's conformsTo of no type) or not one result, a composite that differs
+//! between a result's elements, and every metatype other than Property, whose isConsistentWith is
 //! RedefinableElement's default `false` (a classifier's), or one whose rules are not merged yet (an
 //! operation's, until the operation rules match operations).
 //!
@@ -131,15 +129,16 @@ impl Check<'_, '_> {
             _ => None,
         };
         let ((lower, upper), (lower_of, upper_of)) = (by.bounds, of.bounds);
-        let meant = upper_of.is_none_or(|of| upper.is_some_and(|by| by <= of));
-        let written = lower <= lower_of;
-        let uppers = (meant == written).then_some(meant);
+        // UML 2.5.1 and UML.xmi repeat the lower bounds in the upper bounds' clause
+        // (`prop.lowerBound() <= self.lowerBound()`); the owner chose the upper-bound reading on
+        // 2026-12-02: the redefining upper bound is not above the redefined one, many above all.
+        let uppers = upper_of.is_none_or(|of| upper.is_some_and(|by| by <= of));
         let composite = match (by.composite, of.composite) {
             (_, Some(false)) | (Some(true), _) => Some(true),
             (Some(false), Some(true)) => Some(false),
             _ => None,
         };
-        let clauses = [ty, Some(lower >= lower_of), uppers, composite];
+        let clauses = [ty, Some(lower >= lower_of), Some(uppers), composite];
         Ok(if clauses.contains(&Some(false)) { Some(false) } else { clauses.iter().all(Option::is_some).then_some(true) })
     }
 

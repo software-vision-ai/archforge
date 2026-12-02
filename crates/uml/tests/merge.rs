@@ -60,7 +60,7 @@
 //! ElementImport, derived references, T4's rewrites, references outside the merge or to no element,
 //! the merged side's own and the receiving package's; C8 keeps differing redefinitions that stay
 //! valid, refuses a redefined leaf, a foreign redefinition context and Property's inconsistent
-//! types, lower bounds and composites, and is unresolved where no published formula settles it,
+//! types, bounds and composites, and is unresolved where no published formula settles it,
 //! checking only combined results' rewritten redefinitions; the same in the reversed store order;
 //! each target and side read once; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
@@ -2361,6 +2361,20 @@ fn redefine(st: &mut Store, by: u8, of: u8) {
     st.push(obj(st, by), list, Value::Ref(obj(st, of))).unwrap();
 }
 
+/// Gives `[n; 16]` the lower bound `value`, a new literal `[at; 16]`.
+fn lower_bound(st: &mut Store, n: u8, value: i64, at: u8) {
+    let literal = st.create_with_uuid(LITERAL_INTEGER, id(at)).unwrap();
+    st.set(literal, literal_integer::VALUE, Value::Int(value)).unwrap();
+    st.set(obj(st, n), multiplicity_element::LOWER_VALUE, Value::Ref(literal)).unwrap();
+}
+
+/// Gives `[n; 16]` the upper bound `value`, none for many, a new literal `[at; 16]`.
+fn upper_bound(st: &mut Store, n: u8, value: Option<u64>, at: u8) {
+    let literal = st.create_with_uuid(LITERAL_UNLIMITED_NATURAL, id(at)).unwrap();
+    st.set(literal, literal_unlimited_natural::VALUE, Value::Unlimited(value)).unwrap();
+    st.set(obj(st, n), multiplicity_element::UPPER_VALUE, Value::Ref(literal)).unwrap();
+}
+
 /// The transformed merges of Sales, then C8 and C5, checked as a proposed edit on a fresh budget:
 /// the finished check and the work spent.
 fn redefinitions_of(st: &Store) -> (Checked, u64) {
@@ -2406,7 +2420,8 @@ fn c8_after(change: impl FnOnce(&mut Store), status: Option<FindingStatus>) {
 /// C8 holds for differing redefinitions that stay valid: the result Order's amount redefines the
 /// results Base's and Extra's amount, each in a context Order specializes, of a type that conforms,
 /// within its bounds and neither composite or both; also with Cash, which specializes Money, as the
-/// redefining type. The Lines' redefinitions are unresolved, never refused or passed. Not checked:
+/// redefining type, and with [2..2] redefining [1..*], which the published formula, repeating the
+/// lower bounds in the upper bounds' clause, would refuse. The Lines' redefinitions are unresolved, never refused or passed. Not checked:
 /// the copied note, no matching element, whose redefinition of total in its own context would
 /// break; Port's amount, part of Port without a result, T12's to find unresolved; the packages
 /// Docs, which redefine nothing. The same in the reversed store order.
@@ -2427,6 +2442,16 @@ fn c8_keeps_differing_redefinitions_that_stay_valid() {
         }
     };
     c8_after(composite, None);
+    let narrower = |st: &mut Store| {
+        for (n, at) in [(60, 230), (70, 231), (72, 232)] {
+            upper_bound(st, n, None, at);
+        }
+        for (n, at) in [(61, 233), (71, 235)] {
+            lower_bound(st, n, 2, at);
+            upper_bound(st, n, Some(2), at + 1);
+        }
+    };
+    c8_after(narrower, None);
     // A leaf on one side only is no leaf in the result (T13).
     c8_after(|st| st.set(obj(st, 60), redefinable_element::IS_LEAF, Value::Bool(true)).unwrap(), None);
     assert_eq!(redefinitions_of(&redefined(true)), redefinitions_of(&redefined(false)));
@@ -2434,7 +2459,8 @@ fn c8_keeps_differing_redefinitions_that_stay_valid() {
 
 /// C8 refuses combined redefinitions that break UML's constraints on redefinition: redefining a
 /// result that is a leaf; a redefining type that does not conform; a result's lower bound below the
-/// redefined one's, the lesser of its elements' (T9); a composite redefined by one that is not; a
+/// redefined one's, the lesser of its elements' (T9); a result's upper bound above it, the greater
+/// of its elements' (T10), as [1..*] redefining [1..1] (the owner's reading, 2026-12-02); a composite redefined by one that is not; a
 /// redefinition context that does not specialize the redefined one's: Order's amount redefining
 /// total in Order itself, Order, held by a package, redefining Base, and Order no longer specializing
 /// Extra.
@@ -2452,12 +2478,8 @@ fn c8_refuses_a_leaf_an_inconsistent_redefinition_or_a_foreign_context() {
         }
     };
     c8_after(text, Some(FindingStatus::Violation));
-    let lower = |st: &mut Store| {
-        let zero = st.create_with_uuid(LITERAL_INTEGER, id(171)).unwrap();
-        st.set(zero, literal_integer::VALUE, Value::Int(0)).unwrap();
-        st.set(obj(st, 61), multiplicity_element::LOWER_VALUE, Value::Ref(zero)).unwrap();
-    };
-    c8_after(lower, Some(FindingStatus::Violation));
+    c8_after(|st| lower_bound(st, 61, 0, 171), Some(FindingStatus::Violation));
+    c8_after(|st| upper_bound(st, 71, None, 221), Some(FindingStatus::Violation));
     let composite = |st: &mut Store| {
         for n in [60, 70, 72] {
             st.set(obj(st, n), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
@@ -2479,18 +2501,11 @@ fn c8_refuses_a_leaf_an_inconsistent_redefinition_or_a_foreign_context() {
     assert_eq!(redefinitions_of(&st).0.findings, expected);
 }
 
-/// C8 is unresolved where no published formula settles it, never refused or passed: an upper bound
-/// on which Property's formula, written with the lower bounds, and the upper bounds disagree; an
-/// untyped or dangling redefining type, or one whose elements' types have no one result; a
+/// C8 is unresolved where no published formula settles it, never refused or passed: an untyped or
+/// dangling redefining type, or one whose elements' types have no one result; a
 /// composite that differs between a result's elements; a classifier's consistency.
 #[test]
 fn c8_is_unresolved_where_no_formula_settles_it() {
-    let many = |st: &mut Store| {
-        let star = st.create_with_uuid(LITERAL_UNLIMITED_NATURAL, id(221)).unwrap();
-        st.set(star, literal_unlimited_natural::VALUE, Value::Unlimited(None)).unwrap();
-        st.set(obj(st, 71), multiplicity_element::UPPER_VALUE, Value::Ref(star)).unwrap();
-    };
-    c8_after(many, Some(FindingStatus::Unresolved));
     let untyped = |st: &mut Store| {
         for n in [61, 71] {
             st.set(obj(st, n), typed_element::TYPE, Value::Null).unwrap();
