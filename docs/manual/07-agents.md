@@ -971,6 +971,25 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   it had, `digest` and all. It is refused without a survivor and for a dependency or a merge.
   The survivor's lines, comments, references and stereotypes are those listed above, and a merge
   reused is the first of `validation`'s `subjects`. Choosing another survivor gives another `digest`.
+- **Converting a relationship, applied**: `uml_relationship_convert_apply` applies the conversion
+  a preview listed, as one undo step. It takes the parameters the preview took (`relationship`,
+  `target_kind`, `visibility`, `survivor`, `final_visibility`) and the preview's `token`. Before
+  anything changes it previews again from those parameters: a `token` of another history (another
+  session's, or an earlier opening's) or whose `digest` is not the new preview's, as the model
+  changed what the preview says since it was read, is refused under `token` (`ReviewRequired`),
+  with nothing changed and nothing recomputed and applied in its place; preview again and review
+  that. An edit the preview does not say anything about, elsewhere in the model, leaves the token
+  good. Every refusal the preview gives, it gives too. It makes the new relationship with a new id,
+  joining the same two ends in the same direction, held by the end drawn from as `final` says, with
+  the `final` values; moves onto it the `comments` (the same comments), the `references`, the
+  stereotype `applications` and the lines `appearances` lists, each line kept with its route and
+  style and its removed labels gone; and removes the original as `element_remove` removes it. The
+  answer gives the new relationship's `id`, its `kind` and `mapping`, `{ "old", "new" }`, the
+  original's id and the new one's; the new relationship is selected. Undo gives the original back
+  by its id with everything it had, and Redo the same new relationship by the same id. A preview
+  that reuses an existing relationship of the new kind (its `survivor` not null, chosen or the only
+  one) is refused under `survivor` (`SurvivorReuseUnavailable`): reusing one is not available yet,
+  and no new relationship is made beside it instead.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

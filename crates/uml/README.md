@@ -226,6 +226,12 @@ of the new kind between the same ends in the same order, the one chosen under `s
 under `survivor` when it is none of them) or else the only one, several refused as `Reason::SurvivorNeeded`; its `existing`
 values, the `requested` ones a new one would take, the `final` ones starting from its own with an import's
 `final_visibility` listed under `changes`, and the survivor passed to the lines, the references and a merge's validation;
+`uml.relationship.convert.apply` (AR-712, `convert::apply`): the preview recomputed from the same parameters and its `token`
+checked first, one of another history or whose digest is not the recomputed one's refused as `Reason::ReviewRequired`;
+the new relationship made with a fresh id through `relations::new_dependency`, `package_relationships::new_import` or
+`new_merge` (which `.add` makes its own with too), the original's comments, references, stereotype applications and lines
+moved onto it, and the original removed through `commands::remove_elements`, in one undo step, the new one selected and
+`mapping` giving the old id and the new; a preview that reuses a survivor refused as `Reason::SurvivorReuseUnavailable`;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

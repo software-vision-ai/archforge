@@ -170,6 +170,10 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConflictingStereotype { stereotype, property } => {
             fmt(&conflicting_stereotype(), &[("stereotype", stereotype), ("property", property)])
         }
+        // A conversion applied that is no longer the one reviewed, or that reuses a relationship
+        // of the new kind, which applying does not do yet (AR-712).
+        Reason::ReviewRequired => review_required(),
+        Reason::SurvivorReuseUnavailable => reuse_unavailable(),
         // Several relationships of the new kind a conversion could reuse, none chosen (AR-711).
         Reason::SurvivorNeeded { .. } => survivor_needed(),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
@@ -486,6 +490,19 @@ fn inapplicable_stereotype() -> String {
 #[rustfmt::skip]
 fn survivor_needed() -> String {
     tr("Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.")
+}
+
+/// The words for a conversion applied after the model changed what its review showed (AR-712).
+#[rustfmt::skip]
+fn review_required() -> String {
+    tr("The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.")
+}
+
+/// The words for a conversion applied that would reuse a relationship of the new kind, which
+/// applying does not do yet (AR-712).
+#[rustfmt::skip]
+fn reuse_unavailable() -> String {
+    tr("This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.")
 }
 
 /// The words for a conversion refused over a stereotype the relationship chosen in its place
