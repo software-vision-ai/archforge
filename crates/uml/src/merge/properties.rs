@@ -29,7 +29,7 @@
 //! Only results T3 combines are checked. Each pair of properties, each characteristic compared and
 //! each constraint read spends one unit of the evaluation's budget, and reaching its cap fails the
 //! evaluation. The answer is the same in whatever order the store holds things: a result's
-//! properties come sorted and its constraints are sorted by UUID.
+//! properties come sorted, and C3's findings are sorted once every pair is compared.
 
 use std::collections::BTreeMap;
 
@@ -112,18 +112,17 @@ pub fn properties(store: &Store, transformed: &Transformed, evaluation: &mut Eva
     Ok(())
 }
 
-/// The constraints naming `element` among their constrained elements, sorted by UUID, one unit
-/// each element referring to it.
+/// The constraints naming `element` among their constrained elements, one unit each element
+/// referring to it. Their order decides nothing: every two are compared and C3's findings sorted.
 fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<Obj>, MatchingError> {
     let mut found = Vec::new();
     for (by, prop) in store.referrers(element) {
         evaluation.spend(1)?;
         if prop == constraint::CONSTRAINED_ELEMENT {
-            found.push((store.uuid(by)?, by));
+            found.push(by);
         }
     }
-    found.sort_unstable();
-    Ok(found.into_iter().map(|(_, by)| by).collect())
+    Ok(found)
 }
 
 /// Whether the constraints `a` and `b` are known not to conflict: their specifications are exact

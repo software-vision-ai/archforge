@@ -2978,10 +2978,14 @@ fn property_work(st: &Store) -> u64 {
 /// The property rules read only the results T3 combines: each pair of [`attributed`]'s E0…E3 costs
 /// twenty units, one for the pair, eleven for the characteristics no rule settles and eight for the
 /// single values among them compared; a constraint on Shared's note, copied, costs nothing.
+/// [`constrained`]'s constraints cost thirteen more: one for each constraint read for a property
+/// (eight, both E2s reading their one constraint), one for each of the three pairs compared, and
+/// one for each pair of specifications compared that are two (the E0s' and the E3s').
 #[test]
 fn the_property_rules_read_only_combined_properties() {
     let st = attributed(false);
     assert_eq!(property_work(&st), 80);
+    assert_eq!(property_work(&constrained(false, false)), 93);
     let mut noted = attributed(false);
     constrain(&mut noted, 79, 20, "short", "len < 9", &[64]);
     assert_eq!(property_work(&noted), 80);
