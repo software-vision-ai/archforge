@@ -5,7 +5,7 @@
 //! receiving and merged alike, so two merged elements with no receiving one are compared too,
 //! unless their metatype is a kind of one with merge rules of its own (Package, Class, DataType,
 //! Property, Association, Operation, Constraint, Enumeration, EnumerationLiteral), which those rules
-//! settle. Elements of one name and different metatypes do not match, so C4 never refuses them.
+//! settle, or they are an operation's parameters, which the operation rules merge. Elements of one name and different metatypes do not match, so C4 never refuses them.
 //!
 //! Two elements are exact copies when they have one metatype, equal stored values and owned
 //! structure in corresponding places, and references to the same element or to elements that are
@@ -25,6 +25,7 @@ use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Uuid, Value};
 
 use super::classifiers::conforms;
 use super::matching::{Matched, MatchingError, merges};
+use super::operations::parameter;
 use super::{Evaluation, Rule};
 use crate::applications::name_or_id;
 use crate::defaults::path_of;
@@ -39,7 +40,7 @@ const SPECIALISED: [ClassId; 9] = [PACKAGE, CLASS, DATA_TYPE, PROPERTY, ASSOCIAT
 /// both. The pairs go in the result's order, its receiving elements before its merged ones; a
 /// violation names a receiving element first, and two of one side by path, then by UUID.
 pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
-    let general = matched.iter().filter(|result| !specialised(store, result.metatype));
+    let general = matched.iter().filter(|result| !combined(store, matched, result));
     for result in general {
         let sides = result.receiving.iter().map(|&uuid| (true, uuid)).chain(result.merged.iter().map(|&uuid| (false, uuid)));
         let elements = sides
@@ -60,6 +61,13 @@ pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluat
 /// of their own.
 pub(super) fn specialised(store: &Store, metatype: ClassId) -> bool {
     SPECIALISED.iter().any(|&family| store.universe().conforms(metatype, TypeRef::Class(family)))
+}
+
+/// Whether the elements of `result`, one of `matched`, are combined by merge rules of their own: its
+/// metatype is [`specialised`], or it is an operation's parameter, which the operation rules merge
+/// as a property (§12.2.3.8 T2).
+pub(super) fn combined(store: &Store, matched: &[Matched], result: &Matched) -> bool {
+    specialised(store, result.metatype) || parameter(store, matched, result)
 }
 
 /// Records a violation of `rule` about `first` and `second`, each `(receiving, uuid, element)`, of

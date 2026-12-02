@@ -14,7 +14,9 @@
 //! Each result is keyed by the effective results' one structural key, [`LocalKey`]: an element's
 //! role, its metatype, its holder's key and the UUIDs of every authored element it is made of. A
 //! package's results and a classifier's nested classifiers are elements, a classifier's other
-//! members members, each keyed under the result that holds it. Its
+//! members members, each keyed under the result that holds it. Operations come after every other
+//! result, matched by their signatures ([`operations`](super::operations)), whose parameter types
+//! are read as the results so far, each followed by its parameters. Its
 //! [`Provenance`] has one [`Contribution`] for each of those elements and each merge of the
 //! receiving package it enters by (none for the receiving package's own), with its package, the
 //! revision read and its display path from the same snapshot, and one [`RouteEdge`] for each merge
@@ -28,10 +30,10 @@ use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, Uuid};
 
-use super::Evaluation;
 use super::classifiers::role;
-use super::matching::{Matched, MatchingError, matched, merges};
-use crate::effective::{Contribution, LocalKey, Provenance, RouteEdge, RouteKind, SourceRef};
+use super::matching::{Found, Matched, MatchingError, matched, merges};
+use super::{Evaluation, operations};
+use crate::effective::{Contribution, Inspected, LocalKey, Provenance, RouteEdge, RouteKind, SourceRef};
 
 /// The contribution graph of one receiving package: its matching with every package it reaches
 /// through merges, the receiving package first and each holder before what it holds; each result's
@@ -52,32 +54,50 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
     let inspected = evaluation.inspected().clone();
     let (reached, routes) = reach(store, receiving, evaluation)?;
     let packages = reached.iter().map(|(&uuid, &(package, _))| (uuid, package)).collect();
-    let (mut out, mut keys, mut contributions) = (Vec::new(), Vec::<Option<Arc<LocalKey>>>::new(), Vec::new());
-    for (result, found) in matched(store, receiving, packages, evaluation)? {
-        let key = result.parent.and_then(|parent| Some((parent, out.get(parent)?))).map(|(parent, holder): (usize, &Matched)| {
-            let sources = result.receiving.iter().chain(&result.merged).copied();
-            let role = role(store, holder.metatype, result.metatype);
-            Arc::new(LocalKey::new(role, result.metatype, keys.get(parent).cloned().flatten(), sources))
-        });
-        for (key, found) in key.iter().flat_map(|key| found.iter().map(move |found| (key, found))) {
-            // A receiving element is the package's own; a merged one enters by each merge of the
-            // receiving package that reaches the merged package it was found in.
-            let by: Vec<Option<Uuid>> = match found.top {
-                None => vec![None],
-                Some(top) => reached.get(&top).into_iter().flat_map(|(_, by)| by.iter().copied().map(Some)).collect(),
-            };
-            for route in by {
-                evaluation.spend(1)?;
-                let source =
-                    SourceRef { source: found.source, package: found.package, inspected: inspected.clone(), route, path: found.path.clone() };
-                contributions.push(Contribution { result: Arc::clone(key), source });
-            }
-        }
-        keys.push(key);
-        out.push(result);
+    let mut graph = Contributions { matched: Vec::new(), keys: Vec::new(), provenance: Provenance { contributions: Vec::new(), routes } };
+    let mut found = Vec::new();
+    for (result, sources) in matched(store, receiving, packages, evaluation)? {
+        add(store, &mut graph, (result, &sources), (&reached, &inspected), evaluation)?;
+        found.push(sources);
     }
-    contributions.sort_by(|a, b| (&a.result, a.source.source, a.source.route).cmp(&(&b.result, b.source.source, b.source.route)));
-    Ok(Contributions { matched: out, keys, provenance: Provenance { contributions, routes } })
+    // Operations match by their signatures, whose parameter types are read as their results.
+    for (result, sources) in operations::matched(store, &graph, &found, evaluation)? {
+        add(store, &mut graph, (result, &sources), (&reached, &inspected), evaluation)?;
+    }
+    graph.provenance.contributions.sort_by(|a, b| (&a.result, a.source.source, a.source.route).cmp(&(&b.result, b.source.source, b.source.route)));
+    Ok(graph)
+}
+
+/// Adds `result` to `graph` with its key and a contribution for each of its sources, `found`, and
+/// each merge of the receiving package it enters by, as `reached` gives them, read at `inspected`.
+fn add(
+    store: &Store,
+    graph: &mut Contributions,
+    (result, found): (Matched, &[Found]),
+    (reached, inspected): (&BTreeMap<Uuid, (Obj, BTreeSet<Uuid>)>, &Inspected),
+    evaluation: &mut Evaluation<'_>,
+) -> Result<(), MatchingError> {
+    let key = result.parent.and_then(|parent| Some((parent, graph.matched.get(parent)?))).map(|(parent, holder): (usize, &Matched)| {
+        let sources = result.receiving.iter().chain(&result.merged).copied();
+        let role = role(store, holder.metatype, result.metatype);
+        Arc::new(LocalKey::new(role, result.metatype, graph.keys.get(parent).cloned().flatten(), sources))
+    });
+    for (key, found) in key.iter().flat_map(|key| found.iter().map(move |found| (key, found))) {
+        // A receiving element is the package's own; a merged one enters by each merge of the
+        // receiving package that reaches the merged package it was found in.
+        let by: Vec<Option<Uuid>> = match found.top {
+            None => vec![None],
+            Some(top) => reached.get(&top).into_iter().flat_map(|(_, by)| by.iter().copied().map(Some)).collect(),
+        };
+        for route in by {
+            evaluation.spend(1)?;
+            let source = SourceRef { source: found.source, package: found.package, inspected: inspected.clone(), route, path: found.path.clone() };
+            graph.provenance.contributions.push(Contribution { result: Arc::clone(key), source });
+        }
+    }
+    graph.keys.push(key);
+    graph.matched.push(result);
+    Ok(())
 }
 
 /// Every package `receiving` reaches through merges, by UUID, with the merges of `receiving` it is

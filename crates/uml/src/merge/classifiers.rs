@@ -13,8 +13,9 @@
 //! reception, a behaviour, a use case), is matched by name and metatype too and made by the general
 //! rules: copied without a match (T1), kept once as exact copies (T2, C4 comparing them). Two
 //! members are left to rules of their own, which match them otherwise: an operation, matched by its
-//! name and parameters (§12.2.3.8), and an association's own end, mapped by the association rules
-//! (§12.2.3.7). Until those rules match them, each is part of its holder's result, as before.
+//! name and parameters ([`operations`](super::operations), §12.2.3.8), and an association's own
+//! end, mapped by the association rules (§12.2.3.7). Until those rules map an end, it is part of
+//! its holder's result, as before.
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef};
 
