@@ -1136,3 +1136,14 @@ fn removing_an_elements_views_takes_the_bindings_it_owns() {
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(picture(&st), before);
 }
+
+/// A project's view keeps the tokens spent as part of what it is: a view with one recorded differs
+/// from one without, so the engine counts recording one as a change of the view (AR-713).
+#[test]
+fn a_view_with_a_token_spent_differs_from_one_without() {
+    let fresh = ProjectView::new(&[]);
+    let mut spent = fresh.clone();
+    spent.spent.record(SpentToken { token: "1:1:d".into(), old: "a".into(), new: "b".into() });
+    assert_ne!(spent, fresh);
+    assert_eq!(spent.spent.find("1:1:d").map(|s| &*s.new), Some("b"));
+}
