@@ -35,14 +35,16 @@
 //! result's type: absent, resolved, or unresolved with its sources' own; a type reference to no
 //! element is the dangling-type integrity error. [`references`] checks C7, no authored reference
 //! from a receiving element to a merged one, and [`redefinitions`] C8, no combined redefinitions
-//! that break UML's constraints on redefinition. C5 reads every other rule's findings, so it runs
-//! last.
+//! that break UML's constraints on redefinition. [`properties`] checks the property rules C1–C3 on
+//! matching properties, static, unique and their constraints, and T2's characteristics no rule
+//! settles; T3 and T4 are [`fields`]'. C5 reads every other rule's findings, so it runs last.
 
 pub mod classifiers;
 pub mod contributions;
 pub mod fields;
 pub mod general;
 pub mod matching;
+pub mod properties;
 pub mod redefinitions;
 pub mod references;
 pub mod transformations;

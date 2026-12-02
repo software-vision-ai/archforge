@@ -1,0 +1,192 @@
+//! The property rules (UML 2.5.1 §12.2.3.6; design, "Property C1–C3, T1–T8"): what matching
+//! properties agree on and how their result is made. Properties match by name and metatype, as
+//! every element does: a class's or data type's owned attributes, an association end it owns
+//! among them, matched under its result by the class rules ([`classifiers`](super::classifiers)).
+//! An association's own ends are left to the association rules, which map them.
+//!
+//! - C1, C2: matching properties are all static or none, and all unique or none. Each two of a
+//!   result's properties that differ are a violation about both, named as C4 names a pair: a
+//!   receiving one first, two of one side by path.
+//! - C3: the constraints of matching properties, each constraint naming one among its constrained
+//!   elements, do not conflict. A constraint is never evaluated (design, "Constraint C1, T1"), so
+//!   two constraints of different properties of one result are no conflict only when they are one
+//!   constraint or their specifications are exact copies, the same stored expression; any other two
+//!   are unresolved, never a violation, one finding a pair, in the order of their UUIDs. One
+//!   property's own constraints were together before the merge, so they are not compared.
+//! - T1: a property without a match is the general T1's copy, as it is.
+//! - T2: matching properties give one result, T3's combination, with their name and
+//!   characteristics, those that differ settled by their rules: the general T5–T13 and these T3 and
+//!   T4 ([`fields`](super::fields)), C6 and T8 its type ([`types`](super::types)), C1 and C2 here,
+//!   T5–T7 its subsets and uniqueness. A characteristic no rule settles that differs, such as a
+//!   default value, an aggregation or a comment, leaves the result unsettled, since no rule picks
+//!   one: an unresolved finding about all its properties. References are compared where T4 points
+//!   them, owned values as exact copies.
+//! - T3, T4: read-only only when every property is, ordered when any is, in the result's
+//!   [`Fields`](super::fields::Fields).
+//!
+//! Only results T3 combines are checked. Each pair of properties, each characteristic compared and
+//! each constraint read spends one unit of the evaluation's budget, and reaching its cap fails the
+//! evaluation. The answer is the same in whatever order the store holds things: a result's
+//! properties come sorted and its constraints are sorted by UUID.
+
+use std::collections::BTreeMap;
+
+use archforge_mof::{ClassId, Obj, PropId, Store, Universe, Uuid, Value};
+
+use super::classifiers::conforms;
+use super::fields::own;
+use super::general::{exact_copy, path, same_values, violation};
+use super::matching::MatchingError;
+use super::transformations::{Made, Target, Transformed};
+use super::{Evaluation, Rule};
+use crate::findings::FindingStatus;
+use crate::{PROPERTY, constraint, feature, multiplicity_element, named_element, property, redefinable_element, structural_feature, typed_element};
+
+/// The characteristics of a property a rule settles, each with those that subset or redefine it:
+/// its name by matching; its visibility, bounds, leaf, redefinitions and derived flag by the general
+/// T5–T13; its type by C6; static and unique by C1 and C2; read-only and ordered by T3 and T4; the
+/// properties it subsets by T5.
+const RULED: [PropId; 13] = [
+    named_element::NAME,
+    named_element::VISIBILITY,
+    multiplicity_element::LOWER_VALUE,
+    multiplicity_element::UPPER_VALUE,
+    redefinable_element::IS_LEAF,
+    redefinable_element::REDEFINED_ELEMENT,
+    property::IS_DERIVED,
+    typed_element::TYPE,
+    feature::IS_STATIC,
+    multiplicity_element::IS_UNIQUE,
+    structural_feature::IS_READ_ONLY,
+    multiplicity_element::IS_ORDERED,
+    property::SUBSETTED_PROPERTY,
+];
+
+/// Finds `merge.property.C1`–`C3` and `T2` in the results of `transformed` that T3 combines, as the
+/// module says. Findings go into `evaluation` in the results' order, C3's last, before C5, which
+/// reads them.
+pub fn properties(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+    let graph = &transformed.contributions;
+    let mut conflicts = BTreeMap::new();
+    for (result, made) in graph.matched.iter().zip(&transformed.made) {
+        if *made != Some(Made::Combined) || !conforms(store, result.metatype, PROPERTY) {
+            continue;
+        }
+        let sides = result.receiving.iter().map(|&uuid| (true, uuid)).chain(result.merged.iter().map(|&uuid| (false, uuid)));
+        let mut elements = Vec::new();
+        for (receiving, uuid) in sides {
+            let element = store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?;
+            elements.push(((receiving, uuid, element), constraints(store, element, evaluation)?));
+        }
+        for (at, (first, of_first)) in elements.iter().enumerate() {
+            for (second, of_second) in elements.iter().skip(at.saturating_add(1)) {
+                evaluation.spend(1)?;
+                for (rule, prop) in [(Rule::PropertyC1, feature::IS_STATIC), (Rule::PropertyC2, multiplicity_element::IS_UNIQUE)] {
+                    if store.get(first.2, prop)? != store.get(second.2, prop)? {
+                        violation(store, rule, *first, *second, evaluation);
+                    }
+                }
+                for &a in of_first {
+                    for &b in of_second {
+                        evaluation.spend(1)?;
+                        if !agree(store, a, b, evaluation)? {
+                            let mut pair = [(store.uuid(a)?, a), (store.uuid(b)?, b)];
+                            pair.sort_unstable();
+                            conflicts.insert(pair.map(|(uuid, _)| uuid), pair.map(|(_, c)| c));
+                        }
+                    }
+                }
+            }
+        }
+        let properties: Vec<Obj> = elements.iter().map(|((_, _, element), _)| *element).collect();
+        if unsettled(store, result.metatype, &properties, &transformed.rewrites, evaluation)? {
+            let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) =
+                elements.iter().map(|((_, uuid, element), _)| (*uuid, path(store, *element).into())).unzip();
+            evaluation.find(Rule::PropertyT2, FindingStatus::Unresolved, subjects.into(), paths.into());
+        }
+    }
+    for (subjects, pair) in conflicts {
+        evaluation.find(Rule::PropertyC3, FindingStatus::Unresolved, Box::new(subjects), Box::new(pair.map(|c| path(store, c).into())));
+    }
+    Ok(())
+}
+
+/// The constraints naming `element` among their constrained elements, sorted by UUID, one unit
+/// each element referring to it.
+fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<Obj>, MatchingError> {
+    let mut found = Vec::new();
+    for (by, prop) in store.referrers(element) {
+        evaluation.spend(1)?;
+        if prop == constraint::CONSTRAINED_ELEMENT {
+            found.push((store.uuid(by)?, by));
+        }
+    }
+    found.sort_unstable();
+    Ok(found.into_iter().map(|(_, by)| by).collect())
+}
+
+/// Whether the constraints `a` and `b` are known not to conflict: they are one, or their
+/// specifications are exact copies, or neither has one.
+fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+    let specification = |c: Obj| -> Result<Option<Obj>, MatchingError> {
+        let prop = own(store.universe(), store.class_of(c)?, constraint::SPECIFICATION).unwrap_or(constraint::SPECIFICATION);
+        Ok(store.get(c, prop)?.as_ref())
+    };
+    Ok(a == b
+        || match (specification(a)?, specification(b)?) {
+            (Some(x), Some(y)) => exact_copy(store, x, y, evaluation)?,
+            (x, y) => x == y,
+        })
+}
+
+/// Whether a characteristic of the `properties` of one result of `metatype` that no rule settles
+/// differs, each property compared with the first, one unit a characteristic: a reference by where
+/// `rewrites` points it, an owned or other value as an exact copy. Where a property sits is not one.
+fn unsettled(
+    store: &Store,
+    metatype: ClassId,
+    properties: &[Obj],
+    rewrites: &BTreeMap<Uuid, Target>,
+    evaluation: &mut Evaluation<'_>,
+) -> Result<bool, MatchingError> {
+    let universe = store.universe();
+    let Some(([first, rest @ ..], info)) = Some(properties).zip(universe.info(metatype)) else { return Ok(false) };
+    for (prop, p) in info.stored.iter().filter_map(|&prop| universe.prop(prop).map(|p| (prop, p))) {
+        let owner = p.opposite.and_then(|o| universe.prop(o)).is_some_and(|o| o.is_composite);
+        if owner || RULED.iter().any(|&family| within(universe, prop, family)) {
+            continue;
+        }
+        let read = |o| if p.is_many() { store.list(o, prop) } else { store.get(o, prop).map(|v| vec![v]) };
+        let xs = read(*first)?;
+        for &other in rest {
+            evaluation.spend(1)?;
+            let ys = read(other)?;
+            let refers = !p.is_composite && xs.iter().chain(&ys).any(|v| v.as_ref().is_some());
+            let same = if refers {
+                let targets = |values: &[Value]| -> Result<Vec<Option<Target>>, MatchingError> {
+                    let mut targets = Vec::with_capacity(values.len());
+                    for value in values {
+                        let uuid = value.as_ref().map(|o| store.uuid(o)).transpose()?;
+                        targets.push(uuid.map(|uuid| rewrites.get(&uuid).cloned().unwrap_or(Target::Authored(uuid))));
+                    }
+                    if !p.is_ordered {
+                        targets.sort_unstable();
+                    }
+                    Ok(targets)
+                };
+                targets(&xs)? == targets(&ys)?
+            } else {
+                same_values(store, p.is_ordered || !p.is_many(), xs.clone(), ys, evaluation)?
+            };
+            if !same {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `prop` is `family`, or subsets or redefines it, at any depth.
+fn within(universe: &Universe, prop: PropId, family: PropId) -> bool {
+    prop == family || universe.prop(prop).is_some_and(|p| p.subsets.iter().chain(&p.redefines).any(|&q| within(universe, q, family)))
+}

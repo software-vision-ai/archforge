@@ -64,6 +64,14 @@
 //! checking only combined results' rewritten redefinitions, each result read as T5–T13 and C6 give
 //! it and an element outside the merge as itself; the same in the reversed store order;
 //! each target and side read once; the work cap fails the evaluation.
+//!
+//! Property rules (AR-622): a property without a match is copied as it is (T1); matching ones are
+//! combined, read-only only when both are and ordered when either is (T3, T4); C1 and C2 refuse
+//! differing static or unique flags, naming both; C3 leaves constraints of different expressions
+//! unresolved, and one constraint, copies of one expression or one property's own constraints
+//! alone; T2 leaves a difference no rule settles unresolved, a default value, an aggregation, an
+//! association or a comment, references compared where T4 points them and comments in any order;
+//! the same in the reversed store order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -79,19 +87,21 @@ use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
+use archforge_uml::merge::properties::properties;
 use archforge_uml::merge::redefinitions::redefinitions;
 use archforge_uml::merge::references::references;
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
 use archforge_uml::merge::types::{ResultType, types};
 use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
 use archforge_uml::{
-    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT, ENUMERATION,
-    ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, COMMENT, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT,
+    ENUMERATION, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_INTEGER, LITERAL_STRING,
     LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, RECEPTION, SLOT, STEREOTYPE,
-    TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class, classifier, constraint, data_type, dependency,
-    element_import, enumeration, generalization, instance_specification, interface, literal_integer, literal_string, literal_unlimited_natural,
-    multiplicity_element, named_element, namespace, opaque_expression, package, package_merge, packageable_element, parameterable_element, profiles,
-    property, redefinable_element, slot, template_signature, templateable_element, typed_element,
+    TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class, classifier, comment, constraint, data_type,
+    dependency, element, element_import, enumeration, feature, generalization, instance_specification, interface, literal_integer, literal_string,
+    literal_unlimited_natural, multiplicity_element, named_element, namespace, opaque_expression, package, package_merge, packageable_element,
+    parameterable_element, profiles, property, redefinable_element, slot, structural_feature, template_signature, templateable_element,
+    typed_element,
 };
 
 /// The revision the tests' evaluations read.
@@ -1787,6 +1797,8 @@ fn fields_of_none() -> Fields {
         stereotypes,
         redefinitions: None,
         is_leaf: None,
+        is_read_only: None,
+        is_ordered: None,
     }
 }
 
@@ -2668,6 +2680,273 @@ fn a_reached_work_cap_fails_c8_and_its_evaluation() {
                 let (fields, types) = (fields(&st, &t, &mut evaluation)?, types(&st, &t, &mut evaluation)?);
                 redefinitions(&st, &t, &fields, &types, &mut evaluation)
             })
+            .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
+        let finished = evaluation.finish().map(|_| ());
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// Sales (1) merging Shared (2), each with a class Order (10, 20) and an association Link (11, 21),
+/// Shared with an association Other (22) too. Sales's Order has the attributes E0…E3 (50…53),
+/// Shared's E0…E3 (60…63) and note (64), which Sales lacks. Stored forwards or backwards.
+fn attributed(reversed: bool) -> Store {
+    let parts = [
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (CLASS, 10, "Order", 1),
+        (ASSOCIATION, 11, "Link", 1),
+        (CLASS, 20, "Order", 2),
+        (ASSOCIATION, 21, "Link", 2),
+        (ASSOCIATION, 22, "Other", 2),
+    ];
+    let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let mut attributes: Vec<(u8, u8, &str)> =
+        (0..4u8).flat_map(|i| [(50 + i, 10, PAIRED[usize::from(i)]), (60 + i, 20, PAIRED[usize::from(i)])]).collect();
+    attributes.push((64, 20, "note"));
+    if reversed {
+        attributes.reverse();
+    }
+    for (n, owner, name) in attributes {
+        let a = st.create_with_uuid(PROPERTY, id(n)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.push(obj(&st, owner), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    }
+    st
+}
+
+/// The key of the result attribute `E<i>` of [`attributed`], made of Sales's and Shared's.
+fn attribute(i: u8) -> Arc<LocalKey> {
+    held(Role::Member, PROPERTY, &result_key(CLASS, &[10, 20]), &[50 + i, 60 + i])
+}
+
+/// The transformed merges of Sales, then T5–T13, the property rules and C5, checked as a proposed
+/// edit on a fresh budget: the transformation, the fields of the results T3 combines by key, the
+/// finished check and the work spent.
+fn property_run(st: &Store) -> (Transformed, BTreeMap<Arc<LocalKey>, Fields>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    let found = fields(st, &result, &mut evaluation).unwrap();
+    properties(st, &result, &mut evaluation).unwrap();
+    valid(st, obj(st, 1), &mut evaluation).unwrap();
+    let keyed = result.contributions.keys.iter().zip(found).filter_map(|(key, fields)| Some((key.clone()?, fields?))).collect();
+    (result, keyed, evaluation.finish().unwrap(), budget.spent())
+}
+
+/// A finding of the property rule `rule` with `status` about Sales's and Shared's attribute `E<i>`.
+fn about(rule: Rule, status: FindingStatus, i: u8) -> Finding {
+    let name = PAIRED[usize::from(i)];
+    found(rule, status, &[50 + i, 60 + i], &[&format!("Sales::Order::{name}"), &format!("Shared::Order::{name}")])
+}
+
+/// Property T1: Shared's note, with no matching property in Sales's Order, is the result as it is,
+/// copied, with no fields to combine, while the matching E0s are combined. Nothing is found.
+#[test]
+fn property_t1_copies_a_property_without_a_match() {
+    let (result, fields, checked, _) = property_run(&attributed(false));
+    let note = held(Role::Member, PROPERTY, &result_key(CLASS, &[10, 20]), &[64]);
+    assert_eq!(made(&result, &note), Some(Made::Copied(id(64))));
+    assert!(!fields.contains_key(&note));
+    assert_eq!(made(&result, &attribute(0)), Some(Made::Combined));
+    assert_eq!(checked.findings, vec![]);
+}
+
+/// Property T3 and T4: a result is read-only only when both properties are, and ordered when either
+/// is, each receiving value with each merged one, in either store order, with nothing found; the
+/// result class Order has neither field.
+#[test]
+fn property_t3_and_t4_take_read_only_from_both_and_ordered_from_either() {
+    let (t, f) = (Value::Bool(true), Value::Bool(false));
+    let pairs = [(f.clone(), f.clone()), (f.clone(), t.clone()), (t.clone(), f), (t.clone(), t)];
+    let cases: [(PropId, [bool; 4], fn(&Fields) -> Option<bool>); 2] = [
+        (structural_feature::IS_READ_ONLY, [false, false, false, true], |f| f.is_read_only),
+        (multiplicity_element::IS_ORDERED, [false, true, true, true], |f| f.is_ordered),
+    ];
+    for (prop, expected, read) in cases {
+        for reversed in [false, true] {
+            let mut st = attributed(reversed);
+            for (i, (receiving, merged)) in (0..).zip(&pairs) {
+                st.set(obj(&st, 50 + i), prop, receiving.clone()).unwrap();
+                st.set(obj(&st, 60 + i), prop, merged.clone()).unwrap();
+            }
+            let (_, fields, checked, _) = property_run(&st);
+            let got: Vec<Option<bool>> = (0..4).map(|i| read(&fields[&attribute(i)])).collect();
+            assert_eq!(got, expected.map(Some), "{prop:?}");
+            assert_eq!(checked.findings, vec![]);
+        }
+    }
+    let (_, fields, _, _) = property_run(&attributed(false));
+    let order = &fields[&result_key(CLASS, &[10, 20])];
+    assert_eq!((order.is_read_only, order.is_ordered), (None, None));
+}
+
+/// Property C1 and C2: matching properties both static, or both not unique, find nothing; E0 static
+/// in Sales only violates C1 and E1 not unique in Shared only C2, each naming both, Sales's first,
+/// and C5 refuses. The same in the reversed store order.
+#[test]
+fn property_c1_and_c2_refuse_differing_static_or_unique() {
+    for reversed in [false, true] {
+        let mut st = attributed(reversed);
+        for n in [52, 62] {
+            st.set(obj(&st, n), feature::IS_STATIC, Value::Bool(true)).unwrap();
+        }
+        for n in [53, 63] {
+            st.set(obj(&st, n), multiplicity_element::IS_UNIQUE, Value::Bool(false)).unwrap();
+        }
+        assert_eq!(property_run(&st).2.findings, vec![]);
+        st.set(obj(&st, 50), feature::IS_STATIC, Value::Bool(true)).unwrap();
+        st.set(obj(&st, 61), multiplicity_element::IS_UNIQUE, Value::Bool(false)).unwrap();
+        let expected = vec![
+            about(Rule::PropertyC1, FindingStatus::Violation, 0),
+            about(Rule::PropertyC2, FindingStatus::Violation, 1),
+            c5(FindingStatus::Violation),
+        ];
+        assert_eq!(property_run(&st).2.findings, expected);
+    }
+}
+
+/// Gives `[n; 16]` the default value `value`, a new literal `[at; 16]`.
+fn default_value(st: &mut Store, n: u8, value: i64, at: u8) {
+    let literal = st.create_with_uuid(LITERAL_INTEGER, id(at)).unwrap();
+    st.set(literal, literal_integer::VALUE, Value::Int(value)).unwrap();
+    st.set(obj(st, n), property::DEFAULT_VALUE, Value::Ref(literal)).unwrap();
+}
+
+/// Gives `[n; 16]` the comments `bodies`, new comments `[at; 16]` onwards, in that order.
+fn comments(st: &mut Store, n: u8, bodies: &[&str], at: u8) {
+    for (i, body) in (0..).zip(bodies) {
+        let comment = st.create_with_uuid(COMMENT, id(at + i)).unwrap();
+        st.set(comment, comment::BODY, Value::str(body)).unwrap();
+        st.push(obj(st, n), element::OWNED_COMMENT, Value::Ref(comment)).unwrap();
+    }
+}
+
+/// [`attributed`] whose matching properties agree on every characteristic no rule settles: each E0
+/// a default value 1, two literals alike; the E1s ends of the Links, which are one result; the E2s
+/// commented "a" and "b", in either order. They differ only where a rule settles it: Sales's E3 is
+/// private (T5), Shared's read-only (T3).
+fn agreeing(reversed: bool) -> Store {
+    let mut st = attributed(reversed);
+    default_value(&mut st, 50, 1, 150);
+    default_value(&mut st, 60, 1, 160);
+    for (n, link) in [(51, 11), (61, 21)] {
+        st.set(obj(&st, n), property::ASSOCIATION, Value::Ref(obj(&st, link))).unwrap();
+    }
+    comments(&mut st, 52, &["a", "b"], 170);
+    comments(&mut st, 62, &["b", "a"], 180);
+    st.set(obj(&st, 53), named_element::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
+    st.set(obj(&st, 63), structural_feature::IS_READ_ONLY, Value::Bool(true)).unwrap();
+    st
+}
+
+/// Property T2: matching properties give one result whose characteristics no rule settles agree, so
+/// nothing is found for [`agreeing`]. A differing default value, a differing aggregation, an end of
+/// another association or a comment of another text leaves the result unsettled: unresolved about
+/// both, Sales's first, and C5 follows. The same in the reversed store order.
+#[test]
+fn property_t2_leaves_a_difference_no_rule_settles_unresolved() {
+    let unsettled = |i: u8| vec![about(Rule::PropertyT2, FindingStatus::Unresolved, i), c5(FindingStatus::Unresolved)];
+    for reversed in [false, true] {
+        assert_eq!(property_run(&agreeing(reversed)).2.findings, vec![]);
+        let mut st = agreeing(reversed);
+        default_value(&mut st, 60, 2, 161);
+        assert_eq!(property_run(&st).2.findings, unsettled(0));
+        let mut st = agreeing(reversed);
+        st.set(obj(&st, 50), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
+        assert_eq!(property_run(&st).2.findings, unsettled(0));
+        let mut st = agreeing(reversed);
+        st.set(obj(&st, 61), property::ASSOCIATION, Value::Ref(obj(&st, 22))).unwrap();
+        assert_eq!(property_run(&st).2.findings, unsettled(1));
+        let mut st = agreeing(reversed);
+        st.set(obj(&st, 181), comment::BODY, Value::str("c")).unwrap();
+        assert_eq!(property_run(&st).2.findings, unsettled(2));
+    }
+}
+
+/// Adds the constraint `[n; 16]` named `name` to the class `[owner; 16]`, constraining the
+/// properties `on`, with the expression `[n + 100; 16]` reading `body`.
+fn constrain(st: &mut Store, n: u8, owner: u8, name: &str, body: &str, on: &[u8]) {
+    let (c, e) = (st.create_with_uuid(CONSTRAINT, id(n)).unwrap(), st.create_with_uuid(OPAQUE_EXPRESSION, id(n + 100)).unwrap());
+    st.set(c, named_element::NAME, Value::str(name)).unwrap();
+    st.push(e, opaque_expression::BODY, Value::str(body)).unwrap();
+    st.set(c, constraint::SPECIFICATION, Value::Ref(e)).unwrap();
+    for &element in on {
+        st.push(c, constraint::CONSTRAINED_ELEMENT, Value::Ref(obj(st, element))).unwrap();
+    }
+    st.push(obj(st, owner), namespace::OWNED_RULE, Value::Ref(c)).unwrap();
+}
+
+/// [`attributed`] with constraints on the matching properties that are known not to conflict: each
+/// E0 a pos of one expression; Sales's E1 two of its own, which were together before the merge;
+/// both E2s one constraint, both. When `differ`, Shared's pos reads otherwise.
+fn constrained(differ: bool, reversed: bool) -> Store {
+    let mut st = attributed(reversed);
+    let mut rules = vec![
+        (70, 10, "pos", "x > 0", vec![50]),
+        (80, 20, "pos", if differ { "x >= 0" } else { "x > 0" }, vec![60]),
+        (71, 10, "low", "y > 0", vec![51]),
+        (72, 10, "high", "y < 9", vec![51]),
+        (73, 10, "both", "z > 0", vec![52, 62]),
+    ];
+    if reversed {
+        rules.reverse();
+    }
+    for (n, owner, name, body, on) in rules {
+        constrain(&mut st, n, owner, name, body, &on);
+    }
+    st
+}
+
+/// Property C3: constraints of matching properties that are one constraint, of one expression, or
+/// of one property only, find nothing. Sales's pos and Shared's pos of another expression are never
+/// evaluated, so they are unresolved, never refused, named in the order of their UUIDs, and C5
+/// follows. The same in the reversed store order.
+#[test]
+fn property_c3_leaves_differing_constraints_unresolved() {
+    for reversed in [false, true] {
+        assert_eq!(property_run(&constrained(false, reversed)).2.findings, vec![]);
+        let c3 = found(Rule::PropertyC3, FindingStatus::Unresolved, &[70, 80], &["Sales::Order::pos", "Shared::Order::pos"]);
+        assert_eq!(property_run(&constrained(true, reversed)).2.findings, vec![c3, c5(FindingStatus::Unresolved)]);
+    }
+}
+
+/// Every property rule at once, in either store order: the same fields, findings and work. C1 and
+/// T2 about E0, C2 about E1, then C3's, then C5.
+#[test]
+fn the_same_property_findings_in_the_reversed_store_order() {
+    let every = |reversed| {
+        let mut st = constrained(true, reversed);
+        st.set(obj(&st, 50), feature::IS_STATIC, Value::Bool(true)).unwrap();
+        st.set(obj(&st, 61), multiplicity_element::IS_UNIQUE, Value::Bool(false)).unwrap();
+        default_value(&mut st, 60, 2, 161);
+        property_run(&st)
+    };
+    let (forwards, backwards) = (every(false), every(true));
+    let expected = vec![
+        about(Rule::PropertyC1, FindingStatus::Violation, 0),
+        about(Rule::PropertyT2, FindingStatus::Unresolved, 0),
+        about(Rule::PropertyC2, FindingStatus::Violation, 1),
+        found(Rule::PropertyC3, FindingStatus::Unresolved, &[70, 80], &["Sales::Order::pos", "Shared::Order::pos"]),
+        c5(FindingStatus::Violation),
+    ];
+    assert_eq!(forwards.2.findings, expected);
+    assert_eq!((&forwards.1, &forwards.2, forwards.3), (&backwards.1, &backwards.2, backwards.3));
+}
+
+/// The property rules spend from the request's budget: one unit short of what the transformation,
+/// T5–T13, the property rules and C5 need fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_property_rules_and_their_evaluation() {
+    let st = constrained(true, false);
+    let needed = property_run(&st).3;
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = transform(&st, obj(&st, 1), &mut evaluation)
+            .and_then(|t| fields(&st, &t, &mut evaluation).map(|_| t))
+            .and_then(|t| properties(&st, &t, &mut evaluation))
             .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
