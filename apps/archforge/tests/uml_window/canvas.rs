@@ -5197,12 +5197,12 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
     use egui::{Key, Modifiers as M};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
-        let archive = rect_of(&h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
         // Let go low on the canvas's right, left of the minimap: the chooser moves inside the
         // canvas, its Package row under the pointer.
         let canvas = rect_of(&h, "workspace.canvas");
         let drop = egui::pos2(canvas.right() - 230.0, canvas.bottom() - 20.0);
         let open = |h: &mut Harness<'static, Shell>| {
+            let archive = rect_of(h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
             relate_from(h, uml_relate::Relate::Dependency, archive, drop);
             assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: open, notice {:?}", h.state().canvas.notice);
         };
@@ -5266,17 +5266,53 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         click(&mut h, at);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Package picked");
         unchanged(&h, "Package picked");
-        // Another diagram shown closes it.
-        open(&mut h);
+        // Another diagram's tab clicked closes it: the frame that shows that diagram draws no chooser.
+        let top = h.state().canvas.active.unwrap();
         let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok());
-        let other = owning_path_made(
-            &mut h,
-            "diagram.add",
-            serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.unwrap().to_string(), "name": "Other" }),
-        );
-        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&other).unwrap());
+        let other = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.unwrap().to_string(), "name": "Other" });
+        let other = archforge_mof::Uuid::parse(&owning_path_made(&mut h, "diagram.add", other)).unwrap();
+        archforge_ui_egui::canvas::open(h.state_mut(), other);
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.run();
+        open(&mut h);
+        let tab = rect_of(&h, &format!("workspace.tabs.{other}")).center();
+        h.event(egui::Event::PointerMoved(tab));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton { pos: tab, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            h.step();
+        }
+        assert_eq!(h.state().canvas.active, Some(other), "{theme:?}: the other diagram shows");
+        assert!(!ids(&h).iter().any(|i| i.starts_with(ID)), "{theme:?}: no chooser drawn over another diagram");
         h.run();
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: another diagram closes it");
+        // Asked to draw over another diagram than its own, it draws nothing and closes.
+        let pending = archforge_uml_ui::snapshot::uml_supplier::Pending {
+            source: archforge_mof::Uuid::parse(&made["Archive"].0).unwrap(),
+            node: archforge_mof::Uuid::parse(&made["Archive"].1).unwrap(),
+            diagram: top,
+            package: root.unwrap(),
+            at: (400.0, 300.0),
+        };
+        uml_of_mut(h.state_mut()).supplier = Some(pending);
+        let r = rect_of(&h, "workspace.canvas");
+        let layer = archforge_shell_api::notation_ui::Layer::Menus;
+        let (_, drawn) = archforge_ui_egui::testing::overlaid_alone(h.state_mut(), &uml_ui::UmlUi, layer, r, theme == ThemeKind::Dark);
+        assert!(!drawn.iter().any(|i| i.starts_with(ID)) && uml_of(h.state()).supplier.is_none(), "{theme:?}: drawn over another: {drawn:?}");
+        h.run();
+        // Every tab closed while it is open, then its diagram opened again: no chooser.
+        archforge_ui_egui::canvas::close_tab(h.state_mut(), other);
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.run();
+        open(&mut h);
+        let (rows, revision) = (rows_now(&h), h.state().session.as_ref().unwrap().revision());
+        archforge_ui_egui::canvas::close_tab(h.state_mut(), top);
+        h.run();
+        assert_eq!(h.state().canvas.active, None, "{theme:?}: no diagram shows");
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
+        h.run();
+        assert!(uml_of(h.state()).supplier.is_none() && !ids(&h).iter().any(|i| i.starts_with(ID)), "{theme:?}: none when it opens again");
+        let written = (rows_now(&h).as_ref() != rows.as_ref(), h.state().session.as_ref().unwrap().revision() != revision);
+        assert_eq!(written, (false, false), "{theme:?}: its tab closed and opened again, nothing written");
     }
     // In German.
     let (mut h, made) = package_ends(ThemeKind::Light);
@@ -5319,6 +5355,59 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
     assert!(matches!(&line[..], [l] if l.starts_with("In … › ") && l.ends_with(" › Sales")), "folded from its front: {line:?}");
     let whole = format!("In {}", names.join(" › "));
     assert!(h.query_all_by_label(&whole).next().is_some(), "read whole: {whole}");
+}
+
+/// The chooser of a new supplier keeps inside the canvas however short it is or becomes while open:
+/// a canvas too short for its heading and rows caps it and scrolls its rows, each reached by the
+/// arrows whole and inside the canvas; on one shorter still nothing of it is drawn outside. In light
+/// and dark.
+#[test]
+fn the_supplier_chooser_keeps_inside_a_short_canvas_its_rows_scrolling_into_reach() {
+    use archforge_uml_ui::snapshot::uml_supplier::ID;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let archive = rect_of(&h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
+        let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
+        relate_from(&mut h, uml_relate::Relate::Dependency, archive, drop);
+        assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: open, notice {:?}", h.state().canvas.notice);
+        let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
+        let drawn = |h: &Harness<'static, Shell>| {
+            h.state().widgets().iter().filter(|w| w.id.starts_with(ID)).map(|w| (w.id.clone(), rect_of(h, &w.id))).collect::<Vec<_>>()
+        };
+        // Short: its rows scroll, each reached whole inside the canvas.
+        h.set_size(egui::vec2(1600.0, chrome + 150.0));
+        h.run();
+        let canvas = rect_of(&h, "workspace.canvas");
+        for (key, reached) in [("class", 0), ("package", 1)] {
+            key_press(&mut h, egui::Key::ArrowDown);
+            assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), reached)), "{theme:?}: {key}");
+            let row = rect_of(&h, &format!("{ID}.{key}"));
+            assert!(canvas.contains_rect(row) && row.height() >= 29.0, "{theme:?}: {key} whole at {row:?} inside {canvas:?}");
+        }
+        assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{theme:?}: inside {canvas:?}: {:?}", drawn(&h));
+        // Shorter than its heading and a row, or than its heading alone: nothing of it outside the
+        // canvas.
+        for short in [100.0, 60.0] {
+            h.set_size(egui::vec2(1600.0, chrome + short));
+            h.run();
+            let canvas = rect_of(&h, "workspace.canvas");
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?} {short}: still open");
+            assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{theme:?} {short}: inside {canvas:?}: {:?}", drawn(&h));
+            // Its heading's texts show only inside the canvas too.
+            let heading = h.output().shapes.iter().filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) if ["Create supplier", "In Commerce platform"].contains(&t.galley.text()) => {
+                    Some(c.clip_rect.intersect(t.visual_bounding_rect()))
+                }
+                _ => None,
+            });
+            assert!(heading.filter(|r| r.is_positive()).all(|r| canvas.contains_rect(r)), "{theme:?} {short}: its heading inside {canvas:?}");
+        }
+    }
+}
+
+/// A press and release of `key` alone.
+fn key_press(h: &mut Harness<'static, Shell>, k: egui::Key) {
+    key(h, k, egui::Modifiers::NONE);
 }
 
 /// Only a dependency joins a package: a generalization, an interface realization, an association

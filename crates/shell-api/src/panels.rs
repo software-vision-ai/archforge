@@ -898,13 +898,15 @@ pub fn menu_headed_cx(
 ) -> Headed {
     const HEAD: f32 = 72.0;
     let width = 380.0_f32.min((bounds.width() - 16.0).max(0.0));
-    let height = (HEAD + 8.0 + items.len() as f32 * MENU_ROW).min((bounds.height() - 16.0).max(HEAD + 8.0 + MENU_ROW));
+    // Never taller than `bounds` has room for: a short canvas scrolls its rows, and one shorter
+    // than its heading cuts the heading at the card's edge, so nothing of it is drawn outside.
+    let height = (HEAD + 8.0 + items.len() as f32 * MENU_ROW).min((bounds.height() - 16.0).max(0.0));
     let x = at.x.min(bounds.right() - 8.0 - width).max(bounds.left() + 8.0);
     let y = at.y.min(bounds.bottom() - 8.0 - height).max(bounds.top() + 8.0);
     let m = Rect::from_min_size(pos2(x, y), vec2(width, height));
     let rows = MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys };
     let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
-        let paint = ui.painter().clone();
+        let paint = ui.painter().with_clip_rect(m);
         menu_card(&paint, p, m);
         let room = (width - 32.0).max(0.0);
         ux::text(&paint, m.min + vec2(16.0, 16.0), head.title, types::BODY, p.text, Some(room));
@@ -913,6 +915,7 @@ pub fn menu_headed_cx(
         let (shown, _) = ux::cut_front(head.parts, PATH_SEP, fits);
         let line = ux::text(&paint, m.min + vec2(16.0, 43.0), &said(&shown), types::SMALL, p.text, Some(room));
         let whole = said(&head.parts.join(PATH_SEP));
+        let line = line.intersect(m);
         widgets::record_visible(ui, cx.registry, head.line_id, "label", line);
         let _ = ui.interact(line, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(whole.as_str()).on_hover_text(whole);
         menu_body(cx, ui, p, m, Rect::from_min_max(pos2(m.left(), m.top() + HEAD), m.max), id, rows)
