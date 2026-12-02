@@ -3375,9 +3375,11 @@ fn the_same_property_transformations_in_the_reversed_store_order_within_the_budg
 
 /// Sales (1) merging Shared (2), each with the classes Order (10, 20) and Money (11, 21); Lib (3),
 /// outside the merge, holds Text (31) and Ghost (39). Each Order's operations, `(n, owner, name,
-/// parameters)`, each parameter `(n, name, type, return)`: Sales's pay(a: Money, b: Text) (60),
-/// pay(a: Money) (63) and total(): Money (65); Shared's pay(a: Money, b: Text) (70),
-/// pay(b: Text, a: Money) (73) and total(): Money (76).
+/// parameters)`, each parameter `(n, name, type, return)`, type 0 for none: Sales's
+/// pay(a: Money, b: Text) (60), pay(a: Money) (63), total(): Money (65), log(x) (83) and
+/// fee(a: Money): Text (90), its return parameter last; Shared's pay(a: Money, b: Text) (70),
+/// pay(b: Text, a: Money) (73), total(): Money (76), log(x) (85) and fee(a: Money): Text (93), its
+/// return parameter first.
 const OPERATIONS: &[(u8, u8, &str, &[(u8, &str, u8, bool)])] = &[
     (60, 10, "pay", &[(61, "a", 11, false), (62, "b", 31, false)]),
     (63, 10, "pay", &[(64, "a", 11, false)]),
@@ -3385,6 +3387,10 @@ const OPERATIONS: &[(u8, u8, &str, &[(u8, &str, u8, bool)])] = &[
     (70, 20, "pay", &[(71, "a", 21, false), (72, "b", 31, false)]),
     (73, 20, "pay", &[(74, "b", 31, false), (75, "a", 21, false)]),
     (76, 20, "total", &[(77, "result", 21, true)]),
+    (83, 10, "log", &[(84, "x", 0, false)]),
+    (85, 20, "log", &[(86, "x", 0, false)]),
+    (90, 10, "fee", &[(91, "a", 11, false), (92, "result", 31, true)]),
+    (93, 20, "fee", &[(94, "result", 31, true), (95, "a", 21, false)]),
 ];
 
 /// [`OPERATIONS`] stored forwards or backwards.
@@ -3412,7 +3418,8 @@ fn operated(reversed: bool) -> Store {
 }
 
 /// Adds the operation `[n; 16]` named `name` to the class `[owner; 16]`, with the parameters
-/// `(n, name, type, return)` in that order, each typed `[type; 16]`, a return one when `return`.
+/// `(n, name, type, return)` in that order, each typed `[type; 16]` (none for 0), a return one when
+/// `return`.
 fn operate(st: &mut Store, (n, owner, name): (u8, u8, &str), params: &[(u8, &str, u8, bool)]) {
     let op = st.create_with_uuid(OPERATION, id(n)).unwrap();
     st.set(op, named_element::NAME, Value::str(name)).unwrap();
@@ -3420,7 +3427,9 @@ fn operate(st: &mut Store, (n, owner, name): (u8, u8, &str), params: &[(u8, &str
     for &(p, name, ty, returns) in params {
         let o = st.create_with_uuid(PARAMETER, id(p)).unwrap();
         st.set(o, named_element::NAME, Value::str(name)).unwrap();
-        st.set(o, typed_element::TYPE, Value::Ref(obj(st, ty))).unwrap();
+        if ty != 0 {
+            st.set(o, typed_element::TYPE, Value::Ref(obj(st, ty))).unwrap();
+        }
         if returns {
             st.set(o, parameter::DIRECTION, Value::Enum(ParameterDirectionKind::Return.index())).unwrap();
         }
@@ -3428,10 +3437,11 @@ fn operate(st: &mut Store, (n, owner, name): (u8, u8, &str), params: &[(u8, &str
     }
 }
 
-/// The transformation of Sales's merges, then T5–T13, C6, the operation rules and C5, in
+/// The transformation of Sales's merges, then C4, T5–T13, C6, the operation rules and C5, in
 /// `evaluation`: the transformation and the fields of its results.
 fn operation_steps(st: &Store, evaluation: &mut Evaluation<'_>) -> Result<(Transformed, Vec<Option<Fields>>), MatchingError> {
     let result = transform(st, obj(st, 1), evaluation)?;
+    exact_copies(st, &result.contributions.matched, evaluation)?;
     let found = fields(st, &result, evaluation)?;
     types(st, &result, evaluation)?;
     operations(st, &result, &found, evaluation)?;
@@ -3463,14 +3473,22 @@ fn parameter_key(op: &[u8], sources: &[u8]) -> Arc<LocalKey> {
 /// each type where T4 points it: the two pay(a: Money, b: Text) are one result, their Moneys one
 /// result and Text, outside the merge, itself. Shared's pay(b: Text, a: Money), the same types in
 /// another order, and Sales's pay(a: Money), an overload, are results of their own, copied (T1);
-/// the totals match whatever they return. Each operation result holds its parameters matched by
-/// place, the return ones together, a place's result named when its parameters share the name.
-/// Nothing is found.
+/// the totals match whatever they return, and the logs' absent types are the same. Each operation
+/// result holds its parameters matched by place, the return ones together wherever they stand (the
+/// fees'), a place's result named when its parameters share the name. Unnamed operations match
+/// nothing. Nothing is found.
 #[test]
 fn overloads_are_told_apart_by_their_ordered_non_return_parameter_types() {
     let (result, _, checked, _) = operation_run(&operated(false));
     assert_eq!(checked.findings, vec![]);
-    let operations = [(&[60, 70][..], Made::Combined), (&[73], Made::Copied(id(73))), (&[63], Made::Copied(id(63))), (&[65, 76], Made::Combined)];
+    let operations = [
+        (&[60, 70][..], Made::Combined),
+        (&[73], Made::Copied(id(73))),
+        (&[63], Made::Copied(id(63))),
+        (&[65, 76], Made::Combined),
+        (&[83, 85], Made::Combined),
+        (&[90, 93], Made::Combined),
+    ];
     for (sources, how) in operations {
         assert_eq!(made(&result, &operation_key(sources)), Some(how), "{sources:?}");
     }
@@ -3481,17 +3499,28 @@ fn overloads_are_told_apart_by_their_ordered_non_return_parameter_types() {
         (&[73], &[75], Made::Copied(id(75))),
         (&[63], &[64], Made::Copied(id(64))),
         (&[65, 76], &[66, 77], Made::Combined),
+        (&[83, 85], &[84, 86], Made::Combined),
+        (&[90, 93], &[91, 95], Made::Combined),
+        (&[90, 93], &[92, 94], Made::Combined),
     ];
     for (op, sources, how) in parameters {
         assert_eq!(made(&result, &parameter_key(op, sources)), Some(how), "{sources:?}");
     }
     let held_by = |metatype| result.contributions.matched.iter().filter(|m| m.metatype == metatype).count();
-    assert_eq!((held_by(OPERATION), held_by(PARAMETER)), (4, 6));
+    assert_eq!((held_by(OPERATION), held_by(PARAMETER)), (6, 9));
+    let mut st = operated(false);
+    operate(&mut st, (87, 10, ""), &[]);
+    operate(&mut st, (88, 20, ""), &[]);
+    let (unnamed, _, checked, _) = operation_run(&st);
+    assert_eq!(made(&unnamed, &operation_key(&[87])), Some(Made::Copied(id(87))));
+    assert_eq!(made(&unnamed, &operation_key(&[88])), Some(Made::Copied(id(88))));
+    assert_eq!(checked.findings, vec![]);
     let mut st = operated(false);
     st.set(obj(&st, 71), named_element::NAME, Value::str("x")).unwrap();
     let renamed = transformed(&st, 1).0;
     let names: Vec<Option<&str>> = renamed.contributions.matched.iter().filter(|m| m.metatype == PARAMETER).map(|m| m.name.as_deref()).collect();
-    assert_eq!(names, [Some("a"), None, Some("b"), Some("b"), Some("a"), Some("result")]);
+    let expected = [Some("a"), Some("result"), Some("x"), Some("a"), None, Some("b"), Some("b"), Some("a"), Some("result")];
+    assert_eq!(names, expected);
 }
 
 /// Operation T1 and T2's provenance: the merged pay is made of Sales's, its own, and Shared's,
@@ -3554,6 +3583,35 @@ fn operation_c2_refuses_a_merged_query_matched_by_a_receiving_non_query() {
     }
 }
 
+/// C2 compares each receiving operation with each merged one, never two of one side: Sales merges
+/// Extra (4) too, whose Order (25) has pay(a: Money, b: Text) (97), a query, and Sales's Order a
+/// second such pay (96), a query. Only Sales's first pay, no query, with Extra's violates C2; the
+/// queries differing leave the result unsettled (T2); C5 refuses both merges.
+#[test]
+fn operation_c2_compares_a_receiving_operation_with_a_merged_one_only() {
+    let mut st = operated(false);
+    let extra = st.create_with_uuid(PACKAGE, id(4)).unwrap();
+    st.set(extra, named_element::NAME, Value::str("Extra")).unwrap();
+    let order = st.create_with_uuid(CLASS, id(25)).unwrap();
+    st.set(order, named_element::NAME, Value::str("Order")).unwrap();
+    st.push(extra, package::PACKAGED_ELEMENT, Value::Ref(order)).unwrap();
+    let merge = st.create_with_uuid(PACKAGE_MERGE, id(41)).unwrap();
+    st.set(merge, package_merge::MERGED_PACKAGE, Value::Ref(extra)).unwrap();
+    st.push(obj(&st, 1), package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
+    operate(&mut st, (97, 25, "pay"), &[(98, "a", 11, false), (99, "b", 31, false)]);
+    operate(&mut st, (96, 10, "pay"), &[(101, "a", 11, false), (102, "b", 31, false)]);
+    for n in [96, 97] {
+        st.set(obj(&st, n), operation::IS_QUERY, Value::Bool(true)).unwrap();
+    }
+    let pays = ["Sales::Order::pay", "Sales::Order::pay", "Shared::Order::pay", "Extra::Order::pay"];
+    let expected = vec![
+        found(Rule::OperationC2, FindingStatus::Violation, &[60, 97], &["Sales::Order::pay", "Extra::Order::pay"]),
+        found(Rule::OperationT2, FindingStatus::Unresolved, &[60, 96, 70, 97], &pays),
+        found(Rule::GeneralC5, FindingStatus::Violation, &[40, 41], &["Sales → Shared", "Sales → Extra"]),
+    ];
+    assert_eq!(operation_run(&st).2.findings, expected);
+}
+
 /// Operation C1: matching parameters conform as properties do. Both a's not unique find nothing;
 /// Shared's a alone not unique violates C1, naming both parameters; totals returning Money and
 /// Text, which do not conform, violate C6 about their return parameters, which C6 names as it names
@@ -3575,8 +3633,9 @@ fn operation_c1_refuses_parameters_differing_in_unique_or_in_a_type_that_does_no
     assert_eq!(operation_run(&st).2.findings, expected);
 }
 
-/// Operation T2: what rules settle may differ with nothing found: visibility (T5), leaf (T13), a
-/// parameter's ordering (the property T4) and bounds (T9, T10). What no rule settles leaves the
+/// Operation T2: what rules settle may differ with nothing found: visibility (T5), leaf (T13),
+/// redefinitions (T12, Sales's pay redefining Text's pay outside the merge), a parameter's ordering
+/// (the property T4) and bounds (T9, T10). What no rule settles leaves the
 /// result unsettled, an unresolved finding about its operations or its parameters: Shared's pay
 /// static, Shared's total without its return parameter, Shared's pay's a named x or an out one,
 /// and C5 follows.
@@ -3587,6 +3646,8 @@ fn operation_t2_leaves_a_difference_no_rule_settles_unresolved() {
     st.set(obj(&st, 70), redefinable_element::IS_LEAF, Value::Bool(true)).unwrap();
     st.set(obj(&st, 61), multiplicity_element::IS_ORDERED, Value::Bool(true)).unwrap();
     upper_bound(&mut st, 72, None, 150);
+    operate(&mut st, (89, 31, "pay"), &[]);
+    st.push(obj(&st, 60), operation::REDEFINED_OPERATION, Value::Ref(obj(&st, 89))).unwrap();
     assert_eq!(operation_run(&st).2.findings, vec![]);
     let changes: [(fn(&mut Store), Finding); 4] = [
         (
