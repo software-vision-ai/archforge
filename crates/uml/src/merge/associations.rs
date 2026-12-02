@@ -44,7 +44,7 @@ use super::operations::result_of;
 use super::transformations::{Scope, Target, Transformed};
 use super::{Evaluation, Rule};
 use crate::findings::FindingStatus;
-use crate::{ASSOCIATION, AggregationKind, CLASS, PROPERTY, association, property, typed_element};
+use crate::{ASSOCIATION, AggregationKind, CLASS, association, property, typed_element};
 
 /// What an end is mapped by: its metaclass, its name and its type where T4 points it, none when
 /// absent; none at all when its type points nowhere or refers to no element.
@@ -82,7 +82,7 @@ pub(super) fn matched(
 ) -> Result<Vec<(Matched, Vec<Found>)>, MatchingError> {
     let (scope, mut out) = (Scope::of(graph), Vec::new());
     for (at, (result, sources)) in graph.matched.iter().zip(found).enumerate() {
-        if result.parent.is_none() || !conforms(store, result.metatype, ASSOCIATION) {
+        if !conforms(store, result.metatype, ASSOCIATION) {
             continue;
         }
         let (mut elements, mut ends) = (Vec::with_capacity(sources.len()), Vec::with_capacity(sources.len()));
@@ -221,22 +221,18 @@ fn unresolved(store: &Store, elements: impl Iterator<Item = (Uuid, Obj)>, evalua
     evaluation.find(Rule::AssociationT1, FindingStatus::Unresolved, subjects.into(), paths.into());
 }
 
-/// T2 over the results of `transformed`, by the index of their contributions: for each end result
-/// held by an association's, whether it is in the result's navigable owned ends, which it is when
-/// any of its ends is in its own association's; none for any other result, which costs nothing.
+/// T2 over the results of `transformed`, by the index of their contributions: for each end result,
+/// made of ends their associations own, whether it is in the result's navigable owned ends, which
+/// it is when any of its ends is in its own association's, one unit an end; none for any other
+/// result, which costs nothing.
 pub fn navigability(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<Vec<Option<bool>>, MatchingError> {
     let graph = &transformed.contributions;
     let mut out = Vec::with_capacity(graph.matched.len());
     for result in &graph.matched {
-        let holder = result.parent.and_then(|parent| graph.matched.get(parent));
-        if !(holder.is_some_and(|holder| conforms(store, holder.metatype, ASSOCIATION)) && conforms(store, result.metatype, PROPERTY)) {
-            out.push(None);
-            continue;
-        }
         let mut navigable = None;
         for &uuid in result.receiving.iter().chain(&result.merged) {
             let end = store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?;
-            // An association class's attribute is no end.
+            // Only an association's own end, never an association class's attribute, is one.
             let Some((a, _)) = store.container(end)?.filter(|&(_, list)| list == association::OWNED_END) else { continue };
             evaluation.spend(1)?;
             let listed = store.list(a, association::NAVIGABLE_OWNED_END)?.contains(&Value::Ref(end));

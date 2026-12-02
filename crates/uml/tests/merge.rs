@@ -2113,7 +2113,7 @@ fn an_interface_is_not_merged_as_a_class() {
 
 /// An AssociationClass is a Class and an Association at once: the matching Jobs are one result to
 /// combine, their attribute hours matched by the class rules, and their own ends worker mapped
-/// onto each other by the association rules, one result held by Job's.
+/// onto each other by the association rules, one result held by Job's, its navigability T2's.
 #[test]
 fn an_association_class_takes_the_class_rules_and_the_association_rules() {
     let (result, _, _) = transformed(&classes(false, false), 1);
@@ -2121,6 +2121,10 @@ fn an_association_class_takes_the_class_rules_and_the_association_rules() {
     assert_eq!(made(&result, &job), Some(Made::Combined));
     assert_eq!(made(&result, &held(Role::Member, PROPERTY, &job, &[72, 73])), Some(Made::Combined));
     assert_eq!(made(&result, &held(Role::Member, PROPERTY, &job, &[74, 75])), Some(Made::Combined));
+    // The end worker, owned by neither Job's navigable ends, is not navigable; the attribute hours
+    // is no end.
+    let (_, navigable, _, _) = association_run(&classes(false, false));
+    assert_eq!(navigable, BTreeMap::from([(held(Role::Member, PROPERTY, &job, &[74, 75]), false)]));
 }
 
 /// A member of a kind with no merge rules of its own, a reception, gets a result by the general
@@ -4315,17 +4319,29 @@ fn association_t1_maps_binary_ends_by_type_and_role() {
     renamed[1].1 = "client";
     let mut retyped = SHARED_ENDS;
     retyped[1].2 = 20;
-    let unsettled: [(Vec<EndOf>, Vec<EndOf>); 4] = [
+    let unsettled: [(Vec<EndOf>, Vec<EndOf>); 5] = [
         (selfish(50, 51, 10).to_vec(), selfish(60, 61, 20).to_vec()),
         (SALES_ENDS.to_vec(), renamed.to_vec()),
         (SALES_ENDS.to_vec(), retyped.to_vec()),
         (SALES_ENDS.to_vec(), SHARED_ENDS[..1].to_vec()),
+        (SALES_ENDS[..1].to_vec(), SHARED_ENDS.to_vec()),
     ];
     for (sales, shared) in unsettled {
         let (result, _, checked, _) = association_run(&linked(&sales, &shared, false));
-        assert_eq!(checked.findings, vec![links.clone(), c5(FindingStatus::Unresolved)], "{shared:?}");
+        assert_eq!(checked.findings, vec![links.clone(), c5(FindingStatus::Unresolved)], "{sales:?} {shared:?}");
         assert!(!has_result(&result, 50) && !has_result(&result, 60));
     }
+    // Both buyers typed by a class that is gone: a type that refers to no element maps nothing,
+    // never as an absent one, and the walk reports it.
+    let mut st = linked(&SALES_ENDS, &SHARED_ENDS, false);
+    for (n, end) in [(37, 50), (38, 60)] {
+        let ghost = st.create_with_uuid(CLASS, id(n)).unwrap();
+        st.set(obj(&st, end), typed_element::TYPE, Value::Ref(ghost)).unwrap();
+        st.apply_delta(&Delta(vec![Op::Destroy { obj: ghost, class: CLASS, uuid: id(n) }])).unwrap();
+    }
+    let dangling = |n: u8, side: &str| found(Rule::DanglingType, FindingStatus::Violation, &[n], &[&format!("{side}::Buys::buyer")]);
+    let expected = vec![links, dangling(50, "Sales"), dangling(60, "Shared"), c5(FindingStatus::Violation)];
+    assert_eq!(association_run(&st).2.findings, expected);
 }
 
 /// Association C1: the rules take binary associations, whose ends are mapped. Two ternary Buys, a
