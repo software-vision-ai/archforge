@@ -852,9 +852,7 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
                 let end = if store.get(*link, edge::SOURCE).ok() == Some(Value::Ref(beside)) { edge::SOURCE } else { edge::TARGET };
                 store.set(*link, end, Value::Ref(line)).map_err(fail)?;
             }
-            for (link, _) in &change.removed_links {
-                archforge_diagram::destroy_edge_with_links(store, *link).map_err(fail)?;
-            }
+            // The links left on it, those of a note linked to the kept line too, go with it.
             archforge_diagram::destroy_edge_with_links(store, beside).map_err(fail)?;
         }
         store.set(line, edge::ELEMENT, Value::Ref(to)).map_err(fail)?;

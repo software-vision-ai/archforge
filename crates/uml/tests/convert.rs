@@ -1146,8 +1146,9 @@ fn a_survivor_keeps_its_own_values_unless_a_final_visibility_changes_them() {
 
 /// The dependency converted to a public import reuses the public import: in Billing view, where
 /// both are drawn, the dependency's line takes the import's place with its route and red stroke,
-/// its name label gone, and the import's line goes, its note link moved onto the kept line and the
-/// one from a note linked to both removed; in Sales overview the dependency's line shows the
+/// its name label gone, and the import's line goes, its note links moved onto the kept line (one a
+/// document holds running from the line to its note too) and the one from a note linked to both
+/// removed; in Sales overview the dependency's line shows the
 /// import; Shared overview, of the import alone, is unchanged. Undo gives back every line, label,
 /// link and route exactly, and Redo the same result.
 #[test]
@@ -1160,6 +1161,14 @@ fn the_original_s_line_takes_the_survivor_s_place_only_where_both_are_drawn() {
     let stays = link(&mut s, &twice, &d.line);
     let duplicate = link(&mut s, &twice, &d.beside);
     let moved = link(&mut s, &once, &d.beside);
+    let back = run(&mut s, "diagram.note", json!({ "diagram": d.both, "text": "Linked back", "x": 0, "y": 400 }));
+    let mut st = read_back(&s);
+    let reversed = st.create(EDGE).unwrap();
+    st.set(reversed, edge::SOURCE, Value::Ref(obj(&st, &d.beside))).unwrap();
+    st.set(reversed, edge::TARGET, Value::Ref(obj(&st, &back))).unwrap();
+    st.push(obj(&st, &d.both), diagram::EDGE, Value::Ref(reversed)).unwrap();
+    let reversed = st.uuid(reversed).unwrap().to_string();
+    let mut s = over(st);
     let alone = archforge_diagram::commands::edge_json(s.doc(), obj(s.doc(), &d.alone));
     let before = state(&s);
     let out = apply(&mut s, &m.dependency, to("package_import"));
@@ -1174,10 +1183,9 @@ fn the_original_s_line_takes_the_survivor_s_place_only_where_both_are_drawn() {
     );
     let gone = |id: &str| st.by_uuid(Uuid::parse(id).unwrap()).is_none_or(|o| !st.is_alive(o));
     assert!(gone(&d.beside) && gone(&duplicate) && gone(&d.label), "the survivor's line, the duplicate link and the name label removed");
-    assert_eq!(
-        (st.get(obj(st, &moved), edge::TARGET).unwrap(), st.get(obj(st, &stays), edge::TARGET).unwrap()),
-        (Value::Ref(line), Value::Ref(line))
-    );
+    let end = |link: &str, prop| st.get(obj(st, link), prop).unwrap();
+    let ends = [end(&moved, edge::TARGET), end(&stays, edge::TARGET), end(&reversed, edge::SOURCE)];
+    assert_eq!(ends, [Value::Ref(line), Value::Ref(line), Value::Ref(line)], "moved onto the kept line, either way round");
     let mut lines: Vec<Option<Obj>> = archforge_diagram::views_of(st, import).1.into_iter().map(|e| archforge_diagram::diagram_of(st, e)).collect();
     lines.sort();
     let mut want = vec![Some(obj(st, &d.both)), Some(obj(st, &d.original_only)), Some(obj(st, &d.survivor_only))];
