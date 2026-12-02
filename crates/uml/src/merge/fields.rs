@@ -29,9 +29,10 @@
 //! a constraint held inside a result's element without a result of its own leaving them unresolved.
 //! Its type is C6's ([`types`](super::types)): the result of its elements' types (T8).
 //!
-//! A field the result's metatype does not have is none. Each element read, each application and
-//! each redefinition spends one unit of the evaluation's budget, and reaching its cap fails the
-//! evaluation. Nothing in the store is changed.
+//! A field the result's metatype does not have is none. Each element read, each application, each
+//! redefinition, each subset, each element referring to a property and each step up from a
+//! constraint to its holders spends one unit of the evaluation's budget, and reaching its cap fails
+//! the evaluation. Nothing in the store is changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,9 +76,11 @@ pub struct Fields {
     pub is_read_only: Option<bool>,
     /// Property T4.
     pub is_ordered: Option<bool>,
-    /// Property T5: each derived union subset once; none when unresolved.
+    /// Property T5: each derived union subset once; none for a metatype without subsets, and when
+    /// unresolved.
     pub subsets: Option<BTreeSet<Target>>,
-    /// Property T6: each constraint once, filled by [`fields`] for a property; none when unresolved.
+    /// Property T6: each constraint once, filled by [`fields`] for a property; none for a result that
+    /// is no property, and when unresolved.
     pub constraints: Option<BTreeSet<Target>>,
     /// Property T7.
     pub is_unique: Option<bool>,
