@@ -91,6 +91,17 @@
 //! C1 refuses parameters differing in isUnique and C6 return types that do not conform; C2 refuses a
 //! merged query matched by a receiving operation that is not one; T2 leaves a difference no rule
 //! settles unresolved; the same in the reversed store order; the work cap fails the evaluation.
+//!
+//! Enumeration and constraint rules (AR-626): C1 refuses matching literals in another order, naming
+//! both enumerations, two merged ones too; T1 orders the result's literals keeping every
+//! enumeration's order, ties broken by the literals' UUIDs, the same in the reversed store order;
+//! three enumerations that agree pairwise but allow no order leave T1 unresolved, as matching
+//! literals differing in a characteristic no rule settles do. A constraint is never evaluated: two
+//! brought together by one result, of different elements or matching each other, are unresolved
+//! (C1) unless their expressions are the same text, a body no parser could read included, and
+//! matching properties' are the property C3's; each result of two or more elements has every
+//! constraint of any once (T1), one without a rewrite unresolved, a parameter's left to the
+//! property T6; the same in the reversed store order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -102,7 +113,9 @@ use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
 use archforge_uml::merge::classifiers::merges_members;
+use archforge_uml::merge::constraints::constraints;
 use archforge_uml::merge::contributions::{Contributions, contributions};
+use archforge_uml::merge::enumerations::enumerations;
 use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
@@ -3768,6 +3781,301 @@ fn a_reached_work_cap_fails_the_operation_rules_and_their_evaluation() {
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let result = operation_steps(&st, &mut evaluation).map(drop);
+        let finished = evaluation.finish().map(drop);
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// Sales (1) merging Shared (2) and, when `extra`, Extra (3), each holding an enumeration Kind (10,
+/// 20, 30), with the literals `(n, name, kind)`, each listed in its Kind in the order given and
+/// created in that order, or all created in reverse.
+fn enumerated(literals: &[(u8, &str, u8)], extra: bool, reversed: bool) -> Store {
+    let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (ENUMERATION, 10, "Kind", 1), (ENUMERATION, 20, "Kind", 2)];
+    let mut merges = vec![(40, 1, 2)];
+    if extra {
+        parts.extend([(PACKAGE, 3, "Extra", 0), (ENUMERATION, 30, "Kind", 3)]);
+        merges.push((41, 1, 3));
+    }
+    let mut st = build(&parts, &merges, &[], reversed);
+    let mut created = literals.to_vec();
+    if reversed {
+        created.reverse();
+    }
+    for (n, name, _) in created {
+        let literal = st.create_with_uuid(ENUMERATION_LITERAL, id(n)).unwrap();
+        st.set(literal, named_element::NAME, Value::str(name)).unwrap();
+    }
+    for &(n, _, kind) in literals {
+        st.push(obj(&st, kind), enumeration::OWNED_LITERAL, Value::Ref(obj(&st, n))).unwrap();
+    }
+    st
+}
+
+/// The transformation of Sales's merges, the enumeration rules and C5, in `evaluation`: the
+/// transformation and each result's literal order.
+type Ordered = (Transformed, Vec<Option<Box<[Arc<LocalKey>]>>>);
+
+/// [`Ordered`]'s steps in `evaluation`.
+fn enumeration_steps(st: &Store, evaluation: &mut Evaluation<'_>) -> Result<Ordered, MatchingError> {
+    let result = transform(st, obj(st, 1), evaluation)?;
+    let orders = enumerations(st, &result, evaluation)?;
+    valid(st, obj(st, 1), evaluation)?;
+    Ok((result, orders))
+}
+
+/// [`enumeration_steps`] checked as a proposed edit on a fresh budget: the literal order of the
+/// result Kind made of `kind`, the finished check, the transformation and the work spent.
+fn enumeration_run(st: &Store, kind: &[u8]) -> (Option<Box<[Arc<LocalKey>]>>, Checked, Transformed, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let (result, orders) = enumeration_steps(st, &mut evaluation).unwrap();
+    let key = result_key(ENUMERATION, kind);
+    let at = result.contributions.keys.iter().position(|k| k.as_ref() == Some(&key)).unwrap();
+    (orders[at].clone(), evaluation.finish().unwrap(), result, budget.spent())
+}
+
+/// The keys of the literal results made of each of `literals` in the result Kind made of `kind`.
+fn literals_of(kind: &[u8], literals: &[&[u8]]) -> Box<[Arc<LocalKey>]> {
+    literals.iter().map(|sources| held(Role::Member, ENUMERATION_LITERAL, &result_key(ENUMERATION, kind), sources)).collect()
+}
+
+/// The C5 finding with `status` over Sales's merges of Shared and of Extra.
+fn c5_both(status: FindingStatus) -> Finding {
+    found(Rule::GeneralC5, status, &[40, 41], &["Sales → Shared", "Sales → Extra"])
+}
+
+/// Enumeration C1: Sales's Kind listing low before high and Shared's high before low is a
+/// violation naming both enumerations, Sales's first, with no literal order, and C5 refuses; the
+/// same two in one order find nothing. Two merged enumerations are compared too, named by path,
+/// whatever the receiving one lists. The same in the reversed store order.
+#[test]
+fn enumeration_c1_refuses_matching_literals_in_another_order() {
+    for reversed in [false, true] {
+        let st = enumerated(&[(50, "low", 10), (51, "high", 10), (61, "high", 20), (60, "low", 20)], false, reversed);
+        let (order, checked, _, _) = enumeration_run(&st, &[10, 20]);
+        let c1 = found(Rule::EnumerationC1, FindingStatus::Violation, &[10, 20], &["Sales::Kind", "Shared::Kind"]);
+        assert_eq!((order, checked.outcome, checked.findings), (None, Outcome::Refused, vec![c1, c5(FindingStatus::Violation)]));
+        let st = enumerated(&[(50, "low", 10), (51, "high", 10), (60, "low", 20), (61, "high", 20)], false, reversed);
+        let (order, checked, _, _) = enumeration_run(&st, &[10, 20]);
+        assert_eq!((order, checked.findings), (Some(literals_of(&[10, 20], &[&[50, 60], &[51, 61]])), vec![]));
+        let three = [(50, "low", 10), (60, "low", 20), (61, "high", 20), (71, "high", 30), (70, "low", 30)];
+        let (order, checked, _, _) = enumeration_run(&enumerated(&three, true, reversed), &[10, 20, 30]);
+        let c1 = found(Rule::EnumerationC1, FindingStatus::Violation, &[30, 20], &["Extra::Kind", "Shared::Kind"]);
+        assert_eq!((order, checked.findings), (None, vec![c1, c5_both(FindingStatus::Violation)]));
+    }
+}
+
+/// Enumeration T1: Shared's mid and a, with no match, join the result, every literal once in an
+/// order keeping both Kinds': low, mid, high, then Shared's a and Sales's b, free to come next
+/// together, in the order of their UUIDs, so a before b, and b first once its UUID is less, whichever
+/// side holds it. Nothing is found.
+#[test]
+fn enumeration_t1_keeps_every_order_and_breaks_ties_by_uuid() {
+    let kind = |a| [(50, "low", 10), (52, "high", 10), (57, "b", 10), (60, "low", 20), (61, "mid", 20), (62, "high", 20), (a, "a", 20)];
+    let (order, checked, _, _) = enumeration_run(&enumerated(&kind(56), false, false), &[10, 20]);
+    assert_eq!(order, Some(literals_of(&[10, 20], &[&[50, 60], &[61], &[52, 62], &[56], &[57]])));
+    assert_eq!(checked.findings, vec![]);
+    let (order, _, _, _) = enumeration_run(&enumerated(&kind(58), false, false), &[10, 20]);
+    assert_eq!(order, Some(literals_of(&[10, 20], &[&[50, 60], &[61], &[52, 62], &[57], &[58]])));
+}
+
+/// The same transformation, literal order, findings and work in either store order, for an order
+/// that a tie decides.
+#[test]
+fn the_same_literal_order_in_the_reversed_store_order() {
+    let literals = [(50, "low", 10), (57, "b", 10), (60, "low", 20), (56, "a", 20), (63, "c", 20)];
+    let (forwards, backwards) =
+        (enumeration_run(&enumerated(&literals, false, false), &[10, 20]), enumeration_run(&enumerated(&literals, false, true), &[10, 20]));
+    assert_eq!(forwards.0, Some(literals_of(&[10, 20], &[&[50, 60], &[56], &[57], &[63]])));
+    assert_eq!((&forwards.0, &forwards.1, &forwards.2, forwards.3), (&backwards.0, &backwards.1, &backwards.2, backwards.3));
+}
+
+/// Three Kinds that agree two by two, a before b in Sales's, b before c in Shared's and c before a
+/// in Extra's, allow no order: no rule settles one, so T1 is unresolved about all three, with no
+/// order and no C1 violation. Matching literals differing in a specification no rule settles leave
+/// T1 unresolved about both; differing in visibility alone, which the general T5 settles, they do
+/// not.
+#[test]
+fn enumeration_t1_is_unresolved_where_no_order_or_value_is_settled() {
+    let three = [(50, "a", 10), (51, "b", 10), (61, "b", 20), (62, "c", 20), (72, "c", 30), (70, "a", 30)];
+    let (order, checked, _, _) = enumeration_run(&enumerated(&three, true, false), &[10, 20, 30]);
+    let t1 = found(Rule::EnumerationT1, FindingStatus::Unresolved, &[10, 20, 30], &["Sales::Kind", "Shared::Kind", "Extra::Kind"]);
+    assert_eq!((order, checked.outcome, checked.findings), (None, Outcome::NotFullyVerified, vec![t1, c5_both(FindingStatus::Unresolved)]));
+    let mut st = enumerated(&[(50, "low", 10), (60, "low", 20)], false, false);
+    st.set(obj(&st, 60), packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
+    assert_eq!(enumeration_run(&st, &[10, 20]).1.findings, vec![]);
+    let value = st.create_with_uuid(LITERAL_INTEGER, id(160)).unwrap();
+    st.set(value, literal_integer::VALUE, Value::Int(2)).unwrap();
+    st.set(obj(&st, 60), instance_specification::SPECIFICATION, Value::Ref(value)).unwrap();
+    let (order, checked, _, _) = enumeration_run(&st, &[10, 20]);
+    let t1 = found(Rule::EnumerationT1, FindingStatus::Unresolved, &[50, 60], &["Sales::Kind::low", "Shared::Kind::low"]);
+    assert_eq!((order, checked.findings), (Some(literals_of(&[10, 20], &[&[50, 60]])), vec![t1, c5(FindingStatus::Unresolved)]));
+}
+
+/// The enumeration rules spend from the request's budget: one unit short of what the
+/// transformation, the enumeration rules and C5 need fails the evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_enumeration_rules_and_their_evaluation() {
+    let st = enumerated(&[(50, "low", 10), (51, "high", 10), (61, "high", 20), (60, "low", 20), (62, "max", 20)], false, false);
+    let needed = enumeration_run(&st, &[10, 20]).3;
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = enumeration_steps(&st, &mut evaluation).map(drop);
+        let finished = evaluation.finish().map(drop);
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// The transformation of Sales's merges, the constraint rules and C5, in `evaluation`: the
+/// transformation and each result's constraints.
+fn constraint_steps(st: &Store, evaluation: &mut Evaluation<'_>) -> Result<(Transformed, Vec<Option<BTreeSet<Target>>>), MatchingError> {
+    let result = transform(st, obj(st, 1), evaluation)?;
+    let found = constraints(st, &result, evaluation)?;
+    valid(st, obj(st, 1), evaluation)?;
+    Ok((result, found))
+}
+
+/// [`constraint_steps`] checked as a proposed edit on a fresh budget: the constraints T1 gives each
+/// result by key, the finished check and the work spent.
+fn constraint_run(st: &Store) -> (BTreeMap<Arc<LocalKey>, Option<BTreeSet<Target>>>, Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let (result, found) = constraint_steps(st, &mut evaluation).unwrap();
+    let keyed = result.contributions.keys.into_iter().zip(found).filter_map(|(key, found)| Some((key?, found))).collect();
+    (keyed, evaluation.finish().unwrap(), budget.spent())
+}
+
+/// [`attributed`] with the package Lib (3), outside the merge, an interface Port (14, 24) in Sales
+/// and in Shared, exact copies, and an operation pay(a) (90, 92) in each Order, with the parameters
+/// 91 and 93.
+fn ruled(reversed: bool) -> Store {
+    let mut st = attributed(reversed);
+    let lib = st.create_with_uuid(PACKAGE, id(3)).unwrap();
+    st.set(lib, named_element::NAME, Value::str("Lib")).unwrap();
+    for (n, package) in [(14, 1), (24, 2)] {
+        let port = st.create_with_uuid(INTERFACE, id(n)).unwrap();
+        st.set(port, named_element::NAME, Value::str("Port")).unwrap();
+        st.push(obj(&st, package), package::PACKAGED_ELEMENT, Value::Ref(port)).unwrap();
+    }
+    operate(&mut st, (90, 10, "pay"), &[(91, "a", 0, false)]);
+    operate(&mut st, (92, 20, "pay"), &[(93, "a", 0, false)]);
+    st
+}
+
+/// The finding of `merge.constraint.C1`, unresolved, about the constraints `pair` at `paths`.
+fn c1(pair: [u8; 2], paths: [&str; 2]) -> Finding {
+    found(Rule::ConstraintC1, FindingStatus::Unresolved, &pair, &paths)
+}
+
+/// Constraint C1: Sales's invariant inv on its Order and Shared's rule on its own, a body no parser
+/// could read, are brought together by the result Order and never evaluated: unresolved, never a
+/// violation, and C5 follows; the same text finds nothing. Lib's p and q on the two Ports, exact
+/// copies kept as one, are unresolved too, and the constraints of the two pays' parameters a.
+/// Matching constraints are one result: two invs constraining nothing with other bodies are
+/// unresolved, differing in visibility alone they are not, and [`constrained`]'s pos, matching,
+/// is unresolved once with another body. Matching properties' own constraints are the property C3's.
+/// The same in the reversed store order.
+#[test]
+fn constraint_c1_leaves_constraints_brought_together_unresolved_never_evaluated() {
+    for reversed in [false, true] {
+        let invariants = |body| {
+            let mut st = ruled(reversed);
+            constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
+            constrain(&mut st, 86, 20, "rule", body, &[20]);
+            constraint_run(&st).1
+        };
+        let checked = invariants("1 / 0 >>> (( not OCL");
+        let expected = vec![c1([76, 86], ["Sales::Order::inv", "Shared::Order::rule"]), c5(FindingStatus::Unresolved)];
+        assert_eq!((checked.outcome, checked.findings), (Outcome::NotFullyVerified, expected));
+        assert_eq!(invariants("x > 0").findings, vec![]);
+        let mut st = ruled(reversed);
+        constrain(&mut st, 77, 3, "p", "x > 0", &[14]);
+        constrain(&mut st, 87, 3, "q", "x > 1", &[24]);
+        constrain(&mut st, 78, 10, "pa", "a > 0", &[91]);
+        constrain(&mut st, 88, 20, "pb", "a > 1", &[93]);
+        constrain(&mut st, 79, 10, "own", "e > 0", &[50]);
+        constrain(&mut st, 89, 20, "other", "e > 1", &[60]);
+        let expected =
+            vec![c1([77, 87], ["Lib::p", "Lib::q"]), c1([78, 88], ["Sales::Order::pa", "Shared::Order::pb"]), c5(FindingStatus::Unresolved)];
+        assert_eq!(constraint_run(&st).1.findings, expected);
+        let matching = |shared: &str, private| {
+            let mut st = ruled(reversed);
+            constrain(&mut st, 76, 10, "inv", "x > 0", &[]);
+            constrain(&mut st, 86, 20, "inv", shared, &[]);
+            if private {
+                st.set(obj(&st, 86), packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
+            }
+            constraint_run(&st).1.findings
+        };
+        assert_eq!(matching("x >= 0", false), vec![c1([76, 86], ["Sales::Order::inv", "Shared::Order::inv"]), c5(FindingStatus::Unresolved)]);
+        assert_eq!(matching("x > 0", true), vec![]);
+        assert_eq!(constraint_run(&constrained(false, reversed)).1.findings, vec![]);
+        let pos = vec![c1([70, 80], ["Sales::Order::pos", "Shared::Order::pos"]), c5(FindingStatus::Unresolved)];
+        assert_eq!(constraint_run(&constrained(true, reversed)).1.findings, pos);
+    }
+}
+
+/// Constraint T1: the result Order has Sales's inv and Shared's rule, each once as its result; the
+/// kept Port has Lib's p and q, outside the merge, as themselves; the pay result has none, and the
+/// parameter a's are the property T6's, none here; a copied result's are its own, none here either.
+/// A precondition of Sales's run constraining its Order, held inside a result's element without a
+/// result of its own, leaves Order's unresolved, a finding about both Orders. The same in the
+/// reversed store order.
+#[test]
+fn constraint_t1_gives_a_result_every_constraint_of_its_elements_once() {
+    for reversed in [false, true] {
+        let mut st = ruled(reversed);
+        constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
+        constrain(&mut st, 86, 20, "rule", "x > 0", &[20]);
+        constrain(&mut st, 77, 3, "p", "x > 0", &[14]);
+        constrain(&mut st, 87, 3, "q", "x > 0", &[24]);
+        let (found, checked, _) = constraint_run(&st);
+        assert_eq!(checked.findings, vec![]);
+        let order = result_key(CLASS, &[10, 20]);
+        let both = BTreeSet::from([Target::Result(rule_of_order(CONSTRAINT, &[76])), Target::Result(rule_of_order(CONSTRAINT, &[86]))]);
+        assert_eq!(found[&order], Some(both));
+        assert_eq!(found[&result_key(INTERFACE, &[14, 24])], Some(BTreeSet::from([Target::Authored(id(77)), Target::Authored(id(87))])));
+        let pay = held(Role::Member, OPERATION, &order, &[90, 92]);
+        assert_eq!((&found[&pay], &found[&held(Role::Member, PARAMETER, &pay, &[91, 93])]), (&Some(BTreeSet::new()), &None));
+        assert_eq!(found[&held(Role::Member, PROPERTY, &order, &[64])], None);
+        let run = st.create_with_uuid(OPERATION, id(95)).unwrap();
+        st.set(run, named_element::NAME, Value::str("run")).unwrap();
+        st.push(obj(&st, 10), class::OWNED_OPERATION, Value::Ref(run)).unwrap();
+        constrain(&mut st, 96, 95, "pre", "x > 0", &[10]);
+        let (found, checked, _) = constraint_run(&st);
+        let t1 = found_t1();
+        assert_eq!((&found[&order], checked.findings), (&None, vec![t1, c5(FindingStatus::Unresolved)]));
+    }
+}
+
+/// The constraint T1 finding about the two Orders, unresolved.
+fn found_t1() -> Finding {
+    found(Rule::ConstraintT1, FindingStatus::Unresolved, &[10, 20], &["Sales::Order", "Shared::Order"])
+}
+
+/// The constraint rules spend from the request's budget, the same in either store order: one unit
+/// short of what the transformation, the constraint rules and C5 need fails the evaluation; the
+/// exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_the_constraint_rules_and_their_evaluation() {
+    let every = |reversed| {
+        let mut st = constrained(true, reversed);
+        constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
+        constrain(&mut st, 86, 20, "rule", "x > 1", &[20]);
+        st
+    };
+    let (forwards, backwards) = (constraint_run(&every(false)), constraint_run(&every(true)));
+    assert_eq!(forwards, backwards);
+    let st = every(false);
+    for (left, passes) in [(forwards.2, true), (forwards.2 - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = constraint_steps(&st, &mut evaluation).map(drop);
         let finished = evaluation.finish().map(drop);
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
         assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });

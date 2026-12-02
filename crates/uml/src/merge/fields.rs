@@ -120,7 +120,8 @@ pub fn fields(store: &Store, transformed: &Transformed, evaluation: &mut Evaluat
             let union = &mut |o, evaluation: &mut Evaluation<'_>| derived_union(store, o, &unions, evaluation);
             fields.subsets = rewritten(store, (Rule::PropertyT5, property::SUBSETTED_PROPERTY), union, &elements, &transformed.rewrites, evaluation)?;
         }
-        fields.constraints = applied(store, &elements, &scope, &mut placed, evaluation)?;
+        let constrained = elements.iter().map(|&(_, o)| constraints(store, o, evaluation)).collect::<Result<Vec<_>, _>>()?;
+        fields.constraints = applied(store, Rule::PropertyT6, &elements, &constrained, &scope, &mut placed, evaluation)?;
     }
     Ok(out)
 }
@@ -262,32 +263,33 @@ fn rewritten(
     Ok(resolved.then_some(found))
 }
 
-/// The property T6 over a result's matching properties, `elements`: every constraint naming one
-/// among its constrained elements, each once where `scope` points it, found once a pass and kept in
-/// `placed`; none and an unresolved finding when one is held inside a result's element without a
-/// result of its own.
-fn applied(
+/// The property T6 over a result's matching properties, or the constraint T1 over another result's
+/// elements, the `rule` either: over `elements`, with the constraints naming each, `constrained`,
+/// every one of them once where `scope` points it, found once a pass and kept in `placed`; none and
+/// an unresolved finding of `rule` when one is held inside a result's element without a result of
+/// its own.
+pub(super) fn applied(
     store: &Store,
+    rule: Rule,
     elements: &[(Uuid, Obj)],
+    constrained: &[Vec<Obj>],
     scope: &Scope,
     placed: &mut BTreeMap<Obj, Option<Target>>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<BTreeSet<Target>>, MatchingError> {
     let (mut found, mut resolved) = (BTreeSet::new(), true);
-    for &(_, element) in elements {
-        for constraint in constraints(store, element, evaluation)? {
-            let target = match placed.get(&constraint) {
-                Some(target) => target.clone(),
-                None => placed.entry(constraint).or_insert(scope.target(store, constraint, evaluation)?).clone(),
-            };
-            match target {
-                Some(target) => drop(found.insert(target)),
-                None => resolved = false,
-            }
+    for &constraint in constrained.iter().flatten() {
+        let target = match placed.get(&constraint) {
+            Some(target) => target.clone(),
+            None => placed.entry(constraint).or_insert(scope.target(store, constraint, evaluation)?).clone(),
+        };
+        match target {
+            Some(target) => drop(found.insert(target)),
+            None => resolved = false,
         }
     }
     if !resolved {
-        unresolved(store, Rule::PropertyT6, elements, evaluation);
+        unresolved(store, rule, elements, evaluation);
     }
     Ok(resolved.then_some(found))
 }
@@ -303,10 +305,10 @@ pub(super) fn unions(graph: &Contributions, fields: &[Option<Fields>]) -> Unions
 }
 
 /// Records `rule` as unresolved about a result's `elements`, each with its UUID and its display
-/// path, in their order: the property rules' by its path through its class, as they name a
-/// property, the others' by its own.
+/// path, in their order: the property rules' and the constraint T1's by its path through its
+/// holders, as they name a member, the others' by its own.
 fn unresolved(store: &Store, rule: Rule, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
-    let shown = if matches!(rule, Rule::PropertyT5 | Rule::PropertyT6) { path } else { path_of };
+    let shown = if matches!(rule, Rule::PropertyT5 | Rule::PropertyT6 | Rule::ConstraintT1) { path } else { path_of };
     let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(uuid, o)| (uuid, shown(store, o).into())).unzip();
     evaluation.find(rule, FindingStatus::Unresolved, subjects.into(), paths.into());
 }

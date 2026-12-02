@@ -39,11 +39,16 @@
 //! matching properties, static, unique and their constraints, and T2's characteristics no rule
 //! settles; T3–T7 are [`fields`]' and T8 [`types`]'. [`operations`] matches the operations of a
 //! result that merges its members by their signatures, their parameters as results of their own,
-//! and checks the operation rules C1–C2 and T2's characteristics no rule settles. C5 reads every
-//! other rule's findings, so it runs last.
+//! and checks the operation rules C1–C2 and T2's characteristics no rule settles.
+//! [`enumerations`] checks the enumeration rule C1 and gives each merged enumeration its literals'
+//! order by T1, and [`constraints`] leaves the constraint rule C1 unresolved, never evaluating a
+//! constraint, and gives each result its constraints by T1. C5 reads every other rule's findings,
+//! so it runs last.
 
 pub mod classifiers;
+pub mod constraints;
 pub mod contributions;
+pub mod enumerations;
 pub mod fields;
 pub mod general;
 pub mod matching;
