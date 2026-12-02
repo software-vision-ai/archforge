@@ -5447,8 +5447,10 @@ fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
 /// which each row's accessible name says with what choosing it does, in English and in German.
 /// Escape closes it with nothing added, the selection put back and the history as it was; Add to
 /// diagram adds the access's line alone, one undo step, its visibility kept; Select selects the
-/// import with nothing changed. One deleted since the list opened is never swapped for the other:
-/// the list comes back without it and says why. In light and dark.
+/// import with nothing changed. The import made private while the list is open, its row says
+/// Package access once drawn again; made private as its row, still saying Package import, is
+/// clicked, nothing is chosen and the list comes back saying why. One deleted since the list opened
+/// is never swapped for the other: the list comes back without it and says why. In light and dark.
 #[test]
 fn several_imports_drawn_again_are_offered_to_choose_one() {
     use archforge_uml::VisibilityKind;
@@ -5544,6 +5546,56 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         }
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.state_mut().state.language = "en".into();
+        // The import made private while the list is open: its row says Package access as soon as
+        // it is drawn again, and choosing it then selects it, as its row says, nothing changed.
+        let make_private = |h: &mut Harness<'static, Shell>| {
+            let at = h.state().session.as_ref().unwrap().token();
+            let at = serde_json::json!({ "history": at.history, "revision": at.revision });
+            let p = serde_json::json!({ "relationship": import.to_string(), "visibility": "private", "expected_revision": at });
+            archforge_ui_egui::testing::run(h.state_mut(), "uml.package-import.set", p).unwrap();
+        };
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        make_private(&mut h);
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let what = format!("{theme:?}: the import made private while open");
+        let said = format!("Select: Import · {} · {ends} · Package access", short(import));
+        let name = h.state().canvas.reuse.as_ref().unwrap().candidates.iter().find(|c| c.id == import).unwrap().accessible_name();
+        assert_eq!(name, said, "{what}");
+        let _ = h.get_by_label(&said);
+        assert!(painted_times(&h, "Package access") == 2 && painted_times(&h, "Package import") == 0, "{what}: {:?}", painted(&h));
+        let was = state(&h);
+        let at = row(&h, import);
+        click(&mut h, at);
+        assert_eq!((offered(&h), state(&h)), (None, (vec![import], was.1, was.2.clone(), was.3, was.4, was.5)), "{what}: selected");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        // Made private between the press on its row and the release, its row drawn last saying
+        // Package import: the click is not taken as a choice of a package access; the list comes
+        // back saying why.
+        relate_from(&mut h, Relate::PackageImport, from, to);
+        let at = row(&h, import);
+        h.event(egui::Event::PointerMoved(at));
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        h.event(button(true));
+        h.step();
+        make_private(&mut h);
+        let was = state(&h);
+        h.event(button(false));
+        h.step();
+        h.run();
+        let what = format!("{theme:?}: the import made private as its row is clicked");
+        let why = "A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.";
+        let open = h.state().canvas.reuse.clone();
+        assert_eq!(open.as_ref().and_then(|c| c.reason.as_deref()), Some(why), "{what}: the list again, why said");
+        let rows = open.map(|c| c.candidates.iter().find(|c| c.id == import).map(|c| c.detail.clone()));
+        assert_eq!(rows, Some(Some(vec!["Package access".to_string()])), "{what}: its row says Package access");
+        assert!(painted(&h).iter().any(|t| t == why), "{what}: why painted");
+        assert_eq!(state(&h), was, "{what}: nothing done");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
         // The access deleted since the list opened: the list comes back without it, why said.
         relate_from(&mut h, Relate::PackageImport, from, to);
         archforge_ui_egui::testing::run(h.state_mut(), "element.remove", serde_json::json!({ "ids": [access.to_string()] })).unwrap();

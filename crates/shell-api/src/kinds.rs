@@ -275,6 +275,15 @@ pub trait DiagramKind: Sync {
     fn reuse(&self, cx: &mut Ctx, chooser: crate::relationship_reuse::Chooser, chosen: Uuid) {
         let _ = (cx, chooser, chosen);
     }
+    /// The lines of detail the row of `id` shows in the chooser among the relationships of `kind`
+    /// (the chooser's own key for them) that join two elements already, as `store` has them now:
+    /// the chooser reads them each frame as it draws, as it reads each row's action
+    /// ([`crate::relationship_reuse::draw`]). None, and by default: the row keeps the lines it
+    /// opened with.
+    fn reuse_detail(&self, store: &Store, kind: &'static str, id: Uuid) -> Option<Vec<String>> {
+        let _ = (store, kind, id);
+        None
+    }
     /// Moves the source or target end of the line element `element` to the element of `to_node`,
     /// only while the model is at `at`, the revision the drag began on, where the command checks one.
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {

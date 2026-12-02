@@ -368,6 +368,11 @@ impl DiagramKind for UmlKind {
         crate::uml_relate::choose(cx, chooser, chosen);
     }
 
+    /// An import's visibility in the chooser's row, as the model has it now (400-13).
+    fn reuse_detail(&self, store: &Store, kind: &'static str, id: Uuid) -> Option<Vec<String>> {
+        crate::uml_relate::detail_now(store, kind, id)
+    }
+
     /// The chosen kind of relationship dropped on empty canvas: a new classifier there, related to
     /// the node's.
     fn connect_to_new(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, from_node: Uuid, x: f64, y: f64) {

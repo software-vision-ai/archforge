@@ -59,6 +59,7 @@ str		Choose existing dependency	既存の依存を選択
 str		Unnamed dependency · {id}	名前のない依存 · {id}
 str		Choose existing import	既存のインポートを選択
 str		Import · {id}	インポート · {id}
+str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	一覧を開いている間に一覧内の関係が変更されたため、一覧を再表示しています。何も変更されていません。
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	リストを開いている間に図が変更されたため、それぞれを選んだときの動作を表示し直しました。何も変更されていません。
 str		No package is given. Give its id.	パッケージが指定されていません。その ID を指定してください。
 str		{name} is not a package.	{name} はパッケージではありません。

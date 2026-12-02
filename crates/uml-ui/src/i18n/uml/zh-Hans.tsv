@@ -59,6 +59,7 @@ str		Choose existing dependency	选择现有依赖
 str		Unnamed dependency · {id}	未命名依赖 · {id}
 str		Choose existing import	选择现有导入
 str		Import · {id}	导入 · {id}
+str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	列表打开期间其中的关系已更改，因此重新显示列表。未做任何更改。
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	列表打开期间图已更改，因此重新显示选择每一项的效果。未做任何更改。
 str		No package is given. Give its id.	未给出包。请给出其 ID。
 str		{name} is not a package.	{name} 不是包。

@@ -660,13 +660,30 @@ fn candidate(store: &Store, kind: Relate, c: &serde_json::Value) -> Option<Candi
     let [from, to] = kind.matched().1;
     let (ends, detail) = if kind.imports() {
         let private = c.get("detail").and_then(|d| d.get("visibility")).and_then(|v| v.as_str()) == Some("private");
-        let visibility = if private { tr("Package access") } else { tr("Package import") };
-        ([end(from, tr("Importing package"))?, end(to, tr("Imported package"))?], vec![visibility])
+        ([end(from, tr("Importing package"))?, end(to, tr("Imported package"))?], visibility(private))
     } else {
         ([end(from, tr("Client"))?, end(to, tr("Supplier"))?], Vec::new())
     };
     // Whether the diagram shows it the chooser reads from the diagram itself, as it draws.
     Some(Candidate { id, name, ends, detail, shown: false })
+}
+
+/// An import's line of detail in the chooser: Package access for a private one, `private`, and
+/// Package import for any other, as its keyword says.
+fn visibility(private: bool) -> Vec<String> {
+    vec![if private { tr("Package access") } else { tr("Package import") }]
+}
+
+/// The lines of detail of the relationship `id` in the chooser among those of the kind keyed
+/// `kind`, as `store` has them now: an import's visibility ([`visibility`]); none for a dependency,
+/// which has no detail, or for one no longer in the model.
+pub(crate) fn detail_now(store: &Store, kind: &'static str, id: Uuid) -> Option<Vec<String>> {
+    if !Relate::ALL.into_iter().any(|k| k.key() == kind && k.imports()) {
+        return None;
+    }
+    let i = store.by_uuid(id).filter(|i| store.is_alive(*i) && store.class_of(*i).ok() == Some(archforge_uml::PACKAGE_IMPORT))?;
+    let private = archforge_uml::package_relationships::visibility_of(store, i) == Some(archforge_uml::VisibilityKind::Private);
+    Some(visibility(private))
 }
 
 /// A relationship of `kind` without a name, as the chooser names it: Unnamed dependency, or Import,
@@ -684,8 +701,9 @@ fn unnamed(kind: Relate, id: Uuid) -> String {
 /// its add command reuses it with its line on the chooser's diagram, an import keeping its own
 /// visibility: the diagram showing it, it is selected with nothing changed; else its line alone is
 /// added, one undo step. What its row said choosing would do must still
-/// hold: a line taken off or added since makes the chooser open again over those that join the two
-/// now, saying so, with nothing done. One deleted or reconnected since is never swapped for
+/// hold: a line taken off or added since, or its detail changed since, such as an import's
+/// visibility, makes the chooser open again over those that join the two now, saying so, with
+/// nothing done. One deleted or reconnected since is never swapped for
 /// another: refused, the chooser opens again likewise, saying why, or, with none left, the canvas
 /// says why.
 pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
@@ -700,6 +718,14 @@ pub(crate) fn choose(cx: &mut Ctx, chooser: Chooser, chosen: Uuid) {
         store.by_uuid(chosen).filter(|r| store.is_alive(*r)).zip(d).map(|(r, d)| !archforge_diagram::commands::edges_showing(store, d, r).is_empty());
     if shown.is_some() && said.is_some() && shown != said {
         let why = tr("The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.");
+        refresh(cx, kind, chooser, (from, to), why);
+        return;
+    }
+    // Nor is one whose row said other than the model has now, such as an import's visibility.
+    let said = chooser.candidates.iter().find(|c| c.id == chosen).map(|c| c.detail.clone());
+    let now = detail_now(store, chooser.kind, chosen);
+    if now.is_some() && said.is_some() && now != said {
+        let why = tr("A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.");
         refresh(cx, kind, chooser, (from, to), why);
         return;
     }

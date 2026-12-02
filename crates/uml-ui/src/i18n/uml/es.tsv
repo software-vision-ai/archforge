@@ -59,6 +59,7 @@ str		Choose existing dependency	Elegir una dependencia existente
 str		Unnamed dependency · {id}	Dependencia sin nombre · {id}
 str		Choose existing import	Elegir una importación existente
 str		Import · {id}	Importación · {id}
+str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Una relación de la lista cambió mientras estaba abierta, así que la lista se muestra de nuevo. No se ha cambiado nada.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	El diagrama cambió mientras la lista estaba abierta, así que se vuelve a mostrar lo que hace elegir cada una. No se ha cambiado nada.
 str		No package is given. Give its id.	No se ha indicado ningún paquete. Indica su identificador.
 str		{name} is not a package.	{name} no es un paquete.

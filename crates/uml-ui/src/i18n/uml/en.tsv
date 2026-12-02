@@ -58,6 +58,7 @@ str		Choose existing dependency	Choose existing dependency
 str		Unnamed dependency · {id}	Unnamed dependency · {id}
 str		Choose existing import	Choose existing import
 str		Import · {id}	Import · {id}
+str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.
 str		No package is given. Give its id.	No package is given. Give its id.
 str		{name} is not a package.	{name} is not a package.
