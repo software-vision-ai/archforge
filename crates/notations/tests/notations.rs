@@ -109,6 +109,47 @@ fn a_mixed_structure_diagram_saved_as_rows_opens_again_as_the_same_store() {
     assert_eq!(line(st), line(s.doc()), "the line drawn as it was");
 }
 
+/// Dependencies at packages saved as rows and opened again through `session_from_rows` are the
+/// same store row for row, each held where it was: Sales's on Billing by Sales, Order's by its
+/// package. Opened again, drawing Sales on Billing once more reuses the one there is, with no undo
+/// step. A version saved before Billing was removed, opened read-only twice, each at a revision of
+/// a history of its own, still lists Order's dependency on Billing and refuses to add one, while
+/// the working session, where it went with Billing, lists none.
+#[test]
+fn package_dependencies_open_again_from_their_rows_and_an_earlier_version_keeps_its_own() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+    let [sales, billing] = ["Sales", "Billing"].map(|n| id(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = id(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let between = id(&mut s, "uml.dependency.add", json!({ "client": sales, "supplier": billing }));
+    let from_order = id(&mut s, "uml.dependency.add", json!({ "client": order, "supplier": billing, "name": "bills" }));
+    let (tables, junctions) = NOTATIONS.storage();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut back = NOTATIONS.session_from_rows(&saved, ids(1 << 40)).unwrap();
+    assert_eq!(rows::snapshot(back.doc(), &tables, &junctions).unwrap(), saved, "the same store, row for row");
+    let owner = |s: &Session, id: &str| uuid(s.doc(), s.doc().container(s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()).unwrap().unwrap().0);
+    assert_eq!([owner(&back, &between), owner(&back, &from_order)], [sales.clone(), sales.clone()], "each held where it was");
+    let label = back.undo_label().map(str::to_string);
+    let again = back.execute("uml.dependency.add", &json!({ "client": sales, "supplier": billing })).unwrap().value;
+    assert_eq!((again["id"].as_str(), &again["outcome"]), (Some(between.as_str()), &json!("selected")));
+    assert_eq!((rows::snapshot(back.doc(), &tables, &junctions).unwrap(), back.undo_label().map(str::to_string)), (saved.clone(), label));
+    let listed = |s: &mut Session| {
+        let all = s.execute("uml.relationship.list", &json!({ "class": order })).unwrap().value["relationships"].as_array().unwrap().clone();
+        all.iter().map(|r| (r["id"].as_str().unwrap().to_string(), r["supplier"].as_str().unwrap().to_string())).collect::<Vec<_>>()
+    };
+    id(&mut s, "element.remove", json!({ "ids": [billing] }));
+    assert_eq!(listed(&mut s), [], "the working session's: gone with Billing");
+    for mut earlier in [0, 1].map(|_| NOTATIONS.session_from_rows(&saved, ids(1 << 41)).unwrap()) {
+        earlier.set_read_only(true).unwrap();
+        assert_ne!(earlier.token(), s.token(), "a history of its own");
+        assert_eq!(listed(&mut earlier), [(from_order.clone(), billing.clone())], "the version's own");
+        let p = json!({ "client": order, "supplier": billing, "name": "bills" });
+        let refused = earlier.execute("uml.dependency.add", &p).err();
+        assert!(matches!(refused, Some(archforge_engine::EngineError::ReadOnly)), "a version is only looked at: {refused:?}");
+        assert_eq!(rows::snapshot(earlier.doc(), &tables, &junctions).unwrap(), saved, "and stays as it was");
+    }
+    assert_eq!(listed(&mut s), [], "the working session's own");
+}
+
 /// A second notation, for the test alone: diagrams of a UML package that show its classes and
 /// their generalizations; removing a class takes it and its views, and describing one names it.
 struct Sketch;

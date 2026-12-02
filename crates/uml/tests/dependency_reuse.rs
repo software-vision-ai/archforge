@@ -4,7 +4,9 @@
 //! naming the current candidates; matching goes by identities in order, never by names. With a
 //! diagram and two of its nodes (AR-700), a new dependency gets its line there in the same step, a
 //! match the diagram shows is selected with nothing changed, one it does not show gets its line
-//! alone, and nodes that do not show the ends are refused with nothing changed.
+//! alone, and nodes that do not show the ends are refused with nothing changed. Across the steps:
+//! a source, a context or a match gone since is refused, unnamed candidates are told apart by their
+//! ids, and a line removed keeps its dependency while the dependency removed takes every line.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -500,4 +502,98 @@ fn nodes_that_do_not_show_the_ends_are_refused_with_nothing_changed() {
     refused(&mut s, &order, &line, "a match not shown");
     add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }));
     refused(&mut s, &order, &line, "a match shown");
+}
+
+/// A call whose source, context or match went since it was planned is refused with nothing changed,
+/// no line drawn and the selection kept, never answered from what is there now: a client or a
+/// supplier removed, a diagram removed, a node taken off its diagram, and a pick removed since,
+/// with the diagram given.
+#[test]
+fn a_source_a_context_or_a_match_gone_since_is_refused_with_nothing_changed() {
+    let mut s = session();
+    let ([sales, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let dep = add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }))["id"].as_str().unwrap().to_string();
+    let [gone_client, gone_supplier] = ["Gone", "Went"].map(|n| run(&mut s, "uml.class.add", json!({ "package": sales, "name": n })));
+    let old = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "old" }));
+    let [oo, ol] = [&order, &line].map(|c| run(&mut s, "diagram.place", json!({ "diagram": old, "element": c, "x": 0, "y": 0 })));
+    let later = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "later" }));
+    let [lo, ll] = [&order, &line].map(|c| run(&mut s, "diagram.place", json!({ "diagram": later, "element": c, "x": 0, "y": 0 })));
+    let picked = add(&mut s, json!({ "client": line, "supplier": order }))["id"].as_str().unwrap().to_string();
+    run(&mut s, "element.remove", json!({ "ids": [gone_client, gone_supplier, picked] }));
+    run(&mut s, "diagram.remove", json!({ "diagram": old }));
+    run(&mut s, "diagram.unplace", json!({ "nodes": [lo] }));
+    run(&mut s, "view.select", json!({ "ids": [line] }));
+    for (p, key) in [
+        (json!({ "client": gone_client, "supplier": line }), "client"),
+        (json!({ "client": order, "supplier": gone_supplier, "diagram": d, "source": o, "target": l }), "supplier"),
+        (json!({ "client": order, "supplier": line, "diagram": old, "source": oo, "target": ol }), "diagram"),
+        (json!({ "client": order, "supplier": line, "diagram": later, "source": lo, "target": ll }), "source"),
+        (json!({ "client": line, "supplier": order, "existing": picked, "diagram": d, "source": l, "target": o }), "existing"),
+    ] {
+        let before = (state(&s), lines_on(&s, &d).len(), dependencies(&s));
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.dependency.add", &p) else { panic!("{p} is refused") };
+        assert_eq!(error.key.as_deref(), Some(key), "{p}: {}", error.message);
+        assert_eq!((state(&s), lines_on(&s, &d).len(), dependencies(&s)), before, "{p} changed nothing");
+        assert_eq!(s.view().selection, [obj(&s, &line)], "{p}: the selection kept");
+    }
+    assert_eq!(lines_on(&s, &d).len(), 1, "only {dep}'s line");
+}
+
+/// Two unnamed dependencies between the same two packages, as an earlier version may hold them, are
+/// two candidates with no name, told apart by their ids alone: the one picked is selected, not the
+/// first, though the one selected before was the other; renamed, it keeps its id and is still one
+/// of two, the name deciding no match, and neither was merged into the other.
+#[test]
+fn unnamed_candidates_between_packages_are_told_apart_and_picked_by_their_ids() {
+    let mut built = session();
+    let [sales, billing, stock] = ["sales", "billing", "stock"].map(|n| run(&mut built, "uml.package.add", json!({ "name": n })));
+    let first = add(&mut built, json!({ "client": sales, "supplier": billing }))["id"].as_str().unwrap().to_string();
+    let second = add(&mut built, json!({ "client": sales, "supplier": stock }))["id"].as_str().unwrap().to_string();
+    let mut s = reloaded_with(&built, &[(&second, &sales, &billing)]);
+    run(&mut s, "view.select", json!({ "ids": [first] }));
+    let both = json!([candidate(&first, "", &sales, &billing), candidate(&second, "", &sales, &billing)]);
+    let before = state(&s);
+    assert_eq!(add(&mut s, json!({ "client": sales, "supplier": billing })), json!({ "id": null, "outcome": "choiceRequired", "candidates": both }));
+    let picked = add(&mut s, json!({ "client": sales, "supplier": billing, "existing": second }));
+    assert_eq!(picked, json!({ "id": second, "outcome": "selected", "candidates": [both[1]] }));
+    assert_eq!((state(&s), s.view().selection.clone()), (before, vec![obj(&s, &second)]), "the pick selected, nothing changed");
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": second, "name": "stocks" }));
+    let ask = add(&mut s, json!({ "client": sales, "supplier": billing, "name": "stocks" }));
+    let now = json!([candidate(&first, "", &sales, &billing), candidate(&second, "stocks", &sales, &billing)]);
+    assert_eq!(ask, json!({ "id": null, "outcome": "choiceRequired", "candidates": now }), "still two, by their ids");
+    assert_eq!(dependencies(&s), 2, "neither merged");
+}
+
+/// A dependency shown on two diagrams loses one line when that line is removed, keeping its id,
+/// its other line and both ends, and drawn again there gets its line back as the same dependency;
+/// the dependency removed takes every line along and leaves its ends and their boxes, so drawn
+/// again it is a new one; Undo brings back the same id with both its lines.
+#[test]
+fn removing_a_line_keeps_its_dependency_and_removing_the_dependency_takes_every_line() {
+    let mut s = session();
+    let ([sales, order, line], [d, o, l]) = on_a_diagram(&mut s);
+    let other = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "other" }));
+    let [p, oo] = [&sales, &order].map(|e| run(&mut s, "diagram.place", json!({ "diagram": other, "element": e, "x": 0, "y": 0 })));
+    let dep =
+        add(&mut s, json!({ "client": sales, "supplier": order, "diagram": other, "source": p, "target": oo }))["id"].as_str().unwrap().to_string();
+    let on_d = add(&mut s, json!({ "client": order, "supplier": line, "diagram": d, "source": o, "target": l }))["id"].as_str().unwrap().to_string();
+    let edge = |s: &S, diagram: &str| lines_on(s, diagram).into_iter().map(|(e, ..)| e).collect::<Vec<_>>();
+    let line_at = s.doc().list(obj(&s, &other), archforge_diagram::diagram::EDGE).unwrap()[0].as_ref().unwrap();
+    let line_id = s.doc().uuid(line_at).unwrap().to_string();
+    run(&mut s, "diagram.disconnect", json!({ "edge": line_id }));
+    assert_eq!((edge(&s, &other), dependencies(&s)), (vec![], 2), "the line alone went");
+    let again = add(&mut s, json!({ "client": sales, "supplier": order, "diagram": other, "source": p, "target": oo }));
+    assert_eq!((again["id"].as_str(), &again["outcome"]), (Some(dep.as_str()), &json!("appearanceAdded")), "the same one, its line back");
+    let before = (edge(&s, &d), edge(&s, &other));
+    run(&mut s, "element.remove", json!({ "ids": [on_d] }));
+    let alive = |s: &S, id: &str| s.doc().by_uuid(Uuid::parse(id).unwrap()).is_some_and(|o| s.doc().is_alive(o));
+    assert!(edge(&s, &d).is_empty() && !alive(&s, &on_d), "the dependency went with its line");
+    assert!([&order, &line, &o, &l].iter().all(|e| s.doc().is_alive(obj(&s, e))), "its ends and their boxes stay");
+    let new = add(&mut s, json!({ "client": order, "supplier": line }));
+    assert_eq!(new["outcome"], json!("created"));
+    assert_ne!(new["id"].as_str(), Some(on_d.as_str()), "a new one, not the one removed");
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert!(alive(&s, &on_d), "Undo brings back the same id");
+    assert_eq!((edge(&s, &d), edge(&s, &other)), before, "with both diagrams' lines");
 }
