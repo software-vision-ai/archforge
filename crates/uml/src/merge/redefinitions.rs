@@ -21,8 +21,8 @@
 //! Where no published formula settles a case the check is unresolved, never passed or refused: a
 //! type that is absent (OCL's conformsTo of no type) or that C6 does not resolve, a composite that
 //! differs between a result's elements, and every metatype other than Property, whose
-//! isConsistentWith is RedefinableElement's default `false` (a classifier's), or one whose rules
-//! are not merged yet (an operation's, until the operation rules match operations).
+//! isConsistentWith is RedefinableElement's default `false` (a classifier's), or one whose own
+//! isConsistentWith is not evaluated here (an operation's).
 //!
 //! Only results T3 combines are checked, matching elements as the clause says, and only
 //! redefinitions T4 rewrites: one without a rewrite is T12's unresolved finding already. Each

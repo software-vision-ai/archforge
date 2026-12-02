@@ -153,6 +153,20 @@ pub fn unsettled(
     store: &Store,
     metatype: ClassId,
     properties: &[Obj],
+    settled: (&BTreeMap<Uuid, Target>, &Unions),
+    evaluation: &mut Evaluation<'_>,
+) -> Result<bool, MatchingError> {
+    differs(store, metatype, &RULED, properties, settled, evaluation)
+}
+
+/// Whether a characteristic of the `properties` of one result of `metatype` differs that is none
+/// of the `ruled` ones, nor subsets or redefines one, compared as [`unsettled`] says: the
+/// operation rules' T2 reads an operation's with a list of their own.
+pub(super) fn differs(
+    store: &Store,
+    metatype: ClassId,
+    ruled: &[PropId],
+    properties: &[Obj],
     (rewrites, unions): (&BTreeMap<Uuid, Target>, &Unions),
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
@@ -160,7 +174,7 @@ pub fn unsettled(
     let Some(([first, rest @ ..], info)) = Some(properties).zip(universe.info(metatype)) else { return Ok(false) };
     for (prop, p) in info.stored.iter().filter_map(|&prop| universe.prop(prop).map(|p| (prop, p))) {
         let owner = p.opposite.and_then(|o| universe.prop(o)).is_some_and(|o| o.is_composite);
-        if owner || RULED.iter().any(|&family| within(universe, prop, family)) {
+        if owner || ruled.iter().any(|&family| within(universe, prop, family)) {
             continue;
         }
         let read = |o, evaluation: &mut Evaluation<'_>| -> Result<Vec<Value>, MatchingError> {

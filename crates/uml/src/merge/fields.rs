@@ -21,7 +21,8 @@
 //! A property takes more, by the property rules (§12.2.3.6), which [`properties`](super::properties)
 //! checks: read-only only when every element is (T3), ordered when any element is (T4), and unique
 //! only when every element is (T7). A result of another metatype with these fields, such as an
-//! operation's parameter, takes them by the property rules too (§12.2.3.8 T2). No rule settles
+//! operation's parameter, takes them by the property rules too (§12.2.3.8 T2), and a parameter its
+//! constraints by the property T6. No rule settles
 //! whether a property is a derived union, so it is one when every element is, none when no element
 //! is, and unsettled otherwise (T2's finding). It also subsets every derived union that any element
 //! subsets, each once where T4 points it (T5), a subsetted property read as the merge result has it
@@ -47,6 +48,7 @@ use super::classifiers::conforms;
 use super::contributions::Contributions;
 use super::general::{exact_copy, path};
 use super::matching::MatchingError;
+use super::operations::parameter;
 use super::properties::{constraints, derived_union};
 use super::transformations::{Made, Scope, Target, Transformed};
 use super::{Evaluation, Rule};
@@ -87,8 +89,8 @@ pub struct Fields {
     /// Property T5: each derived union subset once, filled by [`fields`] for a property; none for a
     /// result that is no property, and when unresolved.
     pub subsets: Option<BTreeSet<Target>>,
-    /// Property T6: each constraint once, filled by [`fields`] for a property; none for a result that
-    /// is no property, and when unresolved.
+    /// Property T6: each constraint once, filled by [`fields`] for a property or an operation's
+    /// parameter; none for another result, and when unresolved.
     pub constraints: Option<BTreeSet<Target>>,
     /// Property T7.
     pub is_unique: Option<bool>,
@@ -109,12 +111,15 @@ pub fn fields(store: &Store, transformed: &Transformed, evaluation: &mut Evaluat
     }
     let (scope, unions, mut placed) = (Scope::of(graph), unions(graph, &out), BTreeMap::new());
     for (result, fields) in graph.matched.iter().zip(&mut out) {
-        let Some(fields) = fields.as_mut().filter(|_| conforms(store, result.metatype, PROPERTY)) else { continue };
+        let property = conforms(store, result.metatype, PROPERTY);
+        let Some(fields) = fields.as_mut().filter(|_| property || parameter(store, &graph.matched, result)) else { continue };
         let sources = result.receiving.iter().chain(&result.merged);
         let elements =
             sources.map(|&uuid| store.by_uuid(uuid).map(|o| (uuid, o)).ok_or(MatchingError::Unknown(uuid))).collect::<Result<Vec<_>, _>>()?;
-        let union = &mut |o, evaluation: &mut Evaluation<'_>| derived_union(store, o, &unions, evaluation);
-        fields.subsets = rewritten(store, (Rule::PropertyT5, property::SUBSETTED_PROPERTY), union, &elements, &transformed.rewrites, evaluation)?;
+        if property {
+            let union = &mut |o, evaluation: &mut Evaluation<'_>| derived_union(store, o, &unions, evaluation);
+            fields.subsets = rewritten(store, (Rule::PropertyT5, property::SUBSETTED_PROPERTY), union, &elements, &transformed.rewrites, evaluation)?;
+        }
         fields.constraints = applied(store, &elements, &scope, &mut placed, evaluation)?;
     }
     Ok(out)
