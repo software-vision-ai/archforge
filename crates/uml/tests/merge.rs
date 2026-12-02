@@ -1809,6 +1809,7 @@ fn fields_of_none() -> Fields {
         is_leaf: None,
         is_read_only: None,
         is_ordered: None,
+        is_derived_union: None,
         subsets: None,
         constraints: None,
         is_unique: None,
@@ -2742,7 +2743,7 @@ fn property_run(st: &Store) -> (Transformed, BTreeMap<Arc<LocalKey>, Fields>, Ch
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
     let found = fields(st, &result, &mut evaluation).unwrap();
-    properties(st, &result, &mut evaluation).unwrap();
+    properties(st, &result, &found, &mut evaluation).unwrap();
     valid(st, obj(st, 1), &mut evaluation).unwrap();
     let keyed = result.contributions.keys.iter().zip(found).filter_map(|(key, fields)| Some((key.clone()?, fields?))).collect();
     (result, keyed, evaluation.finish().unwrap(), budget.spent())
@@ -2931,16 +2932,19 @@ fn constrain(st: &mut Store, n: u8, owner: u8, name: &str, body: &str, on: &[u8]
 
 /// [`attributed`] with constraints on the matching properties that are known not to conflict: each
 /// E0 a pos of one expression; Sales's E1 two of its own, which were together before the merge;
-/// both E2s one constraint, both; each E3 an interval constraint range of an empty interval, whose
-/// specification is an interval constraint's own. When `differ`, Shared's pos reads otherwise.
+/// both E2s one constraint, both, which the package Lib (3) outside the merge holds, as no receiving
+/// element may refer to a merged one (C7); each E3 an interval constraint range of an empty
+/// interval, whose specification is an interval constraint's own. When `differ`, Shared's pos reads
+/// otherwise.
 fn constrained(differ: bool, reversed: bool) -> Store {
     let mut st = attributed(reversed);
+    st.create_with_uuid(PACKAGE, id(3)).unwrap();
     let mut rules = vec![
         (70, 10, "pos", "x > 0", vec![50]),
         (80, 20, "pos", if differ { "x >= 0" } else { "x > 0" }, vec![60]),
         (71, 10, "low", "y > 0", vec![51]),
         (72, 10, "high", "y < 9", vec![51]),
-        (73, 10, "both", "z > 0", vec![52, 62]),
+        (73, 3, "both", "z > 0", vec![52, 62]),
     ];
     if reversed {
         rules.reverse();
@@ -2971,6 +2975,7 @@ fn property_c3_leaves_differing_constraints_unresolved() {
     ];
     for reversed in [false, true] {
         assert_eq!(property_run(&constrained(false, reversed)).2.findings, vec![]);
+        assert_eq!(referred(&constrained(false, reversed)).1.findings, vec![]);
         assert_eq!(property_run(&constrained(true, reversed)).2.findings, pos);
         let mut st = constrained(false, reversed);
         st.set(obj(&st, 80), constraint::SPECIFICATION, Value::Null).unwrap();
@@ -2983,18 +2988,20 @@ fn property_c3_leaves_differing_constraints_unresolved() {
     }
 }
 
-/// The work of the property rules alone over the merges of Sales, checked as a proposed edit.
+/// The work of the property rules alone over the merges of Sales, checked as a proposed edit, after
+/// the transformation and its fields.
 fn property_work(st: &Store) -> u64 {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
-    properties(st, &result, &mut evaluation).unwrap();
+    let found = fields(st, &result, &mut evaluation).unwrap();
+    properties(st, &result, &found, &mut evaluation).unwrap();
     drop(evaluation);
-    budget.spent() - transformed(st, 1).2
+    budget.spent() - transformed(st, 1).2 - fields_work(st)
 }
 
 /// The property rules read only the results T3 combines: each pair of [`attributed`]'s E0…E3 costs
-/// twenty-one units, one for the pair, twelve for the characteristics no rule settles and eight for
+/// nineteen units, one for the pair, eleven for the characteristics no rule settles and seven for
 /// the single values among them compared; a constraint on Shared's note, copied, costs nothing.
 /// [`constrained`]'s constraints cost thirteen more: one for each constraint read for a property
 /// (eight, both E2s reading their one constraint), one for each of the three pairs compared, and
@@ -3002,11 +3009,11 @@ fn property_work(st: &Store) -> u64 {
 #[test]
 fn the_property_rules_read_only_combined_properties() {
     let st = attributed(false);
-    assert_eq!(property_work(&st), 84);
-    assert_eq!(property_work(&constrained(false, false)), 97);
+    assert_eq!(property_work(&st), 76);
+    assert_eq!(property_work(&constrained(false, false)), 89);
     let mut noted = attributed(false);
     constrain(&mut noted, 79, 20, "short", "len < 9", &[64]);
-    assert_eq!(property_work(&noted), 84);
+    assert_eq!(property_work(&noted), 76);
 }
 
 /// Every property rule at once, in either store order: the same fields, findings and work. C1 and
@@ -3043,8 +3050,8 @@ fn a_reached_work_cap_fails_the_property_rules_and_their_evaluation() {
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let result = transform(&st, obj(&st, 1), &mut evaluation)
-            .and_then(|t| fields(&st, &t, &mut evaluation).map(|_| t))
-            .and_then(|t| properties(&st, &t, &mut evaluation))
+            .and_then(|t| fields(&st, &t, &mut evaluation).map(|f| (t, f)))
+            .and_then(|(t, f)| properties(&st, &t, &f, &mut evaluation))
             .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
@@ -3075,7 +3082,7 @@ fn t2_compares_an_unordered_reference_list_in_any_order_and_an_ordered_one_in_it
         let mut budget = Budget::new();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let differs = |metatype, pair: [u8; 2], evaluation: &mut Evaluation<'_>| {
-            unsettled(&st, metatype, &pair.map(|n| obj(&st, n)), &BTreeMap::new(), evaluation).unwrap()
+            unsettled(&st, metatype, &pair.map(|n| obj(&st, n)), (&BTreeMap::new(), &BTreeMap::new()), evaluation).unwrap()
         };
         assert!(!differs(CLASS, [20, 21], &mut evaluation));
         assert!(differs(CONSTRAINT, [30, 31], &mut evaluation));
@@ -3172,7 +3179,7 @@ fn property_t6_applies_every_constraint_of_either_once() {
         assert_eq!(applied(0), one(CONSTRAINT, &[70, 80]));
         let both = [Target::Result(rule_of_order(CONSTRAINT, &[71])), Target::Result(rule_of_order(CONSTRAINT, &[72]))];
         assert_eq!(applied(1), Some(BTreeSet::from(both)));
-        assert_eq!(applied(2), one(CONSTRAINT, &[73]));
+        assert_eq!(applied(2), Some(BTreeSet::from([Target::Authored(id(73))])));
         assert_eq!(applied(3), one(INTERVAL_CONSTRAINT, &[74, 84]));
         assert_eq!(checked.findings, vec![]);
         assert_eq!(fields[&result_key(CLASS, &[10, 20])].constraints, None);
@@ -3181,13 +3188,16 @@ fn property_t6_applies_every_constraint_of_either_once() {
         st.set(run, named_element::NAME, Value::str("run")).unwrap();
         st.push(obj(&st, 10), class::OWNED_OPERATION, Value::Ref(run)).unwrap();
         constrain(&mut st, 96, 95, "pre", "x > 0", &[50]);
-        let mut held_by_sales = constrained(false, reversed);
-        constrain(&mut held_by_sales, 97, 1, "top", "x > 0", &[60]);
-        for st in [st, held_by_sales] {
-            let (_, fields, checked, _) = property_run(&st);
-            assert_eq!(fields[&attribute(0)].constraints, None);
-            assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
-        }
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(0)].constraints, None);
+        assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
+        // A rule the receiving package owns is its own in the result (owner, 2026-12-02).
+        let mut st = constrained(false, reversed);
+        constrain(&mut st, 97, 1, "top", "x > 0", &[50]);
+        let (_, fields, checked, _) = property_run(&st);
+        let pos_and_top = [Target::Result(rule_of_order(CONSTRAINT, &[70, 80])), Target::Authored(id(97))];
+        assert_eq!(fields[&attribute(0)].constraints, Some(BTreeSet::from(pos_and_top)));
+        assert_eq!(checked.findings, vec![]);
     }
 }
 
@@ -3234,6 +3244,55 @@ fn property_t8_types_the_result_by_the_resulting_type() {
     }
 }
 
+/// The property T5 reads a subsetted property as the merge result has it (owner, 2026-12-02):
+/// Sales's E2 is no derived union and Shared's is, so the result E2 is one, a derived union when
+/// either property is, and Sales's E3 subsetting its E2 is a subset of a derived union, T5's,
+/// which Shared's E3 lacks. Neither E2 nor E3 gives a T2 finding. The same in either store order.
+#[test]
+fn property_t5_reads_a_derived_union_as_the_merge_result_has_it() {
+    for reversed in [false, true] {
+        let mut st = attributed(reversed);
+        st.set(obj(&st, 62), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+        subset(&mut st, 53, &[52]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(3)].subsets, Some(BTreeSet::from([Target::Result(attribute(2))])));
+        assert_eq!(fields[&attribute(2)].is_derived_union, Some(true));
+        assert_eq!(checked.findings, vec![]);
+    }
+}
+
+/// The work of the transformation's fields alone over the merges of Sales.
+fn fields_work(st: &Store) -> u64 {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    fields(st, &result, &mut evaluation).unwrap();
+    drop(evaluation);
+    budget.spent() - transformed(st, 1).2
+}
+
+/// T2 spends a unit for each subsetted property it reads to tell a derived union apart, kept or
+/// not: both E3s subsetting all, a derived union of Cash (33) outside the merge, cost two units
+/// more, though T2 compares nothing of them. A constraint outside the merge, held two packages deep, is found once
+/// for the whole pass: constraining the E0s and the E1s costs one unit for each property it names
+/// and two for its one walk up, not one walk for each result.
+#[test]
+fn the_property_rules_spend_for_every_subset_and_walk_up_from_a_constraint_once() {
+    let mut st = attributed(false);
+    st.create_with_uuid(CLASS, id(33)).unwrap();
+    attribute_in(&mut st, 90, "all", true, (33, class::OWNED_ATTRIBUTE));
+    let before = property_work(&st);
+    subset(&mut st, 53, &[90]);
+    subset(&mut st, 63, &[90]);
+    assert_eq!(property_work(&st), before + 2);
+    let st = constrained(false, false);
+    let mut far = constrained(false, false);
+    let (lib, inner) = (obj(&far, 3), far.create_with_uuid(PACKAGE, id(4)).unwrap());
+    far.push(lib, package::PACKAGED_ELEMENT, Value::Ref(inner)).unwrap();
+    constrain(&mut far, 98, 4, "far", "x > 1", &[50, 51]);
+    assert_eq!(fields_work(&far), fields_work(&st) + 2 + 2);
+}
+
 /// Every property transformation at once, in either store order: the same fields, findings and
 /// work; and the property T5 and T6 spend from the request's budget, one unit short of what the
 /// transformation, T5–T13, the property rules and C5 need failing the evaluation.
@@ -3255,8 +3314,8 @@ fn the_same_property_transformations_in_the_reversed_store_order_within_the_budg
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let result = transform(&st, obj(&st, 1), &mut evaluation)
-            .and_then(|t| fields(&st, &t, &mut evaluation).map(|_| t))
-            .and_then(|t| properties(&st, &t, &mut evaluation))
+            .and_then(|t| fields(&st, &t, &mut evaluation).map(|f| (t, f)))
+            .and_then(|(t, f)| properties(&st, &t, &f, &mut evaluation))
             .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });

@@ -15,7 +15,7 @@
 //! the results' context, which has no key, and the receiving package to itself; and a target
 //! outside the receiving package and the packages it merges to the authored target itself. A target
 //! held inside a result's element without a result of its own has no rewrite here: it is part of
-//! that element. Such are an operation and an association's own end, until the operation and
+//! that element. A rule the receiving package owns stays itself (owner, 2026-12-02). Such are an operation and an association's own end, until the operation and
 //! association rules match them, a member of an interface or of any other result that does not
 //! merge its members, and a merge. A class's or data type's attributes, other members and nested
 //! classifiers are results of their own ([`classifiers`](super::classifiers)), so they are
@@ -41,7 +41,7 @@ use super::matching::{MatchingError, name, shown};
 use super::{Evaluation, Rule};
 use crate::effective::LocalKey;
 use crate::findings::FindingStatus;
-use crate::typed_element;
+use crate::{namespace, typed_element};
 
 /// How a result is made from its elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +131,8 @@ impl Scope {
     }
 
     /// The rewrite of `target`, as the module says: a step up to each of its holders, one unit
-    /// each, finds whether it is held inside the merge. None for one held inside a result's element.
+    /// each, finds whether it is held inside the merge. None for one held inside a result's element,
+    /// but a rule the receiving package owns is itself in the result (owner, 2026-12-02).
     pub(super) fn target(&self, store: &Store, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<Option<Target>, MatchingError> {
         let uuid = store.uuid(target)?;
         if let Some(key) = self.sources.get(&uuid) {
@@ -141,9 +142,12 @@ impl Scope {
             return Ok(self.receiving.map(Target::Authored));
         }
         let mut at = target;
-        while let Some((holder, _)) = store.container(at)? {
+        while let Some((holder, by)) = store.container(at)? {
             evaluation.spend(1)?;
             let held = store.uuid(holder)?;
+            if at == target && by == namespace::OWNED_RULE && Some(held) == self.receiving {
+                return Ok(Some(Target::Authored(uuid)));
+            }
             if self.sources.contains_key(&held) || self.context.contains(&held) {
                 return Ok(None);
             }
