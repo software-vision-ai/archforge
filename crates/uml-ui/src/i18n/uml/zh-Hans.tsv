@@ -52,6 +52,7 @@ str		The diagram {diagram} shows this relationship as more than one line: {edges
 str		{referrer} refers to this relationship as its {field}, which the new kind cannot be. Change that reference first; nothing was changed.	{referrer} 将此关系引用为其 {field}，而新类型不能充当它。请先更改该引用；未做任何更改。
 str		The stereotype «{stereotype}» on this relationship does not extend {metaclass}, the new kind. Remove it from this relationship first; nothing was changed.	此关系上的构造型 «{stereotype}» 未扩展新类型 {metaclass}。请先从此关系中删除它；未做任何更改。
 str		«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.	«{stereotype}» 也应用于代替它所选的关系，但 {property} 的值不同。请先使它们一致；未做任何更改。
+str		Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.	已有多个新类型的关系按此方向连接这两个元素。请选择要在其位置重用的关系；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。

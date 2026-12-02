@@ -170,6 +170,8 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConflictingStereotype { stereotype, property } => {
             fmt(&conflicting_stereotype(), &[("stereotype", stereotype), ("property", property)])
         }
+        // Several relationships of the new kind a conversion could reuse, none chosen (AR-711).
+        Reason::SurvivorNeeded { .. } => survivor_needed(),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
         }
@@ -477,6 +479,13 @@ fn unsupported_reference() -> String {
 #[rustfmt::skip]
 fn inapplicable_stereotype() -> String {
     tr("The stereotype «{stereotype}» on this relationship does not extend {metaclass}, the new kind. Remove it from this relationship first; nothing was changed.")
+}
+
+/// The words for a conversion refused because several relationships of the new kind join the two
+/// ends already and none is chosen to reuse (AR-711).
+#[rustfmt::skip]
+fn survivor_needed() -> String {
+    tr("Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.")
 }
 
 /// The words for a conversion refused over a stereotype the relationship chosen in its place

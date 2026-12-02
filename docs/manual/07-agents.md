@@ -918,9 +918,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   with its route; `removed_labels`, each label of a slot the new kind has not (a dependency's name
   on an import's or a merge's line) with its place, offset and the `text` it shows; and `before`
   and `after`, the lines counted. `survivor_line`, `removed_edges`, `redirected_links` and `removed_links`
-  are for an existing relationship of the new kind reused in its place, which the preview does not
-  take yet: its line beside the kept one removed, its note links moved onto the kept line (or
-  removed for a note linked to both), and a diagram showing only it left as it is, `kept` null. A label of a text slot neither kind has is
+  are for the survivor reused in its place (below): its line beside the kept one removed, its note
+  links moved onto the kept line (or removed for a note linked to both), and a diagram showing only
+  it left as it is, `kept` null. A label of a text slot neither kind has is
   refused (`InvalidLabelSlot`), as is a relationship a diagram shows as more than one line
   (`DuplicateAppearanceIntegrity`, naming the lines); no line is created, and moving a line gives
   another `digest`.
@@ -936,6 +936,23 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   metaclass the new kind is, is refused (`InapplicableStereotype`), as is one the survivor carries
   with other values (`ConflictingStereotype`). Nothing is dropped, and a reference added or
   removed gives another `digest`.
+  An existing relationship of the new kind that joins the same two ends in the same direction is
+  reused in its place, never a parallel one made beside it (this product's rule, not UML's):
+  `candidates` lists each, as `uml_dependency_add` lists its candidates, the ends named by the new
+  kind's roles. `survivor` chooses one of them; one that is none of them (removed or reconnected
+  since) is refused under `survivor` (`StaleChoice`), naming those that are. Left out or null, the
+  only one is the survivor, and several are refused under `survivor` (`SurvivorNeeded`), naming
+  them, as none is ever picked by its place or its name; with none, the conversion makes a new
+  relationship. The answer's `survivor` is the one reused, as a candidate with its `action`,
+  "Reuse existing and remove original", or null. `requested` gives the fields a new relationship
+  would take (an import's `visibility` as given), `existing` the survivor's own (null without
+  one), with its `owner`, and `final` the fields that result: a new one's as requested, or the
+  survivor's own, a requested visibility left a draft. `final_visibility`, `public` or `private`,
+  sets an import survivor's final visibility; one other than its own is listed under `changes`,
+  each by its `field` with its `existing` and `final` value, and its own again gives the preview
+  it had, `digest` and all. It is refused without a survivor and for a dependency or a merge.
+  The survivor's lines, comments, references and stereotypes are those listed above, and a merge
+  reused is the first of `validation`'s `subjects`. Choosing another survivor gives another `digest`.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

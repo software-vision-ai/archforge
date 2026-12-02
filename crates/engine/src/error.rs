@@ -509,6 +509,10 @@ pub enum Reason {
     /// ids of those that join them now, to choose again among, none when none does. Another is
     /// never picked in its place (AR-699).
     StaleChoice { candidates: Box<[Box<str>]> },
+    /// Several relationships of the kind a relationship would be converted to join its two ends in
+    /// its direction already, and none is chosen to reuse in its place (AR-711): `candidates` are
+    /// their ids, to choose among. None is ever picked by its place in a list or by its name.
+    SurvivorNeeded { candidates: Box<[Box<str>]> },
     /// A package merge would break a merge rule (AR-610): which, and the packages that show it;
     /// boxed, so the error stays small.
     MergeViolation(Box<MergeViolation>),

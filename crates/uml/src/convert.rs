@@ -33,6 +33,13 @@
 //! the field takes the new kind, and refused naming the referrer and the field where it does not;
 //! a stereotype applied to it is kept where the stereotype extends a metaclass the new kind is,
 //! its values unchanged, and refused otherwise, as is one the survivor carries with other values.
+//!
+//! An existing relationship of the new kind that joins the same two ends in the same order is
+//! reused in place of a new one (AR-711), never a parallel one made beside it: the one chosen under
+//! `survivor`, or, with none chosen, the only one; several are refused until one is chosen, and none
+//! is ever picked by its place in a list or its name. The final values start from the survivor's own
+//! (Decision 21): the values asked for, an import's `visibility`, are only requested and shown beside
+//! them, and a final visibility given explicitly is listed as a change to the survivor.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
@@ -44,8 +51,8 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
 use crate::commands::{a_what, packaged_visibility, refuse, short, text, uuid_of, what};
-use crate::matches::Kind;
-use crate::package_relationships::{UNVERIFIED, bounded_path_of, merge_problem, unchecked_finding, visibility_of};
+use crate::matches::{Kind, candidate_json, existing_matches};
+use crate::package_relationships::{IMPORT_VISIBILITIES, UNVERIFIED, bounded_path_of, merge_problem, unchecked_finding, visibility_of};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
 
 type R = Result<Json, CommandError>;
@@ -131,21 +138,22 @@ fn target_visibility(p: &Params, to: Kind) -> Result<Option<VisibilityKind>, Com
 
 /// What the new relationship is checked to: for a merge the merge rules about its two packages,
 /// refused under `target_kind` as adding one refuses it (401-1), and otherwise not fully verified
-/// with the one finding that the rules about what they hold are not checked yet; for a dependency
-/// or an import, which meet every rule checked already, no violations.
-fn validation(store: &Store, to: Kind, (from_end, to_end): (Obj, Obj)) -> R {
+/// with the one finding that the rules about what they hold are not checked yet, naming the
+/// `survivor` reused as `uml.package-merge.add` names a merge; for a dependency or an import, which
+/// meet every rule checked already, no violations.
+fn validation(store: &Store, to: Kind, (from_end, to_end): (Obj, Obj), survivor: Option<Obj>) -> R {
     if to != Kind::PackageMerge {
         return Ok(json!({ "status": "noViolations", "total": 0, "findings": [] }));
     }
     if let Some(refused) = merge_problem(store, (from_end, to_end), None, "target_kind") {
         return Err(refused);
     }
-    Ok(json!({ "status": UNVERIFIED, "total": 1, "findings": [unchecked_finding(store, None, from_end, to_end)?] }))
+    Ok(json!({ "status": UNVERIFIED, "total": 1, "findings": [unchecked_finding(store, survivor, from_end, to_end)?] }))
 }
 
-/// The new relationship's own fields, held by `owner`: a dependency's name, empty unless one is
-/// given (402-K3), no name expression, and the public visibility a new one has, as
-/// `uml.dependency.add` leaves it; an import's visibility, `visibility`; a merge has none.
+/// The new relationship's own fields, held by `owner`: a dependency's name, empty, no name
+/// expression, and the public visibility a new one has, as `uml.dependency.add` leaves it; an
+/// import's visibility, `visibility`; a merge has none. With a survivor they are the values requested.
 fn final_values(store: &Store, to: Kind, owner: Obj, visibility: Option<VisibilityKind>) -> R {
     let owner = uuid_of(store, owner)?;
     Ok(match to {
@@ -163,21 +171,90 @@ fn removed(store: &Store, from: Kind, r: Obj) -> Result<Vec<Json>, CommandError>
     let mut out = Vec::new();
     match from {
         Kind::Dependency => {
-            let name = crate::commands::name_of(store, r);
+            let (name, expression, visibility) = dependency_fields(store, r)?;
             if !name.is_empty() {
                 out.push(field("name", &name));
             }
-            if let Ok(Value::Ref(e)) = store.get(r, named_element::NAME_EXPRESSION) {
-                out.push(field("name_expression", &uuid_of(store, e)?));
-            }
-            if let Some(v) = packaged_visibility(store, r) {
-                out.push(field("visibility", v.literal()));
-            }
+            out.extend(expression.map(|e| field("name_expression", &e)));
+            out.extend(visibility.map(|v| field("visibility", v.literal())));
         }
         Kind::PackageImport => out.extend(visibility_of(store, r).map(|v| field("visibility", v.literal()))),
         Kind::PackageMerge => {}
     }
     Ok(out)
+}
+
+/// A dependency's own fields as a conversion reads them: its name, empty for none, its name
+/// expression's id and its own visibility, each none where it holds none.
+fn dependency_fields(store: &Store, r: Obj) -> Result<(String, Option<String>, Option<VisibilityKind>), CommandError> {
+    let expression = match store.get(r, named_element::NAME_EXPRESSION) {
+        Ok(Value::Ref(e)) => Some(uuid_of(store, e)?),
+        _ => None,
+    };
+    Ok((crate::commands::name_of(store, r), expression, packaged_visibility(store, r)))
+}
+
+/// The existing relationships of the kind `to` that join `ends` in their order (402-D1), and the one
+/// a conversion reuses in place of a new one (Decision 20): the one chosen under `survivor`, refused
+/// under it when it is not among them, naming those that are; with none chosen, the only one, or
+/// none. Several with none chosen are refused, naming them all, as none is ever picked by its place.
+fn survivor_of(store: &Store, p: &Params, to: Kind, ends: (Obj, Obj)) -> Result<(Vec<Obj>, Option<Obj>), CommandError> {
+    let found = existing_matches(store, to, ends.0, ends.1);
+    let survivor = match (p.str("survivor"), &found[..]) {
+        (Some(chosen), _) => {
+            let picked = crate::relations::chosen_match(store, to, &found, chosen, ends);
+            Some(picked.map_err(|e| CommandError { key: Some("survivor".to_string()), ..e })?)
+        }
+        (None, [] | [_]) => found.first().copied(),
+        (None, _) => {
+            let ids = found.iter().map(|r| uuid_of(store, *r)).collect::<Result<Vec<_>, _>>()?;
+            let (a, b) = (name_or_id(store, ends.0), name_or_id(store, ends.1));
+            let said = format!("{} join {a} to {b} as a {} already; choose one of them as survivor", ids.join(", "), to.word());
+            return Err(refuse("survivor", said).because(Reason::SurvivorNeeded { candidates: ids.into_iter().map(Box::from).collect() }));
+        }
+    };
+    Ok((found, survivor))
+}
+
+/// The final visibility of a package import reused in the relationship's place (Decision 21), which
+/// changes the import's own; none when left out, the import keeping its own. Refused for a new
+/// relationship, whose values are those asked for, and for a dependency or a merge reused.
+fn final_visibility(p: &Params, to: Kind, survivor: Option<Obj>) -> Result<Option<VisibilityKind>, CommandError> {
+    let Some(word) = p.str("final_visibility") else { return Ok(None) };
+    if to != Kind::PackageImport || survivor.is_none() {
+        let said = "only an existing package import reused in the relationship's place takes a final visibility; leave it out";
+        return Err(refuse("final_visibility", said));
+    }
+    // The parameter's choices refuse another word before the handler runs; one is still refused.
+    let v = IMPORT_VISIBILITIES.into_iter().find(|v| v.literal() == word);
+    v.map(Some).ok_or_else(|| refuse("final_visibility", format!("{:?} is not public or private", short(word))))
+}
+
+/// The fields of `s`, the relationship of the kind `to` reused, as it holds them: its `owner`, which
+/// never changes, and the fields [`final_values`] gives a new one, each null where it holds none.
+fn existing_values(store: &Store, to: Kind, s: Obj) -> R {
+    let owner = store.container(s).ok().flatten().map(|(o, _)| uuid_of(store, o)).transpose()?;
+    Ok(match to {
+        Kind::Dependency => {
+            let (name, expression, visibility) = dependency_fields(store, s)?;
+            json!({ "owner": owner, "name": name, "name_expression": expression, "visibility": visibility.map(VisibilityKind::literal) })
+        }
+        Kind::PackageImport => json!({ "owner": owner, "visibility": visibility_of(store, s).map(VisibilityKind::literal) }),
+        Kind::PackageMerge => json!({ "owner": owner }),
+    })
+}
+
+/// The final values of a survivor whose own are `existing` (Decision 21): its own, but `visibility`
+/// where one is given as final; and each change that makes to its own, by its `field` with its
+/// `existing` and `final` value. A final value equal to its own changes nothing.
+fn reviewed(existing: &Json, visibility: Option<VisibilityKind>) -> (Json, Vec<Json>) {
+    let mut out = existing.clone();
+    if let (Some(v), Some(fields)) = (visibility, out.as_object_mut()) {
+        fields.insert("visibility".to_string(), Json::from(v.literal()));
+    }
+    let changed = out.as_object().into_iter().flatten().filter(|(k, v)| existing.get(k.as_str()) != Some(*v));
+    let changes = changed.map(|(k, v)| json!({ "field": k, "existing": existing[k.as_str()], "final": v })).collect();
+    (out, changes)
 }
 
 /// What `r`, of the kind `from`, stops doing, each loss by its code and in its fixed sentence,
@@ -227,11 +304,21 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
     }
     let visibility = target_visibility(p, to)?;
     check_ends(store, (from, to), ends)?;
-    let validation = validation(store, to, ends)?;
+    let (found, survivor) = survivor_of(store, p, to, ends)?;
+    let final_visibility = final_visibility(p, to, survivor)?;
+    let validation = validation(store, to, ends, survivor)?;
     // The end drawn from owns the new relationship: an import's and a merge's, and a dependency's
     // when it is a package, as every end checked here is but a damaged document's.
     let owner = if to == Kind::Dependency { crate::relations::dependency_owner(store, ends.0, key)? } else { ends.0 };
-    let [comments, redirected, carried] = references_json(store, &references(store, r, class(to), None)?)?;
+    let requested = final_values(store, to, owner, visibility)?;
+    let existing = survivor.map(|s| existing_values(store, to, s)).transpose()?;
+    let (values, changes) = existing.as_ref().map_or_else(|| (requested.clone(), Vec::new()), |e| reviewed(e, final_visibility));
+    let candidate = |c: Obj| candidate_json(store, to, c, roles(to));
+    let mut chosen = survivor.map(candidate).transpose()?;
+    if let Some(fields) = chosen.as_mut().and_then(Json::as_object_mut) {
+        fields.insert("action".to_string(), Json::from("Reuse existing and remove original"));
+    }
+    let [comments, redirected, carried] = references_json(store, &references(store, r, class(to), survivor)?)?;
     let end = |o: Obj, i: usize| -> R {
         Ok(json!({ "id": uuid_of(store, o)?, "path": &*bounded_path_of(store, o), "role": roles(from)[i], "becomes": roles(to)[i] }))
     };
@@ -240,14 +327,19 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
         "kind": param_word(from),
         "target_kind": param_word(to),
         "ends": [end(ends.0, 0)?, end(ends.1, 1)?],
-        "final": final_values(store, to, owner, visibility)?,
+        "candidates": found.into_iter().map(candidate).collect::<Result<Vec<_>, _>>()?,
+        "survivor": chosen,
+        "existing": existing,
+        "requested": requested,
+        "final": values,
+        "changes": changes,
         "removed": removed(store, from, r)?,
         "losses": losses(store, from, r),
         "validation": validation,
         "comments": comments,
         "references": redirected,
         "applications": carried,
-        "appearances": appearances_json(store, r, &appearance(store, view, r, class(to), None)?)?,
+        "appearances": appearances_json(store, r, &appearance(store, view, r, class(to), survivor)?)?,
     }))
 }
 
