@@ -6,7 +6,9 @@
 //! any depth (T1), so the whole receiving context is matched, not only its direct members; a nested
 //! package of a merged package with no match is copied, its contents with it. A result that is a
 //! kind of Class or DataType is matched again inside too, its members by name and metatype, a nested
-//! classifier at any depth ([`classifiers`](super::classifiers), §12.2.3.5 T1–T2).
+//! classifier at any depth ([`classifiers`](super::classifiers), §12.2.3.5 T1–T2), all but its
+//! operations, which the contribution graph matches by their signatures
+//! ([`operations`](super::operations)).
 //!
 //! The receiving packages' ElementImports are kept (T2) and their targets are not merged: an
 //! imported element is no receiving element, so nothing matches it, unless the receiving package
