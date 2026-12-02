@@ -527,6 +527,19 @@ pub enum Reason {
     /// command makes (AR-709): `diagram`, by its name or its id when it has none, and `edges`, the
     /// lines' ids. No line is picked over the others; the extra lines have to be removed first.
     DuplicateAppearanceIntegrity { diagram: Box<str>, edges: Box<[Box<str>]> },
+    /// An element refers to a relationship to convert through a field the new kind cannot fill, as
+    /// a dependency's supplier takes a named element and an import is none (AR-710): `referrer`,
+    /// by its name or its id when it has none, and `field`, UML's name of the field. The reference
+    /// has to be changed first; it is never dropped.
+    UnsupportedReferenceMapping { referrer: Box<str>, field: Box<str> },
+    /// A stereotype applied to a relationship to convert extends no metaclass the new kind is
+    /// (AR-710): `stereotype`, by its name or its id, and `metaclass`, the new kind by UML's name,
+    /// as `PackageImport`. It has to be unapplied first; it is never dropped.
+    InapplicableStereotype { stereotype: Box<str>, metaclass: Box<str> },
+    /// A stereotype applied to a relationship to convert is applied to the relationship chosen in
+    /// its place too, with other values of `property` (AR-710): `stereotype` and `property`, each by
+    /// its name or its id. An element takes a stereotype once, so the two have to agree first.
+    ConflictingStereotype { stereotype: Box<str>, property: Box<str> },
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

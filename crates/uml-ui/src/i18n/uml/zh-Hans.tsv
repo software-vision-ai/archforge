@@ -49,6 +49,9 @@ str		This relationship is a package merge already. Choose a dependency or a pack
 str		A package import is public or private. Choose one of the two; nothing was changed.	包导入是公共或私有的。请选择其中之一；未做任何更改。
 str		A line of this relationship on the diagram {diagram} has a label of the unknown text {slot}, which a conversion cannot weigh. Remove that label first; nothing was changed.	此关系在图 {diagram} 上的一条线带有未知文本 {slot} 的标签，转换无法判断其含义。请先删除该标签；未做任何更改。
 str		The diagram {diagram} shows this relationship as more than one line: {edges}. Remove the extra lines first; nothing was changed.	图 {diagram} 将此关系显示为多条线：{edges}。请先删除多余的线；未做任何更改。
+str		{referrer} refers to this relationship as its {field}, which the new kind cannot be. Change that reference first; nothing was changed.	{referrer} 将此关系引用为其 {field}，而新类型不能充当它。请先更改该引用；未做任何更改。
+str		The stereotype «{stereotype}» on this relationship does not extend {metaclass}, the new kind. Remove it from this relationship first; nothing was changed.	此关系上的构造型 «{stereotype}» 未扩展新类型 {metaclass}。请先从此关系中删除它；未做任何更改。
+str		«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.	«{stereotype}» 也应用于代替它所选的关系，但 {property} 的值不同。请先使它们一致；未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接。请在连接它们的关系中重新选择。未做任何更改。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。

@@ -924,6 +924,18 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   refused (`InvalidLabelSlot`), as is a relationship a diagram shows as more than one line
   (`DuplicateAppearanceIntegrity`, naming the lines); no line is created, and moving a line gives
   another `digest`.
+  `comments` lists the comments the new relationship owns, each by its `comment` id with its `body`,
+  `from` the `original` (moved over, the same comment) or the `survivor` (listed first).
+  `references` lists every other reference to the relationship redirected to the new one, each by
+  its `referrer` id and UML's name of the `field` (a comment's `annotatedElement`, a constraint's
+  `constrainedElement`), with `joins_survivor` for one that lists the survivor already. A field the
+  new kind cannot fill, as another dependency's `supplier` for an import or a merge, is refused
+  (`UnsupportedReferenceMapping`, naming the referrer and the field). `applications` lists the
+  stereotype applications kept with their values, each by its `application` id, its `stereotype`
+  id and `name`, and the survivor's application it `joins`; a stereotype that extends no
+  metaclass the new kind is, is refused (`InapplicableStereotype`), as is one the survivor carries
+  with other values (`ConflictingStereotype`). Nothing is dropped, and a reference added or
+  removed gives another `digest`.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`
