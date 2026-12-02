@@ -22,7 +22,7 @@ use archforge_shell_api::panels::{Look, button_in, control_in, menu_cx, path_fie
 use archforge_shell_api::widgets;
 
 /// The review's automation id; its controls' are this with `.kind`, `.from`, `.to`,
-/// `.visibility`, `.effects`, `.losses`, `.refusal`, `.apply` and `.cancel`.
+/// `.visibility`, `.effects`, `.losses`, `.refusal`, `.reason` (Apply's), `.apply` and `.cancel`.
 pub const ID: &str = "workspace.properties.relationship.convert";
 /// Change kind in a dependency's Properties, which opens the review.
 pub const OPEN_ID: &str = "workspace.properties.dependency.change-kind";
@@ -91,10 +91,10 @@ struct Facts {
     ends: [(String, Vec<String>, String); 2],
 }
 
-/// The facts of the relationship `id`; none once it is gone or is no kind the review converts.
+/// The facts of the relationship `id`; none once it is gone.
 fn facts(store: &Store, id: Uuid) -> Option<Facts> {
     let o = store.by_uuid(id)?;
-    let from = store.class_of(o).ok().filter(|c| KINDS.iter().any(|(_, k)| k == c))?;
+    let from = store.class_of(o).ok()?;
     let (a, b) = archforge_uml::figures::ends(store, o)?;
     let end = |e: Obj| (crate::uml_relate::end_kind(store, e), crate::uml_relate::end_parts(store, e), archforge_core::name_of(store, e));
     Some(Facts { from, ends: [end(a), end(b)] })
@@ -139,50 +139,24 @@ fn read(cx: &mut Ctx, review: &Review) -> Option<Result<Json, String>> {
     Some(said)
 }
 
-/// What a change to `to` does, in sentences: what the new kind does between the ends `names`, what
-/// the preview `body` says the old one stops doing (by each loss's code), and a merge not fully
-/// verified.
+/// What a change to `to` does, in sentences: what the new kind does between the ends `names`, and
+/// a merge not fully verified by the preview `body`. Only a dependency opens the review, so its
+/// fields are all it loses and it never becomes a dependency; what an import or a merge stops
+/// doing comes with Change kind on theirs (402-N5).
 fn effects(to: ClassId, names: [&str; 2], body: &Json) -> Vec<String> {
     let mut out = vec![match to {
-        k if k == PACKAGE_IMPORT => {
-            fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])])
-        }
         k if k == PACKAGE_MERGE => fmt(&tr("{receiving} takes in the contents of {merged}."), &[("receiving", names[0]), ("merged", names[1])]),
-        _ => fmt(&tr("{client} depends on {supplier}."), &[("client", names[0]), ("supplier", names[1])]),
+        _ => fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])]),
     }];
-    for loss in body["losses"].as_array().into_iter().flatten().filter_map(|l| l["loss"].as_str()) {
-        out.push(match loss {
-            "importAvailability" => available_no_more(),
-            "importReexport" => passed_on_no_more(),
-            _ => merged_no_more(),
-        });
-    }
     if body["validation"]["status"] == "notFullyVerified" {
         out.push(tr("Not fully verified: the rules about what the two packages hold are not checked yet."));
     }
     out
 }
 
-/// What an import's loss says.
-#[rustfmt::skip]
-fn available_no_more() -> String {
-    tr("The imported package's members are no longer available in the importing package through this import.")
-}
-
-/// What a public import's second loss says.
-#[rustfmt::skip]
-fn passed_on_no_more() -> String {
-    tr("The importing package no longer passes the imported members on to the packages that import it.")
-}
-
-/// What a merge's loss says.
-#[rustfmt::skip]
-fn merged_no_more() -> String {
-    tr("The receiving package no longer takes in the merged package's contents; no member of either package is deleted.")
-}
-
-/// The fields the preview `body` says are removed, each with its value, or that none is.
-fn removed(body: &Json) -> Vec<String> {
+/// The fields the preview `body` says are removed, each with its value but a name expression, which
+/// is an element of its own; or that none is.
+pub(crate) fn removed(body: &Json) -> Vec<String> {
     let out: Vec<String> = body["removed"]
         .as_array()
         .into_iter()
@@ -192,7 +166,7 @@ fn removed(body: &Json) -> Vec<String> {
             let (field, value) = match f["field"].as_str() {
                 Some("name") => (tr("Name"), value.to_string()),
                 Some("visibility") => (tr("Visibility"), crate::uml_panel::visibility_word(value)),
-                _ => (tr("Name expression"), value.to_string()),
+                _ => return tr("Name expression"),
             };
             fmt(&tr("{field}: {value}"), &[("field", &field), ("value", &value)])
         })

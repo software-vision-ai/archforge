@@ -535,10 +535,6 @@ str		Nothing is removed.	Nada é removido.
 str		The relationship stays as it is.	A relação fica como está.
 str		The members of {imported} become available in {importing}.	Os membros de {imported} passam a estar disponíveis em {importing}.
 str		{receiving} takes in the contents of {merged}.	{receiving} incorpora o conteúdo de {merged}.
-str		{client} depends on {supplier}.	{client} depende de {supplier}.
-str		The imported package's members are no longer available in the importing package through this import.	Os membros do pacote importado deixam de estar disponíveis no pacote importador através desta importação.
-str		The importing package no longer passes the imported members on to the packages that import it.	O pacote importador deixa de passar os membros importados aos pacotes que o importam.
-str		The receiving package no longer takes in the merged package's contents; no member of either package is deleted.	O pacote recetor deixa de incorporar o conteúdo do pacote fundido; nenhum membro de qualquer dos pacotes é eliminado.
 str		Not fully verified: the rules about what the two packages hold are not checked yet.	Não totalmente verificado: as regras sobre o que os dois pacotes contêm ainda não são verificadas.
 str		Choose the kind it becomes.	Escolha o tipo que passará a ter.
 str		Applying a conversion is not available yet.	Aplicar uma conversão ainda não está disponível.

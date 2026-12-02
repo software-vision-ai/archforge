@@ -220,9 +220,6 @@ impl NotationState for UmlState {
             self.supplier = None;
         }
         crate::uml_inline::retain_valid(&mut self.inline, store);
-        if self.convert.as_ref().is_some_and(|c| store.by_uuid(c.relationship).is_none()) {
-            self.convert = None;
-        }
         self.nav.keep_open(&canvas.tabs);
     }
 

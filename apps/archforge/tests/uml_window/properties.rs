@@ -2329,6 +2329,15 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
         let named = serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" });
         let d = owning_path_made(&mut h, "uml.dependency.add", named);
+        // A diagram open behind, so the canvas reads keys while nothing holds them.
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+        };
+        let top = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Top" });
+        let top =
+            archforge_ui_egui::testing::run(h.state_mut(), "diagram.add", top).unwrap()["id"].as_str().and_then(archforge_mof::Uuid::parse).unwrap();
+        archforge_ui_egui::canvas::open(h.state_mut(), top);
         select_dependency(&mut h, &d);
         let before = untouched(&h);
         open_review(&mut h);
@@ -2346,13 +2355,21 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: no visibility is assumed");
         pick_in_review(&mut h, "visibility", 0);
         let shown = painted(&h);
-        for said in ["The members of Shared become available in Sales.", "Name: Pricing lookup", "Applying a conversion is not available yet."] {
+        for said in [
+            "The members of Shared become available in Sales.",
+            "Name: Pricing lookup",
+            "Visibility: Public",
+            "Applying a conversion is not available yet.",
+        ] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
         assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
-        // Apply is off: a press does nothing and the review stays.
-        let at = rect_of(&h, &format!("{CONVERT}.apply")).center();
+        // Apply is off, faded: a press does nothing and the review stays.
+        let apply = rect_of(&h, &format!("{CONVERT}.apply"));
+        let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
+        assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply drawn off");
+        let at = apply.center();
         click(&mut h, at);
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Apply is off");
         // Cancel conversion closes it.
@@ -2363,24 +2380,42 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         // A merge, then Escape: the open menu first, then the review.
         open_review(&mut h);
         pick_in_review(&mut h, "kind", 1);
-        assert!(painted(&h).iter().any(|t| t == "Sales takes in the contents of Shared."), "{theme:?}: a merge's effect");
+        let shown = painted(&h);
+        for said in [
+            "Dependency → Package merge",
+            "Receiving package",
+            "Merged package",
+            "Sales takes in the contents of Shared.",
+            "Not fully verified: the rules about what the two packages hold are not checked yet.",
+        ] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
         let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
         click(&mut h, at);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Escape closed the menu only");
+        // The canvas behind takes no key while the review is open, even with no control holding
+        // the keyboard: its tool stays armed.
+        if let Some(focused) = h.ctx.memory(|m| m.focused()) {
+            h.ctx.memory_mut(|m| m.surrender_focus(focused));
+        }
+        h.state_mut().canvas.focused = true;
+        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Note;
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: then the review");
+        assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note, "{theme:?}: the canvas took no Escape");
         assert_eq!(untouched(&h), before, "{theme:?}: Escape writes nothing");
     });
 }
 
 /// A dependency on a class can become no import and no merge (402-N1, R5 refusal), in light and
 /// dark: the review names the end in words, the relationship stays as it is, and Apply says why
-/// it is off; German says it in its own words. Nothing is written.
+/// it is off; German says it in its own words. The selection moved on and the relationship removed
+/// close it, with its menu. The review writes nothing.
 #[test]
 fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() {
     in_both_appearances(|theme| {
-        let (mut h, [on_class, ..]) = dependency_sample(theme, 420.0);
+        let (mut h, [on_class, namesakes, ..]) = dependency_sample(theme, 420.0);
         select_dependency(&mut h, &on_class);
         let before = untouched(&h);
         open_review(&mut h);
@@ -2400,8 +2435,23 @@ fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() 
         assert!(shown.iter().any(|t| t == "Art der Beziehung ändern"), "{theme:?}: {shown:?}");
         assert!(shown.iter().any(|t| t == "Die Beziehung bleibt, wie sie ist."), "{theme:?}: {shown:?}");
         archforge_ui_egui::i18n::set_language("en");
-        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().state.language = "en".into();
+        // The selection moved on, by an agent, closes it, its open menu with it.
+        let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
+        click(&mut h, at);
+        select_dependency(&mut h, &namesakes);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: closed with the selection moved on");
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: and its menu");
+        select_dependency(&mut h, &on_class);
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        // Its relationship removed, by an agent, closes it too, its open menu with it.
+        open_review(&mut h);
+        let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
+        click(&mut h, at);
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [on_class] })).unwrap();
+        h.run();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: closed with its relationship gone");
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: and its menu");
     });
 }
 
