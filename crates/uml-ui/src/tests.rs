@@ -2634,6 +2634,8 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     let sales = run(&mut tc, "uml.package.add", json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap().to_string();
     let kind = archforge_uml::STRUCTURE_DIAGRAM;
     let overview = run(&mut tc, "diagram.add", json!({ "kind": kind, "element": sales, "name": "Sales overview" })).unwrap()["id"].clone();
+    let shared = run(&mut tc, "uml.package.add", json!({ "name": "Shared" })).unwrap()["id"].as_str().unwrap().to_string();
+    let unnamed = run(&mut tc, "uml.dependency.add", json!({ "client": sales, "supplier": shared })).unwrap()["id"].as_str().unwrap().to_string();
     let store = tc.session.as_ref().unwrap().doc();
     let link = json!({ "link": "l", "note": "n" });
     let body = json!({ "appearances": [
@@ -2651,13 +2653,14 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     assert_eq!(appearances(store, &json!({ "appearances": [] })), ["No diagram shows the relationship."]);
     let refs = json!({
         "comments": [{ "body": "Kept as it is", "from": "survivor" }, { "body": "Looked up nightly", "from": "original" }],
-        "references": [{ "referrer": sales, "field": "constrainedElement", "joins_survivor": false }, { "referrer": "x-1", "field": "annotatedElement", "joins_survivor": true }],
+        "references": [{ "referrer": sales, "field": "constrainedElement", "joins_survivor": false }, { "referrer": "x-1", "field": "annotatedElement", "joins_survivor": true }, { "referrer": unnamed, "field": "client", "joins_survivor": false }],
         "applications": [{ "name": "Audited", "joins": null }, { "name": "Traced", "joins": "a-1" }],
     });
     let said = [
         "Comment moved: Looked up nightly",
         "constrainedElement of Sales is redirected to the result.",
         "annotatedElement of x-1 lists the existing relationship already; its reference to the original is removed.",
+        &format!("client of {unnamed} is redirected to the result."),
         "Stereotype Audited is carried over.",
         "Stereotype Traced joins the existing relationship's own.",
     ];
@@ -2684,11 +2687,17 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     );
     let merge = json!({ "existing": { "owner": "o" }, "changes": [], "validation": {} });
     assert_eq!(effects(archforge_uml::PACKAGE_MERGE, ["Sales", "Shared"], &merge, reuse), head, "a merge reused: nothing onward");
+    let new = json!({ "existing": null, "changes": [], "validation": {} });
+    assert_eq!(
+        effects(import, ["Sales", "Shared"], &new, None),
+        ["The members of Shared become available in Sales."],
+        "a new import: nothing reused"
+    );
     assert_eq!(values(&reused("private", None)), ["Visibility: Private · requested conversion: Public"]);
-    let dependency = json!({ "existing": { "owner": "o", "name": "", "name_expression": "e-1", "visibility": null }, "requested": { "name": "", "visibility": "public" } });
+    let dependency = json!({ "existing": { "owner": "o", "name": "Pricing lookup", "name_expression": "e-1", "visibility": null }, "requested": { "name": "", "visibility": "public" } });
     assert_eq!(
         values(&dependency),
-        ["Name: none · requested conversion: none", "Visibility: none · requested conversion: Public"],
+        ["Name: Pricing lookup · requested conversion: none", "Visibility: none · requested conversion: Public"],
         "no name expression, which is an element"
     );
     let other = json!({ "existing": { "owner": "o", "count": 2 }, "requested": {} });
