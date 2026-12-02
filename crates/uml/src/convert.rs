@@ -756,15 +756,15 @@ fn token_of(p: &Params) -> Result<Token<'_>, CommandError> {
 
 /// Refuses under `token`, before anything is recomputed, a token this session does not apply: one
 /// read in another history, as another session's or an earlier opening's is ([`review_required`]);
-/// one an apply in this session used already, typed as [`Reason::PreviewSpent`] with the ids the
-/// earlier result mapped, nothing applied again; and one whose number the session did not give for
+/// one an apply in this session used already, by its number and digest both, typed as
+/// [`Reason::PreviewSpent`] with the ids the earlier result mapped, nothing applied again; and one whose number the session did not give for
 /// its digest, or gave too long ago to tell whether it was applied, typed as
 /// [`Reason::PreviewUnverifiable`].
 fn check_given(at: Revision, view: &ProjectView, token: &Token<'_>) -> Result<(), CommandError> {
     if token.history != at.history {
         return Err(review_required());
     }
-    if let Some(earlier) = view.previews.spent(token.number) {
+    if let Some(earlier) = view.previews.spent(token.number, token.digest) {
         let (old, new) = (earlier.old.clone(), earlier.new.clone());
         let said = format!(
             "this token was applied already, {old} becoming {new}; a token is applied once, so nothing was changed; preview again to convert once more"
@@ -869,7 +869,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     crate::commands::remove_elements(store, &[plan.original])?;
     ctx.view.selection = vec![new];
     let id = uuid_of(ctx.doc, new)?;
-    let spent = SpentToken { number: token.number, old: old.as_str().into(), new: id.as_str().into() };
+    let spent = SpentToken { number: token.number, digest: token.digest.into(), old: old.as_str().into(), new: id.as_str().into() };
     ctx.view.previews.spend(spent);
     Ok(json!({ "id": id, "kind": preview["target_kind"], "mapping": { "old": old, "new": id } }))
 }

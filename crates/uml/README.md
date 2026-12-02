@@ -234,8 +234,8 @@ moved onto it, and the original removed through `commands::remove_elements`, in 
 `mapping` giving the old id and the new; a preview that reuses a survivor refused as `Reason::SurvivorReuseUnavailable`;
 the token applied once (AR-713): each preview's number given and kept with its digest, and each token applied kept
 with the old and new ids, in the view's `archforge_diagram::PreviewTokens`, the last 64 of each, never saved; before
-anything is recomputed, a token of another history refused as `Reason::ReviewRequired`, a retry as `Reason::PreviewSpent`
-with those ids, a number not given for its digest, older than the last 64 previews or at or below the highest forgotten
+anything is recomputed, a token of another history refused as `Reason::ReviewRequired`, a retry, its number and digest both,
+as `Reason::PreviewSpent` with those ids, a number not given for its digest, older than the last 64 previews or at or below the highest forgotten
 as applied as `Reason::PreviewUnverifiable`, and a token without a preview's history, number or digest as
 `Reason::PreviewTokenMissing`;
 `uml.realization.add`: a class

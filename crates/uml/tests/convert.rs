@@ -26,7 +26,8 @@
 //! Undo, a new preview applying again; the 65th token applied forgetting the first; a project
 //! opened again knowing none; a token without a preview's parts refused as PreviewTokenMissing; and
 //! a preview number never given, given for another preview, older than the last 64 previews or
-//! forgotten as applied, refused as PreviewUnverifiable and never applied.
+//! forgotten as applied, refused as PreviewUnverifiable and never applied, as is a spent number
+//! with another digest, never answered with that number's ids.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
@@ -1277,4 +1278,18 @@ fn a_retry_after_its_token_is_forgotten_is_refused_not_applied() {
     let now = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
     assert_eq!(now["digest"], token["digest"], "its preview says the same");
     assert_eq!(replayed(&mut s, &m.dependency, &token), unverifiable());
+}
+
+/// A token with the number of a token applied and another preview's digest is refused as
+/// PreviewUnverifiable, never as PreviewSpent with the ids of the conversion that number applied,
+/// and not applied.
+#[test]
+fn a_spent_number_with_another_digest_is_not_answered_with_its_ids() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let token = apply_token(&mut s, &m.dependency);
+    step(&mut s, "edit.undo");
+    let mut other = preview(&mut s, &m.dependency, to("package_import"))["token"].clone();
+    other["preview"] = token["preview"].clone();
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, to("package_import"), other);
+    assert_eq!((key, reason), unverifiable());
 }

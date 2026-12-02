@@ -998,7 +998,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   numbers of its last 64 previews, each with its `digest`, and its last 64 tokens applied, and none
   once the project is closed: a token of an earlier opening or another session is refused as
   `ReviewRequired`. A token whose `preview` number the session did not give for its `digest` (one
-  changed by hand, or another preview's), one older than the last 64 previews, and one applied so
+  changed by hand, or another preview's, an applied one's included, which is never answered with
+  that apply's ids), one older than the last 64 previews, and one applied so
   long ago that it is no longer among the last 64 applied are refused under `token`
   (`PreviewUnverifiable`) and never applied; preview again. Nothing of it is saved in the project.
   A `token` that lacks the `history`, the `preview` number or the `digest` a preview gives is

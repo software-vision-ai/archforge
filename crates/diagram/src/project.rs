@@ -300,12 +300,14 @@ impl Standing {
 /// ([`PreviewTokens`]): the 65th forgets the earliest.
 pub const TOKENS_KEPT: usize = 64;
 
-/// A preview token an apply used, by its preview's number, with the ids its result mapped: the
-/// element it replaced and the one it made.
+/// A preview token an apply used, by its preview's number and digest, with the ids its result
+/// mapped: the element it replaced and the one it made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpentToken {
     /// The number of the preview whose token it is.
     pub number: u64,
+    /// The digest of that preview.
+    pub digest: Box<str>,
     /// The id of the element the apply replaced.
     pub old: Box<str>,
     /// The id of the element it made in its place.
@@ -356,9 +358,10 @@ impl PreviewTokens {
         self.spent.push_back(spent);
     }
 
-    /// The apply that used the token of the preview numbered `number`, when one of those kept did.
-    pub fn spent(&self, number: u64) -> Option<&SpentToken> {
-        self.spent.iter().find(|s| s.number == number)
+    /// The apply that used the token of the preview numbered `number` with the digest `digest`,
+    /// when one of those kept did; none for that number with another digest.
+    pub fn spent(&self, number: u64, digest: &str) -> Option<&SpentToken> {
+        self.spent.iter().find(|s| s.number == number && &*s.digest == digest)
     }
 }
 

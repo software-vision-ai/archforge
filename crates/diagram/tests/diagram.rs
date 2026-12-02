@@ -1145,9 +1145,9 @@ fn a_view_with_preview_tokens_equals_one_without() {
     let fresh = ProjectView::new(&[]);
     let mut used = fresh.clone();
     assert_eq!((used.previews.give("d1"), used.previews.give("d2")), (1, 2));
-    used.previews.spend(SpentToken { number: 1, old: "a".into(), new: "b".into() });
+    used.previews.spend(SpentToken { number: 1, digest: "d1".into(), old: "a".into(), new: "b".into() });
     assert_eq!(used, fresh);
-    assert_eq!(used.previews.spent(1).map(|s| &*s.new), Some("b"));
+    assert_eq!(used.previews.spent(1, "d1").map(|s| &*s.new), Some("b"));
     assert!(used.previews.vouches_for(2, "d2") && !used.previews.vouches_for(2, "d1"));
 }
 
@@ -1158,12 +1158,12 @@ fn a_view_with_preview_tokens_equals_one_without() {
 fn the_highest_number_forgotten_never_goes_down() {
     let mut tokens = PreviewTokens::default();
     let (first, second) = (tokens.give("d1"), tokens.give("d2"));
-    let spent = |number: u64| SpentToken { number, old: "a".into(), new: "b".into() };
+    let spent = |number: u64| SpentToken { number, digest: "d".into(), old: "a".into(), new: "b".into() };
     tokens.spend(spent(second));
     tokens.spend(spent(first));
     for n in 0..TOKENS_KEPT {
         tokens.spend(spent(100 + n as u64));
     }
-    assert!(tokens.spent(first).is_none() && tokens.spent(second).is_none(), "both forgotten");
+    assert!(tokens.spent(first, "d").is_none() && tokens.spent(second, "d").is_none(), "both forgotten");
     assert!(!tokens.vouches_for(second, "d2"));
 }
