@@ -871,9 +871,9 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
 }
 
 /// The chosen kind dropped on empty canvas at `(x, y)`: a new class there, related to the node's,
-/// as one undo step; its name opens for typing. A dependency writes nothing yet: it opens the
-/// chooser of its new supplier there, Class or Package ([`crate::uml_supplier`]), with the source,
-/// the diagram, the package the diagram is of and the point. A generalization dragged out of an
+/// as one undo step; its name opens for typing. A dependency opens the chooser of its new supplier
+/// there instead, Class or Package, writing nothing until a choice ([`crate::uml_supplier`]), with
+/// the source, the diagram, the package the diagram is of and the point. A generalization dragged out of an
 /// interface makes an interface, the only kind an interface specializes, one out of an
 /// enumeration an enumeration, one out of a data type a data type, one out of a primitive type a
 /// primitive type, and a realization an interface, the only kind a class realizes. An import makes no package: it is
@@ -962,13 +962,19 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         Ok(o) => {
             let id_at = |i: usize| o.value.get(i).and_then(|v| v.get("id")).and_then(|v| v.as_str()).and_then(Uuid::parse);
             if let (Some(class), Some(node)) = (id_at(0), id_at(1)) {
-                let _ = run_cx(cx, "view.select", json!({ "ids": [class.to_string()] }));
-                cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename { node, element: class, text: name, opened: true, refused: None });
-                cx.canvas.focused = true;
+                rename_new(cx, class, node, name);
             }
         }
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
     }
+}
+
+/// Selects `element`, just made with its card `node` and the name `text`, and opens its name for
+/// typing on the canvas, which takes the keyboard.
+pub(crate) fn rename_new(cx: &mut Ctx, element: Uuid, node: Uuid, text: String) {
+    let _ = run_cx(cx, "view.select", json!({ "ids": [element.to_string()] }));
+    cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename { node, element, text, opened: true, refused: None });
+    cx.canvas.focused = true;
 }
 
 /// Moves the source or target end of `element` to the element of `to_node`, a classifier, for a

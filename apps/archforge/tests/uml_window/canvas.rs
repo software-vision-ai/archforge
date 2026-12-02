@@ -5186,11 +5186,11 @@ fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_b
 
 /// A dependency let go on empty canvas asks what its new supplier is: Create supplier, In the path
 /// of the package the diagram is of (Commerce platform, though the source, Archive, lives in
-/// Operations), then Class and Package, kept inside the canvas. It writes nothing: the release that
-/// opened it picks no row, though it lands on one; the arrows and Enter walk its rows while the
-/// canvas's Delete, nudges and Select all stay out; Escape, a press outside it, a choice and
-/// another diagram shown close it, the model, its history and the selection as they were. In light
-/// and dark, and in German.
+/// Operations), then Class and Package, kept inside the canvas. It writes nothing until a choice:
+/// the release that opened it picks no row, though it lands on one; the arrows walk its rows while
+/// the canvas's Delete, nudges and Select all stay out; Escape, a press outside it and another
+/// diagram shown close it, the model, its history and the selection as they were. In light and
+/// dark, and in German.
 #[test]
 fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
@@ -5246,12 +5246,9 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         for (k, reached) in [(Key::ArrowDown, 0), (Key::ArrowDown, 1), (Key::ArrowUp, 0)] {
             key(&mut h, k, M::NONE);
             assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), reached)), "{theme:?}: {k:?}");
+            unchanged(&h, &format!("{k:?}"));
         }
-        key(&mut h, Key::Enter, M::NONE);
-        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Enter picks Class and closes it");
-        unchanged(&h, "Class picked by Enter");
-        // Escape, a press outside it on Customer's card and a click on Package close it alike.
-        open(&mut h);
+        // Escape and a press outside it on Customer's card close it alike.
         key(&mut h, Key::Escape, M::NONE);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Escape closes it");
         unchanged(&h, "Escape");
@@ -5261,11 +5258,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         h.run_steps(2);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: a press outside closes it");
         unchanged(&h, "a press on Customer");
-        open(&mut h);
-        let at = row(&h, "package").center();
-        click(&mut h, at);
-        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Package picked");
-        unchanged(&h, "Package picked");
         // Another diagram's tab clicked closes it: the frame that shows that diagram draws no chooser.
         let top = h.state().canvas.active.unwrap();
         let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok());
@@ -5412,6 +5404,9 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
                     click(&mut h, row.center());
                 }
                 assert!(uml_of(h.state()).supplier.is_none(), "{what}: picked");
+                // What the choice made is taken back, so the next drop lands on empty canvas again.
+                assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add dependency"), "{what}: made");
+                h.state_mut().session.as_mut().unwrap().undo().unwrap();
             }
         }
     }
@@ -5420,6 +5415,211 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
 /// A press and release of `key` alone.
 fn key_press(h: &mut Harness<'static, Shell>, k: egui::Key) {
     key(h, k, egui::Modifiers::NONE);
+}
+
+/// A class or a package chosen in the chooser of a new supplier, from a class (Order) and from a
+/// package of another branch (Archive), is made with a fresh name in the package the diagram is of,
+/// its card centred where the line was let go, a package with its own diagram as its default, and
+/// the dependency from the source to it with its line and name on the diagram, as one undo step,
+/// Add dependency. The new supplier is selected with its name open; Escape there closes the name
+/// alone. One Undo takes back the supplier, its card, its diagram and binding, the dependency and
+/// its line; Redo brings back exactly that. In light and dark.
+#[test]
+fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
+    use archforge_uml_ui::snapshot::uml_supplier::ID;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let canvas = rect_of(&h, "workspace.canvas");
+        let at = egui::vec2(350.0, 320.0);
+        for (source, kind) in [("Order", "class"), ("Order", "package"), ("Archive", "class"), ("Archive", "package")] {
+            let what = format!("{theme:?}: {kind} from {source}");
+            let (rows, counts, edges) = (rows_now(&h), packages_diagrams_bindings(&h), edge_count(&h));
+            let from = rect_of(&h, &format!("workspace.canvas.node.{}", made[source].1)).center();
+            relate_from(&mut h, uml_relate::Relate::Dependency, from, canvas.min + at);
+            assert!(uml_of(h.state()).supplier.is_some(), "{what}: asked, notice {:?}", h.state().canvas.notice);
+            // Class by the arrows and Enter, Package by a click.
+            if kind == "class" {
+                key_press(&mut h, egui::Key::ArrowDown);
+                key_press(&mut h, egui::Key::Enter);
+            } else {
+                let row = rect_of(&h, &format!("{ID}.package")).center();
+                click(&mut h, row);
+            }
+            let (name, class) = if kind == "class" { ("Class 1", archforge_uml::CLASS) } else { ("Package 1", archforge_uml::PACKAGE) };
+            let rename = h.state().canvas.rename.clone().unwrap_or_else(|| panic!("{what}: its name opens, {:?}", h.state().canvas.notice));
+            assert_eq!(rename.text, name, "{what}");
+            let s = h.state().session.as_ref().unwrap();
+            let st = s.doc();
+            let supplier = st.by_uuid(rename.element).unwrap();
+            assert_eq!((st.class_of(supplier).ok(), archforge_core::name_of(st, supplier)), (Some(class), name.to_string()), "{what}");
+            let root = archforge_uml::commands::root_package(st).unwrap();
+            assert_eq!(archforge_uml::commands::package_of(st, supplier), Some(root), "{what}: in the diagram's package");
+            assert_eq!((s.undo_label(), s.view().selection.clone()), (Some("Add dependency"), vec![supplier]), "{what}: one step, selected");
+            let card = st.by_uuid(rename.node).unwrap();
+            let num = |p| match st.get(card, p).unwrap() {
+                archforge_mof::Value::Real(r) => r,
+                v => panic!("{what}: {v:?}"),
+            };
+            let middle = (
+                num(archforge_diagram::node::X) + num(archforge_diagram::node::WIDTH) / 2.0,
+                num(archforge_diagram::node::Y) + num(archforge_diagram::node::HEIGHT) / 2.0,
+            );
+            assert_eq!(middle, (f64::from(at.x), f64::from(at.y)), "{what}: its card centred where the line was let go");
+            assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == source && s == name), "{what}: from the source to it");
+            assert_eq!(edge_count(&h), edges + 1, "{what}: its line");
+            let line = st.list(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::EDGE).unwrap();
+            let line = line.iter().filter_map(|e| e.as_ref()).find(|e| st.get(*e, archforge_diagram::edge::TARGET).unwrap().as_ref() == Some(card));
+            let labels = line.map(|e| st.list(e, archforge_diagram::edge::LABEL).unwrap().len());
+            assert_eq!(labels, Some(1), "{what}: its line to the new card, with its name");
+            let own = if kind == "package" { 1 } else { 0 };
+            assert_eq!(packages_diagrams_bindings(&h), [counts[0] + own, counts[1] + own, counts[2] + own], "{what}: a package's own diagram");
+            if kind == "package" {
+                let d = default_of(st, supplier).expect("its default");
+                assert_eq!(st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(supplier), "{what}: its own");
+            }
+            // Escape closes the name alone: what was made stays.
+            let after = rows_now(&h);
+            key_press(&mut h, egui::Key::Escape);
+            assert!(h.state().canvas.rename.is_none(), "{what}: the name closed");
+            assert!(rows_now(&h).as_ref() == after.as_ref(), "{what}: still made");
+            // One Undo takes it all back; Redo brings back exactly that.
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert!(rows_now(&h).as_ref() == rows.as_ref(), "{what}: one Undo takes all back");
+            assert_eq!((packages_diagrams_bindings(&h), edge_count(&h)), (counts, edges), "{what}");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+            assert!(rows_now(&h).as_ref() == after.as_ref(), "{what}: Redo is exact");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+        }
+    }
+}
+
+/// The chooser of a new supplier whose source's card is gone while it is open, by a removal or by
+/// an Undo from the menu bar, or whose diagram's package is removed (the diagram handed to the
+/// package above): its rows are off and muted, it says "The source element is no longer
+/// available. Nothing was created." under them, and neither a click nor the arrows and Enter make
+/// anything; Escape still closes it. The card back by Redo, its rows are on again. In light and
+/// dark, and the refusal in German.
+#[test]
+fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
+    use archforge_uml_ui::snapshot::uml_supplier::ID;
+    use egui::{Key, Modifiers as M};
+    use egui_kittest::kittest::{Queryable, by};
+    let gone = "The source element is no longer available. Nothing was created.";
+    let said_off = |h: &Harness<'static, Shell>| h.query_all(by().predicate(|n| n.is_disabled())).count();
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (mut h, made) = package_ends(theme);
+        let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(350.0, 320.0);
+        let open = |h: &mut Harness<'static, Shell>, node: &str| {
+            let from = rect_of(h, &format!("workspace.canvas.node.{node}")).center();
+            relate_from(h, uml_relate::Relate::Dependency, from, drop);
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: asked, notice {:?}", h.state().canvas.notice);
+            assert!(!ids(h).iter().any(|i| *i == format!("{ID}.refusal")), "{theme:?}: no refusal while the source is there");
+            assert_eq!(said_off(h), 0, "{theme:?}: nothing said off");
+        };
+        // Refused: said under the rows, which a click, the arrows and Enter pick nothing from.
+        let refused = |h: &mut Harness<'static, Shell>, what: &str| {
+            assert!(painted(h).iter().any(|t| t == gone), "{theme:?}, {what}: said");
+            let (said, class) = (rect_of(h, &format!("{ID}.refusal")), rect_of(h, &format!("{ID}.package")));
+            assert!(said.top() > class.bottom(), "{theme:?}, {what}: under the rows");
+            let ink = h.output().shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Class" && class.expand(40.0).contains(t.pos) => {
+                    t.galley.job.sections.first().map(|s| s.format.color)
+                }
+                _ => None,
+            });
+            assert_eq!(ink, Some(egui::Color32::from(p.text_muted)), "{theme:?}, {what}: the rows muted");
+            assert_eq!(said_off(h), 2, "{theme:?}, {what}: both rows said off");
+            h.event(egui::Event::PointerMoved(class.center()));
+            h.run();
+            assert_ne!(h.output().platform_output.cursor_icon, egui::CursorIcon::PointingHand, "{theme:?}, {what}: no hand over a row off");
+            let (rows, revision) = (rows_now(h), h.state().session.as_ref().unwrap().revision());
+            key(h, Key::ArrowDown, M::NONE);
+            assert_eq!(filled_at(h, rect_of(h, &format!("{ID}.class"))), None, "{theme:?}, {what}: a row reached is not lit");
+            key(h, Key::Enter, M::NONE);
+            let at = rect_of(h, &format!("{ID}.package")).center();
+            click(h, at);
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}, {what}: still open");
+            let s = h.state().session.as_ref().unwrap();
+            assert!(rows_now(h).as_ref() == rows.as_ref() && s.revision() == revision, "{theme:?}, {what}: nothing made");
+            assert_eq!(h.state().canvas.rename, None, "{theme:?}, {what}: no name opened");
+        };
+        // The source removed while it is open.
+        let (order, order_card) = made["Order"].clone();
+        open(&mut h, &order_card);
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [order] })).unwrap();
+        h.run();
+        refused(&mut h, "Order removed");
+        // On a short canvas the refusal stays inside it, the rows whole; on one too short for the
+        // heading, a row and the refusal, the rows show alone and the card says all three.
+        let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
+        for short in [260.0, 150.0] {
+            h.set_size(egui::vec2(1600.0, chrome + short));
+            h.run();
+            let canvas = rect_of(&h, "workspace.canvas");
+            for key in ["class", "package", "refusal"].iter().filter(|k| short > 200.0 || **k != "refusal") {
+                let r = rect_of(&h, &format!("{ID}.{key}"));
+                assert!(canvas.contains_rect(r) && r.height() >= 29.0, "{theme:?} {short}: {key} whole at {r:?} inside {canvas:?}");
+            }
+            let read = format!("Create supplier · In Commerce platform · {gone}");
+            assert_eq!(h.query_all_by_label(&read).next().is_some(), short < 200.0, "{theme:?} {short}: the card says the refusal");
+        }
+        h.set_size(egui::vec2(1600.0, 1000.0));
+        h.run();
+        key(&mut h, Key::Escape, M::NONE);
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Escape closes it");
+        // The source's card placed by the last step, taken back by Undo from the menu bar while it is
+        // open, and brought back by Redo.
+        let customer = made["Customer"].0.clone();
+        let top = h.state().canvas.active.unwrap().to_string();
+        h.state_mut().session.as_mut().unwrap().execute("diagram.unplace", &serde_json::json!({ "nodes": [made["Customer"].1] })).unwrap();
+        let place = serde_json::json!({ "diagram": top, "element": customer, "x": 480, "y": 420, "width": 160, "height": 96 });
+        let card = owning_path_made(&mut h, "diagram.place", place);
+        h.run();
+        open(&mut h, &card);
+        key(&mut h, Key::Z, M::COMMAND);
+        refused(&mut h, "its card taken back by Undo");
+        key(&mut h, Key::Z, M::COMMAND | M::SHIFT);
+        assert!(!ids(&h).iter().any(|i| *i == format!("{ID}.refusal")), "{theme:?}: on again once Redo brings it back");
+        key(&mut h, Key::Escape, M::NONE);
+        // The package of a diagram removed while it is open: its diagram goes to the root's package.
+        let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok()).unwrap();
+        let sales = made["Sales"].0.clone();
+        let kind = archforge_uml::STRUCTURE_DIAGRAM;
+        let d = owning_path_made(&mut h, "diagram.add", serde_json::json!({ "kind": kind, "element": sales, "name": "Sales" }));
+        let item = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": sales, "name": "Item" }));
+        let card = owning_path_made(
+            &mut h,
+            "diagram.place",
+            serde_json::json!({ "diagram": d, "element": item, "x": 40, "y": 80, "width": 160, "height": 96 }),
+        );
+        let d = archforge_mof::Uuid::parse(&d).unwrap();
+        archforge_ui_egui::canvas::open(h.state_mut(), d);
+        h.run();
+        open(&mut h, &card);
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [sales] })).unwrap();
+        h.run();
+        let st = h.state().session.as_ref().unwrap().doc();
+        let of = st.by_uuid(d).and_then(|o| st.get(o, archforge_diagram::diagram::ELEMENT).ok()?.as_ref()).and_then(|p| st.uuid(p).ok());
+        assert_eq!((h.state().canvas.active, of), (Some(d), Some(root)), "{theme:?}: the diagram shows, now the root's");
+        refused(&mut h, "its diagram's package removed");
+    }
+    // In German.
+    let (mut h, made) = package_ends(ThemeKind::Light);
+    h.state_mut().state.language = "de".into();
+    h.run();
+    let from = rect_of(&h, &format!("workspace.canvas.node.{}", made["Order"].1)).center();
+    let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(350.0, 320.0);
+    relate_from(&mut h, uml_relate::Relate::Dependency, from, drop);
+    h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [made["Order"].0] })).unwrap();
+    h.run();
+    let said = painted(&h);
+    archforge_ui_egui::i18n::set_language("en");
+    let de = "Das Quellelement ist nicht mehr verfügbar. Es wurde nichts angelegt.";
+    assert!(said.iter().any(|t| t == de), "{de} in {said:?}");
 }
 
 /// Only a dependency joins a package: a generalization, an interface realization, an association

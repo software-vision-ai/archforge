@@ -2552,3 +2552,50 @@ fn a_dependency_end_is_named_by_its_kind_and_any_other_as_an_element() {
     let kind = |id: &str| crate::uml_relate::end_kind(st, st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
     assert_eq!([kind(&sales), kind(&order), kind(&tier), kind(&total)], ["Package", "Class", "Enumeration", "Element"]);
 }
+
+/// A commit check for the test alone: it keeps no change that leaves a dependency on an element
+/// named Class 1 or Package 1, the names a new supplier takes first.
+fn no_new_supplier(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
+    let on_new = |d: archforge_mof::Obj| {
+        archforge_uml::figures::ends(st, d).is_some_and(|(_, s)| ["Class 1", "Package 1"].contains(&archforge_core::name_of(st, s).as_str()))
+    };
+    let refused = st.alive().any(|o| st.class_of(o).ok() == Some(archforge_uml::DEPENDENCY) && on_new(o));
+    if refused { Err(archforge_engine::CommandError::new("no new supplier is kept")) } else { Ok(()) }
+}
+
+/// A new supplier whose step a commit check refuses, a class or a package with its own diagram
+/// and binding made before the dependency, leaves nothing made: the model, its history and the
+/// selection as they were, the refusal said at the canvas's top.
+#[test]
+fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
+    use archforge_notations::NOTATIONS;
+    for kind in [archforge_uml::CLASS, archforge_uml::PACKAGE] {
+        let mut tc = context();
+        let mut st = NOTATIONS.store(test_ids()).unwrap();
+        let model = st.create(archforge_core::MODEL).unwrap();
+        st.set(model, archforge_core::named_element::NAME, archforge_mof::Value::str("Commerce platform")).unwrap();
+        let checked = NOTATIONS.registry_checked(no_new_supplier).unwrap();
+        tc.session = Some(archforge_engine::Session::with_view(checked, st, 1, archforge_engine::Options::default(), NOTATIONS.view()));
+        let mut id = |cmd: &str, params: serde_json::Value| Uuid::parse(run(&mut tc, cmd, params).unwrap()["id"].as_str().unwrap()).unwrap();
+        let root = id("uml.model.root", serde_json::json!({}));
+        let d = id("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Top" }));
+        let order = id("uml.class.add", serde_json::json!({ "package": root.to_string(), "name": "Order" }));
+        let p = serde_json::json!({ "diagram": d.to_string(), "element": order.to_string(), "x": 40, "y": 80, "width": 160, "height": 96 });
+        let node = id("diagram.place", p);
+        let (tables, junctions) = NOTATIONS.storage();
+        let state = |tc: &TestContext| {
+            let s = tc.session.as_ref().unwrap();
+            (
+                archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap(),
+                s.revision(),
+                s.undo_label().map(str::to_string),
+                s.view().selection.clone(),
+            )
+        };
+        let before = state(&tc);
+        let pending = crate::uml_supplier::Pending { source: order, node, diagram: d, package: root, at: (400.0, 300.0) };
+        tc.cx(|cx: &mut Ctx| crate::uml_supplier::create(cx, &pending, kind));
+        assert!(state(&tc) == before, "{kind:?}: nothing made");
+        assert_eq!((tc.canvas.notice.as_deref(), tc.canvas.rename.is_none()), (Some("No new supplier is kept."), true), "{kind:?}");
+    }
+}
