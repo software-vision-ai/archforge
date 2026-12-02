@@ -878,10 +878,12 @@ pub enum Headed {
 }
 
 /// The menu `id` with its top-left corner at `at`, moved inside `bounds` where it would cross them,
-/// as wide as the design's (380) where `bounds` has room: its heading, `head` (a title, then the
-/// line naming a path, folded from its front so the path's last names show, the whole line its
-/// tooltip and accessible name), over its rows, `items`, each with its automation id `{id}.{key}`
-/// of `keys`. Its rows are [`menu_cx`]'s and walked by the same keys: the arrows reach a row, Enter
+/// as wide as the design's (380) where `bounds` has room, and never taller: its heading, `head` (a
+/// title, then the line naming a path, folded from its front so the path's last names show, the
+/// whole line its tooltip and accessible name), over its rows, `items`, each with its automation
+/// id `{id}.{key}` of `keys`, which scroll where `bounds` is short. Where `bounds` has no room for
+/// the heading and a row, it shows its rows alone, the card naming the title and the whole line
+/// to a screen reader. Its rows are [`menu_cx`]'s and walked by the same keys: the arrows reach a row, Enter
 /// or a click picks it; a release whose press began elsewhere picks nothing. Escape or a press
 /// outside it closes it, which it says.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn at its point, inside its bounds, for its heading and rows")]
@@ -898,24 +900,30 @@ pub fn menu_headed_cx(
 ) -> Headed {
     const HEAD: f32 = 72.0;
     let width = 380.0_f32.min((bounds.width() - 16.0).max(0.0));
-    // Never taller than `bounds` has room for: a short canvas scrolls its rows, and one shorter
-    // than its heading cuts the heading at the card's edge, so nothing of it is drawn outside.
+    // Never taller than `bounds` has room for: a short canvas scrolls its rows.
     let height = (HEAD + 8.0 + items.len() as f32 * MENU_ROW).min((bounds.height() - 16.0).max(0.0));
     let x = at.x.min(bounds.right() - 8.0 - width).max(bounds.left() + 8.0);
     let y = at.y.min(bounds.bottom() - 8.0 - height).max(bounds.top() + 8.0);
     let m = Rect::from_min_size(pos2(x, y), vec2(width, height));
+    // Too short for its heading and a row, it shows its rows alone, so every choice stays in
+    // reach, and the card says the heading to a screen reader.
+    let headed = height >= HEAD + 8.0 + MENU_ROW;
     let rows = MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys };
     let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
-        let paint = ui.painter().with_clip_rect(m);
+        let paint = ui.painter().clone();
         menu_card(&paint, p, m);
+        let said = |path: &str| fmt(head.line, &[("path", path)]);
+        let whole = said(&head.parts.join(PATH_SEP));
+        if !headed {
+            let both = fmt(&tr("{name} · {where}"), &[("name", head.title), ("where", &whole)]);
+            let _ = ui.interact(m, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(both);
+            return menu_body(cx, ui, p, m, m, id, rows);
+        }
         let room = (width - 32.0).max(0.0);
         ux::text(&paint, m.min + vec2(16.0, 16.0), head.title, types::BODY, p.text, Some(room));
-        let said = |path: &str| fmt(head.line, &[("path", path)]);
         let fits = |t: &str| ux::galley(&paint, &said(t), types::SMALL, p.text, None).size().x <= room;
         let (shown, _) = ux::cut_front(head.parts, PATH_SEP, fits);
         let line = ux::text(&paint, m.min + vec2(16.0, 43.0), &said(&shown), types::SMALL, p.text, Some(room));
-        let whole = said(&head.parts.join(PATH_SEP));
-        let line = line.intersect(m);
         widgets::record_visible(ui, cx.registry, head.line_id, "label", line);
         let _ = ui.interact(line, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(whole.as_str()).on_hover_text(whole);
         menu_body(cx, ui, p, m, Rect::from_min_max(pos2(m.left(), m.top() + HEAD), m.max), id, rows)

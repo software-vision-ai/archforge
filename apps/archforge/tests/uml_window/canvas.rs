@@ -5357,50 +5357,62 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
     assert!(h.query_all_by_label(&whole).next().is_some(), "read whole: {whole}");
 }
 
-/// The chooser of a new supplier keeps inside the canvas however short it is or becomes while open:
-/// a canvas too short for its heading and rows caps it and scrolls its rows, each reached by the
-/// arrows whole and inside the canvas; on one shorter still nothing of it is drawn outside. In light
-/// and dark.
+/// The chooser of a new supplier keeps inside the canvas however short it is or becomes while open,
+/// and every choice stays in reach: a canvas too short for its heading and both rows caps it and
+/// scrolls its rows; one too short for its heading and a row shows its rows alone, its heading said
+/// with the card to a screen reader, down to a canvas just tall enough for a row. Each row is
+/// reached by the arrows whole and inside the canvas, and picked by Enter or a click. In light and
+/// dark.
 #[test]
-fn the_supplier_chooser_keeps_inside_a_short_canvas_its_rows_scrolling_into_reach() {
+fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
+    use egui_kittest::kittest::Queryable;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
-        let archive = rect_of(&h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
-        let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
-        relate_from(&mut h, uml_relate::Relate::Dependency, archive, drop);
-        assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: open, notice {:?}", h.state().canvas.notice);
         let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
+        // Opened on the full window, then the window made `short` taller than the canvas's chrome.
+        let open_at = |h: &mut Harness<'static, Shell>, short: f32| {
+            h.set_size(egui::vec2(1600.0, 1000.0));
+            h.run();
+            let archive = rect_of(h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
+            let drop = rect_of(h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
+            relate_from(h, uml_relate::Relate::Dependency, archive, drop);
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: open, notice {:?}", h.state().canvas.notice);
+            h.set_size(egui::vec2(1600.0, chrome + short));
+            h.run();
+            rect_of(h, "workspace.canvas")
+        };
         let drawn = |h: &Harness<'static, Shell>| {
             h.state().widgets().iter().filter(|w| w.id.starts_with(ID)).map(|w| (w.id.clone(), rect_of(h, &w.id))).collect::<Vec<_>>()
         };
-        // Short: its rows scroll, each reached whole inside the canvas.
-        h.set_size(egui::vec2(1600.0, chrome + 150.0));
-        h.run();
-        let canvas = rect_of(&h, "workspace.canvas");
-        for (key, reached) in [("class", 0), ("package", 1)] {
-            key_press(&mut h, egui::Key::ArrowDown);
-            assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), reached)), "{theme:?}: {key}");
-            let row = rect_of(&h, &format!("{ID}.{key}"));
-            assert!(canvas.contains_rect(row) && row.height() >= 29.0, "{theme:?}: {key} whole at {row:?} inside {canvas:?}");
-        }
-        assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{theme:?}: inside {canvas:?}: {:?}", drawn(&h));
-        // Shorter than its heading and a row, or than its heading alone: nothing of it outside the
-        // canvas.
-        for short in [100.0, 60.0] {
-            h.set_size(egui::vec2(1600.0, chrome + short));
-            h.run();
-            let canvas = rect_of(&h, "workspace.canvas");
-            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?} {short}: still open");
-            assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{theme:?} {short}: inside {canvas:?}: {:?}", drawn(&h));
-            // Its heading's texts show only inside the canvas too.
-            let heading = h.output().shapes.iter().filter_map(|c| match &c.shape {
-                egui::Shape::Text(t) if ["Create supplier", "In Commerce platform"].contains(&t.galley.text()) => {
-                    Some(c.clip_rect.intersect(t.visual_bounding_rect()))
+        for short in [150.0, 100.0, 80.0, 56.0] {
+            for (key, presses) in [("class", 1), ("package", 2)] {
+                let what = format!("{theme:?} {short} {key}");
+                let canvas = open_at(&mut h, short);
+                for _ in 0..presses {
+                    key_press(&mut h, egui::Key::ArrowDown);
                 }
-                _ => None,
-            });
-            assert!(heading.filter(|r| r.is_positive()).all(|r| canvas.contains_rect(r)), "{theme:?} {short}: its heading inside {canvas:?}");
+                assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), presses - 1)), "{what}");
+                let row = rect_of(&h, &format!("{ID}.{key}"));
+                assert!(canvas.contains_rect(row) && row.height() >= 29.0, "{what}: whole at {row:?} inside {canvas:?}");
+                assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{what}: inside {canvas:?}: {:?}", drawn(&h));
+                // Its heading shows inside the canvas or not at all, and is read out either way.
+                let heading = h.output().shapes.iter().filter_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if ["Create supplier", "In Commerce platform"].contains(&t.galley.text()) => {
+                        Some(c.clip_rect.intersect(t.visual_bounding_rect()))
+                    }
+                    _ => None,
+                });
+                assert!(heading.filter(|r| r.is_positive()).all(|r| canvas.contains_rect(r)), "{what}: its heading inside {canvas:?}");
+                let read = ["In Commerce platform", "Create supplier · In Commerce platform"];
+                assert!(read.iter().any(|l| h.query_all_by_label(l).next().is_some()), "{what}: where it goes is read out");
+                if key == "class" {
+                    key_press(&mut h, egui::Key::Enter);
+                } else {
+                    click(&mut h, row.center());
+                }
+                assert!(uml_of(h.state()).supplier.is_none(), "{what}: picked");
+            }
         }
     }
 }
