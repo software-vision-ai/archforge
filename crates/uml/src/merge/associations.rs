@@ -142,7 +142,7 @@ fn ends_of(
             path: format!("{}::{}", holder.path, shown(store, end, own.clone())?).into(),
             top: holder.top,
         };
-        let owned = store.container(end)?.is_some_and(|(by, list)| by == a && list == association::OWNED_END);
+        let owned = store.container(end)?.is_some_and(|(_, list)| list == association::OWNED_END);
         ends.push(End { found, receiving, end, key: ty.map(|ty| (class, own, ty)), owned });
     }
     Ok(ends)
