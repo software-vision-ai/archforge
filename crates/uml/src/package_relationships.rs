@@ -164,10 +164,7 @@ fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
         Reuse::New(at) => at,
     };
-    let i = ctx.doc.create(PACKAGE_IMPORT).map_err(fail)?;
-    ctx.doc.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).map_err(fail)?;
-    ctx.doc.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
-    ctx.doc.push(importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).map_err(fail)?;
+    let i = new_import(ctx.doc, ends, visibility)?;
     // The line's check needs the import; a line refused fails the call, which the engine rolls
     // back whole, the new import with it.
     if let Some(at) = at {
@@ -175,6 +172,17 @@ fn package_import_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     ctx.view.selection = vec![i];
     answer_with(ctx.doc, i, ends, "created", Vec::new())
+}
+
+/// A new import of `imported` held by `importing`, of `visibility`: the one place an import is
+/// made, by `uml.package-import.add` and by a conversion applied (AR-712). Its ends are checked by
+/// the caller.
+pub(crate) fn new_import(store: &mut Store, (importing, imported): (Obj, Obj), visibility: VisibilityKind) -> Result<Obj, CommandError> {
+    let i = store.create(PACKAGE_IMPORT).map_err(fail)?;
+    store.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).map_err(fail)?;
+    store.set(i, package_import::VISIBILITY, Value::Enum(visibility.index())).map_err(fail)?;
+    store.push(importing, namespace::PACKAGE_IMPORT, Value::Ref(i)).map_err(fail)?;
+    Ok(i)
 }
 
 /// `uml.package-import.set`: the import under `relationship` changed on the revision its caller
@@ -494,11 +502,19 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
         Reuse::New(_) => {}
     }
-    let m = ctx.doc.create(PACKAGE_MERGE).map_err(fail)?;
-    ctx.doc.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).map_err(fail)?;
-    ctx.doc.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).map_err(fail)?;
+    let m = new_merge(ctx.doc, ends)?;
     ctx.view.selection = vec![m];
     merge_answer_with(ctx.doc, m, ends, "created", Vec::new())
+}
+
+/// A new merge of `merged` held by `receiving`: the one place a merge is made, by
+/// `uml.package-merge.add` and by a conversion applied (AR-712). Its ends and the merge rules are
+/// checked by the caller.
+pub(crate) fn new_merge(store: &mut Store, (receiving, merged): (Obj, Obj)) -> Result<Obj, CommandError> {
+    let m = store.create(PACKAGE_MERGE).map_err(fail)?;
+    store.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).map_err(fail)?;
+    store.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).map_err(fail)?;
+    Ok(m)
 }
 
 /// `uml.package-merge.set`: the merge under `relationship` changed on the revision its caller

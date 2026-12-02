@@ -364,6 +364,25 @@ fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
     assert_eq!(tool["annotations"]["readOnlyHint"], true, "a query");
 }
 
+/// `uml.relationship.convert.apply` is listed to agents as `uml_relationship_convert_apply`
+/// (AR-712): the preview's parameters, the relationship and the kind it becomes required, and the
+/// preview's token, an object, required; an undoable change.
+#[test]
+fn the_conversion_apply_tool_takes_the_preview_s_parameters_and_its_token() {
+    let all = infos().unwrap();
+    let info = all.iter().find(|c| c["id"] == "uml.relationship.convert.apply").expect("in the command table");
+    let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["relationship", "target_kind", "visibility", "survivor", "final_visibility", "token"]);
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let list = catalog.list();
+    let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_relationship_convert_apply").expect("listed as a tool");
+    let schema = &tool["inputSchema"];
+    assert_eq!(schema["required"], json!(["relationship", "target_kind", "token"]));
+    assert_eq!(schema["properties"]["target_kind"]["enum"], json!(["dependency", "package_import", "package_merge"]));
+    assert_eq!(schema["properties"]["token"]["type"], "object");
+    assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
+}
+
 /// 400-3: `uml.package-import.set` is listed to agents as `uml_package_import_set`, the import
 /// required and every other field optional, its visibility public or private; and
 /// `uml_relationship_list` takes a `package` beside its `class`, neither required, as one of the

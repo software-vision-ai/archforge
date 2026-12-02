@@ -819,11 +819,7 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
         Reuse::New(at) => at,
     };
-    let d = ctx.doc.create(DEPENDENCY).map_err(fail)?;
-    set_name(ctx.doc, d, name)?;
-    ctx.doc.push(owner, package::PACKAGED_ELEMENT, Value::Ref(d)).map_err(fail)?;
-    ctx.doc.push(d, dependency::CLIENT, Value::Ref(client)).map_err(fail)?;
-    ctx.doc.push(d, dependency::SUPPLIER, Value::Ref(supplier)).map_err(fail)?;
+    let d = new_dependency(ctx.doc, owner, (client, supplier), name)?;
     // The line's check needs the dependency; a line refused fails the call, which the engine rolls
     // back whole, the new dependency with it.
     if let Some(at) = at {
@@ -831,6 +827,18 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     ctx.view.selection = vec![d];
     Ok(json!({ "id": uuid_of(ctx.doc, d)?, "outcome": "created", "candidates": [] }))
+}
+
+/// A new dependency named `name` from `client` to `supplier`, held by `owner`, as
+/// [`dependency_owner`] gives it: the one place a dependency is made, by `uml.dependency.add` and
+/// by a conversion applied (AR-712). Its ends are checked by the caller.
+pub(crate) fn new_dependency(store: &mut Store, owner: Obj, (client, supplier): (Obj, Obj), name: &str) -> Result<Obj, CommandError> {
+    let d = store.create(DEPENDENCY).map_err(fail)?;
+    set_name(store, d, name)?;
+    store.push(owner, package::PACKAGED_ELEMENT, Value::Ref(d)).map_err(fail)?;
+    store.push(d, dependency::CLIENT, Value::Ref(client)).map_err(fail)?;
+    store.push(d, dependency::SUPPLIER, Value::Ref(supplier)).map_err(fail)?;
+    Ok(d)
 }
 
 /// The most candidates a stale choice's sentence names; its reason holds them all.
@@ -1644,6 +1652,22 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             ),
             crate::commands::has_packages,
             crate::convert::preview
+        ),
+        cmd!(
+            "uml.relationship.convert.apply",
+            "Apply relationship conversion",
+            &["Dependency", "Package import", "Package merge"],
+            None,
+            concat!(
+                "relationship: string; the id of the relationship a preview converted, as uml.relationship.convert.preview took it\n",
+                "target_kind: string, dependency|package_import|package_merge; the kind it becomes, as the preview took it\n",
+                "visibility: string?, public|private; the new import's visibility, as the preview took it: needed for package_import, refused for the other kinds\n",
+                "survivor: string?; as the preview took it; a preview that reuses a survivor, chosen or the only one, is refused as SurvivorReuseUnavailable, nothing changed, as reusing one is not available yet\n",
+                "final_visibility: string?, public|private; as the preview took it\n",
+                "token: object; the preview's token, {\"history\": h, \"revision\": r, \"digest\": d}: the preview is recomputed from the parameters above, and a token of another history or whose digest is not the recomputed one's (the model changed what the preview says since) is refused as ReviewRequired, nothing changed and nothing recomputed and applied in its place; preview again and review that"
+            ),
+            crate::commands::has_packages,
+            crate::convert::apply
         ),
     ]
 }

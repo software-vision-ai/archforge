@@ -544,6 +544,15 @@ pub enum Reason {
     /// its place too, with other values of `property` (AR-710): `stereotype` and `property`, each by
     /// its name or its id. An element takes a stereotype once, so the two have to agree first.
     ConflictingStereotype { stereotype: Box<str>, property: Box<str> },
+    /// A conversion applied with a token whose preview is not what converting the relationship
+    /// would do now (AR-712): the model changed what the preview says since it was read, or the
+    /// token is another session's. Nothing is recomputed and applied in its place; the caller
+    /// previews again and reviews that.
+    ReviewRequired,
+    /// A conversion applied whose preview reuses an existing relationship of the new kind in its
+    /// place, which applying does not do yet (AR-712, until 402-L2): nothing is changed, and no
+    /// new relationship is made beside it instead.
+    SurvivorReuseUnavailable,
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

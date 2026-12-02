@@ -40,17 +40,23 @@
 //! is ever picked by its place in a list or its name. The final values start from the survivor's own
 //! (Decision 21): the values asked for, an import's `visibility`, are only requested and shown beside
 //! them, and a final visibility given explicitly is listed as a change to the survivor.
+//!
+//! Applying it (AR-712) previews again and applies only what the preview lists, refused when its
+//! token is not the new preview's: the new relationship made with a fresh id, the original's
+//! comments, references, stereotype applications and lines moved onto it, and the original
+//! retired, as one undo step. A preview that reuses a survivor is refused until reusing one is
+//! applied (402-L2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
 
 use archforge_diagram::{DiagramView, ProjectView, diagram, edge, label};
-use archforge_engine::{CommandError, Ctx, End, Params, Reason};
+use archforge_engine::{CommandError, Ctx, End, Params, Reason, Revision};
 use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
-use crate::commands::{a_what, packaged_visibility, refuse, short, text, uuid_of, what};
+use crate::commands::{a_what, fail, packaged_visibility, refuse, short, text, uuid_of, what};
 use crate::matches::{Kind, candidate_json, existing_matches};
 use crate::package_relationships::{IMPORT_VISIBILITIES, UNVERIFIED, bounded_path_of, merge_problem, unchecked_finding, visibility_of};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
@@ -122,17 +128,34 @@ fn check_ends(store: &Store, (from, to): (Kind, Kind), ends: (Obj, Obj)) -> Resu
     Ok(())
 }
 
-/// The visibility a conversion to `to` takes: public or private, required for an import and
-/// refused for the other two kinds, which take none here.
-fn target_visibility(p: &Params, to: Kind) -> Result<Option<VisibilityKind>, CommandError> {
+/// The new relationship a conversion makes, with what only its kind takes.
+#[derive(Debug, Clone, Copy)]
+enum Making {
+    Dependency,
+    /// An import, of its visibility.
+    Import(VisibilityKind),
+    Merge,
+}
+
+impl Making {
+    /// The visibility a new import takes; none for the other kinds.
+    fn visibility(self) -> Option<VisibilityKind> {
+        if let Making::Import(v) = self { Some(v) } else { None }
+    }
+}
+
+/// The relationship a conversion to `to` makes, with the visibility it takes: public or private,
+/// required for an import and refused for the other two kinds, which take none here.
+fn making(p: &Params, to: Kind) -> Result<Making, CommandError> {
     match (to, p.str("visibility").is_some()) {
-        (Kind::PackageImport, true) => crate::package_relationships::visibility(p).map(Some),
+        (Kind::PackageImport, true) => crate::package_relationships::visibility(p).map(Making::Import),
         (Kind::PackageImport, false) => {
             let message = "a package import is public or private; give its visibility, which is never assumed";
             Err(refuse("visibility", message).because(Reason::VisibilityNeeded))
         }
         (_, true) => Err(refuse("visibility", format!("a {} takes no visibility here; leave it out", to.word()))),
-        (_, false) => Ok(None),
+        (Kind::Dependency, false) => Ok(Making::Dependency),
+        (Kind::PackageMerge, false) => Ok(Making::Merge),
     }
 }
 
@@ -282,10 +305,31 @@ fn losses(store: &Store, from: Kind, r: Obj) -> Vec<Json> {
     }
 }
 
+/// What applying a preview does, read once with it ([`body`]) so the conversion applied is exactly
+/// the one the preview lists.
+struct Plan {
+    /// The relationship converted.
+    original: Obj,
+    /// Its two ends, the one drawn from first, which the new relationship joins in that order.
+    ends: (Obj, Obj),
+    /// The package that holds the new relationship.
+    owner: Obj,
+    /// The relationship it makes.
+    making: Making,
+    /// The relationship of the new kind reused in its place (402-K3), which applying does not do
+    /// yet (402-L2).
+    survivor: Option<Obj>,
+    /// What becomes of the model's references to it.
+    references: ReferenceChanges,
+    /// What becomes of its lines.
+    appearances: Vec<DiagramChange>,
+}
+
 /// The preview of converting the relationship under `relationship` to `target_kind`, without its
-/// token: what [`digest`] covers, which applying it (402-L1a) recomputes from the same parameters.
-/// Every refusal names its parameter, and nothing changes either way.
-pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
+/// token: what [`digest`] covers, which applying it (402-L1a) recomputes from the same parameters,
+/// and the [`Plan`] that applies it. Every refusal names its parameter, and nothing changes either
+/// way.
+fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Plan), CommandError> {
     let key = "relationship";
     let r = crate::commands::live_element_of(store, p, key)?;
     let from = kind_of(store, r).ok_or_else(|| refuse(key, format!("{} is no dependency, package import or package merge", short(text(p, key)))))?;
@@ -302,7 +346,8 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
         let message = format!("the relationship is a {} already; choose another kind", from.word());
         return Err(refuse("target_kind", message).because(Reason::SameKind { relationship: from.word() }));
     }
-    let visibility = target_visibility(p, to)?;
+    let making = making(p, to)?;
+    let visibility = making.visibility();
     check_ends(store, (from, to), ends)?;
     let (found, survivor) = survivor_of(store, p, to, ends)?;
     let final_visibility = final_visibility(p, to, survivor)?;
@@ -318,11 +363,13 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
     if let Some(fields) = chosen.as_mut().and_then(Json::as_object_mut) {
         fields.insert("action".to_string(), Json::from("Reuse existing and remove original"));
     }
-    let [comments, redirected, carried] = references_json(store, &references(store, r, class(to), survivor)?)?;
+    let references = references(store, r, class(to), survivor)?;
+    let appearances = appearance(store, view, r, class(to), survivor)?;
+    let [comments, redirected, carried] = references_json(store, &references)?;
     let end = |o: Obj, i: usize| -> R {
         Ok(json!({ "id": uuid_of(store, o)?, "path": &*bounded_path_of(store, o), "role": roles(from)[i], "becomes": roles(to)[i] }))
     };
-    Ok(json!({
+    let out = json!({
         "relationship": uuid_of(store, r)?,
         "kind": param_word(from),
         "target_kind": param_word(to),
@@ -339,8 +386,9 @@ pub(crate) fn body(store: &Store, view: &impl DiagramView, p: &Params) -> R {
         "comments": comments,
         "references": redirected,
         "applications": carried,
-        "appearances": appearances_json(store, r, &appearance(store, view, r, class(to), survivor)?)?,
-    }))
+        "appearances": appearances_json(store, r, &appearances)?,
+    });
+    Ok((out, Plan { original: r, ends, owner, making, survivor, references, appearances }))
 }
 
 /// What a conversion does to the lines of one diagram that shows the relationship converted or the
@@ -666,11 +714,101 @@ pub(crate) fn digest(body: &Json) -> String {
 /// ([`body`]), with its `token`: the `history` and `revision` the call read and the preview's
 /// [`digest`]. A query: nothing changes, and no undo step is kept.
 pub(crate) fn preview(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
-    let mut out = body(ctx.doc, &*ctx.view, p)?;
+    let (mut out, _) = body(ctx.doc, &*ctx.view, p)?;
     let at = ctx.revision();
     let token = json!({ "history": at.history, "revision": at.revision, "digest": digest(&out) });
     if let Some(fields) = out.as_object_mut() {
         fields.insert("token".to_string(), token);
     }
     Ok(out)
+}
+
+/// Refuses under `token`, typed as [`Reason::ReviewRequired`], a token that is not the one the
+/// preview `preview`, recomputed now, would give: read in another history, as another session's
+/// or an earlier opening's is, or with another digest, as the model changed what the preview says
+/// since it was read. Its revision alone does not refuse it, as an edit elsewhere changes nothing
+/// it says. Never recomputed and applied in its place: the caller previews again and reviews that.
+fn check_token(at: Revision, p: &Params, preview: &Json) -> Result<(), CommandError> {
+    let token = p.get("token");
+    let history = token.and_then(|t| t.get("history")).and_then(Json::as_u64);
+    let given = token.and_then(|t| t.get("digest")).and_then(Json::as_str);
+    if history == Some(at.history) && given == Some(digest(preview).as_str()) {
+        return Ok(());
+    }
+    let said = "the preview this token was read with is not what converting the relationship does now: the model changed what it says, or the token is another session's; preview it again and review that";
+    Err(refuse("token", said).because(Reason::ReviewRequired))
+}
+
+/// Makes the field `prop` of `o` refer to `to` where it refers to `from`, at the same place of a
+/// list, so its order is kept.
+fn redirect(store: &mut Store, (o, prop): (Obj, PropId), from: Obj, to: Obj) -> Result<(), CommandError> {
+    if !store.universe().prop(prop).is_some_and(archforge_mof::Property::is_many) {
+        return store.set(o, prop, Value::Ref(to)).map_err(fail);
+    }
+    let at = store.list(o, prop).map_err(fail)?.iter().position(|v| *v == Value::Ref(from));
+    if let Some(i) = at.and_then(|i| u32::try_from(i).ok()) {
+        store.remove_at(o, prop, i).map_err(fail)?;
+        store.insert(o, prop, i, Value::Ref(to)).map_err(fail)?;
+    }
+    Ok(())
+}
+
+/// Moves onto `new` what `plan` lists of the original: its comments, the same comments in their
+/// order; every reference redirected; its stereotype applications, by their links, the only links
+/// to it [`references`] leaves; and its lines, each kept with its route and style and retargeted,
+/// the labels of a slot the new kind has not removed. A survivor's comments, lines and note links
+/// stay its own; reusing one is 402-L2's.
+fn carry(store: &mut Store, plan: &Plan, new: Obj) -> Result<(), CommandError> {
+    let original = plan.original;
+    for (c, _) in &plan.references.comments {
+        store.remove_value(original, element::OWNED_COMMENT, &Value::Ref(*c)).map_err(fail)?;
+        store.push(new, element::OWNED_COMMENT, Value::Ref(*c)).map_err(fail)?;
+    }
+    for (o, prop, _) in &plan.references.redirected {
+        redirect(store, (*o, *prop), original, new)?;
+    }
+    for (link, prop) in store.referrers(original) {
+        if prop == archforge_core::link::TARGET {
+            store.set(link, archforge_core::link::TARGET, Value::Ref(new)).map_err(fail)?;
+        }
+    }
+    for change in &plan.appearances {
+        if let Some(line) = change.kept {
+            store.set(line, edge::ELEMENT, Value::Ref(new)).map_err(fail)?;
+        }
+        for l in &change.removed_labels {
+            store.destroy(*l).map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
+/// `uml.relationship.convert.apply`: the conversion a preview lists, applied as one undo step
+/// (AR-712). The preview is recomputed from the same parameters and its token checked
+/// ([`check_token`]) before anything changes, so only what was reviewed is applied. The new
+/// relationship is made with a fresh id, held as its kind has it; the original's comments,
+/// references, stereotype applications and lines pass to it ([`carry`]); and the original is
+/// retired as `element.remove` removes it. A preview that reuses a survivor is refused under
+/// `survivor`, typed as [`Reason::SurvivorReuseUnavailable`], until 402-L2 applies it. The new
+/// relationship is selected, and the answer gives its id and the mapping of the old id to it. Any
+/// refusal, or the commit check's, leaves the model and its history as they were.
+pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
+    let (preview, plan) = body(ctx.doc, &*ctx.view, p)?;
+    check_token(ctx.revision(), p, &preview)?;
+    if let Some(s) = plan.survivor {
+        let said = format!("reusing {} in the relationship's place is not available yet; nothing was changed", uuid_of(ctx.doc, s)?);
+        return Err(refuse("survivor", said).because(Reason::SurvivorReuseUnavailable));
+    }
+    let old = uuid_of(ctx.doc, plan.original)?;
+    let store = &mut *ctx.doc;
+    let new = match plan.making {
+        Making::Dependency => crate::relations::new_dependency(store, plan.owner, plan.ends, "")?,
+        Making::Import(v) => crate::package_relationships::new_import(store, plan.ends, v)?,
+        Making::Merge => crate::package_relationships::new_merge(store, plan.ends)?,
+    };
+    carry(store, &plan, new)?;
+    crate::commands::remove_elements(store, &[plan.original])?;
+    ctx.view.selection = vec![new];
+    let id = uuid_of(ctx.doc, new)?;
+    Ok(json!({ "id": id, "kind": preview["target_kind"], "mapping": { "old": old, "new": id } }))
 }

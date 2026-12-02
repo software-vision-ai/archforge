@@ -17,7 +17,11 @@
 //! offered and several refused until one is chosen, each by its candidates; an existing private
 //! import kept private against a public one requested, an explicit final public listed as a
 //! change and private again restoring the preview; the survivor reaching the lines, the comments
-//! and a merge's validation; the digest following the survivor chosen.
+//! and a merge's validation; the digest following the survivor chosen. And the conversion applied
+//! (AR-712): each of the six directions made anew with a fresh id; Undo giving back the original
+//! by its identity with its comments, references, stereotype, lines, label and route, and Redo the
+//! same new relationship; the commit check's refusal leaving nothing; a stale token refused as
+//! ReviewRequired; and a preview that reuses a survivor refused.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
@@ -87,9 +91,14 @@ fn state(s: &S) -> (String, archforge_engine::Revision, Option<String>) {
 
 /// The session's model saved as rows and read back into a store, to change as a damaged document may be.
 fn read_back(s: &S) -> Store {
+    read_back_at(s, 5000)
+}
+
+/// [`read_back`] into a store whose new ids count up from `start`, for a model read back once already.
+fn read_back_at(s: &S, start: u64) -> Store {
     let (tables, junctions) = tables();
     let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
-    let mut st = store(5000);
+    let mut st = store(start);
     archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
     st
 }
@@ -914,4 +923,183 @@ fn the_survivor_offered_reaches_the_lines_the_comments_and_the_validation() {
     assert_eq!((out["comments"][0]["body"].as_str(), out["comments"][0]["from"].as_str()), (Some("Looked up nightly"), Some("survivor")));
     let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
     assert_eq!(out["validation"]["findings"][0]["subjects"], json!([m.merge, m.sales, m.shared]), "the merge reused named first");
+}
+
+/// Applies the conversion of `relationship` with the parameters `more` on the token a preview of it
+/// gives now, which must succeed: the answer.
+fn apply(s: &mut S, relationship: &str, more: Json) -> Json {
+    let token = preview(s, relationship, more.clone())["token"].clone();
+    let mut p = json!({ "relationship": relationship, "token": token });
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    s.execute("uml.relationship.convert.apply", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value
+}
+
+/// The apply of `relationship` with `more` and `token`, which must be refused with nothing changed
+/// and no undo step: its parameter, its reason and its message.
+fn apply_refused(s: &mut S, relationship: &str, more: Json, token: Json) -> (Option<String>, Option<Reason>, String) {
+    let before = state(s);
+    let mut p = json!({ "relationship": relationship, "token": token });
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.relationship.convert.apply", &p) else { panic!("{p} is refused") };
+    assert_eq!(state(s), before, "{p}: nothing changed, no undo step");
+    (error.key, error.reason, error.message)
+}
+
+/// Undoes or redoes the last step.
+fn step(s: &mut S, cmd: &str) {
+    s.execute(cmd, &json!({})).unwrap_or_else(|e| panic!("{cmd}: {e}"));
+}
+
+/// Each of the six directions, with no relationship of the new kind to reuse, makes the new
+/// relationship with a fresh id, joining the same two packages in the same direction, held by the
+/// end drawn from, with the final values the preview listed (an import's visibility as given, a
+/// dependency unnamed); the original is gone, the new one selected, the answer maps the old id to
+/// the new, and one undo step, undone, gives the model back as it was.
+#[test]
+fn each_of_the_six_directions_is_applied_as_a_new_relationship_with_a_fresh_id() {
+    let import = |v: &str| json!({ "target_kind": "package_import", "visibility": v });
+    let cases: [(fn(&Model) -> &String, Json, archforge_mof::ClassId); 6] = [
+        (|m| &m.dependency, import("private"), PACKAGE_IMPORT),
+        (|m| &m.dependency, to("package_merge"), archforge_uml::PACKAGE_MERGE),
+        (|m| &m.import, to("dependency"), DEPENDENCY),
+        (|m| &m.import, to("package_merge"), archforge_uml::PACKAGE_MERGE),
+        (|m| &m.merge, to("dependency"), DEPENDENCY),
+        (|m| &m.merge, import("public"), PACKAGE_IMPORT),
+    ];
+    for (keep, more, class) in cases {
+        let (mut s, m) = lone(keep);
+        let original = keep(&m).clone();
+        let before = state(&s);
+        let out = apply(&mut s, &original, more.clone());
+        let new = out["id"].as_str().unwrap().to_string();
+        assert_ne!(new, original, "{more}: a fresh id");
+        assert_eq!((out["kind"].clone(), out["mapping"].clone()), (more["target_kind"].clone(), json!({ "old": original, "new": new })));
+        let st = s.doc();
+        let n = obj(st, &new);
+        assert!(st.by_uuid(Uuid::parse(&original).unwrap()).is_none(), "{more}: the original retired");
+        assert_eq!(st.class_of(n).unwrap(), class, "{more}");
+        assert_eq!(archforge_uml::figures::ends(st, n), Some((obj(st, &m.sales), obj(st, &m.shared))), "{more}: the direction kept");
+        assert_eq!(st.container(n).unwrap().map(|(o, _)| o), Some(obj(st, &m.sales)), "{more}: held by the end drawn from");
+        match more["visibility"].as_str() {
+            Some(v) => assert_eq!(archforge_uml::package_relationships::visibility_of(st, n).map(|v| v.literal()), Some(v)),
+            None if class == DEPENDENCY => assert_eq!(st.get(n, named_element::NAME).unwrap(), Value::str(""), "unnamed"),
+            None => {}
+        }
+        assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![n], Some("Apply relationship conversion")), "{more}");
+        step(&mut s, "edit.undo");
+        assert_eq!(state(&s).0, before.0, "{more}: undone, the model as it was");
+    }
+}
+
+/// The dependency "Pricing lookup", drawn in Billing view (its route, red stroke and name label)
+/// and in Sales overview, described, constrained, traced to from Sales, linked to a note on its
+/// line and carrying Tracked, converted to a public import: the lines are kept with their route
+/// and style and show the import, the name label removed; the description is the same comment,
+/// now the import's; the constraint, the trace and the stereotype refer to the import; the note's
+/// link stays. Undo gives back the original by its identity with all of it exactly, and Redo the
+/// same import by the same id.
+#[test]
+fn undo_restores_the_original_whole_and_redo_the_same_new_relationship() {
+    let (st, m, [order, _, _]) = stereotyped("low");
+    let mut s = over(st);
+    let d = drawn(&mut s, &m);
+    run(&mut s, "element.describe", json!({ "element": m.dependency, "text": "Looked up nightly" }));
+    let constraint = run(&mut s, "uml.constraint.add", json!({ "context": m.sales, "expression": "prices current", "constrained": [m.dependency] }));
+    let note = run(&mut s, "diagram.note", json!({ "diagram": d.both, "text": "Checked", "x": 0, "y": 300 }));
+    let link = run(&mut s, "diagram.link-note", json!({ "diagram": d.both, "note": note, "target": d.line }));
+    remove(&mut s, &[&m.import, &m.merge]);
+    let mut st = read_back_at(&s, 9000);
+    let (sales, dep) = (obj(&st, &m.sales), obj(&st, &m.dependency));
+    let description = st.list(dep, element::OWNED_COMMENT).unwrap()[0].as_ref().unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let trace = archforge_core::link(&mut st, model, archforge_core::LinkKind::Trace, sales, dep, None).unwrap();
+    let both = comment_on(&mut st, sales, &[dep, sales], "On both");
+    let mut s = over(st);
+    let before = state(&s);
+    let out = apply(&mut s, &m.dependency, to("package_import"));
+    let st = s.doc();
+    let new = obj(st, out["id"].as_str().unwrap());
+    let line = obj(st, &d.line);
+    assert_eq!(st.get(line, edge::ELEMENT).unwrap(), Value::Ref(new), "the line kept, showing the import");
+    let got = archforge_diagram::commands::edge_json(st, line);
+    assert_eq!(
+        (got["points"].clone(), got["style"]["stroke"].clone()),
+        (json!([{ "x": 200.0, "y": 150.0 }, { "x": 300.0, "y": 150.0 }]), json!("#cc0000"))
+    );
+    assert_eq!(got["labels"], json!([]), "the name label removed");
+    assert!(st.by_uuid(Uuid::parse(&d.label).unwrap()).is_none());
+    let other = archforge_diagram::views_of(st, new).1;
+    assert_eq!(other.len(), 2, "both lines show the import");
+    assert_eq!(st.list(new, element::OWNED_COMMENT).unwrap(), [Value::Ref(description)], "the same comment");
+    assert_eq!(st.list(obj(st, &constraint), archforge_uml::constraint::CONSTRAINED_ELEMENT).unwrap(), [Value::Ref(new)]);
+    assert_eq!(st.get(trace, archforge_core::link::TARGET).unwrap(), Value::Ref(new), "a single-valued field redirected");
+    let annotated = st.list(obj(st, &both), archforge_uml::comment::ANNOTATED_ELEMENT).unwrap();
+    assert_eq!(annotated, [Value::Ref(new), Value::Ref(obj(st, &m.sales))], "redirected in its place");
+    let applied: Vec<Obj> = archforge_uml::applications::applied_to(st, new).into_iter().map(|(_, i)| i).collect();
+    assert_eq!(applied, [obj(st, &order)], "the stereotype carried with its values");
+    assert!(st.is_alive(obj(st, &link)), "the note's link stays");
+    assert_eq!(st.get(obj(st, &link), edge::TARGET).unwrap(), Value::Ref(line));
+    let after = state(&s);
+    step(&mut s, "edit.undo");
+    assert_eq!(state(&s), before, "the original back by its identity, with its comments, links, labels and geometry");
+    step(&mut s, "edit.redo");
+    assert_eq!(state(&s), after, "the same import by the same id");
+}
+
+/// A commit check for the test alone: it keeps no change.
+fn keeps_nothing(_: &Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
+    Err(archforge_engine::CommandError::new("nothing is kept"))
+}
+
+/// A conversion the commit check refuses leaves nothing: the model, its history and the selection
+/// as they were.
+#[test]
+fn a_conversion_the_commit_check_refuses_leaves_nothing() {
+    let (mut s, m) = model();
+    drawn(&mut s, &m);
+    remove(&mut s, &[&m.import, &m.merge]);
+    let mut specs = archforge_engine::cmd::edit::specs();
+    specs.extend(archforge_uml::relations::specs());
+    let checked = archforge_engine::Registry::with_commit_check(specs, keeps_nothing).unwrap();
+    let mut s = Session::with_view(checked, read_back(&s), 1, Options::default(), ProjectView::new(ALONE));
+    let token = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    let selected = s.view().selection.clone();
+    let (key, reason, message) = apply_refused(&mut s, &m.dependency, to("package_merge"), token);
+    assert_eq!((key, reason, message.as_str()), (None, None, "nothing is kept"));
+    assert_eq!(s.view().selection, selected, "the selection as it was");
+}
+
+/// A token whose preview is no longer what the conversion does is refused under `token` as
+/// ReviewRequired, nothing changed and nothing recomputed in its place: after a rename the
+/// preview lists, and for a token of another history. An edit the preview does not list leaves
+/// the token good.
+#[test]
+fn a_stale_token_is_refused_as_review_required() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let more = to("package_import");
+    let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": m.dependency, "name": "Rates" }));
+    let said = "the preview this token was read with is not what converting the relationship does now: the model changed what it says, or the token is another session's; preview it again and review that";
+    let review = (Some("token".to_string()), Some(Reason::ReviewRequired), said.to_string());
+    assert_eq!(apply_refused(&mut s, &m.dependency, more.clone(), token), review, "renamed since");
+    let mut token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+    token["history"] = json!(token["history"].as_u64().unwrap() + 1);
+    assert_eq!(apply_refused(&mut s, &m.dependency, more.clone(), token.clone()), review, "another history");
+    token["history"] = json!(s.token().history);
+    run(&mut s, "uml.package.add", json!({ "name": "Elsewhere" }));
+    let p = json!({ "relationship": m.dependency, "target_kind": "package_import", "visibility": "public", "token": token });
+    assert!(s.execute("uml.relationship.convert.apply", &p).is_ok(), "an edit the preview does not list");
+}
+
+/// A preview that reuses an existing relationship of the new kind, the only one or one chosen, is
+/// refused at apply under `survivor`, typed, with nothing changed and no new one made beside it.
+#[test]
+fn a_preview_that_reuses_a_survivor_is_refused_at_apply() {
+    let (mut s, m) = model();
+    for more in [to("package_import"), json!({ "target_kind": "package_import", "visibility": "public", "survivor": m.import })] {
+        let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+        let (key, reason, message) = apply_refused(&mut s, &m.dependency, more, token);
+        assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::SurvivorReuseUnavailable)));
+        assert_eq!(message, format!("reusing {} in the relationship's place is not available yet; nothing was changed", m.import));
+    }
 }

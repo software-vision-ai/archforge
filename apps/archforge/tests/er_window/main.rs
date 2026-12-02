@@ -1626,6 +1626,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::StaleChoice { candidates: Box::new([]) },
         Reason::StaleChoice { candidates: Box::new(["uses".into()]) },
         Reason::SurvivorNeeded { candidates: Box::new(["uses".into()]) },
+        Reason::ReviewRequired,
+        Reason::SurvivorReuseUnavailable,
         merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 0),
         merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 3),
         merge_violation("merge.general.C2", &["Sales::Orders", "Sales"], 0),
