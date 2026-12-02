@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use archforge_mof::rows::Rows;
-use archforge_notations::differences::{Area, ChangeKind, Difference};
+use archforge_notations::differences::{Area, ChangeKind, Converted, Difference};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
@@ -851,6 +851,19 @@ pub(crate) fn path_words(d: &Difference) -> String {
     if d.area == Area::Skill { tr("Skills") } else { d.path.join(" / ") }
 }
 
+/// A relationship that became another kind (402-M), as its row says it: "Dependency Sales → Shared
+/// became Package import «import»", each kind in the words of its notation of `uis`, and the
+/// keyword its line writes now, never translated, after the kind it became.
+#[rustfmt::skip]
+fn became(uis: &[&'static dyn crate::notation_ui::NotationUi], universe: &archforge_mof::Universe, d: &Difference, was: &Converted, name: &str) -> String {
+    let kind = |class, by| crate::model_words::kind_label_by(uis, universe, class, by);
+    let (from, to) = (kind(was.class, was.worded_by), kind(d.class, was.now_worded_by));
+    match &was.keyword {
+        Some(keyword) => fmt(&tr("{was} {name} became {now} {keyword}"), &[("was", &from), ("name", name), ("now", &to), ("keyword", keyword)]),
+        None => fmt(&tr("{was} {name} became {now}"), &[("was", &from), ("name", name), ("now", &to)]),
+    }
+}
+
 /// One change in `area`, registered as `id`: its name, where it is, and a letter for what happened
 /// to it; `live` makes it open the element in the centre and marks the open one as selected.
 /// Nothing further out of sight than the next row is laid out, and only what shows is registered:
@@ -860,6 +873,10 @@ pub(crate) fn change_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, area: Re
         return;
     }
     let name = d.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed"));
+    let name = match (&d.converted, shell.session.as_ref()) {
+        (Some(was), Some(session)) => became(shell.notation_uis, session.doc().universe(), d, was, &name),
+        _ => name,
+    };
     let (what, ink, tint) = kind_look(d.kind, p);
     let path = path_words(d);
     let selected = live && shell.versions.element.as_ref().is_some_and(|o| o.row.id == d.id);

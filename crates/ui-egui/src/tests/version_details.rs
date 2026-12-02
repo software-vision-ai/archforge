@@ -8,7 +8,7 @@ use super::*;
 use crate::version_details::compare::results::{Failure, Held, Key, Origin, failure};
 use crate::versions::Compared;
 use archforge_notations::differences::{
-    Area, CardField, CardList, CardLists, ChangeKind, Difference, ElementCard, ElementSides, ListKind, ListRow, Named,
+    Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named,
 };
 
 const VIEW: &str = "workspace.version-details.view";
@@ -1140,6 +1140,31 @@ fn two_rows_of_one_element_open_it_once() {
         open_change(h, "old");
         assert_eq!(h.query_all_by_label_contains(", selected").count(), 2, "both rows are the element");
         assert!(painted_has(h, "Added"), "the sides say Added, the row Removed: {:?}", painted(h));
+    });
+}
+
+/// A relationship that became another kind is said on its row as both kinds and the keyword its
+/// line writes now, never translated, after its name; one whose line writes none ends with its
+/// kind. In German too.
+#[test]
+fn a_conversion_is_said_on_its_row_as_both_kinds() {
+    in_both(|h, host| {
+        before_and_after(h, host);
+        let (row, key) = (h.state().versions.changes[0].clone(), h.state().versions.compared.clone().unwrap());
+        let was = Converted { from: Uuid([7; 16]), class: archforge_mof::toy::PACKAGE, worded_by: None, now_worded_by: None, keyword: None };
+        let row = Difference { class: archforge_mof::toy::CLASS, kind: ChangeKind::Changed, name: Some("a → b".into()), ..row };
+        let plain = Difference { id: Uuid([8; 16]), converted: Some(was.clone()), ..row.clone() };
+        let keyed = Difference { id: Uuid([9; 16]), converted: Some(Converted { keyword: Some("«k»".into()), ..was }), ..row };
+        crate::versions::settle_changes(h.state_mut(), key, Ok(vec![plain, keyed]));
+        let mut said = |language: &str, became: &str| {
+            h.state_mut().state.language = language.into();
+            h.run_steps(2);
+            h.query_all_by_label_contains(became).filter_map(|n| n.accesskit_node().label()).collect::<Vec<_>>()
+        };
+        let english = ["Package a → b became Class, Commerce platform, Changed", "Package a → b became Class «k», Commerce platform, Changed"];
+        assert_eq!(said("en", " became "), english);
+        assert_eq!(said("de", " wurde zu ").len(), 2, "in German");
+        said("en", " became ");
     });
 }
 

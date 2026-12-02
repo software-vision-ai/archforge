@@ -549,6 +549,8 @@ plural		{n} value changed	{n} Wert geändert|{n} Werte geändert
 str		The cards show no difference	Die Karten zeigen keinen Unterschied
 str		The name changed from {from} to {to}.	Der Name hat sich von {from} zu {to} geändert.
 str		The kind changed from {from} to {to}.	Die Art hat sich von {from} zu {to} geändert.
+str		{was} {name} became {now}	{was} {name} wurde zu {now}
+str		{was} {name} became {now} {keyword}	{was} {name} wurde zu {now} {keyword}
 str		{property} changed from {from} to {to}.	{property} hat sich von {from} zu {to} geändert.
 str		{property} is only on the Before side.	{property} ist nur auf der Seite Vorher vorhanden.
 str		{property} is only on the After side.	{property} ist nur auf der Seite Nachher vorhanden.

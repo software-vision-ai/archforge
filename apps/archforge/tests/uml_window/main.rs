@@ -1978,6 +1978,7 @@ fn found(n: u8) -> archforge_notations::differences::Difference {
         kind: ChangeKind::Changed,
         name: None,
         path: vec![],
+        converted: None,
     }
 }
 
