@@ -2,9 +2,10 @@
 //! diagram, and the notations the project holds, each a [`Notation`] that answers for its own
 //! diagram kinds and for the elements of its metamodel. The diagram commands and the skill
 //! commands ask the view; the view asks the notation that owns a diagram's kind or an element's
-//! class. The shared commands here select, remove and describe elements of any notation.
+//! class. The shared commands here select, remove and describe elements of any notation. The view
+//! also keeps the preview tokens applied in this session ([`Spent`]), never saved.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use archforge_core::skills::SkillHost;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
@@ -295,19 +296,60 @@ impl Standing {
     }
 }
 
-/// The view of a project: the selection and the open diagram, which undo never touches, and the
-/// notations the project holds, which answer for their diagrams and elements.
+/// How many preview tokens a session keeps as applied ([`Spent`]): the 65th applied forgets the
+/// earliest.
+pub const SPENT_TOKENS: usize = 64;
+
+/// A preview token an apply used, with the ids its result mapped: the element it replaced and the
+/// one it made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpentToken {
+    /// The token, as the command that took it writes it.
+    pub token: Box<str>,
+    /// The id of the element the apply replaced.
+    pub old: Box<str>,
+    /// The id of the element it made in its place.
+    pub new: Box<str>,
+}
+
+/// The preview tokens applied in a session, each usable once (402-L1b): the last [`SPENT_TOKENS`],
+/// so a retry of one is answered with the earlier result instead of applied twice. Kept with the
+/// view, which undo never touches, so undoing an apply leaves its token spent; a project opened
+/// again starts with none, and none is ever saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spent(VecDeque<SpentToken>);
+
+impl Spent {
+    /// Keeps `spent` as applied, forgetting the earliest once [`SPENT_TOKENS`] are kept.
+    pub fn record(&mut self, spent: SpentToken) {
+        if self.0.len() >= SPENT_TOKENS {
+            self.0.pop_front();
+        }
+        self.0.push_back(spent);
+    }
+
+    /// The apply that used `token`, when one of those kept did.
+    pub fn find(&self, token: &str) -> Option<&SpentToken> {
+        self.0.iter().find(|s| &*s.token == token)
+    }
+}
+
+/// The view of a project: the selection and the open diagram, which undo never touches, the
+/// preview tokens applied in this session, and the notations the project holds, which answer for
+/// their diagrams and elements.
 #[derive(Clone, Default)]
 pub struct ProjectView {
     pub selection: Vec<Obj>,
     pub open_diagram: Option<Obj>,
+    /// The preview tokens applied in this session, each usable once.
+    pub spent: Spent,
     notations: &'static [&'static dyn Notation],
 }
 
 impl ProjectView {
-    /// A view of a project holding `notations`.
+    /// A view of a project holding `notations`, with no token spent.
     pub fn new(notations: &'static [&'static dyn Notation]) -> ProjectView {
-        ProjectView { selection: Vec::new(), open_diagram: None, notations }
+        ProjectView { selection: Vec::new(), open_diagram: None, spent: Spent::default(), notations }
     }
 
     /// The notations the project holds.
@@ -376,8 +418,12 @@ impl ProjectView {
 }
 
 impl PartialEq for ProjectView {
+    /// Equal when the selection, the open diagram, the tokens spent and the notations are.
     fn eq(&self, other: &ProjectView) -> bool {
-        self.selection == other.selection && self.open_diagram == other.open_diagram && std::ptr::eq(self.notations, other.notations)
+        self.selection == other.selection
+            && self.open_diagram == other.open_diagram
+            && self.spent == other.spent
+            && std::ptr::eq(self.notations, other.notations)
     }
 }
 
@@ -387,6 +433,7 @@ impl std::fmt::Debug for ProjectView {
         f.debug_struct("ProjectView")
             .field("selection", &self.selection)
             .field("open_diagram", &self.open_diagram)
+            .field("spent", &self.spent)
             .field("notations", &names)
             .finish()
     }

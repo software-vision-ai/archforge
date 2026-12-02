@@ -46,11 +46,17 @@
 //! comments, references, stereotype applications and lines moved onto it, and the original
 //! retired, as one undo step. A preview that reuses a survivor is refused until reusing one is
 //! applied (402-L2).
+//!
+//! A token is applied once (AR-713): each preview numbers its own, and an apply keeps the token it
+//! used in the session's view, the last [`SPENT_TOKENS`](archforge_diagram::SPENT_TOKENS) of them,
+//! so a retry is refused with the earlier result's ids and nothing applied twice, also after Undo;
+//! a token without a preview's parts is refused as no preview's. Nothing of it is saved.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use archforge_diagram::{DiagramView, ProjectView, diagram, edge, label};
+use archforge_diagram::{DiagramView, ProjectView, SpentToken, diagram, edge, label};
 use archforge_engine::{CommandError, Ctx, End, Params, Reason, Revision};
 use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
@@ -710,17 +716,54 @@ pub(crate) fn digest(body: &Json) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// The number the next preview gives its token, so no two previews of a run share one, not even
+/// the same preview read again after an Undo brought its revision back.
+static PREVIEWS: AtomicU64 = AtomicU64::new(1);
+
 /// `uml.relationship.convert.preview`: what converting the relationship to `target_kind` would do
-/// ([`body`]), with its `token`: the `history` and `revision` the call read and the preview's
-/// [`digest`]. A query: nothing changes, and no undo step is kept.
+/// ([`body`]), with its `token`: the `history` and `revision` the call read, the preview's own
+/// number and its [`digest`]. A query: nothing changes, and no undo step is kept.
 pub(crate) fn preview(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     let (mut out, _) = body(ctx.doc, &*ctx.view, p)?;
     let at = ctx.revision();
-    let token = json!({ "history": at.history, "revision": at.revision, "digest": digest(&out) });
+    let number = PREVIEWS.fetch_add(1, Ordering::Relaxed);
+    let token = json!({ "history": at.history, "revision": at.revision, "preview": number, "digest": digest(&out) });
     if let Some(fields) = out.as_object_mut() {
         fields.insert("token".to_string(), token);
     }
     Ok(out)
+}
+
+/// A preview's token as an apply takes it: the history it was read in, its digest, and the text
+/// the session keeps it spent by once applied.
+struct Token<'a> {
+    history: u64,
+    digest: &'a str,
+    spent_as: String,
+}
+
+/// The token under `token`, refused there, typed as [`Reason::PreviewTokenMissing`], when it
+/// lacks the history, the preview's number or the digest a preview gives it.
+fn token_of(p: &Params) -> Result<Token<'_>, CommandError> {
+    let token = p.get("token");
+    let part = |key: &str| token.and_then(|t| t.get(key));
+    let (history, number) = (part("history").and_then(Json::as_u64), part("preview").and_then(Json::as_u64));
+    let (Some(history), Some(number), Some(digest)) = (history, number, part("digest").and_then(Json::as_str)) else {
+        let said = "the token is no preview's: it lacks the history, the preview's number or the digest a preview gives; preview the conversion and apply it with that preview's token";
+        return Err(refuse("token", said).because(Reason::PreviewTokenMissing));
+    };
+    Ok(Token { history, digest, spent_as: format!("{history}:{number}:{digest}") })
+}
+
+/// Refuses under `token`, typed as [`Reason::PreviewSpent`] with the ids the earlier result
+/// mapped, a token an apply in this session used already: nothing is applied again.
+fn check_unspent(view: &ProjectView, token: &Token<'_>) -> Result<(), CommandError> {
+    let Some(earlier) = view.spent.find(&token.spent_as) else { return Ok(()) };
+    let (old, new) = (earlier.old.clone(), earlier.new.clone());
+    let said = format!(
+        "this token was applied already, {old} becoming {new}; a token is applied once, so nothing was changed; preview again to convert once more"
+    );
+    Err(refuse("token", said).because(Reason::PreviewSpent { old, new }))
 }
 
 /// Refuses under `token`, typed as [`Reason::ReviewRequired`], a token that is not the one the
@@ -728,11 +771,8 @@ pub(crate) fn preview(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
 /// or an earlier opening's is, or with another digest, as the model changed what the preview says
 /// since it was read. Its revision alone does not refuse it, as an edit elsewhere changes nothing
 /// it says. Never recomputed and applied in its place: the caller previews again and reviews that.
-fn check_token(at: Revision, p: &Params, preview: &Json) -> Result<(), CommandError> {
-    let token = p.get("token");
-    let history = token.and_then(|t| t.get("history")).and_then(Json::as_u64);
-    let given = token.and_then(|t| t.get("digest")).and_then(Json::as_str);
-    if history == Some(at.history) && given == Some(digest(preview).as_str()) {
+fn check_token(at: Revision, token: &Token<'_>, preview: &Json) -> Result<(), CommandError> {
+    if token.history == at.history && token.digest == digest(preview) {
         return Ok(());
     }
     let said = "the preview this token was read with is not what converting the relationship does now: the model changed what it says, or the token is another session's; preview it again and review that";
@@ -784,8 +824,10 @@ fn carry(store: &mut Store, plan: &Plan, new: Obj) -> Result<(), CommandError> {
 }
 
 /// `uml.relationship.convert.apply`: the conversion a preview lists, applied as one undo step
-/// (AR-712). The preview is recomputed from the same parameters and its token checked
-/// ([`check_token`]) before anything changes, so only what was reviewed is applied. The new
+/// (AR-712). A token without a preview's parts ([`token_of`]) or applied already in this session
+/// ([`check_unspent`]) is refused first. The preview is recomputed from the same parameters and its
+/// token checked ([`check_token`]) before anything changes, so only what was reviewed is applied,
+/// and once applied the token is kept spent with the ids the answer maps (AR-713). The new
 /// relationship is made with a fresh id, held as its kind has it; the original's comments,
 /// references, stereotype applications and lines pass to it ([`carry`]); and the original is
 /// retired as `element.remove` removes it. A preview that reuses a survivor is refused under
@@ -793,8 +835,10 @@ fn carry(store: &mut Store, plan: &Plan, new: Obj) -> Result<(), CommandError> {
 /// relationship is selected, and the answer gives its id and the mapping of the old id to it. Any
 /// refusal, or the commit check's, leaves the model and its history as they were.
 pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
+    let token = token_of(p)?;
+    check_unspent(ctx.view, &token)?;
     let (preview, plan) = body(ctx.doc, &*ctx.view, p)?;
-    check_token(ctx.revision(), p, &preview)?;
+    check_token(ctx.revision(), &token, &preview)?;
     if let Some(s) = plan.survivor {
         let said = format!("reusing {} in the relationship's place is not available yet; nothing was changed", uuid_of(ctx.doc, s)?);
         return Err(refuse("survivor", said).because(Reason::SurvivorReuseUnavailable));
@@ -810,5 +854,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     crate::commands::remove_elements(store, &[plan.original])?;
     ctx.view.selection = vec![new];
     let id = uuid_of(ctx.doc, new)?;
+    let spent = SpentToken { token: token.spent_as.into(), old: old.as_str().into(), new: id.as_str().into() };
+    ctx.view.spent.record(spent);
     Ok(json!({ "id": id, "kind": preview["target_kind"], "mapping": { "old": old, "new": id } }))
 }

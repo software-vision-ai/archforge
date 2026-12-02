@@ -210,7 +210,7 @@ drawn from owning the result; the same kind refused as `Reason::SameKind`, a cla
 kind refused, a merge checked by `package_relationships::merge_problem` and otherwise `notFullyVerified` with
 `package_relationships::unchecked_finding`; it answers the `ends` with their old and new roles, the `final` fields, the
 fields `removed` with their values, the `losses` by code and fixed sentence, the `validation`, and a `token` of the
-history, the revision and `convert::digest` of the rest, which applying it recomputes; and its `appearances` (AR-709,
+history, the revision, the preview's own number and `convert::digest` of the rest, which applying it recomputes; and its `appearances` (AR-709,
 `convert::appearance`, which also takes the survivor 402-K3 chooses, and `convert::appearances_json`): per diagram with its
 owning path, the original's line kept with its route, style and the labels the new kind has, a label of a slot only the old
 kind has removed with its offset and text and one neither kind has refused as `Reason::InvalidLabelSlot`, a survivor's line
@@ -232,6 +232,9 @@ the new relationship made with a fresh id through `relations::new_dependency`, `
 `new_merge` (which `.add` makes its own with too), the original's comments, references, stereotype applications and lines
 moved onto it, and the original removed through `commands::remove_elements`, in one undo step, the new one selected and
 `mapping` giving the old id and the new; a preview that reuses a survivor refused as `Reason::SurvivorReuseUnavailable`;
+the token applied once (AR-713): kept with the old and new ids in the view's `archforge_diagram::Spent`, the last 64,
+never saved, a retry refused as `Reason::PreviewSpent` with those ids before anything is recomputed, and a token without
+a preview's history, number or digest refused as `Reason::PreviewTokenMissing`;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed

@@ -553,6 +553,13 @@ pub enum Reason {
     /// place, which applying does not do yet (AR-712, until 402-L2): nothing is changed, and no
     /// new relationship is made beside it instead.
     SurvivorReuseUnavailable,
+    /// A conversion applied with a preview token an apply in this session used already (AR-713):
+    /// a token is used once, so a retry is answered with the earlier result, `old` the id of the
+    /// relationship it replaced and `new` the one it made, and nothing is applied again.
+    PreviewSpent { old: Box<str>, new: Box<str> },
+    /// A conversion applied with a `token` that is no preview's (AR-713): it lacks the history, the
+    /// preview's number or the digest a preview gives, so nothing tells what was reviewed.
+    PreviewTokenMissing,
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

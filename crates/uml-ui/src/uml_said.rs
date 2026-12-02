@@ -174,6 +174,9 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         // of the new kind, which applying does not do yet (AR-712).
         Reason::ReviewRequired => review_required(),
         Reason::SurvivorReuseUnavailable => reuse_unavailable(),
+        // A conversion's token applied already, or none a preview gave (AR-713).
+        Reason::PreviewSpent { .. } => preview_spent(),
+        Reason::PreviewTokenMissing => tr("This conversion has no review to apply. Review it first, then apply it; nothing was changed."),
         // Several relationships of the new kind a conversion could reuse, none chosen (AR-711).
         Reason::SurvivorNeeded { .. } => survivor_needed(),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
@@ -503,6 +506,12 @@ fn review_required() -> String {
 #[rustfmt::skip]
 fn reuse_unavailable() -> String {
     tr("This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.")
+}
+
+/// The words for a conversion applied with a token an apply used already (AR-713).
+#[rustfmt::skip]
+fn preview_spent() -> String {
+    tr("This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.")
 }
 
 /// The words for a conversion refused over a stereotype the relationship chosen in its place
