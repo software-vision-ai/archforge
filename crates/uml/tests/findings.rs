@@ -537,8 +537,8 @@ fn as_listed(s: &mut Session<Store, ProjectView>, package: &str) -> (Vec<(Json, 
 /// Historical isolation on a model made through the commands (400-16): Sales imports Shared and
 /// Billing, each holding an Order, and its listing names the two Orders left out; Billing's import
 /// removed, it names none. A read-only session over the version saved before the removal still
-/// lists both imports and both findings, at its own revision, and the working session's listing
-/// stays its own.
+/// lists both imports and both findings, at its own revision, as does a second one over the same
+/// version at its own, and the working session's listing stays its own.
 #[test]
 fn an_earlier_versions_session_lists_its_own_imports_and_findings_at_its_own_revision() {
     let mut st = bare();
@@ -561,12 +561,18 @@ fn an_earlier_versions_session_lists_its_own_imports_and_findings_at_its_own_rev
     made(&mut s, "element.remove", json!({ "ids": [imports[1]] }));
     let now = (vec![], vec![imports[0].clone()]);
     assert_eq!(as_listed(&mut s, &sales), now, "Billing's import and its findings gone");
-    let mut st = bare();
-    archforge_mof::rows::restore(&mut st, &then, &tables().0, &tables().1).unwrap();
-    let mut earlier = over(st);
-    earlier.set_read_only(true).unwrap();
-    assert_ne!(revision(&earlier), revision(&s), "a history of its own");
-    let distinguishable = (json!("ns.members-distinguishable"), revision(&earlier));
-    assert_eq!(as_listed(&mut earlier, &sales), (vec![distinguishable.clone(), distinguishable], imports), "the version's own");
+    let version = || {
+        let mut st = bare();
+        archforge_mof::rows::restore(&mut st, &then, &tables().0, &tables().1).unwrap();
+        let mut earlier = over(st);
+        earlier.set_read_only(true).unwrap();
+        earlier
+    };
+    // Two sessions over the version, each at the same revision of a history of its own.
+    for mut earlier in [version(), version()] {
+        assert_ne!(revision(&earlier), revision(&s), "a history of its own");
+        let distinguishable = (json!("ns.members-distinguishable"), revision(&earlier));
+        assert_eq!(as_listed(&mut earlier, &sales), (vec![distinguishable.clone(), distinguishable], imports.clone()), "the version's own");
+    }
     assert_eq!(as_listed(&mut s, &sales), now, "the working session's own");
 }
