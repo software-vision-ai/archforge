@@ -28,7 +28,7 @@
 //! package removed; a cycle that converges and one left unresolved; ElementImport precedence over
 //! an import made by command. Undo and Redo give back each point exactly, and each point saved as
 //! rows and opened again holds the same.
-#![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{RouteEdge, RouteKind};
