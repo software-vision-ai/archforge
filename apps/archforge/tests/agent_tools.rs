@@ -343,14 +343,15 @@ fn the_dependency_tool_lists_its_diagram_and_nodes() {
 
 /// `uml.relationship.convert.preview` is listed to agents as `uml_relationship_convert_preview`
 /// (AR-708): the relationship and the kind it would become, one of the three, required, and the
-/// visibility, public or private, optional, as only an import takes it; a read-only query, which
-/// changes nothing.
+/// visibility, public or private, optional, as only an import takes it; the survivor to reuse and an
+/// import survivor's final visibility, public or private, optional (AR-711); a read-only query,
+/// which changes nothing.
 #[test]
 fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
     let all = infos().unwrap();
     let info = all.iter().find(|c| c["id"] == "uml.relationship.convert.preview").expect("in the command table");
     let keys: Vec<&str> = info["params"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap()).collect();
-    assert_eq!(keys, ["relationship", "target_kind", "visibility"]);
+    assert_eq!(keys, ["relationship", "target_kind", "visibility", "survivor", "final_visibility"]);
     let catalog = archforge_mcp::Catalog::new(&all, false);
     let list = catalog.list();
     let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_relationship_convert_preview").expect("listed as a tool");
@@ -358,6 +359,8 @@ fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
     assert_eq!(schema["required"], json!(["relationship", "target_kind"]));
     assert_eq!(schema["properties"]["target_kind"]["enum"], json!(["dependency", "package_import", "package_merge"]));
     assert_eq!(schema["properties"]["visibility"]["enum"], json!(["public", "private"]));
+    assert_eq!(schema["properties"]["survivor"]["type"], "string");
+    assert_eq!(schema["properties"]["final_visibility"]["enum"], json!(["public", "private"]));
     assert_eq!(tool["annotations"]["readOnlyHint"], true, "a query");
 }
 
