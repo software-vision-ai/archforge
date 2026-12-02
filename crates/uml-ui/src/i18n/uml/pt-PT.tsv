@@ -543,6 +543,36 @@ str		Choose the kind it becomes.	Escolha o tipo que passará a ter.
 str		Applying a conversion is not available yet.	Aplicar uma conversão ainda não está disponível.
 str		Apply conversion	Aplicar conversão
 str		Cancel conversion	Cancelar conversão
+str		Review existing relationship	Rever a relação existente
+str		Existing relationship	Relação existente
+str		Choose the existing relationship to reuse.	Escolha a relação existente a reutilizar.
+str		Existing values	Valores existentes
+str		{field}: {existing} · requested conversion: {requested}	{field}: {existing} · conversão pedida: {requested}
+str		Final visibility	Visibilidade final
+str		Reuse the existing relationship {relationship}.	Reutilizar a relação existente {relationship}.
+str		Remove the original relationship {relationship}.	Remover a relação original {relationship}.
+str		{field} changes: {existing} → {final}.	{field} muda: {existing} → {final}.
+str		{field} stays {value}.	{field} mantém-se {value}.
+str		Eligible imported members may be exposed onward.	Os membros importados elegíveis podem ser passados adiante.
+str		Imported members are no longer exposed onward.	Os membros importados deixam de ser passados adiante.
+str		The existing import's onward visibility is unchanged.	A passagem pela importação existente mantém-se inalterada.
+str		none	nenhum
+str		No diagram shows the relationship.	Nenhum diagrama mostra a relação.
+str		Both lines are present: the original's is kept with its layout, and the existing one's removed.	Ambas as linhas estão presentes: a original mantém-se com a sua disposição e a existente é removida.
+str		The original's line is kept with its layout.	A linha original mantém-se com a sua disposição.
+str		Only the existing relationship's line is present; it stays as it is.	Só está presente a linha da relação existente; fica como está.
+str		Lines: {before} before, {after} after.	Linhas: {before} antes, {after} depois.
+str		Label removed: {text}	Etiqueta removida: {text}
+str		Comments and references	Comentários e referências
+str		Comment moved: {body}	Comentário movido: {body}
+str		{field} of {referrer} lists the existing relationship already; its reference to the original is removed.	{field} de {referrer} já inclui a relação existente; a sua referência à original é removida.
+str		{field} of {referrer} is redirected to the result.	{field} de {referrer} é redirecionado para o resultado.
+str		Stereotype {name} is carried over.	O estereótipo {name} é mantido.
+str		Stereotype {name} joins the existing relationship's own.	O estereótipo {name} junta-se ao da relação existente.
+str		Reuse existing and remove original	Reutilizar a existente e remover a original
+plural		Diagram appearances · {n} diagram	Aparições em diagramas · {n} diagrama|Aparições em diagramas · {n} diagramas
+plural		{n} note link moves to the kept line.	{n} ligação de nota passa para a linha mantida.|{n} ligações de nota passam para a linha mantida.
+plural		{n} note link is removed: its note is linked to the kept line already.	{n} ligação de nota é removida: a sua nota já está ligada à linha mantida.|{n} ligações de nota são removidas: as suas notas já estão ligadas à linha mantida.
 str		Composition	Composição
 str		Aggregation	Agregação
 str		Association	Associação

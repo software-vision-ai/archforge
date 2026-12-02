@@ -2618,6 +2618,83 @@ fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
     }
 }
 
+/// The conversion review (402-N2) says what the preview lists as it lists it: each diagram with
+/// its owning path, read from the model when the diagram is there and from the preview when not,
+/// which lines it shows and what becomes of them, its lines before and after, each label removed
+/// by its text or, with none, its slot, and the note links moved and removed; that no diagram
+/// shows it; only the comments moved from the original, each reference redirected or already
+/// held by the survivor, named or by its id, and each stereotype carried or joined; and a
+/// survivor's values against those requested, each change or each value kept, and what an
+/// import's visibility does onward, a merge reused having none.
+#[test]
+fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
+    use crate::uml_convert::{appearances, effects, references, values};
+    use serde_json::json;
+    let mut tc = context();
+    let sales = run(&mut tc, "uml.package.add", json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap().to_string();
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let overview = run(&mut tc, "diagram.add", json!({ "kind": kind, "element": sales, "name": "Sales overview" })).unwrap()["id"].clone();
+    let store = tc.session.as_ref().unwrap().doc();
+    let link = json!({ "link": "l", "note": "n" });
+    let body = json!({ "appearances": [
+        { "diagram": overview, "name": "Sales overview", "path": "Commerce platform::Sales", "kept": { "id": "e" }, "survivor_line": "s",
+          "before": 2, "after": 1, "removed_labels": [{ "kind": "name", "text": "Pricing lookup" }, { "kind": "name", "text": "" }],
+          "redirected_links": [link, link], "removed_links": [link] },
+        { "diagram": "gone", "name": "Shared overview", "path": "Commerce platform::Shared", "kept": { "id": "e" }, "survivor_line": null,
+          "before": 1, "after": 1, "removed_labels": [], "redirected_links": [link], "removed_links": [link, link] },
+        { "diagram": "gone", "name": "Loose", "path": null, "kept": null, "survivor_line": "s", "before": 1, "after": 1 },
+    ] });
+    let both = "Sales overview · Commerce platform › Sales\nBoth lines are present: the original's is kept with its layout, and the existing one's removed.\nLines: 2 before, 1 after.\nLabel removed: Pricing lookup\nLabel removed: name\n2 note links move to the kept line.\n1 note link is removed: its note is linked to the kept line already.";
+    let original = "Shared overview · Commerce platform::Shared\nThe original's line is kept with its layout.\nLines: 1 before, 1 after.\n1 note link moves to the kept line.\n2 note links are removed: their notes are linked to the kept line already.";
+    let survivor = "Loose\nOnly the existing relationship's line is present; it stays as it is.\nLines: 1 before, 1 after.";
+    assert_eq!(appearances(store, &body), [both, original, survivor]);
+    assert_eq!(appearances(store, &json!({ "appearances": [] })), ["No diagram shows the relationship."]);
+    let refs = json!({
+        "comments": [{ "body": "Kept as it is", "from": "survivor" }, { "body": "Looked up nightly", "from": "original" }],
+        "references": [{ "referrer": sales, "field": "constrainedElement", "joins_survivor": false }, { "referrer": "x-1", "field": "annotatedElement", "joins_survivor": true }],
+        "applications": [{ "name": "Audited", "joins": null }, { "name": "Traced", "joins": "a-1" }],
+    });
+    let said = [
+        "Comment moved: Looked up nightly",
+        "constrainedElement of Sales is redirected to the result.",
+        "annotatedElement of x-1 lists the existing relationship already; its reference to the original is removed.",
+        "Stereotype Audited is carried over.",
+        "Stereotype Traced joins the existing relationship's own.",
+    ];
+    assert_eq!(references(store, &refs), said);
+    let import = archforge_uml::PACKAGE_IMPORT;
+    let reused = |existing: &str, change: Option<&str>| {
+        let changes = change.map_or_else(Vec::new, |to| vec![json!({ "field": "visibility", "existing": existing, "final": to })]);
+        json!({ "existing": { "owner": "o", "visibility": existing }, "requested": { "visibility": "public" }, "changes": changes, "validation": {} })
+    };
+    let reuse = Some(["Pricing lookup", "Sales → Shared"]);
+    let head = ["Reuse the existing relationship Sales → Shared.", "Remove the original relationship Pricing lookup."];
+    let said = |more: [&str; 2]| head.into_iter().chain(more).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        effects(import, ["Sales", "Shared"], &reused("private", None), reuse),
+        said(["Visibility stays Private.", "The existing import's onward visibility is unchanged."])
+    );
+    assert_eq!(
+        effects(import, ["Sales", "Shared"], &reused("private", Some("public")), reuse),
+        said(["Visibility changes: Private → Public.", "Eligible imported members may be exposed onward."])
+    );
+    assert_eq!(
+        effects(import, ["Sales", "Shared"], &reused("public", Some("private")), reuse),
+        said(["Visibility changes: Public → Private.", "Imported members are no longer exposed onward."])
+    );
+    let merge = json!({ "existing": { "owner": "o" }, "changes": [], "validation": {} });
+    assert_eq!(effects(archforge_uml::PACKAGE_MERGE, ["Sales", "Shared"], &merge, reuse), head, "a merge reused: nothing onward");
+    assert_eq!(values(&reused("private", None)), ["Visibility: Private · requested conversion: Public"]);
+    let dependency = json!({ "existing": { "owner": "o", "name": "", "name_expression": "e-1", "visibility": null }, "requested": { "name": "", "visibility": "public" } });
+    assert_eq!(
+        values(&dependency),
+        ["Name: none · requested conversion: none", "Visibility: none · requested conversion: Public"],
+        "no name expression, which is an element"
+    );
+    let other = json!({ "existing": { "owner": "o", "count": 2 }, "requested": {} });
+    assert_eq!(values(&other), ["count: 2 · requested conversion: none"], "a value of no text as the preview writes it");
+}
+
 /// The conversion review (402-N1) says each field the preview removes in words, a name expression
 /// without its element's id, a field or a visibility it has no words for as the preview says it,
 /// or that none is removed; and while a version shows, Change kind is

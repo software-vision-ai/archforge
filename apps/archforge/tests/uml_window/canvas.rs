@@ -6203,7 +6203,7 @@ fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof:
 /// The open model changed by `edit` behind the commands' backs, as no command leaves it: it is
 /// saved to rows, changed and opened again, its view kept; ids made afterwards are minted at a later
 /// time than the harness's, so none repeats one.
-fn edited_by_hand(h: &mut Harness<'static, Shell>, edit: impl FnOnce(&mut archforge_mof::Store)) {
+pub(super) fn edited_by_hand(h: &mut Harness<'static, Shell>, edit: impl FnOnce(&mut archforge_mof::Store)) {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let old = h.state_mut().session.take().unwrap();
     let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();

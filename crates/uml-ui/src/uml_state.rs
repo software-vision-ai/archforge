@@ -86,6 +86,11 @@ pub mod menus {
     /// The conversion review's kind and an import's visibility (402-N1).
     pub const CONVERT_KIND: MenuId = uml("convert-kind");
     pub const CONVERT_VISIBILITY: MenuId = uml("convert-visibility");
+    /// The existing relationship a conversion reuses, and an import's final visibility (402-N2).
+    pub const CONVERT_SURVIVOR: MenuId = uml("convert-survivor");
+    pub const CONVERT_FINAL_VISIBILITY: MenuId = uml("convert-final-visibility");
+    /// Every menu of the conversion review's selects.
+    pub const CONVERT: [MenuId; 4] = [CONVERT_KIND, CONVERT_VISIBILITY, CONVERT_SURVIVOR, CONVERT_FINAL_VISIBILITY];
     /// A generalization set's Add member, and a generalization's sets' `+` (AR-129).
     pub const SET_MEMBER: MenuId = uml("set-member");
     pub const SET_JOIN: MenuId = uml("set-join");
@@ -291,7 +296,7 @@ impl NotationState for UmlState {
         }
         self.nary_remove = None;
         // The conversion review belongs to the relationship it was opened on (402-N1).
-        if self.convert.take().is_some() && menu.is_some_and(|m| m == menus::CONVERT_KIND || m == menus::CONVERT_VISIBILITY) {
+        if self.convert.take().is_some() && menu.is_some_and(|m| menus::CONVERT.contains(&m)) {
             *menu = None;
         }
     }

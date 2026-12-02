@@ -542,6 +542,36 @@ str		Choose the kind it becomes.	Choose the kind it becomes.
 str		Applying a conversion is not available yet.	Applying a conversion is not available yet.
 str		Apply conversion	Apply conversion
 str		Cancel conversion	Cancel conversion
+str		Review existing relationship	Review existing relationship
+str		Existing relationship	Existing relationship
+str		Choose the existing relationship to reuse.	Choose the existing relationship to reuse.
+str		Existing values	Existing values
+str		{field}: {existing} · requested conversion: {requested}	{field}: {existing} · requested conversion: {requested}
+str		Final visibility	Final visibility
+str		Reuse the existing relationship {relationship}.	Reuse the existing relationship {relationship}.
+str		Remove the original relationship {relationship}.	Remove the original relationship {relationship}.
+str		{field} changes: {existing} → {final}.	{field} changes: {existing} → {final}.
+str		{field} stays {value}.	{field} stays {value}.
+str		Eligible imported members may be exposed onward.	Eligible imported members may be exposed onward.
+str		Imported members are no longer exposed onward.	Imported members are no longer exposed onward.
+str		The existing import's onward visibility is unchanged.	The existing import's onward visibility is unchanged.
+str		none	none
+str		No diagram shows the relationship.	No diagram shows the relationship.
+str		Both lines are present: the original's is kept with its layout, and the existing one's removed.	Both lines are present: the original's is kept with its layout, and the existing one's removed.
+str		The original's line is kept with its layout.	The original's line is kept with its layout.
+str		Only the existing relationship's line is present; it stays as it is.	Only the existing relationship's line is present; it stays as it is.
+str		Lines: {before} before, {after} after.	Lines: {before} before, {after} after.
+str		Label removed: {text}	Label removed: {text}
+str		Comments and references	Comments and references
+str		Comment moved: {body}	Comment moved: {body}
+str		{field} of {referrer} lists the existing relationship already; its reference to the original is removed.	{field} of {referrer} lists the existing relationship already; its reference to the original is removed.
+str		{field} of {referrer} is redirected to the result.	{field} of {referrer} is redirected to the result.
+str		Stereotype {name} is carried over.	Stereotype {name} is carried over.
+str		Stereotype {name} joins the existing relationship's own.	Stereotype {name} joins the existing relationship's own.
+str		Reuse existing and remove original	Reuse existing and remove original
+plural		Diagram appearances · {n} diagram	Diagram appearances · {n} diagram|Diagram appearances · {n} diagrams
+plural		{n} note link moves to the kept line.	{n} note link moves to the kept line.|{n} note links move to the kept line.
+plural		{n} note link is removed: its note is linked to the kept line already.	{n} note link is removed: its note is linked to the kept line already.|{n} note links are removed: their notes are linked to the kept line already.
 str		Composition	Composition
 str		Aggregation	Aggregation
 str		Association	Association

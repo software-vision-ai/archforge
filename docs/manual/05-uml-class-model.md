@@ -1367,8 +1367,24 @@ shown. Applying the change is not available yet; the review says so beside its b
 conversion** or Escape closes it, and nothing in the model, its history or the selection has
 changed.
 
-<!-- picture: workspace-dependency-convert light | The review of Sales's dependency Pricing lookup on Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed its Name Pricing lookup and its Visibility Public, and beside Cancel and the faded Apply that applying a conversion is not available yet -->
+<!-- picture: workspace-dependency-convert light | The review of Sales's dependency Pricing lookup on Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed its Name Pricing lookup and its Visibility Public, under Diagram appearances that no diagram shows it, and beside Cancel and the faded Apply that applying a conversion is not available yet -->
 <!-- picture: workspace-dependency-convert-refused dark | The same review of Sales's dependency on Shared's CurrencyConverter: the Imported package reads Class · CurrencyConverter, Changes says the relationship stays as it is, and a refusal on its tint says that the imported end is a class, not a package of this model, and that a package import joins two packages -->
+
+When a relationship of the new kind joins the two packages in the same direction already, the
+review offers to reuse it in the dependency's place rather than make another, and its title reads
+**Review existing relationship**. When there are several, choose one under **Existing
+relationship**; none is chosen for you, and the review shows nothing more until you have. **Existing
+values** sets the existing relationship's own values beside the ones the change asked for. For an
+import, **Final visibility** starts at its own: kept, nothing about it changes, and the review says
+so; the other choice is listed under **Changes** as a change to the existing import, with what it
+does for the packages that import the importing one. **Diagram appearances** names every diagram
+that shows either line, with its path: which line it keeps, with its layout, how many lines it
+holds before and after, and any label or note link that goes. **Comments and references** lists the
+comments moved over from the dependency, the references that follow it and the stereotypes it
+carries. The button that applies it then reads **Reuse existing and remove original**.
+
+<!-- picture: workspace-dependency-convert-survivor light | The review of Pricing lookup with Sales's private import of Shared reused in its place: Review existing relationship, the Existing relationship Sales → Shared · Private, Visibility: Private · requested conversion: Public, the Final visibility Private, under Changes that the existing import is reused, Pricing lookup removed and Visibility stays Private, then Diagram appearances · 3 diagrams with Integration view, Sales overview and their lines before and after -->
+<!-- picture: workspace-dependency-convert-survivor-public dark | The same review with Public chosen as the Final visibility: under Changes, Visibility changes: Private → Public, and eligible imported members may be exposed onward -->
 
 ### What each line can join
 

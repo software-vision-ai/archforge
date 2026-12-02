@@ -543,6 +543,36 @@ str		Choose the kind it becomes.	请选择它要变成的类型。
 str		Applying a conversion is not available yet.	应用转换尚不可用。
 str		Apply conversion	应用转换
 str		Cancel conversion	取消转换
+str		Review existing relationship	审查现有关系
+str		Existing relationship	现有关系
+str		Choose the existing relationship to reuse.	请选择要重用的现有关系。
+str		Existing values	现有值
+str		{field}: {existing} · requested conversion: {requested}	{field}：{existing} · 转换请求：{requested}
+str		Final visibility	最终可见性
+str		Reuse the existing relationship {relationship}.	重用现有关系 {relationship}。
+str		Remove the original relationship {relationship}.	移除原关系 {relationship}。
+str		{field} changes: {existing} → {final}.	{field} 将改变：{existing} → {final}。
+str		{field} stays {value}.	{field} 保持为 {value}。
+str		Eligible imported members may be exposed onward.	符合条件的导入成员可能会继续向外公开。
+str		Imported members are no longer exposed onward.	导入的成员将不再继续向外公开。
+str		The existing import's onward visibility is unchanged.	现有导入的向外公开保持不变。
+str		none	无
+str		No diagram shows the relationship.	没有图显示该关系。
+str		Both lines are present: the original's is kept with its layout, and the existing one's removed.	两条连线都存在：保留原连线及其布局，移除现有关系的连线。
+str		The original's line is kept with its layout.	保留原连线及其布局。
+str		Only the existing relationship's line is present; it stays as it is.	只有现有关系的连线；它保持原样。
+str		Lines: {before} before, {after} after.	连线：之前 {before} 条，之后 {after} 条。
+str		Label removed: {text}	移除的标签：{text}
+str		Comments and references	注释和引用
+str		Comment moved: {body}	移动的注释：{body}
+str		{field} of {referrer} lists the existing relationship already; its reference to the original is removed.	{referrer} 的 {field} 已包含现有关系；其对原关系的引用将被移除。
+str		{field} of {referrer} is redirected to the result.	{referrer} 的 {field} 将重定向到结果。
+str		Stereotype {name} is carried over.	构造型 {name} 将被保留。
+str		Stereotype {name} joins the existing relationship's own.	构造型 {name} 将并入现有关系的同一构造型。
+str		Reuse existing and remove original	重用现有关系并移除原关系
+plural		Diagram appearances · {n} diagram	图中的表示 · {n} 个图
+plural		{n} note link moves to the kept line.	{n} 个注释链接移到保留的连线上。
+plural		{n} note link is removed: its note is linked to the kept line already.	{n} 个注释链接被移除：其注释已链接到保留的连线。
 str		Composition	组合
 str		Aggregation	聚合
 str		Association	关联
