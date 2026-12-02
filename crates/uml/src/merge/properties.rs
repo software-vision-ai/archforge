@@ -19,9 +19,9 @@
 //!   characteristics, those that differ settled by their rules: the general T5–T13 and these T3 and
 //!   T4 ([`fields`](super::fields)), C6 and T8 its type ([`types`](super::types)), C1 and C2 here,
 //!   T5 the derived unions it subsets and T7 its uniqueness. A characteristic no rule settles that
-//!   differs, such as a default value, an aggregation, a comment or a subset of a property whose
-//!   merge result is no derived union (owner, 2026-12-02), leaves the result unsettled, since no rule picks one: an unresolved finding
-//!   about all its properties. A reference is compared where T4 points it, an owned or other value
+//!   differs, such as a default value, an aggregation, a comment, whether it is a derived union, or
+//!   a subset of a property whose merge result is no derived union (owner, 2026-12-02), leaves the
+//!   result unsettled, since no rule picks one: an unresolved finding about all its properties. A reference is compared where T4 points it, an owned or other value
 //!   as an exact copy; an unordered list of either in any order, an ordered one in its order. Where
 //!   a property sits is no characteristic, and its constraints are none of its own.
 //! - T3–T7: read-only only when every property is, ordered when any is, a subset of every derived
@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use archforge_mof::{ClassId, Obj, PropId, Store, Universe, Uuid, Value};
 
 use super::classifiers::conforms;
-use super::fields::{Fields, own, unions};
+use super::fields::{Fields, Unions, own, unions};
 use super::general::{exact_copy, path, same_values, violation};
 use super::matching::MatchingError;
 use super::transformations::{Made, Target, Transformed};
@@ -51,11 +51,8 @@ use crate::{PROPERTY, constraint, feature, multiplicity_element, named_element, 
 /// The characteristics of a property a rule settles, each with those that subset or redefine it
 /// (its name, the same by matching, is compared too): its visibility, bounds, leaf, redefinitions and derived flag by the general
 /// T5–T13; its type by C6; static and unique by C1 and C2; read-only and ordered by T3 and T4. The
-/// derived unions it subsets are T5's too, apart from its other subsets ([`unsettled`]), and
-/// whether it is a derived union is settled as derived is: when any property is (owner,
-/// 2026-12-02).
-const RULED: [PropId; 12] = [
-    property::IS_DERIVED_UNION,
+/// derived unions it subsets are T5's too, apart from its other subsets ([`unsettled`]).
+const RULED: [PropId; 11] = [
     named_element::VISIBILITY,
     multiplicity_element::LOWER_VALUE,
     multiplicity_element::UPPER_VALUE,
@@ -156,7 +153,7 @@ pub fn unsettled(
     store: &Store,
     metatype: ClassId,
     properties: &[Obj],
-    (rewrites, unions): (&BTreeMap<Uuid, Target>, &BTreeMap<Uuid, bool>),
+    (rewrites, unions): (&BTreeMap<Uuid, Target>, &Unions),
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
     let universe = store.universe();
@@ -169,11 +166,12 @@ pub fn unsettled(
         let read = |o, evaluation: &mut Evaluation<'_>| -> Result<Vec<Value>, MatchingError> {
             let mut values = Vec::new();
             for value in if p.is_many() { store.list(o, prop)? } else { vec![store.get(o, prop)?] } {
+                // A subset of a derived union, or of a result unsettled on it, is T5's.
                 let union = match value.as_ref().filter(|_| prop == property::SUBSETTED_PROPERTY) {
                     Some(target) => derived_union(store, target, unions, evaluation)?,
-                    None => false,
+                    None => Some(false),
                 };
-                if !union {
+                if union == Some(false) {
                     values.push(value);
                 }
             }
@@ -210,13 +208,13 @@ pub fn unsettled(
 }
 
 /// Whether the property `o` is a derived union, as the property T5 reads a subset: as the merge
-/// result has it (owner, 2026-12-02), by `unions` for a result's source, else as authored. One
-/// unit.
-pub(super) fn derived_union(store: &Store, o: Obj, unions: &BTreeMap<Uuid, bool>, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+/// result has it (owner, 2026-12-02), by `unions` for a result's source, none when unsettled, else
+/// as authored. One unit.
+pub(super) fn derived_union(store: &Store, o: Obj, unions: &Unions, evaluation: &mut Evaluation<'_>) -> Result<Option<bool>, MatchingError> {
     evaluation.spend(1)?;
     Ok(match unions.get(&store.uuid(o)?) {
         Some(&union) => union,
-        None => store.get(o, property::IS_DERIVED_UNION)? == Value::Bool(true),
+        None => Some(store.get(o, property::IS_DERIVED_UNION)? == Value::Bool(true)),
     })
 }
 

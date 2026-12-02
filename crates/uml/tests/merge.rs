@@ -3001,7 +3001,7 @@ fn property_work(st: &Store) -> u64 {
 }
 
 /// The property rules read only the results T3 combines: each pair of [`attributed`]'s E0…E3 costs
-/// nineteen units, one for the pair, eleven for the characteristics no rule settles and seven for
+/// twenty-one units, one for the pair, twelve for the characteristics no rule settles and eight for
 /// the single values among them compared; a constraint on Shared's note, copied, costs nothing.
 /// [`constrained`]'s constraints cost thirteen more: one for each constraint read for a property
 /// (eight, both E2s reading their one constraint), one for each of the three pairs compared, and
@@ -3009,11 +3009,11 @@ fn property_work(st: &Store) -> u64 {
 #[test]
 fn the_property_rules_read_only_combined_properties() {
     let st = attributed(false);
-    assert_eq!(property_work(&st), 76);
-    assert_eq!(property_work(&constrained(false, false)), 89);
+    assert_eq!(property_work(&st), 84);
+    assert_eq!(property_work(&constrained(false, false)), 97);
     let mut noted = attributed(false);
     constrain(&mut noted, 79, 20, "short", "len < 9", &[64]);
-    assert_eq!(property_work(&noted), 76);
+    assert_eq!(property_work(&noted), 84);
 }
 
 /// Every property rule at once, in either store order: the same fields, findings and work. C1 and
@@ -3266,20 +3266,37 @@ fn property_t8_types_the_result_by_the_resulting_type() {
     }
 }
 
-/// The property T5 reads a subsetted property as the merge result has it (owner, 2026-12-02):
-/// Sales's E2 is no derived union and Shared's is, so the result E2 is one, a derived union when
-/// either property is, and Sales's E3 subsetting its E2 is a subset of a derived union, T5's,
-/// which Shared's E3 lacks. Neither E2 nor E3 gives a T2 finding. The same in either store order.
+/// The property T5 reads a subsetted property as the merge result has it (owner, 2026-12-02). Both
+/// E2s derived unions: the result E2 is one, and Sales's E3 subsetting its E2 is a subset of a
+/// derived union, T5's, which Shared's E3 lacks; nothing is found. Sales's E2 a read-only derived
+/// union and Shared's an ordinary writable property: no rule settles whether the result is a
+/// derived union, so it is none, an unresolved T2 finding, and no writable derived union is made;
+/// Sales's E3 subsetting it is neither T5's nor T2's, an unresolved T5 finding, and no subsets. The
+/// same in either store order.
 #[test]
 fn property_t5_reads_a_derived_union_as_the_merge_result_has_it() {
     for reversed in [false, true] {
         let mut st = attributed(reversed);
-        st.set(obj(&st, 62), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+        for n in [52, 62] {
+            st.set(obj(&st, n), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
+        }
         subset(&mut st, 53, &[52]);
         let (_, fields, checked, _) = property_run(&st);
         assert_eq!(fields[&attribute(3)].subsets, Some(BTreeSet::from([Target::Result(attribute(2))])));
         assert_eq!(fields[&attribute(2)].is_derived_union, Some(true));
         assert_eq!(checked.findings, vec![]);
+        for (n, prop) in [(62, property::IS_DERIVED_UNION), (52, structural_feature::IS_READ_ONLY), (52, property::IS_DERIVED)] {
+            st.set(obj(&st, n), prop, Value::Bool(n == 52)).unwrap();
+        }
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!((fields[&attribute(2)].is_derived_union, fields[&attribute(2)].is_read_only), (None, Some(false)));
+        assert_eq!(fields[&attribute(3)].subsets, None);
+        let expected = vec![
+            about(Rule::PropertyT5, FindingStatus::Unresolved, 3),
+            about(Rule::PropertyT2, FindingStatus::Unresolved, 2),
+            c5(FindingStatus::Unresolved),
+        ];
+        assert_eq!(checked.findings, expected);
     }
 }
 
