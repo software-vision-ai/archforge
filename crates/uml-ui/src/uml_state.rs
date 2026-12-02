@@ -163,6 +163,9 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
+    /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
+    /// on empty canvas.
+    pub supplier: Option<crate::uml_supplier::Pending>,
     /// What a UML structure diagram's Relationship tool draws.
     pub relation: crate::uml_relate::Relate,
     /// What a UML structure diagram's classifier tool places: kept while the window lives, a new
@@ -278,10 +281,10 @@ impl NotationState for UmlState {
         self.nary_remove = None;
     }
 
-    /// A member typed in place on its card, or the menu of generalization lines or of an n-ary
-    /// association.
+    /// A member typed in place on its card, the menu of generalization lines or of an n-ary
+    /// association, or the chooser of a new dependency's supplier.
     fn holds_keys(&self) -> bool {
-        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some()
+        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some()
     }
 
     /// The Stereotypes picker, which takes typing, Backspace, the arrows and Enter (AR-135).

@@ -204,7 +204,14 @@ The menu's other kinds of line, for later:
   back with those that still join the two and says why. **Escape** or a click outside the list
   closes it, nothing added and the selection as it was. Each direction counts on its own: a dependency
   drawn the other way round is added unless one already goes that way. Not repeating a dependency
-  is Archforge's rule, not UML's.
+  is Archforge's rule, not UML's. Let go on empty canvas, a dependency asks what its new supplier
+  is: a small menu at the drop, **Create supplier**, names where the supplier goes, **In** the path
+  of the package the diagram is of (which may not be the package of the element you started from,
+  on a diagram that shows another branch), and offers **Class** and **Package**. The arrow keys
+  move through it and **Enter** chooses; **Escape** or a click outside it closes it. Opening or
+  closing it changes nothing in the model, adds nothing to undo and keeps the selection; choosing
+  closes it too, and creating the supplier from it is still to come. While it is open, the
+  canvas's keys, such as **Delete**, wait.
 - **Interface realization** and **Association class**: steps 9 and 10.
 - **Package import** and **Package access**, the menu's last group: one package imports another,
   drawn as a dashed line with an open arrow at the imported package, labelled `«import»` or
@@ -1362,8 +1369,11 @@ or access joins nothing but packages, and is refused at a class in the same way.
 
 When you let go on empty canvas, the line makes a new card there, its name ready to type: a new
 interface for an interface realization, a new class for an association class, and for a
-generalization a new element of the kind it started from. A package import or access makes no
-package there: nothing changes, and the canvas asks you to choose an existing package.
+generalization a new element of the kind it started from. A dependency asks first whether its new
+supplier is a class or a package, as its kind of line says above. A package import or access makes no package there:
+nothing changes, and the canvas asks you to choose an existing package.
+
+<!-- picture: workspace-dependency-supplier light | A dependency from Order let go on empty canvas; a small menu at the drop says Create supplier, In Commerce, and offers Class and Package -->
 
 ### Names, types and packages
 

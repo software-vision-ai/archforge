@@ -782,7 +782,7 @@ fn combo_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, c
 /// A menu under `anchor` with `items`; gives the index picked, closing the menu on a pick or a
 /// click elsewhere.
 pub fn menu_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes: &[], item_parts: &[], note_parts: &[] }, 0.0)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys: &[] }, 0.0)
 }
 
 /// [`menu_cx`] with a muted note after an item's text where `notes` has one (empty for none), such as
@@ -800,7 +800,7 @@ pub fn menu_noted_cx(
     note_parts: &[Vec<String>],
 ) -> Option<usize> {
     let width = noted_width(ui, p, items, notes);
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, item_parts: &[], note_parts }, width)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, item_parts: &[], note_parts, keys: &[] }, width)
 }
 
 /// [`menu_cx`] of paths of nested elements, each given by its names from the top (`paths`): as wide
@@ -813,18 +813,20 @@ pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id:
         let paint = ui.painter();
         items.iter().take(MAX_MEASURED).map(|t| 8.0 + 10.0 + ux::galley(paint, t, types::SMALL, p.text, None).size().x + 10.0).fold(0.0, f32::max)
     };
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, notes: &[], item_parts: paths, note_parts: &[] }, width)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, notes: &[], item_parts: paths, note_parts: &[], keys: &[] }, width)
 }
 
 /// What a menu's rows show: each item, its muted note (empty for none), and, where the item or the
 /// note is a path of nested elements, its parts, which fold from the front when the row is too
-/// narrow.
+/// narrow; and each row's key in its automation id, `{menu}.{key}`, where `keys` has one, else
+/// its place, `{menu}.{n}`.
 #[derive(Clone, Copy)]
 struct MenuRows<'a> {
     items: &'a [String],
     notes: &'a [String],
     item_parts: &'a [Vec<String>],
     note_parts: &'a [Vec<String>],
+    keys: &'a [&'a str],
 }
 
 /// The open menu under `anchor`, at least `wanted` wide and as wide as the anchor, inside the
@@ -842,7 +844,85 @@ fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, 
         let height = full.min(above.max(8.0 + MENU_ROW));
         Rect::from_min_size(pos2(left, anchor.top() - 4.0 - height), vec2(width, height))
     };
-    ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), r, |ui| menu_body(cx, ui, p, anchor, r, id, rows))
+    ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), r, |ui| {
+        menu_card(ui.painter(), p, r);
+        menu_body(cx, ui, p, anchor, r, id, rows)
+    })
+}
+
+/// A menu's card: its shadow, its surface and its border over `r`.
+fn menu_card(paint: &egui::Painter, p: &Palette, r: Rect) {
+    ux::shadow(paint, r, 8.0, p.shadow);
+    paint.rect_filled(r, 8.0, p.surface);
+    paint.rect_stroke(r, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+}
+
+/// The heading of a menu opened at a point ([`menu_headed_cx`]): its title, and under it a line
+/// naming a path, `line` with the path's `parts` in its `{path}`, automation id `line_id`.
+pub struct MenuHead<'a> {
+    pub title: &'a str,
+    pub line: &'a str,
+    pub line_id: &'a str,
+    pub parts: &'a [String],
+}
+
+/// What a menu opened at a point did this frame ([`menu_headed_cx`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Headed {
+    /// Still open.
+    Open,
+    /// The row at this place picked, by a click or by Enter on the row the arrows reached.
+    Picked(usize),
+    /// Closed with nothing picked: by Escape, or by a press outside it (`outside`).
+    Closed { outside: bool },
+}
+
+/// The menu `id` with its top-left corner at `at`, moved inside `bounds` where it would cross them,
+/// as wide as the design's (380) where `bounds` has room: its heading, `head` (a title, then the
+/// line naming a path, folded from its front so the path's last names show, the whole line its
+/// tooltip and accessible name), over its rows, `items`, each with its automation id `{id}.{key}`
+/// of `keys`. Its rows are [`menu_cx`]'s and walked by the same keys: the arrows reach a row, Enter
+/// or a click picks it; a release whose press began elsewhere picks nothing. Escape or a press
+/// outside it closes it, which it says.
+#[allow(clippy::too_many_arguments, reason = "a menu is drawn at its point, inside its bounds, for its heading and rows")]
+pub fn menu_headed_cx(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    bounds: Rect,
+    at: Pos2,
+    id: &str,
+    head: &MenuHead<'_>,
+    items: &[String],
+    keys: &[&str],
+) -> Headed {
+    const HEAD: f32 = 72.0;
+    let width = 380.0_f32.min((bounds.width() - 16.0).max(0.0));
+    let height = (HEAD + 8.0 + items.len() as f32 * MENU_ROW).min((bounds.height() - 16.0).max(HEAD + 8.0 + MENU_ROW));
+    let x = at.x.min(bounds.right() - 8.0 - width).max(bounds.left() + 8.0);
+    let y = at.y.min(bounds.bottom() - 8.0 - height).max(bounds.top() + 8.0);
+    let m = Rect::from_min_size(pos2(x, y), vec2(width, height));
+    let rows = MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys };
+    let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
+        let paint = ui.painter().clone();
+        menu_card(&paint, p, m);
+        let room = (width - 32.0).max(0.0);
+        ux::text(&paint, m.min + vec2(16.0, 16.0), head.title, types::BODY, p.text, Some(room));
+        let said = |path: &str| fmt(head.line, &[("path", path)]);
+        let fits = |t: &str| ux::galley(&paint, &said(t), types::SMALL, p.text, None).size().x <= room;
+        let (shown, _) = ux::cut_front(head.parts, PATH_SEP, fits);
+        let line = ux::text(&paint, m.min + vec2(16.0, 43.0), &said(&shown), types::SMALL, p.text, Some(room));
+        let whole = said(&head.parts.join(PATH_SEP));
+        widgets::record_visible(ui, cx.registry, head.line_id, "label", line);
+        let _ = ui.interact(line, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(whole.as_str()).on_hover_text(whole);
+        menu_body(cx, ui, p, m, Rect::from_min_max(pos2(m.left(), m.top() + HEAD), m.max), id, rows)
+    });
+    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos)));
+    match picked {
+        Some(i) => Headed::Picked(i),
+        None if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) => Headed::Closed { outside },
+        None => Headed::Open,
+    }
 }
 
 /// A menu row's height.
@@ -891,16 +971,13 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
         .fold(0.0, f32::max)
 }
 
-/// The open menu's frame inside `r`: its rows, those in sight laid out, each with its note muted
-/// after its text where `notes` has one; the wheel and the arrow keys scroll, Enter or a click
-/// picks, Escape or a press elsewhere closes.
+/// The open menu's rows inside `r`, on the card its caller drew ([`menu_card`]): those in sight
+/// laid out, each with its note muted after its text where `notes` has one; the wheel and the
+/// arrow keys scroll, Enter or a click picks, Escape or a press outside `r` and `anchor` closes.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn for its anchor, frame, id, items and notes")]
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, notes, item_parts, note_parts } = rows_of;
+    let MenuRows { items, notes, item_parts, note_parts, keys } = rows_of;
     let paint = ui.painter();
-    ux::shadow(paint, r, 8.0, p.shadow);
-    paint.rect_filled(r, 8.0, p.surface);
-    paint.rect_stroke(r, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
     let mut offset = menu_offset(cx.panels, ui, id, r);
@@ -1026,7 +1103,8 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
         // Automation finds the row by its place; the toolkit knows it by its text, so a press, a
         // release or a screen reader's click meant for a row that moved or went (Open, as a folder
         // pick ends or starts) never lands on the row now in its place (AR-749).
-        widgets::record_visible(ui, cx.registry, &format!("{id}.{i}"), "menu-item", row.intersect(rows));
+        let place = keys.get(i).map_or_else(|| i.to_string(), |k| (*k).to_string());
+        widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
         let resp = ui.interact(row.intersect(rows), menu_row_id(id, key, nth), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let resp = match note {
             Some(n) => resp.accessible_name(fmt(&tr("{name} · {where}"), &[("name", item), ("where", n)])),

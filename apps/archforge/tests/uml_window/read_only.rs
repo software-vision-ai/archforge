@@ -313,6 +313,17 @@ fn a_package_card_starts_no_line_while_a_version_shows() {
         let s = h.state();
         assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: the version is as it was");
         assert_eq!((s.viewing(), &s.canvas.notice, s.canvas.gesture.is_none()), (Some("c1"), &None, true), "{theme:?}: no gesture began");
+        // Nor does a dependency let go on empty canvas ask for its new supplier; one asking as the
+        // version came to show closes, nothing written.
+        drag(&mut h, at, at + egui::vec2(330.0, 0.0));
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: no chooser of a new supplier");
+        let (source, node) =
+            (archforge_mof::Uuid::parse(&wholesale).unwrap(), archforge_mof::Uuid::parse(card.trim_start_matches("workspace.canvas.node.")).unwrap());
+        let pending = archforge_uml_ui::snapshot::uml_supplier::Pending { source, node, diagram, package: source, at: (400.0, 400.0) };
+        uml_of_mut(h.state_mut()).supplier = Some(pending);
+        h.run();
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: the chooser closes as the version shows");
+        assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: still as it was");
         h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Select;
         h.state_mut().back_to_current_work();
         h.run_steps(3);

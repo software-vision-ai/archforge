@@ -5106,8 +5106,8 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     assert_eq!(edge_count(&h), before + 1);
     let notice = h.state().canvas.notice.clone().expect("the refusal is said");
     assert!(notice.contains("cycle"), "{notice}");
-    // A dependency dropped on empty canvas: a new class there, its name open for typing.
-    uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Dependency;
+    // A directed association dropped on empty canvas: a new class there, its name open for typing.
+    uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Directed;
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
     let from = node(&h, "Catalog");
@@ -5115,7 +5115,7 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     drag(&mut h, from, egui::pos2(from.x, canvas.bottom() - 60.0));
     let rename = h.state().canvas.rename.clone().expect("the new class's name is open");
     assert_eq!(rename.text, "Class 1");
-    assert!(related(&mut h, "Class 1").iter().any(|r| r["kind"] == "dependency"));
+    assert!(related(&mut h, "Class 1").iter().any(|r| r["kind"] == "association"));
     assert_eq!(edge_count(&h), before + 2);
 }
 
@@ -5173,13 +5173,152 @@ fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_b
         let (handle, to) = (rect_of(&h, "workspace.canvas.adorn.connect").center(), centre(&h, "Customer"));
         drag(&mut h, handle, to);
         assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == "Sales" && s == "Customer"), "{theme:?}: drawn from the handle");
-        // Dropped on empty canvas, a dependency from a package makes a class there, its name open.
+        // Dropped on empty canvas, a dependency from a package asks what to make there, writing
+        // nothing.
         let (from, to) = (centre(&h, "Archive"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
+        let revision = h.state().session.as_ref().unwrap().revision();
         relate_from(&mut h, Relate::Dependency, from, to);
-        assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.text.as_str()), Some("Class 1"), "{theme:?}: notice {:?}", h.state().canvas.notice);
-        assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == "Archive" && s == "Class 1"), "{theme:?}: from the package to the new class");
+        assert!(ids(&h).iter().any(|i| i == "workspace.canvas.dependency.create.class"), "{theme:?}: notice {:?}", h.state().canvas.notice);
+        assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h).len()), (revision, 4), "{theme:?}: nothing written");
         assert!(painted(&h).iter().any(|t| t == "Owner: Commerce platform › Operations"), "{theme:?}: Archive's owning path shows");
     }
+}
+
+/// A dependency let go on empty canvas asks what its new supplier is: Create supplier, In the path
+/// of the package the diagram is of (Commerce platform, though the source, Archive, lives in
+/// Operations), then Class and Package, kept inside the canvas. It writes nothing: the release that
+/// opened it picks no row, though it lands on one; the arrows and Enter walk its rows while the
+/// canvas's Delete, nudges and Select all stay out; Escape, a press outside it, a choice and
+/// another diagram shown close it, the model, its history and the selection as they were. In light
+/// and dark, and in German.
+#[test]
+fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing() {
+    use archforge_uml_ui::snapshot::uml_supplier::ID;
+    use egui::{Key, Modifiers as M};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = package_ends(theme);
+        let archive = rect_of(&h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
+        // Let go low on the canvas's right, left of the minimap: the chooser moves inside the
+        // canvas, its Package row under the pointer.
+        let canvas = rect_of(&h, "workspace.canvas");
+        let drop = egui::pos2(canvas.right() - 230.0, canvas.bottom() - 20.0);
+        let open = |h: &mut Harness<'static, Shell>| {
+            relate_from(h, uml_relate::Relate::Dependency, archive, drop);
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: open, notice {:?}", h.state().canvas.notice);
+        };
+        open(&mut h);
+        let row = |h: &Harness<'static, Shell>, key: &str| rect_of(h, &format!("{ID}.{key}"));
+        assert!(row(&h, "package").contains(drop), "{theme:?}: the release that opened it is on Package");
+        assert!(["class", "package", "owner"].iter().all(|k| canvas.contains_rect(row(&h, k))), "{theme:?}: inside the canvas");
+        let (rows, s) = (rows_now(&h), h.state().session.as_ref().unwrap());
+        let before = (s.revision(), s.undo_label().map(str::to_string), s.view().selection.clone());
+        let unchanged = |h: &Harness<'static, Shell>, what: &str| {
+            let s = h.state().session.as_ref().unwrap();
+            assert_eq!(rows_now(h).as_ref(), rows.as_ref(), "{theme:?}, {what}: the model as it was");
+            let now = (s.revision(), s.undo_label().map(str::to_string), s.view().selection.clone());
+            assert_eq!(now, before, "{theme:?}, {what}: its history and the selection as they were");
+            assert_eq!(h.state().canvas.notice, None, "{theme:?}, {what}");
+        };
+        h.run_steps(2);
+        assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: the opening release picked nothing");
+        unchanged(&h, "opened");
+        // Where the supplier goes: the diagram's package, not the source's.
+        let said = painted(&h);
+        for text in ["Create supplier", "In Commerce platform", "Class", "Package"] {
+            assert!(said.iter().any(|t| t == text), "{theme:?}: {text} in {said:?}");
+        }
+        assert!(ids(&h).iter().any(|i| *i == format!("{ID}.owner")), "{theme:?}: the line naming where it goes");
+        let words = |h: &Harness<'static, Shell>, key: &str| {
+            texts_in(h, row(h, key)).into_iter().map(|(t, _)| t).filter(|t| ["Class", "Package"].contains(&t.as_str())).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (words(&h, "class"), words(&h, "package")),
+            (vec!["Class".to_string()], vec!["Package".to_string()]),
+            "{theme:?}: each row its word"
+        );
+        // The canvas's keys stay out; the arrows walk the rows and Enter picks Class.
+        for (k, m) in [(Key::Delete, M::NONE), (Key::Backspace, M::NONE), (Key::ArrowRight, M::NONE), (Key::A, M::COMMAND), (Key::Enter, M::COMMAND)]
+        {
+            key(&mut h, k, m);
+            unchanged(&h, &format!("{k:?} with {m:?}"));
+            assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: {k:?} leaves it open");
+        }
+        for (k, reached) in [(Key::ArrowDown, 0), (Key::ArrowDown, 1), (Key::ArrowUp, 0)] {
+            key(&mut h, k, M::NONE);
+            assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), reached)), "{theme:?}: {k:?}");
+        }
+        key(&mut h, Key::Enter, M::NONE);
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Enter picks Class and closes it");
+        unchanged(&h, "Class picked by Enter");
+        // Escape, a press outside it on Customer's card and a click on Package close it alike.
+        open(&mut h);
+        key(&mut h, Key::Escape, M::NONE);
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Escape closes it");
+        unchanged(&h, "Escape");
+        open(&mut h);
+        let customer = rect_of(&h, &format!("workspace.canvas.node.{}", made["Customer"].1)).center();
+        click(&mut h, customer);
+        h.run_steps(2);
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: a press outside closes it");
+        unchanged(&h, "a press on Customer");
+        open(&mut h);
+        let at = row(&h, "package").center();
+        click(&mut h, at);
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Package picked");
+        unchanged(&h, "Package picked");
+        // Another diagram shown closes it.
+        open(&mut h);
+        let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok());
+        let other = owning_path_made(
+            &mut h,
+            "diagram.add",
+            serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.unwrap().to_string(), "name": "Other" }),
+        );
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&other).unwrap());
+        h.run();
+        assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: another diagram closes it");
+    }
+    // In German.
+    let (mut h, made) = package_ends(ThemeKind::Light);
+    h.state_mut().state.language = "de".into();
+    h.run();
+    let archive = rect_of(&h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
+    let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
+    relate_from(&mut h, uml_relate::Relate::Dependency, archive, drop);
+    let said = painted(&h);
+    archforge_ui_egui::i18n::set_language("en");
+    for text in ["Lieferanten anlegen", "In Commerce platform", "Klasse", "Paket"] {
+        assert!(said.iter().any(|t| t == text), "{text} in {said:?}");
+    }
+    // A long path folds from its front, the package's own name kept, and is read whole.
+    use egui_kittest::kittest::Queryable;
+    let (mut h, root, _) = owning_path_harness(ThemeKind::Light);
+    let mut names = vec![archforge_core::name_of(
+        h.state().session.as_ref().unwrap().doc(),
+        h.state().session.as_ref().unwrap().doc().by_uuid(archforge_mof::Uuid::parse(&root).unwrap()).unwrap(),
+    )];
+    let mut parent = root;
+    for name in ["Enterprise architecture repository", "Commerce platform services", "Customer relationship management", "Sales"] {
+        parent = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name, "parent": parent }));
+        names.push(name.to_string());
+    }
+    let class = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": parent, "name": "Order" }));
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let d = owning_path_made(&mut h, "diagram.add", serde_json::json!({ "kind": kind, "element": parent, "name": "Sales" }));
+    let node = owning_path_made(
+        &mut h,
+        "diagram.place",
+        serde_json::json!({ "diagram": d, "element": class, "x": 40, "y": 80, "width": 160, "height": 96 }),
+    );
+    archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
+    h.run();
+    let from = rect_of(&h, &format!("workspace.canvas.node.{node}")).center();
+    let drop = rect_of(&h, "workspace.canvas").min + egui::vec2(400.0, 300.0);
+    relate_from(&mut h, uml_relate::Relate::Dependency, from, drop);
+    let line = texts_in(&h, rect_of(&h, &format!("{ID}.owner")).expand(1.0)).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    assert!(matches!(&line[..], [l] if l.starts_with("In … › ") && l.ends_with(" › Sales")), "folded from its front: {line:?}");
+    let whole = format!("In {}", names.join(" › "));
+    assert!(h.query_all_by_label(&whole).next().is_some(), "read whole: {whole}");
 }
 
 /// Only a dependency joins a package: a generalization, an interface realization, an association

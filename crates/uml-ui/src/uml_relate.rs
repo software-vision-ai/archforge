@@ -871,10 +871,12 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
 }
 
 /// The chosen kind dropped on empty canvas at `(x, y)`: a new class there, related to the node's,
-/// as one undo step; its name opens for typing. A generalization dragged out of an interface makes
-/// an interface, the only kind an interface specializes, one out of an enumeration an enumeration,
-/// one out of a data type a data type, one out of a primitive type a primitive type, and a
-/// realization an interface, the only kind a class realizes. An import makes no package: it is
+/// as one undo step; its name opens for typing. A dependency writes nothing yet: it opens the
+/// chooser of its new supplier there, Class or Package ([`crate::uml_supplier`]), with the source,
+/// the diagram, the package the diagram is of and the point. A generalization dragged out of an
+/// interface makes an interface, the only kind an interface specializes, one out of an
+/// enumeration an enumeration, one out of a data type a data type, one out of a primitive type a
+/// primitive type, and a realization an interface, the only kind a class realizes. An import makes no package: it is
 /// cancelled with nothing changed, the canvas asking for an existing package.
 pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f64) {
     cx.canvas.notice = None;
@@ -914,6 +916,11 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         return;
     }
     let (Ok(package_id), Ok(diagram), Ok(from_id)) = (store.uuid(package), store.uuid(d), store.uuid(from)) else { return };
+    if kind == Relate::Dependency {
+        let pending = crate::uml_supplier::Pending { source: from_id, node: from_node, diagram, package: package_id, at: (x, y) };
+        crate::uml_supplier::open(cx, pending);
+        return;
+    }
     let made = match crate::uml_classifier::Classifier::of(store, from) {
         _ if kind == Relate::Realization => crate::uml_classifier::Classifier::Interface,
         Some(crate::uml_classifier::Classifier::Interface) if kind == Relate::Generalization => crate::uml_classifier::Classifier::Interface,

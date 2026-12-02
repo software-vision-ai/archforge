@@ -1566,7 +1566,8 @@ impl NotationUi for UmlUi {
 
     /// A template binding's draft (AR-131); the member typed in place on its card (AR-122); the
     /// menu of generalization lines (AR-129), then an n-ary association's draft, its legs' end
-    /// handles and its menu (AR-128). Each closes itself on a diagram it does not belong to.
+    /// handles and its menu (AR-128), and the chooser of a new dependency's supplier. Each closes
+    /// itself on a diagram it does not belong to.
     fn canvas_overlay(&self, cx: &mut Ctx, ui: &mut egui::Ui, layer: Layer, on: &Overlaid<'_>) {
         match layer {
             Layer::Drafts => crate::uml_bindings::draw_draft(&cx.cx_ref(), ui, on),
@@ -1576,6 +1577,7 @@ impl NotationUi for UmlUi {
                     crate::uml_sets::line_menu(cx, ui, on.p, on.r, at, on.d);
                 }
                 crate::uml_nary::overlay(cx, ui, on.p, on.r, on.view, on.d);
+                crate::uml_supplier::draw(cx, ui, on);
             }
             Layer::Offers => {}
         }
