@@ -164,6 +164,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         crate::chat_delete::dialog(shell, ui, &p);
         crate::diagrams::new_dialog(shell, ui, &p);
         crate::diagram_delete::dialog(shell, ui, &p);
+        // Then a notation's own, such as a review it opened from Properties.
+        crate::notation_ui::dialogs(shell, ui, &p);
     });
 }
 

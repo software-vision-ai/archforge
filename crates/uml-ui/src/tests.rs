@@ -2607,3 +2607,66 @@ fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
         assert_eq!((tc.canvas.notice.as_deref(), tc.canvas.rename.is_none()), (Some("No new supplier is kept."), true), "{kind:?}");
     }
 }
+
+/// The conversion review (402-N1) says each field the preview removes in words, a name expression
+/// without its element's id, a field or a visibility it has no words for as the preview says it,
+/// or that none is removed; and while a version shows, Change kind is
+/// off and an open review closes with its menu, in light and dark, nothing written.
+#[test]
+fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows() {
+    use serde_json::json;
+    let _registered = context();
+    let removed = json!({ "removed": [
+        { "field": "name", "value": "Pricing lookup" },
+        { "field": "name_expression", "value": "019a2bc3-2280-7000-8000-000100000000" },
+        { "field": "visibility", "value": "private" },
+    ] });
+    assert_eq!(crate::uml_convert::removed(&removed), ["Name: Pricing lookup", "Name expression", "Visibility: Private"]);
+    assert_eq!(crate::uml_convert::removed(&json!({ "removed": [] })), ["Nothing is removed."]);
+    // What the preview says that the review has no words for is shown as it says it, never as
+    // another field or another visibility.
+    let unknown = json!({ "removed": [
+        { "field": "visibility", "value": "public" },
+        { "field": "visibility", "value": "protected" },
+        { "field": "visibility", "value": "package" },
+        { "field": "visibility", "value": "friend" },
+        { "field": "stereotype", "value": "Audited" },
+        { "value": "Pricing lookup" },
+    ] });
+    let said = ["Visibility: Public", "Visibility: Protected", "Visibility: Package", "Visibility: friend", "stereotype: Audited", "Pricing lookup"];
+    assert_eq!(crate::uml_convert::removed(&unknown), said);
+    for dark in [false, true] {
+        let mut tc = context();
+        let mut id = |cmd: &str, p: serde_json::Value| run(&mut tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+        let sales = id("uml.package.add", json!({ "name": "Sales" }));
+        let shared = id("uml.package.add", json!({ "name": "Shared" }));
+        let d = Uuid::parse(&id("uml.dependency.add", json!({ "client": sales, "supplier": shared }))).unwrap();
+        let before = revision(&tc);
+        // The review is drawn until the test leaves the entry alone, to see that it opens nothing.
+        let reviewed = std::rc::Rc::new(std::cell::Cell::new(true));
+        let drawn = std::rc::Rc::clone(&reviewed);
+        let mut h = testing::harness(tc, "en", dark, egui::vec2(1000.0, 800.0), move |cx, ui, p| {
+            let _ = crate::uml_convert::entry(cx, ui, p, egui::pos2(16.0, 16.0), d);
+            if drawn.get() {
+                crate::uml_convert::draw(cx, ui, p);
+            }
+        })
+        .unwrap();
+        h.run();
+        let open = crate::uml_convert::OPEN_ID;
+        let at = testing::centre(&h, open).unwrap();
+        click(&mut h, at);
+        assert!(uml(h.state()).convert.is_some(), "dark {dark}: Change kind opens it");
+        let kind = testing::centre(&h, &format!("{}.kind", crate::uml_convert::ID)).unwrap();
+        click(&mut h, kind);
+        assert!(h.state().panels.menu.is_some(), "dark {dark}: its kind's menu open");
+        h.state_mut().looking_only = true;
+        h.run();
+        assert!(uml(h.state()).convert.is_none(), "dark {dark}: a version shown closes it");
+        assert_eq!(h.state().panels.menu, None, "dark {dark}: and its menu");
+        reviewed.set(false);
+        click(&mut h, at);
+        assert!(uml(h.state()).convert.is_none(), "dark {dark}: Change kind is off while a version shows");
+        assert_eq!(revision(h.state()), before, "dark {dark}: nothing written");
+    }
+}

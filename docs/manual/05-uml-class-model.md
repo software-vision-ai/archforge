@@ -1356,6 +1356,20 @@ moves to another package, its path follows, and the dependency keeps that end.
 
 <!-- picture: workspace-dependency light | Sales's dependency on CurrencyConverter selected; Properties shows its Name, its Client Package · Sales with the path Commerce platform › Sales, and its Supplier Class · CurrencyConverter with its path Commerce platform › Shared › CurrencyConverter cut from its front to … › Shared › CurrencyConverter -->
 
+To see what turning a dependency into a package import or a package merge would do, press
+**Change kind** in its Properties. The review opens over the window: choose the **New kind**, and
+for an import its **Visibility**, which is never chosen for you. The two ends are shown under the
+names the new kind gives them, *Importing package* and *Imported package*, then **Changes**, what
+the new relationship does and what the old one stops doing, and **Fields removed**, each field the
+new kind has no place for with its value, such as the dependency's name. An import or a merge joins
+two packages only, so a dependency on a class is refused there, in words, and nothing else is
+shown. Applying the change is not available yet; the review says so beside its buttons. **Cancel
+conversion** or Escape closes it, and nothing in the model, its history or the selection has
+changed.
+
+<!-- picture: workspace-dependency-convert light | The review of Sales's dependency Pricing lookup on Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed its Name Pricing lookup and its Visibility Public, and beside Cancel and the faded Apply that applying a conversion is not available yet -->
+<!-- picture: workspace-dependency-convert-refused dark | The same review of Sales's dependency on Shared's CurrencyConverter: the Imported package reads Class · CurrencyConverter, Changes says the relationship stays as it is, and a refusal on its tint says that the imported end is a class, not a package of this model, and that a package import joins two packages -->
+
 ### What each line can join
 
 When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas. Only

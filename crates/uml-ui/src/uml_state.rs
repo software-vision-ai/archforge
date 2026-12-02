@@ -83,6 +83,9 @@ pub mod menus {
     pub const IMPORT_VISIBILITY: MenuId = uml("import-visibility");
     /// A classifier's or a package's visibility within its owner, Public or Private (400-17b).
     pub const PACKAGED_VISIBILITY: MenuId = uml("packaged-visibility");
+    /// The conversion review's kind and an import's visibility (402-N1).
+    pub const CONVERT_KIND: MenuId = uml("convert-kind");
+    pub const CONVERT_VISIBILITY: MenuId = uml("convert-visibility");
     /// A generalization set's Add member, and a generalization's sets' `+` (AR-129).
     pub const SET_MEMBER: MenuId = uml("set-member");
     pub const SET_JOIN: MenuId = uml("set-join");
@@ -166,6 +169,8 @@ pub struct UmlState {
     /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
     /// on empty canvas.
     pub supplier: Option<crate::uml_supplier::Pending>,
+    /// The conversion review opened from a relationship's Properties, over the window (402-N1).
+    pub convert: Option<crate::uml_convert::Review>,
     /// What a UML structure diagram's Relationship tool draws.
     pub relation: crate::uml_relate::Relate,
     /// What a UML structure diagram's classifier tool places: kept while the window lives, a new
@@ -285,12 +290,16 @@ impl NotationState for UmlState {
             self.nary_end = None;
         }
         self.nary_remove = None;
+        // The conversion review belongs to the relationship it was opened on (402-N1).
+        if self.convert.take().is_some() && menu.is_some_and(|m| m == menus::CONVERT_KIND || m == menus::CONVERT_VISIBILITY) {
+            *menu = None;
+        }
     }
 
     /// A member typed in place on its card, the menu of generalization lines or of an n-ary
-    /// association, or the chooser of a new dependency's supplier.
+    /// association, the chooser of a new dependency's supplier, or the conversion review.
     fn holds_keys(&self) -> bool {
-        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some()
+        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some() || self.convert.is_some()
     }
 
     /// The Stereotypes picker, which takes typing, Backspace, the arrows and Enter (AR-135).

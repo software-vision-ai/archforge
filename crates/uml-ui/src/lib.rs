@@ -17,6 +17,7 @@ mod uml_bindings;
 mod uml_classifier;
 mod uml_constraint_draw;
 mod uml_constraints;
+mod uml_convert;
 mod uml_findings;
 mod uml_imports;
 mod uml_inline;

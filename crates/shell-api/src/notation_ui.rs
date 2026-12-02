@@ -620,6 +620,12 @@ pub trait NotationUi: Sync {
     /// Draws what of its own goes over the canvas `on` at `layer`, from its own state: the drafts,
     /// rows, menus and offers it has open; nothing at a layer it has nothing for.
     fn canvas_overlay(&self, cx: &mut Ctx, ui: &mut egui::Ui, layer: Layer, on: &Overlaid<'_>);
+    /// Draws a dialog of its own over the whole window, from its own state, above the shell's
+    /// dialogs: a review it opened from Properties, on its own layer behind a veil; nothing by
+    /// default. Asked of every notation in turn, last in the frame, whatever the window shows.
+    fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
+        let _ = (cx, ui, p);
+    }
     /// What a problem badge on one of its elements says on hover when the badge offers a way out
     /// of the problem, as the element's figure says it does (the problem and its way out, in one
     /// line); none leaves the badge a plain one, its problems on hover and no click.

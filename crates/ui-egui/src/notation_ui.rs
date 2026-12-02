@@ -1,6 +1,6 @@
 //! What an opening does to a model with a shell's notations (`open_repair`), how their overlays
-//! are drawn over the canvas (`overlays`), and the forwarders over the whole shell for code not on
-//! the narrow context yet. What a notation brings
+//! are drawn over the canvas (`overlays`) and their dialogs over the window (`dialogs`), and the
+//! forwarders over the whole shell for code not on the narrow context yet. What a notation brings
 //! to the shell (`NotationUi`, `NotationState`, `NotationStates`), the free functions that ask the
 //! shell's notations and the data types they hand across are the shell's interfaces'
 //! (`archforge_shell_api::notation_ui`), and keep their old paths here.
@@ -26,6 +26,15 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, layer: Layer, on: &
     let uis = shell.notation_uis;
     for notation in uis {
         shell.cx(|cx| notation.canvas_overlay(cx, ui, layer, on));
+    }
+}
+
+/// Draws every notation's dialog over the window ([`NotationUi::dialog`]), in the order of the
+/// notations, each through a context of its own, above the shell's dialogs.
+pub(crate) fn dialogs(shell: &mut Shell, ui: &mut egui::Ui, p: &crate::ux::Palette) {
+    let uis = shell.notation_uis;
+    for notation in uis {
+        shell.cx(|cx| notation.dialog(cx, ui, p));
     }
 }
 

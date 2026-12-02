@@ -1189,12 +1189,15 @@ fn bare_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, 
     }
 }
 
-fn visibility_word(v: &str) -> String {
+/// A visibility's literal in the user's words; one it does not know as it is written, never as
+/// another visibility.
+pub(crate) fn visibility_word(v: &str) -> String {
     match v {
+        "public" => tr("Public"),
         "private" => tr("Private"),
         "protected" => tr("Protected"),
         "package" => tr("Package"),
-        _ => tr("Public"),
+        other => other.to_string(),
     }
 }
 
