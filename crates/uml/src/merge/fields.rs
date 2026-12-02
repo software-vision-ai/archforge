@@ -255,11 +255,11 @@ fn applied(
     scope: &Scope,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<BTreeSet<Target>>, MatchingError> {
-    let (mut elements, mut seen, mut found, mut resolved) = (Vec::new(), BTreeSet::new(), BTreeSet::new(), true);
+    let (mut elements, mut found, mut resolved) = (Vec::new(), BTreeSet::new(), true);
     for &uuid in receiving.iter().chain(merged) {
         let element = store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?;
         elements.push((uuid, element));
-        for constraint in constraints(store, element, evaluation)?.into_iter().filter(|&c| seen.insert(c)) {
+        for constraint in constraints(store, element, evaluation)? {
             match scope.target(store, constraint, evaluation)? {
                 Some(target) => drop(found.insert(target)),
                 None => resolved = false,

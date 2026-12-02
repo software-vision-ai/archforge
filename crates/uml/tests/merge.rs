@@ -3100,7 +3100,8 @@ fn subset(st: &mut Store, by: u8, of: &[u8]) {
 
 /// [`attributed`] with Lib (3), outside the merge, holding Cash (33) with the derived union all
 /// (90), and Shared's Link the own end ends (91), a derived union. Both E0s are derived unions;
-/// Sales's E1 subsets its E0 and Shared's E1 nothing; the E2s subset nothing; both E3s subset all.
+/// Sales's E1 subsets its E0 and Shared's E1 nothing; each E2 subsets its own side's E3, no derived
+/// union; both E3s subset all.
 fn subsetting(reversed: bool) -> Store {
     let mut st = attributed(reversed);
     let lib = st.create_with_uuid(PACKAGE, id(3)).unwrap();
@@ -3112,13 +3113,16 @@ fn subsetting(reversed: bool) -> Store {
         st.set(obj(&st, n), property::IS_DERIVED_UNION, Value::Bool(true)).unwrap();
     }
     subset(&mut st, 51, &[50]);
+    subset(&mut st, 52, &[53]);
+    subset(&mut st, 62, &[63]);
     subset(&mut st, 53, &[90]);
     subset(&mut st, 63, &[90]);
     st
 }
 
 /// Property T5: Sales's E1 subsets the derived union E0 and Shared's does not, so the result does,
-/// once, where T4 points it, its E0's result; the E2s subset none and neither does their result;
+/// once, where T4 points it, its E0's result; the E2s subset no derived union, so their result
+/// takes none by T5, their one other subset the same where T4 points it, so T2 finds nothing;
 /// the E3s subset Lib's all, outside the merge, as itself. A subset of a derived union is no
 /// characteristic T2 compares, so nothing is found, even with Shared's E1 subsetting its own E0
 /// too, which points at the same result. A derived union held inside a result's element without a
@@ -3156,8 +3160,9 @@ fn rule_of_order(metatype: ClassId, sources: &[u8]) -> Arc<LocalKey> {
 /// Property T6, over [`constrained`]: the E0s' two pos, which match, apply to the result once, as
 /// the E3s' two range do; Sales's E1's low and high both apply to the result, which Shared's E1
 /// lacked; the E2s' one constraint both applies once, as before. A constraint held inside a
-/// result's element without a result of its own, a precondition of Sales's operation run, leaves
-/// the E0s' constraints unresolved. The same in either store order; a class takes none.
+/// result's element without a result of its own, a precondition of Sales's operation run, or by the
+/// receiving package itself, which no result holds, leaves the E0s' constraints unresolved. The
+/// same in either store order; a class takes none.
 #[test]
 fn property_t6_applies_every_constraint_of_either_once() {
     for reversed in [false, true] {
@@ -3176,9 +3181,13 @@ fn property_t6_applies_every_constraint_of_either_once() {
         st.set(run, named_element::NAME, Value::str("run")).unwrap();
         st.push(obj(&st, 10), class::OWNED_OPERATION, Value::Ref(run)).unwrap();
         constrain(&mut st, 96, 95, "pre", "x > 0", &[50]);
-        let (_, fields, checked, _) = property_run(&st);
-        assert_eq!(fields[&attribute(0)].constraints, None);
-        assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
+        let mut held_by_sales = constrained(false, reversed);
+        constrain(&mut held_by_sales, 97, 1, "top", "x > 0", &[60]);
+        for st in [st, held_by_sales] {
+            let (_, fields, checked, _) = property_run(&st);
+            assert_eq!(fields[&attribute(0)].constraints, None);
+            assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
+        }
     }
 }
 
