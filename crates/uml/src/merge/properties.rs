@@ -18,13 +18,17 @@
 //! - T2: matching properties give one result, T3's combination, with their name and
 //!   characteristics, those that differ settled by their rules: the general T5–T13 and these T3 and
 //!   T4 ([`fields`](super::fields)), C6 and T8 its type ([`types`](super::types)), C1 and C2 here,
-//!   T5–T7 its subsets and uniqueness. A characteristic no rule settles that differs, such as a
-//!   default value, an aggregation or a comment, leaves the result unsettled, since no rule picks
-//!   one: an unresolved finding about all its properties. A reference is compared where T4 points
-//!   it, an owned or other value as an exact copy; an unordered list of either in any order, an
-//!   ordered one in its order. Where a property sits is no characteristic.
-//! - T3, T4: read-only only when every property is, ordered when any is, in the result's
-//!   [`Fields`](super::fields::Fields).
+//!   T5 the derived unions it subsets and T7 its uniqueness. A characteristic no rule settles that
+//!   differs, such as a default value, an aggregation, a comment or a subset of a property that is
+//!   no derived union, leaves the result unsettled, since no rule picks one: an unresolved finding
+//!   about all its properties. A reference is compared where T4 points it, an owned or other value
+//!   as an exact copy; an unordered list of either in any order, an ordered one in its order. Where
+//!   a property sits is no characteristic, and its constraints are none of its own.
+//! - T3–T7: read-only only when every property is, ordered when any is, a subset of every derived
+//!   union any subsets, with every constraint of any, and unique only when every property is, in the
+//!   result's [`Fields`](super::fields::Fields). T5 speaks of derived unions alone: a subset of any
+//!   other property is T2's.
+//! - T8: the result's type is C6's, the result of its properties' types where T4 points them.
 //!
 //! Only results T3 combines are checked. Each pair of properties, each characteristic compared and
 //! each constraint read spends one unit of the evaluation's budget, and reaching its cap fails the
@@ -33,7 +37,7 @@
 
 use std::collections::BTreeMap;
 
-use archforge_mof::{ClassId, Obj, PropId, Store, Universe, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
 
 use super::classifiers::conforms;
 use super::fields::own;
@@ -46,9 +50,9 @@ use crate::{PROPERTY, constraint, feature, multiplicity_element, named_element, 
 
 /// The characteristics of a property a rule settles, each with those that subset or redefine it
 /// (its name, the same by matching, is compared too): its visibility, bounds, leaf, redefinitions and derived flag by the general
-/// T5–T13; its type by C6; static and unique by C1 and C2; read-only and ordered by T3 and T4; the
-/// properties it subsets by T5.
-const RULED: [PropId; 12] = [
+/// T5–T13; its type by C6; static and unique by C1 and C2; read-only and ordered by T3 and T4. The
+/// derived unions it subsets are T5's too, apart from its other subsets ([`unsettled`]).
+const RULED: [PropId; 11] = [
     named_element::VISIBILITY,
     multiplicity_element::LOWER_VALUE,
     multiplicity_element::UPPER_VALUE,
@@ -60,7 +64,6 @@ const RULED: [PropId; 12] = [
     multiplicity_element::IS_UNIQUE,
     structural_feature::IS_READ_ONLY,
     multiplicity_element::IS_ORDERED,
-    property::SUBSETTED_PROPERTY,
 ];
 
 /// Finds `merge.property.C1`–`C3` and `T2` in the results of `transformed` that T3 combines, as the
@@ -113,8 +116,9 @@ pub fn properties(store: &Store, transformed: &Transformed, evaluation: &mut Eva
 }
 
 /// The constraints naming `element` among their constrained elements, one unit each element
-/// referring to it. Their order decides nothing: every two are compared and C3's findings sorted.
-fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<Obj>, MatchingError> {
+/// referring to it. Their order decides nothing: every two are compared and C3's findings sorted,
+/// and T6 takes each once.
+pub(super) fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Vec<Obj>, MatchingError> {
     let mut found = Vec::new();
     for (by, prop) in store.referrers(element) {
         evaluation.spend(1)?;
@@ -141,7 +145,8 @@ fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Resu
 /// Whether a characteristic of the `properties` of one result of `metatype` that no rule settles
 /// differs, T2's comparison, each property compared with the first, one unit a characteristic: a
 /// reference by where `rewrites` points it, an owned or other value as an exact copy, an unordered
-/// list in any order and an ordered one in its order. Where a property sits is not one.
+/// list in any order and an ordered one in its order. Where a property sits is not one, and a
+/// subset of a derived union is T5's, so only its other subsets are compared.
 pub fn unsettled(
     store: &Store,
     metatype: ClassId,
@@ -156,7 +161,15 @@ pub fn unsettled(
         if owner || RULED.iter().any(|&family| within(universe, prop, family)) {
             continue;
         }
-        let read = |o| if p.is_many() { store.list(o, prop) } else { store.get(o, prop).map(|v| vec![v]) };
+        let read = |o| -> Result<Vec<Value>, Invalid> {
+            let mut values = Vec::new();
+            for value in if p.is_many() { store.list(o, prop)? } else { vec![store.get(o, prop)?] } {
+                if prop != property::SUBSETTED_PROPERTY || !value.as_ref().map(|v| derived_union(store, v)).transpose()?.unwrap_or(false) {
+                    values.push(value);
+                }
+            }
+            Ok(values)
+        };
         let xs = read(*first)?;
         for &other in rest {
             evaluation.spend(1)?;
@@ -185,6 +198,11 @@ pub fn unsettled(
         }
     }
     Ok(false)
+}
+
+/// Whether the property `o` is a derived union, as the property T5 reads a subset.
+pub(super) fn derived_union(store: &Store, o: Obj) -> Result<bool, Invalid> {
+    Ok(store.get(o, property::IS_DERIVED_UNION)? == Value::Bool(true))
 }
 
 /// Whether `prop` is `family`, or subsets or redefines it, at any depth.

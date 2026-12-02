@@ -18,10 +18,16 @@
 //!   rules key, leaves the redefinitions unresolved: a finding, and no list.
 //! - T13: a redefinable element is a leaf only when every element is.
 //!
-//! A property takes two more, by the property rules (§12.2.3.6), which [`properties`](super::properties)
-//! checks: read-only only when every element is (T3), and ordered when any element is (T4). A
-//! result of another metatype with these fields, such as an operation's parameter, takes them by the
-//! property rules too (§12.2.3.8 T2).
+//! A property takes more, by the property rules (§12.2.3.6), which [`properties`](super::properties)
+//! checks: read-only only when every element is (T3), ordered when any element is (T4), and unique
+//! only when every element is (T7). A result of another metatype with these fields, such as an
+//! operation's parameter, takes them by the property rules too (§12.2.3.8 T2). A property also
+//! subsets every derived union, a property whose isDerivedUnion is true, that any element subsets,
+//! each once where T4 points it (T5); its other subsets are T2's, the same in every element or
+//! unsettled. One without a rewrite leaves them unresolved, as for T12. And every constraint naming
+//! any element among its constrained elements applies to it, each once where T4 would point it (T6),
+//! a constraint held inside a result's element without a result of its own leaving them unresolved.
+//! Its type is C6's ([`types`](super::types)): the result of its elements' types (T8).
 //!
 //! A field the result's metatype does not have is none. Each element read, each application and
 //! each redefinition spends one unit of the evaluation's budget, and reaching its cap fails the
@@ -31,15 +37,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
 
-use super::general::exact_copy;
+use super::classifiers::conforms;
+use super::general::{exact_copy, path};
 use super::matching::MatchingError;
-use super::transformations::{Made, Target, Transformed};
+use super::properties::{constraints, derived_union};
+use super::transformations::{Made, Scope, Target, Transformed};
 use super::{Evaluation, Rule};
 use crate::applications::applied_to;
 use crate::defaults::path_of;
 use crate::findings::FindingStatus;
 use crate::{
-    LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, VisibilityKind, association, classifier, literal_integer, literal_unlimited_natural,
+    LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, PROPERTY, VisibilityKind, association, classifier, literal_integer, literal_unlimited_natural,
     multiplicity_element, named_element, property, redefinable_element, structural_feature,
 };
 
@@ -67,6 +75,12 @@ pub struct Fields {
     pub is_read_only: Option<bool>,
     /// Property T4.
     pub is_ordered: Option<bool>,
+    /// Property T5: each derived union subset once; none when unresolved.
+    pub subsets: Option<BTreeSet<Target>>,
+    /// Property T6: each constraint once, filled by [`fields`] for a property; none when unresolved.
+    pub constraints: Option<BTreeSet<Target>>,
+    /// Property T7.
+    pub is_unique: Option<bool>,
 }
 
 /// The fields of each result of `transformed` that T3 combines, by the index of its contributions:
@@ -74,20 +88,25 @@ pub struct Fields {
 /// results' order, before C5, which reads them.
 pub fn fields(store: &Store, transformed: &Transformed, evaluation: &mut Evaluation<'_>) -> Result<Vec<Option<Fields>>, MatchingError> {
     let graph = &transformed.contributions;
+    let scope = Scope::of(graph);
     let mut out = Vec::with_capacity(graph.matched.len());
     for (result, made) in graph.matched.iter().zip(&transformed.made) {
         if *made != Some(Made::Combined) {
             out.push(None);
             continue;
         }
-        out.push(Some(combine(store, result.metatype, &result.receiving, &result.merged, &transformed.rewrites, evaluation)?));
+        let mut fields = combine(store, result.metatype, &result.receiving, &result.merged, &transformed.rewrites, evaluation)?;
+        if conforms(store, result.metatype, PROPERTY) {
+            fields.constraints = applied(store, &result.receiving, &result.merged, &scope, evaluation)?;
+        }
+        out.push(Some(fields));
     }
     Ok(out)
 }
 
 /// The fields of one result of `metatype` made of the matching `receiving` and `merged` elements,
-/// by the module's rules, its redefinitions rewritten by `rewrites`. The property rules take it for
-/// matching properties too.
+/// by the module's rules, its redefinitions and subsets rewritten by `rewrites`. The property rules
+/// take it for matching properties too, all but T6's constraints, which [`fields`] adds.
 pub fn combine(
     store: &Store,
     metatype: ClassId,
@@ -124,10 +143,21 @@ pub fn combine(
         is_derived: holds(derived, yes.clone(), true)?,
         bounds,
         stereotypes: stereotypes(store, &elements, evaluation)?,
-        redefinitions: redefinitions(store, metatype, &elements, rewrites, evaluation)?,
+        redefinitions: if universe.has(metatype, redefinable_element::REDEFINED_ELEMENT) {
+            rewritten(store, (Rule::GeneralT12, redefinable_element::REDEFINED_ELEMENT, |_, _| Ok(true)), &elements, rewrites, evaluation)?
+        } else {
+            Some(BTreeSet::new())
+        },
         is_leaf: holds(field(redefinable_element::IS_LEAF), yes.clone(), false)?,
         is_read_only: holds(field(structural_feature::IS_READ_ONLY), yes.clone(), false)?,
-        is_ordered: holds(field(multiplicity_element::IS_ORDERED), yes, true)?,
+        is_ordered: holds(field(multiplicity_element::IS_ORDERED), yes.clone(), true)?,
+        subsets: if universe.has(metatype, property::SUBSETTED_PROPERTY) {
+            rewritten(store, (Rule::PropertyT5, property::SUBSETTED_PROPERTY, derived_union), &elements, rewrites, evaluation)?
+        } else {
+            None
+        },
+        constraints: None,
+        is_unique: holds(field(multiplicity_element::IS_UNIQUE), yes, false)?,
     })
 }
 
@@ -185,38 +215,68 @@ fn stereotypes(store: &Store, elements: &[(Uuid, Obj)], evaluation: &mut Evaluat
     Ok(applied.into_iter().map(|(stereotype, applications)| (stereotype, applications.into_iter().map(|(uuid, _)| uuid).collect())).collect())
 }
 
-/// T12 over a result's `elements` of `metatype`, each with its UUID: every redefinition rewritten by
-/// `rewrites`, each once; none and an unresolved finding when one has no rewrite.
-fn redefinitions(
+/// The targets a rule gives a result: T12's redefinitions, or the property T5's subsets. Over a
+/// result's `elements`, each with its UUID, every target of `prop` that `keeps` takes (T5 each
+/// derived union) rewritten by `rewrites`, each once; none and an unresolved finding of `rule` when
+/// one has no rewrite. Each target read spends one unit.
+fn rewritten(
     store: &Store,
-    metatype: ClassId,
+    (rule, prop, keeps): (Rule, PropId, fn(&Store, Obj) -> Result<bool, Invalid>),
     elements: &[(Uuid, Obj)],
     rewrites: &BTreeMap<Uuid, Target>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<BTreeSet<Target>>, MatchingError> {
-    let mut found = BTreeSet::new();
-    if !store.universe().has(metatype, redefinable_element::REDEFINED_ELEMENT) {
-        return Ok(Some(found));
-    }
-    let mut resolved = true;
+    let (mut found, mut resolved) = (BTreeSet::new(), true);
     for &(_, o) in elements {
-        for target in store.list(o, redefinable_element::REDEFINED_ELEMENT)?.iter().filter_map(Value::as_ref) {
+        for target in store.list(o, prop)?.iter().filter_map(Value::as_ref) {
             evaluation.spend(1)?;
-            if let Some(rewrite) = rewrites.get(&store.uuid(target)?) {
-                found.insert(rewrite.clone());
-            } else {
-                resolved = false;
+            if !keeps(store, target)? {
+                continue;
+            }
+            match rewrites.get(&store.uuid(target)?) {
+                Some(rewrite) => drop(found.insert(rewrite.clone())),
+                None => resolved = false,
             }
         }
     }
     if !resolved {
-        unresolved(store, Rule::GeneralT12, elements, evaluation);
+        unresolved(store, rule, elements, evaluation);
     }
     Ok(resolved.then_some(found))
 }
 
-/// Records `rule` as unresolved about a result's `elements`, each with its UUID, in their order.
+/// The property T6 over the matching `receiving` and `merged` properties: every constraint naming
+/// one among its constrained elements, each once where `scope` points it; none and an unresolved
+/// finding when one is held inside a result's element without a result of its own.
+fn applied(
+    store: &Store,
+    receiving: &[Uuid],
+    merged: &[Uuid],
+    scope: &Scope,
+    evaluation: &mut Evaluation<'_>,
+) -> Result<Option<BTreeSet<Target>>, MatchingError> {
+    let (mut elements, mut seen, mut found, mut resolved) = (Vec::new(), BTreeSet::new(), BTreeSet::new(), true);
+    for &uuid in receiving.iter().chain(merged) {
+        let element = store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?;
+        elements.push((uuid, element));
+        for constraint in constraints(store, element, evaluation)?.into_iter().filter(|&c| seen.insert(c)) {
+            match scope.target(store, constraint, evaluation)? {
+                Some(target) => drop(found.insert(target)),
+                None => resolved = false,
+            }
+        }
+    }
+    if !resolved {
+        unresolved(store, Rule::PropertyT6, &elements, evaluation);
+    }
+    Ok(resolved.then_some(found))
+}
+
+/// Records `rule` as unresolved about a result's `elements`, each with its UUID and its display
+/// path, in their order: the property rules' by its path through its class, as they name a
+/// property, the others' by its own.
 fn unresolved(store: &Store, rule: Rule, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
-    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(uuid, o)| (uuid, path_of(store, o).into())).unzip();
+    let shown = if matches!(rule, Rule::PropertyT5 | Rule::PropertyT6) { path } else { path_of };
+    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(uuid, o)| (uuid, shown(store, o).into())).unzip();
     evaluation.find(rule, FindingStatus::Unresolved, subjects.into(), paths.into());
 }

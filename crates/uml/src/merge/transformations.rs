@@ -78,24 +78,22 @@ pub struct Transformed {
 /// matching and of dangling types go into `evaluation`, which every step spends from.
 pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<Transformed, MatchingError> {
     let graph = contributions(store, receiving, evaluation)?;
-    let (mut sources, mut made) = (BTreeMap::new(), Vec::with_capacity(graph.matched.len()));
+    let mut made = Vec::with_capacity(graph.matched.len());
     for (result, key) in graph.matched.iter().zip(&graph.keys) {
-        let Some(key) = key else {
+        if key.is_none() {
             made.push(None);
             continue;
-        };
+        }
         let elements: Vec<Uuid> = result.receiving.iter().chain(&result.merged).copied().collect();
-        sources.extend(elements.iter().map(|&uuid| (uuid, Arc::clone(key))));
         made.push(match elements.as_slice() {
             [only] => Some(Made::Copied(*only)),
             [first, ..] if !specialised(store, result.metatype) => Some(Made::Kept(*first)),
             _ => Some(Made::Combined),
         });
     }
-    let context = graph.matched.first().map(|root| root.receiving.iter().chain(&root.merged).copied().collect()).unwrap_or_default();
-    let mut rewrite = Rewrite { store, sources, context, receiving: store.uuid(receiving)?, found: BTreeMap::new(), dangling: BTreeMap::new() };
+    let mut rewrite = Rewrite { store, scope: Scope::of(&graph), found: BTreeMap::new(), dangling: BTreeMap::new() };
     let (mut seen, mut work) = (BTreeSet::new(), Vec::new());
-    for &uuid in rewrite.sources.keys() {
+    for &uuid in rewrite.scope.sources.keys() {
         work.push(store.by_uuid(uuid).ok_or(MatchingError::Unknown(uuid))?);
     }
     while let Some(at) = work.pop() {
@@ -111,14 +109,56 @@ pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>)
     Ok(Transformed { contributions: graph, made, rewrites })
 }
 
-/// The rewrite under way: each result's sources with its key, the receiving package and the
-/// packages it merges, each target looked up so far with its rewrite, none for one held inside a
-/// result's element, and each typed element met whose type dangles, by UUID.
-struct Rewrite<'s> {
-    store: &'s Store,
+/// What T4 rewrites to: each result's sources with its key, the receiving package and the packages
+/// it merges, and the receiving package.
+pub(super) struct Scope {
     sources: BTreeMap<Uuid, Arc<LocalKey>>,
     context: BTreeSet<Uuid>,
-    receiving: Uuid,
+    receiving: Option<Uuid>,
+}
+
+impl Scope {
+    /// The scope of the contribution graph `graph`, read off its results and their keys, at no cost.
+    pub(super) fn of(graph: &Contributions) -> Scope {
+        let mut sources = BTreeMap::new();
+        for (result, key) in graph.matched.iter().zip(&graph.keys) {
+            let Some(key) = key else { continue };
+            sources.extend(result.receiving.iter().chain(&result.merged).map(|&uuid| (uuid, Arc::clone(key))));
+        }
+        let root = graph.matched.first();
+        let context = root.map(|root| root.receiving.iter().chain(&root.merged).copied().collect()).unwrap_or_default();
+        Scope { sources, context, receiving: root.and_then(|root| root.receiving.first().copied()) }
+    }
+
+    /// The rewrite of `target`, as the module says: a step up to each of its holders, one unit
+    /// each, finds whether it is held inside the merge. None for one held inside a result's element.
+    pub(super) fn target(&self, store: &Store, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<Option<Target>, MatchingError> {
+        let uuid = store.uuid(target)?;
+        if let Some(key) = self.sources.get(&uuid) {
+            return Ok(Some(Target::Result(Arc::clone(key))));
+        }
+        if self.context.contains(&uuid) {
+            return Ok(self.receiving.map(Target::Authored));
+        }
+        let mut at = target;
+        while let Some((holder, _)) = store.container(at)? {
+            evaluation.spend(1)?;
+            let held = store.uuid(holder)?;
+            if self.sources.contains_key(&held) || self.context.contains(&held) {
+                return Ok(None);
+            }
+            at = holder;
+        }
+        Ok(Some(Target::Authored(uuid)))
+    }
+}
+
+/// The rewrite under way: the scope it rewrites to, each target looked up so far with its rewrite,
+/// none for one held inside a result's element, and each typed element met whose type dangles, by
+/// UUID.
+struct Rewrite<'s> {
+    store: &'s Store,
+    scope: Scope,
     found: BTreeMap<Uuid, Option<Target>>,
     dangling: BTreeMap<Uuid, Obj>,
 }
@@ -153,32 +193,13 @@ impl Rewrite<'_> {
         Ok(())
     }
 
-    /// Finds the rewrite of `target` once, as the module says: a step up to each of its holders,
-    /// one unit each, finds whether it is held inside the merge.
+    /// Finds the rewrite of `target` once, by the scope.
     fn look_up(&mut self, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         let uuid = self.store.uuid(target)?;
-        if self.found.contains_key(&uuid) {
-            return Ok(());
+        if !self.found.contains_key(&uuid) {
+            let rewrite = self.scope.target(self.store, target, evaluation)?;
+            self.found.insert(uuid, rewrite);
         }
-        let rewrite = if let Some(key) = self.sources.get(&uuid) {
-            Some(Target::Result(Arc::clone(key)))
-        } else if self.context.contains(&uuid) {
-            Some(Target::Authored(self.receiving))
-        } else {
-            let mut at = target;
-            let mut outside = true;
-            while let Some((holder, _)) = self.store.container(at)? {
-                evaluation.spend(1)?;
-                let held = self.store.uuid(holder)?;
-                if self.sources.contains_key(&held) || self.context.contains(&held) {
-                    outside = false;
-                    break;
-                }
-                at = holder;
-            }
-            outside.then_some(Target::Authored(uuid))
-        };
-        self.found.insert(uuid, rewrite);
         Ok(())
     }
 }

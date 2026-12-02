@@ -37,7 +37,8 @@
 //! from a receiving element to a merged one, and [`redefinitions`] C8, no combined redefinitions
 //! that break UML's constraints on redefinition. [`properties`] checks the property rules C1–C3 on
 //! matching properties, static, unique and their constraints, and T2's characteristics no rule
-//! settles; T3 and T4 are [`fields`]'. C5 reads every other rule's findings, so it runs last.
+//! settles; T3–T7 are [`fields`]' and T8 [`types`]'. C5 reads every other rule's findings, so it
+//! runs last.
 
 pub mod classifiers;
 pub mod contributions;
