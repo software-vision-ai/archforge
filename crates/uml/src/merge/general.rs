@@ -5,7 +5,8 @@
 //! receiving and merged alike, so two merged elements with no receiving one are compared too,
 //! unless their metatype is a kind of one with merge rules of its own (Package, Class, DataType,
 //! Property, Association, Operation, Constraint, Enumeration, EnumerationLiteral), which those rules
-//! settle, or they are an operation's parameters, which the operation rules merge. Elements of one name and different metatypes do not match, so C4 never refuses them.
+//! settle, or they are an operation's parameters, which the operation rules merge. An n-ary
+//! association is the default rule's (§12.2.3.7 C1), so C4 compares it. Elements of one name and different metatypes do not match, so C4 never refuses them.
 //!
 //! Two elements are exact copies when they have one metatype, equal stored values and owned
 //! structure in corresponding places, and references to the same element or to elements that are
@@ -23,6 +24,7 @@ use std::collections::BTreeSet;
 
 use archforge_mof::{ClassId, Obj, Property, Store, TypeRef, Uuid, Value};
 
+use super::associations::by_default;
 use super::classifiers::conforms;
 use super::matching::{Matched, MatchingError, merges};
 use super::operations::parameter;
@@ -64,10 +66,11 @@ pub(super) fn specialised(store: &Store, metatype: ClassId) -> bool {
 }
 
 /// Whether the elements of `result`, one of `matched`, are combined by merge rules of their own: its
-/// metatype is [`specialised`], or it is an operation's parameter, which the operation rules merge
-/// as a property (§12.2.3.8 T2).
+/// metatype is [`specialised`], unless it is an n-ary association, which takes the default rule
+/// (§12.2.3.7 C1), or it is an operation's parameter, which the operation rules merge as a property
+/// (§12.2.3.8 T2).
 pub(super) fn combined(store: &Store, matched: &[Matched], result: &Matched) -> bool {
-    specialised(store, result.metatype) || parameter(store, matched, result)
+    (specialised(store, result.metatype) && !by_default(store, result)) || parameter(store, matched, result)
 }
 
 /// Records a violation of `rule` about `first` and `second`, each `(receiving, uuid, element)`, of

@@ -40,11 +40,15 @@
 //! settles; T3–T7 are [`fields`]' and T8 [`types`]'. [`operations`] matches the operations of a
 //! result that merges its members by their signatures, their parameters as results of their own,
 //! and checks the operation rules C1–C2 and T2's characteristics no rule settles.
+//! [`associations`] maps the ends of matching binary associations onto one another, each mapped end
+//! a result for the property rules, leaves n-ary ones to the default rule, checks the association
+//! rules C2–C3 and gives each resulting end its navigability by T2.
 //! [`enumerations`] checks the enumeration rule C1 and gives each merged enumeration its literals'
 //! order by T1, and [`constraints`] leaves the constraint rule C1 unresolved, never evaluating a
 //! constraint, and gives each result its constraints by T1. C5 reads every other rule's findings,
 //! so it runs last.
 
+pub mod associations;
 pub mod classifiers;
 pub mod constraints;
 pub mod contributions;

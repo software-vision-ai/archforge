@@ -174,7 +174,7 @@ fn parameters(
 
 /// A result held by `parent`, of `metatype` and `name`, made of the elements found on each side,
 /// each side sorted, with where each was found, receiving first.
-fn result_of(
+pub(super) fn result_of(
     parent: Option<usize>,
     metatype: ClassId,
     name: Option<Box<str>>,
