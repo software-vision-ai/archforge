@@ -560,6 +560,10 @@ pub enum Reason {
     /// A conversion applied with a `token` that is no preview's (AR-713): it lacks the history, the
     /// preview's number or the digest a preview gives, so nothing tells what was reviewed.
     PreviewTokenMissing,
+    /// A conversion applied with a token whose preview number this session cannot vouch for
+    /// (AR-713): one it never gave, or gave for another preview, or so long ago that whether it was
+    /// applied can no longer be told. Nothing is applied; the caller previews again.
+    PreviewUnverifiable,
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
     /// has none), so it cannot be that package's default diagram (AR-580).
     NotOwnDiagram { diagram: Box<str>, package: Box<str> },

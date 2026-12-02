@@ -174,9 +174,13 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         // of the new kind, which applying does not do yet (AR-712).
         Reason::ReviewRequired => review_required(),
         Reason::SurvivorReuseUnavailable => reuse_unavailable(),
-        // A conversion's token applied already, or none a preview gave (AR-713).
+        // A conversion's token applied already, none a preview gave, or one the session cannot
+        // vouch for (AR-713).
         Reason::PreviewSpent { .. } => preview_spent(),
         Reason::PreviewTokenMissing => tr("This conversion has no review to apply. Review it first, then apply it; nothing was changed."),
+        Reason::PreviewUnverifiable => {
+            tr("This conversion's review can no longer be checked. Review it again before applying it; nothing was changed.")
+        }
         // Several relationships of the new kind a conversion could reuse, none chosen (AR-711).
         Reason::SurvivorNeeded { .. } => survivor_needed(),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {

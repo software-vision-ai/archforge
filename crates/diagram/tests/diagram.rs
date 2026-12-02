@@ -1,7 +1,7 @@
 //! The diagram metamodel through the engine over the MOF core's toy metamodel, with a test notation
 //! whose diagrams show classes as nodes and generalizations as edges: every command's round trip,
 //! refusals that change nothing, the cascades, the grid, the rules over hand-made data, the sweep,
-//! and seeded random sequences; and a project's view with a preview token spent.
+//! and seeded random sequences; and a project's view with preview tokens given and spent.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -1137,13 +1137,16 @@ fn removing_an_elements_views_takes_the_bindings_it_owns() {
     assert_eq!(picture(&st), before);
 }
 
-/// A project's view keeps the tokens spent as part of what it is: a view with one recorded differs
-/// from one without, so the engine counts recording one as a change of the view (AR-713).
+/// A project's view with preview tokens given and spent equals one without, so the engine lets a
+/// preview, a query, give a number (AR-713); the numbers count up from 1, and each is vouched for
+/// with the digest it was given for only.
 #[test]
-fn a_view_with_a_token_spent_differs_from_one_without() {
+fn a_view_with_preview_tokens_equals_one_without() {
     let fresh = ProjectView::new(&[]);
-    let mut spent = fresh.clone();
-    spent.spent.record(SpentToken { token: "1:1:d".into(), old: "a".into(), new: "b".into() });
-    assert_ne!(spent, fresh);
-    assert_eq!(spent.spent.find("1:1:d").map(|s| &*s.new), Some("b"));
+    let mut used = fresh.clone();
+    assert_eq!((used.previews.give("d1"), used.previews.give("d2")), (1, 2));
+    used.previews.spend(SpentToken { number: 1, old: "a".into(), new: "b".into() });
+    assert_eq!(used, fresh);
+    assert_eq!(used.previews.spent(1).map(|s| &*s.new), Some("b"));
+    assert!(used.previews.vouches_for(2, "d2") && !used.previews.vouches_for(2, "d1"));
 }

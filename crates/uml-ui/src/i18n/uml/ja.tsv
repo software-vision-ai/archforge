@@ -57,6 +57,7 @@ str		The model has changed since this conversion was reviewed. Review it again b
 str		This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.	この変換は新しい種類の既存の関係を再利用しますが、これはまだ適用できません。何も変更されていません。
 str		This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.	この変換はすでに適用されているため、再度適用されません。もう一度変換するには、再度確認してください。何も変更されていません。
 str		This conversion has no review to apply. Review it first, then apply it; nothing was changed.	この変換には適用する確認がありません。まず確認してから適用してください。何も変更されていません。
+str		This conversion's review can no longer be checked. Review it again before applying it; nothing was changed.	この変換の確認はもう検証できません。適用する前にもう一度確認してください。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでいません。結んでいるものの中からもう一度選択してください。何も変更されていません。
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	選択したリレーションシップはこの 2 つの要素を結んでいないか、もう結んでおらず、現在結んでいるものはありません。何も変更されていません。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	このマージはマージの循環を閉じてしまいます：{route}。パッケージは、直接にも他を経由しても、それ自身をマージすることはありません。何も変更されていません。

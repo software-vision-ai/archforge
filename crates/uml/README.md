@@ -232,9 +232,12 @@ the new relationship made with a fresh id through `relations::new_dependency`, `
 `new_merge` (which `.add` makes its own with too), the original's comments, references, stereotype applications and lines
 moved onto it, and the original removed through `commands::remove_elements`, in one undo step, the new one selected and
 `mapping` giving the old id and the new; a preview that reuses a survivor refused as `Reason::SurvivorReuseUnavailable`;
-the token applied once (AR-713): kept with the old and new ids in the view's `archforge_diagram::Spent`, the last 64,
-never saved, a retry refused as `Reason::PreviewSpent` with those ids before anything is recomputed, and a token without
-a preview's history, number or digest refused as `Reason::PreviewTokenMissing`;
+the token applied once (AR-713): each preview's number given and kept with its digest, and each token applied kept
+with the old and new ids, in the view's `archforge_diagram::PreviewTokens`, the last 64 of each, never saved; before
+anything is recomputed, a token of another history refused as `Reason::ReviewRequired`, a retry as `Reason::PreviewSpent`
+with those ids, a number not given for its digest, older than the last 64 previews or at or below the highest forgotten
+as applied as `Reason::PreviewUnverifiable`, and a token without a preview's history, number or digest as
+`Reason::PreviewTokenMissing`;
 `uml.realization.add`: a class
 realizes an interface, owned by the class, its client and supplier kept in step with its
 implementing classifier and contract; reconnected through `uml.relationship.reconnect` and removed
