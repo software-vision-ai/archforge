@@ -170,7 +170,8 @@ fn fake_claude(base: &Path, body: &str) -> (Runtime, ConversationFolder) {
 
 /// A shell body that replays a transcript: output lines are printed, the error stream's lines
 /// written to it, each input line waited for (and recorded), the end of input (`close`) waited
-/// for, a signal waited for, and the exit code kept.
+/// for, a signal waited for in a loop of built-ins (`a_refused_stop_request_falls_back_to_sigint`
+/// says why), and the exit code kept.
 fn replay(name: &str) -> String {
     let mut body = String::from("got=\ntrap 'got=1' INT\n");
     for record in fixture(name) {
@@ -179,7 +180,7 @@ fn replay(name: &str) -> String {
             "err" => body.push_str(&format!("printf '%s\\n' {} >&2\n", quoted(&record.line))),
             "close" => body.push_str("while IFS= read -r line; do :; done\n"),
             "in" => body.push_str("input\n"),
-            "sig" => body.push_str("while [ -z \"$got\" ]; do sleep 0.02; done\n"),
+            "sig" => body.push_str("while [ -z \"$got\" ]; do :; done\n"),
             "exit" => body.push_str(&format!("exit {}\n", record.line)),
             _ => {}
         }
@@ -629,8 +630,13 @@ fn stop_sends_the_interrupt_control_request() {
 }
 
 /// A refused stop request falls back to SIGINT to the runtime, which ends the turn. The fake waits
-/// for the signal in short sleeps, not in `read`: the system shell defers a trap whose signal comes
-/// just before `read` blocks until the next input line, which a stopped turn never sends (AR-406).
+/// for the signal in a loop of built-in commands, not in `read`: the system shell defers a trap
+/// whose signal comes just before `read` blocks until the next input line, which a stopped turn
+/// never sends (AR-406). Nor does the loop start a program such as `sleep`: macOS's `/bin/sh`
+/// (bash 3.2) now and then loses a trapped SIGINT that comes while it runs programs in a loop, and
+/// the turn then never ends (a probe lost 7 of 5,300 signals so and none of 7,000 in a loop of
+/// built-ins). The loop spins only from the refusal to the signal, which the session sends as soon
+/// as it reads the refusal.
 #[test]
 fn a_refused_stop_request_falls_back_to_sigint() {
     let base = scratch("sigint");
@@ -639,7 +645,7 @@ fn a_refused_stop_request_falls_back_to_sigint() {
         "got=\nstopped() {{ printf '%s\\n' {result}; got=1; }}\ntrap stopped INT\ninput\n\
          printf '%s\\n' '{{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":1,\"max_retries\":10,\"error_status\":null,\"error\":\"unknown\"}}'\n\
          input\nprintf '%s\\n' '{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"error\",\"request_id\":\"archforge-stop-1\",\"error\":\"no\"}}}}'\n\
-         while [ -z \"$got\" ]; do /bin/sleep 0.02; done\nwhile IFS= read -r line; do :; done",
+         while [ -z \"$got\" ]; do :; done\nwhile IFS= read -r line; do :; done",
         result = quoted(result)
     );
     let (runtime, folder) = fake_claude(&base, &body);
