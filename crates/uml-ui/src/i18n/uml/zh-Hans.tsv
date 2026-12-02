@@ -522,6 +522,28 @@ str		Clear	清除
 str		Client	客户
 str		Importing package	导入包
 str		Imported package	被导入包
+str		Receiving package	接收包
+str		Merged package	被合并包
+str		Change kind	更改类型
+str		Change relationship kind	更改关系类型
+str		New kind	新类型
+str		Changes	变更
+str		Fields removed	移除的字段
+str		Name expression	名称表达式
+str		{field}: {value}	{field}：{value}
+str		Nothing is removed.	不会移除任何内容。
+str		The relationship stays as it is.	该关系保持不变。
+str		The members of {imported} become available in {importing}.	{imported} 的成员在 {importing} 中变为可用。
+str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
+str		{client} depends on {supplier}.	{client} 依赖于 {supplier}。
+str		The imported package's members are no longer available in the importing package through this import.	被导入包的成员不再通过此导入在导入包中可用。
+str		The importing package no longer passes the imported members on to the packages that import it.	导入包不再将导入的成员传递给导入它的包。
+str		The receiving package no longer takes in the merged package's contents; no member of either package is deleted.	接收包不再纳入被合并包的内容；两个包的成员都不会被删除。
+str		Not fully verified: the rules about what the two packages hold are not checked yet.	未完全验证：有关两个包所含内容的规则尚未检查。
+str		Choose the kind it becomes.	请选择它要变成的类型。
+str		Applying a conversion is not available yet.	应用转换尚不可用。
+str		Apply conversion	应用转换
+str		Cancel conversion	取消转换
 str		Composition	组合
 str		Aggregation	聚合
 str		Association	关联

@@ -48,6 +48,10 @@ pub mod uml_relate {
 }
 
 /// N-ary associations: drawn end by end, their ends' editor and the sample that recommends one.
+pub mod uml_convert {
+    pub use crate::uml_convert::{ID, OPEN_ID, Review};
+}
+
 pub mod uml_supplier {
     pub use crate::uml_supplier::{ID, Pending};
 }

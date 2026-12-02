@@ -1582,6 +1582,11 @@ impl NotationUi for UmlUi {
             Layer::Offers => {}
         }
     }
+
+    /// The conversion review opened from a relationship's Properties (402-N1).
+    fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
+        crate::uml_convert::draw(cx, ui, p);
+    }
 }
 
 /// The words of UML's figures, which reach `tr` through the figures' descriptions, for the

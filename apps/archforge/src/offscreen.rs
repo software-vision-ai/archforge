@@ -14,8 +14,8 @@ use archforge_er_ui::snapshot::{er_indexes, er_keys, er_place, er_table};
 // UML's screens' modules, as their crate's `snapshot` lists them for the tool.
 use archforge_uml_ui::snapshot::uml_state::{menus, uml_mut};
 use archforge_uml_ui::snapshot::{
-    uml_bindings, uml_classifier, uml_constraints, uml_inline, uml_nary, uml_panel, uml_profiles, uml_qualifiers, uml_relate, uml_stereotypes,
-    uml_templates, uml_ui,
+    uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_panel, uml_profiles, uml_qualifiers, uml_relate,
+    uml_stereotypes, uml_templates, uml_ui,
 };
 
 /// Declares [`Screen`] and [`SCREENS`] from one list, so every screen has its name and its place
@@ -258,6 +258,12 @@ screens! {
     /// CurrencyConverter in Shared, and Sales's dependency on it selected: Properties names its
     /// client and supplier by kind and owning path (AR-702, R1).
     "workspace-dependency" => WorkspaceDependency,
+    /// The same with Sales's dependency on Shared, Pricing lookup, under review to become a public
+    /// package import: what it does and the name it removes, Apply off with its reason (402-N1, R5).
+    "workspace-dependency-convert" => WorkspaceDependencyConvert,
+    /// The same review of Sales's dependency on Shared's CurrencyConverter: a package import joins
+    /// two packages, refused in words, Apply off (402-N1, R5 refusal).
+    "workspace-dependency-convert-refused" => WorkspaceDependencyConvertRefused,
     /// The sample class model with the packages Sales and Shared beside it, each holding a class
     /// CurrencyConverter, and Sales's public import of Shared selected: Properties names its
     /// importing and imported package by kind and owning path, its Visibility, Public, and the
@@ -500,6 +506,19 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
+    }
+    // The review opened once Properties shows the dependency, as Change kind opens it, the kind
+    // and visibility chosen as the user chooses them (402-N1).
+    if matches!(screen, Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
+        let shell = harness.state_mut();
+        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let d = shell.session.as_ref().and_then(|s| s.view().selection.first().copied()).ok_or("nothing is selected")?;
+        let mut review = uml_convert::Review::new(store.uuid(d).map_err(|e| e.to_string())?);
+        (review.target, review.visibility) = (Some(1), Some(0));
+        if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+            uml.convert = Some(review);
+        }
+        harness.run();
     }
     // The pointer over a control the screen names, as the design draws it there.
     if let Some(id) = hover
@@ -1046,10 +1065,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_nested(&mut shell)?;
     }
-    if screen == Screen::WorkspaceDependency {
+    if matches!(screen, Screen::WorkspaceDependency | Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
-        sample_dependency(&mut shell)?;
+        sample_dependency(&mut shell, screen == Screen::WorkspaceDependencyConvert)?;
     }
     if screen == Screen::WorkspacePackageImport {
         testing::adopt_project(&mut shell);
@@ -1694,13 +1713,18 @@ fn sample_nested(shell: &mut Shell) -> Result<(), String> {
 }
 
 /// Sales's dependency on Shared's CurrencyConverter beside the sample, selected, Properties open
-/// (AR-702, R1).
-fn sample_dependency(shell: &mut Shell) -> Result<(), String> {
+/// (AR-702, R1); with `on_package`, Sales's dependency on Shared, Pricing lookup, selected instead
+/// (402-N1).
+fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<(), String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
     let shared = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Shared" }))?)?;
     let converter = id(testing::run(shell, "uml.class.add", serde_json::json!({ "package": shared, "name": "CurrencyConverter" }))?)?;
     let d = id(testing::run(shell, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": converter }))?)?;
+    let d = match on_package {
+        true => id(testing::run(shell, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" }))?)?,
+        false => d,
+    };
     testing::run(shell, "view.select", serde_json::json!({ "ids": [d] }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);

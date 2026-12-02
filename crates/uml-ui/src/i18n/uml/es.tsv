@@ -522,6 +522,28 @@ str		Clear	Borrar
 str		Client	Cliente
 str		Importing package	Paquete importador
 str		Imported package	Paquete importado
+str		Receiving package	Paquete receptor
+str		Merged package	Paquete fusionado
+str		Change kind	Cambiar tipo
+str		Change relationship kind	Cambiar el tipo de relación
+str		New kind	Nuevo tipo
+str		Changes	Cambios
+str		Fields removed	Campos eliminados
+str		Name expression	Expresión de nombre
+str		{field}: {value}	{field}: {value}
+str		Nothing is removed.	No se elimina nada.
+str		The relationship stays as it is.	La relación queda como está.
+str		The members of {imported} become available in {importing}.	Los miembros de {imported} pasan a estar disponibles en {importing}.
+str		{receiving} takes in the contents of {merged}.	{receiving} incorpora el contenido de {merged}.
+str		{client} depends on {supplier}.	{client} depende de {supplier}.
+str		The imported package's members are no longer available in the importing package through this import.	Los miembros del paquete importado dejan de estar disponibles en el paquete importador a través de esta importación.
+str		The importing package no longer passes the imported members on to the packages that import it.	El paquete importador deja de transmitir los miembros importados a los paquetes que lo importan.
+str		The receiving package no longer takes in the merged package's contents; no member of either package is deleted.	El paquete receptor deja de incorporar el contenido del paquete fusionado; no se elimina ningún miembro de ninguno de los dos paquetes.
+str		Not fully verified: the rules about what the two packages hold are not checked yet.	No verificado del todo: las reglas sobre lo que contienen los dos paquetes aún no se comprueban.
+str		Choose the kind it becomes.	Elija el tipo que pasará a tener.
+str		Applying a conversion is not available yet.	Aplicar una conversión aún no está disponible.
+str		Apply conversion	Aplicar conversión
+str		Cancel conversion	Cancelar conversión
 str		Composition	Composición
 str		Aggregation	Agregación
 str		Association	Asociación

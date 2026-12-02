@@ -521,6 +521,28 @@ str		Clear	Clear
 str		Client	Client
 str		Importing package	Importing package
 str		Imported package	Imported package
+str		Receiving package	Receiving package
+str		Merged package	Merged package
+str		Change kind	Change kind
+str		Change relationship kind	Change relationship kind
+str		New kind	New kind
+str		Changes	Changes
+str		Fields removed	Fields removed
+str		Name expression	Name expression
+str		{field}: {value}	{field}: {value}
+str		Nothing is removed.	Nothing is removed.
+str		The relationship stays as it is.	The relationship stays as it is.
+str		The members of {imported} become available in {importing}.	The members of {imported} become available in {importing}.
+str		{receiving} takes in the contents of {merged}.	{receiving} takes in the contents of {merged}.
+str		{client} depends on {supplier}.	{client} depends on {supplier}.
+str		The imported package's members are no longer available in the importing package through this import.	The imported package's members are no longer available in the importing package through this import.
+str		The importing package no longer passes the imported members on to the packages that import it.	The importing package no longer passes the imported members on to the packages that import it.
+str		The receiving package no longer takes in the merged package's contents; no member of either package is deleted.	The receiving package no longer takes in the merged package's contents; no member of either package is deleted.
+str		Not fully verified: the rules about what the two packages hold are not checked yet.	Not fully verified: the rules about what the two packages hold are not checked yet.
+str		Choose the kind it becomes.	Choose the kind it becomes.
+str		Applying a conversion is not available yet.	Applying a conversion is not available yet.
+str		Apply conversion	Apply conversion
+str		Cancel conversion	Cancel conversion
 str		Composition	Composition
 str		Aggregation	Aggregation
 str		Association	Association

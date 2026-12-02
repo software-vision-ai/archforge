@@ -1339,6 +1339,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
     if dependency {
         y = dependency_ends(cx, ui, p, r, y, o);
+        y = crate::uml_convert::entry(cx, ui, p, pos2(r.left() + PAD, y), id);
     } else {
         // The classes it joins, read only: its ends drag onto another class on the canvas.
         let (first, second) = match class {

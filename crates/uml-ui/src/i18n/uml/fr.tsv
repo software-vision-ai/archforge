@@ -522,6 +522,28 @@ str		Clear	Effacer
 str		Client	Client
 str		Importing package	Paquetage importateur
 str		Imported package	Paquetage importé
+str		Receiving package	Paquetage receveur
+str		Merged package	Paquetage fusionné
+str		Change kind	Changer de type
+str		Change relationship kind	Changer le type de relation
+str		New kind	Nouveau type
+str		Changes	Changements
+str		Fields removed	Champs supprimés
+str		Name expression	Expression de nom
+str		{field}: {value}	{field} : {value}
+str		Nothing is removed.	Rien n’est supprimé.
+str		The relationship stays as it is.	La relation reste telle quelle.
+str		The members of {imported} become available in {importing}.	Les membres de {imported} deviennent disponibles dans {importing}.
+str		{receiving} takes in the contents of {merged}.	{receiving} intègre le contenu de {merged}.
+str		{client} depends on {supplier}.	{client} dépend de {supplier}.
+str		The imported package's members are no longer available in the importing package through this import.	Les membres du paquetage importé ne sont plus disponibles dans le paquetage importateur par cette importation.
+str		The importing package no longer passes the imported members on to the packages that import it.	Le paquetage importateur ne transmet plus les membres importés aux paquetages qui l’importent.
+str		The receiving package no longer takes in the merged package's contents; no member of either package is deleted.	Le paquetage receveur n’intègre plus le contenu du paquetage fusionné ; aucun membre de l’un ou l’autre paquetage n’est supprimé.
+str		Not fully verified: the rules about what the two packages hold are not checked yet.	Pas entièrement vérifié : les règles sur ce que contiennent les deux paquetages ne sont pas encore contrôlées.
+str		Choose the kind it becomes.	Choisissez le type qu’elle prendra.
+str		Applying a conversion is not available yet.	L’application d’une conversion n’est pas encore disponible.
+str		Apply conversion	Appliquer la conversion
+str		Cancel conversion	Annuler la conversion
 str		Composition	Composition
 str		Aggregation	Agrégation
 str		Association	Association

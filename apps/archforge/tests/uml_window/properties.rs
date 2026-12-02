@@ -2294,3 +2294,136 @@ fn a_dependency_end_on_a_long_path_is_cut_from_its_front_in_a_narrow_panel() {
         assert!(hovered(&mut h, "workspace.properties.dependency.supplier").contains(&whole), "{theme:?}: and its tooltip");
     });
 }
+
+/// The conversion review's id (402-N1), and its controls' under it.
+const CONVERT: &str = archforge_uml_ui::snapshot::uml_convert::ID;
+
+/// What a conversion review must leave as it was: the model's revision, the undo and redo steps
+/// on top, and the selection.
+fn untouched(h: &Harness<'static, Shell>) -> (archforge_engine::Revision, Option<String>, Option<String>, Vec<archforge_mof::Obj>) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.token(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string), s.view().selection.clone())
+}
+
+/// Opens the review from the selected dependency's Change kind.
+fn open_review(h: &mut Harness<'static, Shell>) {
+    let at = rect_of(h, archforge_uml_ui::snapshot::uml_convert::OPEN_ID).center();
+    click(h, at);
+    assert!(ids(h).contains(&format!("{CONVERT}.kind")), "the review opens");
+}
+
+/// Picks row `row` of the review's select `part`, `kind` or `visibility`.
+fn pick_in_review(h: &mut Harness<'static, Shell>, part: &str, row: usize) {
+    pick_packaged_visibility(h, &format!("{CONVERT}.{part}"), row);
+}
+
+/// A dependency's Change kind opens the conversion review over the window (402-N1, R5), in light
+/// and dark: the kind it becomes and an import's Visibility, both chosen, never assumed; the ends
+/// under the new kind's roles; then what the change does and the fields it removes, read from the
+/// preview, Apply off with its reason in text. Choosing a kind or a visibility, a press on Apply,
+/// Cancel conversion and Escape change neither the model, nor its history, nor the selection;
+/// Escape closes an open menu first.
+#[test]
+fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
+    in_both_appearances(|theme| {
+        let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
+        let named = serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" });
+        let d = owning_path_made(&mut h, "uml.dependency.add", named);
+        select_dependency(&mut h, &d);
+        let before = untouched(&h);
+        open_review(&mut h);
+        let shown = painted(&h);
+        for said in ["Change relationship kind", "Dependency", "Choose the kind it becomes.", "Client", "Supplier"] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility before an import is chosen");
+        // An import: its roles, and its visibility asked for before anything is previewed.
+        pick_in_review(&mut h, "kind", 0);
+        let shown = painted(&h);
+        for said in ["Dependency → Package import", "Importing package", "Imported package"] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: no visibility is assumed");
+        pick_in_review(&mut h, "visibility", 0);
+        let shown = painted(&h);
+        for said in ["The members of Shared become available in Sales.", "Name: Pricing lookup", "Applying a conversion is not available yet."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
+        assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
+        // Apply is off: a press does nothing and the review stays.
+        let at = rect_of(&h, &format!("{CONVERT}.apply")).center();
+        click(&mut h, at);
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Apply is off");
+        // Cancel conversion closes it.
+        let at = rect_of(&h, &format!("{CONVERT}.cancel")).center();
+        click(&mut h, at);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Cancel closes it");
+        assert_eq!(untouched(&h), before, "{theme:?}: Cancel writes nothing");
+        // A merge, then Escape: the open menu first, then the review.
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 1);
+        assert!(painted(&h).iter().any(|t| t == "Sales takes in the contents of Shared."), "{theme:?}: a merge's effect");
+        let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
+        click(&mut h, at);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Escape closed the menu only");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: then the review");
+        assert_eq!(untouched(&h), before, "{theme:?}: Escape writes nothing");
+    });
+}
+
+/// A dependency on a class can become no import and no merge (402-N1, R5 refusal), in light and
+/// dark: the review names the end in words, the relationship stays as it is, and Apply says why
+/// it is off; German says it in its own words. Nothing is written.
+#[test]
+fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() {
+    in_both_appearances(|theme| {
+        let (mut h, [on_class, ..]) = dependency_sample(theme, 420.0);
+        select_dependency(&mut h, &on_class);
+        let before = untouched(&h);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let import = "The imported end is a class, not a package of this model. A package import joins two packages; nothing was changed.";
+        let shown = painted(&h);
+        assert!(shown.iter().any(|t| t == import), "{theme:?}: {shown:?}");
+        assert!(shown.iter().any(|t| t == "The relationship stays as it is."), "{theme:?}");
+        assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}");
+        pick_in_review(&mut h, "kind", 1);
+        let merge = "The merged end is a class, not a package of this model. A package merge joins two packages; nothing was changed.";
+        assert!(painted(&h).iter().any(|t| t == merge), "{theme:?}: a merge too");
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let shown = painted(&h);
+        assert!(shown.iter().any(|t| t == "Art der Beziehung ändern"), "{theme:?}: {shown:?}");
+        assert!(shown.iter().any(|t| t == "Die Beziehung bleibt, wie sie ist."), "{theme:?}: {shown:?}");
+        archforge_ui_egui::i18n::set_language("en");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+    });
+}
+
+/// In a window too narrow for the review (402-N1), in light and dark: it takes the window's width
+/// less 16 on each side, and its actions stay inside the window while its body scrolls.
+#[test]
+fn the_conversion_review_fits_a_narrow_window_with_its_actions_in_sight() {
+    in_both_appearances(|theme| {
+        let (mut h, [on_class, ..]) = dependency_sample(theme, 420.0);
+        select_dependency(&mut h, &on_class);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        h.set_size(egui::vec2(375.0, 420.0));
+        h.run();
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 420.0));
+        for part in ["kind", "apply", "cancel"] {
+            let r = rect_of(&h, &format!("{CONVERT}.{part}"));
+            assert!(window.contains_rect(r), "{theme:?}: {part} at {r:?}");
+        }
+        let kind = rect_of(&h, &format!("{CONVERT}.kind"));
+        assert_eq!((kind.left(), kind.right()), (16.0 + 24.0, 375.0 - 16.0 - 24.0), "{theme:?}: 16 from each side");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: the refusal is below the fold");
+    });
+}
