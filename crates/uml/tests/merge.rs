@@ -2263,6 +2263,12 @@ fn a_reached_work_cap_fails_c7_and_its_evaluation() {
     more.push(obj(&more, 10), class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
     let c7 = |st: &Store| referred(st).2 - transformed(st, 1).2;
     assert_eq!(c7(&more), c7(&st) + 3);
+    // A target not looked up before costs a unit for each step up to its holders: typed Fee, a new
+    // class of Shared, instead, the attribute costs one more.
+    let fee = more.create_with_uuid(CLASS, id(22)).unwrap();
+    more.push(obj(&more, 2), package::PACKAGED_ELEMENT, Value::Ref(fee)).unwrap();
+    more.set(a, typed_element::TYPE, Value::Ref(fee)).unwrap();
+    assert_eq!(c7(&more), c7(&st) + 4);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();
@@ -2525,6 +2531,10 @@ fn a_reached_work_cap_fails_c8_and_its_evaluation() {
     redefine(&mut more, 61, 72);
     let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
     assert_eq!(c8(&more), c8(&st) + 10);
+    // A side not read before costs a unit for each of its elements: redefining the result total too
+    // costs ten as above and two more, one for each of its elements.
+    redefine(&mut more, 61, 73);
+    assert_eq!(c8(&more), c8(&st) + 22);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();

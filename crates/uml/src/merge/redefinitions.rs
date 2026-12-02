@@ -28,7 +28,7 @@
 //! Only results T3 combines are checked, matching elements as the clause says, and only
 //! redefinitions T4 rewrites: one without a rewrite is T12's unresolved finding already. Each
 //! finding names the element holding the redefinition and the element it redefines, by UUID and
-//! display path, one finding a pair at its worst status, in the order of their UUIDs, whatever
+//! display path, one finding a pair, in the order of their UUIDs, whatever
 //! order the store holds things in. Each redefinition read and each element of a side read spends
 //! one unit of the evaluation's budget, as does every generalization followed, and reaching its cap
 //! fails the evaluation.
@@ -50,15 +50,15 @@ use crate::findings::FindingStatus;
 use crate::{AggregationKind, CLASSIFIER, PROPERTY, property, redefinable_element, typed_element};
 
 /// One side of a redefinition, a result or an authored element, as the constraints read it: whether
-/// it is a property, whether it is a leaf, its redefinition contexts, and for a property its bounds, its
-/// type (none when unsettled, an absent type `Some(None)`) and whether it is composite (none when
-/// its elements differ).
+/// it is a property, whether it is a leaf, its redefinition contexts, and for a property its bounds,
+/// its type (none when absent or unsettled) and whether it is composite (none when its elements
+/// differ).
 struct Side {
     property: bool,
     leaf: bool,
     contexts: BTreeSet<Target>,
     bounds: (i64, Option<u64>),
-    ty: Option<Option<Target>>,
+    ty: Option<Target>,
     composite: Option<bool>,
 }
 
@@ -127,7 +127,7 @@ impl Check<'_, '_> {
     /// false or unsettled (none), and the whole false when one is, else unsettled when one is.
     fn consistent(&mut self, by: &Side, of: &Side, evaluation: &mut Evaluation<'_>) -> Result<Option<bool>, MatchingError> {
         let ty = match (&by.ty, &of.ty) {
-            (Some(Some(by)), Some(Some(of))) => Some(self.above(by, evaluation)?.contains(of)),
+            (Some(by), Some(of)) => Some(self.above(by, evaluation)?.contains(of)),
             _ => None,
         };
         let ((lower, upper), (lower_of, upper_of)) = (by.bounds, of.bounds);
@@ -183,9 +183,8 @@ impl Check<'_, '_> {
                 let (lower, upper) = bounds_of(store, element)?;
                 side.bounds = (side.bounds.0.min(lower), side.bounds.1.zip(upper).map(|(a, b)| a.max(b)));
                 types.insert(match store.get(element, typed_element::TYPE)?.as_ref() {
-                    None => Some(None),
-                    Some(ty) if store.is_alive(ty) => Some(Some(self.target(ty)?)),
-                    Some(_) => None,
+                    Some(ty) if store.is_alive(ty) => Some(self.target(ty)?),
+                    _ => None,
                 });
                 composites.insert(store.get(element, property::AGGREGATION)? == Value::Enum(AggregationKind::Composite.index()));
             }
