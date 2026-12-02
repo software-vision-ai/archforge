@@ -546,6 +546,7 @@ str		Cancel conversion	Cancelar conversión
 str		Review existing relationship	Revisar la relación existente
 str		Existing relationship	Relación existente
 str		Choose the existing relationship to reuse.	Elija la relación existente que se reutilizará.
+str		The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.	La relación elegida para reutilizar ya no existe o ya no une estos extremos; la revisión muestra ahora las que los unen.
 str		Existing values	Valores existentes
 str		{field}: {existing} · requested conversion: {requested}	{field}: {existing} · conversión solicitada: {requested}
 str		Final visibility	Visibilidad final

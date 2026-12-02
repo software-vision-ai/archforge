@@ -2704,6 +2704,26 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     assert_eq!(values(&other), ["count: 2 · requested conversion: none"], "a value of no text as the preview writes it");
 }
 
+/// A preview's refusal drops the survivor chosen only for a survivor gone or reconnected, or a final
+/// visibility with no survivor to take it (402-N2): never for another refusal under the survivor,
+/// such as its stereotypes disagreeing, nor under another parameter, nor for another error.
+#[test]
+fn only_a_stale_survivor_or_final_visibility_is_dropped() {
+    use archforge_engine::{CommandError, EngineError, Reason};
+    let failed = |key: &str, reason: Option<Reason>| {
+        let error = CommandError { key: Some(key.to_string()), reason, ..CommandError::new("refused") };
+        EngineError::Failed { id: "uml.relationship.convert.preview".to_string(), error }
+    };
+    let stale = Reason::StaleChoice { candidates: Box::new([]) };
+    let conflicting = Reason::ConflictingStereotype { stereotype: "Audited".into(), property: "level".into() };
+    assert!(crate::uml_convert::stale(&failed("survivor", Some(stale.clone()))));
+    assert!(crate::uml_convert::stale(&failed("final_visibility", None)));
+    assert!(!crate::uml_convert::stale(&failed("survivor", Some(conflicting))), "a real refusal under the survivor stays");
+    assert!(!crate::uml_convert::stale(&failed("survivor", None)));
+    assert!(!crate::uml_convert::stale(&failed("target_kind", Some(stale))), "another parameter");
+    assert!(!crate::uml_convert::stale(&EngineError::ReadOnly), "another error");
+}
+
 /// Each of the conversion review's menus, the survivor's and the final visibility's among them
 /// (402-N2), closes with the review when a version is shown, nothing written.
 #[test]

@@ -546,6 +546,7 @@ str		Cancel conversion	変換をキャンセル
 str		Review existing relationship	既存の関係を確認
 str		Existing relationship	既存の関係
 str		Choose the existing relationship to reuse.	再利用する既存の関係を選択してください。
+str		The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.	再利用に選んだ関係は削除されたか、これらの端をもう結んでいません。現在それらを結んでいる関係を表示しています。
 str		Existing values	既存の値
 str		{field}: {existing} · requested conversion: {requested}	{field}：{existing} · 変換で要求：{requested}
 str		Final visibility	最終的な可視性

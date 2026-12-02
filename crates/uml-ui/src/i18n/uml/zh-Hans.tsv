@@ -546,6 +546,7 @@ str		Cancel conversion	取消转换
 str		Review existing relationship	审查现有关系
 str		Existing relationship	现有关系
 str		Choose the existing relationship to reuse.	请选择要重用的现有关系。
+str		The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.	选定要重用的关系已不存在或不再连接这两端；审查现在显示连接它们的关系。
 str		Existing values	现有值
 str		{field}: {existing} · requested conversion: {requested}	{field}：{existing} · 转换请求：{requested}
 str		Final visibility	最终可见性

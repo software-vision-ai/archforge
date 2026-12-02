@@ -64,6 +64,9 @@ pub struct Review {
     pub survivor: Option<Uuid>,
     /// An import reused's final visibility, by its place in the visibilities; none keeps its own.
     pub final_visibility: Option<usize>,
+    /// Whether the survivor chosen, or the one a final visibility was chosen for, went stale and
+    /// was dropped, until the next choice.
+    changed: bool,
     read: Option<(archforge_engine::Revision, Choices, Said)>,
 }
 
@@ -74,7 +77,7 @@ type Choices = (Option<usize>, Option<usize>, Option<Uuid>, Option<usize>);
 impl Review {
     /// A review of `relationship`, nothing chosen.
     pub fn new(relationship: Uuid) -> Review {
-        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, read: None }
+        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, changed: false, read: None }
     }
 
     /// Its choices.
@@ -176,7 +179,9 @@ fn roles(kind: ClassId) -> [String; 2] {
 
 /// The preview of the review's choices, read from the session once per revision and choices and
 /// kept; none until a kind is chosen. An import's visibility and final visibility are sent only
-/// for an import, the survivor once one is chosen.
+/// for an import, the survivor once one is chosen. A survivor chosen that is gone or no longer
+/// joins the ends, or a final visibility left with no survivor, is dropped with the other and
+/// the preview read again without them, never another picked for the user.
 fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
     let target = review.target?;
     let session = cx.session.as_mut()?;
@@ -194,12 +199,31 @@ fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
     }
     let said = match session.execute(PREVIEW, &params) {
         Ok(out) => Said::Body(out.value),
+        Err(e) if (review.survivor.is_some() || review.final_visibility.is_some()) && stale(&e) => {
+            let mut again = review.clone();
+            (again.survivor, again.final_visibility, again.changed) = (None, None, true);
+            if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
+                *open = again.clone();
+            }
+            return read(cx, &again);
+        }
         Err(e) => needed(&e).map_or_else(|| Said::Refused(refusal(cx.notation_uis, &e)), Said::Choose),
     };
     if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
         open.read = Some((at, review.choices(), said.clone()));
     }
     Some(said)
+}
+
+/// Whether the preview refused `e` for a survivor chosen that is gone or no longer joins the ends,
+/// or for a final visibility with no survivor to take it.
+pub(crate) fn stale(e: &archforge_engine::EngineError) -> bool {
+    let archforge_engine::EngineError::Failed { error, .. } = e else { return false };
+    match error.key.as_deref() {
+        Some("survivor") => matches!(error.reason, Some(archforge_engine::Reason::StaleChoice { .. })),
+        Some("final_visibility") => true,
+        _ => false,
+    }
 }
 
 /// The relationships to choose among, where the preview refused `e` for want of a survivor.
@@ -390,6 +414,8 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         return close(cx);
     };
     let said = read(cx, &review);
+    // Reading may have dropped a survivor gone stale.
+    let review = uml(cx.notation_states).and_then(|u| u.convert.clone()).unwrap_or(review);
     let window = ui.ctx().content_rect();
     let p = *p;
     egui::Area::new(widgets::egui_id(ID)).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
@@ -542,6 +568,15 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         }
         // The relationship reused: chosen among several, nothing chosen for the user; the only one
         // shown. Then its values, and an import's final visibility.
+        if review.changed {
+            let words = tr("The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.");
+            let paint = ui.painter();
+            let g = ux::galley_rows(paint, &words, types::SMALL, p.text_secondary, Some(inner), usize::MAX);
+            let r = Rect::from_min_size(top + vec2(0.0, y), g.size());
+            paint.galley(r.min, g, p.text_secondary.into());
+            widgets::announce(ui, cx.registry, &format!("{ID}.survivor-changed"), r, &words);
+            y += r.height() + 12.0;
+        }
         let survivor_id = format!("{ID}.survivor");
         if reuse.offered.len() > 1 {
             let chosen = reuse.offered.iter().find(|(id, _)| Some(*id) == review.survivor).map(|(_, w)| w.clone());
@@ -623,7 +658,8 @@ enum Pick {
 /// final visibility: the kinds other than `from`, Public and Private, or the relationships
 /// `offered`; a pick is the review's new choice, its preview read again on the next frame. Another
 /// kind drops the survivor and the final visibility chosen for the one before, and another survivor
-/// the final visibility. A menu whose select is not drawn closes, nothing picked.
+/// the final visibility; any pick ends the words that a stale choice was dropped. A menu whose
+/// select is not drawn closes, nothing picked.
 fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &[(Uuid, String)]), at: [Rect; 4]) {
     // A menu whose select is not drawn, as a survivor's once an edit leaves one, closes.
     let open = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m));
@@ -655,6 +691,7 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &
             Pick::Survivor(s) => (open.survivor, open.final_visibility) = (Some(s), None),
             Pick::FinalVisibility(v) => open.final_visibility = Some(v),
         }
+        open.changed = false;
         ui.ctx().request_repaint();
     }
 }
