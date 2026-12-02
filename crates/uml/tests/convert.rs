@@ -21,7 +21,13 @@
 //! (AR-712): each of the six directions made anew with a fresh id; Undo giving back the original
 //! by its identity with its comments, references, stereotype, lines, label and route, and Redo the
 //! same new relationship; the commit check's refusal leaving nothing; a stale token refused as
-//! ReviewRequired; and a preview that reuses a survivor refused.
+//! ReviewRequired; and a preview that reuses a survivor refused. And a token applied once
+//! (AR-713): a retry refused as PreviewSpent with the earlier ids, no undo step added, also after
+//! Undo, a new preview applying again; the 65th token applied forgetting the first; a project
+//! opened again knowing none; a token without a preview's parts refused as PreviewTokenMissing; and
+//! a preview number never given, given for another preview, older than the last 64 previews or
+//! forgotten as applied, refused as PreviewUnverifiable and never applied, as is a spent number
+//! with another digest, never answered with that number's ids.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
@@ -122,6 +128,13 @@ fn preview(s: &mut S, relationship: &str, more: Json) -> Json {
     p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let out = s.execute("uml.relationship.convert.preview", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
     assert_eq!(state(s), before, "{p}: nothing changed, no undo step");
+    out
+}
+
+/// The preview `out` without its token's number, which each preview has its own of, to compare
+/// what two previews say.
+fn unnumbered(mut out: Json) -> Json {
+    out["token"].as_object_mut().unwrap().remove("preview");
     out
 }
 
@@ -334,9 +347,9 @@ fn the_merge_rules_refuse_a_conversion_to_a_merge() {
     }
 }
 
-/// The token is the history and the revision the preview read and a digest of what it says: the
-/// same preview has the same digest, another visibility or a renamed dependency another, the latter
-/// on a later revision.
+/// The token is the history and the revision the preview read, the preview's own number and a
+/// digest of what it says: the same preview has the same digest and another number, another
+/// visibility or a renamed dependency another digest, the latter on a later revision.
 #[test]
 fn the_token_holds_the_revision_read_and_a_digest_of_the_preview() {
     let (mut s, m) = model();
@@ -347,7 +360,10 @@ fn the_token_holds_the_revision_read_and_a_digest_of_the_preview() {
     assert_eq!((token["history"].as_u64(), token["revision"].as_u64()), (Some(at.history), Some(at.revision)));
     let digest = token["digest"].as_str().unwrap();
     assert!(digest.len() == 16 && digest.chars().all(|c| c.is_ascii_hexdigit()), "{digest}");
-    assert_eq!(read(&mut s, "public")["token"], first["token"], "the same preview, the same token");
+    let again = read(&mut s, "public");
+    assert_eq!(again["token"]["digest"], first["token"]["digest"], "the same preview, the same digest");
+    assert_ne!(again["token"]["preview"], first["token"]["preview"], "each preview numbered");
+    assert!(again["token"]["preview"].is_u64());
     assert_ne!(read(&mut s, "private")["token"]["digest"], first["token"]["digest"], "another final visibility");
     run(&mut s, "uml.relationship.rename", json!({ "relationship": m.dependency, "name": "Rates" }));
     let renamed = read(&mut s, "public");
@@ -840,7 +856,8 @@ fn no_match_makes_a_new_relationship_and_one_match_is_offered_as_survivor() {
     let existing = json!({ "owner": m.sales, "name": "Pricing lookup", "name_expression": null, "visibility": "public" });
     assert_eq!((out["existing"].clone(), out["final"].clone(), out["changes"].clone()), (existing.clone(), existing, json!([])));
     assert_eq!(out["requested"]["name"], "", "a new one's name, requested only");
-    assert_eq!(preview(&mut s, &m.import, json!({ "target_kind": "dependency", "survivor": m.dependency })), out, "the only one, chosen or not");
+    let chosen = preview(&mut s, &m.import, json!({ "target_kind": "dependency", "survivor": m.dependency }));
+    assert_eq!(unnumbered(chosen), unnumbered(out), "the only one, chosen or not");
 }
 
 /// Several dependencies from Sales to Shared, as a document from before reuse may hold: converting
@@ -896,7 +913,8 @@ fn an_existing_private_import_stays_private_unless_a_final_visibility_changes_it
     assert_eq!(public["final"], json!({ "owner": m.billing, "visibility": "public" }));
     assert_eq!(public["changes"], json!([{ "field": "visibility", "existing": "private", "final": "public" }]));
     assert_ne!(public["token"]["digest"], kept["token"]["digest"], "a change to the import, another digest");
-    assert_eq!(ask(&mut s, json!({ "final_visibility": "private" })), kept, "Private again restores the preview");
+    let again = ask(&mut s, json!({ "final_visibility": "private" }));
+    assert_eq!(unnumbered(again), unnumbered(kept), "Private again restores the preview");
     let unmatched = run(&mut s, "uml.dependency.add", json!({ "client": m.shared, "supplier": m.sales }));
     let p = json!({ "target_kind": "package_import", "visibility": "public", "final_visibility": "public" });
     let (key, reason, message) = refused(&mut s, &unmatched, p);
@@ -1102,4 +1120,176 @@ fn a_preview_that_reuses_a_survivor_is_refused_at_apply() {
         assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::SurvivorReuseUnavailable)));
         assert_eq!(message, format!("reusing {} in the relationship's place is not available yet; nothing was changed", m.import));
     }
+}
+
+/// The apply of `relationship` to a merge with `token`, refused: its parameter and its reason.
+fn replayed(s: &mut S, relationship: &str, token: &Json) -> (Option<String>, Option<Reason>) {
+    let (key, reason, _) = apply_refused(s, relationship, to("package_merge"), token.clone());
+    (key, reason)
+}
+
+/// An agent's retry of an apply that succeeded is refused under `token` as PreviewSpent, with the
+/// ids the earlier answer mapped, and changes nothing: no second relationship and no undo step
+/// beside the apply's one, also once Undo has brought the original back. A new preview of the
+/// same conversion applies.
+#[test]
+fn a_retry_after_success_is_refused_with_the_earlier_result() {
+    let (s, m) = lone(|m| &m.dependency);
+    let mut s = over(read_back(&s));
+    let token = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    let p = json!({ "relationship": m.dependency, "target_kind": "package_merge", "token": token });
+    let first = s.execute("uml.relationship.convert.apply", &p).unwrap().value;
+    let new = first["mapping"]["new"].as_str().unwrap();
+    let (key, reason, message) = apply_refused(&mut s, &m.dependency, to("package_merge"), token.clone());
+    let spent = Reason::PreviewSpent { old: m.dependency.as_str().into(), new: new.into() };
+    assert_eq!((key.as_deref(), reason), (Some("token"), Some(spent.clone())), "the earlier identity");
+    assert!(message.contains(&format!("{} becoming {new}", m.dependency)), "{message}");
+    step(&mut s, "edit.undo");
+    assert!(!s.can_undo(), "the apply's one step only");
+    assert_eq!(replayed(&mut s, &m.dependency, &token), (Some("token".into()), Some(spent)), "after Undo too");
+    let again = apply(&mut s, &m.dependency, to("package_merge"));
+    assert_ne!(again["id"], first["id"], "a new preview applies");
+}
+
+/// The 65th token applied forgets the first: the second is still refused as PreviewSpent, the first
+/// as PreviewUnverifiable, as whether it was applied can no longer be told.
+#[test]
+fn the_65th_token_applied_forgets_the_first() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let mut current = m.dependency.clone();
+    let mut tokens = Vec::new();
+    for i in 0..65 {
+        let more = to(if i % 2 == 0 { "package_merge" } else { "dependency" });
+        let token = preview(&mut s, &current, more.clone())["token"].clone();
+        let mut p = json!({ "relationship": current, "token": token });
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let out = s.execute("uml.relationship.convert.apply", &p).unwrap().value;
+        tokens.push((current, token));
+        current = out["id"].as_str().unwrap().to_string();
+        if i == 63 {
+            assert_eq!(replayed(&mut s, &tokens[0].0, &tokens[0].1).1.map(|r| matches!(r, Reason::PreviewSpent { .. })), Some(true), "64 kept");
+        }
+    }
+    let (second, first) = (replayed(&mut s, &tokens[1].0, &tokens[1].1), replayed(&mut s, &tokens[0].0, &tokens[0].1));
+    assert!(matches!(second.1, Some(Reason::PreviewSpent { .. })), "{second:?}");
+    assert_eq!(first, (Some("token".into()), Some(Reason::PreviewUnverifiable)), "the first forgotten");
+}
+
+/// A project closed and opened again knows no token spent: the token of an apply undone, refused
+/// as PreviewSpent before, is refused as ReviewRequired, the preview of another history, and not
+/// applied.
+#[test]
+fn a_project_opened_again_knows_no_token_spent() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let token = apply_token(&mut s, &m.dependency);
+    step(&mut s, "edit.undo");
+    assert!(matches!(replayed(&mut s, &m.dependency, &token).1, Some(Reason::PreviewSpent { .. })));
+    let mut s = over(read_back(&s));
+    assert_eq!(replayed(&mut s, &m.dependency, &token), (Some("token".into()), Some(Reason::ReviewRequired)), "unknown");
+}
+
+/// Applies the conversion of `relationship` to a merge and gives the token it used.
+fn apply_token(s: &mut S, relationship: &str) -> Json {
+    let token = preview(s, relationship, to("package_merge"))["token"].clone();
+    let p = json!({ "relationship": relationship, "target_kind": "package_merge", "token": token });
+    s.execute("uml.relationship.convert.apply", &p).unwrap();
+    token
+}
+
+/// A token without the history, the preview's number or the digest a preview gives is refused
+/// under `token` as PreviewTokenMissing, nothing changed; one left out or null is refused by the
+/// engine as a missing key.
+#[test]
+fn a_token_without_a_preview_s_parts_is_refused_typed() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let token = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    for part in ["history", "preview", "digest"] {
+        let mut lacking = token.clone();
+        lacking.as_object_mut().unwrap().remove(part);
+        assert_eq!(replayed(&mut s, &m.dependency, &lacking), (Some("token".into()), Some(Reason::PreviewTokenMissing)), "{part}");
+    }
+    assert_eq!(replayed(&mut s, &m.dependency, &json!({})), (Some("token".into()), Some(Reason::PreviewTokenMissing)));
+    for p in [
+        json!({ "relationship": m.dependency, "target_kind": "package_merge" }),
+        json!({ "relationship": m.dependency, "target_kind": "package_merge", "token": null }),
+    ] {
+        let got = s.execute("uml.relationship.convert.apply", &p);
+        assert!(matches!(&got, Err(EngineError::MissingKey { key }) if key == "token"), "{got:?}");
+    }
+}
+
+/// What a token this project cannot vouch for is refused with.
+fn unverifiable() -> (Option<String>, Option<Reason>) {
+    (Some("token".into()), Some(Reason::PreviewUnverifiable))
+}
+
+/// A token whose preview number this project never gave, or gave for another preview, is refused
+/// under `token` as PreviewUnverifiable and not applied, though its preview says what converting
+/// does now: a token applied, undone and its number changed by hand; and the token of one preview
+/// with the number of another.
+#[test]
+fn a_preview_number_not_given_for_that_preview_is_refused() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let token = apply_token(&mut s, &m.dependency);
+    step(&mut s, "edit.undo");
+    let mut edited = token.clone();
+    edited["preview"] = json!(token["preview"].as_u64().unwrap() + 1000);
+    assert_eq!(replayed(&mut s, &m.dependency, &edited), unverifiable(), "a number never given");
+    let mut swapped = token.clone();
+    swapped["preview"] = preview(&mut s, &m.dependency, to("package_import"))["token"]["preview"].clone();
+    assert_eq!(replayed(&mut s, &m.dependency, &swapped), unverifiable(), "a number given for another preview");
+}
+
+/// A preview's token is refused as PreviewUnverifiable once 64 later previews have been given, and
+/// not applied; one with 63 later applies.
+#[test]
+fn a_token_older_than_the_last_64_previews_is_refused() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let first = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    let second = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    for _ in 0..63 {
+        preview(&mut s, &m.dependency, to("package_merge"));
+    }
+    assert_eq!(replayed(&mut s, &m.dependency, &first), unverifiable(), "64 later previews");
+    let p = json!({ "relationship": m.dependency, "target_kind": "package_merge", "token": second });
+    assert!(s.execute("uml.relationship.convert.apply", &p).is_ok(), "63 later previews");
+}
+
+/// A token applied, undone and then forgotten as applied by 64 later applies is refused under
+/// `token` as PreviewUnverifiable and not applied, though its number is among the last 64 previews
+/// given and its preview says what converting does now.
+#[test]
+fn a_retry_after_its_token_is_forgotten_is_refused_not_applied() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let target = run(&mut s, "uml.package.add", json!({ "name": "Target" }));
+    let mut others = Vec::new();
+    for i in 0..64 {
+        let client = run(&mut s, "uml.package.add", json!({ "name": format!("P{i}") }));
+        others.push(run(&mut s, "uml.dependency.add", json!({ "client": client, "supplier": target })));
+    }
+    let earlier: Vec<Json> = others[..63].iter().map(|d| preview(&mut s, d, to("package_import"))["token"].clone()).collect();
+    let token = apply_token(&mut s, &m.dependency);
+    step(&mut s, "edit.undo");
+    for (d, t) in others.iter().zip(&earlier) {
+        let p = json!({ "relationship": d, "target_kind": "package_import", "visibility": "public", "token": t });
+        s.execute("uml.relationship.convert.apply", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+    }
+    apply(&mut s, &others[63], to("package_import"));
+    let now = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+    assert_eq!(now["digest"], token["digest"], "its preview says the same");
+    assert_eq!(replayed(&mut s, &m.dependency, &token), unverifiable());
+}
+
+/// A token with the number of a token applied and another preview's digest is refused as
+/// PreviewUnverifiable, never as PreviewSpent with the ids of the conversion that number applied,
+/// and not applied.
+#[test]
+fn a_spent_number_with_another_digest_is_not_answered_with_its_ids() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    let token = apply_token(&mut s, &m.dependency);
+    step(&mut s, "edit.undo");
+    let mut other = preview(&mut s, &m.dependency, to("package_import"))["token"].clone();
+    other["preview"] = token["preview"].clone();
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, to("package_import"), other);
+    assert_eq!((key, reason), unverifiable());
 }

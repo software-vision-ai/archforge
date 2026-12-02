@@ -2,9 +2,10 @@
 //! diagram, and the notations the project holds, each a [`Notation`] that answers for its own
 //! diagram kinds and for the elements of its metamodel. The diagram commands and the skill
 //! commands ask the view; the view asks the notation that owns a diagram's kind or an element's
-//! class. The shared commands here select, remove and describe elements of any notation.
+//! class. The shared commands here select, remove and describe elements of any notation. The view
+//! also keeps the preview tokens of this session ([`PreviewTokens`]), never saved.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use archforge_core::skills::SkillHost;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
@@ -295,19 +296,91 @@ impl Standing {
     }
 }
 
-/// The view of a project: the selection and the open diagram, which undo never touches, and the
-/// notations the project holds, which answer for their diagrams and elements.
+/// How many preview numbers a session keeps as given, and how many tokens as applied
+/// ([`PreviewTokens`]): the 65th forgets the earliest.
+pub const TOKENS_KEPT: usize = 64;
+
+/// A preview token an apply used, by its preview's number and digest, with the ids its result
+/// mapped: the element it replaced and the one it made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpentToken {
+    /// The number of the preview whose token it is.
+    pub number: u64,
+    /// The digest of that preview.
+    pub digest: Box<str>,
+    /// The id of the element the apply replaced.
+    pub old: Box<str>,
+    /// The id of the element it made in its place.
+    pub new: Box<str>,
+}
+
+/// The preview tokens of a session, each usable once (AR-713): the numbers its previews gave, each
+/// with the digest it was given for, the last [`TOKENS_KEPT`]; and the tokens applied, the last
+/// [`TOKENS_KEPT`], so a retry is answered with the earlier result instead of applied twice, with
+/// the highest number forgotten from them, at or below which whether a token was applied can no
+/// longer be told. Kept with the view, which undo never touches, so undoing an apply leaves its
+/// token spent; a project opened again starts with none, and none is ever saved.
+#[derive(Debug, Clone, Default)]
+pub struct PreviewTokens {
+    last: u64,
+    given: VecDeque<(u64, Box<str>)>,
+    spent: VecDeque<SpentToken>,
+    forgotten: u64,
+}
+
+impl PreviewTokens {
+    /// Gives the next preview's number, for the preview whose digest is `digest`, forgetting the
+    /// earliest given once [`TOKENS_KEPT`] are kept. Numbers count up from 1 and are never given
+    /// twice in a session.
+    pub fn give(&mut self, digest: &str) -> u64 {
+        self.last = self.last.saturating_add(1);
+        if self.given.len() >= TOKENS_KEPT {
+            self.given.pop_front();
+        }
+        self.given.push_back((self.last, digest.into()));
+        self.last
+    }
+
+    /// Whether the preview numbered `number` is one of those kept as given, for the digest `digest`,
+    /// and above the highest number forgotten as applied, so that whether it was applied is known.
+    pub fn vouches_for(&self, number: u64, digest: &str) -> bool {
+        number > self.forgotten && self.given.iter().any(|(n, d)| *n == number && &**d == digest)
+    }
+
+    /// Keeps `spent` as applied, forgetting the earliest once [`TOKENS_KEPT`] are kept and raising
+    /// the highest number forgotten to its.
+    pub fn spend(&mut self, spent: SpentToken) {
+        if self.spent.len() >= TOKENS_KEPT
+            && let Some(gone) = self.spent.pop_front()
+        {
+            self.forgotten = self.forgotten.max(gone.number);
+        }
+        self.spent.push_back(spent);
+    }
+
+    /// The apply that used the token of the preview numbered `number` with the digest `digest`,
+    /// when one of those kept did; none for that number with another digest.
+    pub fn spent(&self, number: u64, digest: &str) -> Option<&SpentToken> {
+        self.spent.iter().find(|s| s.number == number && &*s.digest == digest)
+    }
+}
+
+/// The view of a project: the selection and the open diagram, which undo never touches, the
+/// preview tokens of this session, and the notations the project holds, which answer for
+/// their diagrams and elements.
 #[derive(Clone, Default)]
 pub struct ProjectView {
     pub selection: Vec<Obj>,
     pub open_diagram: Option<Obj>,
+    /// The preview tokens of this session, each usable once.
+    pub previews: PreviewTokens,
     notations: &'static [&'static dyn Notation],
 }
 
 impl ProjectView {
-    /// A view of a project holding `notations`.
+    /// A view of a project holding `notations`, with no preview token given.
     pub fn new(notations: &'static [&'static dyn Notation]) -> ProjectView {
-        ProjectView { selection: Vec::new(), open_diagram: None, notations }
+        ProjectView { selection: Vec::new(), open_diagram: None, previews: PreviewTokens::default(), notations }
     }
 
     /// The notations the project holds.
@@ -376,6 +449,9 @@ impl ProjectView {
 }
 
 impl PartialEq for ProjectView {
+    /// Equal when the selection, the open diagram and the notations are. The preview tokens are not
+    /// compared: a preview, a query, gives a number, and the engine refuses a query that changes
+    /// what the view compares.
     fn eq(&self, other: &ProjectView) -> bool {
         self.selection == other.selection && self.open_diagram == other.open_diagram && std::ptr::eq(self.notations, other.notations)
     }
@@ -387,6 +463,7 @@ impl std::fmt::Debug for ProjectView {
         f.debug_struct("ProjectView")
             .field("selection", &self.selection)
             .field("open_diagram", &self.open_diagram)
+            .field("previews", &self.previews)
             .field("notations", &names)
             .finish()
     }

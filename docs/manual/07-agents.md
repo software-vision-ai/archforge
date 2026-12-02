@@ -928,9 +928,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   is deleted. A dependency loses nothing beyond its fields. `validation` gives `status`, `total`
   and `findings`: `noViolations` for a dependency or an import, and for a merge `notFullyVerified`
   with the one finding `merge.unchecked`, as `uml_package_merge_add` answers, its `subjects` and
-  `paths` the two packages. `token` holds the `history` and `revision` the preview read and a
-  `digest` of everything else it says, so the same preview has the same digest and any change to
-  what it says gives another. `appearances` lists each diagram that shows the relationship, by its
+  `paths` the two packages. `token` holds the `history` and `revision` the preview read, the
+  preview's own number `preview`, which the session gives no other preview, and a `digest` of
+  everything else it says, so the same preview has the same digest and any change to what it says
+  gives another. `appearances` lists each diagram that shows the relationship, by its
   `diagram` id, `name` and owning `path`, ordered by path: the line `kept`, as `diagram_get` gives
   it with its waypoints, style and the labels it keeps, which stays and shows the new relationship
   with its route; `removed_labels`, each label of a slot the new kind has not (a dependency's name
@@ -990,6 +991,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   that reuses an existing relationship of the new kind (its `survivor` not null, chosen or the only
   one) is refused under `survivor` (`SurvivorReuseUnavailable`): reusing one is not available yet,
   and no new relationship is made beside it instead.
+  A token is applied once. Applying with a token an apply in this session used already, as a retry
+  after an answer that was lost does, is refused under `token` (`PreviewSpent`) with the earlier
+  answer's `old` and `new` ids, so the retry learns what it did, and nothing is applied again, also
+  after Undo has given the original back; preview again to convert once more. The session keeps the
+  numbers of its last 64 previews, each with its `digest`, and its last 64 tokens applied, and none
+  once the project is closed: a token of an earlier opening or another session is refused as
+  `ReviewRequired`. A token whose `preview` number the session did not give for its `digest` (one
+  changed by hand, or another preview's, an applied one's included, which is never answered with
+  that apply's ids), one older than the last 64 previews, and one applied so
+  long ago that it is no longer among the last 64 applied are refused under `token`
+  (`PreviewUnverifiable`) and never applied; preview again. Nothing of it is saved in the project.
+  A `token` that lacks the `history`, the `preview` number or the `digest` a preview gives is
+  refused under `token` (`PreviewTokenMissing`), and one left out by the engine as a missing
+  parameter, nothing changed either way.
 - **Visibility of packages and classifiers**: `uml_package_set` makes the package `package`
   `public` or `private` with `visibility`, and `uml_classifier_set` does the same for a class, an
   interface, an enumeration, a data type, a primitive type or an association class beside `final`

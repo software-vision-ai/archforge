@@ -1,7 +1,7 @@
 //! The diagram metamodel through the engine over the MOF core's toy metamodel, with a test notation
 //! whose diagrams show classes as nodes and generalizations as edges: every command's round trip,
 //! refusals that change nothing, the cascades, the grid, the rules over hand-made data, the sweep,
-//! and seeded random sequences.
+//! and seeded random sequences; and a project's view with preview tokens given and spent.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -1135,4 +1135,35 @@ fn removing_an_elements_views_takes_the_bindings_it_owns() {
     assert_eq!(st.list(model, archforge_core::model::MEMBER).unwrap(), vec![], "the binding was a member too");
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(picture(&st), before);
+}
+
+/// A project's view with preview tokens given and spent equals one without, so the engine lets a
+/// preview, a query, give a number (AR-713); the numbers count up from 1, and each is vouched for
+/// with the digest it was given for only.
+#[test]
+fn a_view_with_preview_tokens_equals_one_without() {
+    let fresh = ProjectView::new(&[]);
+    let mut used = fresh.clone();
+    assert_eq!((used.previews.give("d1"), used.previews.give("d2")), (1, 2));
+    used.previews.spend(SpentToken { number: 1, digest: "d1".into(), old: "a".into(), new: "b".into() });
+    assert_eq!(used, fresh);
+    assert_eq!(used.previews.spent(1, "d1").map(|s| &*s.new), Some("b"));
+    assert!(used.previews.vouches_for(2, "d2") && !used.previews.vouches_for(2, "d1"));
+}
+
+/// Tokens applied out of their previews' order raise the highest number forgotten to the highest
+/// forgotten, never back down: the second preview's token, applied first and forgotten first, is
+/// not vouched for once the first preview's token is forgotten after it (AR-713).
+#[test]
+fn the_highest_number_forgotten_never_goes_down() {
+    let mut tokens = PreviewTokens::default();
+    let (first, second) = (tokens.give("d1"), tokens.give("d2"));
+    let spent = |number: u64| SpentToken { number, digest: "d".into(), old: "a".into(), new: "b".into() };
+    tokens.spend(spent(second));
+    tokens.spend(spent(first));
+    for n in 0..TOKENS_KEPT {
+        tokens.spend(spent(100 + n as u64));
+    }
+    assert!(tokens.spent(first, "d").is_none() && tokens.spent(second, "d").is_none(), "both forgotten");
+    assert!(!tokens.vouches_for(second, "d2"));
 }
