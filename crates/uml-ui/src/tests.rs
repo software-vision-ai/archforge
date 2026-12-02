@@ -2609,7 +2609,8 @@ fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
 }
 
 /// The conversion review (402-N1) says each field the preview removes in words, a name expression
-/// without its element's id, or that none is removed; and while a version shows, Change kind is
+/// without its element's id, a field or a visibility it has no words for as the preview says it,
+/// or that none is removed; and while a version shows, Change kind is
 /// off and an open review closes with its menu, in light and dark, nothing written.
 #[test]
 fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows() {
@@ -2622,6 +2623,18 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
     ] });
     assert_eq!(crate::uml_convert::removed(&removed), ["Name: Pricing lookup", "Name expression", "Visibility: Private"]);
     assert_eq!(crate::uml_convert::removed(&json!({ "removed": [] })), ["Nothing is removed."]);
+    // What the preview says that the review has no words for is shown as it says it, never as
+    // another field or another visibility.
+    let unknown = json!({ "removed": [
+        { "field": "visibility", "value": "public" },
+        { "field": "visibility", "value": "protected" },
+        { "field": "visibility", "value": "package" },
+        { "field": "visibility", "value": "friend" },
+        { "field": "stereotype", "value": "Audited" },
+        { "value": "Pricing lookup" },
+    ] });
+    let said = ["Visibility: Public", "Visibility: Protected", "Visibility: Package", "Visibility: friend", "stereotype: Audited", "Pricing lookup"];
+    assert_eq!(crate::uml_convert::removed(&unknown), said);
     for dark in [false, true] {
         let mut tc = context();
         let mut id = |cmd: &str, p: serde_json::Value| run(&mut tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();

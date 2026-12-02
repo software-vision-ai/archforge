@@ -155,7 +155,8 @@ fn effects(to: ClassId, names: [&str; 2], body: &Json) -> Vec<String> {
 }
 
 /// The fields the preview `body` says are removed, each with its value but a name expression, which
-/// is an element of its own; or that none is.
+/// is an element of its own; a field or a visibility it has no words for as the preview says it,
+/// never as another; or that none is.
 pub(crate) fn removed(body: &Json) -> Vec<String> {
     let out: Vec<String> = body["removed"]
         .as_array()
@@ -166,7 +167,10 @@ pub(crate) fn removed(body: &Json) -> Vec<String> {
             let (field, value) = match f["field"].as_str() {
                 Some("name") => (tr("Name"), value.to_string()),
                 Some("visibility") => (tr("Visibility"), crate::uml_panel::visibility_word(value)),
-                _ => return tr("Name expression"),
+                Some("name_expression") => return tr("Name expression"),
+                // A field it has no words for, by the preview's own key; none, the value alone.
+                Some(other) => (other.to_string(), value.to_string()),
+                None => return value.to_string(),
             };
             fmt(&tr("{field}: {value}"), &[("field", &field), ("value", &value)])
         })
