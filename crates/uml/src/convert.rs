@@ -44,8 +44,13 @@
 //! Applying it (AR-712) previews again and applies only what the preview lists, refused when its
 //! token is not the new preview's: the new relationship made with a fresh id, the original's
 //! comments, references, stereotype applications and lines moved onto it, and the original
-//! retired, as one undo step. A preview that reuses a survivor is refused until reusing one is
-//! applied (402-L2).
+//! retired, as one undo step. A preview that reuses a survivor (AR-714) writes the final values it
+//! lists to the survivor and moves the same onto it instead, joining what it holds already: a
+//! comment's or a constraint's reference to both keeps the survivor's alone, a stereotype it carries
+//! keeps its own application, and where both are drawn the original's line takes the survivor's
+//! place (Decision 25), the survivor's line removed with its note links moved or, for a note linked
+//! to both, removed. A survivor removed, reconnected or changed since the review changes what the
+//! preview says, so its token is refused and never another relationship reused in its place.
 //!
 //! A token is applied once (AR-713): the session's view numbers each preview's token and keeps the
 //! number with its digest, and an apply keeps the token it used, the last
@@ -323,9 +328,11 @@ struct Plan {
     owner: Obj,
     /// The relationship it makes.
     making: Making,
-    /// The relationship of the new kind reused in its place (402-K3), which applying does not do
-    /// yet (402-L2).
+    /// The relationship of the new kind reused in its place (402-K3), none for a new one.
     survivor: Option<Obj>,
+    /// The survivor's final visibility, given explicitly for an import reused (Decision 21); none
+    /// leaves its own.
+    final_visibility: Option<VisibilityKind>,
     /// What becomes of the model's references to it.
     references: ReferenceChanges,
     /// What becomes of its lines.
@@ -395,7 +402,7 @@ fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Pla
         "applications": carried,
         "appearances": appearances_json(store, r, &appearances)?,
     });
-    Ok((out, Plan { original: r, ends, owner, making, survivor, references, appearances }))
+    Ok((out, Plan { original: r, ends, owner, making, survivor, final_visibility, references, appearances }))
 }
 
 /// What a conversion does to the lines of one diagram that shows the relationship converted or the
@@ -807,29 +814,50 @@ fn redirect(store: &mut Store, (o, prop): (Obj, PropId), from: Obj, to: Obj) -> 
     Ok(())
 }
 
-/// Moves onto `new` what `plan` lists of the original: its comments, the same comments in their
-/// order; every reference redirected; its stereotype applications, by their links, the only links
-/// to it [`references`] leaves; and its lines, each kept with its route and style and retargeted,
-/// the labels of a slot the new kind has not removed. A survivor's comments, lines and note links
-/// stay its own; reusing one is 402-L2's.
-fn carry(store: &mut Store, plan: &Plan, new: Obj) -> Result<(), CommandError> {
+/// Moves onto `to`, the new relationship or the survivor, what `plan` lists of the original: its
+/// comments, the same comments in their order, after the survivor's own; every reference
+/// redirected, or dropped where the field lists the survivor already; its stereotype applications,
+/// by their links, the only links to it [`references`] leaves, but one joining the survivor's
+/// application of the same stereotype, which goes; and its lines, each kept with its route and
+/// style and retargeted, the labels of a slot the new kind has not removed. Where the survivor's
+/// line is beside a kept one, it goes, its note links moved onto the kept line or, for a note
+/// linked to both, removed (Decision 25); a diagram of the survivor alone stays as it is.
+fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
     let original = plan.original;
-    for (c, _) in &plan.references.comments {
+    for (c, _) in plan.references.comments.iter().filter(|(_, survivor_s)| !survivor_s) {
         store.remove_value(original, element::OWNED_COMMENT, &Value::Ref(*c)).map_err(fail)?;
-        store.push(new, element::OWNED_COMMENT, Value::Ref(*c)).map_err(fail)?;
+        store.push(to, element::OWNED_COMMENT, Value::Ref(*c)).map_err(fail)?;
     }
-    for (o, prop, _) in &plan.references.redirected {
-        redirect(store, (*o, *prop), original, new)?;
+    for (o, prop, joins) in &plan.references.redirected {
+        if *joins {
+            store.remove_value(*o, *prop, &Value::Ref(original)).map_err(fail)?;
+        } else {
+            redirect(store, (*o, *prop), original, to)?;
+        }
+    }
+    for (instance, joins) in &plan.references.applications {
+        if joins.is_some() {
+            archforge_core::destroy_with_links(store, *instance).map_err(fail)?;
+        }
     }
     for (link, prop) in store.referrers(original) {
         if prop == archforge_core::link::TARGET {
-            store.set(link, archforge_core::link::TARGET, Value::Ref(new)).map_err(fail)?;
+            store.set(link, archforge_core::link::TARGET, Value::Ref(to)).map_err(fail)?;
         }
     }
     for change in &plan.appearances {
-        if let Some(line) = change.kept {
-            store.set(line, edge::ELEMENT, Value::Ref(new)).map_err(fail)?;
+        let Some(line) = change.kept else { continue };
+        if let Some(beside) = change.survivor_line {
+            for (link, _) in &change.redirected {
+                let end = if store.get(*link, edge::SOURCE).ok() == Some(Value::Ref(beside)) { edge::SOURCE } else { edge::TARGET };
+                store.set(*link, end, Value::Ref(line)).map_err(fail)?;
+            }
+            for (link, _) in &change.removed_links {
+                archforge_diagram::destroy_edge_with_links(store, *link).map_err(fail)?;
+            }
+            archforge_diagram::destroy_edge_with_links(store, beside).map_err(fail)?;
         }
+        store.set(line, edge::ELEMENT, Value::Ref(to)).map_err(fail)?;
         for l in &change.removed_labels {
             store.destroy(*l).map_err(fail)?;
         }
@@ -843,27 +871,29 @@ fn carry(store: &mut Store, plan: &Plan, new: Obj) -> Result<(), CommandError> {
 /// recomputed from the same parameters and its digest checked ([`check_digest`]) before anything
 /// changes, so only what was reviewed is applied, and once applied the token is kept spent with the
 /// ids the answer maps (AR-713). The new
-/// relationship is made with a fresh id, held as its kind has it; the original's comments,
+/// relationship is made with a fresh id, held as its kind has it, or the survivor the preview
+/// reuses takes its final values (AR-714), nothing else of it changed; the original's comments,
 /// references, stereotype applications and lines pass to it ([`carry`]); and the original is
-/// retired as `element.remove` removes it. A preview that reuses a survivor is refused under
-/// `survivor`, typed as [`Reason::SurvivorReuseUnavailable`], until 402-L2 applies it. The new
-/// relationship is selected, and the answer gives its id and the mapping of the old id to it. Any
-/// refusal, or the commit check's, leaves the model and its history as they were.
+/// retired as `element.remove` removes it. The relationship that results is selected, and the
+/// answer gives its id and the mapping of the old id to it. Any refusal, or the commit check's,
+/// leaves the model and its history as they were.
 pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     let token = token_of(p)?;
     check_given(ctx.revision(), ctx.view, &token)?;
     let (preview, plan) = body(ctx.doc, &*ctx.view, p)?;
     check_digest(&token, &preview)?;
-    if let Some(s) = plan.survivor {
-        let said = format!("reusing {} in the relationship's place is not available yet; nothing was changed", uuid_of(ctx.doc, s)?);
-        return Err(refuse("survivor", said).because(Reason::SurvivorReuseUnavailable));
-    }
     let old = uuid_of(ctx.doc, plan.original)?;
     let store = &mut *ctx.doc;
-    let new = match plan.making {
-        Making::Dependency => crate::relations::new_dependency(store, plan.owner, plan.ends, "")?,
-        Making::Import(v) => crate::package_relationships::new_import(store, plan.ends, v)?,
-        Making::Merge => crate::package_relationships::new_merge(store, plan.ends)?,
+    let new = match (plan.survivor, plan.making) {
+        (Some(s), _) => {
+            if let Some(v) = plan.final_visibility {
+                store.set(s, crate::package_import::VISIBILITY, Value::Enum(v.index())).map_err(fail)?;
+            }
+            s
+        }
+        (None, Making::Dependency) => crate::relations::new_dependency(store, plan.owner, plan.ends, "")?,
+        (None, Making::Import(v)) => crate::package_relationships::new_import(store, plan.ends, v)?,
+        (None, Making::Merge) => crate::package_relationships::new_merge(store, plan.ends)?,
     };
     carry(store, &plan, new)?;
     crate::commands::remove_elements(store, &[plan.original])?;

@@ -549,10 +549,6 @@ pub enum Reason {
     /// token is another session's. Nothing is recomputed and applied in its place; the caller
     /// previews again and reviews that.
     ReviewRequired,
-    /// A conversion applied whose preview reuses an existing relationship of the new kind in its
-    /// place, which applying does not do yet (AR-712, until 402-L2): nothing is changed, and no
-    /// new relationship is made beside it instead.
-    SurvivorReuseUnavailable,
     /// A conversion applied with a preview token an apply in this session used already (AR-713):
     /// a token is used once, so a retry is answered with the earlier result, `old` the id of the
     /// relationship it replaced and `new` the one it made, and nothing is applied again.

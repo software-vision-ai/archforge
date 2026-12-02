@@ -21,7 +21,11 @@
 //! (AR-712): each of the six directions made anew with a fresh id; Undo giving back the original
 //! by its identity with its comments, references, stereotype, lines, label and route, and Redo the
 //! same new relationship; the commit check's refusal leaving nothing; a stale token refused as
-//! ReviewRequired; and a preview that reuses a survivor refused. And a token applied once
+//! ReviewRequired. And a survivor reused (AR-714): its own values kept, or a final visibility
+//! written to it and nothing else; the original's line taking the survivor's place only where both
+//! are drawn, a diagram of the survivor alone unchanged; comments, references and stereotypes
+//! joined as previewed; a survivor removed, reconnected or changed during review refused, never
+//! another reused; exact Undo and Redo; and its token spent. And a token applied once
 //! (AR-713): a retry refused as PreviewSpent with the earlier ids, no undo step added, also after
 //! Undo, a new preview applying again; the 65th token applied forgetting the first; a project
 //! opened again knowing none; a token without a preview's parts refused as PreviewTokenMissing; and
@@ -1109,17 +1113,166 @@ fn a_stale_token_is_refused_as_review_required() {
     assert!(s.execute("uml.relationship.convert.apply", &p).is_ok(), "an edit the preview does not list");
 }
 
-/// A preview that reuses an existing relationship of the new kind, the only one or one chosen, is
-/// refused at apply under `survivor`, typed, with nothing changed and no new one made beside it.
+/// A dependency from Billing to Shared converted to a public import reuses Billing's private import:
+/// left as the review offers it, the import stays private, keeps its id, ends and owner, and is
+/// selected, the answer mapping the dependency to it; with an explicit final public, the import
+/// becomes public and nothing else of it changes. No import is made beside it, and one Undo gives
+/// back both as they were.
 #[test]
-fn a_preview_that_reuses_a_survivor_is_refused_at_apply() {
-    let (mut s, m) = model();
-    for more in [to("package_import"), json!({ "target_kind": "package_import", "visibility": "public", "survivor": m.import })] {
-        let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
-        let (key, reason, message) = apply_refused(&mut s, &m.dependency, more, token);
-        assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::SurvivorReuseUnavailable)));
-        assert_eq!(message, format!("reusing {} in the relationship's place is not available yet; nothing was changed", m.import));
+fn a_survivor_keeps_its_own_values_unless_a_final_visibility_changes_them() {
+    for (final_visibility, want) in [(None, "private"), (Some("public"), "public")] {
+        let (mut s, m) = model();
+        let uses = run(&mut s, "uml.dependency.add", json!({ "client": m.billing, "supplier": m.shared }));
+        let before = state(&s);
+        let mut more = json!({ "target_kind": "package_import", "visibility": "public" });
+        if let Some(v) = final_visibility {
+            more["final_visibility"] = json!(v);
+        }
+        let out = apply(&mut s, &uses, more);
+        assert_eq!((out["id"].as_str(), out["mapping"].clone()), (Some(m.private.as_str()), json!({ "old": uses, "new": m.private })));
+        let st = s.doc();
+        let i = obj(st, &m.private);
+        assert_eq!(archforge_uml::package_relationships::visibility_of(st, i).map(|v| v.literal()), Some(want), "{final_visibility:?}");
+        assert_eq!(archforge_uml::figures::ends(st, i), Some((obj(st, &m.billing), obj(st, &m.shared))), "the same ends");
+        assert_eq!(st.container(i).unwrap().map(|(o, _)| o), Some(obj(st, &m.billing)), "the same owner");
+        assert!(st.by_uuid(Uuid::parse(&uses).unwrap()).is_none(), "the original retired");
+        let imports = st.list(obj(st, &m.billing), archforge_uml::namespace::PACKAGE_IMPORT).unwrap();
+        assert_eq!(imports, [Value::Ref(i)], "no import beside it");
+        assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![i], Some("Apply relationship conversion")));
+        step(&mut s, "edit.undo");
+        assert_eq!(state(&s).0, before.0, "{final_visibility:?}: both back as they were");
     }
+}
+
+/// The dependency converted to a public import reuses the public import: in Billing view, where
+/// both are drawn, the dependency's line takes the import's place with its route and red stroke,
+/// its name label gone, and the import's line goes, its note link moved onto the kept line and the
+/// one from a note linked to both removed; in Sales overview the dependency's line shows the
+/// import; Shared overview, of the import alone, is unchanged. Undo gives back every line, label,
+/// link and route exactly, and Redo the same result.
+#[test]
+fn the_original_s_line_takes_the_survivor_s_place_only_where_both_are_drawn() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    let note = |s: &mut S, text: &str| run(s, "diagram.note", json!({ "diagram": d.both, "text": text, "x": 0, "y": 300 }));
+    let (twice, once) = (note(&mut s, "Checked twice"), note(&mut s, "Checked once"));
+    let link = |s: &mut S, note: &str, target: &str| run(s, "diagram.link-note", json!({ "diagram": d.both, "note": note, "target": target }));
+    let stays = link(&mut s, &twice, &d.line);
+    let duplicate = link(&mut s, &twice, &d.beside);
+    let moved = link(&mut s, &once, &d.beside);
+    let alone = archforge_diagram::commands::edge_json(s.doc(), obj(s.doc(), &d.alone));
+    let before = state(&s);
+    let out = apply(&mut s, &m.dependency, to("package_import"));
+    assert_eq!(out["mapping"], json!({ "old": m.dependency, "new": m.import }));
+    let st = s.doc();
+    let (import, line) = (obj(st, &m.import), obj(st, &d.line));
+    assert_eq!(st.get(line, edge::ELEMENT).unwrap(), Value::Ref(import), "the original's line shows the survivor");
+    let got = archforge_diagram::commands::edge_json(st, line);
+    assert_eq!(
+        (got["points"].clone(), got["style"]["stroke"].clone(), got["labels"].clone()),
+        (json!([{ "x": 200.0, "y": 150.0 }, { "x": 300.0, "y": 150.0 }]), json!("#cc0000"), json!([]))
+    );
+    let gone = |id: &str| st.by_uuid(Uuid::parse(id).unwrap()).is_none_or(|o| !st.is_alive(o));
+    assert!(gone(&d.beside) && gone(&duplicate) && gone(&d.label), "the survivor's line, the duplicate link and the name label removed");
+    assert_eq!(
+        (st.get(obj(st, &moved), edge::TARGET).unwrap(), st.get(obj(st, &stays), edge::TARGET).unwrap()),
+        (Value::Ref(line), Value::Ref(line))
+    );
+    let mut lines: Vec<Option<Obj>> = archforge_diagram::views_of(st, import).1.into_iter().map(|e| archforge_diagram::diagram_of(st, e)).collect();
+    lines.sort();
+    let mut want = vec![Some(obj(st, &d.both)), Some(obj(st, &d.original_only)), Some(obj(st, &d.survivor_only))];
+    want.sort();
+    assert_eq!(lines, want, "one line per diagram");
+    assert_eq!(archforge_diagram::commands::edge_json(st, obj(st, &d.alone)), alone, "the survivor's diagram as it was");
+    let after = state(&s);
+    step(&mut s, "edit.undo");
+    assert_eq!(state(&s), before, "both relationships, every line, label, link and route back");
+    step(&mut s, "edit.redo");
+    assert_eq!(state(&s), after, "the same result");
+}
+
+/// With the public import reused: the dependency's comment moves after the import's own; a
+/// comment annotating both keeps the import alone, and a constraint's reference is redirected; the
+/// stereotype Tracked, carried by both with the same values, keeps the import's application, the
+/// dependency's going with it. Undo gives back both exactly, and Redo the same result.
+#[test]
+fn comments_references_and_stereotypes_join_the_survivor_as_previewed() {
+    let (mut st, m, [order, customer, _]) = stereotyped("high");
+    move_application(&mut st, &customer, &m.import);
+    let (d, i) = (obj(&st, &m.dependency), obj(&st, &m.import));
+    let kept = comment_on(&mut st, i, &[i], "Kept");
+    let moved = comment_on(&mut st, d, &[d], "Moved");
+    let sales = obj(&st, &m.sales);
+    let both = comment_on(&mut st, sales, &[i, d], "On both");
+    let mut s = over(st);
+    let constraint = run(&mut s, "uml.constraint.add", json!({ "context": m.sales, "expression": "prices current", "constrained": [m.dependency] }));
+    let before = state(&s);
+    let out = preview(&mut s, &m.dependency, to("package_import"));
+    assert_eq!(out["applications"][0]["joins"].as_str(), Some(customer.as_str()), "previewed as joining");
+    apply(&mut s, &m.dependency, to("package_import"));
+    let st = s.doc();
+    let i = obj(st, &m.import);
+    assert_eq!(st.list(i, element::OWNED_COMMENT).unwrap(), [Value::Ref(obj(st, &kept)), Value::Ref(obj(st, &moved))], "the survivor's first");
+    assert_eq!(st.list(obj(st, &moved), comment::ANNOTATED_ELEMENT).unwrap(), [Value::Ref(i)]);
+    assert_eq!(st.list(obj(st, &both), comment::ANNOTATED_ELEMENT).unwrap(), [Value::Ref(i)], "joined, not doubled");
+    assert_eq!(st.list(obj(st, &constraint), archforge_uml::constraint::CONSTRAINED_ELEMENT).unwrap(), [Value::Ref(i)]);
+    let applied: Vec<Obj> = archforge_uml::applications::applied_to(st, i).into_iter().map(|(_, a)| a).collect();
+    assert_eq!(applied, [obj(st, &customer)], "the survivor's application alone");
+    assert!(st.by_uuid(Uuid::parse(&order).unwrap()).is_none_or(|o| !st.is_alive(o)), "the joining application gone");
+    let after = state(&s);
+    step(&mut s, "edit.undo");
+    assert_eq!(state(&s), before, "both back with their comments, references and stereotypes");
+    step(&mut s, "edit.redo");
+    assert_eq!(state(&s), after, "the same result");
+}
+
+/// The public import offered as the survivor and then, during review, removed, reconnected to
+/// Billing or made private: the token is refused under `token` as ReviewRequired, nothing changed
+/// and no other relationship reused; a survivor chosen by its id and removed is refused under
+/// `survivor` as StaleChoice, as the preview refuses it.
+#[test]
+fn a_survivor_removed_reconnected_or_changed_during_review_is_refused() {
+    let changes: [fn(&mut S, &Model); 3] = [
+        |s, m| remove(s, &[&m.import]),
+        |s, m| {
+            let p = json!({ "relationship": m.import, "imported_package": m.billing, "expected_revision": token(s) });
+            run(s, "uml.package-import.set", p);
+        },
+        |s, m| {
+            run(s, "uml.package-import.set", json!({ "relationship": m.import, "visibility": "private", "expected_revision": token(s) }));
+        },
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let (mut s, m) = model();
+        let more = to("package_import");
+        let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+        change(&mut s, &m);
+        let (key, reason, _) = apply_refused(&mut s, &m.dependency, more, token);
+        assert_eq!((key.as_deref(), reason), (Some("token"), Some(Reason::ReviewRequired)), "change {n}");
+    }
+    let (mut s, m) = model();
+    let more = json!({ "target_kind": "package_import", "visibility": "public", "survivor": m.import });
+    let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+    remove(&mut s, &[&m.import]);
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, more, token);
+    assert_eq!((key.as_deref(), reason), (Some("survivor"), Some(Reason::StaleChoice { candidates: Box::new([]) })));
+}
+
+/// A token a survivor's reuse spent is refused on replay as PreviewSpent with the original's id and
+/// the survivor's, also after Undo, and nothing is applied again.
+#[test]
+fn a_token_spent_reusing_a_survivor_is_refused_on_replay() {
+    let (mut s, m) = model();
+    let more = to("package_import");
+    let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+    let p = json!({ "relationship": m.dependency, "target_kind": "package_import", "visibility": "public", "token": token });
+    s.execute("uml.relationship.convert.apply", &p).unwrap();
+    let spent = Reason::PreviewSpent { old: m.dependency.as_str().into(), new: m.import.as_str().into() };
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, more.clone(), token.clone());
+    assert_eq!((key.as_deref(), reason), (Some("token"), Some(spent.clone())));
+    step(&mut s, "edit.undo");
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, more, token);
+    assert_eq!((key.as_deref(), reason), (Some("token"), Some(spent)), "after Undo too");
 }
 
 /// The apply of `relationship` to a merge with `token`, refused: its parameter and its reason.

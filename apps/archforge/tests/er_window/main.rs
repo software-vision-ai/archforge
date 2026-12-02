@@ -1627,7 +1627,6 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::StaleChoice { candidates: Box::new(["uses".into()]) },
         Reason::SurvivorNeeded { candidates: Box::new(["uses".into()]) },
         Reason::ReviewRequired,
-        Reason::SurvivorReuseUnavailable,
         Reason::PreviewSpent { old: "d-1".into(), new: "i-1".into() },
         Reason::PreviewTokenMissing,
         Reason::PreviewUnverifiable,
