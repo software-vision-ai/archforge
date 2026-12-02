@@ -3198,7 +3198,29 @@ fn property_t6_applies_every_constraint_of_either_once() {
         let pos_and_top = [Target::Result(rule_of_order(CONSTRAINT, &[70, 80])), Target::Authored(id(97))];
         assert_eq!(fields[&attribute(0)].constraints, Some(BTreeSet::from(pos_and_top)));
         assert_eq!(checked.findings, vec![]);
+        // A merged package's rule is not: it stays part of its package, unresolved.
+        let mut st = constrained(false, reversed);
+        constrain(&mut st, 97, 2, "top", "x > 0", &[60]);
+        let (_, fields, checked, _) = property_run(&st);
+        assert_eq!(fields[&attribute(0)].constraints, None);
+        assert_eq!(checked.findings, vec![about(Rule::PropertyT6, FindingStatus::Unresolved, 0), c5(FindingStatus::Unresolved)]);
     }
+}
+
+/// T4 keeps only a rule the receiving package owns as itself: Sales's ElementImport (99), held by
+/// Sales otherwise, and the expression (197) of Sales's rule top (97), held below it, are part of
+/// the receiving package and have no rewrite, when a constraint of Sales's Order names both.
+#[test]
+fn t4_keeps_only_a_rule_the_receiving_package_owns_as_itself() {
+    let mut st = constrained(false, false);
+    constrain(&mut st, 97, 1, "top", "x > 0", &[50]);
+    let import = st.create_with_uuid(ELEMENT_IMPORT, id(99)).unwrap();
+    st.set(import, element_import::IMPORTED_ELEMENT, Value::Ref(obj(&st, 3))).unwrap();
+    st.push(obj(&st, 1), namespace::ELEMENT_IMPORT, Value::Ref(import)).unwrap();
+    constrain(&mut st, 94, 10, "odd", "x > 2", &[99, 197]);
+    let rewrites = transformed(&st, 1).0.rewrites;
+    assert_eq!((rewrites.get(&id(99)), rewrites.get(&id(197))), (None, None));
+    assert_eq!(rewrites.get(&id(50)), Some(&Target::Result(attribute(0))));
 }
 
 /// Property T7: a result is unique only when both properties are, each receiving value with each
