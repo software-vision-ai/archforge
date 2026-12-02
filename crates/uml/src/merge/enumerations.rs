@@ -22,9 +22,10 @@
 //! result unsettled, as the property T2 reads it (owner, 2026-12-02): an unresolved T1 finding
 //! about all its literals. Their stereotypes are the general T11's.
 //!
-//! Only results T3 combines are read. Each literal read, each two enumerations compared, each
-//! literal placed and each characteristic compared spends one unit of the evaluation's budget, and
-//! reaching its cap fails the evaluation.
+//! Only results T3 combines are read. Each literal read, each two enumerations compared and each
+//! literal of the first of them looked up in the second, each literal placed and each characteristic
+//! compared spends one unit of the evaluation's budget, so the work spent grows with the literals
+//! compared, and reaching its cap fails the evaluation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -76,25 +77,28 @@ pub fn enumerations(
             out.push(None);
             continue;
         }
-        let mut orders = Vec::with_capacity(elements.len());
+        // Each enumeration's literal results in its order, each once, and the place of each.
+        let (mut orders, mut places) = (Vec::with_capacity(elements.len()), Vec::with_capacity(elements.len()));
         for &(_, _, o) in &elements {
-            let mut order: Vec<Arc<LocalKey>> = Vec::new();
+            let (mut order, mut place): (Vec<Arc<LocalKey>>, BTreeMap<Arc<LocalKey>, usize>) = (Vec::new(), BTreeMap::new());
             for literal in store.list(o, enumeration::OWNED_LITERAL)?.iter().filter_map(Value::as_ref) {
                 evaluation.spend(1)?;
                 let uuid = store.uuid(literal)?;
                 let key = literals.get(&uuid).ok_or(MatchingError::Unknown(uuid))?;
-                if !order.contains(key) {
+                if !place.contains_key(key) {
+                    place.insert(Arc::clone(key), order.len());
                     order.push(Arc::clone(key));
                 }
             }
             orders.push(order);
+            places.push(place);
         }
         let mut refused = false;
         for (at, (first, a)) in elements.iter().zip(&orders).enumerate() {
-            for (second, b) in elements.iter().zip(&orders).skip(at.saturating_add(1)) {
-                evaluation.spend(1)?;
-                let places: BTreeMap<&Arc<LocalKey>, usize> = b.iter().enumerate().map(|(place, key)| (key, place)).collect();
-                if !a.iter().filter_map(|key| places.get(key)).is_sorted() {
+            for (second, b) in elements.iter().zip(&places).skip(at.saturating_add(1)) {
+                // One unit for the pair and one for each literal of the first looked up in the second.
+                evaluation.spend(u64::try_from(a.len()).unwrap_or(u64::MAX).saturating_add(1))?;
+                if !a.iter().filter_map(|key| b.get(key)).is_sorted() {
                     violation(store, Rule::EnumerationC1, *first, *second, evaluation);
                     refused = true;
                 }

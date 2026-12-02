@@ -4093,3 +4093,67 @@ fn a_reached_work_cap_fails_the_constraint_rules_and_their_evaluation() {
         assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
     }
 }
+
+/// The packages of [`wide`]: Sales and the packages it merges.
+const WIDE: [&str; 6] = ["Sales", "P2", "P3", "P4", "P5", "P6"];
+
+/// Sales (1) merging the packages 2… up to `packages` of [`WIDE`] (merges `[40 + p; 16]`), each
+/// package `p` holding an enumeration Kind (`[20 + p; 16]`) of `literals` literals of its own, named
+/// `<p>.<i>` with the UUID of bytes `[20 + p, i, 1, 0…]`, so no two match.
+fn wide(packages: u8, literals: u8) -> Store {
+    let parts: Vec<Part> = (1..=packages).flat_map(|p| [(PACKAGE, p, WIDE[usize::from(p - 1)], 0), (ENUMERATION, 20 + p, "Kind", p)]).collect();
+    let merges: Vec<(u8, u8, u8)> = (2..=packages).map(|p| (40 + p, 1, p)).collect();
+    let mut st = build(&parts, &merges, &[], false);
+    for p in 1..=packages {
+        for i in 0..literals {
+            let mut bytes = [0; 16];
+            bytes[..3].copy_from_slice(&[20 + p, i, 1]);
+            let literal = st.create_with_uuid(ENUMERATION_LITERAL, Uuid(bytes)).unwrap();
+            st.set(literal, named_element::NAME, Value::str(&format!("{p}.{i}"))).unwrap();
+            st.push(obj(&st, 20 + p), enumeration::OWNED_LITERAL, Value::Ref(literal)).unwrap();
+        }
+    }
+    st
+}
+
+/// The work of the enumeration rules alone over the merges of Sales, after the transformation.
+fn enumeration_work(st: &Store) -> u64 {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+    enumerations(st, &result, &mut evaluation).unwrap();
+    drop(evaluation);
+    budget.spent() - transformed(st, 1).2
+}
+
+/// Comparing two enumerations costs one unit for the pair and one for each literal of the first
+/// looked up in the second, so the work grows with the literals compared: for `k` Kinds of `n`
+/// literals, none matching, `k·n` literals read, `k(k−1)/2` pairs of `1 + n` units each and `k·n`
+/// literals placed.
+#[test]
+fn comparing_two_enumerations_costs_one_unit_a_literal_compared() {
+    for (k, n) in [(2u64, 1u64), (2, 4), (2, 16), (4, 16), (6, 40)] {
+        let work = k * n + k * (k - 1) / 2 * (1 + n) + k * n;
+        assert_eq!(enumeration_work(&wide(u8::try_from(k).unwrap(), u8::try_from(n).unwrap())), work, "{k} Kinds of {n}");
+    }
+}
+
+/// Many merged packages with large Kinds spend from the request's budget for every literal
+/// compared: one unit short of what the transformation, the enumeration rules and C5 need fails the
+/// evaluation; the exact amount passes.
+#[test]
+fn a_reached_work_cap_fails_many_large_enumerations() {
+    let st = wide(6, 200);
+    let needed = enumeration_run(&st, &[21, 22, 23, 24, 25, 26]).3;
+    // Fifteen pairs of two hundred literals compared each: 1200 read, 15 · 201 compared, 1200 placed.
+    assert_eq!(enumeration_work(&st), 1200 + 15 * 201 + 1200);
+    for (left, passes) in [(needed, true), (needed - 1, false)] {
+        let mut budget = Budget::new();
+        budget.spend(MAX_WORK - left).unwrap();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let result = enumeration_steps(&st, &mut evaluation).map(drop);
+        let finished = evaluation.finish().map(drop);
+        let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
+        assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
