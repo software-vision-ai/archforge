@@ -61,7 +61,8 @@
 //! the merged side's own and the receiving package's; C8 keeps differing redefinitions that stay
 //! valid, refuses a redefined leaf, a foreign redefinition context and Property's inconsistent
 //! types, bounds and composites, and is unresolved where no published formula settles it,
-//! checking only combined results' rewritten redefinitions; the same in the reversed store order;
+//! checking only combined results' rewritten redefinitions, each result read as T5–T13 and C6 give
+//! it and an element outside the merge as itself; the same in the reversed store order;
 //! each target and side read once; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -2375,13 +2376,15 @@ fn upper_bound(st: &mut Store, n: u8, value: Option<u64>, at: u8) {
     st.set(obj(st, n), multiplicity_element::UPPER_VALUE, Value::Ref(literal)).unwrap();
 }
 
-/// The transformed merges of Sales, then C8 and C5, checked as a proposed edit on a fresh budget:
+/// The transformed merges of Sales, then T5–T13, C6, C8 and C5, checked as a proposed edit on a
+/// fresh budget:
 /// the finished check and the work spent.
 fn redefinitions_of(st: &Store) -> (Checked, u64) {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
-    redefinitions(st, &result, &mut evaluation).unwrap();
+    let (fields, types) = (fields(st, &result, &mut evaluation).unwrap(), types(st, &result, &mut evaluation).unwrap());
+    redefinitions(st, &result, &fields, &types, &mut evaluation).unwrap();
     valid(st, obj(st, 1), &mut evaluation).unwrap();
     (evaluation.finish().unwrap(), budget.spent())
 }
@@ -2392,6 +2395,7 @@ fn c8(status: FindingStatus, (by, of): (u8, u8)) -> Finding {
         10 => "Sales::Base",
         11 => "Sales::Order",
         73 => "Shared::Order::total",
+        53 => "Lib::Cash::amount",
         60 => "Sales::Base::amount",
         61 => "Sales::Order::amount",
         70 => "Shared::Base::amount",
@@ -2405,15 +2409,31 @@ fn c8(status: FindingStatus, (by, of): (u8, u8)) -> Finding {
     found(Rule::GeneralC8, status, &[by, of], &[path(by), path(of)])
 }
 
-/// The C8 findings of [`redefined`] with `change` made: the Lines' unresolved ones (a classifier's
-/// isConsistentWith is RedefinableElement's default), then the amounts' redefinitions, each with
-/// `status` when given, then C5 at the worst.
+/// T12's unresolved finding about the result Order's amount in [`redefined`]: Sales's amount
+/// redefines Port's, which has no rewrite, being part of Port, a result that does not merge its
+/// members.
+fn t12() -> Finding {
+    found(Rule::GeneralT12, FindingStatus::Unresolved, &[61, 71], &["amount", "amount"])
+}
+
+/// The findings of [`redefined`] with `change` made: T12's ([`t12`]), then C8's: the Lines'
+/// unresolved ones (a classifier's isConsistentWith is RedefinableElement's default), then the
+/// amounts' redefinitions, each with `status` when given, then C5 at the worst.
 fn c8_after(change: impl FnOnce(&mut Store), status: Option<FindingStatus>) {
+    c8_after_c6(change, None, status);
+}
+
+/// [`c8_after`] with C6's finding `c6`, when given, after T12's, and C5 at the worst of all.
+fn c8_after_c6(change: impl FnOnce(&mut Store), c6: Option<Finding>, status: Option<FindingStatus>) {
     let mut st = redefined(false);
     change(&mut st);
-    let mut expected = vec![c8(FindingStatus::Unresolved, (12, 13)), c8(FindingStatus::Unresolved, (23, 24))];
+    let refused = c6.iter().map(|f| f.status).chain(status).any(|s| s == FindingStatus::Violation);
+    let worst = if refused { FindingStatus::Violation } else { FindingStatus::Unresolved };
+    let mut expected = vec![t12()];
+    expected.extend(c6);
+    expected.extend([c8(FindingStatus::Unresolved, (12, 13)), c8(FindingStatus::Unresolved, (23, 24))]);
     expected.extend(status.into_iter().flat_map(|s| [(61, 60), (71, 70), (71, 72)].map(|pair| c8(s, pair))));
-    expected.push(c5(status.unwrap_or(FindingStatus::Unresolved)));
+    expected.push(c5(worst));
     assert_eq!(redefinitions_of(&st).0.findings, expected);
 }
 
@@ -2491,6 +2511,7 @@ fn c8_refuses_a_leaf_an_inconsistent_redefinition_or_a_foreign_context() {
     redefine(&mut st, 71, 73);
     redefine(&mut st, 11, 10);
     let expected = vec![
+        t12(),
         c8(FindingStatus::Violation, (11, 10)),
         c8(FindingStatus::Unresolved, (12, 13)),
         c8(FindingStatus::Unresolved, (23, 24)),
@@ -2501,8 +2522,31 @@ fn c8_refuses_a_leaf_an_inconsistent_redefinition_or_a_foreign_context() {
     assert_eq!(redefinitions_of(&st).0.findings, expected);
 }
 
+/// C8 reads a redefined element outside the merge as itself, with its own type, bounds and leaf:
+/// Order, made to specialize Lib's Cash, has its amount redefine Cash's amount, which C8 keeps when
+/// typed Money and refuses when typed Text, to which Money does not conform.
+#[test]
+fn c8_reads_an_authored_redefined_element_as_itself() {
+    for (ty, status) in [(50, None), (52, Some(FindingStatus::Violation))] {
+        let mut st = redefined(false);
+        let g = st.create_with_uuid(GENERALIZATION, id(94)).unwrap();
+        st.push(obj(&st, 11), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        st.set(g, generalization::GENERAL, Value::Ref(obj(&st, 51))).unwrap();
+        let amount = st.create_with_uuid(PROPERTY, id(53)).unwrap();
+        st.set(amount, named_element::NAME, Value::str("amount")).unwrap();
+        st.set(amount, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        st.push(obj(&st, 51), class::OWNED_ATTRIBUTE, Value::Ref(amount)).unwrap();
+        redefine(&mut st, 61, 53);
+        let mut expected = vec![t12(), c8(FindingStatus::Unresolved, (12, 13)), c8(FindingStatus::Unresolved, (23, 24))];
+        expected.extend(status.map(|status| c8(status, (61, 53))));
+        expected.push(c5(status.unwrap_or(FindingStatus::Unresolved)));
+        assert_eq!(redefinitions_of(&st).0.findings, expected);
+    }
+}
+
 /// C8 is unresolved where no published formula settles it, never refused or passed: an untyped or
-/// dangling redefining type, or one whose elements' types have no one result; a
+/// dangling redefining type, or one C6 gives no one result: Money and Cash, which conform without
+/// a rule to pick one (C6 unresolved), and Money and Text, which do not conform (C6 refused); a
 /// composite that differs between a result's elements; a classifier's consistency.
 #[test]
 fn c8_is_unresolved_where_no_formula_settles_it() {
@@ -2512,7 +2556,10 @@ fn c8_is_unresolved_where_no_formula_settles_it() {
         }
     };
     c8_after(untyped, Some(FindingStatus::Unresolved));
-    c8_after(|st| st.set(obj(st, 71), typed_element::TYPE, Value::Ref(obj(st, 52))).unwrap(), Some(FindingStatus::Unresolved));
+    for (ty, c6) in [(51, FindingStatus::Unresolved), (52, FindingStatus::Violation)] {
+        let c6 = found(Rule::GeneralC6, c6, &[61, 71], &["amount", "amount"]);
+        c8_after_c6(|st| st.set(obj(st, 71), typed_element::TYPE, Value::Ref(obj(st, ty))).unwrap(), Some(c6), Some(FindingStatus::Unresolved));
+    }
     let composite = |st: &mut Store| {
         for n in [60, 61, 70, 72] {
             st.set(obj(st, n), property::AGGREGATION, Value::Enum(AggregationKind::Composite.index())).unwrap();
@@ -2524,38 +2571,43 @@ fn c8_is_unresolved_where_no_formula_settles_it() {
     let mut st = redefined(false);
     redefine(&mut st, 12, 10);
     let expected = [(12, 10), (12, 13), (23, 24)].map(|pair| c8(FindingStatus::Unresolved, pair));
-    assert_eq!(redefinitions_of(&st).0.findings, [expected.as_slice(), &[c5(FindingStatus::Unresolved)]].concat());
+    assert_eq!(redefinitions_of(&st).0.findings, [&[t12()], expected.as_slice(), &[c5(FindingStatus::Unresolved)]].concat());
     let mut st = redefined(false);
     st.set(obj(&st, 71), typed_element::TYPE, Value::Ref(obj(&st, 37))).unwrap();
     st.apply_delta(&Delta(vec![Op::Destroy { obj: obj(&st, 37), class: CLASS, uuid: id(37) }])).unwrap();
-    let mut expected = vec![found(Rule::DanglingType, FindingStatus::Violation, &[71], &["Shared::Order::amount"])];
+    let mut expected = vec![found(Rule::DanglingType, FindingStatus::Violation, &[71], &["Shared::Order::amount"]), t12()];
     expected.extend([(12, 13), (23, 24), (61, 60), (71, 70), (71, 72)].map(|pair| c8(FindingStatus::Unresolved, pair)));
     expected.push(c5(FindingStatus::Violation));
     assert_eq!(redefinitions_of(&st).0.findings, expected);
 }
 
-/// C8 spends from the request's budget: one unit short of what the transformation, C8 and C5 need
+/// C8 spends from the request's budget: one unit short of what the transformation, T5–T13, C6, C8
+/// and C5 need
 /// fails the evaluation; the exact amount passes.
 #[test]
 fn a_reached_work_cap_fails_c8_and_its_evaluation() {
     let st = redefined(false);
     let needed = redefinitions_of(&st).1;
-    // Each side is read once: Sales's amount also redefining Extra's costs C8 ten units, the
-    // redefinition read, Order's parents followed (eight) and Money's (one), its sides known already.
+    // Each side is read once: Sales's amount also redefining Extra's costs eleven units, T12 reading
+    // the redefinition (one) and C8 reading it (one), following Order's parents (eight) and Money's
+    // (one), its sides known already.
     let mut more = redefined(false);
     redefine(&mut more, 61, 72);
     let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
-    assert_eq!(c8(&more), c8(&st) + 10);
+    assert_eq!(c8(&more), c8(&st) + 11);
     // A side not read before costs a unit for each of its elements: redefining the result total too
-    // costs ten as above and two more, one for each of its elements.
+    // costs eleven as above and two more, one for each of its elements.
     redefine(&mut more, 61, 73);
-    assert_eq!(c8(&more), c8(&st) + 22);
+    assert_eq!(c8(&more), c8(&st) + 24);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         let result = transform(&st, obj(&st, 1), &mut evaluation)
-            .and_then(|t| redefinitions(&st, &t, &mut evaluation))
+            .and_then(|t| {
+                let (fields, types) = (fields(&st, &t, &mut evaluation)?, types(&st, &t, &mut evaluation)?);
+                redefinitions(&st, &t, &fields, &types, &mut evaluation)
+            })
             .and_then(|()| valid(&st, obj(&st, 1), &mut evaluation));
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
