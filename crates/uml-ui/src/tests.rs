@@ -2704,6 +2704,35 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     assert_eq!(values(&other), ["count: 2 · requested conversion: none"], "a value of no text as the preview writes it");
 }
 
+/// Each of the conversion review's menus, the survivor's and the final visibility's among them
+/// (402-N2), closes with the review when a version is shown, nothing written.
+#[test]
+fn every_menu_of_the_conversion_review_closes_with_it() {
+    use crate::uml_state::menus;
+    use serde_json::json;
+    for menu in menus::CONVERT {
+        let mut tc = context();
+        let mut id = |cmd: &str, p: serde_json::Value| run(&mut tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+        let sales = id("uml.package.add", json!({ "name": "Sales" }));
+        let shared = id("uml.package.add", json!({ "name": "Shared" }));
+        let d = Uuid::parse(&id("uml.dependency.add", json!({ "client": sales, "supplier": shared }))).unwrap();
+        let at = tc.session.as_ref().unwrap().token();
+        let revision_read = json!({ "history": at.history, "revision": at.revision });
+        let import = json!({ "importing_package": sales, "imported_package": shared, "visibility": "private", "expected_revision": revision_read });
+        run(&mut tc, "uml.package-import.add", import).unwrap();
+        let before = revision(&tc);
+        let mut review = crate::uml_convert::Review::new(d);
+        (review.target, review.visibility) = (Some(1), Some(0));
+        crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().convert = Some(review);
+        (tc.panels.menu, tc.looking_only) = (Some(menu), true);
+        let mut h = testing::harness(tc, "en", false, egui::vec2(1000.0, 800.0), crate::uml_convert::draw).unwrap();
+        h.run();
+        assert!(uml(h.state()).convert.is_none(), "{menu:?}: closed with a version shown");
+        assert_eq!(h.state().panels.menu, None, "{menu:?}: its menu closed");
+        assert_eq!(revision(h.state()), before, "{menu:?}: nothing written");
+    }
+}
+
 /// The conversion review (402-N1) says each field the preview removes in words, a name expression
 /// without its element's id, a field or a visibility it has no words for as the preview says it,
 /// or that none is removed; and while a version shows, Change kind is

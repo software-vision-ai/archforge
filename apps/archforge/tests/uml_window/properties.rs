@@ -2553,6 +2553,12 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
         assert_eq!(top("Remove the original").top() - top("Reuse the existing").bottom(), 4.0, "{theme:?}: lines together");
         assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}: the action says what it does");
         assert!(h.query_by_label("Apply conversion").is_none(), "{theme:?}: never as a harmless apply");
+        // The survivor's menu, open with one survivor and so no select, as after an edit that
+        // leaves one, closes alone: the review stays.
+        h.state_mut().panels.menu = Some(archforge_uml_ui::snapshot::uml_state::menus::CONVERT_SURVIVOR);
+        h.run();
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: a menu with no select closes");
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review stays");
         // An explicit Public: a change to the existing import, and what it does onward.
         pick_in_review(&mut h, "final-visibility", 0);
         let shown = painted(&h);
@@ -2567,6 +2573,7 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
             shown.iter().any(|t| t == "Visibility stays Private.") && !shown.iter().any(|t| t == "Visibility changes: Private → Public."),
             "{theme:?}"
         );
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
         // A merge reused takes no final visibility.
         let at = h.state().session.as_ref().unwrap().token();
         let revision = serde_json::json!({ "history": at.history, "revision": at.revision });

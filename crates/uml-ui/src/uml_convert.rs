@@ -623,8 +623,14 @@ enum Pick {
 /// final visibility: the kinds other than `from`, Public and Private, or the relationships
 /// `offered`; a pick is the review's new choice, its preview read again on the next frame. Another
 /// kind drops the survivor and the final visibility chosen for the one before, and another survivor
-/// the final visibility.
+/// the final visibility. A menu whose select is not drawn closes, nothing picked.
 fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &[(Uuid, String)]), at: [Rect; 4]) {
+    // A menu whose select is not drawn, as a survivor's once an edit leaves one, closes.
+    let open = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m));
+    if open.and_then(|i| at.get(i)).is_some_and(|r| !r.is_finite()) {
+        cx.panels.menu = None;
+        return;
+    }
     let kinds: Vec<usize> = (0..KINDS.len()).filter(|i| KINDS.get(*i).is_some_and(|(_, c)| *c != from)).collect();
     let visibilities = [tr("Public"), tr("Private")];
     let pick = match cx.panels.menu {
