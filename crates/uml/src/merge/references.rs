@@ -5,7 +5,7 @@
 //! one that a package the receiving package reaches through merges holds, at any depth, the
 //! diamond's farther packages too ([`contributions`](super::contributions)). The packages
 //! themselves are neither, so a merge's or a package import's reference to a merged package is no
-//! C7 case. The nearest of a target and its holders that is the receiving package or a merged one
+//! C7 case, even when another merged package holds it. The nearest of a target and its holders that is the receiving package or a merged one
 //! decides, so a receiving package held by a package it merges (C2's to refuse) keeps its own.
 //!
 //! Only authored references count: the stored references a receiving element holds (the one to its
@@ -80,22 +80,20 @@ struct Sides<'s> {
 
 impl Sides<'_> {
     /// Whether `target` is a merged element: the nearest of it and its holders that is the receiving
-    /// package or a merged one is a merged one holding it, not the merged package itself. Found
-    /// once, a step up to each holder at one unit.
+    /// package or a merged one is a merged one holding it, not `target` itself, a merged package
+    /// that another merged package holds included. Found once, a step up to each holder at one unit.
     fn merged_element(&mut self, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
         if let Some(&merged) = self.found.get(&target) {
             return Ok(merged);
         }
         let mut at = target;
         let merged = loop {
-            if self.store.uuid(at)? == self.receiving {
-                break false;
+            let uuid = self.store.uuid(at)?;
+            if uuid == self.receiving || self.merged.contains(&uuid) {
+                break at != target && self.merged.contains(&uuid);
             }
             let Some((holder, _)) = self.store.container(at)? else { break false };
             evaluation.spend(1)?;
-            if self.merged.contains(&self.store.uuid(holder)?) {
-                break true;
-            }
             at = holder;
         };
         self.found.insert(target, merged);

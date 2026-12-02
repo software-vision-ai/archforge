@@ -11,7 +11,7 @@
 //!    type, so it is unresolved, an unresolved finding;
 //! 4. one type, or types with one result, gives that result type: its rewrite;
 //! 5. different Class or DataType types conform when their generalizations, followed up to their
-//!    results, meet in a common supertype, and are a violation when they do not. No rule picks a
+//!    results and through every source of each result, meet in a common supertype, and are a violation when they do not. No rule picks a
 //!    result type among conforming ones, and none is invented or chosen: it is unresolved;
 //! 6. other different types do not conform: a violation;
 //! 7. a type reference to no element is `merge.integrity.dangling-type`, a violation about the
@@ -22,9 +22,10 @@
 //! has no rewrite yet (its owner's metatype rules key it), so its result type is unresolved too,
 //! unless the types that have one already conflict, a violation. A violation or a dangling type
 //! gives its result no type: the merge is refused. Each source's type read, each classifier's
-//! generalizations read and each generalization followed spend one unit of the evaluation's budget,
-//! and reaching its cap fails the evaluation. The answer is the same in whatever order the store holds
-//! things: the results and their sources come sorted, and supertypes are compared as sets.
+//! generalizations read and each generalization or other source of a result followed spend one
+//! unit of the evaluation's budget, and reaching its cap fails the evaluation. The answer is the
+//! same in whatever order the store holds things: the results and their sources come sorted, and
+//! supertypes are compared as sets.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -73,7 +74,7 @@ fn type_of(
     store: &Store,
     result: &Matched,
     transformed: &Transformed,
-    keyed: &BTreeMap<Uuid, &Arc<LocalKey>>,
+    keyed: &BTreeMap<Uuid, (&Arc<LocalKey>, &Matched)>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<Option<ResultType>, MatchingError> {
     let mut sources = Vec::new();
@@ -115,11 +116,11 @@ fn type_of(
     Ok(Some(ResultType::Unresolved(alternatives.collect::<Result<_, MatchingError>>()?)))
 }
 
-/// Each result's sources, by UUID, with the result's key.
-pub(super) fn keyed(graph: &Contributions) -> BTreeMap<Uuid, &Arc<LocalKey>> {
+/// Each result's sources, by UUID, with the result's key and the result.
+pub(super) fn keyed(graph: &Contributions) -> BTreeMap<Uuid, (&Arc<LocalKey>, &Matched)> {
     let mut keyed = BTreeMap::new();
     for (result, key) in graph.matched.iter().zip(&graph.keys) {
-        keyed.extend(key.iter().flat_map(|key| result.receiving.iter().chain(&result.merged).map(move |&uuid| (uuid, key))));
+        keyed.extend(key.iter().flat_map(|key| result.receiving.iter().chain(&result.merged).map(move |&uuid| (uuid, (key, result)))));
     }
     keyed
 }
@@ -129,7 +130,7 @@ pub(super) fn keyed(graph: &Contributions) -> BTreeMap<Uuid, &Arc<LocalKey>> {
 fn common_supertype(
     store: &Store,
     types: &[Obj],
-    keyed: &BTreeMap<Uuid, &Arc<LocalKey>>,
+    keyed: &BTreeMap<Uuid, (&Arc<LocalKey>, &Matched)>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
     let mut common: Option<BTreeSet<Target>> = None;
@@ -143,13 +144,15 @@ fn common_supertype(
     Ok(common.is_some_and(|common| !common.is_empty()))
 }
 
-/// The classifier `ty` with every classifier above it, each compared as its result, or as itself
-/// when it is no result's source. Each classifier's generalizations are read once, at one unit,
-/// and each generalization followed, to a classifier seen or not, costs one more.
+/// The classifier `ty` with every classifier above it in the results, each compared as its result,
+/// or as itself when it is no result's source. A result has the generalizations of all its sources
+/// (T3), so every other source of a result reached is followed too. Each classifier's
+/// generalizations are read once, at one unit, and each generalization or other source followed,
+/// to a classifier seen or not, costs one more.
 pub(super) fn above(
     store: &Store,
     ty: Obj,
-    keyed: &BTreeMap<Uuid, &Arc<LocalKey>>,
+    keyed: &BTreeMap<Uuid, (&Arc<LocalKey>, &Matched)>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<BTreeSet<Target>, MatchingError> {
     let (mut seen, mut work, mut above) = (BTreeSet::new(), vec![ty], BTreeSet::new());
@@ -157,8 +160,16 @@ pub(super) fn above(
     while let Some(at) = work.pop() {
         evaluation.spend(1)?;
         let uuid = store.uuid(at)?;
-        above.insert(keyed.get(&uuid).map_or(Target::Authored(uuid), |&key| Target::Result(Arc::clone(key))));
-        for general in generals(store, at) {
+        let mut next = generals(store, at);
+        if let Some(&(key, result)) = keyed.get(&uuid) {
+            above.insert(Target::Result(Arc::clone(key)));
+            for &source in result.receiving.iter().chain(&result.merged).filter(|&&source| source != uuid) {
+                next.push(store.by_uuid(source).ok_or(MatchingError::Unknown(source))?);
+            }
+        } else {
+            above.insert(Target::Authored(uuid));
+        }
+        for general in next {
             evaluation.spend(1)?;
             if seen.insert(general) {
                 work.push(general);

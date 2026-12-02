@@ -9,7 +9,8 @@
 //! - `redefinition_context_valid`: some redefinition context of the redefining element has every
 //!   redefinition context of the redefined one among its parents. For the kinds merged today, an
 //!   attribute and a nested classifier, the context is the classifier holding the element, and the
-//!   parents are the classifiers above it through generalizations, followed up to their results.
+//!   parents are the classifiers above it through generalizations, followed up to their results
+//!   and through every source of each result, since a result has all their generalizations.
 //! - `redefinition_consistent`: the redefined element `isConsistentWith` the redefining one, by
 //!   the redefined element's metatype. For a property: the redefining type conforms to the redefined
 //!   one, its lower bound is not below the redefined one, its upper bound not above it, and a
@@ -39,7 +40,7 @@ use archforge_mof::{Obj, Store, Uuid, Value};
 use super::classifiers::conforms;
 use super::fields::{Fields, bounds_of};
 use super::general::path;
-use super::matching::MatchingError;
+use super::matching::{Matched, MatchingError};
 use super::transformations::{Made, Target, Transformed};
 use super::types::{ResultType, above, keyed};
 use super::{Evaluation, Rule};
@@ -103,7 +104,7 @@ struct Check<'s, 'k> {
     transformed: &'k Transformed,
     fields: &'k [Option<Fields>],
     types: &'k [Option<ResultType>],
-    keyed: BTreeMap<Uuid, &'k Arc<LocalKey>>,
+    keyed: BTreeMap<Uuid, (&'k Arc<LocalKey>, &'k Matched)>,
     index: BTreeMap<&'k Arc<LocalKey>, usize>,
     sides: BTreeMap<Target, Arc<Side>>,
 }
@@ -148,13 +149,10 @@ impl Check<'_, '_> {
         Ok(if clauses.contains(&Some(false)) { Some(false) } else { clauses.iter().all(Option::is_some).then_some(true) })
     }
 
-    /// The classifiers at or above `target`'s elements, each taken as its result.
+    /// The classifiers at or above `target` in the results, each taken as its result: the walk from
+    /// any one of a result's elements follows all of them.
     fn above(&self, target: &Target, evaluation: &mut Evaluation<'_>) -> Result<BTreeSet<Target>, MatchingError> {
-        let mut out = BTreeSet::new();
-        for element in self.elements(target)? {
-            out.extend(above(self.store, element, &self.keyed, evaluation)?);
-        }
-        Ok(out)
+        self.elements(target)?.first().map_or(Ok(BTreeSet::new()), |&first| above(self.store, first, &self.keyed, evaluation))
     }
 
     /// The index of the result `target` is, none for an authored element.
@@ -225,6 +223,6 @@ impl Check<'_, '_> {
     /// `element` taken as its result, or as itself when it is no result's source.
     fn target(&self, element: Obj) -> Result<Target, MatchingError> {
         let uuid = self.store.uuid(element)?;
-        Ok(self.keyed.get(&uuid).map_or(Target::Authored(uuid), |&key| Target::Result(Arc::clone(key))))
+        Ok(self.keyed.get(&uuid).map_or(Target::Authored(uuid), |&(key, _)| Target::Result(Arc::clone(key))))
     }
 }

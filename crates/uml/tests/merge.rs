@@ -1378,10 +1378,11 @@ fn c6_different_classes_conform_by_a_common_supertype_none_invented() {
     let values = [(60, 1, "prize", 32), (70, 2, "prize", 33), (61, 1, "rank", 32), (71, 2, "rank", 30), (62, 1, "step", 38), (72, 2, "step", 39)];
     let st = typed(&values, false);
     let run = typed_run(&st, Checking::ProposedEdit);
-    // The 6 types read; Gold, Base and Silver, Base walked up with one generalization each, Gold,
-    // Base and Base with one, and Bronze, Tier and Iron, Tier with one each: 10 classifiers and
-    // 6 generalizations; and C5's one merge read.
-    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 10 + 6 + 1);
+    // The 6 types read; Gold, Base and Silver, Base walked up with one generalization each; Gold,
+    // Base and Base with one; Bronze, Tier, Tier and Iron, Tier, Tier with one generalization and
+    // each Tier's other source followed, the result Tier being made of both: 13 classifiers, and
+    // 5 generalizations and 4 other sources followed; and C5's one merge read.
+    assert_eq!(run.3, transformed(&st, 1).2 + 6 + 13 + 9 + 1);
     let mut expected = Vec::new();
     for ((a, ta), (b, tb), name) in [((60, 32), (70, 33), "prize"), ((61, 32), (71, 30), "rank"), ((62, 38), (72, 39), "step")] {
         let alternatives = Box::new([(id(a), Some(id(ta))), (id(b), Some(id(tb)))]);
@@ -2234,6 +2235,24 @@ fn c7_refuses_authored_references_from_receiving_to_merged_elements() {
     st.push(obj(&st, 1), package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
     let c7 = referred(&st).1.findings.into_iter().filter(|f| f.rule == Rule::GeneralC7.id()).map(|f| f.subjects);
     assert_eq!(c7.collect::<Vec<_>>(), [[60, 21], [63, 31], [70, 20]].map(|pair| pair.map(id).into()));
+
+    // Sales also merging Vault, a package Shared holds, refers to Vault as a merged package, not as
+    // an element Shared holds; an attribute typed by Vault's Safe still refers to a merged element.
+    let mut st = referring(false);
+    let vault = st.create_with_uuid(PACKAGE, id(6)).unwrap();
+    st.set(vault, named_element::NAME, Value::str("Vault")).unwrap();
+    st.push(obj(&st, 2), package::PACKAGED_ELEMENT, Value::Ref(vault)).unwrap();
+    let safe = st.create_with_uuid(CLASS, id(32)).unwrap();
+    st.set(safe, named_element::NAME, Value::str("Safe")).unwrap();
+    st.push(vault, package::PACKAGED_ELEMENT, Value::Ref(safe)).unwrap();
+    let merge = st.create_with_uuid(PACKAGE_MERGE, id(43)).unwrap();
+    st.set(merge, package_merge::MERGED_PACKAGE, Value::Ref(vault)).unwrap();
+    st.push(obj(&st, 1), package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
+    let lock = st.create_with_uuid(PROPERTY, id(67)).unwrap();
+    st.set(lock, typed_element::TYPE, Value::Ref(safe)).unwrap();
+    st.push(obj(&st, 10), class::OWNED_ATTRIBUTE, Value::Ref(lock)).unwrap();
+    let c7 = referred(&st).1.findings.into_iter().filter(|f| f.rule == Rule::GeneralC7.id()).map(|f| f.subjects);
+    assert_eq!(c7.collect::<Vec<_>>(), [[60, 21], [63, 31], [67, 32], [70, 20]].map(|pair| pair.map(id).into()));
 }
 
 /// C7 finds nothing when no receiving element refers to a merged element: total typed by Lib's
@@ -2472,6 +2491,17 @@ fn c8_keeps_differing_redefinitions_that_stay_valid() {
         }
     };
     c8_after(narrower, None);
+    // The result Order specializes Extra through the result Base, made of Sales's Base and Shared's,
+    // which alone specializes Extra: both Orders specializing Sales's Base, and Shared's Base Extra.
+    let through_base = |st: &mut Store| {
+        for n in [91, 92] {
+            st.set(obj(st, n), generalization::GENERAL, Value::Ref(obj(st, 10))).unwrap();
+        }
+        let g = st.create_with_uuid(GENERALIZATION, id(95)).unwrap();
+        st.push(obj(st, 20), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        st.set(g, generalization::GENERAL, Value::Ref(obj(st, 22))).unwrap();
+    };
+    c8_after(through_base, None);
     // A leaf on one side only is no leaf in the result (T13).
     c8_after(|st| st.set(obj(st, 60), redefinable_element::IS_LEAF, Value::Bool(true)).unwrap(), None);
     assert_eq!(redefinitions_of(&redefined(true)), redefinitions_of(&redefined(false)));
@@ -2588,17 +2618,18 @@ fn c8_is_unresolved_where_no_formula_settles_it() {
 fn a_reached_work_cap_fails_c8_and_its_evaluation() {
     let st = redefined(false);
     let needed = redefinitions_of(&st).1;
-    // Each side is read once: Sales's amount also redefining Extra's costs eleven units, T12 reading
-    // the redefinition (one) and C8 reading it (one), following Order's parents (eight) and Money's
-    // (one), its sides known already.
+    // Each side is read once: Sales's amount also redefining Extra's costs fifteen units, T12
+    // reading the redefinition (one) and C8 reading it (one), walking up from the result Order
+    // (twelve: both Orders, both Bases and Extra, with three generalizations and four other sources
+    // of a result followed) and from Money (one), its sides known already.
     let mut more = redefined(false);
     redefine(&mut more, 61, 72);
     let c8 = |st: &Store| redefinitions_of(st).1 - transformed(st, 1).2;
-    assert_eq!(c8(&more), c8(&st) + 11);
+    assert_eq!(c8(&more), c8(&st) + 15);
     // A side not read before costs a unit for each of its elements: redefining the result total too
-    // costs eleven as above and two more, one for each of its elements.
+    // costs fifteen as above and two more, one for each of its elements.
     redefine(&mut more, 61, 73);
-    assert_eq!(c8(&more), c8(&st) + 24);
+    assert_eq!(c8(&more), c8(&st) + 32);
     for (left, passes) in [(needed, true), (needed - 1, false)] {
         let mut budget = Budget::new();
         budget.spend(MAX_WORK - left).unwrap();
