@@ -100,7 +100,8 @@ pub fn enumerations(
                 }
             }
         }
-        let order = if refused { None } else { ordered(&orders, evaluation)? };
+        // A refused pair is a cycle in their orders, so no order keeps them.
+        let order = ordered(&orders, evaluation)?;
         if !refused && order.is_none() {
             unresolved(store, &elements, evaluation);
         }

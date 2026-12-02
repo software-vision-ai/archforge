@@ -4032,8 +4032,9 @@ fn constraint_c1_leaves_constraints_brought_together_unresolved_never_evaluated(
 /// Constraint T1: the result Order has Sales's inv and Shared's rule, each once as its result; the
 /// kept Port has Lib's p and q, outside the merge, as themselves; the pay result has none, and the
 /// parameter a's are the property T6's, none here; a copied result's are its own, none here either.
-/// A precondition of Sales's run constraining its Order, held inside a result's element without a
-/// result of its own, leaves Order's unresolved, a finding about both Orders. The same in the
+/// A precondition of Sales's run constraining its Order and its pay, held inside a result's element
+/// without a result of its own, leaves Order's and pay's unresolved, a finding about both Orders
+/// and one about both pays, by their paths through their classes. The same in the
 /// reversed store order.
 #[test]
 fn constraint_t1_gives_a_result_every_constraint_of_its_elements_once() {
@@ -4043,22 +4044,23 @@ fn constraint_t1_gives_a_result_every_constraint_of_its_elements_once() {
         constrain(&mut st, 86, 20, "rule", "x > 0", &[20]);
         constrain(&mut st, 77, 3, "p", "x > 0", &[14]);
         constrain(&mut st, 87, 3, "q", "x > 0", &[24]);
-        let (found, checked, _) = constraint_run(&st);
+        let (given, checked, _) = constraint_run(&st);
         assert_eq!(checked.findings, vec![]);
         let order = result_key(CLASS, &[10, 20]);
         let both = BTreeSet::from([Target::Result(rule_of_order(CONSTRAINT, &[76])), Target::Result(rule_of_order(CONSTRAINT, &[86]))]);
-        assert_eq!(found[&order], Some(both));
-        assert_eq!(found[&result_key(INTERFACE, &[14, 24])], Some(BTreeSet::from([Target::Authored(id(77)), Target::Authored(id(87))])));
+        assert_eq!(given[&order], Some(both));
+        assert_eq!(given[&result_key(INTERFACE, &[14, 24])], Some(BTreeSet::from([Target::Authored(id(77)), Target::Authored(id(87))])));
         let pay = held(Role::Member, OPERATION, &order, &[90, 92]);
-        assert_eq!((&found[&pay], &found[&held(Role::Member, PARAMETER, &pay, &[91, 93])]), (&Some(BTreeSet::new()), &None));
-        assert_eq!(found[&held(Role::Member, PROPERTY, &order, &[64])], None);
+        assert_eq!((&given[&pay], &given[&held(Role::Member, PARAMETER, &pay, &[91, 93])]), (&Some(BTreeSet::new()), &None));
+        assert_eq!(given[&held(Role::Member, PROPERTY, &order, &[64])], None);
         let run = st.create_with_uuid(OPERATION, id(95)).unwrap();
         st.set(run, named_element::NAME, Value::str("run")).unwrap();
         st.push(obj(&st, 10), class::OWNED_OPERATION, Value::Ref(run)).unwrap();
-        constrain(&mut st, 96, 95, "pre", "x > 0", &[10]);
-        let (found, checked, _) = constraint_run(&st);
-        let t1 = found_t1();
-        assert_eq!((&found[&order], checked.findings), (&None, vec![t1, c5(FindingStatus::Unresolved)]));
+        constrain(&mut st, 96, 95, "pre", "x > 0", &[10, 90]);
+        let (given, checked, _) = constraint_run(&st);
+        let pays = found(Rule::ConstraintT1, FindingStatus::Unresolved, &[90, 92], &["Sales::Order::pay", "Shared::Order::pay"]);
+        assert_eq!((&given[&order], &given[&pay]), (&None, &None));
+        assert_eq!(checked.findings, vec![found_t1(), pays, c5(FindingStatus::Unresolved)]);
     }
 }
 
