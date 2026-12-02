@@ -132,7 +132,7 @@ pub(super) fn constraints(store: &Store, element: Obj, evaluation: &mut Evaluati
 
 /// Whether the constraints `a` and `b` are known not to conflict: their specifications are exact
 /// copies.
-fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+pub(super) fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
     let specification = |c: Obj| -> Result<Option<Obj>, MatchingError> {
         let prop = own(store.universe(), store.class_of(c)?, constraint::SPECIFICATION).unwrap_or(constraint::SPECIFICATION);
         Ok(store.get(c, prop)?.as_ref())
