@@ -639,20 +639,33 @@ fn choose_among(
     reason: Option<String>,
 ) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let candidates = candidates.iter().filter_map(|c| candidate(store, kind, c)).collect();
+    let candidates = rows(store, kind, candidates);
     let title = if kind.imports() { tr("Choose existing import") } else { tr("Choose existing dependency") };
     cx.canvas.reuse = Some(Chooser { title, kind: kind.key(), candidates, reason, restore, diagram, source, target });
 }
 
+/// The rows of the chooser among the relationships of `kind` `candidates`, as its add command gives
+/// them, in their order: each unnamed one's id cut to what tells it apart from the other unnamed
+/// ones among them ([`unnamed`]).
+pub(crate) fn rows(store: &Store, kind: Relate, candidates: &[serde_json::Value]) -> Vec<Candidate> {
+    let unnamed: Vec<Uuid> = candidates
+        .iter()
+        .filter(|c| c.get("name").and_then(|n| n.as_str()) == Some(""))
+        .filter_map(|c| Uuid::parse(c.get("id")?.as_str()?))
+        .collect();
+    candidates.iter().filter_map(|c| candidate(store, kind, c, &unnamed)).collect()
+}
+
 /// A relationship of `kind` its add command gives as a candidate, as the chooser's row shows it:
-/// its name, or, with none, its kind with the end of its id, which tells unnamed ones apart; its two
+/// its name, or, with none, its kind with the end of its id, which tells it apart from the unnamed
+/// ones `among` ([`unnamed`]); its two
 /// ends by their owning paths, a dependency's client and supplier, an import's importing and
 /// imported package. A dependency has no detail; an import's is its visibility in its tool's
 /// words, Package access for a private one and Package import for any other, as its keyword says.
-fn candidate(store: &Store, kind: Relate, c: &serde_json::Value) -> Option<Candidate> {
+fn candidate(store: &Store, kind: Relate, c: &serde_json::Value, among: &[Uuid]) -> Option<Candidate> {
     let id = Uuid::parse(c.get("id")?.as_str()?)?;
     let name = c.get("name")?.as_str()?;
-    let name = if name.is_empty() { unnamed(kind, id) } else { name.to_string() };
+    let name = if name.is_empty() { unnamed(kind, id, among) } else { name.to_string() };
     let end = |key: &str, label: String| {
         let end = store.by_uuid(Uuid::parse(c.get(key)?.as_str()?)?)?;
         Some(End { label, parts: end_parts(store, end) })
@@ -688,12 +701,19 @@ pub(crate) fn detail_now(store: &Store, kind: &'static str, id: Uuid) -> Option<
 
 /// A relationship of `kind` without a name, as the chooser names it: Unnamed dependency, or Import,
 /// as no import has a name, and the last eight characters of its id, where ids made together
-/// differ.
-fn unnamed(kind: Relate, id: Uuid) -> String {
+/// differ, or as many more as tell it apart from each other of `among` ending as it does, the
+/// whole id at most.
+fn unnamed(kind: Relate, id: Uuid, among: &[Uuid]) -> String {
     let id = id.to_string();
-    let short: String = id.chars().skip(id.chars().count().saturating_sub(8)).collect();
+    let others: Vec<String> = among.iter().map(Uuid::to_string).filter(|o| *o != id).collect();
+    let tail = |n: usize| id.get(id.len().saturating_sub(n)..).unwrap_or(&id);
+    let mut n = 8;
+    while n < id.len() && others.iter().any(|o| o.ends_with(tail(n))) {
+        n += 1;
+    }
+    let short = tail(n);
     let said = if kind.imports() { tr("Import · {id}") } else { tr("Unnamed dependency · {id}") };
-    fmt(&said, &[("id", &short)])
+    fmt(&said, &[("id", short)])
 }
 
 /// The choice of `chosen` in the canvas's chooser `chooser` among the relationships of its kind
