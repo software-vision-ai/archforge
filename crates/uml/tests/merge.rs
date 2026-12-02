@@ -71,9 +71,9 @@
 //! unresolved, one finding a pair, and one constraint, copies of one expression, an interval
 //! constraint's own specification or one property's own constraints alone; T2 leaves a difference
 //! no rule settles unresolved, a default value, an aggregation, qualifiers' order, an association
-//! or comments, references compared where T4 points them and comments in any order, and none a
-//! rule settles; only combined properties are read; the same in the reversed store order; the work
-//! cap fails the evaluation.
+//! or comments, references compared where T4 points them, unordered lists of references or
+//! comments in any order and ordered ones in theirs, and none a rule settles; only combined
+//! properties are read; the same in the reversed store order; the work cap fails the evaluation.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -89,7 +89,7 @@ use archforge_uml::merge::contributions::{Contributions, contributions};
 use archforge_uml::merge::fields::{Fields, combine, fields};
 use archforge_uml::merge::general::{exact_copies, exact_copy, valid};
 use archforge_uml::merge::matching::{Matched, MatchingError, matching};
-use archforge_uml::merge::properties::properties;
+use archforge_uml::merge::properties::{properties, unsettled};
 use archforge_uml::merge::redefinitions::redefinitions;
 use archforge_uml::merge::references::references;
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
@@ -99,7 +99,7 @@ use archforge_uml::{
     ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, COMMENT, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT,
     ENUMERATION, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, INTERVAL, INTERVAL_CONSTRAINT,
     LITERAL_INTEGER, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE,
-    PROPERTY, RECEPTION, SLOT, STEREOTYPE, TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, VisibilityKind, association, behavioral_feature, class,
+    PROPERTY, RECEPTION, SLOT, STEREOTYPE, TEMPLATE_PARAMETER, TEMPLATE_SIGNATURE, USE_CASE, VisibilityKind, association, behavioral_feature, class,
     classifier, comment, constraint, data_type, dependency, element, element_import, enumeration, feature, generalization, instance_specification,
     interface, interval_constraint, literal_integer, literal_string, literal_unlimited_natural, multiplicity_element, named_element, namespace,
     opaque_expression, package, package_merge, packageable_element, parameterable_element, profiles, property, redefinable_element, slot,
@@ -3031,5 +3031,35 @@ fn a_reached_work_cap_fails_the_property_rules_and_their_evaluation() {
         let finished = evaluation.finish().map(|_| ());
         let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
         assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
+    }
+}
+
+/// T2's comparison reads an unordered list of references as a set of targets and an ordered one in
+/// its order, in either store order: two classes whose use cases (Classifier::useCase, unordered)
+/// are the same two in another order agree; two constraints whose constrained elements
+/// (Constraint::constrainedElement, ordered) are the same two in another order differ.
+#[test]
+fn t2_compares_an_unordered_reference_list_in_any_order_and_an_ordered_one_in_its_order() {
+    for reversed in [false, true] {
+        let mut parts = vec![(PACKAGE, 1, "Sales", 0), (USE_CASE, 11, "Buy", 1), (USE_CASE, 12, "Pay", 1), (CLASS, 20, "Order", 1)];
+        parts.extend([(CLASS, 21, "Order", 1), (CONSTRAINT, 30, "pos", 0), (CONSTRAINT, 31, "pos", 0)]);
+        let mut st = build(&parts, &[], &[], reversed);
+        for (holder, list, targets) in [
+            (20, classifier::USE_CASE, [11, 12]),
+            (21, classifier::USE_CASE, [12, 11]),
+            (30, constraint::CONSTRAINED_ELEMENT, [20, 21]),
+            (31, constraint::CONSTRAINED_ELEMENT, [21, 20]),
+        ] {
+            for target in targets {
+                st.push(obj(&st, holder), list, Value::Ref(obj(&st, target))).unwrap();
+            }
+        }
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        let differs = |metatype, pair: [u8; 2], evaluation: &mut Evaluation<'_>| {
+            unsettled(&st, metatype, &pair.map(|n| obj(&st, n)), &BTreeMap::new(), evaluation).unwrap()
+        };
+        assert!(!differs(CLASS, [20, 21], &mut evaluation));
+        assert!(differs(CONSTRAINT, [30, 31], &mut evaluation));
     }
 }

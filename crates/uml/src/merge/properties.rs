@@ -21,8 +21,8 @@
 //!   T5–T7 its subsets and uniqueness. A characteristic no rule settles that differs, such as a
 //!   default value, an aggregation or a comment, leaves the result unsettled, since no rule picks
 //!   one: an unresolved finding about all its properties. A reference is compared where T4 points
-//!   it (each such characteristic of a property holds one), an owned or other value as an exact
-//!   copy, an unordered list in any order. Where a property sits is no characteristic.
+//!   it, an owned or other value as an exact copy; an unordered list of either in any order, an
+//!   ordered one in its order. Where a property sits is no characteristic.
 //! - T3, T4: read-only only when every property is, ordered when any is, in the result's
 //!   [`Fields`](super::fields::Fields).
 //!
@@ -139,9 +139,10 @@ fn agree(store: &Store, a: Obj, b: Obj, evaluation: &mut Evaluation<'_>) -> Resu
 }
 
 /// Whether a characteristic of the `properties` of one result of `metatype` that no rule settles
-/// differs, each property compared with the first, one unit a characteristic: a reference by where
-/// `rewrites` points it, an owned or other value as an exact copy. Where a property sits is not one.
-fn unsettled(
+/// differs, T2's comparison, each property compared with the first, one unit a characteristic: a
+/// reference by where `rewrites` points it, an owned or other value as an exact copy, an unordered
+/// list in any order and an ordered one in its order. Where a property sits is not one.
+pub fn unsettled(
     store: &Store,
     metatype: ClassId,
     properties: &[Obj],
@@ -167,6 +168,10 @@ fn unsettled(
                     for value in values {
                         let uuid = value.as_ref().map(|o| store.uuid(o)).transpose()?;
                         targets.push(uuid.map(|uuid| rewrites.get(&uuid).cloned().unwrap_or(Target::Authored(uuid))));
+                    }
+                    // An unordered list is the same set of targets in any order.
+                    if !p.is_ordered {
+                        targets.sort_unstable();
                     }
                     Ok(targets)
                 };
