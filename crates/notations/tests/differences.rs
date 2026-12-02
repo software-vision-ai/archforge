@@ -650,6 +650,45 @@ fn a_uml_package_import_is_listed_on_both_packages_by_its_visibility() {
     }
 }
 
+/// UML: a dependency from the package Billing › Ledger to the class Order of Sales, drawn on
+/// Billing's diagram, is compared by the package's name and path: added, it goes by "Ledger →
+/// Order" under Ledger's path, its holder; it is listed among the relationships of Ledger and of
+/// Order, never as Ledger's member, and its line is the diagram's model and layout change; removed
+/// with Ledger, it keeps that name and path from the side that had it.
+#[test]
+fn a_uml_dependency_at_a_package_goes_by_the_packages_name_and_path() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let [billing, sales] = ["Billing", "Sales"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let ledger = run(&mut s, "uml.package.add", json!({ "name": "Ledger", "parent": billing }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": billing, "name": "Billing" }));
+    let [l, o] = [(&ledger, 0), (&order, 400)].map(|(e, x)| run(&mut s, "diagram.place", json!({ "diagram": d, "element": e, "x": x, "y": 0 })));
+    let before = state(&s);
+    let dep = run(&mut s, "uml.dependency.add", json!({ "client": ledger, "supplier": order, "diagram": d, "source": l, "target": o }));
+    let after = state(&s);
+    // The model, then its root package, both named after the project.
+    let path = vec!["Commerce", "Commerce", "Billing", "Ledger"];
+    assert_eq!(told(about(&differences(&before, &after), &dep)), (ChangeKind::Added, Some("Ledger → Order"), path.clone()));
+    let to = |id: &str, name: &str| Some((Some(uuid(id)), said(name)));
+    for (end, far, name) in [(&ledger, &order, "Order"), (&order, &ledger, "Ledger")] {
+        let seen = sides(&before, &after, end);
+        let row = seen.lists.after.iter().find(|l| l.kind == ListKind::Relationships).map(|l| l.rows.iter().map(|r| r.id).collect::<Vec<_>>());
+        assert_eq!(row, Some(vec![uuid(&dep)]), "listed on {name}'s far end");
+        assert_eq!(joins(&seen), [(said(""), to(far, name), String::new(), Some(ChangeKind::Added))], "to {name}");
+    }
+    assert!(rows_of(&sides(&before, &after, &ledger), ListKind::Members).is_empty(), "no member of Ledger");
+    let apart_of = |seen: &DiagramSides| {
+        let model: Vec<_> = seen.apart.model.iter().map(|m| (m.name.clone(), m.kind)).collect();
+        let layout: Vec<_> = seen.apart.layout.iter().map(|m| (m.name.clone(), m.kind, m.line)).collect();
+        (model, layout)
+    };
+    let words = Some("Ledger → Order".to_string());
+    let drawn = diagram_sides(&NOTATIONS, &before, &after, uuid(&d), |_| {}).unwrap().unwrap();
+    assert_eq!(apart_of(&drawn), (vec![(words.clone(), ChangeKind::Added)], vec![(words, Placing::Placed, true)]));
+    run(&mut s, "element.remove", json!({ "ids": [ledger] }));
+    assert_eq!(told(about(&differences(&after, &state(&s)), &dep)), (ChangeKind::Removed, Some("Ledger → Order"), path));
+}
+
 /// `rows` with `edit` made straight in a store of their own, for a state no command makes.
 fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();

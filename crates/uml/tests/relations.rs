@@ -789,6 +789,58 @@ fn a_dependency_between_two_package_nodes_draws_dashed_with_an_open_arrow() {
     assert_eq!(marks(&s, &dep), [M::None, M::OpenArrow], "an open arrow at the supplier");
 }
 
+/// A dependency between two branches, Sales › Orders › Order and Operations › Archive, drawn on a
+/// diagram of a third package that shows both, is held by its client's own package, Orders, or by
+/// Archive as a package client, never by the diagram's package or the supplier's; drawn again on a
+/// diagram of the supplier's branch it is the same one, its line added there and its owner as it
+/// was; no end changes its owner by being shown elsewhere.
+#[test]
+fn a_dependency_across_branches_is_held_by_its_client_s_package_whichever_diagram_draws_it() {
+    let mut s = session();
+    let [sales, operations, overview] = ["Sales", "Operations", "Overview"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive", "parent": operations }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": orders, "name": "Order" }));
+    let shown = |s: &mut S, of: &str| {
+        let d = run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": "view" }));
+        let [o, a] = [(&order, 0), (&archive, 400)].map(|(e, x)| run(s, "diagram.place", json!({ "diagram": d, "element": e, "x": x, "y": 0 })));
+        (d, o, a)
+    };
+    let (d, o, a) = shown(&mut s, &overview);
+    let add = |s: &mut S, p: Json| s.execute("uml.dependency.add", &p).unwrap().value;
+    let to_archive = add(&mut s, json!({ "client": order, "supplier": archive, "diagram": d, "source": o, "target": a }));
+    let from_archive = add(&mut s, json!({ "client": archive, "supplier": order, "diagram": d, "source": a, "target": o }));
+    let [to_archive, from_archive] = [&to_archive, &from_archive].map(|v| v["id"].as_str().unwrap().to_string());
+    assert_eq!([owner(&s, &to_archive), owner(&s, &from_archive)], [obj(&s, &orders), obj(&s, &archive)], "each held by its client's side");
+    let (other, o2, a2) = shown(&mut s, &operations);
+    let again = add(&mut s, json!({ "client": order, "supplier": archive, "diagram": other, "source": o2, "target": a2 }));
+    assert_eq!((again["id"].as_str(), &again["outcome"]), (Some(to_archive.as_str()), &json!("appearanceAdded")));
+    assert_eq!(s.view().selection, [obj(&s, &to_archive)], "the same one selected");
+    assert_eq!(owner(&s, &to_archive), obj(&s, &orders), "its owner as it was");
+    assert_eq!([owner(&s, &order), owner(&s, &archive)], [obj(&s, &orders), obj(&s, &operations)], "the ends where they were");
+}
+
+/// A cycle of dependencies through packages and classifiers is allowed, closed by adding one or by
+/// moving an end, each one undo step: Sales on Order and Order on Billing, then Order on Sales
+/// added, closing a cycle of two, and Billing's dependency on Invoice moved to depend on Sales,
+/// closing one of three.
+#[test]
+fn a_cycle_of_dependencies_through_packages_and_classifiers_is_closed_by_adding_one_or_by_a_move() {
+    let mut s = session();
+    let [sales, billing] = ["Sales", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let invoice = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Invoice" }));
+    for (client, supplier) in [(&sales, &order), (&order, &billing), (&order, &sales)] {
+        round_trip(&mut s, "uml.dependency.add", json!({ "client": client, "supplier": supplier }));
+    }
+    let moved = run(&mut s, "uml.dependency.add", json!({ "client": billing, "supplier": invoice }));
+    let p = json!({ "relationship": moved, "end": "target", "class": sales, "expected_revision": token(&s) });
+    round_trip(&mut s, "uml.relationship.reconnect", p);
+    assert_eq!(archforge_uml::figures::ends(s.doc(), obj(&s, &moved)), Some((obj(&s, &billing), obj(&s, &sales))), "Billing on Sales");
+    let on = |s: &mut S, id: &str| relationships(s, id).into_iter().filter(|r| r["kind"] == "dependency").count();
+    assert_eq!((on(&mut s, &order), on(&mut s, &invoice)), (3, 0), "both cycles stand");
+}
+
 #[test]
 fn a_reconnected_relationship_moves_its_line_on_a_diagram_that_shows_the_new_class_and_leaves_one_that_does_not() {
     let mut s = session();

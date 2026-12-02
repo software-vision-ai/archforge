@@ -5496,6 +5496,62 @@ fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
     }
 }
 
+/// The batch the agents' manual gives for a new supplier and its dependency, sent over the control
+/// channel as an agent sends it, makes exactly what the chooser makes on the same project from the
+/// same source at the same point: the same rows, ids included, as one undo step, Add dependency,
+/// which takes it all back. Sent for a source removed since, it is refused and rolled back whole.
+/// A class from Order and a package from Archive, of another branch. In light and dark.
+#[test]
+fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
+    use archforge_uml_ui::snapshot::uml_supplier::ID;
+    use serde_json::json;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (source, kind) in [("Order", "class"), ("Archive", "package")] {
+            let what = format!("{theme:?}: {kind} from {source}");
+            let (mut chooser, made) = package_ends(theme);
+            let canvas = rect_of(&chooser, "workspace.canvas");
+            let from = rect_of(&chooser, &format!("workspace.canvas.node.{}", made[source].1)).center();
+            relate_from(&mut chooser, uml_relate::Relate::Dependency, from, canvas.min + egui::vec2(350.0, 320.0));
+            let row = rect_of(&chooser, &format!("{ID}.{kind}")).center();
+            click(&mut chooser, row);
+            // The same project, the manual's batch: its supplier centred on the same point.
+            let (mut agent, _) = package_ends(theme);
+            let before = rows_now(&agent);
+            let st = agent.state().session.as_ref().unwrap().doc();
+            let root = st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string();
+            let top = agent.state().canvas.active.unwrap().to_string();
+            let (first, (w, h)) = match kind {
+                "package" => (json!({ "command": "uml.package.add", "params": { "name": "Package 1", "parent": root } }), (240, 148)),
+                _ => (json!({ "command": "uml.class.add", "params": { "package": root, "name": "Class 1" } }), (160, 96)),
+            };
+            let place = json!({ "diagram": top, "element": "$0.id", "x": 350 - w / 2, "y": 320 - h / 2, "width": w, "height": h });
+            let mut steps = vec![first, json!({ "command": "diagram.place", "params": place })];
+            if kind == "package" {
+                let own = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": "$0.id", "name": "Package 1" });
+                steps.push(json!({ "command": "diagram.add", "params": own }));
+            }
+            let (s, n) = &made[source];
+            let line = json!({ "client": s, "supplier": "$0.id", "diagram": top, "source": n, "target": "$1.id" });
+            steps.push(json!({ "command": "uml.dependency.add", "params": line }));
+            let batch = json!({ "label": "Add dependency", "steps": steps });
+            archforge_ui_egui::control::answer(agent.state_mut(), "engine.batch", &batch).unwrap();
+            agent.run();
+            assert!(rows_now(&agent).as_ref() == rows_now(&chooser).as_ref(), "{what}: the same model, ids included");
+            let label = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
+            assert_eq!((label(&agent), label(&chooser)), (Some("Add dependency".into()), Some("Add dependency".into())), "{what}: one step each");
+            archforge_ui_egui::control::answer(agent.state_mut(), "engine.undo", &json!({})).unwrap();
+            assert!(rows_now(&agent).as_ref() == before.as_ref(), "{what}: one Undo takes it all back");
+            // The source removed since: the batch is refused, nothing made.
+            let gone = json!({ "command": "element.remove", "params": { "ids": [s] } });
+            archforge_ui_egui::control::answer(agent.state_mut(), "engine.execute", &gone).unwrap();
+            let (rows, step) = (rows_now(&agent), label(&agent));
+            let refused = archforge_ui_egui::control::answer(agent.state_mut(), "engine.batch", &batch).unwrap_err();
+            assert!(refused.starts_with("the batch was rolled back: "), "{what}: {refused}");
+            assert!(rows_now(&agent).as_ref() == rows.as_ref() && label(&agent) == step, "{what}: nothing made, no step");
+        }
+    }
+}
+
 /// The chooser of a new supplier whose source's card is gone while it is open, by a removal or by
 /// an Undo from the menu bar, or whose diagram's package is removed (the diagram handed to the
 /// package above): its rows are off and muted, it says "The source element is no longer
