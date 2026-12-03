@@ -2818,8 +2818,8 @@ fn applying_a_conversion_that_reuses_an_import_selects_it_and_one_undo_restores_
 
 /// Pricing lookup renamed by an agent while its review is open (402-N3, R9), in light and dark:
 /// on that revision the review needs updating at once, said in place of the body, never the read
-/// preview beside the live model, with Refresh conversion review, Apply off and nothing written;
-/// German says it in its words. Refresh reads the preview again, the kind, visibility and final
+/// preview beside the live model, with Refresh conversion review, Apply off and nothing written,
+/// and so it stays until Refresh, the rename undone too; German says it in its words. Refresh reads the preview again, the kind, visibility and final
 /// visibility chosen kept, and Apply then applies it.
 #[test]
 fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices_stay() {
@@ -2842,6 +2842,14 @@ fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices
         assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply off");
         press_apply(&mut h);
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written, nothing retried");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(
+            lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str),
+            Some("Review needs updating"),
+            "{theme:?}: until Refresh"
+        );
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.state_mut().state.language = "de".into();
         h.run();
         assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str), Some("Prüfung muss aktualisiert werden"));
