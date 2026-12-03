@@ -2874,7 +2874,8 @@ fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices
 /// writable again, the review reads its preview again on the first frame: renamed meanwhile, it
 /// needs updating; else the refusal goes, the choices kept and Apply on, never Refresh. And a
 /// review applied, undone and pressed again with the token it applied is refused as applied
-/// already, with Refresh, nothing applied twice; refreshed, it applies once more.
+/// already, with Refresh, nothing applied twice, and so it stays across an edit until Refresh;
+/// refreshed, it applies once more.
 #[test]
 fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_already() {
     in_both_appearances(|theme| {
@@ -2933,6 +2934,10 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
             "This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.";
         assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", spent], "{theme:?}");
         assert_eq!(untouched(&h), before, "{theme:?}: nothing applied twice");
+        let elsewhere = serde_json::json!({ "element": d, "text": "Looked up hourly" });
+        h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
+        h.run();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", spent], "{theme:?}: until Refresh");
         let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
         click(&mut h, at);
         press_apply(&mut h);
