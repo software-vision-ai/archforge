@@ -539,7 +539,13 @@ str		The members of {imported} become available in {importing}.	Die Elemente von
 str		{receiving} takes in the contents of {merged}.	{receiving} übernimmt den Inhalt von {merged}.
 str		Not fully verified: the rules about what the two packages hold are not checked yet.	Nicht vollständig geprüft: Die Regeln zum Inhalt der beiden Pakete werden noch nicht geprüft.
 str		Choose the kind it becomes.	Wählen Sie die Art, die sie wird.
-str		Applying a conversion is not available yet.	Das Anwenden einer Umwandlung ist noch nicht verfügbar.
+str		No changes have been made.	Es wurden keine Änderungen vorgenommen.
+str		Review needs updating	Prüfung muss aktualisiert werden
+str		Conversion cannot be applied	Umwandlung kann nicht angewendet werden
+str		Refresh conversion review	Umwandlungsprüfung aktualisieren
+str		Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.	Rückgängig stellt beide Beziehungen, ihre vorherigen Werte und jede vorherige Linie und Anordnung in diesen Diagrammen wieder her.
+str		Reused the existing relationship {survivor}. Removed {original}.	Die bestehende Beziehung {survivor} wurde wiederverwendet. {original} wurde entfernt.
+str		Changed {relationship}: {change}.	{relationship} geändert: {change}.
 str		Apply conversion	Umwandlung anwenden
 str		Cancel conversion	Umwandlung abbrechen
 str		Review existing relationship	Bestehende Beziehung prüfen

@@ -3,10 +3,9 @@
 //! import`); under it the body scrolls: the kind it becomes, the two ends under the roles the new
 //! kind gives them, a Visibility for an import, never assumed, then what the change does and the
 //! fields it removes, or why it is refused, as `uml.relationship.convert.preview` reads them from
-//! the session for the revision shown; the action footer stays at its foot. It writes nothing:
-//! choosing a kind or a visibility only reads the preview again, Apply is off with its reason in
-//! text (applying comes with 402-N3), and Cancel conversion or Escape closes it, the model, its
-//! history and the selection as they were. A relationship gone, a version shown, or a selection
+//! the session for the choices made; the action footer stays at its foot. Choosing a kind or a
+//! visibility only reads the preview again, and Cancel conversion or Escape closes it, the model,
+//! its history and the selection as they were. A relationship gone, a version shown, or a selection
 //! moved on closes it too.
 //!
 //! Where relationships of the new kind join the ends already (402-N2, R7 and R8), the review asks
@@ -15,6 +14,14 @@
 //! is chosen and listed as a change to it, every diagram that shows either line with its owning
 //! path and its lines before and after, the labels and note links removed, the comments moved and
 //! the stereotype applications carried over, and Apply reads "Reuse existing and remove original".
+//!
+//! Apply (402-N3) turns on once the preview reads a complete review, and sends its token with the
+//! values reviewed through `uml.relationship.convert.apply`. The preview is kept as read while the
+//! model changes elsewhere, so what is applied is what was reviewed: when it no longer is, the
+//! command refuses it, and the review says so in place of its body, Apply off, with Refresh
+//! conversion review, which reads it again, the choices kept where they still apply. Any other
+//! refusal is said in its words, the choices kept; nothing is retried. Applied, the review closes,
+//! the result selected where the original was, and a toast names it with Undo, one step back.
 
 use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE};
@@ -25,18 +32,20 @@ use crate::uml_state::{menus, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
-use archforge_shell_api::panels::{Look, button_in, control_in, menu_cx, path_field_cx, refusal, select_field_cx};
+use archforge_shell_api::panels::{Look, button_in, control_in, menu_cx, path_field_cx, refusal, said, select_field_cx};
 use archforge_shell_api::widgets;
 
 /// The review's automation id; its controls' are this with `.kind`, `.from`, `.to`,
 /// `.visibility`, `.survivor`, `.values`, `.final-visibility`, `.effects`, `.losses`,
-/// `.appearances`, `.references`, `.refusal`, `.reason` (Apply's), `.apply` and `.cancel`.
+/// `.appearances`, `.references`, `.refusal`, `.undo`, `.apply-refusal`, `.refresh`, `.reason`
+/// (Apply's) or `.unchanged`, `.apply` and `.cancel`.
 pub const ID: &str = "workspace.properties.relationship.convert";
 /// Change kind in a dependency's Properties, which opens the review.
 pub const OPEN_ID: &str = "workspace.properties.dependency.change-kind";
 
-/// The command the review reads.
+/// The command the review reads, and the one Apply runs.
 const PREVIEW: &str = "uml.relationship.convert.preview";
+const APPLY: &str = "uml.relationship.convert.apply";
 /// The kinds a relationship changes to, by the preview's `target_kind`, with their classes.
 const KINDS: [(&str, ClassId); 3] = [
     (archforge_uml::convert::TARGET_KINDS[0], DEPENDENCY),
@@ -50,8 +59,8 @@ const WIDTH: f32 = 460.0;
 const INSET: f32 = 24.0;
 const BUTTON: f32 = 28.0;
 
-/// An open review: the relationship, the choices made so far, and the preview last read, kept for
-/// the revision and choices it was read for.
+/// An open review: the relationship, the choices made so far, the preview last read, kept for the
+/// choices it was read for until Refresh, and Apply's refusal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Review {
     pub relationship: Uuid,
@@ -67,7 +76,10 @@ pub struct Review {
     /// Whether the survivor chosen, or the one a final visibility was chosen for, went stale and
     /// was dropped, until the next choice.
     changed: bool,
-    read: Option<(archforge_engine::Revision, Choices, Said)>,
+    read: Option<(Choices, Said)>,
+    /// Apply's refusal in the user's words, and whether reading the preview again answers it; none
+    /// until Apply is refused, and again after Refresh or a choice.
+    refused: Option<(String, bool)>,
 }
 
 /// A review's choices, by which its preview is kept: the kind, the visibility, the survivor and
@@ -77,7 +89,7 @@ type Choices = (Option<usize>, Option<usize>, Option<Uuid>, Option<usize>);
 impl Review {
     /// A review of `relationship`, nothing chosen.
     pub fn new(relationship: Uuid) -> Review {
-        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, changed: false, read: None }
+        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, changed: false, read: None, refused: None }
     }
 
     /// Its choices.
@@ -177,19 +189,11 @@ fn roles(kind: ClassId) -> [String; 2] {
     }
 }
 
-/// The preview of the review's choices, read from the session once per revision and choices and
-/// kept; none until a kind is chosen. An import's visibility and final visibility are sent only
-/// for an import, the survivor once one is chosen. A survivor chosen that is gone or no longer
-/// joins the ends, or a final visibility left with no survivor, is dropped with the other and
-/// the preview read again without them, never another picked for the user.
-fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
-    let target = review.target?;
-    let session = cx.session.as_mut()?;
-    let at = session.token();
-    if let Some((_, _, said)) = review.read.as_ref().filter(|(was, chose, _)| *was == at && *chose == review.choices()) {
-        return Some(said.clone());
-    }
-    let (kind, class) = KINDS.get(target)?;
+/// The parameters of the review's choices, as the preview and Apply take them; none until a kind is
+/// chosen. An import's visibility and final visibility are sent only for an import, the survivor
+/// once one is chosen.
+fn params(review: &Review) -> Option<Json> {
+    let (kind, class) = KINDS.get(review.target?)?;
     let word = |v: Option<usize>| v.and_then(|v| VISIBILITIES.get(v)).filter(|_| *class == PACKAGE_IMPORT);
     let mut params = json!({ "relationship": review.relationship.to_string(), "target_kind": kind });
     if let Some(fields) = params.as_object_mut() {
@@ -197,6 +201,20 @@ fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
         fields.extend(review.survivor.map(|s| ("survivor".to_string(), json!(s.to_string()))));
         fields.extend(word(review.final_visibility).map(|v| ("final_visibility".to_string(), json!(v))));
     }
+    Some(params)
+}
+
+/// The preview of the review's choices ([`params`]), read from the session once per choices and
+/// kept, an edit elsewhere leaving it as reviewed until Refresh; none until a kind is chosen. A
+/// survivor chosen that is gone or no longer joins the ends, or a final visibility left with no
+/// survivor, is dropped with the other and the preview read again without them, never another
+/// picked for the user.
+fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
+    if let Some((_, said)) = review.read.as_ref().filter(|(chose, _)| *chose == review.choices()) {
+        return Some(said.clone());
+    }
+    let params = params(review)?;
+    let session = cx.session.as_mut()?;
     let said = match session.execute(PREVIEW, &params) {
         Ok(out) => Said::Body(out.value),
         Err(e) if (review.survivor.is_some() || review.final_visibility.is_some()) && stale(&e) => {
@@ -210,7 +228,7 @@ fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
         Err(e) => needed(&e).map_or_else(|| Said::Refused(refusal(cx.notation_uis, &e)), Said::Choose),
     };
     if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
-        open.read = Some((at, review.choices(), said.clone()));
+        open.read = Some((review.choices(), said.clone()));
     }
     Some(said)
 }
@@ -234,6 +252,40 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Applies the preview `body` the review read for its choices: its token with the values reviewed
+/// ([`params`]) through `uml.relationship.convert.apply`. Applied, the review closes, the command
+/// having selected the result, and a toast says `done` with Undo; refused, the review keeps its
+/// choices and says why, with Refresh where reading the preview again answers it: a token the model
+/// changed under, applied already or not vouched for, or a survivor gone stale.
+fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
+    let Some(mut params) = params(review) else { return };
+    if let Some(fields) = params.as_object_mut() {
+        fields.insert("token".to_string(), body["token"].clone());
+    }
+    let Some(session) = cx.session.as_mut() else { return };
+    match session.execute(APPLY, &params) {
+        Ok(_) => {
+            let undo_label = session.undo_label().map(str::to_string);
+            close(cx);
+            cx.canvas.toast = Some(archforge_shell_api::canvas::Toast { text: done, until: cx.frames.saturating_add(300), undo_label });
+        }
+        Err(e) => {
+            let key = match &e {
+                archforge_engine::EngineError::Failed { error, .. } => error.key.as_deref(),
+                _ => None,
+            };
+            // A final visibility left with no survivor, the only one offered gone, is a review gone
+            // stale, as an offered survivor's is (402-L2), and said so.
+            let stale_offer = (key == Some("final_visibility")).then(|| said(cx.notation_uis, &archforge_engine::Reason::ReviewRequired));
+            let words = stale_offer.flatten().unwrap_or_else(|| refusal(cx.notation_uis, &e));
+            let refused = (words, key == Some("token") || stale(&e));
+            if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
+                open.refused = Some(refused);
+            }
+        }
     }
 }
 
@@ -445,6 +497,17 @@ fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (top, y, width): (egui::Pos
     below - top.y + 16.0
 }
 
+/// A note of the body at `y` from `top`, its `words` wrapped to `width` in the secondary ink and
+/// recorded as text under `id`. Gives the y under it.
+fn note(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (top, y, width): (egui::Pos2, f32, f32), id: &str, words: &str) -> f32 {
+    let paint = ui.painter();
+    let g = ux::galley_rows(paint, words, types::SMALL, p.text_secondary, Some(width), usize::MAX);
+    let r = Rect::from_min_size(top + vec2(0.0, y), g.size());
+    paint.galley(r.min, g, p.text_secondary.into());
+    widgets::announce(ui, cx.registry, id, r, words);
+    y + r.height() + 12.0
+}
+
 /// One of the footer's actions at `r`: Apply filled, Cancel bordered, each its icon, its accessible
 /// name `name` and its hover `hint`; one not `live` is faded and takes no click. Gives whether it
 /// was clicked.
@@ -519,16 +582,17 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         (_, Some(Said::Refused(why))) => (vec![tr("The relationship stays as it is.")], None, Some(why.clone())),
         _ => (Vec::new(), None, None),
     };
-    // Apply's reason: the refusal where there is one, else what is missing or not built yet.
+    // Apply's reason, what is still to choose; else, refused or not, that nothing has changed.
     let reason = match (target, said) {
         (None, _) => Some(tr("Choose the kind it becomes.")),
         (_, Some(Said::Choose(_))) => Some(tr("Choose the existing relationship to reuse.")),
-        (_, Some(Said::Refused(_))) => None,
-        _ => Some(tr("Applying a conversion is not available yet.")),
+        _ => None,
     };
+    let live = matches!(said, Some(Said::Body(_))) && review.refused.is_none();
+    let foot = reason.clone().unwrap_or_else(|| tr("No changes have been made."));
     let actions = 2.0 * BUTTON + 16.0;
-    let said_off = reason.as_ref().map(|r| ux::galley_rows(&paint, r, types::SMALL, p.text_secondary, Some((inner - actions - 16.0).max(0.0)), 3));
-    let footer = 16.0 + said_off.as_ref().map_or(BUTTON, |g| g.size().y.max(BUTTON)) + INSET;
+    let said_off = ux::galley_rows(&paint, &foot, types::SMALL, p.text_secondary, Some((inner - actions - 16.0).max(0.0)), 3);
+    let footer = 16.0 + said_off.size().y.max(BUTTON) + INSET;
     // As tall as the body drawn last frame, within the window.
     let content = ui.data(|d| d.get_temp::<f32>(widgets::egui_id(&format!("{ID}.content")))).unwrap_or(BUTTON);
     let height = ((window.height() - 32.0).max(0.0)).min(header + content + footer);
@@ -547,10 +611,26 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let body = Rect::from_min_max(pos2(dialog.left(), dialog.top() + header), pos2(dialog.right(), dialog.bottom() - footer));
     let mut scrolled = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
     scrolled.set_clip_rect(body.intersect(ui.clip_rect()));
-    let mut fields_at = [Rect::NOTHING; 4];
+    let (mut fields_at, mut refresh) = ([Rect::NOTHING; 4], false);
     let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
     scroll.show_viewport(&mut scrolled, |ui, viewport| {
         let top = pos2(left, body.top() - viewport.min.y);
+        let end = |ui: &mut egui::Ui, y: f32| {
+            ui.allocate_rect(Rect::from_min_size(pos2(dialog.left(), top.y), vec2(width, y)), Sense::hover());
+            ui.data_mut(|d| d.insert_temp(widgets::egui_id(&format!("{ID}.content")), y));
+        };
+        // Apply refused: why, in place of the body, which the choices come back to; Refresh where
+        // reading the preview again answers it.
+        if let Some((words, again)) = &review.refused {
+            let title = if *again { tr("Review needs updating") } else { tr("Conversion cannot be applied") };
+            let mut y = section(cx, ui, p, (top, 0.0, inner), &format!("{ID}.apply-refusal"), &title, std::slice::from_ref(words));
+            if *again {
+                let (r, name) = (Rect::from_min_size(top + vec2(0.0, y), Vec2::splat(BUTTON)), tr("Refresh conversion review"));
+                refresh = action(cx, ui, p, r, &format!("{ID}.refresh"), &icons::LOOK_AGAIN, &name, (true, &name));
+                y += BUTTON + 16.0;
+            }
+            return end(ui, y);
+        }
         let value = target.map_or_else(|| tr("Choose…"), kind_word);
         let menu = menus::CONVERT_KIND;
         fields_at[0] = select_field_cx(cx, ui, p, top, inner, &format!("{ID}.kind"), &tr("New kind"), &value, menu);
@@ -570,12 +650,7 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         // shown. Then its values, and an import's final visibility.
         if review.changed {
             let words = tr("The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.");
-            let paint = ui.painter();
-            let g = ux::galley_rows(paint, &words, types::SMALL, p.text_secondary, Some(inner), usize::MAX);
-            let r = Rect::from_min_size(top + vec2(0.0, y), g.size());
-            paint.galley(r.min, g, p.text_secondary.into());
-            widgets::announce(ui, cx.registry, &format!("{ID}.survivor-changed"), r, &words);
-            y += r.height() + 12.0;
+            y = note(cx, ui, p, (top, y, inner), &format!("{ID}.survivor-changed"), &words);
         }
         let survivor_id = format!("{ID}.survivor");
         if reuse.offered.len() > 1 {
@@ -609,6 +684,10 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         if !reuse.references.is_empty() {
             y = section(cx, ui, p, (top, y, inner), &format!("{ID}.references"), &tr("Comments and references"), &reuse.references);
         }
+        if reuse.survivor.is_some() && previewed.is_some() {
+            let words = tr("Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.");
+            y = note(cx, ui, p, (top, y, inner), &format!("{ID}.undo"), &words);
+        }
         if let Some(why) = &refused {
             // On the danger tint, its warning mark at its top left, as Properties' refusals are.
             let paint = ui.painter();
@@ -620,22 +699,20 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
             widgets::announce(ui, cx.registry, &format!("{ID}.refusal"), r, why);
             y += r.height() + 12.0;
         }
-        ui.allocate_rect(Rect::from_min_size(pos2(dialog.left(), top.y), vec2(width, y)), Sense::hover());
-        ui.data_mut(|d| d.insert_temp(widgets::egui_id(&format!("{ID}.content")), y));
+        end(ui, y);
     });
-    // The footer: Apply's reason, then Cancel conversion and Apply conversion, off.
+    // The footer: Apply's reason or that nothing has changed, then Cancel conversion and Apply.
     let row = dialog.bottom() - INSET - BUTTON;
-    if let (Some(g), Some(words)) = (said_off, reason.as_deref()) {
-        let r = Rect::from_min_size(pos2(left, dialog.bottom() - INSET - g.size().y.max(BUTTON)), g.size());
-        paint.galley(r.min, g, p.text_secondary.into());
-        widgets::announce(ui, cx.registry, &format!("{ID}.reason"), r, words);
-    }
-    let apply = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, row), Vec2::splat(BUTTON));
-    let hint = reason.as_deref().or(refused.as_deref()).unwrap_or_default();
+    let r = Rect::from_min_size(pos2(left, dialog.bottom() - INSET - said_off.size().y.max(BUTTON)), said_off.size());
+    paint.galley(r.min, said_off, p.text_secondary.into());
+    widgets::announce(ui, cx.registry, &format!("{ID}.{}", if reason.is_some() { "reason" } else { "unchanged" }), r, &foot);
+    let apply_at = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, row), Vec2::splat(BUTTON));
     // Reusing a survivor reads as what it does, never as a harmless selection (Decision 20).
     let name = if reuse.survivor.is_some() { tr("Reuse existing and remove original") } else { tr("Apply conversion") };
-    action(cx, ui, p, apply, &format!("{ID}.apply"), &icons::TICK, &name, (false, hint));
-    let at = apply.translate(vec2(-(BUTTON + 16.0), 0.0));
+    let why_off = review.refused.as_ref().map(|(w, _)| w.as_str());
+    let hint = reason.as_deref().or(refused.as_deref()).or(why_off).unwrap_or(&name);
+    let applied = action(cx, ui, p, apply_at, &format!("{ID}.apply"), &icons::TICK, &name, (live, hint));
+    let at = apply_at.translate(vec2(-(BUTTON + 16.0), 0.0));
     let cancelled = action(cx, ui, p, at, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel conversion"), (true, &tr("Cancel conversion")));
     let open = cx.panels.menu;
     picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
@@ -643,6 +720,14 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if cancelled || escape {
         close(cx);
+    } else if refresh && let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
+        (open.read, open.refused) = (None, None);
+    } else if let (true, Some(body)) = (applied, previewed) {
+        let done = match &reuse.survivor {
+            Some(s) => fmt(&tr("Reused the existing relationship {survivor}. Removed {original}."), &[("survivor", s), ("original", &facts.called)]),
+            None => fmt(&tr("Changed {relationship}: {change}."), &[("relationship", &facts.called), ("change", &change)]),
+        };
+        apply(cx, review, body, done);
     }
 }
 
@@ -691,7 +776,7 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &
             Pick::Survivor(s) => (open.survivor, open.final_visibility) = (Some(s), None),
             Pick::FinalVisibility(v) => open.final_visibility = Some(v),
         }
-        open.changed = false;
+        (open.changed, open.refused) = (false, None);
         ui.ctx().request_repaint();
     }
 }

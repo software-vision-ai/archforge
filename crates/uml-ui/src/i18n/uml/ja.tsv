@@ -539,7 +539,13 @@ str		The members of {imported} become available in {importing}.	{imported} の�
 str		{receiving} takes in the contents of {merged}.	{receiving} が {merged} の内容を取り込みます。
 str		Not fully verified: the rules about what the two packages hold are not checked yet.	完全には検証されていません：2 つのパッケージの内容に関する規則はまだ確認されません。
 str		Choose the kind it becomes.	変更後の種類を選んでください。
-str		Applying a conversion is not available yet.	変換の適用はまだ利用できません。
+str		No changes have been made.	変更は行われていません。
+str		Review needs updating	レビューの更新が必要です
+str		Conversion cannot be applied	変換を適用できません
+str		Refresh conversion review	変換レビューを更新
+str		Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.	元に戻すと、両方の関係、以前の値、これらの図の以前の線とレイアウトがすべて復元されます。
+str		Reused the existing relationship {survivor}. Removed {original}.	既存の関係 {survivor} を再利用しました。{original} を削除しました。
+str		Changed {relationship}: {change}.	{relationship} を変更しました: {change}。
 str		Apply conversion	変換を適用
 str		Cancel conversion	変換をキャンセル
 str		Review existing relationship	既存の関係を確認
