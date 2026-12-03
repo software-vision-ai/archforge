@@ -538,7 +538,13 @@ str		The members of {imported} become available in {importing}.	The members of {
 str		{receiving} takes in the contents of {merged}.	{receiving} takes in the contents of {merged}.
 str		Not fully verified: the rules about what the two packages hold are not checked yet.	Not fully verified: the rules about what the two packages hold are not checked yet.
 str		Choose the kind it becomes.	Choose the kind it becomes.
-str		Applying a conversion is not available yet.	Applying a conversion is not available yet.
+str		No changes have been made.	No changes have been made.
+str		Review needs updating	Review needs updating
+str		Conversion cannot be applied	Conversion cannot be applied
+str		Refresh conversion review	Refresh conversion review
+str		Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.	Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.
+str		Reused the existing relationship {survivor}. Removed {original}.	Reused the existing relationship {survivor}. Removed {original}.
+str		Changed {relationship}: {change}.	Changed {relationship}: {change}.
 str		Apply conversion	Apply conversion
 str		Cancel conversion	Cancel conversion
 str		Review existing relationship	Review existing relationship

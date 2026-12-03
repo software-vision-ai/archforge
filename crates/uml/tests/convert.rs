@@ -1236,8 +1236,9 @@ fn comments_references_and_stereotypes_join_the_survivor_as_previewed() {
 
 /// The public import offered as the survivor and then, during review, removed, reconnected to
 /// Billing or made private: the token is refused under `token` as ReviewRequired, nothing changed
-/// and no other relationship reused; a survivor chosen by its id and removed is refused under
-/// `survivor` as StaleChoice, as the preview refuses it.
+/// and no other relationship reused, also when a final visibility was chosen for it (402-L2), which
+/// the preview, read again, refuses under `final_visibility` instead; a survivor chosen by its id
+/// and removed is refused under `survivor` as StaleChoice, as the preview refuses it.
 #[test]
 fn a_survivor_removed_reconnected_or_changed_during_review_is_refused() {
     let changes: [fn(&mut S, &Model); 3] = [
@@ -1258,6 +1259,14 @@ fn a_survivor_removed_reconnected_or_changed_during_review_is_refused() {
         let (key, reason, _) = apply_refused(&mut s, &m.dependency, more, token);
         assert_eq!((key.as_deref(), reason), (Some("token"), Some(Reason::ReviewRequired)), "change {n}");
     }
+    let (mut s, m) = model();
+    let more = json!({ "target_kind": "package_import", "visibility": "public", "final_visibility": "private" });
+    let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();
+    remove(&mut s, &[&m.import]);
+    let (key, reason, _) = apply_refused(&mut s, &m.dependency, more.clone(), token);
+    assert_eq!((key.as_deref(), reason), (Some("token"), Some(Reason::ReviewRequired)), "a final visibility left without its survivor");
+    let (key, reason, _) = refused(&mut s, &m.dependency, more);
+    assert_eq!((key.as_deref(), reason), (Some("final_visibility"), None), "the preview read again");
     let (mut s, m) = model();
     let more = json!({ "target_kind": "package_import", "visibility": "public", "survivor": m.import });
     let token = preview(&mut s, &m.dependency, more.clone())["token"].clone();

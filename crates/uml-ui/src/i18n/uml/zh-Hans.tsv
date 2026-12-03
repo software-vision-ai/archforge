@@ -539,7 +539,13 @@ str		The members of {imported} become available in {importing}.	{imported} 的�
 str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
 str		Not fully verified: the rules about what the two packages hold are not checked yet.	未完全验证：有关两个包所含内容的规则尚未检查。
 str		Choose the kind it becomes.	请选择它要变成的类型。
-str		Applying a conversion is not available yet.	应用转换尚不可用。
+str		No changes have been made.	尚未进行任何更改。
+str		Review needs updating	审查需要更新
+str		Conversion cannot be applied	无法应用转换
+str		Refresh conversion review	刷新转换审查
+str		Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.	撤销会恢复这两个关系、它们之前的值，以及这些图中之前的每条线和布局。
+str		Reused the existing relationship {survivor}. Removed {original}.	已重用现有关系 {survivor}。已移除 {original}。
+str		Changed {relationship}: {change}.	已更改 {relationship}：{change}。
 str		Apply conversion	应用转换
 str		Cancel conversion	取消转换
 str		Review existing relationship	审查现有关系

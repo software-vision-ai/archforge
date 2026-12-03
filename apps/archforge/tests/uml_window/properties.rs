@@ -2320,9 +2320,9 @@ fn pick_in_review(h: &mut Harness<'static, Shell>, part: &str, row: usize) {
 /// A dependency's Change kind opens the conversion review over the window (402-N1, R5), in light
 /// and dark: the kind it becomes and an import's Visibility, both chosen, never assumed; the ends
 /// under the new kind's roles; then what the change does and the fields it removes, read from the
-/// preview, Apply off with its reason in text. Choosing a kind or a visibility, a press on Apply,
-/// Cancel conversion and Escape change neither the model, nor its history, nor the selection;
-/// Escape closes an open menu first.
+/// preview, Apply off until the visibility is chosen, then on. Choosing a kind or a visibility, a
+/// press on Apply while it is off, Cancel conversion and Escape change neither the model, nor its
+/// history, nor the selection; Escape closes an open menu first.
 #[test]
 fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
     in_both_appearances(|theme| {
@@ -2353,25 +2353,26 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: no visibility is assumed");
-        pick_in_review(&mut h, "visibility", 0);
-        let shown = painted(&h);
-        for said in [
-            "The members of Shared become available in Sales.",
-            "Name: Pricing lookup",
-            "Visibility: Public",
-            "Applying a conversion is not available yet.",
-        ] {
-            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
-        }
-        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
-        assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
-        // Apply is off, faded: a press does nothing and the review stays.
+        // Apply is off, faded, until then: a press does nothing and the review stays.
         let apply = rect_of(&h, &format!("{CONVERT}.apply"));
-        let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
+        let palette = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let faded = egui::Color32::from(palette.accent_fill.gamma_multiply(0.45));
         assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply drawn off");
         let at = apply.center();
         click(&mut h, at);
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Apply is off");
+        assert_eq!(untouched(&h), before, "{theme:?}: a press on Apply off writes nothing");
+        pick_in_review(&mut h, "visibility", 0);
+        let shown = painted(&h);
+        for said in ["The members of Shared become available in Sales.", "Name: Pricing lookup", "Visibility: Public", "No changes have been made."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
+        assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
+        // The review complete, Apply is on, filled.
+        let apply = rect_of(&h, &format!("{CONVERT}.apply"));
+        let live = egui::Color32::from(palette.accent_fill);
+        assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == live), "{theme:?}: Apply drawn on");
         // Cancel conversion closes it.
         let at = rect_of(&h, &format!("{CONVERT}.cancel")).center();
         click(&mut h, at);
@@ -2676,8 +2677,9 @@ fn uml_review_closed(h: &Harness<'static, Shell>) -> bool {
 }
 
 /// The review's body scrolls under its header and over its actions (402-N2, the lower-scroll
-/// frames), in light and dark: at its foot the last section is in view and the kind is out of it,
-/// while the title, Cancel conversion and the action stay where they were, inside the window.
+/// frames), in light and dark: at its foot the last section and what Undo restores are in view and
+/// the kind is out of it, while the title, Cancel conversion and the action stay where they were,
+/// inside the window, and the action applies from there (402-N3).
 #[test]
 fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
     in_both_appearances(|theme| {
@@ -2702,10 +2704,296 @@ fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
             h.run();
         }
         assert!(ids(&h).contains(&format!("{CONVERT}.references")), "{theme:?}: the foot in view");
+        let undo = "Undo restores both relationships, their previous values, and every previous line and layout across these diagrams.";
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.undo")), [undo], "{theme:?}: what Undo restores, last");
         assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the kind scrolled out of it");
         assert_eq!(fixed(&h), was, "{theme:?}: the title and the actions stay");
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
         assert!(window.contains_rect(was.1) && window.contains_rect(was.2), "{theme:?}: inside the window");
+        // Apply, on and in sight at the foot, applies from there (402-N3).
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h), "{theme:?}: applied from the foot");
+    });
+}
+
+/// Presses the review's Apply.
+fn press_apply(h: &mut Harness<'static, Shell>) {
+    let at = rect_of(h, &format!("{CONVERT}.apply")).center();
+    click(h, at);
+}
+
+/// The element `id`, while the model holds it.
+fn held(h: &Harness<'static, Shell>, id: &str) -> Option<archforge_mof::Obj> {
+    h.state().session.as_ref().unwrap().doc().by_uuid(archforge_mof::Uuid::parse(id).unwrap())
+}
+
+/// Pricing lookup, Sales's dependency on Shared, applied as a public package import from its
+/// review (402-N3), in light and dark, Shared described while the review is open, more often than
+/// the session keeps previews, edits the preview does not list, which leave the review as it was:
+/// the review closes, the new import is selected with the original's
+/// line, on the diagram that was open, and a toast names the change; one Undo, from the toast,
+/// restores the model exactly, and Redo brings the import back under the same id.
+#[test]
+fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_undo_restores_it() {
+    in_both_appearances(|theme| {
+        let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
+        let d = owning_path_made(&mut h, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" }));
+        let diagram = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales overview" });
+        let diagram = owning_path_made(&mut h, "diagram.add", diagram);
+        let place = |e: &str, x: i32| serde_json::json!({ "diagram": diagram, "element": e, "x": x, "y": 0 });
+        let (from, to) =
+            (owning_path_made(&mut h, "diagram.place", place(&sales, 0)), owning_path_made(&mut h, "diagram.place", place(&shared, 400)));
+        let line = owning_path_made(&mut h, "diagram.connect", serde_json::json!({ "diagram": diagram, "source": from, "target": to, "element": d }));
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&diagram).unwrap());
+        select_dependency(&mut h, &d);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.undo")), "{theme:?}: what Undo restores is said for a reuse only");
+        for n in 0..65 {
+            let elsewhere = serde_json::json!({ "element": shared, "text": format!("Shared kinds {n}") });
+            h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
+            h.step();
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: an edit the preview does not list changes nothing");
+        let before = rows_now(&h);
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h), "{theme:?}: applied, the review closes");
+        let (st, view) = (h.state().session.as_ref().unwrap().doc(), h.state().session.as_ref().unwrap().view());
+        let [import] = view.selection[..] else { panic!("{theme:?}: one result selected: {:?}", view.selection) };
+        let result = st.uuid(import).unwrap().to_string();
+        assert_eq!(st.class_of(import).unwrap(), archforge_uml::PACKAGE_IMPORT, "{theme:?}: a new import");
+        assert_eq!(archforge_uml::package_relationships::visibility_of(st, import), Some(archforge_uml::VisibilityKind::Public), "{theme:?}");
+        assert!(held(&h, &d).is_none(), "{theme:?}: the dependency retired");
+        let edge = held(&h, &line).unwrap();
+        assert_eq!(st.get(edge, archforge_diagram::edge::ELEMENT).unwrap(), archforge_mof::Value::Ref(import), "{theme:?}: on its line");
+        assert_eq!(h.state().canvas.active, archforge_mof::Uuid::parse(&diagram), "{theme:?}: the diagram stays");
+        let toast = "Changed Pricing lookup: Dependency → Package import.";
+        assert!(painted(&h).iter().any(|t| t == toast), "{theme:?}: the toast says it");
+        assert_eq!(lines_in(&h, "workspace.properties.package-import.visibility").last().map(String::as_str), Some("Public"), "{theme:?}");
+        // One Undo restores the model exactly; Redo the import, under its id.
+        let at = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, at);
+        assert_eq!(rows_now(&h).as_ref(), before.as_ref(), "{theme:?}: one Undo restores it all");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        assert!(held(&h, &result).is_some() && held(&h, &d).is_none(), "{theme:?}: Redo applies it again");
+    });
+}
+
+/// Pricing lookup applied as an import with Sales's private import of Shared reused in its place,
+/// its final visibility Public (402-N3, R10), in light and dark: applied, the review closes, the
+/// import keeps its id, takes Public and is selected, the dependency is retired and the toast names
+/// both; one Undo restores both relationships and the import's Private exactly, and Redo the
+/// outcome.
+#[test]
+fn applying_a_conversion_that_reuses_an_import_selects_it_and_one_undo_restores_both() {
+    use egui_kittest::kittest::Queryable;
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        pick_in_review(&mut h, "final-visibility", 0);
+        assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}");
+        let before = rows_now(&h);
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h), "{theme:?}: applied, the review closes");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let [import] = h.state().session.as_ref().unwrap().view().selection[..] else { panic!("{theme:?}: one result selected") };
+        assert_eq!(st.class_of(import).unwrap(), archforge_uml::PACKAGE_IMPORT, "{theme:?}: the import reused");
+        assert_eq!(archforge_uml::package_relationships::visibility_of(st, import), Some(archforge_uml::VisibilityKind::Public), "{theme:?}");
+        assert!(held(&h, &d).is_none(), "{theme:?}: the dependency retired");
+        let toast = "Reused the existing relationship Sales → Shared. Removed Pricing lookup.";
+        assert!(painted(&h).iter().any(|t| t == toast), "{theme:?}: the toast says it");
+        let after = rows_now(&h);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(rows_now(&h).as_ref(), before.as_ref(), "{theme:?}: one Undo restores both, and the import's Private");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        assert_eq!(rows_now(&h).as_ref(), after.as_ref(), "{theme:?}: Redo the outcome");
+    });
+}
+
+/// Pricing lookup renamed by an agent while its review is open (402-N3, R9), in light and dark:
+/// on that revision the review needs updating at once, said in place of the body, never the read
+/// preview beside the live model, with Refresh conversion review, Apply off and nothing written,
+/// and so it stays until Refresh, the rename undone too; German says it in its words. Refresh reads the preview again, the kind, visibility and final
+/// visibility chosen kept, and Apply then applies it.
+#[test]
+fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices_stay() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        pick_in_review(&mut h, "final-visibility", 0);
+        let rename = serde_json::json!({ "relationship": d, "name": "Price check" });
+        h.state_mut().session.as_mut().unwrap().execute("uml.relationship.rename", &rename).unwrap();
+        h.step();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", STALE], "{theme:?}: on the first frame");
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Name: ")), "{theme:?}: neither name");
+        let before = untouched(&h);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.unchanged")), ["No changes have been made."], "{theme:?}");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: in place of the body");
+        let apply = rect_of(&h, &format!("{CONVERT}.apply"));
+        let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
+        assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply off");
+        press_apply(&mut h);
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written, nothing retried");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(
+            lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str),
+            Some("Review needs updating"),
+            "{theme:?}: until Refresh"
+        );
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.state_mut().state.language = "de".into();
+        h.run();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str), Some("Prüfung muss aktualisiert werden"));
+        archforge_ui_egui::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        h.run();
+        let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
+        click(&mut h, at);
+        let shown = painted(&h);
+        for said in ["Name: Price check", "Visibility changes: Private → Public."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.kind")).last().map(String::as_str), Some("Package import"), "{theme:?}: kept");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Public"], "{theme:?}: kept");
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h) && held(&h, &d).is_none(), "{theme:?}: then applied");
+    });
+}
+
+/// Apply refused for a reason no fresh preview answers, the model read only (402-N3), in light and
+/// dark: said in its words in place of the body, Apply off and no Refresh, nothing written. Made
+/// writable again, the review reads its preview again on the first frame: renamed meanwhile, it
+/// needs updating; else the refusal goes, the choices kept and Apply on, never Refresh. And a
+/// review applied, undone and pressed again with the token it applied is refused as applied
+/// already, with Refresh, nothing applied twice, and so it stays across an edit until Refresh;
+/// refreshed, it applies once more.
+#[test]
+fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_already() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let draft = uml_of(h.state()).convert.clone().unwrap();
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        let before = untouched(&h);
+        press_apply(&mut h);
+        let words = "The model cannot be changed at the moment; nothing was changed.";
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Conversion cannot be applied", words], "{theme:?}");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: no Refresh");
+        let tip = hovered(&mut h, &format!("{CONVERT}.apply"));
+        assert_eq!(tip.iter().filter(|t| *t == words).count(), 2, "{theme:?}: Apply's tooltip says why it is off, beside the body");
+        press_apply(&mut h);
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        let review = uml_of(h.state()).convert.clone().unwrap();
+        assert_eq!((review.target, review.visibility, review.survivor), (draft.target, draft.visibility, draft.survivor), "{theme:?}: kept");
+        // Writable again and renamed in the meantime: read again, it needs updating.
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.set_read_only(false).unwrap();
+        s.execute("uml.relationship.rename", &serde_json::json!({ "relationship": d, "name": "Price check" })).unwrap();
+        h.step();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", STALE], "{theme:?}: read again");
+        h.run();
+        let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
+        click(&mut h, at);
+        // Read only again, refused again, then writable with nothing else changed: Apply on again.
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        press_apply(&mut h);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Conversion cannot be applied", words], "{theme:?}: again");
+        h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+        h.step();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: gone on the first frame");
+        h.run();
+        for part in ["apply-refusal", "refresh"] {
+            assert!(!ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: no {part} once writable");
+        }
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.kind")).last().map(String::as_str), Some("Package import"), "{theme:?}: kept");
+        let apply = rect_of(&h, &format!("{CONVERT}.apply"));
+        let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
+        assert!(!rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply on");
+        // Applied, undone, and the review as it was before applying pressed again: its token is spent.
+        let draft = uml_of(h.state()).convert.clone().unwrap();
+        press_apply(&mut h);
+        assert!(held(&h, &d).is_none(), "{theme:?}: applied");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        select_dependency(&mut h, &d);
+        uml_of_mut(h.state_mut()).convert = Some(draft.clone());
+        h.run();
+        let before = untouched(&h);
+        press_apply(&mut h);
+        let spent =
+            "This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.";
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", spent], "{theme:?}");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing applied twice");
+        let elsewhere = serde_json::json!({ "element": d, "text": "Looked up hourly" });
+        h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
+        h.run();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", spent], "{theme:?}: until Refresh");
+        let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
+        click(&mut h, at);
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h) && held(&h, &d).is_none(), "{theme:?}: refreshed, applied once more");
+    });
+}
+
+/// A commit check for the test alone: it keeps no change that leaves a package called Frozen in the
+/// model.
+fn frozen_keeps_nothing(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
+    let frozen = st.alive().any(|o| st.class_of(o) == Ok(archforge_uml::PACKAGE) && archforge_core::name_of(st, o) == "Frozen");
+    if frozen { Err(archforge_engine::CommandError::new("Frozen keeps every change out")) } else { Ok(()) }
+}
+
+/// Apply refused by the model's own commit check, which keeps nothing while the package Frozen is
+/// in the model (402-N3), in light and dark: said under Conversion cannot be applied, with no
+/// Refresh. Frozen removed by an agent, a change of the model, the review reads its preview again
+/// on the first frame: the refusal goes, the choices kept and Apply on, and Apply applies.
+#[test]
+fn a_refusal_a_change_of_the_model_clears_goes_and_the_review_is_read_again() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        let frozen = h.state_mut().session.as_mut().unwrap().execute("uml.package.add", &serde_json::json!({ "name": "Frozen" })).unwrap();
+        let frozen = frozen.value["id"].as_str().unwrap().to_string();
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let old = h.state_mut().session.take().unwrap();
+        let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();
+        let mut n = 0u64;
+        let mint = move || {
+            n += 1;
+            let mut r = [0u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            archforge_mof::Uuid::v7(1_761_690_000_000, r)
+        };
+        let st = archforge_mof::rows::restore_into_empty(archforge_notations::NOTATIONS.store(Box::new(mint)).unwrap(), &rows, &tables, &junctions)
+            .unwrap();
+        let checked = archforge_notations::NOTATIONS.registry_checked(frozen_keeps_nothing).unwrap();
+        let view = old.view().clone();
+        h.state_mut().session = Some(archforge_engine::Session::with_view(checked, st, old.counter(), archforge_engine::Options::default(), view));
+        select_dependency(&mut h, &d);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let before = untouched(&h);
+        press_apply(&mut h);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str), Some("Conversion cannot be applied"), "{theme:?}");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: no Refresh");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [frozen] })).unwrap();
+        h.step();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: gone on the first frame");
+        h.run();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: never Refresh");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.kind")).last().map(String::as_str), Some("Package import"), "{theme:?}: kept");
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h) && held(&h, &d).is_none(), "{theme:?}: applied");
     });
 }
 
@@ -2742,11 +3030,28 @@ fn several_imports(theme: ThemeKind, more: usize) -> (Harness<'static, Shell>, S
 /// The words the review gives when the relationship chosen to reuse changed under it.
 const CHOSEN_CHANGED: &str = "The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.";
 
+/// The words of a review whose preview the model changed since it was read.
+const STALE: &str = "The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.";
+
+/// Checks, on the first frame after an edit, that the review needs updating (402-N3), Apply
+/// pressed writing nothing; then presses Refresh.
+fn stale_then_refreshed(h: &mut Harness<'static, Shell>) {
+    h.step();
+    assert_eq!(lines_in(h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", STALE], "on the first frame");
+    let before = untouched(h);
+    press_apply(h);
+    assert_eq!(untouched(h), before, "Apply off writes nothing");
+    let at = rect_of(h, &format!("{CONVERT}.refresh")).center();
+    click(h, at);
+    assert!(!ids(h).contains(&format!("{CONVERT}.apply-refusal")), "refreshed");
+}
+
 /// A survivor chosen among three, removed while the review is open (402-N2), in light and dark:
-/// the review drops it and the final visibility chosen for it, says so, and asks again among the
-/// two left, nothing chosen for the user and nothing refused; Undo brings it back among the
-/// choices, still unchosen; chosen again and removed again by Redo, the choice is asked again. The
-/// review writes nothing.
+/// the review needs updating at once and Refresh reads it again (402-N3); then it drops the
+/// survivor and the final visibility chosen for it, says so, and asks again among the two left,
+/// nothing chosen for the user and nothing refused; Undo brings it back among the choices, still
+/// unchosen; chosen again and removed again by Redo, the choice is asked again. The review writes
+/// nothing.
 #[test]
 fn a_survivor_removed_while_the_review_is_open_is_asked_for_again() {
     in_both_appearances(|theme| {
@@ -2774,19 +3079,24 @@ fn a_survivor_removed_while_the_review_is_open_is_asked_for_again() {
             assert_eq!(untouched(h), before, "{theme:?}: the review writes nothing");
         };
         h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [imports[0]] })).unwrap();
+        stale_then_refreshed(&mut h);
         asked_again(&mut h, 2);
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         asked_again(&mut h, 3);
         pick_survivor(&mut h, &imports[0]);
         assert!(!painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: a choice clears the words");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        stale_then_refreshed(&mut h);
         asked_again(&mut h, 2);
     });
 }
 
 /// A survivor chosen between two, removed while the review is open (402-N2), in light and dark:
-/// the one left is the survivor, as the preview offers it, its values and final visibility its
-/// own, and the review says the choice changed. The review writes nothing.
+/// the review needs updating at once, and refreshed (402-N3), the one left is the survivor, as the
+/// preview offers it, its values and final visibility its own, and the review says the choice
+/// changed. That one removed too after a final visibility was chosen for it, the review needs
+/// updating, as Apply of its token is refused as ReviewRequired; refreshed, it makes a new import.
+/// The review writes nothing.
 #[test]
 fn a_survivor_removed_leaving_one_shows_that_one() {
     in_both_appearances(|theme| {
@@ -2798,10 +3108,7 @@ fn a_survivor_removed_leaving_one_shows_that_one() {
         pick_in_review(&mut h, "final-visibility", 0);
         h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [imports[0]] })).unwrap();
         let before = untouched(&h);
-        // The first frame after the edit says it already.
-        h.step();
-        assert!(painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: on the first frame");
-        h.run();
+        stale_then_refreshed(&mut h);
         let shown = painted(&h);
         for said in [CHOSEN_CHANGED, "Sales → Shared · Private", "Visibility stays Private."] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
@@ -2818,9 +3125,19 @@ fn a_survivor_removed_leaving_one_shows_that_one() {
             let left = archforge_uml::matches::existing_matches(st, archforge_uml::matches::Kind::PackageImport, sales, shared);
             left.iter().map(|o| st.uuid(*o).unwrap().to_string()).collect()
         };
+        let params = serde_json::json!({ "relationship": d, "target_kind": "package_import", "visibility": "public", "final_visibility": "public" });
+        let token = h.state_mut().session.as_mut().unwrap().execute("uml.relationship.convert.preview", &params).unwrap().value["token"].clone();
         h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": left })).unwrap();
         let before = untouched(&h);
-        h.run();
+        let mut applied = params.clone();
+        applied["token"] = token;
+        let Err(archforge_engine::EngineError::Failed { error, .. }) =
+            h.state_mut().session.as_mut().unwrap().execute("uml.relationship.convert.apply", &applied)
+        else {
+            panic!("{theme:?}: refused")
+        };
+        assert_eq!((error.key.as_deref(), error.reason), (Some("token"), Some(archforge_engine::Reason::ReviewRequired)), "{theme:?}");
+        stale_then_refreshed(&mut h);
         let shown = painted(&h);
         for said in [CHOSEN_CHANGED, "The members of Shared become available in Sales."] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
