@@ -14,7 +14,8 @@
 //!   together before the merge), and matching constraints themselves, one result: two of those
 //!   that differ in anything but their visibility (the general T5), constrained elements compared
 //!   where T4 points them, are unresolved too. Matching properties' constraints are the property
-//!   C3's: a pair it found already, as it does when it runs first, is not reported again.
+//!   C3's: a pair it found already, as it does when it runs first, is not reported again; its pairs
+//!   are read once, and each conflict looked up among them spends one unit.
 //! - T1: the constraints of the merged elements join the receiving elements': a result of two or
 //!   more elements has every constraint of any of them, each once where T4 points it, as the
 //!   property T6 gives a property and an operation's parameter. One held inside a result's element
@@ -25,13 +26,14 @@
 //!
 //! Only results with two or more elements are read, the receiving package itself, the results'
 //! context, none of them. Each element referring to an element read, each pair of constraints
-//! compared, each characteristic and each step up from a constraint to its holders spends one unit
-//! of the evaluation's budget, and reaching its cap fails the evaluation. The answer is the same
-//! in whatever order the store holds things: C1's findings are sorted once every pair is compared.
+//! compared, each conflict looked up among the property C3's pairs, each characteristic and each
+//! step up from a constraint to its holders spends one unit of the evaluation's budget, and
+//! reaching its cap fails the evaluation. The answer is the same in whatever order the store holds
+//! things: C1's findings are sorted once every pair is compared.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use archforge_mof::Store;
+use archforge_mof::{Store, Uuid};
 
 use super::classifiers::conforms;
 use super::fields::{Unions, applied};
@@ -93,10 +95,14 @@ pub fn constraints(
             applied(store, Rule::ConstraintT1, &elements, &constrained, &scope, &mut placed, evaluation)?
         });
     }
+    // A pair the property C3 found already, matching constraints of matching properties, is
+    // reported once, as its finding (owner, 2026-12-02): its pairs are read once, and each
+    // conflict looked up among them spends one unit.
+    let found_by_c3: BTreeSet<[Uuid; 2]> =
+        evaluation.findings().iter().filter(|f| f.rule == Rule::PropertyC3.id()).filter_map(|f| <[Uuid; 2]>::try_from(&*f.subjects).ok()).collect();
     for (subjects, pair) in conflicts {
-        // A pair the property C3 found already, matching constraints of matching properties, is
-        // reported once, as its finding (owner, 2026-12-02).
-        if evaluation.findings().iter().any(|f| f.rule == Rule::PropertyC3.id() && *f.subjects == subjects) {
+        evaluation.spend(1)?;
+        if found_by_c3.contains(&subjects) {
             continue;
         }
         let paths: [Box<str>; 2] = pair.map(|c| path(store, c).into());

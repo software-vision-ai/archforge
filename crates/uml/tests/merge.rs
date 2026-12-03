@@ -4652,6 +4652,43 @@ fn a_pair_the_property_and_constraint_rules_both_find_is_reported_once() {
     }
 }
 
+/// The pair-once step reads property C3's pairs once and spends one unit a constraint conflict,
+/// whatever was found before it (AR-627, review): [`invariants`] with a constraint p on Sales's Port
+/// and q on Shared's, of one expression (one conflict, inv and rule) or of another (two), and a
+/// thousand earlier findings or none. A conflict property C3 found already is not reported again
+/// and still spends its unit; one another rule found is reported. The same in the reversed store
+/// order.
+#[test]
+fn the_pair_once_step_spends_one_unit_a_conflict_whatever_was_found_before() {
+    let ported = |second: &str, reversed| {
+        let mut st = invariants(reversed);
+        constrain(&mut st, 77, 14, "p", "a > 0", &[14]);
+        constrain(&mut st, 78, 24, "q", second, &[24]);
+        st
+    };
+    let run = |st: &Store, earlier: &[(Rule, [u8; 2])]| {
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        for &(rule, [a, b]) in earlier {
+            evaluation.find(rule, FindingStatus::Unresolved, Box::new([id(a), id(b)]), Box::new(["a".into(), "b".into()]));
+        }
+        let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+        constraints(st, &result, &mut evaluation).unwrap();
+        let c1 = evaluation.findings().iter().filter(|f| f.rule == Rule::ConstraintC1.id()).count();
+        drop(evaluation);
+        (c1, budget.spent())
+    };
+    let many: Vec<(Rule, [u8; 2])> = (0..1000).map(|i| (Rule::GeneralC6, [(i % 200) as u8, 201])).collect();
+    for reversed in [false, true] {
+        let (one, two) = (run(&ported("a > 0", reversed), &[]), run(&ported("a >= 0", reversed), &[]));
+        assert_eq!((one.0, two.0), (1, 2), "the conflicts found");
+        assert_eq!(two.1, one.1 + 1, "one more conflict, one more unit");
+        assert_eq!(run(&ported("a >= 0", reversed), &many), two, "earlier findings add no work");
+        assert_eq!(run(&ported("a >= 0", reversed), &[(Rule::PropertyC3, [77, 78])]), (1, two.1), "found already, reported once");
+        assert_eq!(run(&ported("a >= 0", reversed), &[(Rule::GeneralC6, [77, 78])]), two, "found by another rule, reported");
+    }
+}
+
 /// The package rules C1 and C2 leave associations out (owner, 2026-12-03): unnamed ones in the
 /// receiving and the merged package, two named alike and an association named like an association
 /// class refuse nothing, while an unnamed association class is still checked, as a class. The same
