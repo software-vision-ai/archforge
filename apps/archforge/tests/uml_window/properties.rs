@@ -2574,18 +2574,11 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
             "{theme:?}"
         );
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
-        // A merge reused takes no final visibility. Merging Shared would make Sales's dependency on
-        // Shared's CurrencyConverter a reference to a merged element, which the merge rules refuse
-        // (merge.general.C7), so that dependency goes first.
-        let s = h.state_mut().session.as_mut().unwrap();
-        let listed = s.execute("uml.relationship.list", &serde_json::json!({ "package": sales })).unwrap().value["relationships"].clone();
-        let on_class =
-            listed.as_array().unwrap().iter().find(|r| r["kind"] == "dependency" && r["supplier"] != shared.as_str()).unwrap()["id"].clone();
-        s.execute("element.remove", &serde_json::json!({ "ids": [on_class] })).unwrap();
-        let at = s.token();
+        // A merge reused takes no final visibility.
+        let at = h.state().session.as_ref().unwrap().token();
         let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
         let p = serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision });
-        s.execute("uml.package-merge.add", &p).unwrap();
+        h.state_mut().session.as_mut().unwrap().execute("uml.package-merge.add", &p).unwrap();
         select_dependency(&mut h, &d);
         let before = untouched(&h);
         open_review(&mut h);

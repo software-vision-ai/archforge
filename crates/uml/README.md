@@ -185,15 +185,15 @@ back to the receiving package; `C2`, the merged package holding the receiving on
 deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start and read from the package upward only that far,
 `bounded_path_up`; `MERGE_ROUTE_BYTES` the route, which keeps its first
 packages and the receiving package last and counts those left out as `omitted`); then every other merge rule is checked with
-the merge stored (AR-627, `merge::check` on a budget of its own, as a proposed edit): a known violation is refused as
-`Reason::MergeViolation` naming the rule and the elements of the first violation in the findings' order besides C5, a check
-that reaches the depth or work cap as `Reason::ResourceLimit` (`limits::Resource::word`, the value attempted and the cap),
-each rolled back with no undo step; its answer gives its id, both packages, `status` (`effective::Status::word`:
-`noViolations` or `notFullyVerified`), `total` and `findings`, the first `MERGE_PAGE` (100) in `findings::order`, each as
+the merge stored (AR-627, `merge::check` on a budget of its own, as the model stores it): none of these rules refuses an
+edit (owner, 2026-12-03), so a broken one, the merge's own or another merge's of the receiving package, is stored and
+answered; only a check that reaches the depth or work cap is refused, as `Reason::ResourceLimit`
+(`limits::Resource::word`, the value attempted and the cap), rolled back with no undo step; its answer gives its id, both
+packages, `status` (`effective::Status::word`: `noViolations`, `notFullyVerified` or `violations`), `total` and `findings`, the first `MERGE_PAGE` (100) in `findings::order`, each as
 `Finding::json` without `inspected`, the revision the call makes being named by no token yet; a merge of the two packages in that order already, matched as an import is (`matches::Kind::PackageMerge`, each
 candidate's `detail` its `status`; AR-611), is reused rather than repeated once every check a new one meets has passed, with
 `existing`, `selected`, `choiceRequired`, `created` and `Reason::StaleChoice` as for an import, a merge selected or added
-answered as above besides, a merge reused checked as the stored model it is, its known violation its status `violations`; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
+answered as above besides; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
 the receiving package to the merged one, dashed to an open arrow labelled «merge», its keyword before its stereotypes and
 never translated, with no name; `uml.package-merge.set` (AR-611) changes a merge in place, keeping its id: either package,
 each left out kept, only on the `expected_revision` read, a new receiving package holding it in the old one's place, its
@@ -202,7 +202,7 @@ the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, u
 `relationship`, until a change mends it; a loaded merge's end that stays and is no package of the model is refused under
 `relationship`, as an import's is; a move onto the two packages another merge joins the same way is refused as
 `Reason::ConnectionExists` with `relationship` `"package merge"`; every other merge rule is checked with the change made, a
-change of nothing too, refused as for `.add`; it answers as `.add` does for a merge added, without
+change of nothing too, answered as for `.add`, only a check past its limits refused; it answers as `.add` does for a merge added, without
 `outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, which no command
 rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml.relationship.list` given a `package` lists its merges
 either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a

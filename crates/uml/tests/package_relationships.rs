@@ -1805,30 +1805,56 @@ fn change_refused(s: &mut S, m: &str, fields: Json, key: &str) -> (Option<Reason
     (error.reason, error.message)
 }
 
-/// Every merge rule is checked as a merge is added or changed (AR-627): one that breaks a rule
-/// about what the packages hold, Shared's Order's id static and Sales's not, is refused as a merge
-/// violation naming the rule and the two attributes by their paths, the message starting with the
-/// rule and its clause; nothing is stored and no undo step is recorded. Changing a merge onto Shared
-/// is refused alike, under the parameter that moved. Without the difference both are made. With
-/// two violations, the first in the findings' order is named and the two are counted.
+/// The status, total and property C1 findings of a merge's answer `out`, each finding by its
+/// status and paths.
+fn broken(out: &Json) -> (&Json, &Json, Vec<(&Json, &Json)>) {
+    let findings = out["findings"].as_array().unwrap().iter();
+    let c1 = findings.filter(|f| f["rule"] == "merge.property.C1").map(|f| (&f["status"], &f["paths"])).collect();
+    (&out["status"], &out["total"], c1)
+}
+
+/// A merge that breaks a merge rule is stored, never refused (owner, 2026-12-03, AR-627): Shared's
+/// Order's id static and Sales's not break the property C1, so the merge is added as one undo step,
+/// answering `violations` with the finding, which names the two attributes by their paths, and C5
+/// following it; undo takes it away. Changing a merge onto Shared, or changing nothing of it then,
+/// is answered alike. Without the difference both answer no violations.
 #[test]
-fn a_known_merge_violation_is_refused_naming_the_rule_and_the_elements_with_nothing_recorded() {
-    let id = violation("merge.property.C1", &["Model::Sales::Order::id", "Model::Shared::Order::id"]);
+fn a_merge_that_breaks_a_rule_is_stored_answering_violations_with_its_findings() {
+    let id = (json!("violation"), json!(["Model::Sales::Order::id", "Model::Shared::Order::id"]));
+    let expected = (&json!("violations"), &json!(2), vec![(&id.0, &id.1)]);
     let (mut s, [sales, shared, billing]) = orders(&["id"]);
-    let (reason, message) = merge_refused(&mut s, &sales, &shared);
-    assert_eq!(reason, id, "{message}");
-    assert!(message.starts_with("merge.property.C1: the merge would break UML 2.5.1 §12.2.3.6 C1 at Model::Sales::Order::id, "), "{message}");
-    assert!(!message.contains("known violations"), "one violation is not counted: {message}");
+    let before = snapshot(&s);
+    let out = s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value;
+    assert_eq!(broken(&out), expected, "{out}");
+    assert_eq!(out["outcome"], "created", "{out}");
+    assert_eq!(s.undo_label(), Some("Add package merge"), "stored as one undo step");
+    s.undo().unwrap();
+    assert_eq!(snapshot(&s), before, "undo takes it away");
     let m = merge(&mut s, &sales, &billing);
-    assert_eq!(change_refused(&mut s, &m, json!({ "merged_package": shared }), "merged_package").0, id);
+    let changed = s.execute("uml.package-merge.set", &change(&s, &m, json!({ "merged_package": shared }))).unwrap().value;
+    assert_eq!(broken(&changed), expected, "{changed}");
+    let label = s.undo_label().map(str::to_string);
+    let same = s.execute("uml.package-merge.set", &change(&s, &m, json!({}))).unwrap().value;
+    assert_eq!((broken(&same), s.undo_label().map(str::to_string)), (expected, label), "a change of nothing: no undo step");
     let (mut s, [sales, shared, billing]) = orders(&[]);
     let m = merge(&mut s, &sales, &billing);
     let p = change(&s, &m, json!({ "merged_package": shared }));
     assert_eq!(s.execute("uml.package-merge.set", &p).unwrap().value["status"], "noViolations", "{p}");
-    let (mut s, [sales, shared, _]) = orders(&["id", "code"]);
-    let (reason, message) = merge_refused(&mut s, &sales, &shared);
-    assert_eq!(reason, violation("merge.property.C1", &["Model::Sales::Order::code", "Model::Shared::Order::code"]), "{message}");
-    assert!(message.ends_with(" (2 known violations in all)"), "the first in order is named, the others counted: {message}");
+}
+
+/// A merge that a broken merge of the same receiving package stands beside is stored too (owner,
+/// 2026-12-03, AR-627): with Sales merging Shared stored, breaking the property C1, Sales merging
+/// Billing, which breaks nothing itself, is added as one undo step, answering `violations` with the
+/// stored merge's finding, since the check covers every merge of the receiving package.
+#[test]
+fn a_stored_merge_in_violation_does_not_stop_another_merge_of_its_package() {
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap();
+    let out = s.execute("uml.package-merge.add", &merging(&s, &sales, &billing)).unwrap().value;
+    let id = (json!("violation"), json!(["Model::Sales::Order::id", "Model::Shared::Order::id"]));
+    assert_eq!((broken(&out).0, broken(&out).2), (&json!("violations"), vec![(&id.0, &id.1)]), "{out}");
+    assert_eq!((&out["outcome"], &out["merged_package"]), (&json!("created"), &json!(billing)), "{out}");
+    assert_eq!(s.undo_label(), Some("Add package merge"), "stored as one undo step");
 }
 
 /// A merge whose rules leave checks unresolved is stored, not fully verified (AR-627): a hundred

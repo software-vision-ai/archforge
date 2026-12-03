@@ -890,14 +890,13 @@ impl From<&str> for Named {
 pub struct MergeViolation {
     /// The merge rule broken, by its id, as `"merge.general.C1"`.
     pub rule: &'static str,
-    /// The packages or elements that show it, each by its path: for a cycle of merges the shortest
-    /// one the new merge would close, from the receiving package back to it; for a package that
-    /// holds the other, the receiving package and the merged one; for a rule about what the
-    /// packages hold, the elements its finding names, in its order (AR-627). A path too long is cut
-    /// at its start, and a route too long keeps its first entries and its last, so what a refusal
-    /// carries stays bounded.
+    /// The packages that show it, each by its path, the receiving package first: for a cycle of
+    /// merges the shortest one the new merge would close, back to the receiving package; for a
+    /// package that holds the other, the receiving package and the merged one. A path too long is
+    /// cut at its start, and a route too long keeps its first packages and its last, the receiving
+    /// package, so what a refusal carries stays bounded.
     pub route: Box<[Box<str>]>,
-    /// How many entries of the route were left out before its last one; none for a whole route.
+    /// How many packages of the route were left out before its last one; none for a whole route.
     pub omitted: usize,
 }
 

@@ -867,13 +867,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   by name and metatype (`merge.package.C1`–`T2`; an association, usually unnamed, needs no name
   there, while an association class does, as a class), the general rules `C4`–`C8` and `T1`–`T13`,
   and the class, property, association, operation, enumeration and constraint rules, with
-  `merge.integrity.dangling-type` for a type that refers to nothing. A known violation refuses the
-  merge under `merged_package`, typed `MergeViolation` with its `rule` and, under `route`, the
-  paths of the elements its finding names, each bounded as above; the message starts with the
-  rule's id and names its clause and the elements,
-  `merge.property.C1: the merge would break UML 2.5.1 §12.2.3.6 C1 at Model::Sales::Order::id, Model::Shared::Order::id`,
-  and says how many known violations there are in all when there are more; the first in the
-  findings' order (below) is the one named. A check that reaches its limits, more than 256 levels
+  `merge.integrity.dangling-type` for a type that refers to nothing. None of these rules refuses a
+  merge: one that breaks a rule, or that stands beside a merge of the same package that breaks one
+  already, is stored, and its answer says so (`status` `violations`, with the findings), so you
+  can mend it with later edits. A check that reaches its limits, more than 256 levels
   of ownership or nesting or more than 2,000,000 units of rule work, refuses the merge typed
   `ResourceLimit`, with the `resource`, `depth` or `work`, the value the check would have
   `attempted` and the `cap`: a merge is never stored unchecked, and trying again reaches the same
@@ -881,9 +878,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the new merge is selected and is one undo step. It answers the merge's `id`, `receiving_package`,
   `merged_package`, its `status`, the `total` of its findings and `findings`, the first page of
   at most 100 of them in the findings' order: by their first path, then by their `subjects`.
-  `status` is `noViolations` when every rule could be evaluated and holds, and
-  `notFullyVerified` when one could not, as a constraint's text, which is never evaluated, leaves
-  `merge.constraint.C1` or `merge.property.C3` unresolved; the merge is stored either way. Each
+  The check covers all the receiving package's merges, so a violation of another of its merges is
+  among them. `status` is `noViolations` when every rule could be evaluated and holds,
+  `violations` when one is broken, and `notFullyVerified` when none is broken but one could not be
+  evaluated, as a constraint's text, which is never evaluated, leaves `merge.constraint.C1` or
+  `merge.property.C3` unresolved; the merge is stored in every case. Each
   finding has its `rule`, its `status` (`violation`, `unresolved` or `diagnostic`), `subjects`,
   the ids of what it is about, and their `paths`; `merge.general.C5` names the receiving package's
   merges, following the worst other finding. A pair of constraints two rules find, matching
@@ -891,8 +890,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   that already makes the receiving package merge the merged package is reused, never repeated, as
   an import is, once every check a new merge meets has passed: with one, it is returned and
   selected (`"selected"`), with nothing changed and no undo step, its rules checked as the project
-  holds them, so a known violation there is its `status`, `violations`, with its findings, never a
-  refusal; with several, as a project from
+  holds them; with several, as a project from
   an earlier version may hold, nothing changes and `id` is null (`"choiceRequired"`), so call again
   with `existing` set to the id of the candidate to use; with none, the merge is added
   (`"created"`). Every result keeps the fields above and adds `outcome` and `candidates`, each
@@ -908,7 +906,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   It needs `expected_revision` likewise, and the merge as changed is checked as a new one is,
   the merge itself not counted in the cycle it would close: turning it the other way round is
   allowed. Every other merge rule is then checked with the change made, a change of nothing too,
-  refused as for a merge added (`MergeViolation`, `ResourceLimit`). A refusal names the parameter
+  and answered as for a merge added: a broken one is in `status` and `findings`, never a refusal,
+  and only a check past its limits is refused (`ResourceLimit`). A refusal names the parameter
   of the end that moved, or `relationship` when none did,
   so a merge a project holds that breaks `merge.general.C1`, `C2` or `C3` is refused until a
   change mends it. An end that stays and is no package of the model is refused under
@@ -917,13 +916,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   typed as `package merge`, by its packages as its line runs, Sales → Shared. It answers as
   `uml_package_merge_add` does for a merge added, without `outcome` and `candidates`; its lines
   follow its ends as an import's do, and a change of nothing adds no undo step.
-  In short, both answer a merge stored with `status` `noViolations` or `notFullyVerified`
-  (`violations` only for a merge `uml_package_merge_add` reuses as the project holds it), and
-  refuse, with nothing changed: a stale or missing `expected_revision` as `StaleRevision`; a wrong
-  end as `WrongEnd`; a package merging itself as `Itself`; a broken merge rule as
-  `MergeViolation`, `merge.general.C1`–`C3` naming packages and every other rule naming elements;
-  a check past its limits as `ResourceLimit`; a merge moved onto another's packages as
-  `ConnectionExists`; and a stale `existing` as `StaleChoice`.
+  In short, both answer a merge stored with `status` `noViolations`, `notFullyVerified` or
+  `violations`, and refuse, with nothing changed: a stale or missing `expected_revision` as
+  `StaleRevision`; a wrong end as `WrongEnd`; a package merging itself as `Itself`; a cycle of
+  merges or a package holding the other (`merge.general.C1`–`C3`) as `MergeViolation`, naming the
+  packages; a check past its limits as `ResourceLimit`; a merge moved onto another's packages as
+  `ConnectionExists`; and a stale `existing` as `StaleChoice`. No other merge rule refuses.
   `uml_relationship_list` given `package` lists its merges too, those it holds and those of it,
   each with its `kind` `package_merge`, `receiving`, `merged` and `status`: `notFullyVerified`,
   or `violations` for a merge a project holds that breaks `merge.general.C1`, `C2` or `C3`.

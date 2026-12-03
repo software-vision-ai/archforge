@@ -862,10 +862,7 @@ fn a_package_lists_its_dependencies_either_way_with_their_ends_beside_its_import
     }
     let p = json!({ "importing_package": orders, "imported_package": archive, "visibility": "public", "expected_revision": token(&s) });
     let import = run(&mut s, "uml.package-import.add", p);
-    // Merging Operations would make Orders' dependencies into it references to merged elements,
-    // which the merge rules refuse (merge.general.C7): Orders merges a package of its own.
-    let common = run(&mut s, "uml.package.add", json!({ "name": "Common" }));
-    let p = json!({ "receiving_package": orders, "merged_package": common, "expected_revision": token(&s) });
+    let p = json!({ "receiving_package": orders, "merged_package": operations, "expected_revision": token(&s) });
     let merge = run(&mut s, "uml.package-merge.add", p);
     let list = |s: &mut S, p: Json| s.execute("uml.relationship.list", &p).unwrap().value["relationships"].as_array().unwrap().clone();
     let listed = list(&mut s, json!({ "package": orders }));
