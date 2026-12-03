@@ -175,8 +175,7 @@ whose `existing` names that one, an import by its packages as its line runs; an 
 model refused whatever the change, the visibility alone or nothing included, and a stored visibility no import's
 refused while it is kept; `uml.relationship.list` takes a `package` instead of a `class`, its
 imports either way and its dependencies, an import described as `package_import` with its packages and visibility;
-`uml.package-merge.add` (AR-610, `package_relationships::{MERGE_CYCLE, MERGE_ANCESTOR, MERGE_DESCENDANT,
-UNCHECKED_MERGE_RULES}`): a package merges another package of the model, only on the `expected_revision` read; the
+`uml.package-merge.add` (AR-610, `package_relationships::{MERGE_CYCLE, MERGE_ANCESTOR, MERGE_DESCENDANT}`): a package merges another package of the model, only on the `expected_revision` read; the
 PackageMerge is held by the receiving package (`Package::packageMerge`), selected, one undo step; its ends are checked as an
 import's (`relations::model_end`), a package merging itself refused as `Reason::Itself`, and the merge rules about the two
 packages alone refuse it as `Reason::MergeViolation`, under `merged_package`, naming the rule and the packages by their paths:
@@ -212,8 +211,9 @@ never retargeting one, while a package handed up keeps its merges, each counted 
 import or a package merge converted to one of the other two (`target_kind`, `convert::TARGET_KINDS`), direction kept, the end
 drawn from owning the result; the same kind refused as `Reason::SameKind`, a classifier end for an import or a merge as
 `Reason::WrongEnd` of the new kind, an import's visibility left out as `Reason::VisibilityNeeded` and one given for another
-kind refused, a merge checked by `package_relationships::merge_problem` and otherwise `notFullyVerified` with
-`package_relationships::unchecked_finding`; it answers the `ends` with their old and new roles, the `final` fields, the
+kind refused, a merge checked by `package_relationships::merge_problem` and then by every merge rule over its receiving
+package's merges, the conversion tried in the store and taken back (`convert::tried`, AR-871), answered as
+`uml.package-merge.add` answers (`package_relationships::{validated, merge_validation}`), a new merge named by the nil id; it answers the `ends` with their old and new roles, the `final` fields, the
 fields `removed` with their values, the `losses` by code and fixed sentence, the `validation`, and a `token` of the
 history, the revision, the preview's own number and `convert::digest` of the rest, which applying it recomputes; and its `appearances` (AR-709,
 `convert::appearance`, which also takes the survivor 402-K3 chooses, and `convert::appearances_json`): per diagram with its
@@ -235,8 +235,9 @@ values, the `requested` ones a new one would take, the `final` ones starting fro
 checked first, one of another history or whose digest is not the recomputed one's refused as `Reason::ReviewRequired`;
 the new relationship made with a fresh id through `relations::new_dependency`, `package_relationships::new_import` or
 `new_merge` (which `.add` makes its own with too), the original's comments, references, stereotype applications and lines
-moved onto it, and the original removed through `commands::remove_elements`, in one undo step, the new one selected and
-`mapping` giving the old id and the new; a preview that reuses a survivor (AR-714) writes its final values to the survivor and
+moved onto it, and the original removed through `commands::remove_elements` (`convert::convert`, which the preview tries
+too), in one undo step, the new one selected and `mapping` giving the old id and the new, with its `validation` checked as
+stored (AR-871); a preview that reuses a survivor (AR-714) writes its final values to the survivor and
 moves the same onto it, joining what it holds already, the original's line taking the survivor's beside it, and maps the old id
 to the survivor's;
 the token applied once (AR-713): each preview's number given and kept with its digest, and each token applied kept

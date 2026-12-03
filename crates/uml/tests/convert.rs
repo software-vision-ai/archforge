@@ -2,7 +2,7 @@
 //! among a dependency, a package import and a package merge, with the ends' roles kept in their
 //! direction, the final fields, the fields removed with their values and the losses in fixed
 //! sentences; a classifier end refused for an import and a merge, an import's visibility needed and
-//! never assumed, the same kind refused, the merge rules refused and the rest not fully verified;
+//! never assumed, the same kind refused, the merge rules about the two packages refused;
 //! a damaged document's relationship on one package refused; the token's parts; and nothing
 //! changed by any preview, refused or not, with no undo step. And the lines (AR-709): the
 //! original's kept with its route and style, a label the new kind has kept and one it has not
@@ -31,7 +31,10 @@
 //! opened again knowing none; a token without a preview's parts refused as PreviewTokenMissing; and
 //! a preview number never given, given for another preview, older than the last 64 previews or
 //! forgotten as applied, refused as PreviewUnverifiable and never applied, as is a spent number
-//! with another digest, never answered with that number's ids.
+//! with another digest, never answered with that number's ids. And a merge's other rules (AR-871):
+//! a conversion into a merge previewed and applied with violations, not fully verified or none, as
+//! adding the merge answers, the merge it makes named by the nil id until applied; a merge stored
+//! in violation beside it stopping nothing; a check that reaches a limit refused.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
@@ -209,8 +212,8 @@ fn losses(out: &Json) -> Vec<&str> {
 /// the end drawn from owning the result, with its final fields, the fields removed with their values and the losses in fixed sentences: a
 /// dependency's name and its own visibility, public as every new one is, are removed; an import's visibility, and with
 /// it the availability of its members and, for a public one only, their passing on; a merge's
-/// contribution, with no member deleted. A dependency and an import meet every rule checked; a
-/// merge is not fully verified, naming the rules unchecked. Nothing changes.
+/// contribution, with no member deleted. A dependency and an import meet every rule checked, and
+/// a merge of two empty packages breaks none and leaves none unresolved. Nothing changes.
 #[test]
 fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     let (mut s, m) = lone(|m| &m.dependency);
@@ -219,14 +222,6 @@ fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     let [dependency, import, merge] = [["client", "supplier"], ["importing_package", "imported_package"], ["receiving_package", "merged_package"]];
     let name_removed = json!([{ "field": "name", "value": "Pricing lookup" }, { "field": "visibility", "value": "public" }]);
     let visibility_removed = json!([{ "field": "visibility", "value": "public" }]);
-    let unverified = |out: &Json| {
-        let v = &out["validation"];
-        assert_eq!((v["status"].as_str(), v["total"].as_u64()), (Some("notFullyVerified"), Some(1)), "{out}");
-        let f = &v["findings"][0];
-        assert_eq!((f["rule"].as_str(), f["status"].as_str()), (Some("merge.unchecked"), Some("unresolved")));
-        assert_eq!((f["subjects"].clone(), f["paths"].clone()), (json!([sales, shared]), json!(["Model::Sales", "Model::Shared"])));
-        assert!(!f["unchecked"].as_array().unwrap().is_empty());
-    };
     let clean = json!({ "status": "noViolations", "total": 0, "findings": [] });
 
     let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_import", "visibility": "private" }));
@@ -240,7 +235,7 @@ fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
     assert_eq!(ends(&out), roles(dependency, merge));
     assert_eq!((out["final"].clone(), out["removed"].clone(), losses(&out)), (json!({ "owner": sales }), name_removed, vec![]));
-    unverified(&out);
+    assert_eq!(out["validation"], clean);
 
     let new_dependency = json!({ "owner": sales, "name": "", "name_expression": null, "visibility": "public" });
     let (mut s, m) = lone(|m| &m.import);
@@ -254,7 +249,7 @@ fn each_of_the_six_directions_keeps_the_direction_and_says_what_is_lost() {
     let out = preview(&mut s, &m.import, json!({ "target_kind": "package_merge" }));
     assert_eq!(ends(&out), roles(import, merge));
     assert_eq!((out["removed"].clone(), losses(&out)), (visibility_removed, vec!["importAvailability", "importReexport"]));
-    unverified(&out);
+    assert_eq!(out["validation"], clean);
 
     // A private import passes nothing on, so it loses no passing on.
     let out = preview(&mut s, &m.private, json!({ "target_kind": "dependency" }));
@@ -349,6 +344,127 @@ fn the_merge_rules_refuse_a_conversion_to_a_merge() {
         assert_eq!(key.as_deref(), Some("target_kind"), "{rule}");
         assert!(matches!(reason, Some(Reason::MergeViolation(v)) if v.rule == rule), "{rule}: {message}");
     }
+}
+
+/// The id a preview names the merge a conversion makes by, which has none until it is applied.
+const UNMADE: &str = "00000000-0000-0000-0000-000000000000";
+
+/// The validation in a merge's answer `out`: its status, total and first page of findings.
+fn validation_of(out: &Json) -> Json {
+    json!({ "status": out["status"], "total": out["total"], "findings": out["findings"] })
+}
+
+/// A session with the packages Sales and Shared, each holding a class Order with the attribute id
+/// typed Integer, Shared's with the further fields `shared`, and the dependency Sales → Shared;
+/// their ids. Its ids are the same in every session made so.
+fn orders(shared: Json) -> (S, [String; 3]) {
+    let mut s = session();
+    let [sales, shared_id] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (package, more) in [(&sales, json!({})), (&shared_id, shared)] {
+        let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        let mut p = json!({ "class": order, "name": "id", "type": "Integer" });
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run(&mut s, "uml.attribute.add", p);
+    }
+    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": sales, "supplier": shared_id }));
+    (s, [sales, shared_id, dependency])
+}
+
+/// What `uml.package-merge.add` answers for Sales merging Shared in [`orders`] made with `shared`,
+/// without the dependency: the validation, the merge named by `id`.
+fn as_added(shared: Json, id: &str) -> String {
+    let (mut s, [sales, shared, dependency]) = orders(shared);
+    remove(&mut s, &[&dependency]);
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": token(&s) });
+    let out = s.execute("uml.package-merge.add", &p).unwrap().value;
+    validation_of(&out).to_string().replace(out["id"].as_str().unwrap(), id)
+}
+
+/// A conversion into a merge that breaks a merge rule is never refused (owner, 2026-12-03, AR-871):
+/// Shared's Order's id static and Sales's not break the property C1, so the preview answers
+/// `violations` with C5 and C1, naming the merge it makes by the nil id; applied, it answers the
+/// same with the merge's id, as `uml.package-merge.add` answers for the same merge, in one undo step
+/// that, undone, gives the model back exactly. Without the difference both answer no violations;
+/// with Shared's id untyped, C6 and C5 are unresolved and both answer not fully verified.
+#[test]
+fn a_conversion_into_a_merge_answers_its_merge_check_as_adding_the_merge_does() {
+    let broken = json!({ "static": true });
+    let (mut s, [_, _, dependency]) = orders(broken.clone());
+    let before = state(&s);
+    let previewed = preview(&mut s, &dependency, to("package_merge"));
+    let v = &previewed["validation"];
+    assert_eq!((&v["status"], &v["total"]), (&json!("violations"), &json!(2)), "{v}");
+    let rules: Vec<&Json> = v["findings"].as_array().unwrap().iter().map(|f| &f["rule"]).collect();
+    assert_eq!(rules, [&json!("merge.general.C5"), &json!("merge.property.C1")], "{v}");
+    assert_eq!(v["findings"][0]["subjects"], json!([UNMADE]), "the merge it makes, by the nil id");
+    assert_eq!(v["findings"][1]["paths"], json!(["Model::Sales::Order::id", "Model::Shared::Order::id"]));
+    let applied = apply(&mut s, &dependency, to("package_merge"));
+    let new = applied["id"].as_str().unwrap();
+    assert_eq!(applied["validation"].to_string(), v.to_string().replace(UNMADE, new), "applied as previewed");
+    assert_eq!(applied["validation"].to_string(), as_added(broken, new), "as adding the merge answers");
+    assert_eq!(s.undo_label(), Some("Apply relationship conversion"), "one undo step");
+    step(&mut s, "edit.undo");
+    assert_eq!(state(&s), before, "undone, the model as it was");
+    for (shared, status, total) in [(json!({}), "noViolations", 0), (json!({ "type": "" }), "notFullyVerified", 2)] {
+        let (mut s, [_, _, dependency]) = orders(shared.clone());
+        let previewed = preview(&mut s, &dependency, to("package_merge"));
+        assert_eq!((&previewed["validation"]["status"], &previewed["validation"]["total"]), (&json!(status), &json!(total)), "{shared}");
+        let applied = apply(&mut s, &dependency, to("package_merge"));
+        let new = applied["id"].as_str().unwrap();
+        assert_eq!(applied["validation"].to_string(), previewed["validation"].to_string().replace(UNMADE, new), "{shared}");
+        assert_eq!(applied["validation"].to_string(), as_added(shared.clone(), new), "{shared}");
+    }
+}
+
+/// A merge stored in violation does not stop a conversion of its receiving package (owner,
+/// 2026-12-03, AR-871): with Sales merging Shared stored, breaking the property C1, a dependency
+/// Sales → Billing converted to a merge is previewed and applied answering `violations` with the
+/// stored merge's finding, C5 naming both merges. The dependency Sales → Shared, converted, reuses
+/// the stored merge, named in the findings by its own id.
+#[test]
+fn a_merge_in_violation_does_not_stop_a_conversion_beside_it() {
+    let (mut s, [sales, shared, dependency]) = orders(json!({ "static": true }));
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": token(&s) });
+    let stored = run(&mut s, "uml.package-merge.add", p);
+    let reused = preview(&mut s, &dependency, to("package_merge"));
+    assert_eq!(reused["survivor"]["id"], json!(stored), "{reused}");
+    let v = &reused["validation"];
+    assert_eq!((&v["status"], &v["findings"][0]["subjects"]), (&json!("violations"), &json!([stored])), "the survivor by its id: {v}");
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let other = run(&mut s, "uml.dependency.add", json!({ "client": sales, "supplier": billing }));
+    let previewed = preview(&mut s, &other, to("package_merge"));
+    let c1 = |v: &Json| v["findings"].as_array().unwrap().iter().find(|f| f["rule"] == "merge.property.C1").map(|f| f["paths"].clone());
+    let v = &previewed["validation"];
+    assert_eq!((&v["status"], c1(v)), (&json!("violations"), Some(json!(["Model::Sales::Order::id", "Model::Shared::Order::id"]))), "{v}");
+    assert_eq!(v["findings"][0]["subjects"], json!([stored, UNMADE]), "C5 names both merges: {v}");
+    let applied = apply(&mut s, &other, to("package_merge"));
+    let new = applied["id"].as_str().unwrap();
+    assert_eq!(applied["validation"].to_string(), v.to_string().replace(UNMADE, new), "applied as previewed");
+    assert_eq!(s.undo_label(), Some("Apply relationship conversion"), "applied as one undo step");
+}
+
+/// A conversion into a merge whose check reaches a limit is refused, typed as the limit, under
+/// `target_kind`, as adding the merge is (AR-871): a receiving package nested 258 deep passes the
+/// 256 levels a check enters. Nothing changes and no undo step is kept.
+#[test]
+fn a_conversion_whose_merge_check_reaches_a_limit_is_refused() {
+    let mut s = session();
+    let [shared, top] = ["Shared", "L0"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    // Faster than a command each: the levels below L0 built in the store, as a loaded project holds them.
+    let mut st = read_back(&s);
+    let mut deep = obj(&st, &top);
+    for level in 1..258 {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.set(p, named_element::NAME, Value::str(&format!("L{level}"))).unwrap();
+        st.push(deep, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        deep = p;
+    }
+    let deep = st.uuid(deep).unwrap().to_string();
+    let mut s = over(st);
+    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": deep, "supplier": shared }));
+    let (key, reason, message) = refused(&mut s, &dependency, to("package_merge"));
+    let limit = archforge_engine::ResourceLimit { resource: "depth", attempted: 257, cap: 256 };
+    assert_eq!((key.as_deref(), reason), (Some("target_kind"), Some(Reason::ResourceLimit(Box::new(limit)))), "{message}");
 }
 
 /// The token is the history and the revision the preview read, the preview's own number and a
@@ -929,8 +1045,8 @@ fn an_existing_private_import_stays_private_unless_a_final_visibility_changes_it
 }
 
 /// The survivor offered through the query reaches the lines (its line beside the kept one removed,
-/// a diagram of it alone left as it is), the comments (its own first) and a merge's validation (the
-/// merge reused named first, as adding it answers).
+/// a diagram of it alone left as it is), the comments (its own first) and a merge's validation (its
+/// receiving package's merges checked, as adding the merge again answers).
 #[test]
 fn the_survivor_offered_reaches_the_lines_the_comments_and_the_validation() {
     let (mut s, m) = model();
@@ -944,7 +1060,10 @@ fn the_survivor_offered_reaches_the_lines_the_comments_and_the_validation() {
     assert_eq!(rows[2], ("Shared overview".into(), json!(d.alone), Json::Null, json!([]), 1, 1));
     assert_eq!((out["comments"][0]["body"].as_str(), out["comments"][0]["from"].as_str()), (Some("Looked up nightly"), Some("survivor")));
     let out = preview(&mut s, &m.dependency, json!({ "target_kind": "package_merge" }));
-    assert_eq!(out["validation"]["findings"][0]["subjects"], json!([m.merge, m.sales, m.shared]), "the merge reused named first");
+    let p = json!({ "receiving_package": m.sales, "merged_package": m.shared, "expected_revision": token(&s) });
+    let again = s.execute("uml.package-merge.add", &p).unwrap().value;
+    assert_eq!(again["outcome"], "selected", "{again}");
+    assert_eq!(out["validation"], validation_of(&again), "as adding it again answers");
 }
 
 /// Applies the conversion of `relationship` with the parameters `more` on the token a preview of it
