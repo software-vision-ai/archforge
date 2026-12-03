@@ -18,6 +18,21 @@ pub enum Resource {
     Work,
 }
 
+impl Resource {
+    /// The resource as a refusal names it ([`archforge_engine::ResourceLimit`]): `depth` or `work`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Resource::Depth => DEPTH,
+            Resource::Work => WORK,
+        }
+    }
+}
+
+/// [`Resource::Depth`] as a refusal names it.
+pub const DEPTH: &str = "depth";
+/// [`Resource::Work`] as a refusal names it.
+pub const WORK: &str = "work";
+
 /// A limit reached: the resource, the value the request would have reached and the cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LimitReached {

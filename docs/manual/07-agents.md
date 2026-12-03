@@ -862,21 +862,40 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   holds the merged one, however deep. A refusal stays short however long the cycle: a path longer
   than 256 bytes keeps its end, the package's own name, after `…`, and a route longer than about
   2 KB keeps its first packages and the receiving package last, saying `… and N more packages`
-  before it. Each refusal changes nothing and adds no undo step. The
-  receiving package holds the merge; the new merge is selected and is one undo step. It answers the
-  merge's `id`, `receiving_package`, `merged_package`, its `status`, the `total` of its findings
-  and the `findings` themselves. The rules about what the two packages hold are not checked yet,
-  so `status` is always `notFullyVerified`, never a clean result, and the one finding, `rule`
-  `merge.unchecked` with `status` `unresolved`, names those rule groups under `unchecked`, with
-  the ids of the merge and its two packages under `subjects` and their paths under `paths`. A merge
+  before it. Then every other merge rule is checked over the receiving package's merges with the
+  new one among them, in one fixed order, `merge.general.C5` last: what the packages hold matched
+  by name and metatype (`merge.package.C1`–`T2`; an association, usually unnamed, needs no name
+  there, while an association class does, as a class), the general rules `C4`–`C8` and `T1`–`T13`,
+  and the class, property, association, operation, enumeration and constraint rules, with
+  `merge.integrity.dangling-type` for a type that refers to nothing. None of these rules refuses a
+  merge: one that breaks a rule, or that stands beside a merge of the same package that breaks one
+  already, is stored, and its answer says so (`status` `violations`, with the findings), so you
+  can mend it with later edits. A check that reaches its limits, more than 256 levels
+  of ownership or nesting or more than 2,000,000 units of rule work, refuses the merge typed
+  `ResourceLimit`, with the `resource`, `depth` or `work`, the value the check would have
+  `attempted` and the `cap`: a merge is never stored unchecked, and trying again reaches the same
+  cap. Each refusal changes nothing and adds no undo step. The receiving package holds the merge;
+  the new merge is selected and is one undo step. It answers the merge's `id`, `receiving_package`,
+  `merged_package`, its `status`, the `total` of its findings and `findings`, the first page of
+  at most 100 of them in the findings' order: by their first path, then by their `subjects`.
+  The check covers all the receiving package's merges, so a violation of another of its merges is
+  among them. `status` is `noViolations` when every rule could be evaluated and holds,
+  `violations` when one is broken, and `notFullyVerified` when none is broken but one could not be
+  evaluated, as a constraint's text, which is never evaluated, leaves `merge.constraint.C1` or
+  `merge.property.C3` unresolved; the merge is stored in every case. Each
+  finding has its `rule`, its `status` (`violation`, `unresolved` or `diagnostic`), `subjects`,
+  the ids of what it is about, and their `paths`; `merge.general.C5` names the receiving package's
+  merges, following the worst other finding. A pair of constraints two rules find, matching
+  constraints of matching attributes, is listed once, as `merge.property.C3`'s. A merge
   that already makes the receiving package merge the merged package is reused, never repeated, as
   an import is, once every check a new merge meets has passed: with one, it is returned and
-  selected (`"selected"`), with nothing changed and no undo step; with several, as a project from
+  selected (`"selected"`), with nothing changed and no undo step, its rules checked as the project
+  holds them; with several, as a project from
   an earlier version may hold, nothing changes and `id` is null (`"choiceRequired"`), so call again
   with `existing` set to the id of the candidate to use; with none, the merge is added
   (`"created"`). Every result keeps the fields above and adds `outcome` and `candidates`, each
   candidate with its `id`, `name` (empty), `receiving_package`, `merged_package` and its `detail`,
-  the merge's current `status`. An `existing` that was removed or changed since, or never joined
+  the merge's stored `status`, as `uml_relationship_list` gives it. An `existing` that was removed or changed since, or never joined
   the two, is refused under `existing`, naming the ids of those that join them now. The merge
   commands take no diagram yet. Show it on a UML structure
   diagram with `diagram_connect`, from the receiving package's node to the merged package's, or
@@ -886,7 +905,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `receiving_package`, which then holds it instead, and its `merged_package`, each left out kept.
   It needs `expected_revision` likewise, and the merge as changed is checked as a new one is,
   the merge itself not counted in the cycle it would close: turning it the other way round is
-  allowed. A refusal names the parameter of the end that moved, or `relationship` when none did,
+  allowed. Every other merge rule is then checked with the change made, a change of nothing too,
+  and answered as for a merge added: a broken one is in `status` and `findings`, never a refusal,
+  and only a check past its limits is refused (`ResourceLimit`). A refusal names the parameter
+  of the end that moved, or `relationship` when none did,
   so a merge a project holds that breaks `merge.general.C1`, `C2` or `C3` is refused until a
   change mends it. An end that stays and is no package of the model is refused under
   `relationship` until that end is given as well. Moving it onto the two packages another merge
@@ -894,6 +916,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   typed as `package merge`, by its packages as its line runs, Sales → Shared. It answers as
   `uml_package_merge_add` does for a merge added, without `outcome` and `candidates`; its lines
   follow its ends as an import's do, and a change of nothing adds no undo step.
+  In short, both answer a merge stored with `status` `noViolations`, `notFullyVerified` or
+  `violations`, and refuse, with nothing changed: a stale or missing `expected_revision` as
+  `StaleRevision`; a wrong end as `WrongEnd`; a package merging itself as `Itself`; a cycle of
+  merges or a package holding the other (`merge.general.C1`–`C3`) as `MergeViolation`, naming the
+  packages; a check past its limits as `ResourceLimit`; a merge moved onto another's packages as
+  `ConnectionExists`; and a stale `existing` as `StaleChoice`. No other merge rule refuses.
   `uml_relationship_list` given `package` lists its merges too, those it holds and those of it,
   each with its `kind` `package_merge`, `receiving`, `merged` and `status`: `notFullyVerified`,
   or `violations` for a merge a project holds that breaks `merge.general.C1`, `C2` or `C3`.
@@ -927,8 +955,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   passed on; `mergeContribution`, the merged package's contents no longer taken in, though no member
   is deleted. A dependency loses nothing beyond its fields. `validation` gives `status`, `total`
   and `findings`: `noViolations` for a dependency or an import, and for a merge `notFullyVerified`
-  with the one finding `merge.unchecked`, as `uml_package_merge_add` answers, its `subjects` and
-  `paths` the two packages. `token` holds the `history` and `revision` the preview read, the
+  with the one finding `merge.unchecked`, `unresolved`, naming under `unchecked` the rule groups
+  about what the packages hold that the preview does not check, its `subjects` and `paths` the two
+  packages. `token` holds the `history` and `revision` the preview read, the
   preview's own number `preview`, which the session gives no other preview, and a `digest` of
   everything else it says, so the same preview has the same digest and any change to what it says
   gives another. `appearances` lists each diagram that shows the relationship, by its

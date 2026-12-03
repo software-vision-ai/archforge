@@ -17,7 +17,8 @@
 //! On the way, every classifier of the receiving packages (C2) and of the merged ones (C1) needs a
 //! qualified name, its name and those of every namespace above it, and must be distinguishable in
 //! its package: no other member shares its name with a metaclass conforming to its own, or its own
-//! to the other's (UML's isDistinguishableFrom). Two nested packages that cannot be told apart leave
+//! to the other's (UML's isDistinguishableFrom). An Association, usually unnamed, is no classifier
+//! these rules check, as Archforge's rule (owner, 2026-12-03); an AssociationClass is, as a class. Two nested packages that cannot be told apart leave
 //! the package they would match unsettled (T1): no order picks one. These are the package rules: a
 //! classifier nested in a classifier is the class rules', not checked by them.
 //!
@@ -34,7 +35,7 @@ use super::classifiers::{self, conforms};
 use super::{Evaluation, Failed, Rule};
 use crate::findings::FindingStatus;
 use crate::imports::ImportRoute;
-use crate::{CLASSIFIER, NAMESPACE, PACKAGE, VisibilityKind, element_import, named_element, namespace, package, package_merge};
+use crate::{ASSOCIATION, CLASS, CLASSIFIER, NAMESPACE, PACKAGE, VisibilityKind, element_import, named_element, namespace, package, package_merge};
 
 /// One element of the merge's result and what it is made of: the index of the result that holds it
 /// in the matching (none for the receiving package itself), its metaclass, its name (none for an
@@ -260,7 +261,7 @@ fn members(store: &Store, holder: &Place, evaluation: &mut Evaluation<'_>) -> Re
 fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
     let mut by_name: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
     for member in members {
-        if conforms(store, member.class, CLASSIFIER) && !member.place.named {
+        if checked(store, member.class) && !member.place.named {
             evaluation.find(rule, FindingStatus::Violation, Box::new([member.place.uuid]), Box::new([member.place.path.clone()]));
         }
         if let Some(name) = &member.name {
@@ -277,7 +278,7 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
                 if !(conforms(store, a.class, b.class) || conforms(store, b.class, a.class)) {
                     continue;
                 }
-                if conforms(store, a.class, CLASSIFIER) {
+                if checked(store, a.class) && checked(store, b.class) {
                     classifiers.extend([at, other]);
                 } else if conforms(store, a.class, PACKAGE) {
                     packages.extend([at, other]);
@@ -293,6 +294,13 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
         }
     }
     Ok(())
+}
+
+/// Whether the package rules C1 and C2 check a classifier of the metaclass `class`: every kind of
+/// Classifier but an Association, which Archforge leaves out (owner, 2026-12-03), so an unnamed
+/// association, as most are, refuses nothing; an AssociationClass is still checked, as a class.
+fn checked(store: &Store, class: ClassId) -> bool {
+    conforms(store, class, CLASSIFIER) && (conforms(store, class, CLASS) || !conforms(store, class, ASSOCIATION))
 }
 
 /// The ElementImports the receiving `packages` own, as routes sorted, one unit each: kept in the

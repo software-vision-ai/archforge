@@ -112,6 +112,10 @@
 //! end on a receiving attribute, and an end some associations and some classes own is unresolved;
 //! a resulting end is navigable when either is (T2); the same in the reversed store order; the work
 //! grows with the ends compared, and the cap fails the evaluation.
+//!
+//! The merge check (AR-627): every rule in one order, C5 last, the same findings and work in the
+//! reversed store order; a pair the property C3 and the constraint C1 both find reported once; the
+//! package rules C1 and C2 leaving associations out, an association class checked as a class.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Invalid, Obj, Op, PropId, Store, Uuid, Value};
@@ -136,7 +140,7 @@ use archforge_uml::merge::redefinitions::redefinitions;
 use archforge_uml::merge::references::references;
 use archforge_uml::merge::transformations::{Made, Target, Transformed, transform};
 use archforge_uml::merge::types::{ResultType, types};
-use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule};
+use archforge_uml::merge::{Checked, Checking, Evaluation, Failed, Outcome, Rule, check};
 use archforge_uml::{
     ACTOR, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, CLASSIFIERS, COMMENT, CONSTRAINT, DATA_TYPE, DEPENDENCY, ELEMENT_IMPORT,
     ENUMERATION, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, INTERVAL, INTERVAL_CONSTRAINT,
@@ -4582,5 +4586,130 @@ fn a_reached_work_cap_fails_the_association_rules_and_their_evaluation() {
             let reached = Failed::Limit(LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK });
             assert_eq!((result.is_ok(), finished), if passes { (true, Ok(())) } else { (false, Err(reached)) });
         }
+    }
+}
+
+/// Every merge rule over the merges of Sales (1), [`check`], as a proposed edit on a fresh budget:
+/// the finished check and the work spent.
+fn checked_all(st: &Store) -> (Checked, u64) {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+    check(st, obj(st, 1), &mut evaluation).unwrap();
+    (evaluation.finish().unwrap(), budget.spent())
+}
+
+/// [`ruled`] with Sales's invariant inv on its Order and Shared's rule on its own, of other
+/// expressions: a constraint C1 finding, which comes after every rule but C5.
+fn invariants(reversed: bool) -> Store {
+    let mut st = ruled(reversed);
+    constrain(&mut st, 76, 10, "inv", "x > 0", &[10]);
+    constrain(&mut st, 75, 20, "rule", "x >= 0", &[20]);
+    st
+}
+
+/// The merge check runs every rule over the merges in one order, C5 last, once: the transformation
+/// with the association rules, then the operation rules, the property rules after the association
+/// rules' T1, the constraint rules after them, and C5 following the worst of them. Each fixture
+/// gives the same check and the same work in the reversed store order.
+#[test]
+fn the_merge_check_runs_every_rule_in_one_order_c5_last() {
+    use Rule::*;
+    let fixtures: [(fn(bool) -> Store, &[Rule]); 5] = [
+        (every_operation_rule, &[OperationT1, GeneralC6, OperationC2, OperationT2, OperationC1, OperationT2, OperationT2, GeneralC5]),
+        (composite, &[AssociationC2, AssociationT1, PropertyT2, GeneralC5]),
+        (|reversed| constrained(true, reversed), &[PropertyC3, GeneralC5]),
+        (invariants, &[ConstraintC1, GeneralC5]),
+        (attributed, &[]),
+    ];
+    for (fixture, rules) in fixtures {
+        let (forwards, backwards) = (checked_all(&fixture(false)), checked_all(&fixture(true)));
+        assert_eq!(forwards, backwards, "{rules:?}: the same in the reversed store order");
+        let found: Vec<&str> = forwards.0.findings.iter().map(|f| f.rule).collect();
+        assert_eq!(found, rules.iter().map(|r| r.id()).collect::<Vec<_>>());
+    }
+}
+
+/// The first of [`every_association_case`]: Sales's buyer navigable, Shared's composite and its
+/// order owned by the class Customer.
+fn composite(reversed: bool) -> Store {
+    let mut ends = SHARED_ENDS;
+    (ends[1].4, ends[0].3) = (true, Held::Class(21));
+    linked_as(ASSOCIATION, &[(50, "buyer", 11, Held::Navigable, false), SALES_ENDS[1]], &ends, reversed)
+}
+
+/// A pair two rules find is reported once (owner, 2026-12-02): [`constrained`]'s pos constraints,
+/// matching constraints of matching properties with other expressions, which the constraint rules
+/// alone find as their C1, are the property C3's finding when the merge check runs them all.
+#[test]
+fn a_pair_the_property_and_constraint_rules_both_find_is_reported_once() {
+    for reversed in [false, true] {
+        let st = constrained(true, reversed);
+        let pos = ["Sales::Order::pos", "Shared::Order::pos"];
+        let alone = vec![found(Rule::ConstraintC1, FindingStatus::Unresolved, &[70, 80], &pos), c5(FindingStatus::Unresolved)];
+        assert_eq!(constraint_run(&st).1.findings, alone, "the constraint rules alone find the pair");
+        let once = vec![found(Rule::PropertyC3, FindingStatus::Unresolved, &[70, 80], &pos), c5(FindingStatus::Unresolved)];
+        assert_eq!(checked_all(&st).0, Checked { outcome: Outcome::NotFullyVerified, findings: once });
+    }
+}
+
+/// The pair-once step reads property C3's pairs once and spends one unit a constraint conflict,
+/// whatever was found before it (AR-627, review): [`invariants`] with a constraint p on Sales's Port
+/// and q on Shared's, of one expression (one conflict, inv and rule) or of another (two), and a
+/// thousand earlier findings or none. A conflict property C3 found already is not reported again
+/// and still spends its unit; one another rule found is reported. The same in the reversed store
+/// order.
+#[test]
+fn the_pair_once_step_spends_one_unit_a_conflict_whatever_was_found_before() {
+    let ported = |second: &str, reversed| {
+        let mut st = invariants(reversed);
+        constrain(&mut st, 77, 14, "p", "a > 0", &[14]);
+        constrain(&mut st, 78, 24, "q", second, &[24]);
+        st
+    };
+    let run = |st: &Store, earlier: &[(Rule, [u8; 2])]| {
+        let mut budget = Budget::new();
+        let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
+        for &(rule, [a, b]) in earlier {
+            evaluation.find(rule, FindingStatus::Unresolved, Box::new([id(a), id(b)]), Box::new(["a".into(), "b".into()]));
+        }
+        let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
+        constraints(st, &result, &mut evaluation).unwrap();
+        let c1 = evaluation.findings().iter().filter(|f| f.rule == Rule::ConstraintC1.id()).count();
+        drop(evaluation);
+        (c1, budget.spent())
+    };
+    let many: Vec<(Rule, [u8; 2])> = (0..1000).map(|i| (Rule::GeneralC6, [(i % 200) as u8, 201])).collect();
+    for reversed in [false, true] {
+        let (one, two) = (run(&ported("a > 0", reversed), &[]), run(&ported("a >= 0", reversed), &[]));
+        assert_eq!((one.0, two.0), (1, 2), "the conflicts found");
+        assert_eq!(two.1, one.1 + 1, "one more conflict, one more unit");
+        assert_eq!(run(&ported("a >= 0", reversed), &many), two, "earlier findings add no work");
+        assert_eq!(run(&ported("a >= 0", reversed), &[(Rule::PropertyC3, [77, 78])]), (1, two.1), "found already, reported once");
+        assert_eq!(run(&ported("a >= 0", reversed), &[(Rule::GeneralC6, [77, 78])]), two, "found by another rule, reported");
+    }
+}
+
+/// The package rules C1 and C2 leave associations out (owner, 2026-12-03): unnamed ones in the
+/// receiving and the merged package, two named alike and an association named like an association
+/// class refuse nothing, while an unnamed association class is still checked, as a class. The same
+/// in the reversed store order.
+#[test]
+fn an_unnamed_association_refuses_nothing_by_c1_or_c2() {
+    let parts: &[Part] = &[
+        (PACKAGE, 1, "Sales", 0),
+        (PACKAGE, 2, "Shared", 0),
+        (ASSOCIATION, 13, "", 1),
+        (ASSOCIATION, 23, "", 2),
+        (ASSOCIATION, 24, "Buys", 2),
+        (ASSOCIATION, 25, "Buys", 2),
+        (ASSOCIATION_CLASS, 26, "", 2),
+        (ASSOCIATION_CLASS, 27, "Line", 2),
+        (ASSOCIATION, 28, "Line", 2),
+    ];
+    for reversed in [false, true] {
+        let (_, checked, _) = run(&build(parts, &[(30, 1, 2)], &[], reversed), 1);
+        let unnamed = format!("Shared::{}", id(26));
+        let class = vec![found(Rule::PackageC1, FindingStatus::Violation, &[26], &[&unnamed])];
+        assert_eq!(checked, Checked { outcome: Outcome::Refused, findings: class });
     }
 }

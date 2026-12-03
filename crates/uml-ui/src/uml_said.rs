@@ -2,12 +2,12 @@
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
 //! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion, its lines and the model's references to it),
-//! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, and the
+//! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, a merge check that reached its limits, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
 //! (`panels::said`, `engine_said`).
 
-use archforge_engine::{BindingFault, MergeViolation, Reason};
+use archforge_engine::{BindingFault, MergeViolation, Reason, ResourceLimit};
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::NotationUi;
@@ -188,6 +188,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             tr("The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.")
         }
         Reason::MergeViolation(violation) => merge_said(violation)?,
+        Reason::ResourceLimit(limit) => limit_said(limit)?,
         Reason::IdEmpty { kind: "package" } => tr("No package is given. Give its id."),
         Reason::NotA { kind: "package", name } => fmt(&tr("{name} is not a package."), &[("name", name)]),
         Reason::NotOwnDiagram { diagram, package } => fmt(
@@ -239,6 +240,19 @@ fn merge_said(violation: &MergeViolation) -> Option<String> {
     }
     let (receiving, merged) = (route.first().map_or("", |p| &**p), route.get(1).map_or("", |p| &**p));
     Some(fmt(&template, &[("route", &hops.join(" → ")), ("receiving", receiving), ("merged", merged)]))
+}
+
+/// A merge check that reached one of its limits (AR-627), with the cap, which trying again reaches
+/// as well; none for a limit UML's checks do not name, whose sentence the engine then says.
+fn limit_said(limit: &ResourceLimit) -> Option<String> {
+    use archforge_uml::limits::{DEPTH, WORK};
+    #[rustfmt::skip]
+    let template = match limit.resource {
+        DEPTH => tr("The package merge rules could not all be checked: what they read is nested more than {cap} levels deep. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed."),
+        WORK => tr("The package merge rules could not all be checked: checking them would take more than {cap} steps. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed."),
+        _ => return None,
+    };
+    Some(fmt(&template, &[("cap", &limit.cap.to_string())]))
 }
 
 /// Why a UML command is not available now, in the user's words, by the reason its availability

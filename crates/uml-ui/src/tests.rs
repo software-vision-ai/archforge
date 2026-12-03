@@ -747,6 +747,29 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A merge check that reached its depth or work limit is said in the chosen language with the cap,
+/// and that trying again reaches it as well (AR-627); a limit no sentence names is left to the
+/// engine's sentence.
+#[test]
+fn a_merge_check_that_reached_its_limits_is_said_with_the_cap() {
+    use archforge_engine::{Reason, ResourceLimit};
+    let said = |resource, attempted, cap| {
+        archforge_shell_api::panels::said(UIS, &Reason::ResourceLimit(Box::new(ResourceLimit { resource, attempted, cap })))
+    };
+    let _ = context();
+    let depth = "The package merge rules could not all be checked: what they read is nested more than 256 levels deep. \
+                 Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.";
+    let work = "The package merge rules could not all be checked: checking them would take more than 2000000 steps. \
+                Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.";
+    assert_eq!([said("depth", 257, 256), said("work", 2_000_001, 2_000_000)], [Some(depth.into()), Some(work.into())]);
+    assert_eq!(said("bytes", 9, 8), None, "a limit no sentence names");
+    set_language("de");
+    let german = "Die Regeln der Paketverschmelzung konnten nicht alle geprüft werden: Was sie lesen, ist mehr als 256 Ebenen tief verschachtelt. \
+                  Ungeprüft wird nichts gespeichert, und ein erneuter Versuch erreicht dieselbe Grenze. Es wurde nichts geändert.";
+    assert_eq!(said("depth", 257, 256).as_deref(), Some(german));
+    set_language("en");
+}
+
 /// A package import's end that is no package of the model is said by which end it is and what it
 /// is, in the chosen language (400-14); an end with no direction, or a kind no catalogue names, is
 /// left to the engine's sentence.

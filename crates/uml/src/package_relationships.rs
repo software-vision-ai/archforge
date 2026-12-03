@@ -25,24 +25,32 @@
 //! (`Package::packageMerge`) and names the merged package, whose contents its own take in as UML's
 //! merge rules say. Its ends are checked as an import's are, and the merge rules that concern the
 //! two packages alone refuse it: no cycle of merges (`merge.general.C1`), and neither package
-//! holding the other, however deep (`C2`, `C3`). The rules about what the packages hold are not
-//! checked yet, so a merge added is never said to be verified.
+//! holding the other, however deep (`C2`, `C3`). Then every other merge rule is checked over the
+//! receiving package's merges with the new one among them (AR-627, [`crate::merge::check`]). Such a
+//! rule never refuses an edit (owner, 2026-12-03): a merge that breaks one, or that a broken one
+//! already stored in the package stands beside, is stored, answered with its violations and its
+//! findings, as one that leaves a check unresolved is, not fully verified. Only a check that
+//! reaches its limits refuses it, since a merge is never stored unchecked.
 //!
 //! A merge is changed in place (AR-611): either package, keeping its id, a new receiving package
 //! holding it in the old one's place, checked as a new merge is, the merge itself left out of the
 //! cycle it is checked for. A merge between two packages that one joins already is reused rather
-//! than repeated, matched as an import is ([`crate::matches`]), each candidate with its current
+//! than repeated, matched as an import is ([`crate::matches`]), each candidate with its stored
 //! validation status ([`merge_status`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, cmd, expected_revision};
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
+use crate::findings::order;
+use crate::limits::{Budget, LimitReached, Resource};
 use crate::matches::{Kind, Reuse, existing_matches};
+use crate::merge::matching::MatchingError;
+use crate::merge::{Checked, Checking, Evaluation, Failed};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, dependency, namespace, package, package_import, package_merge};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -249,12 +257,12 @@ pub const MERGE_ANCESTOR: &str = "merge.general.C2";
 /// The merge rule against merging a package the receiving package holds, however deep.
 pub const MERGE_DESCENDANT: &str = "merge.general.C3";
 
-/// The rule of the one finding a merge added is answered with while its other rules are not
-/// checked yet: that they are not.
+/// The rule of the one finding a merge previewed as a conversion's result is answered with while
+/// its other rules are not checked there yet (AR-708): that they are not.
 pub const MERGE_UNCHECKED: &str = "merge.unchecked";
 
-/// The groups of merge rules `uml.package-merge.add` does not check yet, by their ids: every rule
-/// about what the two packages hold. Until they are, a merge added is not fully verified.
+/// The groups of merge rules a conversion's preview does not check yet, by their ids: every rule
+/// about what the two packages hold. Until it does, a merge previewed is not fully verified.
 pub const UNCHECKED_MERGE_RULES: [&str; 10] = [
     "merge.general.C4–C8",
     "merge.general.T1–T13",
@@ -391,6 +399,43 @@ fn merge_violation(store: &Store, (key, rule): (&str, &'static str), route: &[Ob
     refuse(key, format!("{rule}: {said}")).because(Reason::MergeViolation(Box::new(why)))
 }
 
+/// A merge refused under `key` because checking its rules reached `limit` (the design's
+/// resourceLimit): which limit, the value the check would have reached and the cap. A merge is
+/// never stored unchecked, and the same merge reaches the limit again.
+fn resource_limit(key: &str, limit: LimitReached) -> CommandError {
+    let LimitReached { resource, attempted, cap } = limit;
+    let what = match resource {
+        Resource::Depth => "levels of ownership or nesting",
+        Resource::Work => "units of rule work",
+    };
+    let message = format!(
+        "the merge rules could not all be checked: the check would reach {attempted} {what}, past its cap of {cap}; a merge is never stored unchecked, and trying again reaches the same cap"
+    );
+    refuse(key, message).because(Reason::ResourceLimit(Box::new(ResourceLimit { resource: resource.word(), attempted, cap })))
+}
+
+/// The most findings a merge's answer lists, its first page; its `total` counts them all.
+pub const MERGE_PAGE: usize = 100;
+
+/// Every merge rule checked over the merges of `receiving` ([`crate::merge::check`]) as the model
+/// stores them once the edit is made, read at `at`, on a budget of its own, with its findings in
+/// the findings' order. A broken rule never refuses an edit (owner, 2026-12-03): it is the check's
+/// status, `violations`, and its findings. A check that reaches its limits is refused under `key`,
+/// and a store that cannot be read fails.
+fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) -> Result<Checked, CommandError> {
+    let mut budget = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::StoredModel, at.into(), &mut budget);
+    let checked = crate::merge::check(store, receiving, &mut evaluation).and_then(|()| Ok(evaluation.finish()?));
+    let mut checked = match checked {
+        Ok(checked) => checked,
+        Err(MatchingError::Failed(Failed::Limit(limit))) => return Err(resource_limit(key, limit)),
+        Err(MatchingError::Store(invalid)) => return Err(fail(invalid)),
+        Err(MatchingError::Unknown(uuid)) => return Err(CommandError::new(format!("the merge rules read {uuid}, which the model does not hold"))),
+    };
+    order(&mut checked.findings);
+    Ok(checked)
+}
+
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
 /// alone, refused under `key`: a cycle of merges it would close (C1), named by the shortest one,
 /// over every merge but `except`, the one checked when it is stored already; the merged package
@@ -413,17 +458,16 @@ pub(crate) fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), exce
     None
 }
 
-/// The status a merge answered by [`merge_answer`] has: not fully verified, as agents read
-/// [`crate::effective::Status::NotFullyVerified`], until the rules about what its packages hold
-/// are checked.
+/// The status of a merge whose rules about what its packages hold are not checked: not fully
+/// verified, as agents read [`crate::effective::Status::NotFullyVerified`].
 pub(crate) const UNVERIFIED: &str = "notFullyVerified";
 
-/// The current validation status of the stored merge `m`, as agents read it: `violations`
+/// The stored validation status of the merge `m`, as agents read it: `violations`
 /// ([`crate::effective::Status::Violations`]) when it breaks a merge rule about its two packages
 /// alone ([`merge_problem`]), the merge itself left out of the cycle it is checked for, as a
-/// project from an earlier version or edited by hand may hold; else [`UNVERIFIED`], since the
-/// rules about what the packages hold are not checked yet (AR-611). A merge that joins no two
-/// packages is not checked either.
+/// project from an earlier version or edited by hand may hold; else [`UNVERIFIED`], since a stored
+/// merge's rules about what the packages hold are checked only when a merge command changes it
+/// (AR-611). A merge that joins no two packages is not checked either.
 pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
     match crate::figures::ends(store, m) {
         Some(ends) if merge_problem(store, ends, Some(m), "relationship").is_some() => "violations",
@@ -431,8 +475,8 @@ pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
     }
 }
 
-/// The one finding a merge from `receiving` to `merged` has while the rules about what the packages
-/// hold are not checked yet: unresolved, naming them under `unchecked`, about the merge `m`, when
+/// The one finding a merge from `receiving` to `merged` has where the rules about what the packages
+/// hold are not checked, as in a conversion's preview: unresolved, naming them under `unchecked`, about the merge `m`, when
 /// there is one already, and its two packages, with their paths, each bounded
 /// ([`bounded_path_of`]); a merge only previewed (AR-708) has no id yet, so its packages alone.
 pub(crate) fn unchecked_finding(store: &Store, m: Option<Obj>, receiving: Obj, merged: Obj) -> R {
@@ -442,27 +486,31 @@ pub(crate) fn unchecked_finding(store: &Store, m: Option<Obj>, receiving: Obj, m
     Ok(json!({ "rule": MERGE_UNCHECKED, "status": "unresolved", "subjects": subjects, "paths": paths, "unchecked": UNCHECKED_MERGE_RULES }))
 }
 
-/// The merge's answer: its id, its two packages, its status, `notFullyVerified`
-/// ([`crate::effective::Status::NotFullyVerified`] as agents read it), and its findings, all of
-/// them and their `total`: the one finding, unresolved, that the rules about what the packages
-/// hold are not checked yet ([`unchecked_finding`]). A merge is never said to have no violations
-/// until they are.
-fn merge_answer(store: &Store, m: Obj, receiving: Obj, merged: Obj) -> R {
-    let finding = unchecked_finding(store, Some(m), receiving, merged)?;
+/// The merge's answer: its id, its two packages, its status as `checked` gives it
+/// ([`crate::effective::Status`] as agents read it), the `total` of its findings and the first
+/// [`MERGE_PAGE`] of them, `findings`, in the findings' order. Each finding gives its rule, status,
+/// subjects and paths; the revision it was read at is the one the call makes, which no token names
+/// before the call ends, so it is left out.
+fn merge_answer(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), checked: &Checked) -> R {
+    let page = checked.findings.iter().take(MERGE_PAGE).map(|f| {
+        let mut finding = f.json();
+        finding.as_object_mut().map(|fields| fields.remove("inspected"));
+        finding
+    });
     Ok(json!({
         "id": uuid_of(store, m)?,
         "receiving_package": uuid_of(store, receiving)?,
         "merged_package": uuid_of(store, merged)?,
-        "status": UNVERIFIED,
-        "total": 1,
-        "findings": [finding],
+        "status": checked.outcome.status().word(),
+        "total": checked.findings.len(),
+        "findings": page.collect::<Vec<Json>>(),
     }))
 }
 
 /// [`merge_answer`] for the merge `m`, with how the call came to it, its `outcome`, and its
 /// `candidates` (AR-611), as [`answer_with`] gives an import's.
-fn merge_answer_with(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), outcome: &str, candidates: Vec<Json>) -> R {
-    let mut out = merge_answer(store, m, receiving, merged)?;
+fn merge_answer_with(store: &Store, m: Obj, ends: (Obj, Obj), checked: &Checked, outcome: &str, candidates: Vec<Json>) -> R {
+    let mut out = merge_answer(store, m, ends, checked)?;
     if let Some(fields) = out.as_object_mut() {
         fields.insert("outcome".into(), outcome.into());
         fields.insert("candidates".into(), candidates.into());
@@ -473,15 +521,18 @@ fn merge_answer_with(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), out
 /// `uml.package-merge.add`: the receiving package merges the merged package, on the revision its
 /// caller read. Its ends are checked as an import's are, a package merging itself refused as
 /// [`Reason::Itself`]; a cycle of merges it would close, or either package holding the other, is
-/// refused as [`Reason::MergeViolation`], naming the rule and the packages that show it. The merge
-/// is one undo step, held by the receiving package and selected; the answer gives its id, its two
-/// packages, and that it is not fully verified, with the rules not checked yet ([`merge_answer`]).
+/// refused as [`Reason::MergeViolation`], naming the rule and the packages that show it. Then every
+/// other merge rule is checked with the new merge stored ([`validated`]), and none of them refuses
+/// it (owner, 2026-12-03): only a check that reaches its limits is refused, as
+/// [`Reason::ResourceLimit`], with nothing stored and no undo step. The merge is one undo step,
+/// held by the receiving package and selected; the answer gives its id, its two packages, its
+/// status, no violations, not fully verified or violations, and its findings ([`merge_answer`]).
 ///
 /// A merge that joins the two packages in that order already is reused rather than repeated
 /// (AR-611), as an import is and as Archforge's rule, not UML's, once every check a new one meets
-/// has passed: one is selected with nothing changed and no undo step; several make the caller
-/// choose one, under `existing`, with nothing changed, each candidate with its current validation
-/// status ([`merge_status`]) as its detail; a choice that no longer joins the two is refused,
+/// has passed: one is selected with nothing changed and no undo step, answered with its rules
+/// checked as the model stores it; several make the caller choose one, under `existing`, with nothing changed, each
+/// candidate with its stored validation status ([`merge_status`]) as its detail; a choice that no longer joins the two is refused,
 /// naming those that do. Every result has `id`, null only while a choice is needed, its `outcome`
 /// and its `candidates`, as `uml.package-import.add`'s.
 fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
@@ -498,13 +549,17 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     // The merge commands take no diagram yet, so a merge new or reused gets no line here.
     match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
-        Reuse::Reused { relationship, outcome, candidate } => return merge_answer_with(ctx.doc, relationship, ends, outcome, vec![candidate]),
+        Reuse::Reused { relationship, outcome, candidate } => {
+            let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
+            return merge_answer_with(ctx.doc, relationship, ends, &checked, outcome, vec![candidate]);
+        }
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
         Reuse::New(_) => {}
     }
     let m = new_merge(ctx.doc, ends)?;
+    let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
     ctx.view.selection = vec![m];
-    merge_answer_with(ctx.doc, m, ends, "created", Vec::new())
+    merge_answer_with(ctx.doc, m, ends, &checked, "created", Vec::new())
 }
 
 /// A new merge of `merged` held by `receiving`: the one place a merge is made, by
@@ -521,10 +576,13 @@ pub(crate) fn new_merge(store: &mut Store, (receiving, merged): (Obj, Obj)) -> R
 /// read, keeping its id (AR-611): its receiving package, which then holds it in the old one's
 /// place, and its merged package, each left out kept. Its ends are checked as a new merge's are,
 /// the merge itself left out of the cycle it is checked for, so a merge a project holds that
-/// breaks a merge rule is refused until a change mends it; a loaded merge's end that stays and is
+/// breaks C1, C2 or C3 is refused until a change mends it; a loaded merge's end that stays and is
 /// no package of the model is refused under `relationship`, as an import's is. Moved onto the two
-/// packages another merge joins in the same direction, it is refused, naming that one. Its lines
-/// follow its ends. The merge is selected; a change of nothing leaves no undo step. The answer is
+/// packages another merge joins in the same direction, it is refused, naming that one. Every other
+/// merge rule is then checked with the change made, as for a merge added ([`validated`]), a change
+/// of nothing too: a broken one is answered, never refused, and a check that reaches its limits is
+/// refused under the parameter that names a refusal. Its lines follow its
+/// ends. The merge is selected; a change of nothing leaves no undo step. The answer is
 /// `uml.package-merge.add`'s for a merge added, without `outcome` and `candidates`.
 fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
@@ -568,8 +626,9 @@ fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
     if moved {
         crate::relations::follow_ends(ctx.doc, m)?;
     }
+    let checked = validated(ctx.doc, to_receiving, ctx.revision(), at)?;
     ctx.view.selection = vec![m];
-    merge_answer(ctx.doc, m, to_receiving, to_merged)
+    merge_answer(ctx.doc, m, (to_receiving, to_merged), &checked)
 }
 
 /// Relating packages' commands.
@@ -615,7 +674,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "receiving_package: string; the id of the package that merges, which holds the merge; a package of the model, never a classifier, a profile or UML's own library\n",
-                "merged_package: string; the id of the package it merges; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep\n",
+                "merged_package: string; the id of the package it merges; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep; another merge rule broken is answered in status and findings, never refused, but a check that reaches its limits is refused (ResourceLimit)\n",
                 "existing: string?; the id of the package merge to reuse among the candidates a call gave, one that merges the merged package into the receiving package; refused when it no longer does (removed or changed since), naming the ones that do; left out or null, a single merge that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one; each candidate's detail gives its status\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
             ),
@@ -628,7 +687,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Package merge"],
             None,
             concat!(
-                "relationship: string; the package merge's id, which it keeps; every field left out keeps its value; refused while the merge breaks merge.general.C1, C2 or C3 after the change\n",
+                "relationship: string; the package merge's id, which it keeps; every field left out keeps its value; refused while the merge breaks merge.general.C1, C2 or C3 after the change, or checking the other merge rules reaches its limits (ResourceLimit); another merge rule broken is answered, never refused\n",
                 "receiving_package: string?; the package that merges instead, which then holds the merge; a package of the model, never a classifier, a profile or UML's own library; left out, kept\n",
                 "merged_package: string?; the package merged instead; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep; left out, kept; the two never the receiving and merged package of another merge, refused naming that one\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
