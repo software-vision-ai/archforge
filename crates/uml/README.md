@@ -207,8 +207,10 @@ rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml
 lists a page of the merge `relationship`'s findings, checked as `.add` checks them, from the start or from a `cursor`
 (`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
 `page_size` 1 to 100 (`pages::PAGE_MAX`), answering `status`, `total`, `offset`, `page_size`, `findings` and `next_cursor`
-while findings follow; a cursor read before any change of the store, or in another session, is refused as
-`Reason::ExpiredResult`, one that is no cursor, of another merge or past the findings refused under `cursor`; `.add`, `.set`
+while findings follow, the merge rules checked once for all the pages of one model (`archforge_diagram::KeptResult` in the view,
+keyed by the history, the change count and the receiving package); a cursor read before any change of the store, or in
+another session, is refused as `Reason::ExpiredResult` before the merge is looked up, one that is no cursor, of another
+merge or past the findings refused under `cursor`; `.add`, `.set`
 and `uml.relationship.convert.apply` give the cursor of the page after their first (`package_relationships::merge_validation_of`); `uml.relationship.list` given a `package` lists its merges
 either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a
 merge alone, both its packages staying, and a package that goes takes the merges it holds and the merges of it along,
