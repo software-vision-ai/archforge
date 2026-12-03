@@ -259,8 +259,8 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
 /// ([`params`]) through `uml.relationship.convert.apply`. Applied, the command has selected the
 /// result and retired the original, which closes the review ([`draw`]), and a toast says `done`
 /// with Undo; refused, the review keeps its choices and says why, with Refresh where reading the
-/// preview again answers it: a token the model changed under, applied already or not vouched for,
-/// or a survivor gone stale.
+/// preview again answers it: a refusal of the token (the model changed what it says, or it was
+/// applied already or cannot be vouched for), of the survivor or of the final visibility.
 fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     let Some(mut params) = params(review) else { return };
     if let Some(fields) = params.as_object_mut() {
@@ -281,7 +281,7 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
             // stale, as an offered survivor's is (402-L2), and said so.
             let stale_offer = (key == Some("final_visibility")).then(|| said(cx.notation_uis, &archforge_engine::Reason::ReviewRequired));
             let words = stale_offer.flatten().unwrap_or_else(|| refusal(cx.notation_uis, &e));
-            let refused = (words, key == Some("token") || stale(&e));
+            let refused = (words, matches!(key, Some("token" | "survivor" | "final_visibility")));
             if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
                 open.refused = Some(refused);
             }
@@ -457,9 +457,9 @@ pub(crate) fn removed(body: &Json) -> Vec<String> {
     if out.is_empty() { vec![tr("Nothing is removed.")] } else { out }
 }
 
-/// Draws the open review over the window, and reads it: a kind or a visibility picked reads the
-/// preview again; Cancel conversion, or Escape with no menu open, closes it. It closes, nothing
-/// written, once its relationship is gone or a version is shown.
+/// Draws the open review over the window, and reads it: a kind or a visibility picked, or Refresh,
+/// reads the preview again; Apply applies it; Cancel conversion, or Escape with no menu open, closes
+/// it. It closes once its relationship is gone, as applying retires it, or a version is shown.
 pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let Some(review) = uml(cx.notation_states).and_then(|u| u.convert.clone()) else { return };
     let Some(facts) = cx.session.as_ref().filter(|_| !cx.looking_only).and_then(|s| facts(s.doc(), review.relationship)) else {
@@ -556,7 +556,7 @@ fn reuse(store: &Store, said: Option<&Said>) -> Reuse {
 }
 
 /// The review's card, centred in `window`: the header, the scrolling body and the footer, then the
-/// open select's menu over them; a pick, Cancel conversion and Escape are read here.
+/// open select's menu over them; a pick, Refresh, Apply, Cancel conversion and Escape are read here.
 fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, facts, said): (&Review, &Facts, Option<&Said>)) {
     let paint = ui.painter().clone();
     let target = review.target.and_then(|i| KINDS.get(i)).map(|(_, c)| *c);
