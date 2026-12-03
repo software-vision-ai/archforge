@@ -2870,7 +2870,9 @@ fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices
 }
 
 /// Apply refused for a reason no fresh preview answers, the model read only (402-N3), in light and
-/// dark: said in its words in place of the body, Apply off and no Refresh, nothing written. And a
+/// dark: said in its words in place of the body, Apply off and no Refresh, nothing written. Made
+/// writable again, the review reads its preview again on the first frame: renamed meanwhile, it
+/// needs updating; else the refusal goes, the choices kept and Apply on, never Refresh. And a
 /// review applied, undone and pressed again with the token it applied is refused as applied
 /// already, with Refresh, nothing applied twice; refreshed, it applies once more.
 #[test]
@@ -2893,10 +2895,32 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
         let review = uml_of(h.state()).convert.clone().unwrap();
         assert_eq!((review.target, review.visibility, review.survivor), (draft.target, draft.visibility, draft.survivor), "{theme:?}: kept");
-        // Applied, undone, and the same review pressed again: its token is spent.
-        h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
-        uml_of_mut(h.state_mut()).convert = Some(draft.clone());
+        // Writable again and renamed in the meantime: read again, it needs updating.
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.set_read_only(false).unwrap();
+        s.execute("uml.relationship.rename", &serde_json::json!({ "relationship": d, "name": "Price check" })).unwrap();
+        h.step();
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", STALE], "{theme:?}: read again");
         h.run();
+        let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
+        click(&mut h, at);
+        // Read only again, refused again, then writable with nothing else changed: Apply on again.
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        press_apply(&mut h);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Conversion cannot be applied", words], "{theme:?}: again");
+        h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+        h.step();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: gone on the first frame");
+        h.run();
+        for part in ["apply-refusal", "refresh"] {
+            assert!(!ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: no {part} once writable");
+        }
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.kind")).last().map(String::as_str), Some("Package import"), "{theme:?}: kept");
+        let apply = rect_of(&h, &format!("{CONVERT}.apply"));
+        let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
+        assert!(!rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply on");
+        // Applied, undone, and the review as it was before applying pressed again: its token is spent.
+        let draft = uml_of(h.state()).convert.clone().unwrap();
         press_apply(&mut h);
         assert!(held(&h, &d).is_none(), "{theme:?}: applied");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
@@ -2913,6 +2937,58 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         click(&mut h, at);
         press_apply(&mut h);
         assert!(uml_review_closed(&h) && held(&h, &d).is_none(), "{theme:?}: refreshed, applied once more");
+    });
+}
+
+/// A commit check for the test alone: it keeps no change that leaves a package called Frozen in the
+/// model.
+fn frozen_keeps_nothing(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
+    let frozen = st.alive().any(|o| st.class_of(o) == Ok(archforge_uml::PACKAGE) && archforge_core::name_of(st, o) == "Frozen");
+    if frozen { Err(archforge_engine::CommandError::new("Frozen keeps every change out")) } else { Ok(()) }
+}
+
+/// Apply refused by the model's own commit check, which keeps nothing while the package Frozen is
+/// in the model (402-N3), in light and dark: said under Conversion cannot be applied, with no
+/// Refresh. Frozen removed by an agent, a change of the model, the review reads its preview again
+/// on the first frame: the refusal goes, the choices kept and Apply on, and Apply applies.
+#[test]
+fn a_refusal_a_change_of_the_model_clears_goes_and_the_review_is_read_again() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        let frozen = h.state_mut().session.as_mut().unwrap().execute("uml.package.add", &serde_json::json!({ "name": "Frozen" })).unwrap();
+        let frozen = frozen.value["id"].as_str().unwrap().to_string();
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let old = h.state_mut().session.take().unwrap();
+        let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).unwrap();
+        let mut n = 0u64;
+        let mint = move || {
+            n += 1;
+            let mut r = [0u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            archforge_mof::Uuid::v7(1_761_690_000_000, r)
+        };
+        let st = archforge_mof::rows::restore_into_empty(archforge_notations::NOTATIONS.store(Box::new(mint)).unwrap(), &rows, &tables, &junctions)
+            .unwrap();
+        let checked = archforge_notations::NOTATIONS.registry_checked(frozen_keeps_nothing).unwrap();
+        let view = old.view().clone();
+        h.state_mut().session = Some(archforge_engine::Session::with_view(checked, st, old.counter(), archforge_engine::Options::default(), view));
+        select_dependency(&mut h, &d);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let before = untouched(&h);
+        press_apply(&mut h);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")).first().map(String::as_str), Some("Conversion cannot be applied"), "{theme:?}");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: no Refresh");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [frozen] })).unwrap();
+        h.step();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: gone on the first frame");
+        h.run();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: never Refresh");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.kind")).last().map(String::as_str), Some("Package import"), "{theme:?}: kept");
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h) && held(&h, &d).is_none(), "{theme:?}: applied");
     });
 }
 

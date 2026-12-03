@@ -20,7 +20,9 @@
 //! review reads its preview again, once: an edit the preview does not list leaves it as reviewed;
 //! when it no longer matches, the review needs updating at once, said in place of its body, Apply
 //! off, with Refresh conversion review, which reads it again, the choices kept where they still
-//! apply. Apply's own refusal is said in the command's words, the choices kept; nothing is retried.
+//! apply. Apply's own refusal is said in the command's words, the choices kept; nothing is retried,
+//! but one no fresh preview answers, such as a model read only, goes once the session or the model
+//! changes, the preview read again.
 //! Applied, the review closes, the result selected where the original was, and a toast names it
 //! with Undo, one step back.
 
@@ -82,6 +84,10 @@ pub struct Review {
     /// answers it: its preview no longer matching, or Apply refused; none again after Refresh. The
     /// body, and so every choice, waits under it.
     refused: Option<(String, bool)>,
+    /// The revision, and whether the session was read only, when Apply was refused for a reason no
+    /// fresh preview answers; once either differs the refusal may be gone, and the preview is read
+    /// again ([`check`]).
+    held: Option<(archforge_engine::Revision, bool)>,
 }
 
 /// A review's choices, by which its preview is kept: the kind, the visibility, the survivor and
@@ -91,7 +97,17 @@ type Choices = (Option<usize>, Option<usize>, Option<Uuid>, Option<usize>);
 impl Review {
     /// A review of `relationship`, nothing chosen.
     pub fn new(relationship: Uuid) -> Review {
-        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, changed: false, read: None, refused: None }
+        Review {
+            relationship,
+            target: None,
+            visibility: None,
+            survivor: None,
+            final_visibility: None,
+            changed: false,
+            read: None,
+            refused: None,
+            held: None,
+        }
     }
 
     /// Its choices.
@@ -207,14 +223,19 @@ fn params(review: &Review) -> Option<Json> {
 }
 
 /// The preview of the review's choices ([`params`]), read from the session once per revision and
-/// choices, a body read before checked ([`check`]); none until a kind is chosen. A survivor chosen
+/// choices, a body read before checked ([`check`]), as it is once the session or the model is no
+/// longer as when Apply was refused for a reason no fresh preview answers; none until a kind is
+/// chosen. A survivor chosen
 /// that is gone or no longer joins the ends, or a final visibility left with no survivor, is
 /// dropped with the other and the preview read again without them, never another picked for the
 /// user.
 fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
-    let at = cx.session.as_ref()?.token();
+    let session = cx.session.as_ref()?;
+    let (at, read_only) = (session.token(), session.read_only());
     if let Some((was, _, said)) = review.read.as_ref().filter(|(_, chose, _)| *chose == review.choices()) {
+        let unheld = review.held.is_some_and(|held| held != (at, read_only));
         match said {
+            Said::Body(body) if unheld => return check(cx, review, body, at),
             _ if *was == at || review.refused.is_some() => return Some(said.clone()),
             Said::Body(body) => return check(cx, review, body, at),
             _ => {}
@@ -254,7 +275,7 @@ fn check(cx: &mut Ctx, review: &Review, body: &Json, at: archforge_engine::Revis
     };
     if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
         open.read = Some((at, review.choices(), kept.clone()));
-        open.refused = why.map(|w| (w, true));
+        (open.refused, open.held) = (why.map(|w| (w, true)), None);
     }
     Some(kept)
 }
@@ -287,7 +308,8 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
 /// with Undo; refused, the review keeps its choices and says why in the command's words, with
 /// Refresh where reading the preview again answers it, a refusal of the token: applied already, or
 /// one the session cannot vouch for. A model changed under it the review has said already
-/// ([`check`]).
+/// ([`check`]). Another refusal, such as a model read only, holds until the model or whether the
+/// session is read only changes, and the preview is then read again ([`read`]).
 fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     let Some(mut params) = params(review) else { return };
     if let Some(fields) = params.as_object_mut() {
@@ -302,8 +324,9 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
         Err(e) => {
             let token = matches!(&e, archforge_engine::EngineError::Failed { error, .. } if error.key.as_deref() == Some("token"));
             let refused = (refusal(cx.notation_uis, &e), token);
+            let held = (!token).then(|| (session.token(), session.read_only()));
             if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
-                open.refused = Some(refused);
+                (open.refused, open.held) = (Some(refused), held);
             }
         }
     }
