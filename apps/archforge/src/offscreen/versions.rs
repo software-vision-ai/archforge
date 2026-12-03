@@ -196,7 +196,7 @@ fn listed(shell: &Shell, hash: &str) -> Result<VersionEntry, String> {
 }
 
 /// Clicks the middle of the control drawn as `id`, as the pointer does.
-fn click(h: &mut egui_kittest::Harness<'static, Shell>, id: &str) -> Result<(), String> {
+pub(super) fn click(h: &mut egui_kittest::Harness<'static, Shell>, id: &str) -> Result<(), String> {
     let w = h.state().widgets().iter().find(|w| w.id == id).cloned().ok_or_else(|| format!("no control {id} was drawn"))?;
     let at = egui::pos2((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0);
     h.event(egui::Event::PointerMoved(at));

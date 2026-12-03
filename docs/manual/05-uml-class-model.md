@@ -1363,11 +1363,11 @@ names the new kind gives them, *Importing package* and *Imported package*, then 
 the new relationship does and what the old one stops doing, and **Fields removed**, each field the
 new kind has no place for with its value, such as the dependency's name. An import or a merge joins
 two packages only, so a dependency on a class is refused there, in words, and nothing else is
-shown. Applying the change is not available yet; the review says so beside its buttons. **Cancel
-conversion** or Escape closes it, and nothing in the model, its history or the selection has
-changed.
+shown. Until the review is complete, the words beside its buttons say what is still to choose; then
+they say that no changes have been made, and **Apply conversion** turns on. **Cancel conversion** or
+Escape closes it, and nothing in the model, its history or the selection has changed.
 
-<!-- picture: workspace-dependency-convert light | The review of Sales's dependency Pricing lookup on Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed its Name Pricing lookup and its Visibility Public, under Diagram appearances that no diagram shows it, and beside Cancel and the faded Apply that applying a conversion is not available yet -->
+<!-- picture: workspace-dependency-convert light | The review of Sales's dependency Pricing lookup on Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed its Name Pricing lookup and its Visibility Public, under Diagram appearances that no diagram shows it, and beside Cancel and Apply that no changes have been made -->
 <!-- picture: workspace-dependency-convert-refused dark | The same review of Sales's dependency on Shared's CurrencyConverter: the Imported package reads Class · CurrencyConverter, Changes says the relationship stays as it is, and a refusal on its tint says that the imported end is a class, not a package of this model, and that a package import joins two packages -->
 
 When a relationship of the new kind joins the two packages in the same direction already, the
@@ -1381,10 +1381,25 @@ does for the packages that import the importing one. **Diagram appearances** nam
 that shows either line, with its path: which line it keeps, with its layout, how many lines it
 holds before and after, and any label or note link that goes. **Comments and references** lists the
 comments moved over from the dependency, the references that follow it and the stereotypes it
-carries. The button that applies it then reads **Reuse existing and remove original**.
+carries. The button that applies it then reads **Reuse existing and remove original**, and the
+review ends by saying what Undo restores.
 
 <!-- picture: workspace-dependency-convert-survivor light | The review of Pricing lookup with Sales's private import of Shared reused in its place: Review existing relationship, the Existing relationship Sales → Shared · Private, Visibility: Private · requested conversion: Public, the Final visibility Private, under Changes that the existing import is reused, Pricing lookup removed and Visibility stays Private, then Diagram appearances · 3 diagrams with Integration view, Sales overview and their lines before and after -->
 <!-- picture: workspace-dependency-convert-survivor-public dark | The same review with Public chosen as the Final visibility: under Changes, Visibility changes: Private → Public, and eligible imported members may be exposed onward -->
+
+Apply changes the relationship in one step, exactly as the review showed it. The review then
+closes, the new or reused relationship is selected where the dependency was, on the same line of
+every diagram, and a message at the foot of the canvas names the change, with **Undo** beside it:
+one Undo brings the dependency back as it was, with the existing relationship's own values, and Redo
+applies the change again. What the review shows stays as you read it while the model changes
+elsewhere, for example when an agent edits it. If what applying would do is then no longer what you
+reviewed, nothing is changed: the review says **Review needs updating** with the reason, and
+**Refresh conversion review** reads it again, keeping your choices where they still apply, so you
+can check it before applying. Any other reason it cannot be applied is said in its own words under
+**Conversion cannot be applied**, and nothing is changed.
+
+<!-- picture: workspace-dependency-convert-stale light | The review of Pricing lookup after it was renamed while the review was open: Review needs updating, the model has changed since this conversion was reviewed, the Refresh conversion review button under it, and beside Cancel and the faded Apply that no changes have been made -->
+<!-- picture: workspace-dependency-convert-applied dark | The review applied: Properties shows Sales's import of Shared selected, and the message at the foot of the canvas says the existing relationship Sales → Shared was reused and Pricing lookup removed, with Undo -->
 
 ### What each line can join
 

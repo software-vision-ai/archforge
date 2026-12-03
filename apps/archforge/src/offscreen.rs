@@ -259,7 +259,8 @@ screens! {
     /// client and supplier by kind and owning path (AR-702, R1).
     "workspace-dependency" => WorkspaceDependency,
     /// The same with Sales's dependency on Shared, Pricing lookup, under review to become a public
-    /// package import: what it does and the name it removes, Apply off with its reason (402-N1, R5).
+    /// package import: what it does and the name it removes, Apply on beside the words that nothing
+    /// has changed yet (402-N1, R5; 402-N3).
     "workspace-dependency-convert" => WorkspaceDependencyConvert,
     /// The same review of Sales's dependency on Shared's CurrencyConverter: a package import joins
     /// two packages, refused in words, Apply off (402-N1, R5 refusal).
@@ -271,6 +272,13 @@ screens! {
     /// The same with Public chosen as the import's final visibility, listed as a change to it
     /// (402-N2, R8 Public).
     "workspace-dependency-convert-survivor-public" => WorkspaceDependencyConvertSurvivorPublic,
+    /// The review of Pricing lookup reusing the import, Apply pressed after an agent renamed it:
+    /// refused as no longer what was reviewed, said in place of the body with Refresh conversion
+    /// review, Apply off (402-N3, R9).
+    "workspace-dependency-convert-stale" => WorkspaceDependencyConvertStale,
+    /// The same review applied: closed, the import reused selected in Properties, and the toast
+    /// naming the change with Undo (402-N3, R10).
+    "workspace-dependency-convert-applied" => WorkspaceDependencyConvertApplied,
     /// The sample class model with the packages Sales and Shared beside it, each holding a class
     /// CurrencyConverter, and Sales's public import of Shared selected: Properties names its
     /// importing and imported package by kind and owning path, its Visibility, Public, and the
@@ -527,6 +535,19 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
             uml.convert = Some(review);
         }
         harness.run();
+    }
+    // Apply pressed as the user presses it (402-N3), after an agent's rename for the stale review.
+    if matches!(screen, Screen::WorkspaceDependencyConvertStale | Screen::WorkspaceDependencyConvertApplied) {
+        if screen == Screen::WorkspaceDependencyConvertStale {
+            let s = harness.state().session.as_ref().ok_or("no project is open")?;
+            let d = s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).ok_or("nothing is selected")?;
+            testing::run(
+                harness.state_mut(),
+                "uml.relationship.rename",
+                serde_json::json!({ "relationship": d.to_string(), "name": "Price check" }),
+            )?;
+        }
+        versions::click(&mut harness, &format!("{}.apply", uml_convert::ID))?;
     }
     // The pointer over a control the screen names, as the design draws it there.
     if let Some(id) = hover
@@ -1744,8 +1765,13 @@ fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<[String; 3],
     Ok([sales, shared, d])
 }
 
-/// The screens of a conversion that reuses an existing import (402-N2).
-const SURVIVOR: [Screen; 2] = [Screen::WorkspaceDependencyConvertSurvivor, Screen::WorkspaceDependencyConvertSurvivorPublic];
+/// The screens of a conversion that reuses an existing import (402-N2), stale or applied (402-N3).
+const SURVIVOR: [Screen; 4] = [
+    Screen::WorkspaceDependencyConvertSurvivor,
+    Screen::WorkspaceDependencyConvertSurvivorPublic,
+    Screen::WorkspaceDependencyConvertStale,
+    Screen::WorkspaceDependencyConvertApplied,
+];
 
 /// Beside [`sample_dependency`]'s Sales, Shared and Pricing lookup, Sales's private import of
 /// Shared and the three diagrams R7 names: Sales overview in Sales showing both lines, Shared
