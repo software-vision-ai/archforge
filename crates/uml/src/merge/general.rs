@@ -118,29 +118,34 @@ pub(super) fn same_values(
     ys: Vec<Value>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
-    same_values_within(store, None, ordered, (xs, ys), evaluation)
+    same_lists(store, None, vec![(ordered, xs, ys)], evaluation)
 }
 
-/// [`same_values`], holding the two elements `owners` to correspond, so a reference back to them
-/// compares nothing of theirs: an n-ary association class's ends, whose own attributes the class
-/// rules merge.
-pub(super) fn same_values_within(
+/// Whether each of `lists`, the values `(ordered, xs, ys)` of one property each, are copies, as
+/// [`same_values`] compares one, in one comparison that holds the two elements `owners` to
+/// correspond, so a reference back to them compares nothing of theirs: an n-ary association class's
+/// lists of ends, whose own attributes the class rules merge.
+pub(super) fn same_lists(
     store: &Store,
     owners: Option<(Obj, Obj)>,
-    ordered: bool,
-    (xs, ys): (Vec<Value>, Vec<Value>),
+    lists: Vec<(bool, Vec<Value>, Vec<Value>)>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
     let mut copies = Copies { store, assumed: owners.into_iter().collect(), taken: Vec::new() };
-    if xs.len() != ys.len() {
-        return Ok(false);
-    }
-    if !ordered {
-        return copies.pairs(xs, ys, 0, evaluation);
-    }
-    for (x, y) in xs.into_iter().zip(ys) {
-        if !copies.pairs(vec![x], vec![y], 0, evaluation)? {
+    for (ordered, xs, ys) in lists {
+        if xs.len() != ys.len() {
             return Ok(false);
+        }
+        if !ordered {
+            if !copies.pairs(xs, ys, 0, evaluation)? {
+                return Ok(false);
+            }
+            continue;
+        }
+        for (x, y) in xs.into_iter().zip(ys) {
+            if !copies.pairs(vec![x], vec![y], 0, evaluation)? {
+                return Ok(false);
+            }
         }
     }
     Ok(true)

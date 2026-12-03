@@ -10,9 +10,9 @@
 //!   ends or more is n-ary and takes the default rule: copied without a match (T1), and otherwise
 //!   kept as the receiving element, exact copies that C4 compares ([`general`](super::general)). An
 //!   n-ary association class still merges as a class; its ends, part of its result, are compared as
-//!   exact copies, each two of its elements whose ends are not a C4 violation about both. The two
-//!   are held to correspond there, so an end's reference back to its association class compares
-//!   none of the attributes the class rules merge.
+//!   exact copies, each two of its elements whose member ends, own ends or navigable owned ends are
+//!   not a C4 violation about both. The two are held to correspond there, so an end's reference
+//!   back to its association class compares none of the attributes the class rules merge.
 //! - T1: matching binary associations merge as classifiers, and their ends as properties. Each end
 //!   of an element is mapped onto the first element's end of its metaclass, its name and its type
 //!   where T4 points it (an absent one the same as an absent one): the one way of pairing the ends
@@ -43,7 +43,7 @@ use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 
 use super::classifiers::conforms;
 use super::contributions::Contributions;
-use super::general::{path, same_values_within, violation};
+use super::general::{path, same_lists, violation};
 use super::matching::{Found, Matched, MatchingError, name, shown};
 use super::operations::result_of;
 use super::transformations::{Scope, Target, Transformed};
@@ -227,14 +227,16 @@ fn agree(store: &Store, slot: &[End], evaluation: &mut Evaluation<'_>) -> Result
 }
 
 /// Finds C4 among the `elements` of an n-ary association class, each `(receiving, uuid, element)`:
-/// each two whose ends, in their member order, are not exact copies, the two association classes
-/// held to correspond, so only the ends decide, one unit a pair.
+/// each two whose member ends, own ends or navigable owned ends, each list in its order where it
+/// has one, are not exact copies, the two association classes held to correspond, so only the ends
+/// decide, one unit a pair.
 fn copies(store: &Store, elements: &[(bool, Uuid, Obj)], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+    let lists = [(true, association::MEMBER_END), (true, association::OWNED_END), (false, association::NAVIGABLE_OWNED_END)];
     for (at, &first) in elements.iter().enumerate() {
         for &second in elements.iter().skip(at.saturating_add(1)) {
             evaluation.spend(1)?;
-            let (xs, ys) = (store.list(first.2, association::MEMBER_END)?, store.list(second.2, association::MEMBER_END)?);
-            if !same_values_within(store, Some((first.2, second.2)), true, (xs, ys), evaluation)? {
+            let read = |(ordered, list)| Ok::<_, MatchingError>((ordered, store.list(first.2, list)?, store.list(second.2, list)?));
+            if !same_lists(store, Some((first.2, second.2)), lists.into_iter().map(read).collect::<Result<_, _>>()?, evaluation)? {
                 violation(store, Rule::GeneralC4, first, second, evaluation);
             }
         }

@@ -4356,8 +4356,8 @@ fn association_t1_maps_binary_ends_by_type_and_role() {
 /// third end payer each, in one member order, take the default rule: exact copies kept as Sales's,
 /// with no end results;
 /// a renamed payer makes them a C4 violation, as does a binary Buys matching a ternary one. A
-/// ternary association class still merges as a class, and its ends are compared as exact copies,
-/// its own attributes left to the class rules.
+/// ternary association class still merges as a class, and its ends, with which of them it owns and
+/// which are navigable, are compared as exact copies, its own attributes left to the class rules.
 #[test]
 fn association_c1_leaves_n_ary_associations_to_the_default_rule() {
     let payer = |n: u8, name: &'static str, ty: u8| (n, name, ty, Held::Association, false);
@@ -4372,7 +4372,7 @@ fn association_c1_leaves_n_ary_associations_to_the_default_rule() {
     let (_, shared) = ternary("payer");
     assert_eq!(association_run(&linked(&SALES_ENDS, &shared, false)).2.findings, vec![buys.clone(), c5(FindingStatus::Violation)]);
     // An association class: Combined by the class rules, its ends exact copies or C4's.
-    for (name, findings) in [("payer", vec![]), ("client", vec![buys, c5(FindingStatus::Violation)])] {
+    for (name, findings) in [("payer", vec![]), ("client", vec![buys.clone(), c5(FindingStatus::Violation)])] {
         let (sales, shared) = ternary(name);
         let (result, _, checked, _) = association_run(&linked_as(ASSOCIATION_CLASS, &sales, &shared, false));
         assert_eq!((made(&result, &result_key(ASSOCIATION_CLASS, &[12, 22])), checked.findings), (Some(Made::Combined), findings));
@@ -4389,6 +4389,17 @@ fn association_c1_leaves_n_ary_associations_to_the_default_rule() {
     let (result, _, checked, _) = hours(false);
     assert_eq!((made(&result, &result_key(ASSOCIATION_CLASS, &[12, 22])), checked.findings), (Some(Made::Combined), vec![]));
     assert_eq!(hours(true), hours(false));
+    // The association's own lists of ends are compared there too, in either store order: a payer
+    // navigable on one side only, or owned by Buys on one side and by Lib's Cash on the other (a
+    // class no end's type reaches), is C4.
+    for held in [Held::Navigable, Held::Class(33)] {
+        let (mut sales, shared) = ternary("payer");
+        sales[2].3 = held;
+        for reversed in [false, true] {
+            let findings = association_run(&linked_as(ASSOCIATION_CLASS, &sales, &shared, reversed)).2.findings;
+            assert_eq!(findings, vec![buys.clone(), c5(FindingStatus::Violation)], "{held:?} {reversed}");
+        }
+    }
     // Binary on both sides: the association rules, the ends mapped.
     let (result, _, _, _) = association_run(&linked_as(ASSOCIATION_CLASS, &SALES_ENDS, &SHARED_ENDS, false));
     assert_eq!(made(&result, &end_key(ASSOCIATION_CLASS, &[50, 60])), Some(Made::Combined));
