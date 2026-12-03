@@ -26,7 +26,9 @@ pub use generated::meta::*;
 pub use generated::schema::{JUNCTIONS, TABLES};
 pub use generated::slabs::DiagramSlabs;
 pub use grid::{Grid, Hit, Rect};
-pub use project::{KeptResult, Notation, OpenProblem, OpenStep, PreviewTokens, ProjectView, Removed, SpentToken, Standing, TOKENS_KEPT};
+pub use project::{
+    KeptResult, Notation, OpenProblem, OpenStep, PreviewTokens, ProjectView, RESULTS_KEPT, Removed, SpentToken, Standing, TOKENS_KEPT,
+};
 pub use route::{Way, route};
 
 /// What the view brings to the diagram commands: the open diagram and the selection, which

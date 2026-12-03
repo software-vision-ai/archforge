@@ -650,8 +650,9 @@ fn current_cursor(store: &Store, history: u64, word: &str) -> Result<Cursor, Com
 }
 
 /// The merge rules checked over the merges of `receiving` ([`validated`], refused under `key`), as
-/// the view kept them for the model as it is now, or checked now and kept in their place
-/// ([`archforge_diagram::KeptResult`]), so the pages of one model check it once (AR-628).
+/// the view kept them for the model as it is now, or checked now and kept beside those of other
+/// receiving packages ([`archforge_diagram::KeptResult`]), so the pages of one model check each
+/// package once, however their pages interleave (AR-628).
 fn kept_check(ctx: &mut C<'_>, receiving: Obj, key: &str) -> Result<Arc<Checked>, CommandError> {
     let at = (ctx.revision().history, ctx.doc.changes(), receiving);
     if let Some(checked) = ctx.view.kept.get::<Checked>(at) {

@@ -2133,6 +2133,39 @@ fn a_kept_check_answers_only_its_own_receiving_package_and_session() {
     assert_eq!(c1(&findings(&mut t, &n, json!({}))), [json!("Model::Sales::Order::code")], "this session's model");
 }
 
+/// Merges of several receiving packages are paged in turn with each package checked once (AR-628):
+/// pages of Sales's and Billing's merges interleaved, a page at a time, answer from the same kept
+/// check each; seven more packages' merges paged then keep the last eight, Sales's the earliest
+/// forgotten; and a change forgets them all, each checked again once paged.
+#[test]
+fn interleaved_pages_of_several_receiving_packages_check_each_once() {
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    let more: Vec<String> = (2..9).map(|i| run(&mut s, "uml.package.add", json!({ "name": format!("R{i}") }))).collect();
+    let merges: Vec<(String, String)> = [&sales, &billing].into_iter().chain(&more).map(|r| (r.clone(), merge(&mut s, r, &shared))).collect();
+    let kept = |s: &S, r: &str| s.view().kept.get::<archforge_uml::merge::Checked>((s.token().history, s.doc().changes(), obj(s, r)));
+    let (m, b) = (&merges[0].1, &merges[1].1);
+    let page = findings(&mut s, m, json!({ "page_size": 1 }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    let (first_sales, first_billing) = (kept(&s, &sales).unwrap(), kept(&s, &billing).unwrap());
+    findings(&mut s, m, json!({ "page_size": 1, "cursor": page["next_cursor"] }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    let same = |a: Option<std::sync::Arc<archforge_uml::merge::Checked>>, b: &std::sync::Arc<archforge_uml::merge::Checked>| {
+        a.is_some_and(|a| std::sync::Arc::ptr_eq(&a, b))
+    };
+    assert!(same(kept(&s, &sales), &first_sales) && same(kept(&s, &billing), &first_billing), "each checked once");
+    for (_, r) in &merges[2..] {
+        findings(&mut s, r, json!({ "page_size": 1 }));
+    }
+    assert!(kept(&s, &sales).is_none(), "the earliest forgotten past eight");
+    assert!(same(kept(&s, &billing), &first_billing), "the other eight kept");
+    let r2 = kept(&s, &more[0]).unwrap();
+    run(&mut s, "uml.package.add", json!({ "name": "Audit" }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    assert!(!same(kept(&s, &billing), &first_billing), "checked again after the change");
+    findings(&mut s, &merges[2].1, json!({ "page_size": 1 }));
+    assert!(!same(kept(&s, &more[0]), &r2), "every package's check forgotten by the change");
+}
+
 /// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or
 /// made longer, one with a digit changed or a character no cursor has, one of another merge and one past the
 /// findings are each refused under `cursor`, untyped, with nothing changed.

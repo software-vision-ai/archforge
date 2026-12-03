@@ -208,7 +208,7 @@ lists a page of the merge `relationship`'s findings, checked as `.add` checks th
 (`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
 `page_size` 1 to 100 (`pages::PAGE_MAX`), answering `status`, `total`, `offset`, `page_size`, `findings` and `next_cursor`
 while findings follow, the merge rules checked once for all the pages of one model (`archforge_diagram::KeptResult` in the view,
-keyed by the history, the change count and the receiving package); a cursor read before any change of the store, or in
+for one history and change count, one per receiving package, the last 8); a cursor read before any change of the store, or in
 another session, is refused as `Reason::ExpiredResult` before the merge is looked up, one that is no cursor, of another
 merge or past the findings refused under `cursor`; `.add`, `.set`
 and `uml.relationship.convert.apply` give the cursor of the page after their first (`package_relationships::merge_validation_of`); `uml.relationship.list` given a `package` lists its merges

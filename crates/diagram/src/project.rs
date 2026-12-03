@@ -367,24 +367,40 @@ impl PreviewTokens {
     }
 }
 
-/// What a query worked out last from the model, as a merge's checked findings, kept so its next
-/// page on the same model reads it instead of working it out again (AR-628): one result, by its
-/// key, the session's history, the store's change count ([`Store::changes`]) and the element it is
-/// about, so a change of the model makes it unreachable; the next result kept replaces it. Kept
-/// with the view, never compared and never saved.
+/// How many results a [`KeptResult`] keeps for one model: the ninth forgets the earliest.
+pub const RESULTS_KEPT: usize = 8;
+
+/// What queries worked out from the model, as merges' checked findings, kept so their next pages
+/// on the same model read them instead of working them out again (AR-628): for one model alone,
+/// the session's history and the store's change count ([`Store::changes`]), one result for each
+/// element it is about, the last [`RESULTS_KEPT`]. A result kept for another model forgets them
+/// all, so a change of the model never answers one. Kept with the view, never compared, never saved.
 #[derive(Clone, Default)]
-pub struct KeptResult(Option<((u64, u64, Obj), Arc<dyn Any + Send + Sync>)>);
+pub struct KeptResult {
+    model: (u64, u64),
+    results: VecDeque<(Obj, Arc<dyn Any + Send + Sync>)>,
+}
 
 impl KeptResult {
-    /// The result kept under `key`, when one of type `T` is.
-    pub fn get<T: Any + Send + Sync>(&self, key: (u64, u64, Obj)) -> Option<Arc<T>> {
-        let (_, value) = self.0.as_ref().filter(|(kept, _)| *kept == key)?;
+    /// The result kept under `key`, the model's history and change count and the element it is
+    /// about, when one of type `T` is.
+    pub fn get<T: Any + Send + Sync>(&self, (history, changes, about): (u64, u64, Obj)) -> Option<Arc<T>> {
+        let (_, value) = self.results.iter().find(|(o, _)| *o == about).filter(|_| self.model == (history, changes))?;
         Arc::clone(value).downcast::<T>().ok()
     }
 
-    /// Keeps `value` under `key`, in place of the result kept before.
-    pub fn keep<T: Any + Send + Sync>(&mut self, key: (u64, u64, Obj), value: Arc<T>) {
-        self.0 = Some((key, value));
+    /// Keeps `value` under `key`, in place of the one kept for its element; those of another model
+    /// are forgotten, and the earliest once [`RESULTS_KEPT`] are kept.
+    pub fn keep<T: Any + Send + Sync>(&mut self, (history, changes, about): (u64, u64, Obj), value: Arc<T>) {
+        if self.model != (history, changes) {
+            self.results.clear();
+            self.model = (history, changes);
+        }
+        self.results.retain(|(o, _)| *o != about);
+        if self.results.len() >= RESULTS_KEPT {
+            self.results.pop_front();
+        }
+        self.results.push_back((about, value));
     }
 }
 
@@ -397,7 +413,7 @@ pub struct ProjectView {
     pub open_diagram: Option<Obj>,
     /// The preview tokens of this session, each usable once.
     pub previews: PreviewTokens,
-    /// The result a query worked out last, for its next page.
+    /// The results queries worked out last, for their next pages.
     pub kept: KeptResult,
     notations: &'static [&'static dyn Notation],
 }
