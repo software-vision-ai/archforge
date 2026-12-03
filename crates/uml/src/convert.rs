@@ -73,7 +73,9 @@ use serde_json::{Value as Json, json};
 use crate::applications::name_or_id;
 use crate::commands::{a_what, fail, packaged_visibility, refuse, short, text, uuid_of, what};
 use crate::matches::{Kind, candidate_json, existing_matches};
-use crate::package_relationships::{IMPORT_VISIBILITIES, bounded_path_of, merge_problem, merge_validation, validated, visibility_of};
+use crate::package_relationships::{
+    IMPORT_VISIBILITIES, bounded_path_of, merge_problem, merge_validation, merge_validation_of, validated, visibility_of,
+};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
 
 type R = Result<Json, CommandError>;
@@ -179,12 +181,18 @@ fn making(p: &Params, to: Kind) -> Result<Making, CommandError> {
 /// stores them, answered as `uml.package-merge.add` answers it ([`validated`],
 /// [`merge_validation`]), a broken rule never refused and a check that reaches its limits refused
 /// under `target_kind`; for a dependency or an import, which meet every rule checked already, no
-/// violations.
-fn validation(store: &Store, plan: &Plan, at: Revision) -> R {
+/// violations. Given the merge `made` that the conversion applied left in the store, its findings
+/// past the first page get the cursor that continues them (AR-628, [`merge_validation_of`]); a
+/// conversion tried and taken back gives none, as no model holds it.
+fn validation(store: &Store, plan: &Plan, at: Revision, made: Option<Obj>) -> R {
     if !matches!(plan.making, Making::Merge) {
         return Ok(json!({ "status": "noViolations", "total": 0, "findings": [] }));
     }
-    Ok(merge_validation(&validated(store, plan.ends.0, at, "target_kind")?))
+    let checked = validated(store, plan.ends.0, at, "target_kind")?;
+    match made {
+        Some(m) => merge_validation_of(store, at.history, m, &checked),
+        None => Ok(merge_validation(&checked)),
+    }
 }
 
 /// The id a preview names the merge a conversion makes by in its findings, the nil id: the merge
@@ -198,12 +206,12 @@ const UNMADE: &str = "00000000-0000-0000-0000-000000000000";
 /// that cannot take it back fails, refusing every change from then on.
 fn tried(store: &mut Store, plan: &Plan, at: Revision) -> R {
     if !matches!(plan.making, Making::Merge) {
-        return validation(store, plan, at);
+        return validation(store, plan, at, None);
     }
     let mut checked = None;
     let back = store.transaction(|s| {
         let made = convert(s, plan).and_then(|made| uuid_of(s, made));
-        checked = Some(made.and_then(|made| Ok((made, validation(s, plan, at)?))));
+        checked = Some(made.and_then(|made| Ok((made, validation(s, plan, at, None)?))));
         Err::<(), _>(Invalid::Refused("a conversion tried for its merge rules is taken back".into()))
     });
     let (made, mut validation) = match (back, checked) {
@@ -932,7 +940,8 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
 /// retired as `element.remove` removes it ([`convert`]). The relationship that results is
 /// selected, and the answer gives its id, the mapping of the old id to it and its `validation`,
 /// checked as the model stores it now ([`validation`]): for a merge, what `uml.package-merge.add`
-/// answers, which the preview gave naming a new merge by the nil id (AR-871). Any refusal, a check
+/// answers, which the preview gave naming a new merge by the nil id (AR-871), with the cursor of
+/// the findings' next page when they pass the first (AR-628), which the preview never gives. Any refusal, a check
 /// that reaches its limits among them, or the commit check's, leaves the model and its history as
 /// they were.
 pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
@@ -943,7 +952,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     check_digest(&token, &preview)?;
     let old = uuid_of(ctx.doc, plan.original)?;
     let new = convert(ctx.doc, &plan)?;
-    let validation = validation(ctx.doc, &plan, at)?;
+    let validation = validation(ctx.doc, &plan, at, Some(new))?;
     ctx.view.selection = vec![new];
     let id = uuid_of(ctx.doc, new)?;
     let spent = SpentToken { number: token.number, digest: token.digest.into(), old: old.as_str().into(), new: id.as_str().into() };

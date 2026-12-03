@@ -37,20 +37,25 @@
 //! cycle it is checked for. A merge between two packages that one joins already is reused rather
 //! than repeated, matched as an import is ([`crate::matches`]), each candidate with its stored
 //! validation status ([`merge_status`]).
+//!
+//! A merge's answer lists the first page of its findings; every finding is listed by
+//! `uml.package-merge.findings` (AR-628), a page at a time, each page continued by the cursor the
+//! one before it, or the merge's answer, gave ([`crate::pages`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
-use archforge_mof::{Obj, Store, Value};
+use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
-use crate::findings::order;
+use crate::findings::{Finding, order};
 use crate::limits::{Budget, LimitReached, Resource};
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::merge::matching::MatchingError;
 use crate::merge::{Checked, Checking, Evaluation, Failed};
+use crate::pages::{Cursor, PAGE_MAX};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, dependency, namespace, package, package_import, package_merge};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -396,7 +401,7 @@ fn resource_limit(key: &str, limit: LimitReached) -> CommandError {
 }
 
 /// The most findings a merge's answer lists, its first page; its `total` counts them all.
-pub const MERGE_PAGE: usize = 100;
+pub const MERGE_PAGE: usize = PAGE_MAX;
 
 /// Every merge rule checked over the merges of `receiving` ([`crate::merge::check`]) as the model
 /// stores them once the edit is made, read at `at`, on a budget of its own, with its findings in
@@ -456,29 +461,48 @@ pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
     }
 }
 
+/// A merge's finding as agents read it: [`crate::findings::Finding::json`] without `inspected`,
+/// the revision it was read at, which a merge's answer cannot name ([`merge_validation`]); its pages
+/// give it alike, so one listing continues the other.
+fn finding_json(f: &Finding) -> Json {
+    let mut finding = f.json();
+    finding.as_object_mut().map(|fields| fields.remove("inspected"));
+    finding
+}
+
 /// The validation `checked` gives a merge: its status ([`crate::effective::Status`] as agents read
 /// it), the `total` of its findings and the first [`MERGE_PAGE`] of them, `findings`, in the
 /// findings' order, as a merge's answer and a conversion into a merge (AR-871) give it. Each
 /// finding gives its rule, status, subjects and paths; the revision it was read at is the one the
 /// call makes, which no token names before the call ends, so it is left out.
 pub(crate) fn merge_validation(checked: &Checked) -> Json {
-    let page = checked.findings.iter().take(MERGE_PAGE).map(|f| {
-        let mut finding = f.json();
-        finding.as_object_mut().map(|fields| fields.remove("inspected"));
-        finding
-    });
+    let page = checked.findings.iter().take(MERGE_PAGE).map(finding_json);
     json!({ "status": checked.outcome.status().word(), "total": checked.findings.len(), "findings": page.collect::<Vec<Json>>() })
 }
 
-/// The merge's answer: its id, its two packages and its validation as `checked` gives it
-/// ([`merge_validation`]).
-fn merge_answer(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), checked: &Checked) -> R {
+/// [`merge_validation`] of the merge `m` as `store` holds it at the end of the call, in the
+/// session's `history`, with `next_cursor` when its findings pass the first page (AR-628): the
+/// cursor `uml.package-merge.findings` continues from, bound to the model as the call leaves it.
+pub(crate) fn merge_validation_of(store: &Store, history: u64, m: Obj, checked: &Checked) -> Result<Json, CommandError> {
+    let mut validation = merge_validation(checked);
+    if checked.findings.len() > MERGE_PAGE
+        && let Some(fields) = validation.as_object_mut()
+    {
+        let id = store.uuid(m).map_err(fail)?;
+        fields.insert("next_cursor".into(), Cursor::at(store, history, id, MERGE_PAGE).word().into());
+    }
+    Ok(validation)
+}
+
+/// The merge's answer: its id, its two packages and its validation as `checked` gives it, read in
+/// the session's `history` ([`merge_validation_of`]).
+fn merge_answer(store: &Store, history: u64, m: Obj, (receiving, merged): (Obj, Obj), checked: &Checked) -> R {
     let mut out = json!({
         "id": uuid_of(store, m)?,
         "receiving_package": uuid_of(store, receiving)?,
         "merged_package": uuid_of(store, merged)?,
     });
-    if let (Some(fields), Json::Object(validation)) = (out.as_object_mut(), merge_validation(checked)) {
+    if let (Some(fields), Json::Object(validation)) = (out.as_object_mut(), merge_validation_of(store, history, m, checked)?) {
         fields.extend(validation);
     }
     Ok(out)
@@ -486,8 +510,8 @@ fn merge_answer(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), checked:
 
 /// [`merge_answer`] for the merge `m`, with how the call came to it, its `outcome`, and its
 /// `candidates` (AR-611), as [`answer_with`] gives an import's.
-fn merge_answer_with(store: &Store, m: Obj, ends: (Obj, Obj), checked: &Checked, outcome: &str, candidates: Vec<Json>) -> R {
-    let mut out = merge_answer(store, m, ends, checked)?;
+fn merge_answer_with(store: &Store, (history, m): (u64, Obj), ends: (Obj, Obj), checked: &Checked, outcome: &str, candidates: Vec<Json>) -> R {
+    let mut out = merge_answer(store, history, m, ends, checked)?;
     if let Some(fields) = out.as_object_mut() {
         fields.insert("outcome".into(), outcome.into());
         fields.insert("candidates".into(), candidates.into());
@@ -503,7 +527,8 @@ fn merge_answer_with(store: &Store, m: Obj, ends: (Obj, Obj), checked: &Checked,
 /// it (owner, 2026-12-03): only a check that reaches its limits is refused, as
 /// [`Reason::ResourceLimit`], with nothing stored and no undo step. The merge is one undo step,
 /// held by the receiving package and selected; the answer gives its id, its two packages, its
-/// status, no violations, not fully verified or violations, and its findings ([`merge_answer`]).
+/// status, no violations, not fully verified or violations, and its findings ([`merge_answer`]),
+/// with `next_cursor` past the first page, which `uml.package-merge.findings` continues (AR-628).
 ///
 /// A merge that joins the two packages in that order already is reused rather than repeated
 /// (AR-611), as an import is and as Archforge's rule, not UML's, once every check a new one meets
@@ -528,7 +553,7 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
         Reuse::Reused { relationship, outcome, candidate } => {
             let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
-            return merge_answer_with(ctx.doc, relationship, ends, &checked, outcome, vec![candidate]);
+            return merge_answer_with(ctx.doc, (ctx.revision().history, relationship), ends, &checked, outcome, vec![candidate]);
         }
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
         Reuse::New(_) => {}
@@ -536,7 +561,7 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     let m = new_merge(ctx.doc, ends)?;
     let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
     ctx.view.selection = vec![m];
-    merge_answer_with(ctx.doc, m, ends, &checked, "created", Vec::new())
+    merge_answer_with(ctx.doc, (ctx.revision().history, m), ends, &checked, "created", Vec::new())
 }
 
 /// A new merge of `merged` held by `receiving`: the one place a merge is made, by
@@ -605,7 +630,72 @@ fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let checked = validated(ctx.doc, to_receiving, ctx.revision(), at)?;
     ctx.view.selection = vec![m];
-    merge_answer(ctx.doc, m, (to_receiving, to_merged), &checked)
+    merge_answer(ctx.doc, ctx.revision().history, m, (to_receiving, to_merged), &checked)
+}
+
+/// The offset the cursor under `cursor` continues the findings of the merge with the id `m` from
+/// (AR-628), read in the session's `history`: refused when it is no cursor's or one given for another
+/// merge, and as [`Reason::ExpiredResult`] when the model changed since it was given, or it was
+/// given in another session, so no page of what the model holds now is answered under it.
+fn continued(store: &Store, history: u64, m: Uuid, word: &str) -> Result<usize, CommandError> {
+    let key = "cursor";
+    let cursor = Cursor::read(word)
+        .ok_or_else(|| refuse(key, "this is no cursor a merge's findings gave; pass one back as it was given, or leave it out for the first page"))?;
+    if cursor.subject != m {
+        return Err(refuse(
+            key,
+            "this cursor pages the findings of another merge; pass it with that merge, or leave it out for this merge's first page",
+        ));
+    }
+    if !cursor.current(store, history) {
+        let said = "expiredResult: the model has changed since this cursor was given, so the pages it continued are gone; list the findings again without a cursor";
+        return Err(refuse(key, said).because(Reason::ExpiredResult));
+    }
+    Ok(cursor.offset)
+}
+
+/// `uml.package-merge.findings`: a page of the findings of the merge under `relationship`
+/// (AR-628), every merge rule checked over its receiving package's merges as the model stores
+/// them, as `uml.package-merge.add` checks them ([`validated`]); it only reads. The page starts at
+/// the first finding, or where `cursor` says, a cursor that a merge's answer or an earlier page
+/// gave ([`continued`]), and holds at most `page_size` findings, in the findings' order, each as a
+/// merge's answer gives it. The answer gives the merge's id, its `status`, the `total` of its
+/// findings, the page's `offset` in that order and `page_size`, the page, and `next_cursor` while
+/// findings follow it. A cursor that points past the findings is no cursor a page gave.
+fn package_merge_findings(ctx: &mut C<'_>, p: &Params) -> R {
+    let store = &*ctx.doc;
+    let key = "relationship";
+    let m = id_of(store, p, key, PACKAGE_MERGE, "a package merge")?;
+    let id = store.uuid(m).map_err(fail)?;
+    let history = ctx.revision().history;
+    let offset = match p.str("cursor") {
+        Some(word) => continued(store, history, id, word)?,
+        None => 0,
+    };
+    let (receiving, _) = crate::figures::ends(store, m).ok_or_else(|| refuse(key, "the package merge joins no two packages"))?;
+    let checked = validated(store, receiving, ctx.revision(), key)?;
+    let size = p.integer("page_size").and_then(|n| usize::try_from(n).ok());
+    let size = size.ok_or_else(|| refuse("page_size", format!("a page holds 1 to {PAGE_MAX} findings")))?;
+    let rest = match checked.findings.get(offset..) {
+        Some(rest) if offset == 0 || !rest.is_empty() => rest,
+        _ => return Err(refuse("cursor", "this cursor points past the merge's findings, which no page gave; leave it out for the first page")),
+    };
+    let page: Vec<Json> = rest.iter().take(size).map(finding_json).collect();
+    let mut out = json!({
+        "relationship": id.to_string(),
+        "status": checked.outcome.status().word(),
+        "total": checked.findings.len(),
+        "offset": offset,
+        "page_size": size,
+        "findings": page,
+    });
+    let next = offset.saturating_add(size);
+    if next < checked.findings.len()
+        && let Some(fields) = out.as_object_mut()
+    {
+        fields.insert("next_cursor".into(), Cursor::at(store, history, id, next).word().into());
+    }
+    Ok(out)
 }
 
 /// Relating packages' commands.
@@ -671,6 +761,19 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             ),
             has_packages,
             package_merge_set
+        ),
+        cmd!(
+            query "uml.package-merge.findings",
+            "List package merge findings",
+            &["Package merge"],
+            None,
+            concat!(
+                "relationship: string; the package merge's id; its findings are those of every merge rule checked over its receiving package's merges as the model stores them, as uml.package-merge.add checks them, in the findings' order: by their first path, then by their subjects\n",
+                "cursor: string?; the next_cursor a merge's answer or an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another merge, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
+                "page_size: integer = 100, 1..100; the most findings the page holds"
+            ),
+            has_packages,
+            package_merge_findings
         ),
     ]
 }

@@ -922,6 +922,24 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   merges or a package holding the other (`merge.general.C1`–`C3`) as `MergeViolation`, naming the
   packages; a check past its limits as `ResourceLimit`; a merge moved onto another's packages as
   `ConnectionExists`; and a stale `existing` as `StaleChoice`. No other merge rule refuses.
+  When a merge has more than 100 findings, its answer adds `next_cursor`, and
+  `uml_package_merge_findings`, a read-only tool, lists the rest. It takes the merge
+  `relationship`, an optional `cursor` and an optional `page_size` from 1 to 100 (100 when left
+  out), checks every merge rule over the receiving package's merges as the project holds them, as
+  adding the merge does, and answers the merge's id as `relationship`, its `status`, the `total`,
+  the page's `offset` in the findings' order, its `page_size` and `findings`, each as the merge's
+  answer gives it, with `next_cursor` while more findings follow. Without a cursor it starts at the
+  first finding; with the `next_cursor` of `uml_package_merge_add`, `uml_package_merge_set`,
+  `uml_relationship_convert_apply` (in its `validation`) or an earlier page, it goes on where
+  that left off, so the pages together list every finding once, in order. The last page has no
+  `next_cursor`. Pass a cursor back exactly as it was given; its text means nothing to read. A
+  cursor belongs to the model as it was when the cursor was given: after any change since, an undo
+  or a redo included, or in another session, it is refused as `ExpiredResult` (the message starts
+  `expiredResult:`), never answered with what the model holds now, so ask for the first page
+  again. Text that is no cursor, a cursor cut short or changed, one of another merge and one past
+  the findings are refused under `cursor`, and a `page_size` of 0 or over 100 is refused naming
+  the range. The tool changes nothing and adds no undo step; a conversion's preview gives no
+  cursor, as no project holds the merge it shows.
   `uml_relationship_list` given `package` lists its merges too, those it holds and those of it,
   each with its `kind` `package_merge`, `receiving`, `merged` and `status`: `notFullyVerified`,
   or `violations` for a merge a project holds that breaks `merge.general.C1`, `C2` or `C3`.
@@ -1022,7 +1040,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   answer gives the new relationship's `id`, its `kind` and `mapping`, `{ "old", "new" }`, the
   original's id and the new one's, and its `validation`, checked as the model holds it now: the
   preview's, a new merge named by its id, which is what `uml_package_merge_add` answers for the same
-  merge; the new relationship is selected. Undo gives the original back
+  merge, with its `next_cursor` past the first 100 findings, which the preview never gives; the new
+  relationship is selected. Undo gives the original back
   by its id with everything it had, and Redo the same new relationship by the same id. A preview
   that reuses an existing relationship of the new kind (its `survivor` not null, chosen or the only
   one) makes none: the survivor takes the `final` values the preview listed, its `changes` (an

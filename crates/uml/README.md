@@ -192,7 +192,7 @@ packages, `status` (`effective::Status::word`: `noViolations`, `notFullyVerified
 `Finding::json` without `inspected`, the revision the call makes being named by no token yet; a merge of the two packages in that order already, matched as an import is (`matches::Kind::PackageMerge`, each
 candidate's `detail` its `status`; AR-611), is reused rather than repeated once every check a new one meets has passed, with
 `existing`, `selected`, `choiceRequired`, `created` and `Reason::StaleChoice` as for an import, a merge selected or added
-answered as above besides; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
+answered as above besides, and every answer whose findings pass the first page adds `next_cursor` (AR-628); the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
 the receiving package to the merged one, dashed to an open arrow labelled «merge», its keyword before its stereotypes and
 never translated, with no name; `uml.package-merge.set` (AR-611) changes a merge in place, keeping its id: either package,
 each left out kept, only on the `expected_revision` read, a new receiving package holding it in the old one's place, its
@@ -203,7 +203,13 @@ the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, u
 `Reason::ConnectionExists` with `relationship` `"package merge"`; every other merge rule is checked with the change made, a
 change of nothing too, answered as for `.add`, only a check past its limits refused; it answers as `.add` does for a merge added, without
 `outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, which no command
-rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml.relationship.list` given a `package` lists its merges
+rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml.package-merge.findings` (AR-628), a query,
+lists a page of the merge `relationship`'s findings, checked as `.add` checks them, from the start or from a `cursor`
+(`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
+`page_size` 1 to 100 (`pages::PAGE_MAX`), answering `status`, `total`, `offset`, `page_size`, `findings` and `next_cursor`
+while findings follow; a cursor read before any change of the store, or in another session, is refused as
+`Reason::ExpiredResult`, one that is no cursor, of another merge or past the findings refused under `cursor`; `.add`, `.set`
+and `uml.relationship.convert.apply` give the cursor of the page after their first (`package_relationships::merge_validation_of`); `uml.relationship.list` given a `package` lists its merges
 either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a
 merge alone, both its packages staying, and a package that goes takes the merges it holds and the merges of it along,
 never retargeting one, while a package handed up keeps its merges, each counted among the `relationships`;
