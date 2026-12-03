@@ -285,8 +285,9 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
 /// ([`params`]) through `uml.relationship.convert.apply`. Applied, the command has selected the
 /// result and retired the original, which closes the review ([`draw`]), and a toast says `done`
 /// with Undo; refused, the review keeps its choices and says why in the command's words, with
-/// Refresh where reading the preview again answers it: a refusal of the token (the model changed
-/// what it says, or it was applied already or cannot be vouched for) or of the survivor.
+/// Refresh where reading the preview again answers it, a refusal of the token: applied already, or
+/// one the session cannot vouch for. A model changed under it the review has said already
+/// ([`check`]).
 fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     let Some(mut params) = params(review) else { return };
     if let Some(fields) = params.as_object_mut() {
@@ -299,11 +300,8 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast { text: done, until: cx.frames.saturating_add(300), undo_label });
         }
         Err(e) => {
-            let key = match &e {
-                archforge_engine::EngineError::Failed { error, .. } => error.key.as_deref(),
-                _ => None,
-            };
-            let refused = (refusal(cx.notation_uis, &e), matches!(key, Some("token" | "survivor")));
+            let token = matches!(&e, archforge_engine::EngineError::Failed { error, .. } if error.key.as_deref() == Some("token"));
+            let refused = (refusal(cx.notation_uis, &e), token);
             if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
                 open.refused = Some(refused);
             }

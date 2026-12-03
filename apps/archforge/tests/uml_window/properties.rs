@@ -2728,8 +2728,9 @@ fn held(h: &Harness<'static, Shell>, id: &str) -> Option<archforge_mof::Obj> {
 }
 
 /// Pricing lookup, Sales's dependency on Shared, applied as a public package import from its
-/// review (402-N3), in light and dark, Shared described while the review is open, an edit the
-/// preview does not list, which leaves the review as it was: the review closes, the new import is selected with the original's
+/// review (402-N3), in light and dark, Shared described while the review is open, more often than
+/// the session keeps previews, edits the preview does not list, which leave the review as it was:
+/// the review closes, the new import is selected with the original's
 /// line, on the diagram that was open, and a toast names the change; one Undo, from the toast,
 /// restores the model exactly, and Redo brings the import back under the same id.
 #[test]
@@ -2749,9 +2750,11 @@ fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_und
         pick_in_review(&mut h, "kind", 0);
         pick_in_review(&mut h, "visibility", 0);
         assert!(!ids(&h).contains(&format!("{CONVERT}.undo")), "{theme:?}: what Undo restores is said for a reuse only");
-        let elsewhere = serde_json::json!({ "element": shared, "text": "Shared kinds" });
-        h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
-        h.step();
+        for n in 0..65 {
+            let elsewhere = serde_json::json!({ "element": shared, "text": format!("Shared kinds {n}") });
+            h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
+            h.step();
+        }
         assert!(!ids(&h).contains(&format!("{CONVERT}.apply-refusal")), "{theme:?}: an edit the preview does not list changes nothing");
         let before = rows_now(&h);
         press_apply(&mut h);
