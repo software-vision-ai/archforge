@@ -2122,6 +2122,7 @@ fn a_kept_check_answers_only_its_own_receiving_package_and_session() {
     let m = merge(&mut s, &sales, &shared);
     assert_eq!(c1(&findings(&mut s, &m, json!({}))), [json!("Model::Sales::Order::id")], "Sales's own");
     assert_eq!(findings(&mut s, &other, json!({})), fresh, "Billing's own, not Sales's kept");
+    assert_eq!(c1(&findings(&mut s, &m, json!({}))), [json!("Model::Sales::Order::id")], "Sales's, kept last");
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     let handed = Session::with_view(registry().unwrap(), st, 1, Options::default(), s.view().clone());
