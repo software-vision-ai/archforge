@@ -2748,6 +2748,7 @@ fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_und
         open_review(&mut h);
         pick_in_review(&mut h, "kind", 0);
         pick_in_review(&mut h, "visibility", 0);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.undo")), "{theme:?}: what Undo restores is said for a reuse only");
         let elsewhere = serde_json::json!({ "element": shared, "text": "Shared kinds" });
         h.state_mut().session.as_mut().unwrap().execute("element.describe", &elsewhere).unwrap();
         let before = rows_now(&h);
@@ -2875,6 +2876,8 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         let words = "The model cannot be changed at the moment; nothing was changed.";
         assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Conversion cannot be applied", words], "{theme:?}");
         assert!(!ids(&h).contains(&format!("{CONVERT}.refresh")), "{theme:?}: no Refresh");
+        let tip = hovered(&mut h, &format!("{CONVERT}.apply"));
+        assert_eq!(tip.iter().filter(|t| *t == words).count(), 2, "{theme:?}: Apply's tooltip says why it is off, beside the body");
         press_apply(&mut h);
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
         let review = uml_of(h.state()).convert.clone().unwrap();

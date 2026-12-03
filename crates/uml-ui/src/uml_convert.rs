@@ -78,7 +78,7 @@ pub struct Review {
     changed: bool,
     read: Option<(Choices, Said)>,
     /// Apply's refusal in the user's words, and whether reading the preview again answers it; none
-    /// until Apply is refused, and again after Refresh or a choice.
+    /// until Apply is refused, and again after Refresh. The body, and so every choice, waits under it.
     refused: Option<(String, bool)>,
 }
 
@@ -776,7 +776,7 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &
             Pick::Survivor(s) => (open.survivor, open.final_visibility) = (Some(s), None),
             Pick::FinalVisibility(v) => open.final_visibility = Some(v),
         }
-        (open.changed, open.refused) = (false, None);
+        open.changed = false;
         ui.ctx().request_repaint();
     }
 }
