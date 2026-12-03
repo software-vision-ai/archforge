@@ -2844,6 +2844,36 @@ fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
     });
 }
 
+/// A review needing updating in a window too short for its words and Refresh (402-N4), in light
+/// and dark: Refresh starts below the body's foot, and Tab brings it into sight over the footer,
+/// ringed, the footer staying where it was.
+#[test]
+fn tab_brings_refresh_into_sight_in_a_short_window() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let rename = serde_json::json!({ "relationship": d, "name": "Price check" });
+        h.state_mut().session.as_mut().unwrap().execute("uml.relationship.rename", &rename).unwrap();
+        h.set_size(egui::vec2(1024.0, 260.0));
+        h.run();
+        let foot = |h: &Harness<'static, Shell>| [rect_of(h, &format!("{CONVERT}.unchanged")), rect_of(h, &format!("{CONVERT}.cancel"))];
+        let fixed = foot(&h);
+        let below = |h: &Harness<'static, Shell>| {
+            h.state().widgets().iter().find(|w| w.id == format!("{CONVERT}.refresh")).is_none_or(|w| w.rect[3] > fixed[0].top())
+        };
+        assert!(below(&h), "{theme:?}: Refresh starts below the body's foot");
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        let held = h.ctx.memory(|m| m.focused());
+        assert_eq!(held, Some(archforge_ui_egui::widgets::egui_id(&format!("{CONVERT}.refresh"))), "{theme:?}: Tab reaches Refresh");
+        assert!(!below(&h), "{theme:?}: Refresh, with the keyboard, in sight over the footer");
+        let refresh = rect_of(&h, &format!("{CONVERT}.refresh"));
+        assert!(ringed(&h, theme, refresh), "{theme:?}: Refresh ringed at {refresh:?}");
+        assert_eq!(foot(&h), fixed, "{theme:?}: the footer stays");
+    });
+}
+
 /// The review in a window of 1024 by 768 (402-N4, R12), in light and dark: its title, its footer's
 /// words and its actions inside the window, and its body scrolling between them. Scrolled to its
 /// foot, Tab brings the kind back into sight under the header and over the footer, and Shift+Tab

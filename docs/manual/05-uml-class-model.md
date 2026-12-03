@@ -1371,10 +1371,11 @@ Escape closes it, and nothing in the model, its history or the selection has cha
 <!-- picture: workspace-dependency-convert-refused dark | The same review of Sales's dependency on Shared's CurrencyConverter: the Imported package reads Class · CurrencyConverter, Changes says the relationship stays as it is, and a refusal on its tint says that the imported end is a class, not a package of this model, and that a package import joins two packages -->
 
 The review keeps the keyboard while it is open. Tab and Shift+Tab go round its choices and its
-buttons, in the order they read, and a choice they come to scrolls into view while the title and
-the buttons stay where they are. Enter opens a choice, the arrow keys move through it, and Enter
-picks one without applying the review; Escape closes an open choice first, then the review. Nothing
-behind it takes a key meanwhile: not the canvas, not Undo or Redo, and not the menus.
+buttons, in the order they read, and a choice, or Refresh conversion review, they come to scrolls
+into view while the title and the buttons stay where they are. Enter opens a choice, the arrow keys
+move through it, and Enter picks one without applying the review; Escape closes an open choice
+first, then the review. Nothing behind it takes a key meanwhile: not the canvas, not Undo or Redo,
+and not the menus.
 
 When a relationship of the new kind joins the two packages in the same direction already, the
 review offers to reuse it in the dependency's place rather than make another, and its title reads

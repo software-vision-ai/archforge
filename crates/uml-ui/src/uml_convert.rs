@@ -27,8 +27,8 @@
 //! with Undo, one step back.
 //!
 //! The keyboard stays in the review (402-N4): Tab and Shift+Tab go round its controls as they read,
-//! never behind it, and a select they come to scrolls into sight while the header and the footer
-//! stay put; Escape closes an open select's menu, then the review; Enter on an open menu picks its
+//! never behind it, and a select or Refresh they come to scrolls into sight while the header and
+//! the footer stay put; Escape closes an open select's menu, then the review; Enter on an open menu picks its
 //! row, never Apply. While it is open, nothing behind it takes a key: not the canvas, not the
 //! window's shortcuts, Undo and Redo among them, and not the menu bar.
 
@@ -689,6 +689,11 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
             if *again {
                 let (r, name) = (Rect::from_min_size(top + vec2(0.0, y), Vec2::splat(BUTTON)), tr("Refresh conversion review"));
                 refresh = action(cx, ui, p, r, &format!("{ID}.refresh"), &icons::LOOK_AGAIN, &name, (true, &name));
+                // Refresh, which the review's words can push below the body's foot, comes into sight
+                // when the keyboard reaches it, as a select does.
+                if gained(ui, &format!("{ID}.refresh")) {
+                    ui.scroll_to_rect(r, None);
+                }
                 y += BUTTON + 16.0;
             }
             return end(ui, y);
