@@ -543,6 +543,37 @@ str		Choose the kind it becomes.	Wählen Sie die Art, die sie wird.
 str		Applying a conversion is not available yet.	Das Anwenden einer Umwandlung ist noch nicht verfügbar.
 str		Apply conversion	Umwandlung anwenden
 str		Cancel conversion	Umwandlung abbrechen
+str		Review existing relationship	Bestehende Beziehung prüfen
+str		Existing relationship	Bestehende Beziehung
+str		Choose the existing relationship to reuse.	Wählen Sie die bestehende Beziehung, die wiederverwendet wird.
+str		The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.	Die zur Wiederverwendung gewählte Beziehung ist entfernt oder verbindet diese Enden nicht mehr; die Prüfung zeigt jetzt die, die es tun.
+str		Existing values	Bestehende Werte
+str		{field}: {existing} · requested conversion: {requested}	{field}: {existing} · angefragte Umwandlung: {requested}
+str		Final visibility	Endgültige Sichtbarkeit
+str		Reuse the existing relationship {relationship}.	Die bestehende Beziehung {relationship} wiederverwenden.
+str		Remove the original relationship {relationship}.	Die ursprüngliche Beziehung {relationship} entfernen.
+str		{field} changes: {existing} → {final}.	{field} ändert sich: {existing} → {final}.
+str		{field} stays {value}.	{field} bleibt {value}.
+str		Eligible imported members may be exposed onward.	Geeignete importierte Elemente können weitergegeben werden.
+str		Imported members are no longer exposed onward.	Importierte Elemente werden nicht mehr weitergegeben.
+str		The existing import's onward visibility is unchanged.	Die Weitergabe durch den bestehenden Import bleibt unverändert.
+str		none	keine
+str		No diagram shows the relationship.	Kein Diagramm zeigt die Beziehung.
+str		Both lines are present: the original's is kept with its layout, and the existing one's removed.	Beide Linien sind vorhanden: Die ursprüngliche bleibt mit ihrem Layout, die bestehende wird entfernt.
+str		The original's line is kept with its layout.	Die ursprüngliche Linie bleibt mit ihrem Layout erhalten.
+str		Only the existing relationship's line is present; it stays as it is.	Nur die Linie der bestehenden Beziehung ist vorhanden; sie bleibt, wie sie ist.
+str		Lines: {before} before, {after} after.	Linien: {before} vorher, {after} nachher.
+str		Label removed: {text}	Beschriftung entfernt: {text}
+str		Comments and references	Kommentare und Verweise
+str		Comment moved: {body}	Kommentar verschoben: {body}
+str		{field} of {referrer} lists the existing relationship already; its reference to the original is removed.	{field} von {referrer} enthält die bestehende Beziehung bereits; der Verweis auf die ursprüngliche wird entfernt.
+str		{field} of {referrer} is redirected to the result.	{field} von {referrer} wird auf das Ergebnis umgeleitet.
+str		Stereotype {name} is carried over.	Stereotyp {name} wird übernommen.
+str		Stereotype {name} joins the existing relationship's own.	Stereotyp {name} wird mit dem der bestehenden Beziehung zusammengeführt.
+str		Reuse existing and remove original	Bestehende wiederverwenden und ursprüngliche entfernen
+plural		Diagram appearances · {n} diagram	Diagrammdarstellungen · {n} Diagramm|Diagrammdarstellungen · {n} Diagramme
+plural		{n} note link moves to the kept line.	{n} Notizverbindung wird zur beibehaltenen Linie verschoben.|{n} Notizverbindungen werden zur beibehaltenen Linie verschoben.
+plural		{n} note link is removed: its note is linked to the kept line already.	{n} Notizverbindung wird entfernt: Ihre Notiz ist bereits mit der beibehaltenen Linie verbunden.|{n} Notizverbindungen werden entfernt: Ihre Notizen sind bereits mit der beibehaltenen Linie verbunden.
 str		Composition	Komposition
 str		Aggregation	Aggregation
 str		Association	Assoziation

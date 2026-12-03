@@ -8,6 +8,13 @@
 //! text (applying comes with 402-N3), and Cancel conversion or Escape closes it, the model, its
 //! history and the selection as they were. A relationship gone, a version shown, or a selection
 //! moved on closes it too.
+//!
+//! Where relationships of the new kind join the ends already (402-N2, R7 and R8), the review asks
+//! which one to reuse when there are several, nothing chosen for the user, and shows the only one;
+//! then the existing and requested values, an import's Final visibility, its own kept until another
+//! is chosen and listed as a change to it, every diagram that shows either line with its owning
+//! path and its lines before and after, the labels and note links removed, the comments moved and
+//! the stereotype applications carried over, and Apply reads "Reuse existing and remove original".
 
 use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE};
@@ -17,12 +24,13 @@ use serde_json::{Value as Json, json};
 use crate::uml_state::{menus, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::panels::{Look, button_in, control_in, menu_cx, path_field_cx, refusal, select_field_cx};
 use archforge_shell_api::widgets;
 
 /// The review's automation id; its controls' are this with `.kind`, `.from`, `.to`,
-/// `.visibility`, `.effects`, `.losses`, `.refusal`, `.reason` (Apply's), `.apply` and `.cancel`.
+/// `.visibility`, `.survivor`, `.values`, `.final-visibility`, `.effects`, `.losses`,
+/// `.appearances`, `.references`, `.refusal`, `.reason` (Apply's), `.apply` and `.cancel`.
 pub const ID: &str = "workspace.properties.relationship.convert";
 /// Change kind in a dependency's Properties, which opens the review.
 pub const OPEN_ID: &str = "workspace.properties.dependency.change-kind";
@@ -42,8 +50,8 @@ const WIDTH: f32 = 460.0;
 const INSET: f32 = 24.0;
 const BUTTON: f32 = 28.0;
 
-/// An open review: the relationship, the kind and the visibility chosen so far, and the preview
-/// last read, kept for the revision and choices it was read for.
+/// An open review: the relationship, the choices made so far, and the preview last read, kept for
+/// the revision and choices it was read for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Review {
     pub relationship: Uuid,
@@ -51,14 +59,42 @@ pub struct Review {
     pub target: Option<usize>,
     /// An import's visibility, by its place in the visibilities; none until one is chosen.
     pub visibility: Option<usize>,
-    read: Option<(archforge_engine::Revision, usize, Option<usize>, Result<Json, String>)>,
+    /// The relationship of the new kind reused in its place, chosen among several; none until one
+    /// is, the only one being the preview's own.
+    pub survivor: Option<Uuid>,
+    /// An import reused's final visibility, by its place in the visibilities; none keeps its own.
+    pub final_visibility: Option<usize>,
+    /// Whether the survivor chosen, or the one a final visibility was chosen for, went stale and
+    /// was dropped, until the next choice.
+    changed: bool,
+    read: Option<(archforge_engine::Revision, Choices, Said)>,
 }
+
+/// A review's choices, by which its preview is kept: the kind, the visibility, the survivor and
+/// the final visibility.
+type Choices = (Option<usize>, Option<usize>, Option<Uuid>, Option<usize>);
 
 impl Review {
     /// A review of `relationship`, nothing chosen.
     pub fn new(relationship: Uuid) -> Review {
-        Review { relationship, target: None, visibility: None, read: None }
+        Review { relationship, target: None, visibility: None, survivor: None, final_visibility: None, changed: false, read: None }
     }
+
+    /// Its choices.
+    fn choices(&self) -> Choices {
+        (self.target, self.visibility, self.survivor, self.final_visibility)
+    }
+}
+
+/// What the preview says of a review's choices.
+#[derive(Debug, Clone, PartialEq)]
+enum Said {
+    /// Its body.
+    Body(Json),
+    /// Several relationships of the new kind join the ends already and none is chosen: their ids.
+    Choose(Vec<Uuid>),
+    /// Its refusal, in the user's words.
+    Refused(String),
 }
 
 /// Change kind at `at` in the Properties of the relationship `id`, off while a version is shown;
@@ -80,15 +116,17 @@ fn close(cx: &mut Ctx) {
     if let Some(state) = uml_mut(cx.notation_states) {
         state.convert = None;
     }
-    if cx.panels.menu.is_some_and(|m| m == menus::CONVERT_KIND || m == menus::CONVERT_VISIBILITY) {
+    if cx.panels.menu.is_some_and(|m| menus::CONVERT.contains(&m)) {
         cx.panels.menu = None;
     }
 }
 
-/// What the review shows of its relationship: its kind, and each end's kind, path and name.
+/// What the review shows of its relationship: its kind, each end's kind, path and name, and how
+/// it is called.
 struct Facts {
     from: ClassId,
     ends: [(String, Vec<String>, String); 2],
+    called: String,
 }
 
 /// The facts of the relationship `id`; none once it is gone.
@@ -97,7 +135,28 @@ fn facts(store: &Store, id: Uuid) -> Option<Facts> {
     let from = store.class_of(o).ok()?;
     let (a, b) = archforge_uml::figures::ends(store, o)?;
     let end = |e: Obj| (crate::uml_relate::end_kind(store, e), crate::uml_relate::end_parts(store, e), archforge_core::name_of(store, e));
-    Some(Facts { from, ends: [end(a), end(b)] })
+    Some(Facts { from, ends: [end(a), end(b)], called: called(store, id)? })
+}
+
+/// How the relationship `id` is called: its name, or its ends (`Sales → Shared`) when it has none;
+/// none once it is gone.
+fn called(store: &Store, id: Uuid) -> Option<String> {
+    let o = store.by_uuid(id)?;
+    let (a, b) = archforge_uml::figures::ends(store, o)?;
+    let name = archforge_core::name_of(store, o);
+    let ends = || archforge_shell_api::notation_ui::ends_label(&archforge_core::name_of(store, a), &archforge_core::name_of(store, b));
+    Some(if name.is_empty() { ends() } else { name })
+}
+
+/// An existing relationship the review may reuse, in words: how it is called and an import's
+/// visibility, then, among several, its id, as two may be called alike; none once it is gone.
+fn candidate(store: &Store, id: Uuid, several: bool) -> Option<String> {
+    let mut out = called(store, id)?;
+    let visibility = store.by_uuid(id).and_then(|o| archforge_uml::package_relationships::visibility_of(store, o));
+    if let Some(v) = visibility {
+        out = format!("{out} · {}", crate::uml_panel::visibility_word(v.literal()));
+    }
+    Some(if several { format!("{out} · {id}") } else { out })
 }
 
 /// A kind's word.
@@ -118,38 +177,212 @@ fn roles(kind: ClassId) -> [String; 2] {
     }
 }
 
-/// The preview of the review's choices, read from the session once per revision and choice and
-/// kept: its body, or the refusal in the user's words; none until a kind is chosen.
-fn read(cx: &mut Ctx, review: &Review) -> Option<Result<Json, String>> {
+/// The preview of the review's choices, read from the session once per revision and choices and
+/// kept; none until a kind is chosen. An import's visibility and final visibility are sent only
+/// for an import, the survivor once one is chosen. A survivor chosen that is gone or no longer
+/// joins the ends, or a final visibility left with no survivor, is dropped with the other and
+/// the preview read again without them, never another picked for the user.
+fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
     let target = review.target?;
     let session = cx.session.as_mut()?;
     let at = session.token();
-    if let Some((_, _, _, said)) = review.read.as_ref().filter(|(was, t, v, _)| *was == at && *t == target && *v == review.visibility) {
+    if let Some((_, _, said)) = review.read.as_ref().filter(|(was, chose, _)| *was == at && *chose == review.choices()) {
         return Some(said.clone());
     }
     let (kind, class) = KINDS.get(target)?;
+    let word = |v: Option<usize>| v.and_then(|v| VISIBILITIES.get(v)).filter(|_| *class == PACKAGE_IMPORT);
     let mut params = json!({ "relationship": review.relationship.to_string(), "target_kind": kind });
-    if let (true, Some(v), Some(fields)) = (*class == PACKAGE_IMPORT, review.visibility.and_then(|v| VISIBILITIES.get(v)), params.as_object_mut()) {
-        fields.insert("visibility".to_string(), json!(v));
+    if let Some(fields) = params.as_object_mut() {
+        fields.extend(word(review.visibility).map(|v| ("visibility".to_string(), json!(v))));
+        fields.extend(review.survivor.map(|s| ("survivor".to_string(), json!(s.to_string()))));
+        fields.extend(word(review.final_visibility).map(|v| ("final_visibility".to_string(), json!(v))));
     }
-    let said = session.execute(PREVIEW, &params).map(|o| o.value).map_err(|e| refusal(cx.notation_uis, &e));
+    let said = match session.execute(PREVIEW, &params) {
+        Ok(out) => Said::Body(out.value),
+        Err(e) if (review.survivor.is_some() || review.final_visibility.is_some()) && stale(&e) => {
+            let mut again = review.clone();
+            (again.survivor, again.final_visibility, again.changed) = (None, None, true);
+            if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
+                *open = again.clone();
+            }
+            return read(cx, &again);
+        }
+        Err(e) => needed(&e).map_or_else(|| Said::Refused(refusal(cx.notation_uis, &e)), Said::Choose),
+    };
     if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
-        open.read = Some((at, target, review.visibility, said.clone()));
+        open.read = Some((at, review.choices(), said.clone()));
     }
     Some(said)
 }
 
-/// What a change to `to` does, in sentences: what the new kind does between the ends `names`, and
-/// a merge not fully verified by the preview `body`. Only a dependency opens the review, so its
-/// fields are all it loses and it never becomes a dependency; what an import or a merge stops
+/// Whether the preview refused `e` for a survivor chosen that is gone or no longer joins the ends,
+/// or for a final visibility with no survivor to take it.
+pub(crate) fn stale(e: &archforge_engine::EngineError) -> bool {
+    let archforge_engine::EngineError::Failed { error, .. } = e else { return false };
+    match error.key.as_deref() {
+        Some("survivor") => matches!(error.reason, Some(archforge_engine::Reason::StaleChoice { .. })),
+        Some("final_visibility") => true,
+        _ => false,
+    }
+}
+
+/// The relationships to choose among, where the preview refused `e` for want of a survivor.
+fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
+    match e {
+        archforge_engine::EngineError::Failed { error, .. } => match error.reason.as_ref()? {
+            archforge_engine::Reason::SurvivorNeeded { candidates } => Some(candidates.iter().filter_map(|c| Uuid::parse(c)).collect()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// What a change to `to` does, in sentences: what the new kind does between the ends `names`, or,
+/// reusing the relationship called `reuse[1]` in the place of the one called `reuse[0]`, that,
+/// with each of its values the preview `body` changes or keeps and, for an import, what its
+/// visibility does onward; and a merge not fully verified. Only a dependency opens the review, so
+/// its fields are all it loses and it never becomes a dependency; what an import or a merge stops
 /// doing comes with Change kind on theirs (402-N5).
-fn effects(to: ClassId, names: [&str; 2], body: &Json) -> Vec<String> {
-    let mut out = vec![match to {
-        k if k == PACKAGE_MERGE => fmt(&tr("{receiving} takes in the contents of {merged}."), &[("receiving", names[0]), ("merged", names[1])]),
-        _ => fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])]),
-    }];
+pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<[&str; 2]>) -> Vec<String> {
+    let mut out = match reuse {
+        Some([original, survivor]) => vec![
+            fmt(&tr("Reuse the existing relationship {relationship}."), &[("relationship", survivor)]),
+            fmt(&tr("Remove the original relationship {relationship}."), &[("relationship", original)]),
+        ],
+        None if to == PACKAGE_MERGE => {
+            vec![fmt(&tr("{receiving} takes in the contents of {merged}."), &[("receiving", names[0]), ("merged", names[1])])]
+        }
+        None => vec![fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])])],
+    };
+    let changed = |key: &str| body["changes"].as_array().into_iter().flatten().find(|c| c["field"] == key);
+    for (key, existing) in reused_fields(body) {
+        let (field, was) = (field_word(key), value_word(key, existing));
+        out.push(match changed(key) {
+            Some(c) => {
+                fmt(&tr("{field} changes: {existing} → {final}."), &[("field", &field), ("existing", &was), ("final", &value_word(key, &c["final"]))])
+            }
+            None => fmt(&tr("{field} stays {value}."), &[("field", &field), ("value", &was)]),
+        });
+    }
+    if to == PACKAGE_IMPORT && reuse.is_some() {
+        out.push(match changed("visibility").and_then(|c| c["final"].as_str()) {
+            Some("public") => tr("Eligible imported members may be exposed onward."),
+            Some(_) => tr("Imported members are no longer exposed onward."),
+            None => tr("The existing import's onward visibility is unchanged."),
+        });
+    }
     if body["validation"]["status"] == "notFullyVerified" {
         out.push(tr("Not fully verified: the rules about what the two packages hold are not checked yet."));
+    }
+    out
+}
+
+/// The survivor's own values the preview `body` lists, each by its key: none without a survivor;
+/// never its owner, which a conversion never changes, or its name expression, an element of its own.
+fn reused_fields(body: &Json) -> impl Iterator<Item = (&str, &Json)> {
+    body["existing"].as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).filter(|(k, _)| !["owner", "name_expression"].contains(k))
+}
+
+/// The survivor's existing values against the values requested, as the preview `body` lists them.
+pub(crate) fn values(body: &Json) -> Vec<String> {
+    let said = |key: &str, existing: &Json| {
+        let (field, requested) = (field_word(key), value_word(key, &body["requested"][key]));
+        let args = [("field", field.as_str()), ("existing", &value_word(key, existing)), ("requested", &requested)];
+        fmt(&tr("{field}: {existing} · requested conversion: {requested}"), &args)
+    };
+    reused_fields(body).map(|(key, existing)| said(key, existing)).collect()
+}
+
+/// A field by its key in the preview, in words; one it has no words for by its key.
+fn field_word(key: &str) -> String {
+    match key {
+        "name" => tr("Name"),
+        "visibility" => tr("Visibility"),
+        "name_expression" => tr("Name expression"),
+        other => other.to_string(),
+    }
+}
+
+/// A value of the field `key` as the preview gives it: a visibility in words, other text as it is,
+/// none for no text or an empty one, and anything else as the preview writes it.
+fn value_word(key: &str, value: &Json) -> String {
+    match (key, value) {
+        (_, Json::Null) => tr("none"),
+        (_, Json::String(v)) if v.is_empty() => tr("none"),
+        ("visibility", Json::String(v)) => crate::uml_panel::visibility_word(v),
+        (_, Json::String(v)) => v.clone(),
+        _ => value.to_string(),
+    }
+}
+
+/// Each diagram that shows the relationship or the survivor, as the preview `body` lists them, in
+/// words, its lines one text: its name and owning path (read from `store` as the ends' are, else as the preview gives
+/// it), which lines it shows and what becomes of them, its lines before and after, and the labels
+/// and note links removed or moved; or that no diagram shows either.
+pub(crate) fn appearances(store: &Store, body: &Json) -> Vec<String> {
+    let mut blocks = Vec::new();
+    for a in body["appearances"].as_array().into_iter().flatten() {
+        let mut out = Vec::new();
+        let element = a["diagram"].as_str().and_then(Uuid::parse).and_then(|d| store.by_uuid(d));
+        let element = element.and_then(|d| store.get(d, archforge_diagram::diagram::ELEMENT).ok()?.as_ref());
+        let path = element.map(|e| crate::uml_relate::end_parts(store, e).join(" › ")).or_else(|| a["path"].as_str().map(str::to_string));
+        let name = a["name"].as_str().unwrap_or_default();
+        out.push(path.map_or_else(|| name.to_string(), |p| format!("{name} · {p}")));
+        out.push(match (a["kept"].is_null(), a["survivor_line"].is_null()) {
+            (false, false) => tr("Both lines are present: the original's is kept with its layout, and the existing one's removed."),
+            (false, true) => tr("The original's line is kept with its layout."),
+            _ => tr("Only the existing relationship's line is present; it stays as it is."),
+        });
+        let count = |key: &str| a[key].as_u64().unwrap_or_default().to_string();
+        out.push(fmt(&tr("Lines: {before} before, {after} after."), &[("before", &count("before")), ("after", &count("after"))]));
+        for label in a["removed_labels"].as_array().into_iter().flatten() {
+            let text = label["text"].as_str().filter(|t| !t.is_empty()).or_else(|| label["kind"].as_str()).unwrap_or_default();
+            out.push(fmt(&tr("Label removed: {text}"), &[("text", text)]));
+        }
+        let links = |key: &str| a[key].as_array().map_or(0, Vec::len) as u64;
+        if links("redirected_links") > 0 {
+            out.push(trn("{n} note link moves to the kept line.", "{n} note links move to the kept line.", links("redirected_links")));
+        }
+        if links("removed_links") > 0 {
+            out.push(links_removed(links("removed_links")));
+        }
+        blocks.push(out.join("\n"));
+    }
+    if blocks.is_empty() { vec![tr("No diagram shows the relationship.")] } else { blocks }
+}
+
+/// The words for `n` note links removed, their notes linked to the kept line already.
+#[rustfmt::skip]
+fn links_removed(n: u64) -> String {
+    trn("{n} note link is removed: its note is linked to the kept line already.", "{n} note links are removed: their notes are linked to the kept line already.", n)
+}
+
+/// The comments moved from the original, the model's references redirected to the result and the
+/// stereotype applications carried over, as the preview `body` lists them, in words: each
+/// comment's text, each referrer named from `store` with its field, each stereotype by its name.
+/// The survivor's own comments stay as they are and are not listed.
+pub(crate) fn references(store: &Store, body: &Json) -> Vec<String> {
+    let list = |key: &str| body[key].as_array().cloned().unwrap_or_default();
+    let mut out: Vec<String> = list("comments")
+        .iter()
+        .filter(|c| c["from"] == "original")
+        .map(|c| fmt(&tr("Comment moved: {body}"), &[("body", c["body"].as_str().unwrap_or_default())]))
+        .collect();
+    for r in list("references") {
+        let id = r["referrer"].as_str().unwrap_or_default();
+        let named = Uuid::parse(id).and_then(|u| store.by_uuid(u)).map(|o| archforge_core::name_of(store, o)).filter(|n| !n.is_empty());
+        let args = [("field", r["field"].as_str().unwrap_or_default()), ("referrer", named.as_deref().unwrap_or(id))];
+        out.push(match r["joins_survivor"].as_bool() {
+            Some(true) => fmt(&tr("{field} of {referrer} lists the existing relationship already; its reference to the original is removed."), &args),
+            _ => fmt(&tr("{field} of {referrer} is redirected to the result."), &args),
+        });
+    }
+    for a in list("applications") {
+        let args = [("name", a["name"].as_str().unwrap_or_default())];
+        out.push(match a["joins"].is_null() {
+            true => fmt(&tr("Stereotype {name} is carried over."), &args),
+            false => fmt(&tr("Stereotype {name} joins the existing relationship's own."), &args),
+        });
     }
     out
 }
@@ -162,17 +395,11 @@ pub(crate) fn removed(body: &Json) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|f| {
-            let value = f["value"].as_str().unwrap_or_default();
-            let (field, value) = match f["field"].as_str() {
-                Some("name") => (tr("Name"), value.to_string()),
-                Some("visibility") => (tr("Visibility"), crate::uml_panel::visibility_word(value)),
-                Some("name_expression") => return tr("Name expression"),
-                // A field it has no words for, by the preview's own key; none, the value alone.
-                Some(other) => (other.to_string(), value.to_string()),
-                None => return value.to_string(),
-            };
-            fmt(&tr("{field}: {value}"), &[("field", &field), ("value", &value)])
+        .map(|f| match f["field"].as_str() {
+            Some("name_expression") => tr("Name expression"),
+            Some(key) => fmt(&tr("{field}: {value}"), &[("field", &field_word(key)), ("value", &value_word(key, &f["value"]))]),
+            // No key: the value alone.
+            None => f["value"].as_str().unwrap_or_default().to_string(),
         })
         .collect();
     if out.is_empty() { vec![tr("Nothing is removed.")] } else { out }
@@ -187,6 +414,8 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         return close(cx);
     };
     let said = read(cx, &review);
+    // Reading may have dropped a survivor gone stale.
+    let review = uml(cx.notation_states).and_then(|u| u.convert.clone()).unwrap_or(review);
     let window = ui.ctx().content_rect();
     let p = *p;
     egui::Area::new(widgets::egui_id(ID)).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
@@ -199,14 +428,18 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     });
 }
 
-/// A section of the body at `y` from `top`: its `title`, then each of `lines` wrapped to `width`,
-/// recorded as text under `id`. Gives the y under it.
+/// A section of the body at `y` from `top`: its `title`, then each of `lines` wrapped to `width` in
+/// full, as the body scrolls, one of several rows (a diagram's) set apart from the next; recorded
+/// as text under `id`. Gives the y under it.
 fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (top, y, width): (egui::Pos2, f32, f32), id: &str, title: &str, lines: &[String]) -> f32 {
     let paint = ui.painter();
     let head = ux::text(paint, top + vec2(0.0, y), title, types::UI, p.text, Some(width));
     let mut below = head.bottom() + 8.0;
     for line in lines {
-        below = ux::text(paint, pos2(top.x, below), line, types::SMALL, p.text, Some(width)).bottom() + 4.0;
+        let g = ux::galley_rows(paint, line, types::SMALL, p.text, Some(width), usize::MAX);
+        let (at, gap) = (pos2(top.x, below), if line.contains('\n') { 12.0 } else { 4.0 });
+        below += g.size().y + gap;
+        paint.galley(at, g, p.text.into());
     }
     widgets::announce(ui, cx.registry, id, Rect::from_min_max(head.min, pos2(top.x + width, below)), &lines.join(" "));
     below - top.y + 16.0
@@ -229,28 +462,68 @@ fn action(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, icon: &ux
     control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint).accessible_name(name).clicked()
 }
 
+/// What the review says of the relationships it may reuse and of the diagrams and references the
+/// preview lists, read from the store: the relationships offered, each with its words; the one
+/// reused, called; the diagrams' lines and the references' lines.
+#[derive(Default)]
+struct Reuse {
+    offered: Vec<(Uuid, String)>,
+    survivor: Option<String>,
+    appearances: Vec<String>,
+    references: Vec<String>,
+}
+
+/// The [`Reuse`] of the preview `said`, read from `store`.
+fn reuse(store: &Store, said: Option<&Said>) -> Reuse {
+    let body = match said {
+        Some(Said::Body(b)) => Some(b),
+        _ => None,
+    };
+    let ids: Vec<Uuid> = match said {
+        Some(Said::Choose(ids)) => ids.clone(),
+        _ => body.and_then(|b| b["candidates"].as_array()).into_iter().flatten().filter_map(|c| c["id"].as_str().and_then(Uuid::parse)).collect(),
+    };
+    let survivor = body.and_then(|b| b["survivor"]["id"].as_str()).and_then(Uuid::parse).and_then(|s| called(store, s));
+    Reuse {
+        offered: ids.iter().filter_map(|id| Some((*id, candidate(store, *id, ids.len() > 1)?))).collect(),
+        survivor,
+        appearances: body.map(|b| appearances(store, b)).unwrap_or_default(),
+        references: body.map(|b| references(store, b)).unwrap_or_default(),
+    }
+}
+
 /// The review's card, centred in `window`: the header, the scrolling body and the footer, then the
 /// open select's menu over them; a pick, Cancel conversion and Escape are read here.
-fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, facts, said): (&Review, &Facts, Option<&Result<Json, String>>)) {
+fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, facts, said): (&Review, &Facts, Option<&Said>)) {
     let paint = ui.painter().clone();
     let target = review.target.and_then(|i| KINDS.get(i)).map(|(_, c)| *c);
     let width = WIDTH.min((window.width() - 32.0).max(0.0));
     let inner = (width - 2.0 * INSET).max(0.0);
     let from = kind_word(facts.from);
     let change = target.map_or_else(|| from.clone(), |t| archforge_shell_api::notation_ui::ends_label(&from, &kind_word(t)));
-    let title = ux::galley_rows(&paint, &tr("Change relationship kind"), types::CARD_TITLE, p.text, Some(inner), 2);
+    let reuse = cx.session.as_ref().map(|s| reuse(s.doc(), said)).unwrap_or_default();
+    let heading_words = if reuse.survivor.is_some() { tr("Review existing relationship") } else { tr("Change relationship kind") };
+    let title = ux::galley_rows(&paint, &heading_words, types::CARD_TITLE, p.text, Some(inner), 2);
     let subtitle = ux::galley_rows(&paint, &change, types::UI, p.text, Some(inner), 2);
     let header = INSET + title.size().y + 12.0 + subtitle.size().y + 20.0;
     let names = [facts.ends[0].2.as_str(), facts.ends[1].2.as_str()];
+    let previewed = match said {
+        Some(Said::Body(b)) => Some(b),
+        _ => None,
+    };
     let (changes, fields, refused) = match (target, said) {
-        (Some(t), Some(Ok(body))) => (effects(t, names, body), Some(removed(body)), None),
-        (_, Some(Err(why))) => (vec![tr("The relationship stays as it is.")], None, Some(why.clone())),
+        (Some(t), Some(Said::Body(body))) => {
+            let reused = reuse.survivor.as_deref().map(|s| [facts.called.as_str(), s]);
+            (effects(t, names, body, reused), Some(removed(body)), None)
+        }
+        (_, Some(Said::Refused(why))) => (vec![tr("The relationship stays as it is.")], None, Some(why.clone())),
         _ => (Vec::new(), None, None),
     };
     // Apply's reason: the refusal where there is one, else what is missing or not built yet.
-    let reason = match (target, &refused) {
+    let reason = match (target, said) {
         (None, _) => Some(tr("Choose the kind it becomes.")),
-        (_, Some(_)) => None,
+        (_, Some(Said::Choose(_))) => Some(tr("Choose the existing relationship to reuse.")),
+        (_, Some(Said::Refused(_))) => None,
         _ => Some(tr("Applying a conversion is not available yet.")),
     };
     let actions = 2.0 * BUTTON + 16.0;
@@ -268,20 +541,20 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let title_h = title.size().y;
     paint.galley(title_at, title, p.text.into());
     let heading = Rect::from_min_size(title_at, vec2(inner, title_h));
-    let _ = ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()).accessible_name(tr("Change relationship kind"));
+    let _ = ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()).accessible_name(heading_words);
     paint.galley(pos2(left, title_at.y + title_h + 12.0), subtitle, p.text.into());
     // The body scrolls between the header and the footer, which stay in place.
     let body = Rect::from_min_max(pos2(dialog.left(), dialog.top() + header), pos2(dialog.right(), dialog.bottom() - footer));
     let mut scrolled = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
     scrolled.set_clip_rect(body.intersect(ui.clip_rect()));
-    let mut fields_at = (Rect::NOTHING, Rect::NOTHING);
+    let mut fields_at = [Rect::NOTHING; 4];
     let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
     scroll.show_viewport(&mut scrolled, |ui, viewport| {
         let top = pos2(left, body.top() - viewport.min.y);
         let value = target.map_or_else(|| tr("Choose…"), kind_word);
         let menu = menus::CONVERT_KIND;
-        fields_at.0 = select_field_cx(cx, ui, p, top, inner, &format!("{ID}.kind"), &tr("New kind"), &value, menu);
-        let mut y = fields_at.0.bottom() - top.y + 16.0;
+        fields_at[0] = select_field_cx(cx, ui, p, top, inner, &format!("{ID}.kind"), &tr("New kind"), &value, menu);
+        let mut y = fields_at[0].bottom() - top.y + 16.0;
         let roles = roles(target.unwrap_or(facts.from));
         for (i, ((kind, parts, _), role)) in facts.ends.iter().zip(roles).enumerate() {
             let id = format!("{ID}.{}", ["from", "to"][i]);
@@ -290,14 +563,51 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         if target == Some(PACKAGE_IMPORT) {
             let value = review.visibility.map_or_else(|| tr("Choose…"), |v| [tr("Public"), tr("Private")].into_iter().nth(v).unwrap_or_default());
             let menu = menus::CONVERT_VISIBILITY;
-            fields_at.1 = select_field_cx(cx, ui, p, top + vec2(0.0, y), inner, &format!("{ID}.visibility"), &tr("Visibility"), &value, menu);
-            y = fields_at.1.bottom() - top.y + 16.0;
+            fields_at[1] = select_field_cx(cx, ui, p, top + vec2(0.0, y), inner, &format!("{ID}.visibility"), &tr("Visibility"), &value, menu);
+            y = fields_at[1].bottom() - top.y + 16.0;
+        }
+        // The relationship reused: chosen among several, nothing chosen for the user; the only one
+        // shown. Then its values, and an import's final visibility.
+        if review.changed {
+            let words = tr("The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.");
+            let paint = ui.painter();
+            let g = ux::galley_rows(paint, &words, types::SMALL, p.text_secondary, Some(inner), usize::MAX);
+            let r = Rect::from_min_size(top + vec2(0.0, y), g.size());
+            paint.galley(r.min, g, p.text_secondary.into());
+            widgets::announce(ui, cx.registry, &format!("{ID}.survivor-changed"), r, &words);
+            y += r.height() + 12.0;
+        }
+        let survivor_id = format!("{ID}.survivor");
+        if reuse.offered.len() > 1 {
+            let chosen = reuse.offered.iter().find(|(id, _)| Some(*id) == review.survivor).map(|(_, w)| w.clone());
+            let value = chosen.unwrap_or_else(|| tr("Choose…"));
+            let menu = menus::CONVERT_SURVIVOR;
+            fields_at[2] = select_field_cx(cx, ui, p, top + vec2(0.0, y), inner, &survivor_id, &tr("Existing relationship"), &value, menu);
+            y = fields_at[2].bottom() - top.y + 16.0;
+        } else if let (Some(_), [(_, words)]) = (&reuse.survivor, reuse.offered.as_slice()) {
+            y = section(cx, ui, p, (top, y, inner), &survivor_id, &tr("Existing relationship"), std::slice::from_ref(words));
+        }
+        if let Some(body) = previewed.filter(|_| reuse.survivor.is_some()) {
+            y = section(cx, ui, p, (top, y, inner), &format!("{ID}.values"), &tr("Existing values"), &values(body));
+            if target == Some(PACKAGE_IMPORT) {
+                let value = value_word("visibility", &body["final"]["visibility"]);
+                let (id, menu) = (format!("{ID}.final-visibility"), menus::CONVERT_FINAL_VISIBILITY);
+                fields_at[3] = select_field_cx(cx, ui, p, top + vec2(0.0, y), inner, &id, &tr("Final visibility"), &value, menu);
+                y = fields_at[3].bottom() - top.y + 16.0;
+            }
         }
         if !changes.is_empty() {
             y = section(cx, ui, p, (top, y, inner), &format!("{ID}.effects"), &tr("Changes"), &changes);
         }
         if let Some(fields) = &fields {
             y = section(cx, ui, p, (top, y, inner), &format!("{ID}.losses"), &tr("Fields removed"), fields);
+        }
+        if let Some(n) = previewed.and_then(|b| b["appearances"].as_array()).map(|a| a.len() as u64) {
+            let title = trn("Diagram appearances · {n} diagram", "Diagram appearances · {n} diagrams", n);
+            y = section(cx, ui, p, (top, y, inner), &format!("{ID}.appearances"), &title, &reuse.appearances);
+        }
+        if !reuse.references.is_empty() {
+            y = section(cx, ui, p, (top, y, inner), &format!("{ID}.references"), &tr("Comments and references"), &reuse.references);
         }
         if let Some(why) = &refused {
             // On the danger tint, its warning mark at its top left, as Properties' refusals are.
@@ -322,11 +632,13 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     }
     let apply = Rect::from_min_size(pos2(dialog.right() - INSET - BUTTON, row), Vec2::splat(BUTTON));
     let hint = reason.as_deref().or(refused.as_deref()).unwrap_or_default();
-    action(cx, ui, p, apply, &format!("{ID}.apply"), &icons::TICK, &tr("Apply conversion"), (false, hint));
+    // Reusing a survivor reads as what it does, never as a harmless selection (Decision 20).
+    let name = if reuse.survivor.is_some() { tr("Reuse existing and remove original") } else { tr("Apply conversion") };
+    action(cx, ui, p, apply, &format!("{ID}.apply"), &icons::TICK, &name, (false, hint));
     let at = apply.translate(vec2(-(BUTTON + 16.0), 0.0));
     let cancelled = action(cx, ui, p, at, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel conversion"), (true, &tr("Cancel conversion")));
     let open = cx.panels.menu;
-    picked(cx, ui, p, facts.from, fields_at);
+    picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
     // Escape closes an open menu first, which takes it itself; then the review.
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if cancelled || escape {
@@ -334,23 +646,52 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     }
 }
 
-/// The open select's menu under its field: the kinds other than `from`, or Public and Private; a
-/// pick is the review's new choice, its preview read again on the next frame.
-fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, from: ClassId, (kind, visibility): (Rect, Rect)) {
-    let offered: Vec<usize> = (0..KINDS.len()).filter(|i| KINDS.get(*i).is_some_and(|(_, c)| *c != from)).collect();
+/// A pick in one of the review's menus.
+enum Pick {
+    Kind(usize),
+    Visibility(usize),
+    Survivor(Uuid),
+    FinalVisibility(usize),
+}
+
+/// The open select's menu under its field, at `at` in the order kind, visibility, survivor and
+/// final visibility: the kinds other than `from`, Public and Private, or the relationships
+/// `offered`; a pick is the review's new choice, its preview read again on the next frame. Another
+/// kind drops the survivor and the final visibility chosen for the one before, and another survivor
+/// the final visibility; any pick ends the words that a stale choice was dropped. A menu whose
+/// select is not drawn closes, nothing picked.
+fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &[(Uuid, String)]), at: [Rect; 4]) {
+    // A menu whose select is not drawn, as a survivor's once an edit leaves one, closes.
+    let open = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m));
+    if open.and_then(|i| at.get(i)).is_some_and(|r| !r.is_finite()) {
+        cx.panels.menu = None;
+        return;
+    }
+    let kinds: Vec<usize> = (0..KINDS.len()).filter(|i| KINDS.get(*i).is_some_and(|(_, c)| *c != from)).collect();
+    let visibilities = [tr("Public"), tr("Private")];
     let pick = match cx.panels.menu {
         Some(m) if m == menus::CONVERT_KIND => {
-            let words: Vec<String> = offered.iter().filter_map(|i| KINDS.get(*i)).map(|(_, c)| kind_word(*c)).collect();
-            menu_cx(cx, ui, p, kind, &format!("{ID}.kind"), &words).and_then(|i| offered.get(i).copied()).map(|t| (Some(t), None))
+            let words: Vec<String> = kinds.iter().filter_map(|i| KINDS.get(*i)).map(|(_, c)| kind_word(*c)).collect();
+            menu_cx(cx, ui, p, at[0], &format!("{ID}.kind"), &words).and_then(|i| kinds.get(i).copied()).map(Pick::Kind)
         }
-        Some(m) if m == menus::CONVERT_VISIBILITY => {
-            menu_cx(cx, ui, p, visibility, &format!("{ID}.visibility"), &[tr("Public"), tr("Private")]).map(|v| (None, Some(v)))
+        Some(m) if m == menus::CONVERT_VISIBILITY => menu_cx(cx, ui, p, at[1], &format!("{ID}.visibility"), &visibilities).map(Pick::Visibility),
+        Some(m) if m == menus::CONVERT_SURVIVOR => {
+            let words: Vec<String> = offered.iter().map(|(_, w)| w.clone()).collect();
+            menu_cx(cx, ui, p, at[2], &format!("{ID}.survivor"), &words).and_then(|i| offered.get(i)).map(|(id, _)| Pick::Survivor(*id))
+        }
+        Some(m) if m == menus::CONVERT_FINAL_VISIBILITY => {
+            menu_cx(cx, ui, p, at[3], &format!("{ID}.final-visibility"), &visibilities).map(Pick::FinalVisibility)
         }
         _ => None,
     };
-    if let (Some((target, visibility)), Some(open)) = (pick, uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut())) {
-        open.target = target.or(open.target);
-        open.visibility = visibility.or(open.visibility);
+    if let (Some(pick), Some(open)) = (pick, uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut())) {
+        match pick {
+            Pick::Kind(t) => (open.target, open.survivor, open.final_visibility) = (Some(t), None, None),
+            Pick::Visibility(v) => open.visibility = Some(v),
+            Pick::Survivor(s) => (open.survivor, open.final_visibility) = (Some(s), None),
+            Pick::FinalVisibility(v) => open.final_visibility = Some(v),
+        }
+        open.changed = false;
         ui.ctx().request_repaint();
     }
 }

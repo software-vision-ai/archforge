@@ -2477,3 +2477,355 @@ fn the_conversion_review_fits_a_narrow_window_with_its_actions_in_sight() {
         assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: the refusal is below the fold");
     });
 }
+
+/// Sales's dependency Pricing lookup on Shared, described, beside Sales's private import of Shared,
+/// and the three diagrams R7 names: Sales overview in Sales showing both lines, Shared overview in
+/// Shared only the dependency's, Integration view in the root only the import's; the dependency
+/// selected (402-N2). Gives the harness, the dependency, Sales and Shared.
+fn survivor_sample(theme: ThemeKind) -> (Harness<'static, Shell>, String, [String; 2]) {
+    let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
+    let d = owning_path_made(&mut h, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" }));
+    let s = h.state_mut().session.as_mut().unwrap();
+    s.execute("element.describe", &serde_json::json!({ "element": d, "text": "Looked up nightly" })).unwrap();
+    let at = s.token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let import =
+        serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "private", "expected_revision": revision });
+    let import = owning_path_made(&mut h, "uml.package-import.add", import);
+    let root = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
+    };
+    for (owner, name, lines) in
+        [(&sales, "Sales overview", vec![&d, &import]), (&shared, "Shared overview", vec![&d]), (&root, "Integration view", vec![&import])]
+    {
+        let diagram = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": owner, "name": name });
+        let diagram = owning_path_made(&mut h, "diagram.add", diagram);
+        let place = |e: &str, x: i32| serde_json::json!({ "diagram": diagram, "element": e, "x": x, "y": 0 });
+        let from = owning_path_made(&mut h, "diagram.place", place(&sales, 0));
+        let to = owning_path_made(&mut h, "diagram.place", place(&shared, 400));
+        for r in lines {
+            owning_path_made(&mut h, "diagram.connect", serde_json::json!({ "diagram": diagram, "source": from, "target": to, "element": r }));
+        }
+    }
+    select_dependency(&mut h, &d);
+    (h, d, [sales, shared])
+}
+
+/// Pricing lookup under review to become a public import, with Sales's private import of Shared
+/// reused in its place (402-N2, R7 and R8), in light and dark: the import shown, its Private beside
+/// the Public requested, Private kept as its final visibility and said to stay, the three diagrams
+/// with their owning paths and lines before and after, the comment moved, and the action "Reuse
+/// existing and remove original"; an explicit Public is listed as a change to the import, and
+/// Private again restores the review; German says it in its words. None of it writes anything.
+#[test]
+fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visibility() {
+    use egui_kittest::kittest::Queryable;
+    in_both_appearances(|theme| {
+        let (mut h, d, [sales, shared]) = survivor_sample(theme);
+        let before = untouched(&h);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let kept = [
+            "Review existing relationship",
+            "Sales → Shared · Private",
+            "Visibility: Private · requested conversion: Public",
+            "Reuse the existing relationship Sales → Shared.",
+            "Remove the original relationship Pricing lookup.",
+            "Visibility stays Private.",
+            "The existing import's onward visibility is unchanged.",
+            "Diagram appearances · 3 diagrams",
+            "Integration view · Commerce platform\nOnly the existing relationship's line is present; it stays as it is.\nLines: 1 before, 1 after.",
+            "Sales overview · Commerce platform › Sales\nBoth lines are present: the original's is kept with its layout, and the existing one's removed.\nLines: 2 before, 1 after.",
+            "Shared overview · Commerce platform › Shared\nThe original's line is kept with its layout.\nLines: 1 before, 1 after.",
+            "Comment moved: Looked up nightly",
+        ];
+        let shown = painted(&h);
+        for said in kept {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
+        }
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: Private kept by default");
+        // A diagram's lines stand apart from the next diagram's; the lines of Changes do not.
+        let boxes = text_boxes(&h);
+        let top = |starts: &str| boxes.iter().find(|(t, _)| t.starts_with(starts)).map(|(_, r)| *r).unwrap();
+        assert_eq!(top("Sales overview").top() - top("Integration view").bottom(), 12.0, "{theme:?}: diagrams apart");
+        assert_eq!(top("Remove the original").top() - top("Reuse the existing").bottom(), 4.0, "{theme:?}: lines together");
+        assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}: the action says what it does");
+        assert!(h.query_by_label("Apply conversion").is_none(), "{theme:?}: never as a harmless apply");
+        // The survivor's menu, open with one survivor and so no select, as after an edit that
+        // leaves one, closes alone: the review stays.
+        h.state_mut().panels.menu = Some(archforge_uml_ui::snapshot::uml_state::menus::CONVERT_SURVIVOR);
+        h.run();
+        assert_eq!(h.state().panels.menu, None, "{theme:?}: a menu with no select closes");
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review stays");
+        // An explicit Public: a change to the existing import, and what it does onward.
+        pick_in_review(&mut h, "final-visibility", 0);
+        let shown = painted(&h);
+        for said in ["Visibility changes: Private → Public.", "Eligible imported members may be exposed onward."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        assert!(!shown.iter().any(|t| t == "Visibility stays Private."), "{theme:?}: no longer kept");
+        // Private again restores the review.
+        pick_in_review(&mut h, "final-visibility", 1);
+        let shown = painted(&h);
+        assert!(
+            shown.iter().any(|t| t == "Visibility stays Private.") && !shown.iter().any(|t| t == "Visibility changes: Private → Public."),
+            "{theme:?}"
+        );
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        // A merge reused takes no final visibility.
+        let at = h.state().session.as_ref().unwrap().token();
+        let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+        let p = serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision });
+        h.state_mut().session.as_mut().unwrap().execute("uml.package-merge.add", &p).unwrap();
+        select_dependency(&mut h, &d);
+        let before = untouched(&h);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 1);
+        assert!(painted(&h).iter().any(|t| t == "Reuse the existing relationship Sales → Shared."), "{theme:?}: the merge reused");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.final-visibility")), "{theme:?}: and no final visibility");
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let shown = painted(&h);
+        for said in ["Bestehende Beziehung prüfen", "Endgültige Sichtbarkeit", "Sichtbarkeit bleibt Privat."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
+        }
+        archforge_ui_egui::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        h.run();
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+    });
+}
+
+/// Two imports from Sales to Shared, as a project from before reuse may hold (402-N2), in light and
+/// dark: the review asks which one to reuse, nothing chosen for the user, and offers nothing else
+/// until one is, Apply saying so; one chosen gives its values, its final visibility and the action
+/// that reuses it; another kind drops the choice, as no merge joins them. Nothing is written.
+#[test]
+fn several_existing_imports_need_one_chosen_before_the_review_offers_anything_else() {
+    use egui_kittest::kittest::Queryable;
+    in_both_appearances(|theme| {
+        let (mut h, d, [sales, shared]) = survivor_sample(theme);
+        super::canvas::edited_by_hand(&mut h, |st| {
+            let at = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+            let (sales, shared) = (at(&sales), at(&shared));
+            let second = st.create(archforge_uml::PACKAGE_IMPORT).unwrap();
+            st.push(sales, archforge_uml::namespace::PACKAGE_IMPORT, archforge_mof::Value::Ref(second)).unwrap();
+            st.set(second, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(shared)).unwrap();
+            st.set(second, archforge_uml::package_import::VISIBILITY, archforge_mof::Value::Enum(1)).unwrap();
+        });
+        select_dependency(&mut h, &d);
+        let before = untouched(&h);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.survivor")), ["Choose…"], "{theme:?}: nothing chosen for the user");
+        assert!(painted(&h).iter().any(|t| t == "Existing relationship"), "{theme:?}: under its label");
+        for part in ["values", "final-visibility", "effects", "losses", "appearances", "references", "refusal"] {
+            assert!(!ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: no {part} before a choice");
+        }
+        assert!(painted(&h).iter().any(|t| t == "Choose the existing relationship to reuse."), "{theme:?}: Apply says why it is off");
+        // Two private imports alike read apart by their ids.
+        let at = rect_of(&h, &format!("{CONVERT}.survivor")).center();
+        click(&mut h, at);
+        // A row's own words, whatever it is drawn over.
+        let row = |row: usize| lines_in(&h, &format!("{CONVERT}.survivor.{row}")).into_iter().find(|t| t.starts_with("Sales → Shared · Private · "));
+        let rows = [row(0), row(1)];
+        assert!(rows[0].is_some() && rows[1].is_some() && rows[0] != rows[1], "{theme:?}: {rows:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        pick_in_review(&mut h, "survivor", 0);
+        for part in ["values", "final-visibility", "effects", "losses"] {
+            assert!(ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: {part} once one is chosen");
+        }
+        assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}");
+        // Another import chosen starts from its own visibility again.
+        pick_in_review(&mut h, "final-visibility", 0);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Public"], "{theme:?}");
+        pick_in_review(&mut h, "survivor", 1);
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: its own");
+        // Another kind drops the import chosen: no merge joins them, so nothing is refused.
+        pick_in_review(&mut h, "kind", 1);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")) && !ids(&h).contains(&format!("{CONVERT}.survivor")), "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t == "Sales takes in the contents of Shared."), "{theme:?}: a new merge instead");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.values")), "{theme:?}: no survivor's values");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        // The selection moved on, and the relationship removed, close it with the survivor's menu.
+        pick_in_review(&mut h, "kind", 0);
+        let at = rect_of(&h, &format!("{CONVERT}.survivor")).center();
+        click(&mut h, at);
+        select_dependency(&mut h, &sales);
+        assert!(uml_review_closed(&h), "{theme:?}: closed with the selection moved on, and its menu");
+        select_dependency(&mut h, &d);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let at = rect_of(&h, &format!("{CONVERT}.survivor")).center();
+        click(&mut h, at);
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [d] })).unwrap();
+        h.run();
+        assert!(uml_review_closed(&h), "{theme:?}: closed with its relationship gone, and its menu");
+    });
+}
+
+/// Whether the conversion review is closed with no menu open.
+fn uml_review_closed(h: &Harness<'static, Shell>) -> bool {
+    !ids(h).contains(&format!("{CONVERT}.kind")) && h.state().panels.menu.is_none()
+}
+
+/// The review's body scrolls under its header and over its actions (402-N2, the lower-scroll
+/// frames), in light and dark: at its foot the last section is in view and the kind is out of it,
+/// while the title, Cancel conversion and the action stay where they were, inside the window.
+#[test]
+fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let title = |h: &Harness<'static, Shell>| text_boxes(h).into_iter().find(|(t, _)| t == "Review existing relationship").map(|(_, r)| r);
+        let fixed = |h: &Harness<'static, Shell>| (title(h), rect_of(h, &format!("{CONVERT}.apply")), rect_of(h, &format!("{CONVERT}.cancel")));
+        let was = fixed(&h);
+        assert!(!ids(&h).contains(&format!("{CONVERT}.references")), "{theme:?}: the last section starts below the fold");
+        let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
+        h.event(egui::Event::PointerMoved(at));
+        for _ in 0..20 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -120.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run();
+        }
+        assert!(ids(&h).contains(&format!("{CONVERT}.references")), "{theme:?}: the foot in view");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the kind scrolled out of it");
+        assert_eq!(fixed(&h), was, "{theme:?}: the title and the actions stay");
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
+        assert!(window.contains_rect(was.1) && window.contains_rect(was.2), "{theme:?}: inside the window");
+    });
+}
+
+/// Picks, in the review's survivor select, the row that names `id`.
+fn pick_survivor(h: &mut Harness<'static, Shell>, id: &str) {
+    let at = rect_of(h, &format!("{CONVERT}.survivor")).center();
+    click(h, at);
+    let row = (0..8).find(|row| lines_in(h, &format!("{CONVERT}.survivor.{row}")).iter().any(|t| t.ends_with(id))).unwrap();
+    let at = rect_of(h, &format!("{CONVERT}.survivor.{row}")).center();
+    click(h, at);
+    h.run();
+}
+
+/// [`survivor_sample`] with `more` private imports from Sales to Shared beside its own, as a project
+/// from before reuse may hold: the harness, the dependency, and the imports' ids.
+fn several_imports(theme: ThemeKind, more: usize) -> (Harness<'static, Shell>, String, Vec<String>) {
+    let (mut h, d, [sales, shared]) = survivor_sample(theme);
+    let mut made = Vec::new();
+    super::canvas::edited_by_hand(&mut h, |st| {
+        let at = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+        let (sales, shared) = (at(&sales), at(&shared));
+        for _ in 0..more {
+            let i = st.create(archforge_uml::PACKAGE_IMPORT).unwrap();
+            st.push(sales, archforge_uml::namespace::PACKAGE_IMPORT, archforge_mof::Value::Ref(i)).unwrap();
+            st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(shared)).unwrap();
+            st.set(i, archforge_uml::package_import::VISIBILITY, archforge_mof::Value::Enum(1)).unwrap();
+            made.push(st.uuid(i).unwrap().to_string());
+        }
+    });
+    select_dependency(&mut h, &d);
+    (h, d, made)
+}
+
+/// The words the review gives when the relationship chosen to reuse changed under it.
+const CHOSEN_CHANGED: &str = "The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.";
+
+/// A survivor chosen among three, removed while the review is open (402-N2), in light and dark:
+/// the review drops it and the final visibility chosen for it, says so, and asks again among the
+/// two left, nothing chosen for the user and nothing refused; Undo brings it back among the
+/// choices, still unchosen; chosen again and removed again by Redo, the choice is asked again. The
+/// review writes nothing.
+#[test]
+fn a_survivor_removed_while_the_review_is_open_is_asked_for_again() {
+    in_both_appearances(|theme| {
+        let (mut h, _, imports) = several_imports(theme, 2);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        pick_survivor(&mut h, &imports[0]);
+        pick_in_review(&mut h, "final-visibility", 0);
+        let asked_again = |h: &mut Harness<'static, Shell>, rows: usize| {
+            let before = untouched(h);
+            h.run();
+            assert_eq!(lines_in(h, &format!("{CONVERT}.survivor")), ["Choose…"], "{theme:?}: nothing chosen for the user");
+            assert!(painted(h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: said");
+            for part in ["refusal", "values", "final-visibility", "effects"] {
+                assert!(!ids(h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: no {part}");
+            }
+            let at = rect_of(h, &format!("{CONVERT}.survivor")).center();
+            click(h, at);
+            assert!(
+                ids(h).contains(&format!("{CONVERT}.survivor.{}", rows - 1)) && !ids(h).contains(&format!("{CONVERT}.survivor.{rows}")),
+                "{theme:?}: {rows} offered"
+            );
+            key(h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(untouched(h), before, "{theme:?}: the review writes nothing");
+        };
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [imports[0]] })).unwrap();
+        asked_again(&mut h, 2);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        asked_again(&mut h, 3);
+        pick_survivor(&mut h, &imports[0]);
+        assert!(!painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: a choice clears the words");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        asked_again(&mut h, 2);
+    });
+}
+
+/// A survivor chosen between two, removed while the review is open (402-N2), in light and dark:
+/// the one left is the survivor, as the preview offers it, its values and final visibility its
+/// own, and the review says the choice changed. The review writes nothing.
+#[test]
+fn a_survivor_removed_leaving_one_shows_that_one() {
+    in_both_appearances(|theme| {
+        let (mut h, d, imports) = several_imports(theme, 1);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        pick_survivor(&mut h, &imports[0]);
+        pick_in_review(&mut h, "final-visibility", 0);
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [imports[0]] })).unwrap();
+        let before = untouched(&h);
+        // The first frame after the edit says it already.
+        h.step();
+        assert!(painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: on the first frame");
+        h.run();
+        let shown = painted(&h);
+        for said in [CHOSEN_CHANGED, "Sales → Shared · Private", "Visibility stays Private."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
+        }
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: its own");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        // A final visibility chosen for the only one, then that one removed too: a new import.
+        pick_in_review(&mut h, "final-visibility", 0);
+        assert!(!painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: a choice clears the words");
+        let left: Vec<String> = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let (sales, shared) = archforge_uml::figures::ends(st, st.by_uuid(archforge_mof::Uuid::parse(&d).unwrap()).unwrap()).unwrap();
+            let left = archforge_uml::matches::existing_matches(st, archforge_uml::matches::Kind::PackageImport, sales, shared);
+            left.iter().map(|o| st.uuid(*o).unwrap().to_string()).collect()
+        };
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": left })).unwrap();
+        let before = untouched(&h);
+        h.run();
+        let shown = painted(&h);
+        for said in [CHOSEN_CHANGED, "The members of Shared become available in Sales."] {
+            assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")) && !ids(&h).contains(&format!("{CONVERT}.final-visibility")), "{theme:?}");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+    });
+}

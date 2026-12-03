@@ -543,6 +543,37 @@ str		Choose the kind it becomes.	変更後の種類を選んでください。
 str		Applying a conversion is not available yet.	変換の適用はまだ利用できません。
 str		Apply conversion	変換を適用
 str		Cancel conversion	変換をキャンセル
+str		Review existing relationship	既存の関係を確認
+str		Existing relationship	既存の関係
+str		Choose the existing relationship to reuse.	再利用する既存の関係を選択してください。
+str		The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.	再利用に選んだ関係は削除されたか、これらの端をもう結んでいません。現在それらを結んでいる関係を表示しています。
+str		Existing values	既存の値
+str		{field}: {existing} · requested conversion: {requested}	{field}：{existing} · 変換で要求：{requested}
+str		Final visibility	最終的な可視性
+str		Reuse the existing relationship {relationship}.	既存の関係 {relationship} を再利用します。
+str		Remove the original relationship {relationship}.	元の関係 {relationship} を削除します。
+str		{field} changes: {existing} → {final}.	{field} が変わります：{existing} → {final}。
+str		{field} stays {value}.	{field} は {value} のままです。
+str		Eligible imported members may be exposed onward.	対象となるインポートされたメンバーがさらに先へ公開される場合があります。
+str		Imported members are no longer exposed onward.	インポートされたメンバーは先へ公開されなくなります。
+str		The existing import's onward visibility is unchanged.	既存のインポートによる先への公開は変わりません。
+str		none	なし
+str		No diagram shows the relationship.	この関係を表示している図はありません。
+str		Both lines are present: the original's is kept with its layout, and the existing one's removed.	両方の線があります：元の線はレイアウトごと残り、既存の関係の線は削除されます。
+str		The original's line is kept with its layout.	元の線はレイアウトごと残ります。
+str		Only the existing relationship's line is present; it stays as it is.	既存の関係の線だけがあります。そのまま残ります。
+str		Lines: {before} before, {after} after.	線：変更前 {before}、変更後 {after}。
+str		Label removed: {text}	削除されるラベル：{text}
+str		Comments and references	コメントと参照
+str		Comment moved: {body}	移されるコメント：{body}
+str		{field} of {referrer} lists the existing relationship already; its reference to the original is removed.	{referrer} の {field} には既存の関係がすでに含まれています。元の関係への参照は削除されます。
+str		{field} of {referrer} is redirected to the result.	{referrer} の {field} は結果を参照するように変わります。
+str		Stereotype {name} is carried over.	ステレオタイプ {name} は引き継がれます。
+str		Stereotype {name} joins the existing relationship's own.	ステレオタイプ {name} は既存の関係のものと統合されます。
+str		Reuse existing and remove original	既存を再利用して元を削除
+plural		Diagram appearances · {n} diagram	図での表示 · {n} 個の図
+plural		{n} note link moves to the kept line.	{n} 件のノートリンクが残る線へ移ります。
+plural		{n} note link is removed: its note is linked to the kept line already.	{n} 件のノートリンクが削除されます：そのノートはすでに残る線にリンクされています。
 str		Composition	コンポジション
 str		Aggregation	集約
 str		Association	関連

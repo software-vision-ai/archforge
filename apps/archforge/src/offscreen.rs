@@ -264,6 +264,13 @@ screens! {
     /// The same review of Sales's dependency on Shared's CurrencyConverter: a package import joins
     /// two packages, refused in words, Apply off (402-N1, R5 refusal).
     "workspace-dependency-convert-refused" => WorkspaceDependencyConvertRefused,
+    /// The review of Pricing lookup to become a public import, with Sales's private import of
+    /// Shared reused in its place: its values, Private kept, and the three diagrams that show
+    /// either line (402-N2, R8 Private).
+    "workspace-dependency-convert-survivor" => WorkspaceDependencyConvertSurvivor,
+    /// The same with Public chosen as the import's final visibility, listed as a change to it
+    /// (402-N2, R8 Public).
+    "workspace-dependency-convert-survivor-public" => WorkspaceDependencyConvertSurvivorPublic,
     /// The sample class model with the packages Sales and Shared beside it, each holding a class
     /// CurrencyConverter, and Sales's public import of Shared selected: Properties names its
     /// importing and imported package by kind and owning path, its Visibility, Public, and the
@@ -508,13 +515,14 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         versions::reach(&mut harness, screen)?;
     }
     // The review opened once Properties shows the dependency, as Change kind opens it, the kind
-    // and visibility chosen as the user chooses them (402-N1).
-    if matches!(screen, Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
+    // and visibility chosen as the user chooses them (402-N1), and a final visibility (402-N2).
+    if SURVIVOR.contains(&screen) || matches!(screen, Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
         let shell = harness.state_mut();
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
         let d = shell.session.as_ref().and_then(|s| s.view().selection.first().copied()).ok_or("nothing is selected")?;
         let mut review = uml_convert::Review::new(store.uuid(d).map_err(|e| e.to_string())?);
         (review.target, review.visibility) = (Some(1), Some(0));
+        review.final_visibility = (screen == Screen::WorkspaceDependencyConvertSurvivorPublic).then_some(0);
         if let Some(uml) = uml_mut(testing::notation_states(shell)) {
             uml.convert = Some(review);
         }
@@ -1065,10 +1073,15 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_nested(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceDependency | Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
+    if SURVIVOR.contains(&screen)
+        || matches!(screen, Screen::WorkspaceDependency | Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused)
+    {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
-        sample_dependency(&mut shell, screen == Screen::WorkspaceDependencyConvert)?;
+        let made = sample_dependency(&mut shell, screen == Screen::WorkspaceDependencyConvert || SURVIVOR.contains(&screen))?;
+        if SURVIVOR.contains(&screen) {
+            sample_survivor(&mut shell, made)?;
+        }
     }
     if screen == Screen::WorkspacePackageImport {
         testing::adopt_project(&mut shell);
@@ -1714,8 +1727,8 @@ fn sample_nested(shell: &mut Shell) -> Result<(), String> {
 
 /// Sales's dependency on Shared's CurrencyConverter beside the sample, selected, Properties open
 /// (AR-702, R1); with `on_package`, Sales's dependency on Shared, Pricing lookup, selected instead
-/// (402-N1).
-fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<(), String> {
+/// (402-N1). Gives Sales, Shared and the dependency selected.
+fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<[String; 3], String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
     let shared = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Shared" }))?)?;
@@ -1728,6 +1741,38 @@ fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<(), String> 
     testing::run(shell, "view.select", serde_json::json!({ "ids": [d] }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
+    Ok([sales, shared, d])
+}
+
+/// The screens of a conversion that reuses an existing import (402-N2).
+const SURVIVOR: [Screen; 2] = [Screen::WorkspaceDependencyConvertSurvivor, Screen::WorkspaceDependencyConvertSurvivorPublic];
+
+/// Beside [`sample_dependency`]'s Sales, Shared and Pricing lookup, Sales's private import of
+/// Shared and the three diagrams R7 names: Sales overview in Sales showing both lines, Shared
+/// overview in Shared only the dependency's, Integration view in the root only the import's
+/// (402-N2). The dependency stays selected.
+fn sample_survivor(shell: &mut Shell, [sales, shared, d]: [String; 3]) -> Result<(), String> {
+    let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
+    let at = shell.session.as_ref().ok_or("no project is open")?.token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let params =
+        serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "private", "expected_revision": revision });
+    let import = id(testing::run(shell, "uml.package-import.add", params)?)?;
+    let root = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok()));
+    let root = root.ok_or("the sample has no root package")?.to_string();
+    for (owner, name, lines) in
+        [(&sales, "Sales overview", vec![&d, &import]), (&shared, "Shared overview", vec![&d]), (&root, "Integration view", vec![&import])]
+    {
+        let diagram = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": owner, "name": name });
+        let diagram = id(testing::run(shell, "diagram.add", diagram)?)?;
+        let place = |e: &str, x: i32| serde_json::json!({ "diagram": diagram, "element": e, "x": x, "y": 0 });
+        let from = id(testing::run(shell, "diagram.place", place(&sales, 0))?)?;
+        let to = id(testing::run(shell, "diagram.place", place(&shared, 400))?)?;
+        for r in lines {
+            testing::run(shell, "diagram.connect", serde_json::json!({ "diagram": diagram, "source": from, "target": to, "element": r }))?;
+        }
+    }
+    testing::run(shell, "view.select", serde_json::json!({ "ids": [d] }))?;
     Ok(())
 }
 
