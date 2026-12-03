@@ -5,7 +5,9 @@
 //! class. The shared commands here select, remove and describe elements of any notation. The view
 //! also keeps the preview tokens of this session ([`PreviewTokens`]), never saved.
 
+use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use archforge_core::skills::SkillHost;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
@@ -365,22 +367,60 @@ impl PreviewTokens {
     }
 }
 
+/// How many results a [`KeptResult`] keeps for one model: the ninth forgets the earliest.
+pub const RESULTS_KEPT: usize = 8;
+
+/// What queries worked out from the model, as merges' checked findings, kept so their next pages
+/// on the same model read them instead of working them out again (AR-628): for one model alone,
+/// the session's history and the store's change count ([`Store::changes`]), one result for each
+/// element it is about, the last [`RESULTS_KEPT`]. A result kept for another model forgets them
+/// all, so a change of the model never answers one. Kept with the view, never compared, never saved.
+#[derive(Clone, Default)]
+pub struct KeptResult {
+    model: (u64, u64),
+    results: VecDeque<(Obj, Arc<dyn Any + Send + Sync>)>,
+}
+
+impl KeptResult {
+    /// The result kept under `key`, the model's history and change count and the element it is
+    /// about, when one of type `T` is.
+    pub fn get<T: Any + Send + Sync>(&self, (history, changes, about): (u64, u64, Obj)) -> Option<Arc<T>> {
+        let (_, value) = self.results.iter().find(|(o, _)| *o == about).filter(|_| self.model == (history, changes))?;
+        Arc::clone(value).downcast::<T>().ok()
+    }
+
+    /// Keeps `value` under `key`, where [`KeptResult::get`] gave none, beside the others of its
+    /// model; those of another model are forgotten, and the earliest once [`RESULTS_KEPT`] are kept.
+    pub fn keep<T: Any + Send + Sync>(&mut self, (history, changes, about): (u64, u64, Obj), value: Arc<T>) {
+        if self.model != (history, changes) {
+            self.results.clear();
+            self.model = (history, changes);
+        }
+        if self.results.len() >= RESULTS_KEPT {
+            self.results.pop_front();
+        }
+        self.results.push_back((about, value));
+    }
+}
+
 /// The view of a project: the selection and the open diagram, which undo never touches, the
-/// preview tokens of this session, and the notations the project holds, which answer for
-/// their diagrams and elements.
+/// preview tokens of this session, the result a query kept, and the notations the project holds,
+/// which answer for their diagrams and elements.
 #[derive(Clone, Default)]
 pub struct ProjectView {
     pub selection: Vec<Obj>,
     pub open_diagram: Option<Obj>,
     /// The preview tokens of this session, each usable once.
     pub previews: PreviewTokens,
+    /// The results queries worked out last, for their next pages.
+    pub kept: KeptResult,
     notations: &'static [&'static dyn Notation],
 }
 
 impl ProjectView {
     /// A view of a project holding `notations`, with no preview token given.
     pub fn new(notations: &'static [&'static dyn Notation]) -> ProjectView {
-        ProjectView { selection: Vec::new(), open_diagram: None, previews: PreviewTokens::default(), notations }
+        ProjectView { selection: Vec::new(), open_diagram: None, previews: PreviewTokens::default(), kept: KeptResult::default(), notations }
     }
 
     /// The notations the project holds.
@@ -449,9 +489,9 @@ impl ProjectView {
 }
 
 impl PartialEq for ProjectView {
-    /// Equal when the selection, the open diagram and the notations are. The preview tokens are not
-    /// compared: a preview, a query, gives a number, and the engine refuses a query that changes
-    /// what the view compares.
+    /// Equal when the selection, the open diagram and the notations are. The preview tokens and the
+    /// kept result are not compared: a preview or a page, a query, keeps them, and the engine
+    /// refuses a query that changes what the view compares.
     fn eq(&self, other: &ProjectView) -> bool {
         self.selection == other.selection && self.open_diagram == other.open_diagram && std::ptr::eq(self.notations, other.notations)
     }

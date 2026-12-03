@@ -554,6 +554,10 @@ pub enum Reason {
     /// token is another session's. Nothing is recomputed and applied in its place; the caller
     /// previews again and reviews that.
     ReviewRequired,
+    /// A page asked for with a cursor read before the model changed, or in another session
+    /// (AR-628, the design's expiredResult): the pages it continued are gone, and what the model
+    /// holds now is never answered under it. The caller asks for the first page again.
+    ExpiredResult,
     /// A conversion applied with a preview token an apply in this session used already (AR-713):
     /// a token is used once, so a retry is answered with the earlier result, `old` the id of the
     /// relationship it replaced and `new` the one it made, and nothing is applied again.

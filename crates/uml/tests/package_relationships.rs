@@ -10,7 +10,9 @@
 //! merge added or changed has every merge rule checked (AR-627): a known violation refused naming
 //! the rule and the elements, a check past its limits refused, each with nothing recorded; one not
 //! fully verified stored with its total and first page; a merge reused answered with its stored
-//! violations.
+//! violations. Every finding of a merge listed a page at a time (AR-628), continuing from the
+//! cursor a merge's answer, a change or a conversion gives; a page size outside 1 to 100, a cursor
+//! read before a change or in another session, a malformed one and another merge's refused.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -1782,7 +1784,11 @@ fn a_merge_added_again_is_reused_and_several_need_a_choice() {
 /// A session with the packages Sales, Shared and the empty Billing, Sales and Shared each holding a
 /// class Order with the attributes id and code, Shared's static when `differ` names them; their ids.
 fn orders(differ: &[&str]) -> (S, [String; 3]) {
-    let mut s = session();
+    orders_in(session(), differ)
+}
+
+/// [`orders`] made in `s`, a session over a store with the project's Model.
+fn orders_in(mut s: S, differ: &[&str]) -> (S, [String; 3]) {
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     for (package, in_shared) in [(&sales, false), (&shared, true)] {
         let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
@@ -1898,6 +1904,299 @@ fn a_not_fully_verified_merge_is_stored_with_its_total_and_first_page() {
         (&changed["status"], &changed["total"], changed["findings"].as_array().map(Vec::len)),
         (&json!("notFullyVerified"), &json!(101), Some(100))
     );
+}
+
+/// A session with the packages Sales and Shared, each holding a class Order with the attributes
+/// `a000` to the `n`th, typed Integer in Sales's and untyped in Shared's, so Sales merging Shared
+/// leaves `n` C6 checks and C5 unresolved; their ids, and the dependency Sales → Shared.
+fn untyped(n: usize) -> (S, [String; 3]) {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (package, ty) in [(&sales, "Integer"), (&shared, "")] {
+        let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        for i in 0..n {
+            run(&mut s, "uml.attribute.add", json!({ "class": order, "name": format!("a{i:03}"), "type": ty }));
+        }
+    }
+    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": sales, "supplier": shared }));
+    (s, [sales, shared, dependency])
+}
+
+/// The page of the findings of the merge `m` that `more` asks for, which must be answered with
+/// nothing changed and no undo step (AR-628).
+fn findings(s: &mut S, m: &str, more: Json) -> Json {
+    let before = state(s);
+    let mut p = json!({ "relationship": m });
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let out = s.execute("uml.package-merge.findings", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
+    assert_eq!(state(s), before, "{p}: it only reads, no undo step");
+    out
+}
+
+/// The page of the findings of the merge `m` that `more` asks for, which must be refused under
+/// `cursor` with nothing changed: the reason it gives and its message.
+fn findings_refused(s: &mut S, m: &str, more: Json) -> (Option<Reason>, String) {
+    let before = state(s);
+    let mut p = json!({ "relationship": m });
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.findings", &p) else { panic!("{p} is refused") };
+    assert_eq!(state(s), before, "{p}: nothing changed");
+    assert_eq!(error.key.as_deref(), Some("cursor"), "{p}: {}", error.message);
+    (error.reason, error.message)
+}
+
+/// The findings' order: by their first path, then by their subjects.
+fn finding_key(f: &Json) -> (String, String) {
+    (f["paths"][0].as_str().unwrap().to_string(), f["subjects"].to_string())
+}
+
+/// Every finding of a merge is listed through `uml.package-merge.findings`, a page at a time
+/// (AR-628): 130 attributes typed in Sales's Order and untyped in Shared's leave 131 findings; the
+/// merge's answer gives the first 100 and the cursor of the next page, which the query continues
+/// with the last 31, its `offset` 100 and no next cursor. Listed from the start seven at a time,
+/// every page but the last gives the cursor of the next, and the pages together are the merge's
+/// answer's first page and the query's last: every finding once, in the findings' order. Each page
+/// gives the merge, its status and the total, and changes nothing; the merge rules are checked once
+/// for all the pages of one model, the result kept in the view.
+#[test]
+fn every_merge_finding_is_listed_once_in_order_page_after_page() {
+    let (mut s, [sales, shared, _]) = untyped(130);
+    let out = s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value;
+    let m = out["id"].as_str().unwrap().to_string();
+    assert_eq!((&out["total"], out["findings"].as_array().map(Vec::len)), (&json!(131), Some(100)), "{out}");
+    let cursor = out["next_cursor"].as_str().expect("a cursor past the first page").to_string();
+    let rest = findings(&mut s, &m, json!({ "cursor": cursor }));
+    let meta = |page: &Json| {
+        (page["relationship"].clone(), page["status"].clone(), page["total"].clone(), page["offset"].clone(), page["page_size"].clone())
+    };
+    assert_eq!(meta(&rest), (json!(m), json!("notFullyVerified"), json!(131), json!(100), json!(100)), "{rest}");
+    assert_eq!(rest["findings"].as_array().map(Vec::len), Some(31), "the last 31");
+    assert!(rest.get("next_cursor").is_none(), "the last page has no next cursor: {rest}");
+    let mut whole: Vec<Json> = out["findings"].as_array().unwrap().iter().chain(rest["findings"].as_array().unwrap()).cloned().collect();
+    let mut sorted = whole.clone();
+    sorted.sort_by_key(finding_key);
+    sorted.dedup();
+    assert_eq!((whole.len(), &whole), (131, &sorted), "every finding once, in the findings' order");
+    // The check the first page ran, kept in the view for the model as it is (one per model).
+    let kept = |s: &S| {
+        let at = (s.token().history, s.doc().changes(), obj(s, &sales));
+        s.view().kept.get::<archforge_uml::merge::Checked>(at).expect("the check kept for this model")
+    };
+    let (mut paged, mut cursor, mut pages, mut first) = (Vec::new(), None::<String>, 0, None);
+    loop {
+        let more = cursor.map_or_else(|| json!({ "page_size": 7 }), |c| json!({ "page_size": 7, "cursor": c }));
+        let page = findings(&mut s, &m, more);
+        let checked = kept(&s);
+        assert!(std::sync::Arc::ptr_eq(first.get_or_insert_with(|| checked.clone()), &checked), "page {pages}: checked once, not again");
+        assert_eq!(meta(&page), (json!(m), json!("notFullyVerified"), json!(131), json!(pages * 7), json!(7)), "{page}");
+        paged.extend(page["findings"].as_array().unwrap().iter().cloned());
+        pages += 1;
+        match page.get("next_cursor") {
+            Some(next) => {
+                assert_eq!(page["findings"].as_array().map(Vec::len), Some(7), "a full page before the last");
+                cursor = Some(next.as_str().unwrap().to_string());
+            }
+            None => break,
+        }
+    }
+    assert_eq!((pages, paged.len()), (19, 131), "18 full pages and the last 5");
+    assert_eq!(paged, whole, "the same findings in the same order");
+    let first = findings(&mut s, &m, json!({}));
+    whole.truncate(100);
+    assert_eq!((&first["offset"], first["findings"].as_array().unwrap()), (&json!(0), &whole), "the first page, as the merge's answer gave it");
+    assert!(first.get("next_cursor").is_some(), "{first}");
+}
+
+/// A merge changed or converted to has its findings continued alike (AR-628): `uml.package-merge.set`
+/// onto Shared and a dependency converted into a merge answer the cursor of the page after their
+/// first, which the query continues with the last 31; a merge whose 100 findings, 99 attributes of
+/// Billing's Order untyped and C5, fit one page gets none.
+#[test]
+fn a_changed_or_converted_merge_hands_out_the_cursor_of_its_next_page() {
+    let (mut s, [sales, shared, _]) = untyped(130);
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Order" }));
+    for i in 0..99 {
+        run(&mut s, "uml.attribute.add", json!({ "class": order, "name": format!("a{i:03}"), "type": "" }));
+    }
+    let m = merge(&mut s, &sales, &billing);
+    let p = change(&s, &m, json!({}));
+    let fits = s.execute("uml.package-merge.set", &p).unwrap().value;
+    assert_eq!(fits["total"], 100, "{fits}");
+    assert!(fits.get("next_cursor").is_none(), "one page: {fits}");
+    let p = change(&s, &m, json!({ "merged_package": shared }));
+    let changed = s.execute("uml.package-merge.set", &p).unwrap().value;
+    let cursor = changed["next_cursor"].as_str().expect("a cursor past the first page");
+    let rest = findings(&mut s, &m, json!({ "cursor": cursor }));
+    assert_eq!((&rest["offset"], rest["findings"].as_array().map(Vec::len)), (&json!(100), Some(31)), "{rest}");
+    let (mut s, [_, _, dependency]) = untyped(130);
+    let p = json!({ "relationship": dependency, "target_kind": "package_merge" });
+    let preview = s.execute("uml.relationship.convert.preview", &p).unwrap().value;
+    assert_eq!(preview["validation"]["total"], 131, "{}", preview["validation"]);
+    assert!(preview["validation"].get("next_cursor").is_none(), "a preview, which no model holds, gives none");
+    let p = json!({ "relationship": dependency, "target_kind": "package_merge", "token": preview["token"] });
+    let applied = s.execute("uml.relationship.convert.apply", &p).unwrap().value;
+    let cursor = applied["validation"]["next_cursor"].as_str().expect("a cursor past the first page");
+    let m = applied["id"].as_str().unwrap().to_string();
+    let rest = findings(&mut s, &m, json!({ "cursor": cursor }));
+    assert_eq!((&rest["offset"], rest["findings"].as_array().map(Vec::len)), (&json!(100), Some(31)), "{rest}");
+}
+
+/// A page holds 1 to 100 findings (AR-628): a page size of 0 or of 101 is refused, naming the
+/// range, with nothing changed; 1 and 100 are answered.
+#[test]
+fn a_page_size_outside_one_to_a_hundred_is_refused() {
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    for size in [0, 101] {
+        let before = state(&s);
+        let p = json!({ "relationship": m, "page_size": size });
+        let got = s.execute("uml.package-merge.findings", &p);
+        assert!(matches!(&got, Err(EngineError::OutOfRange { key, range }) if key == "page_size" && range == "1..100"), "{size}: {got:?}");
+        assert_eq!(state(&s), before, "{size}: nothing changed");
+    }
+    for size in [1usize, 100] {
+        let page = findings(&mut s, &m, json!({ "page_size": size }));
+        assert_eq!(page["findings"].as_array().map(Vec::len), Some(size.min(2)), "{page}");
+    }
+}
+
+/// A cursor is bound to the model it was read from (AR-628): after a change, and still after that
+/// change is undone, or in another session over the same model, it is refused as `ExpiredResult`,
+/// never answered with what the model holds now; one read again is answered. The cursor is checked
+/// before the merge: with the merge's own creation undone it is still `ExpiredResult`, while a
+/// current cursor given with the id of no merge is refused under `relationship`.
+#[test]
+fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
+    let expired = |reason: Option<Reason>, message: String| {
+        assert_eq!(reason, Some(Reason::ExpiredResult), "{message}");
+        assert!(message.starts_with("expiredResult: the model has changed"), "{message}");
+    };
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    let page = findings(&mut s, &m, json!({ "page_size": 1 }));
+    let cursor = page["next_cursor"].as_str().unwrap().to_string();
+    assert_eq!(findings(&mut s, &m, json!({ "cursor": cursor }))["offset"], 1, "unchanged, it continues");
+    // Another session over the same model, made by the same commands: only the session differs.
+    let (mut other, [sales, shared, _]) = orders(&["id"]);
+    let same = merge(&mut other, &sales, &shared);
+    assert_eq!((&same, other.doc().changes()), (&m, s.doc().changes()), "the same model, ids, changes and all");
+    let theirs = findings(&mut other, &same, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": theirs }));
+    expired(reason, message);
+    run(&mut s, "uml.package.add", json!({ "name": "Audit" }));
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
+    expired(reason, message);
+    s.undo().unwrap();
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
+    expired(reason, message);
+    let again = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    assert_eq!(findings(&mut s, &m, json!({ "cursor": again }))["offset"], 1, "read again, it continues");
+    // The merge's own creation undone: still expired, never refused as a merge that is gone.
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    let cursor = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    let nothing = "00000000-0000-0000-0000-000000000001";
+    let p = json!({ "relationship": nothing, "cursor": cursor });
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.findings", &p) else { panic!("{p} is refused") };
+    assert_eq!((error.key.as_deref(), error.reason), (Some("relationship"), None), "unchanged, a merge of nothing: {}", error.message);
+    s.undo().unwrap();
+    let gone = s.doc().by_uuid(Uuid::parse(&m).unwrap()).is_none_or(|o| !s.doc().is_alive(o));
+    assert!(gone, "the merge is gone");
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
+    expired(reason, message);
+}
+
+/// The merge rules a page checked are kept for that model alone (AR-628): another merge's
+/// receiving package is checked for its own pages, and a view handed to another session, whose
+/// model has as many changes and the same elements but Shared's code static in place of its id,
+/// checks that session's model again, never answering the first one's findings.
+#[test]
+fn a_kept_check_answers_only_its_own_receiving_package_and_session() {
+    let c1 = |page: &Json| {
+        page["findings"].as_array().unwrap().iter().filter(|f| f["rule"] == "merge.property.C1").map(|f| f["paths"][0].clone()).collect::<Vec<_>>()
+    };
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    let other = merge(&mut s, &billing, &shared);
+    let fresh = findings(&mut s, &other, json!({}));
+    let m = merge(&mut s, &sales, &shared);
+    assert_eq!(c1(&findings(&mut s, &m, json!({}))), [json!("Model::Sales::Order::id")], "Sales's own");
+    assert_eq!(findings(&mut s, &other, json!({})), fresh, "Billing's own, not Sales's kept");
+    assert_eq!(c1(&findings(&mut s, &m, json!({}))), [json!("Model::Sales::Order::id")], "Sales's, kept last");
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let handed = Session::with_view(registry().unwrap(), st, 1, Options::default(), s.view().clone());
+    let (mut t, [sales, shared, billing]) = orders_in(handed, &["code"]);
+    merge(&mut t, &billing, &shared);
+    let n = merge(&mut t, &sales, &shared);
+    assert_eq!((&n, t.doc().changes()), (&m, s.doc().changes()), "the same ids and as many changes");
+    assert_eq!(c1(&findings(&mut t, &n, json!({}))), [json!("Model::Sales::Order::code")], "this session's model");
+}
+
+/// Merges of several receiving packages are paged in turn with each package checked once (AR-628):
+/// pages of Sales's and Billing's merges interleaved, a page at a time, answer from the same kept
+/// check each; seven more packages' merges paged then keep the last eight, Sales's the earliest
+/// forgotten; and a change forgets them all, each checked again once paged.
+#[test]
+fn interleaved_pages_of_several_receiving_packages_check_each_once() {
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    let more: Vec<String> = (2..9).map(|i| run(&mut s, "uml.package.add", json!({ "name": format!("R{i}") }))).collect();
+    let merges: Vec<(String, String)> = [&sales, &billing].into_iter().chain(&more).map(|r| (r.clone(), merge(&mut s, r, &shared))).collect();
+    let kept = |s: &S, r: &str| s.view().kept.get::<archforge_uml::merge::Checked>((s.token().history, s.doc().changes(), obj(s, r)));
+    let (m, b) = (&merges[0].1, &merges[1].1);
+    let page = findings(&mut s, m, json!({ "page_size": 1 }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    let (first_sales, first_billing) = (kept(&s, &sales).unwrap(), kept(&s, &billing).unwrap());
+    findings(&mut s, m, json!({ "page_size": 1, "cursor": page["next_cursor"] }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    let same = |a: Option<std::sync::Arc<archforge_uml::merge::Checked>>, b: &std::sync::Arc<archforge_uml::merge::Checked>| {
+        a.is_some_and(|a| std::sync::Arc::ptr_eq(&a, b))
+    };
+    assert!(same(kept(&s, &sales), &first_sales) && same(kept(&s, &billing), &first_billing), "each checked once");
+    for (_, r) in &merges[2..] {
+        findings(&mut s, r, json!({ "page_size": 1 }));
+    }
+    assert!(kept(&s, &sales).is_none(), "the earliest forgotten past eight");
+    assert!(same(kept(&s, &billing), &first_billing), "the other eight kept");
+    let r2 = kept(&s, &more[0]).unwrap();
+    run(&mut s, "uml.package.add", json!({ "name": "Audit" }));
+    findings(&mut s, b, json!({ "page_size": 1 }));
+    assert!(!same(kept(&s, &billing), &first_billing), "checked again after the change");
+    findings(&mut s, &merges[2].1, json!({ "page_size": 1 }));
+    assert!(!same(kept(&s, &more[0]), &r2), "every package's check forgotten by the change");
+}
+
+/// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or
+/// made longer, one with a digit changed or a character no cursor has, one of another merge and one past the
+/// findings are each refused under `cursor`, untyped, with nothing changed.
+#[test]
+fn a_malformed_cursor_or_one_of_another_merge_is_refused() {
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    let other = merge(&mut s, &billing, &shared);
+    let cursor = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    let swapped = |at: usize, to: char| {
+        let mut c: Vec<char> = cursor.chars().collect();
+        c[at] = if c[at] == to { '1' } else { to };
+        c.into_iter().collect::<String>()
+    };
+    let malformed = [String::from("next"), cursor[..cursor.len() - 1].to_string(), format!("{cursor}00"), swapped(70, '0'), swapped(3, 'g')];
+    for word in malformed {
+        let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": word }));
+        assert_eq!(reason, None, "{word}: {message}");
+        assert!(message.starts_with("this is no cursor a merge's findings gave"), "{word}: {message}");
+    }
+    let (reason, message) = findings_refused(&mut s, &other, json!({ "cursor": cursor }));
+    assert_eq!(reason, None, "{message}");
+    assert!(message.contains("another merge"), "{message}");
+    let history = s.token().history;
+    let past = archforge_uml::pages::Cursor::at(s.doc(), history, Uuid::parse(&m).unwrap(), 2).word();
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": past }));
+    assert_eq!(reason, None, "{message}");
+    assert!(message.contains("past the merge's findings"), "{message}");
+    let last = archforge_uml::pages::Cursor::at(s.doc(), history, Uuid::parse(&m).unwrap(), 1).word();
+    let page = findings(&mut s, &m, json!({ "cursor": last.to_uppercase(), "page_size": 1 }));
+    assert_eq!((&page["offset"], page.get("next_cursor")), (&json!(1), None), "its last finding, and no page after it");
 }
 
 /// A merge whose check reaches a limit is refused, typed as the limit with the value it would have

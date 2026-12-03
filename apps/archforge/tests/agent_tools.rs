@@ -321,6 +321,30 @@ fn the_package_merge_tools_are_listed_with_their_parameters() {
     }
 }
 
+/// 401-14b: `uml.package-merge.findings` is offered to agents as the read-only tool
+/// `uml_package_merge_findings`, also in a read-only session: the merge under `relationship`
+/// required, the `cursor` an optional string and the `page_size` a whole number from 1 to 100, 100
+/// when left out.
+#[test]
+fn the_merge_findings_query_is_a_read_only_tool() {
+    let all = infos().unwrap();
+    let info = all.iter().find(|c| c["id"] == "uml.package-merge.findings").expect("in the command table");
+    assert_eq!((&info["journal"], &info["undoable"]), (&json!(false), &json!(false)), "a query");
+    for read_only in [false, true] {
+        let list = archforge_mcp::Catalog::new(&all, false).read_only(read_only).list();
+        let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "uml_package_merge_findings").expect("listed as a tool");
+        assert_eq!((&tool["annotations"]["readOnlyHint"], &tool["annotations"]["destructiveHint"]), (&json!(true), &json!(false)));
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["required"], json!(["relationship"]), "{read_only}");
+        assert_eq!((&schema["properties"]["relationship"]["type"], &schema["properties"]["cursor"]["type"]), (&json!("string"), &json!("string")));
+        let size = &schema["properties"]["page_size"];
+        assert_eq!(
+            (&size["type"], &size["minimum"], &size["maximum"], &size["default"]),
+            (&json!("integer"), &json!(1.0), &json!(100.0), &json!(100))
+        );
+    }
+}
+
 /// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
 /// beside the client and the supplier, required, and the optional name and `existing`, an optional
 /// `diagram` and its `source` and `target` nodes, each an id.
