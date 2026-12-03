@@ -138,15 +138,82 @@ pub(crate) fn parse_ps_list(out: &str, wanted: &str) -> Option<Vec<u32>> {
     out.ends_with('\n').then(|| out.lines().filter_map(pid).collect())
 }
 
+/// "No such process": what reading a file of a process under `/proc` fails with when the process
+/// ended after the file was opened (3 on Linux and macOS alike).
+#[cfg(unix)]
+const ESRCH: i32 = 3;
+
+/// Whether `e`, from a look at a process's entry under a `/proc` or from opening or reading one of
+/// its files, says that the process ended: its entry is gone (`NotFound`), or it ended between the
+/// open and the read (`ESRCH`). Any other failure says nothing about the process.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn ended(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(ESRCH)
+}
+
+/// `path`, a file of a process under a `/proc`, read up to [`CMDLINE_CAP`] and one byte more, so
+/// that a longer one is recognised without being read whole. `None` when the process ended, before
+/// the open or during the read (see [`ended`]); any other failure as it came.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn read_proc(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let read = || -> std::io::Result<Vec<u8>> {
+        #[cfg(test)]
+        tests::injected(path, tests::Step::Open)?;
+        let file = std::fs::File::open(path)?;
+        #[cfg(test)]
+        tests::injected(path, tests::Step::Read)?;
+        let mut bytes = Vec::new();
+        file.take(CMDLINE_CAP + 1).read_to_end(&mut bytes).map(|_| bytes)
+    };
+    match read() {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if ended(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The identity of `pid` as `proc`, a `/proc`, shows it: the state and start time in its `stat`,
+/// the command line in its `cmdline`. `None` when it is a zombie or ended before or while either
+/// was read; any other failure is an error.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn proc_identity(proc: &std::path::Path, pid: u32) -> Result<Option<Identity>, Error> {
+    let dir = proc.join(pid.to_string());
+    let read = |name: &str| {
+        let file = dir.join(name);
+        read_proc(&file).map_err(|e| Error::io("cannot read", &file, e))
+    };
+    let Some(stat) = read("stat")? else { return Ok(None) };
+    let stat = String::from_utf8_lossy(&stat);
+    let Some((state, started)) = parse_stat(&stat) else {
+        return Err(Error::HelperFailed {
+            helper: dir.join("stat").display().to_string(),
+            status: "unreadable".into(),
+            output: stat.chars().take(200).collect(),
+        });
+    };
+    if state == 'Z' {
+        return Ok(None);
+    }
+    let args = match read("cmdline")? {
+        None => return Ok(None),
+        Some(bytes) if bytes.len() as u64 > CMDLINE_CAP => Args::Unknown,
+        Some(bytes) => parse_cmdline(&bytes).map_or(Args::Unknown, Args::List),
+    };
+    Ok(Some(Identity { started, args }))
+}
+
 /// The ids under `proc`, a `/proc`, of this user's processes whose `cmdline` is `command`, going
 /// through at most `most` entries in at most `within`. This user's are those owned as `self`
-/// there is: another user's is never opened. A process that ended meanwhile is none, as is one
-/// that may not be read; any other failure is an error, and so is a `command` longer than what
-/// is read of a command line, which could not be told from a longer one.
+/// there is: another user's is never opened. A process that ended meanwhile is none (see
+/// [`ended`]), as is one that may not be read; any other failure is an error, and so is a
+/// `command` longer than what is read of a command line, which could not be told from a longer one.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn scan_proc(proc: &std::path::Path, command: &[String], most: usize, within: std::time::Duration) -> Result<Vec<u32>, Error> {
-    use std::io::Read;
     use std::os::unix::fs::MetadataExt;
     let too_long = |output: String| Error::HelperFailed { helper: proc.display().to_string(), status: "too long".into(), output };
     if command.iter().map(|a| a.len() as u64 + 1).sum::<u64>() > CMDLINE_CAP {
@@ -164,17 +231,24 @@ pub(crate) fn scan_proc(proc: &std::path::Path, command: &[String], most: usize,
         }
         let entry = entry.map_err(|e| Error::io("cannot list", proc, e))?;
         let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()).filter(|p| crate::recovery::valid_pid(*p)) else { continue };
-        // One that ended has no owner to read any more.
-        if !entry.metadata().is_ok_and(|m| m.uid() == me) {
-            continue;
+        let owner = || -> std::io::Result<u32> {
+            #[cfg(test)]
+            tests::injected(&entry.path(), tests::Step::Look)?;
+            entry.metadata().map(|m| m.uid())
+        };
+        match owner() {
+            Ok(uid) if uid == me => {}
+            Ok(_) => continue,
+            // One that ended has no owner to read any more.
+            Err(e) if ended(&e) => continue,
+            Err(e) => return Err(Error::io("cannot read", entry.path(), e)),
         }
         let file = entry.path().join("cmdline");
-        let mut bytes = Vec::new();
-        match std::fs::File::open(&file).and_then(|f| f.take(CMDLINE_CAP + 1).read_to_end(&mut bytes)) {
-            Ok(_) if !command.is_empty() && parse_cmdline(&bytes).is_some_and(|line| line == command) => pids.push(pid),
+        match read_proc(&file) {
+            Ok(Some(bytes)) if !command.is_empty() && parse_cmdline(&bytes).is_some_and(|line| line == command) => pids.push(pid),
+            // Another command line, or a process that ended meanwhile.
             Ok(_) => {}
-            // ESRCH: the process ended between the open and the read.
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied) || e.raw_os_error() == Some(3) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
             Err(e) => return Err(Error::io("cannot read", &file, e)),
         }
     }
@@ -204,55 +278,19 @@ pub(crate) fn parse_cim_list(json: &str, command: &[String]) -> Option<Vec<u32>>
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use std::io::Read;
-    use std::path::PathBuf;
+    use std::path::Path;
 
-    use super::{Args, Identity, parse_cmdline, parse_stat};
+    use super::Identity;
     use crate::Error;
 
-    const CAP: u64 = super::CMDLINE_CAP;
-
+    /// The identity of `pid` as `/proc` shows it.
     pub fn identity(pid: u32) -> Result<Option<Identity>, Error> {
-        let dir = PathBuf::from(format!("/proc/{pid}"));
-        let Some(stat) = read(&dir.join("stat"))? else { return Ok(None) };
-        let Some((state, started)) = parse_stat(&stat) else {
-            return Err(Error::HelperFailed {
-                helper: dir.join("stat").display().to_string(),
-                status: "unreadable".into(),
-                output: stat.chars().take(200).collect(),
-            });
-        };
-        if state == 'Z' {
-            return Ok(None);
-        }
-        let args = match read_bytes(&dir.join("cmdline"))? {
-            None => return Ok(None),
-            Some(bytes) if bytes.len() as u64 > CAP => Args::Unknown,
-            Some(bytes) => parse_cmdline(&bytes).map_or(Args::Unknown, Args::List),
-        };
-        Ok(Some(Identity { started, args }))
+        super::proc_identity(Path::new("/proc"), pid)
     }
 
     /// This user's processes as `/proc` lists them, within a helper's budget.
     pub fn running(command: &[String]) -> Result<Vec<u32>, Error> {
-        super::scan_proc(std::path::Path::new("/proc"), command, super::MOST_ENTRIES, crate::runner::HELPER_BUDGET)
-    }
-
-    fn read(path: &std::path::Path) -> Result<Option<String>, Error> {
-        Ok(read_bytes(path)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
-    }
-
-    /// At most one byte past the cap, so an oversized file is recognised without reading it all.
-    fn read_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>, Error> {
-        match std::fs::File::open(path) {
-            Ok(f) => {
-                let mut bytes = Vec::new();
-                f.take(CAP + 1).read_to_end(&mut bytes).map_err(|e| Error::io("cannot read", path, e))?;
-                Ok(Some(bytes))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(Error::io("cannot read", path, e)),
-        }
+        super::scan_proc(Path::new("/proc"), command, super::MOST_ENTRIES, crate::runner::HELPER_BUDGET)
     }
 }
 
@@ -532,8 +570,48 @@ pub(crate) fn split_windows(line: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A step of reading a process under a `/proc`, where a test can put a failure.
+    #[cfg(unix)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Step {
+        /// The look at its entry, for its owner.
+        Look,
+        /// The open of one of its files.
+        Open,
+        /// The read of a file opened.
+        Read,
+    }
+
+    #[cfg(unix)]
+    thread_local! {
+        /// The failures this thread's reads under a `/proc` meet in the place of a step, each once:
+        /// the path, the step and the error number.
+        static FAULTS: std::cell::RefCell<Vec<(std::path::PathBuf, Step, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Makes `step` on `path` fail with the error number `errno` the next time this thread comes to it.
+    #[cfg(unix)]
+    pub(crate) fn fail(path: impl Into<std::path::PathBuf>, step: Step, errno: i32) {
+        FAULTS.with_borrow_mut(|f| f.push((path.into(), step, errno)));
+    }
+
+    /// The failure put in the place of `step` on `path`, if any, which it then uses up.
+    #[cfg(unix)]
+    pub(super) fn injected(path: &std::path::Path, step: Step) -> std::io::Result<()> {
+        FAULTS.with_borrow_mut(|f| match f.iter().position(|(p, s, _)| p == path && *s == step) {
+            Some(at) => Err(std::io::Error::from_raw_os_error(f.remove(at).2)),
+            None => Ok(()),
+        })
+    }
+
+    /// The failures put in place that no step came to, which are then dropped.
+    #[cfg(unix)]
+    pub(crate) fn unmet() -> Vec<(std::path::PathBuf, Step, i32)> {
+        FAULTS.with_borrow_mut(std::mem::take)
+    }
 
     fn list(a: &[&str]) -> Identity {
         Identity { started: "t".into(), args: Args::List(a.iter().map(|s| s.to_string()).collect()) }
@@ -665,6 +743,57 @@ mod tests {
         std::os::unix::fs::symlink("/", dir.0.join("self")).unwrap();
         let root = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&dir.0).unwrap()) == 0;
         assert_eq!(scan(&command, 100, long).unwrap(), if root { vec![41] } else { Vec::new() });
+    }
+
+    /// A process that ends while a `/proc` made for the test is read has ended, never failed,
+    /// whatever step it ends at: the look at its owner or the open of a file, which then find no
+    /// entry, or the read of a file opened, which then fails with ESRCH. The list goes on with the
+    /// others, and the process has no identity. Any other failure at those steps is an error.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_ends_while_proc_is_read_has_ended() {
+        const ENOENT: i32 = 2;
+        const EIO: i32 = 5;
+        let dir = crate::home::tests::Scratch::new("proc-ended");
+        let command = ["/r/dolt", "sql-server", "--config", "/r/af-abcdefgh/server.yaml"].map(String::from);
+        std::fs::create_dir(dir.0.join("self")).unwrap();
+        // 45 is a zombie: Linux shows it with no command line.
+        for (pid, state, cmdline) in [("41", 'S', true), ("42", 'S', true), ("43", 'S', true), ("44", 'S', true), ("45", 'Z', false)] {
+            std::fs::create_dir(dir.0.join(pid)).unwrap();
+            let stat = format!("{pid} (dolt) {state} 1 {pid} {pid} 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 10");
+            std::fs::write(dir.0.join(pid).join("stat"), stat).unwrap();
+            std::fs::write(dir.0.join(pid).join("cmdline"), if cmdline { command.join("\0") + "\0" } else { String::new() }).unwrap();
+        }
+        let (entry, at) = (|pid: &str| dir.0.join(pid), |pid: &str, file: &str| dir.0.join(pid).join(file));
+        let scan = || {
+            let mut pids = scan_proc(&dir.0, &command, 100, std::time::Duration::from_secs(60))?;
+            pids.sort_unstable();
+            Ok::<_, Error>(pids)
+        };
+        assert_eq!(scan().unwrap(), [41, 42, 43, 44]);
+        // 41 runs on; 42 to 44 end while the list reads them, each at another step.
+        fail(at("42", "cmdline"), Step::Read, ESRCH);
+        fail(at("43", "cmdline"), Step::Open, ENOENT);
+        fail(entry("44"), Step::Look, ENOENT);
+        assert_eq!((scan().unwrap(), unmet()), (vec![41], Vec::new()), "each ended at the step given");
+        for (path, step) in [(at("42", "cmdline"), Step::Read), (at("43", "cmdline"), Step::Open), (entry("44"), Step::Look)] {
+            fail(path.clone(), step, EIO);
+            let failed = scan();
+            assert_eq!(unmet(), Vec::new(), "{step:?}");
+            assert!(matches!(&failed, Err(Error::Io { what, path: named, .. }) if what == "cannot read" && *named == path), "{step:?}: {failed:?}");
+        }
+        let id = proc_identity(&dir.0, 41).unwrap().unwrap();
+        assert_eq!((id.started.as_str(), id.is(&command)), ("987654", true));
+        for (file, step, errno) in
+            [("stat", Step::Open, ENOENT), ("stat", Step::Read, ESRCH), ("cmdline", Step::Open, ENOENT), ("cmdline", Step::Read, ESRCH)]
+        {
+            fail(at("41", file), step, errno);
+            assert_eq!((proc_identity(&dir.0, 41).unwrap(), unmet()), (None, Vec::new()), "ended at {file} {step:?}");
+            fail(at("41", file), step, EIO);
+            let failed = proc_identity(&dir.0, 41);
+            assert!(matches!(&failed, Err(Error::Io { path, .. }) if *path == at("41", file)), "{file} {step:?}: {failed:?}");
+        }
+        assert_eq!((proc_identity(&dir.0, 45).unwrap(), proc_identity(&dir.0, 46).unwrap()), (None, None), "a zombie, and no such process");
     }
 
     /// PowerShell's list: one object or many, a process without a command line, a quoted program

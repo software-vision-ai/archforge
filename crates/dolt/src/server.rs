@@ -1238,6 +1238,57 @@ mod tests {
         assert_eq!(decoy.wait().unwrap().signal(), None, "the decoy got no signal");
     }
 
+    /// A process that ends while the opening reads it in `/proc` has ended, and fails nothing.
+    /// Besides the server of a start whose Archforge is gone, the list proposes a process the test
+    /// ends twice in the place of the race, each time at the first read that comes to it: at the
+    /// read of its command line, and at the open or the read of its `stat` or its `cmdline`. The
+    /// list and the identity meet both, the server is stopped, the record and the run folder go,
+    /// and the opening goes on; any other failure there fails the opening and leaves the record.
+    /// The process itself runs on, unsignalled. Linux only: elsewhere `ps` answers.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_ends_while_proc_is_read_fails_no_opening() {
+        use std::os::unix::process::ExitStatusExt;
+
+        use crate::identity::tests::{Step, fail, unmet};
+        const ENOENT: i32 = 2;
+        const ESRCH: i32 = 3;
+        const EIO: i32 = 5;
+        let unique = format!("é ü {}", crate::secret::random_name(12).unwrap());
+        let mut decoy = stand_in(&["/bin/sh", "-c", "read x", "decoy"].map(String::from));
+        let of_decoy = |file: &str| PathBuf::from(format!("/proc/{}/{file}", decoy.id()));
+        for (file, step, errno) in [
+            ("stat", Step::Read, ESRCH),
+            ("cmdline", Step::Read, ESRCH),
+            ("stat", Step::Open, ENOENT),
+            ("cmdline", Step::Open, ENOENT),
+            ("stat", Step::Read, EIO),
+        ] {
+            let dir = crate::home::tests::Scratch::new("proc-ended");
+            let (opts, data, r) = left(&dir.0, &["/bin/sh", "-c", "read x", &unique], false).unwrap();
+            let mut server = stand_in(&r.command);
+            fail(of_decoy("cmdline"), Step::Read, ESRCH);
+            fail(of_decoy(file), step, errno);
+            DECOY.set(Some(decoy.id()));
+            let opened = recover_only(&data, &opts);
+            let met = unmet();
+            // Its input closes here, so it ends by itself unless a signal ended it before.
+            drop(server.stdin.take());
+            assert_eq!(server.wait().unwrap().signal(), Some(15), "the server was stopped: {file} {step:?} {errno}");
+            assert_eq!(met, Vec::new(), "the list and the identity came to each ending: {file} {step:?} {errno}");
+            let kept = (record::read(&opts.records, &r.data_dir).unwrap(), Path::new(&r.run_dir).exists());
+            if errno == EIO {
+                assert!(matches!(&opened, Err(Error::Io { what, path, .. }) if what == "cannot read" && *path == of_decoy(file)), "{opened:?}");
+                assert_eq!(kept, (Some(r.clone()), true), "the record stays");
+            } else {
+                assert!(opened.is_ok(), "{file} {step:?}: {opened:?}");
+                assert_eq!(kept, (None, false), "{file} {step:?}");
+            }
+        }
+        drop(decoy.stdin.take());
+        assert_eq!(decoy.wait().unwrap().signal(), None, "the decoy got no signal");
+    }
+
     /// The configuration of a start whose Archforge is gone cannot be removed (its run folder may
     /// not be written): the opening fails before anything is looked for, and the record, the
     /// folder and its configuration stay, with the server running on unsignalled. A configuration
