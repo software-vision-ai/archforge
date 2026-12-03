@@ -389,14 +389,13 @@ impl KeptResult {
         Arc::clone(value).downcast::<T>().ok()
     }
 
-    /// Keeps `value` under `key`, in place of the one kept for its element; those of another model
-    /// are forgotten, and the earliest once [`RESULTS_KEPT`] are kept.
+    /// Keeps `value` under `key`, where [`KeptResult::get`] gave none, beside the others of its
+    /// model; those of another model are forgotten, and the earliest once [`RESULTS_KEPT`] are kept.
     pub fn keep<T: Any + Send + Sync>(&mut self, (history, changes, about): (u64, u64, Obj), value: Arc<T>) {
         if self.model != (history, changes) {
             self.results.clear();
             self.model = (history, changes);
         }
-        self.results.retain(|(o, _)| *o != about);
         if self.results.len() >= RESULTS_KEPT {
             self.results.pop_front();
         }
