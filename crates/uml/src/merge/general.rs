@@ -118,7 +118,20 @@ pub(super) fn same_values(
     ys: Vec<Value>,
     evaluation: &mut Evaluation<'_>,
 ) -> Result<bool, MatchingError> {
-    let mut copies = Copies { store, assumed: BTreeSet::new(), taken: Vec::new() };
+    same_values_within(store, None, ordered, (xs, ys), evaluation)
+}
+
+/// [`same_values`], holding the two elements `owners` to correspond, so a reference back to them
+/// compares nothing of theirs: an n-ary association class's ends, whose own attributes the class
+/// rules merge.
+pub(super) fn same_values_within(
+    store: &Store,
+    owners: Option<(Obj, Obj)>,
+    ordered: bool,
+    (xs, ys): (Vec<Value>, Vec<Value>),
+    evaluation: &mut Evaluation<'_>,
+) -> Result<bool, MatchingError> {
+    let mut copies = Copies { store, assumed: owners.into_iter().collect(), taken: Vec::new() };
     if xs.len() != ys.len() {
         return Ok(false);
     }

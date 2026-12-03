@@ -10,7 +10,9 @@
 //!   ends or more is n-ary and takes the default rule: copied without a match (T1), and otherwise
 //!   kept as the receiving element, exact copies that C4 compares ([`general`](super::general)). An
 //!   n-ary association class still merges as a class; its ends, part of its result, are compared as
-//!   exact copies, each two of its elements whose ends are not a C4 violation about both.
+//!   exact copies, each two of its elements whose ends are not a C4 violation about both. The two
+//!   are held to correspond there, so an end's reference back to its association class compares
+//!   none of the attributes the class rules merge.
 //! - T1: matching binary associations merge as classifiers, and their ends as properties. Each end
 //!   of an element is mapped onto the first element's end of its metaclass, its name and its type
 //!   where T4 points it (an absent one the same as an absent one): the one way of pairing the ends
@@ -19,8 +21,10 @@
 //!   unresolved finding about every element, and its ends part of its result, as before. Mapped
 //!   ends the associations own are one result held by the association's, for the property rules
 //!   to combine ([`properties`](super::properties)); ends classes own are those classes' attributes,
-//!   which the class rules match. Mapped ends some associations own and some classes own, which C3
-//!   allows, are one end no rule places: unresolved, about every end.
+//!   which the class rules match. Mapped attributes the class rules do not make one result, such as
+//!   two of a class outside the merge or an interface's, whose members are not merged, are one end
+//!   in no result: unresolved, about every end. Mapped ends some associations own and some classes
+//!   own, which C3 allows, are one end no rule places: unresolved too.
 //! - C2: a receiving end is composite when a merged end mapped onto it is: each that is not, with
 //!   each merged one that is, a violation about both, a receiving one first.
 //! - C3: a receiving end is owned by its association when a merged end mapped onto it is: the same.
@@ -29,16 +33,17 @@
 //!
 //! An end's aggregation is no field a rule gives the result: matching ends that differ in it, which
 //! C2 allows when the receiving one is the composite, leave the result unsettled by the property
-//! T2. Each end read, each two ends compared, each pair C2 and C3 read and each end of a result T2
-//! reads spends one unit of the evaluation's budget, and reaching its cap fails the evaluation. The
-//! answer is the same in whatever order the store holds things: each side's elements and ends come
-//! sorted by UUID, and an element's ends are mapped by what they are, not by their order.
+//! T2. Each end read, each two ends compared, each pair C2 and C3 read, each mapped attribute
+//! looked up and each end of a result T2 reads spends one unit of the evaluation's budget, and
+//! reaching its cap fails the evaluation. The answer is the same in whatever order the store holds
+//! things: each side's elements and ends come sorted by UUID, and an element's ends are mapped by
+//! what they are, not by their order.
 
 use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 
 use super::classifiers::conforms;
 use super::contributions::Contributions;
-use super::general::{path, same_values, violation};
+use super::general::{path, same_values_within, violation};
 use super::matching::{Found, Matched, MatchingError, name, shown};
 use super::operations::result_of;
 use super::transformations::{Scope, Target, Transformed};
@@ -111,7 +116,7 @@ pub(super) fn matched(
             if slot.iter().all(|e| e.owned) {
                 let side = |receiving: bool| slot.iter().filter(|e| e.receiving == receiving).map(|e| e.found.clone()).collect();
                 out.push(result_of(Some(at), metatype, own, [side(true), side(false)]));
-            } else if !refused && slot.iter().any(|e| e.owned) {
+            } else if !refused && (slot.iter().any(|e| e.owned) || !one(store, &slot, &scope, evaluation)?) {
                 unresolved(store, slot.iter().map(|e| (e.found.source, e.end)), evaluation);
             }
         }
@@ -179,6 +184,27 @@ fn map(ends: Vec<Vec<End>>, evaluation: &mut Evaluation<'_>) -> Result<Option<Ve
     Ok(Some(slots))
 }
 
+/// Whether the ends of `slot`, all classes' attributes, are one result of the class rules. A lone
+/// end is, at no cost; more are when each points where `scope` points the first, one unit an end
+/// looked up. An end held inside a result's element without a result of its own, such as an
+/// interface's attribute, points nowhere, and no rule makes it one with another.
+fn one(store: &Store, slot: &[End], scope: &Scope, evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
+    if slot.len() < 2 {
+        return Ok(true);
+    }
+    let mut first = None;
+    for e in slot {
+        evaluation.spend(1)?;
+        let Some(target) = scope.target(store, e.end, evaluation)? else { return Ok(false) };
+        match &first {
+            None => first = Some(target),
+            Some(seen) if *seen != target => return Ok(false),
+            Some(_) => {}
+        }
+    }
+    Ok(true)
+}
+
 /// Finds C2 and C3 in one end of the result, `slot`: each receiving end with each merged end mapped
 /// onto it, one unit a pair. Whether C3 refused one.
 fn agree(store: &Store, slot: &[End], evaluation: &mut Evaluation<'_>) -> Result<bool, MatchingError> {
@@ -201,13 +227,14 @@ fn agree(store: &Store, slot: &[End], evaluation: &mut Evaluation<'_>) -> Result
 }
 
 /// Finds C4 among the `elements` of an n-ary association class, each `(receiving, uuid, element)`:
-/// each two whose ends, in their member order, are not exact copies, one unit a pair.
+/// each two whose ends, in their member order, are not exact copies, the two association classes
+/// held to correspond, so only the ends decide, one unit a pair.
 fn copies(store: &Store, elements: &[(bool, Uuid, Obj)], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
     for (at, &first) in elements.iter().enumerate() {
         for &second in elements.iter().skip(at.saturating_add(1)) {
             evaluation.spend(1)?;
             let (xs, ys) = (store.list(first.2, association::MEMBER_END)?, store.list(second.2, association::MEMBER_END)?);
-            if !same_values(store, true, xs, ys, evaluation)? {
+            if !same_values_within(store, Some((first.2, second.2)), true, (xs, ys), evaluation)? {
                 violation(store, Rule::GeneralC4, first, second, evaluation);
             }
         }

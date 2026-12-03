@@ -4182,7 +4182,7 @@ fn a_reached_work_cap_fails_many_large_enumerations() {
 }
 
 /// Where an end of [`linked`] sits: owned by its association, among its navigable owned ends too,
-/// or an attribute of the class `[n; 16]`.
+/// or an attribute of the class or interface `[n; 16]`.
 #[derive(Debug, Clone, Copy)]
 enum Held {
     Association,
@@ -4201,8 +4201,9 @@ const SALES_ENDS: [EndOf; 2] = [(50, "buyer", 11, Held::Association, false), (51
 const SHARED_ENDS: [EndOf; 2] = [(61, "order", 20, Held::Association, false), (60, "buyer", 21, Held::Association, false)];
 
 /// Sales (1) merging Shared (2) (merge 40), each holding the classes Order (10, 20) and Customer
-/// (11, 21) and Buys (12, 22) of `kind`, Sales's with the ends `sales` and Shared's with `shared`,
-/// each in its member order. Everything is created in the reversed order when `reversed`.
+/// (11, 21), the interface Payee (13, 23) and Buys (12, 22) of `kind`, Sales's with the ends
+/// `sales` and Shared's with `shared`, each in its member order; Lib (3), outside the merge, holds
+/// the class Cash (33). Everything is created in the reversed order when `reversed`.
 fn linked_as(kind: ClassId, sales: &[EndOf], shared: &[EndOf], reversed: bool) -> Store {
     let parts = [
         (PACKAGE, 1, "Sales", 0),
@@ -4213,6 +4214,10 @@ fn linked_as(kind: ClassId, sales: &[EndOf], shared: &[EndOf], reversed: bool) -
         (CLASS, 20, "Order", 2),
         (CLASS, 21, "Customer", 2),
         (kind, 22, "Buys", 2),
+        (INTERFACE, 13, "Payee", 1),
+        (INTERFACE, 23, "Payee", 2),
+        (PACKAGE, 3, "Lib", 0),
+        (CLASS, 33, "Cash", 3),
     ];
     let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
     let ends: Vec<(u8, EndOf)> = sales.iter().map(|&e| (12, e)).chain(shared.iter().map(|&e| (22, e))).collect();
@@ -4245,7 +4250,10 @@ fn linked(sales: &[EndOf], shared: &[EndOf], reversed: bool) -> Store {
 fn end_of(st: &mut Store, a: u8, n: u8, held: Held) {
     st.push(obj(st, a), association::MEMBER_END, Value::Ref(obj(st, n))).unwrap();
     match held {
-        Held::Class(c) => drop(st.push(obj(st, c), class::OWNED_ATTRIBUTE, Value::Ref(obj(st, n))).unwrap()),
+        Held::Class(c) => {
+            let list = if st.class_of(obj(st, c)).unwrap() == INTERFACE { interface::OWNED_ATTRIBUTE } else { class::OWNED_ATTRIBUTE };
+            st.push(obj(st, c), list, Value::Ref(obj(st, n))).unwrap();
+        }
         Held::Association | Held::Navigable => {
             if !st.list(obj(st, a), association::OWNED_END).unwrap().contains(&Value::Ref(obj(st, n))) {
                 st.push(obj(st, a), association::OWNED_END, Value::Ref(obj(st, n))).unwrap();
@@ -4348,7 +4356,8 @@ fn association_t1_maps_binary_ends_by_type_and_role() {
 /// third end payer each, in one member order, take the default rule: exact copies kept as Sales's,
 /// with no end results;
 /// a renamed payer makes them a C4 violation, as does a binary Buys matching a ternary one. A
-/// ternary association class still merges as a class, and its ends are compared as exact copies.
+/// ternary association class still merges as a class, and its ends are compared as exact copies,
+/// its own attributes left to the class rules.
 #[test]
 fn association_c1_leaves_n_ary_associations_to_the_default_rule() {
     let payer = |n: u8, name: &'static str, ty: u8| (n, name, ty, Held::Association, false);
@@ -4369,6 +4378,17 @@ fn association_c1_leaves_n_ary_associations_to_the_default_rule() {
         assert_eq!((made(&result, &result_key(ASSOCIATION_CLASS, &[12, 22])), checked.findings), (Some(Made::Combined), findings));
         assert!(!has_result(&result, 52));
     }
+    // Only the ends decide C4 there, in either store order: an attribute only Sales's has is the
+    // class rules', even though each end refers back to its association class.
+    let (sales, shared) = ternary("payer");
+    let hours = |reversed| {
+        let mut st = linked_as(ASSOCIATION_CLASS, &sales, &shared, reversed);
+        attribute_in(&mut st, 70, "hours", false, (12, class::OWNED_ATTRIBUTE));
+        association_run(&st)
+    };
+    let (result, _, checked, _) = hours(false);
+    assert_eq!((made(&result, &result_key(ASSOCIATION_CLASS, &[12, 22])), checked.findings), (Some(Made::Combined), vec![]));
+    assert_eq!(hours(true), hours(false));
     // Binary on both sides: the association rules, the ends mapped.
     let (result, _, _, _) = association_run(&linked_as(ASSOCIATION_CLASS, &SALES_ENDS, &SHARED_ENDS, false));
     assert_eq!(made(&result, &end_key(ASSOCIATION_CLASS, &[50, 60])), Some(Made::Combined));
@@ -4397,7 +4417,8 @@ fn association_c2_refuses_a_merged_composite_end_on_a_receiving_one_that_is_not(
 /// Association C3: Sales's order an attribute of its Customer and Shared's owned by its Buys is a
 /// violation naming both; both attributes are the class rules', one attribute result of the
 /// Customers and no end result, with nothing found. Sales's owned by Buys and Shared's an
-/// attribute, which C3 allows, is one end no rule places: unresolved, about both.
+/// attribute, which C3 allows, is one end no rule places: unresolved, about both, as are mapped
+/// attributes that the class rules do not make one result.
 #[test]
 fn association_c3_refuses_a_merged_own_end_on_a_receiving_attribute() {
     let attribute = |(n, name, ty, _, composite): EndOf, class| (n, name, ty, Held::Class(class), composite);
@@ -4411,6 +4432,15 @@ fn association_c3_refuses_a_merged_own_end_on_a_receiving_attribute() {
     assert!(made(&result, &end_key(ASSOCIATION, &[51, 61])).is_none());
     let placed = ends_found(Rule::AssociationT1, FindingStatus::Unresolved, (51, 61), "order", ["Buys", "Customer"]);
     assert_eq!(association_run(&linked(&SALES_ENDS, &shared, false)).2.findings, vec![placed, c5(FindingStatus::Unresolved)]);
+    // Mapped attributes the class rules do not make one result are one end in no result:
+    // unresolved, about both. Here both are of Lib's Cash, outside the merge, then of the Payees,
+    // interfaces whose members are not merged (in one member order, so the Payees are copies).
+    let (sales, shared) = ([SALES_ENDS[0], attribute(SALES_ENDS[1], 33)], [attribute(SHARED_ENDS[0], 33), SHARED_ENDS[1]]);
+    let apart = found(Rule::AssociationT1, FindingStatus::Unresolved, &[51, 61], &["Lib::Cash::order", "Lib::Cash::order"]);
+    assert_eq!(association_run(&linked(&sales, &shared, false)).2.findings, vec![apart, c5(FindingStatus::Unresolved)]);
+    let (sales, shared) = ([SALES_ENDS[0], attribute(SALES_ENDS[1], 13)], [SHARED_ENDS[1], attribute(SHARED_ENDS[0], 23)]);
+    let payees = ends_found(Rule::AssociationT1, FindingStatus::Unresolved, (51, 61), "order", ["Payee", "Payee"]);
+    assert_eq!(association_run(&linked(&sales, &shared, false)).2.findings, vec![payees, c5(FindingStatus::Unresolved)]);
 }
 
 /// Association T2: a resulting end is navigable when either buyer is among its Buys's navigable
@@ -4434,8 +4464,10 @@ fn every_association_case() -> Vec<(ClassId, Vec<EndOf>, Vec<EndOf>)> {
     (composite[1].4, composite[0].3) = (true, Held::Class(21));
     let navigable = [(50, "buyer", 11, Held::Navigable, false), SALES_ENDS[1]];
     let ternary = [SHARED_ENDS[0], SHARED_ENDS[1], (62, "payer", 21, Held::Association, false)];
+    let cash = |(n, name, ty, _, composite): EndOf| (n, name, ty, Held::Class(33), composite);
     vec![
         (ASSOCIATION, navigable.to_vec(), composite.to_vec()),
+        (ASSOCIATION, vec![SALES_ENDS[0], cash(SALES_ENDS[1])], vec![cash(SHARED_ENDS[0]), SHARED_ENDS[1]]),
         (ASSOCIATION, SALES_ENDS.to_vec(), SHARED_ENDS[..1].to_vec()),
         (ASSOCIATION, SALES_ENDS.to_vec(), ternary.to_vec()),
         (ASSOCIATION_CLASS, SALES_ENDS.to_vec(), ternary.to_vec()),
@@ -4484,6 +4516,41 @@ fn mapping_ends_costs_one_unit_an_end_compared() {
         navigability(&with, &result, &mut evaluation).unwrap();
         drop(evaluation);
         assert_eq!(budget.spent() - transformed(&with, 1).2, 2 * k);
+    }
+}
+
+/// [`chained`] without ends, each package `p` holding the class Node (`[30 + p; 16]`) too, with the
+/// untyped attributes a and b (`[60 + 2p; 16]`, `[61 + 2p; 16]`), its Link's ends when `ends`.
+fn noded(packages: u8, ends: bool) -> Store {
+    let mut st = chained(packages, false);
+    for p in 1..=packages {
+        let node = st.create_with_uuid(CLASS, id(30 + p)).unwrap();
+        st.set(node, named_element::NAME, Value::str("Node")).unwrap();
+        st.push(obj(&st, p), package::PACKAGED_ELEMENT, Value::Ref(node)).unwrap();
+        for (n, name) in [(60 + 2 * p, "a"), (61 + 2 * p, "b")] {
+            attribute_in(&mut st, n, name, false, (30 + p, class::OWNED_ATTRIBUTE));
+            if ends {
+                st.push(obj(&st, 20 + p), association::MEMBER_END, Value::Ref(obj(&st, n))).unwrap();
+            }
+        }
+    }
+    st
+}
+
+/// Ends that are attributes cost as owned ones do, less the end results, plus one unit an end
+/// looked up to find whether the class rules make them one: for `k` Links whose ends are the
+/// attributes of the Node of their package, what the transformation spends beyond the Nodes alone
+/// is `2k` ends read, `4(k−1)` compared, `2(k−1)` pairs C2 and C3 read, `2k` looked up when the
+/// Links match (a lone end is one at no cost) and `4k` for the walk of T4 (each Link's two member
+/// ends, each end's association). Nothing is found.
+#[test]
+fn ends_that_are_attributes_cost_one_unit_an_end_looked_up() {
+    for k in [1u64, 2, 3, 4, 6] {
+        let packages = u8::try_from(k).unwrap();
+        let (with, without) = (transformed(&noded(packages, true), 1), transformed(&noded(packages, false), 1));
+        let looked_up = if k > 1 { 2 * k } else { 0 };
+        assert_eq!(with.2 - without.2, 2 * k + 4 * (k - 1) + 2 * (k - 1) + looked_up + 4 * k, "{k} Links");
+        assert_eq!(with.1.findings, vec![]);
     }
 }
 
