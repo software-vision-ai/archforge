@@ -2079,8 +2079,8 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     expired(reason, message);
 }
 
-/// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short, one
-/// with a digit changed or a character no cursor has, one of another merge and one past the
+/// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or
+/// made longer, one with a digit changed or a character no cursor has, one of another merge and one past the
 /// findings are each refused under `cursor`, untyped, with nothing changed.
 #[test]
 fn a_malformed_cursor_or_one_of_another_merge_is_refused() {
@@ -2093,7 +2093,7 @@ fn a_malformed_cursor_or_one_of_another_merge_is_refused() {
         c[at] = if c[at] == to { '1' } else { to };
         c.into_iter().collect::<String>()
     };
-    let malformed = [String::from("next"), cursor[..cursor.len() - 1].to_string(), swapped(70, '0'), swapped(3, 'g')];
+    let malformed = [String::from("next"), cursor[..cursor.len() - 1].to_string(), format!("{cursor}00"), swapped(70, '0'), swapped(3, 'g')];
     for word in malformed {
         let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": word }));
         assert_eq!(reason, None, "{word}: {message}");
