@@ -339,7 +339,8 @@ pub fn run(shell: &mut Shell, id: &str) {
 }
 
 /// Whether nothing is up over the window that the menu or a key would reach behind: a question or
-/// a dialog, in the window or in a panel. One rule, since a native menu is outside every veil.
+/// a dialog, in the window or in a panel, a notation's included. One rule, since a native menu is
+/// outside every veil.
 pub(crate) fn free(shell: &Shell) -> bool {
     let window = shell.ask.is_none()
         && shell.about.is_none()
@@ -347,7 +348,8 @@ pub(crate) fn free(shell: &Shell) -> bool {
         && shell.generate.is_none()
         && shell.new_project.is_none()
         && shell.versions.dialog.is_none();
-    window && shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && !shell.diagrams.dialog_open()
+    let panels = shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && !shell.diagrams.dialog_open();
+    window && panels && !shell.notation_states.dialog_open()
 }
 
 /// Redo's second key, ⌘Y (Ctrl Y), which no menu shows.

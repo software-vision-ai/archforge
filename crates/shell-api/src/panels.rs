@@ -458,9 +458,9 @@ pub fn field_inner(ui: &egui::Ui, field: Rect) -> Rect {
     )
 }
 
-/// A filled select showing `value`; a click, or Enter or Space on it, opens or closes `menu`. While
-/// the menu is open the select keeps the keyboard and the keys are the menu's: the arrows move its
-/// row, Enter picks it, Escape closes it.
+/// A filled select showing `value`, ringed while it has the keyboard; a click, or Enter or Space on
+/// it, opens or closes `menu`. While the menu is open the select keeps the keyboard and the keys are
+/// the menu's: the arrows move its row, Enter picks it, Escape closes it.
 pub fn select_field_cx(
     cx: &mut Ctx,
     ui: &egui::Ui,
@@ -480,6 +480,7 @@ pub fn select_field_cx(
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     // Its label and what it shows, for assistive technology.
     let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}"));
+    focus_ring(paint, p, field, 6.0, &resp);
     select_pressed(cx, ui, &resp, menu);
     field
 }

@@ -92,9 +92,10 @@ pub(crate) fn dialog_open(shell: &Shell) -> bool {
     dialog || shell.explorer.delete.is_some() || shell.chat_panel.ask.is_some() || shell.diagrams.dialog_open() || shell.versions.dialog.is_some()
 }
 
-/// Whether the list can be asked for: a model shows, and no hold or dialog is up.
+/// Whether the list can be asked for: a model shows, and no hold or dialog is up, a notation's
+/// included.
 pub(crate) fn available(shell: &Shell) -> bool {
-    shell.session.is_some() && shell.project.is_some() && !shell.is_held() && !dialog_open(shell)
+    shell.session.is_some() && shell.project.is_some() && !shell.is_held() && !dialog_open(shell) && !shell.notation_states.dialog_open()
 }
 
 /// Opens the list when it can be asked for: over what is read, which a save, a restore or a branch
