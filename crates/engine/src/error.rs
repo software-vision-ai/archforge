@@ -516,6 +516,11 @@ pub enum Reason {
     /// A package merge would break a merge rule (AR-610): which, and the packages that show it;
     /// boxed, so the error stays small.
     MergeViolation(Box<MergeViolation>),
+    /// A check reached one of its request's limits before it finished (AR-627), so it cannot say
+    /// whether the change keeps the rules: which limit, the value it would have reached and the
+    /// cap; boxed, so the error stays small. The same change reaches it again: only a smaller one
+    /// passes it, never a retry.
+    ResourceLimit(Box<ResourceLimit>),
     /// A relationship would be converted to the kind it is already (AR-708): `relationship` is
     /// that kind, as a command names it ("dependency", "package import" or "package merge").
     SameKind { relationship: &'static str },
@@ -885,14 +890,27 @@ impl From<&str> for Named {
 pub struct MergeViolation {
     /// The merge rule broken, by its id, as `"merge.general.C1"`.
     pub rule: &'static str,
-    /// The packages that show it, each by its path, the receiving package first: for a cycle of
-    /// merges the shortest one the new merge would close, back to the receiving package; for a
-    /// package that holds the other, the receiving package and the merged one. A path too long is
-    /// cut at its start, and a route too long keeps its first packages and its last, the receiving
-    /// package, so what a refusal carries stays bounded.
+    /// The packages or elements that show it, each by its path: for a cycle of merges the shortest
+    /// one the new merge would close, from the receiving package back to it; for a package that
+    /// holds the other, the receiving package and the merged one; for a rule about what the
+    /// packages hold, the elements its finding names, in its order (AR-627). A path too long is cut
+    /// at its start, and a route too long keeps its first entries and its last, so what a refusal
+    /// carries stays bounded.
     pub route: Box<[Box<str>]>,
-    /// How many packages of the route were left out before its last one; none for a whole route.
+    /// How many entries of the route were left out before its last one; none for a whole route.
     pub omitted: usize,
+}
+
+/// What a [`Reason::ResourceLimit`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceLimit {
+    /// The limit reached: `"depth"`, the ownership or nesting levels a check enters, or `"work"`,
+    /// the units of rule work one request may spend.
+    pub resource: &'static str,
+    /// The value the check would have reached.
+    pub attempted: u64,
+    /// The cap it may not pass.
+    pub cap: u64,
 }
 
 /// What a [`Reason::TypeInUse`] names; boxed in the reason, so the error stays small.

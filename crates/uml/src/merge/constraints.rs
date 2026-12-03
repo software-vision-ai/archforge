@@ -14,7 +14,7 @@
 //!   together before the merge), and matching constraints themselves, one result: two of those
 //!   that differ in anything but their visibility (the general T5), constrained elements compared
 //!   where T4 points them, are unresolved too. Matching properties' constraints are the property
-//!   C3's.
+//!   C3's: a pair it found already, as it does when it runs first, is not reported again.
 //! - T1: the constraints of the merged elements join the receiving elements': a result of two or
 //!   more elements has every constraint of any of them, each once where T4 points it, as the
 //!   property T6 gives a property and an operation's parameter. One held inside a result's element
@@ -94,6 +94,11 @@ pub fn constraints(
         });
     }
     for (subjects, pair) in conflicts {
+        // A pair the property C3 found already, matching constraints of matching properties, is
+        // reported once, as its finding (owner, 2026-12-02).
+        if evaluation.findings().iter().any(|f| f.rule == Rule::PropertyC3.id() && *f.subjects == subjects) {
+            continue;
+        }
         let paths: [Box<str>; 2] = pair.map(|c| path(store, c).into());
         evaluation.find(Rule::ConstraintC1, FindingStatus::Unresolved, Box::new(subjects), Box::new(paths));
     }

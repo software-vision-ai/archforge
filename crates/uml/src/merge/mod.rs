@@ -47,6 +47,9 @@
 //! order by T1, and [`constraints`] leaves the constraint rule C1 unresolved, never evaluating a
 //! constraint, and gives each result its constraints by T1. C5 reads every other rule's findings,
 //! so it runs last.
+//!
+//! [`check`] runs them all over a receiving package's merges, in one fixed order, as the merge
+//! commands do before a merge is stored.
 
 pub mod associations;
 pub mod classifiers;
@@ -63,11 +66,12 @@ pub mod references;
 pub mod transformations;
 pub mod types;
 
-use archforge_mof::Uuid;
+use archforge_mof::{Obj, Store, Uuid};
 
 use crate::effective::{Inspected, Status};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, LimitReached, depth};
+use matching::MatchingError;
 
 /// Declares [`Rule`] with every rule's id and clause, and [`Rule::ALL`] in that order.
 macro_rules! rules {
@@ -206,6 +210,27 @@ rules! {
     /// A typed element's type is absent or exists: a reference to a missing type is an integrity error
     /// (the design's rule over TypedElement::type), never an absent type.
     DanglingType => "merge.integrity.dangling-type", "UML 2.5.1 §7.8.22.5";
+}
+
+/// Checks every merge rule over the merges of `receiving`, its findings going into `evaluation`, in
+/// one fixed order: the matching with the package rules C1, C2 and T1, and the dangling types, by
+/// the transformation; then C4, T5–T13, C6, C7, C8, the property, operation, association,
+/// enumeration and constraint rules; and C5 last, which reads every other finding. The general
+/// C1–C3, about a merge's two packages alone, are the merge commands' to refuse before. A step that
+/// fails ends the check, and its evaluation then has no outcome.
+pub fn check(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+    let transformed = transformations::transform(store, receiving, evaluation)?;
+    general::exact_copies(store, &transformed.contributions.matched, evaluation)?;
+    let fields = fields::fields(store, &transformed, evaluation)?;
+    let types = types::types(store, &transformed, evaluation)?;
+    references::references(store, &transformed, evaluation)?;
+    redefinitions::redefinitions(store, &transformed, &fields, &types, evaluation)?;
+    properties::properties(store, &transformed, &fields, evaluation)?;
+    operations::operations(store, &transformed, &fields, evaluation)?;
+    associations::navigability(store, &transformed, evaluation)?;
+    enumerations::enumerations(store, &transformed, evaluation)?;
+    constraints::constraints(store, &transformed, evaluation)?;
+    general::valid(store, receiving, evaluation)
 }
 
 /// What a check is about: a proposed edit, which a known violation refuses, or a model already

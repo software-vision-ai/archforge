@@ -91,8 +91,14 @@ pub const CONTRIBUTORS: &[Contributor] = &[crate::defaults::findings, crate::imp
 pub fn collect(store: &Store, at: &Inspected, contributors: &[Contributor]) -> Vec<Finding> {
     let mut seen = BTreeSet::new();
     let mut out: Vec<Finding> = contributors.iter().flat_map(|c| c(store, at)).filter(|f| seen.insert(f.key())).collect();
-    out.sort_by(|a, b| (a.paths.first(), &a.subjects, a.rule).cmp(&(b.paths.first(), &b.subjects, b.rule)));
+    order(&mut out);
     out
+}
+
+/// Sorts `found` in the findings' one stable order: by the owning path, then by the sources' UUIDs
+/// as named, then by the rule.
+pub fn order(found: &mut [Finding]) {
+    found.sort_by(|a, b| (a.paths.first(), &a.subjects, a.rule).cmp(&(b.paths.first(), &b.subjects, b.rule)));
 }
 
 /// The one UML findings source: its contributors, the findings of the state last read and how many

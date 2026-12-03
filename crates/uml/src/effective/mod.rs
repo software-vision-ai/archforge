@@ -30,6 +30,19 @@ pub enum Status {
     Violations,
 }
 
+impl Status {
+    /// The status as agents read it: `notChecked`, `noViolations`, `notFullyVerified` or
+    /// `violations`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::NotChecked => "notChecked",
+            Status::NoViolations => "noViolations",
+            Status::NotFullyVerified => "notFullyVerified",
+            Status::Violations => "violations",
+        }
+    }
+}
+
 /// Where a result comes from. Not exclusive: a merged member can also be local or imported.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Origins {

@@ -63,6 +63,8 @@ str		This merge would close a cycle of merges: {route}. A package never merges i
 plural		… and {n} more package	… 他 {n} 個のパッケージ
 str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} は {receiving} を含んでいます。パッケージは、それ自身を含むパッケージをマージできません。{receiving} を含まないパッケージを選択してください。何も変更されていません。
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} は {merged} を含んでいます。パッケージは、それが含むパッケージをマージできません。{receiving} の外にあるパッケージを選択してください。何も変更されていません。
+str		The package merge rules could not all be checked: what they read is nested more than {cap} levels deep. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.	パッケージマージの規則をすべて検査できませんでした：規則が読む内容が {cap} 階層を超えて入れ子になっています。検査されていないものは保存されず、再試行しても同じ上限に達します。何も変更されていません。
+str		The package merge rules could not all be checked: checking them would take more than {cap} steps. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.	パッケージマージの規則をすべて検査できませんでした：検査に {cap} ステップを超える処理が必要です。検査されていないものは保存されず、再試行しても同じ上限に達します。何も変更されていません。
 str		Choose existing dependency	既存の依存を選択
 str		Unnamed dependency · {id}	名前のない依存 · {id}
 str		Choose existing import	既存のインポートを選択

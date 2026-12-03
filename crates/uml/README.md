@@ -184,12 +184,16 @@ packages alone refuse it as `Reason::MergeViolation`, under `merged_package`, na
 back to the receiving package; `C2`, the merged package holding the receiving one, and `C3`, the other way round, however
 deep, the refusal bounded (`MERGE_PATH_BYTES` a path, cut at its start and read from the package upward only that far,
 `bounded_path_up`; `MERGE_ROUTE_BYTES` the route, which keeps its first
-packages and the receiving package last and counts those left out as `omitted`); its answer gives its id, both packages, `status` `notFullyVerified`, `total` and `findings`: until the other merge rules
-are checked (401-14), one unresolved finding, `merge.unchecked`, naming them under `unchecked`, so a merge is never said to
-be clean; a merge of the two packages in that order already, matched as an import is (`matches::Kind::PackageMerge`, each
+packages and the receiving package last and counts those left out as `omitted`); then every other merge rule is checked with
+the merge stored (AR-627, `merge::check` on a budget of its own, as a proposed edit): a known violation is refused as
+`Reason::MergeViolation` naming the rule and the elements of the first violation in the findings' order besides C5, a check
+that reaches the depth or work cap as `Reason::ResourceLimit` (`limits::Resource::word`, the value attempted and the cap),
+each rolled back with no undo step; its answer gives its id, both packages, `status` (`effective::Status::word`:
+`noViolations` or `notFullyVerified`), `total` and `findings`, the first `MERGE_PAGE` (100) in `findings::order`, each as
+`Finding::json` without `inspected`, the revision the call makes being named by no token yet; a merge of the two packages in that order already, matched as an import is (`matches::Kind::PackageMerge`, each
 candidate's `detail` its `status`; AR-611), is reused rather than repeated once every check a new one meets has passed, with
 `existing`, `selected`, `choiceRequired`, `created` and `Reason::StaleChoice` as for an import, a merge selected or added
-answered as above besides; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
+answered as above besides, a merge reused checked as the stored model it is, its known violation its status `violations`; the merge commands take no diagram yet; a merge is among the `PACKAGE_RELATIONSHIPS` and drawn as an import is (AR-612, `figures::{ends, line}`), from
 the receiving package to the merged one, dashed to an open arrow labelled «merge», its keyword before its stereotypes and
 never translated, with no name; `uml.package-merge.set` (AR-611) changes a merge in place, keeping its id: either package,
 each left out kept, only on the `expected_revision` read, a new receiving package holding it in the old one's place, its
@@ -197,9 +201,10 @@ lines following its ends as an import's do; the resulting ends are checked as a 
 the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, under the parameter of the end that moved or
 `relationship`, until a change mends it; a loaded merge's end that stays and is no package of the model is refused under
 `relationship`, as an import's is; a move onto the two packages another merge joins the same way is refused as
-`Reason::ConnectionExists` with `relationship` `"package merge"`; it answers as `.add` does for a merge added, without
-`outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's current validation status,
-`violations` when it breaks C1–C3, else `notFullyVerified`; `uml.relationship.list` given a `package` lists its merges
+`Reason::ConnectionExists` with `relationship` `"package merge"`; every other merge rule is checked with the change made, a
+change of nothing too, refused as for `.add`; it answers as `.add` does for a merge added, without
+`outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, which no command
+rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml.relationship.list` given a `package` lists its merges
 either way too, each described as `package_merge` with `receiving`, `merged` and that `status`; `element.remove` removes a
 merge alone, both its packages staying, and a package that goes takes the merges it holds and the merges of it along,
 never retargeting one, while a package handed up keeps its merges, each counted among the `relationships`;
@@ -472,7 +477,15 @@ has it), is a `merge.package.C1` violation in a merged package and a `C2` one in
 two nested packages that cannot be told apart leave T1 unresolved. Everything is read in UUID order,
 so the answer, its findings and its work never depend on the order the store holds them in. Each
 read and comparison spends from the `Evaluation`, each nesting level is entered through
-`Evaluation::enter` against the depth cap, and either cap fails it. It changes nothing.
+`Evaluation::enter` against the depth cap, and either cap fails it. It changes nothing. C1 and C2
+leave associations out, as Archforge's rule (owner, 2026-12-03): an unnamed association refuses
+nothing there, while an association class is checked, as a class.
+
+**Merge check** (AR-627). `merge::check` runs every merge rule over a receiving package's merges in
+one fixed order: the transformation (matching with the package rules and the association rules' end
+mapping, and the dangling types), C4, T5–T13, C6, C7, C8, the property, operation, association,
+enumeration and constraint rules, and C5 last. A pair of constraints the property C3 found is not
+found again by the constraint C1 (owner, 2026-12-02). The merge commands run it before they answer.
 
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.

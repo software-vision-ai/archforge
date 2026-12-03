@@ -1634,6 +1634,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         merge_violation("merge.general.C1", &["Sales", "Shared", "Sales"], 3),
         merge_violation("merge.general.C2", &["Sales::Orders", "Sales"], 0),
         merge_violation("merge.general.C3", &["Sales", "Sales::Orders"], 0),
+        Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "depth", attempted: 257, cap: 256 })),
+        Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "work", attempted: 2_000_001, cap: 2_000_000 })),
         Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into() },
         Reason::NoDiagramYet { package: "Sales".into() },
         Reason::ReplacementIsRemoved,
