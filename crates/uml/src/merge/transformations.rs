@@ -4,7 +4,7 @@
 //!
 //! T1: an element without a match, receiving or merged, is copied into the result with what it
 //! owns. T2: elements that match outside the metatypes with merge rules of their own, and other
-//! than an operation's parameters, are exact copies (C4 compares every two of them), so the result is the receiving element, or, with none,
+//! than an operation's parameters, are exact copies, an n-ary association among them (C4 compares every two of them), so the result is the receiving element, or, with none,
 //! the copies' values, read from the first by UUID. T3: matching elements of a metatype with rules
 //! of its own are one result, which those rules combine. Every result is keyed by the contribution
 //! graph's structural key, with each element it is made of as a source, and traced by its
@@ -16,11 +16,12 @@
 //! outside the receiving package and the packages it merges to the authored target itself. A target
 //! held inside a result's element without a result of its own has no rewrite here: it is part of
 //! that element. A rule the receiving package owns stays itself (owner, 2026-12-02). Such are an
-//! association's own end, until the association rules map it, a member of an interface or of any
+//! association's own end the association rules do not map, a member of an interface or of any
 //! other result that does not merge its members, what an operation holds besides its parameters,
 //! and a merge. A class's or data type's attributes, operations, other members and nested
-//! classifiers, and an operation's parameters, are results of their own
-//! ([`classifiers`](super::classifiers), [`operations`](super::operations)), so they are rewritten. A typed element's type that refers to no element, matched or owned by a result's
+//! classifiers, an operation's parameters and a binary association's own ends, are results of
+//! their own ([`classifiers`](super::classifiers), [`operations`](super::operations),
+//! [`associations`](super::associations)), so they are rewritten. A typed element's type that refers to no element, matched or owned by a result's
 //! element, has no rewrite either: it is `merge.integrity.dangling-type`, reported once the walk is
 //! done, in the order of the elements' UUIDs. Any other reference to no element fails the walk, as
 //! a store that cannot be read.

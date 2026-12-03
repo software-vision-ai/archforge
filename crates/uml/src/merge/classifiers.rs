@@ -14,8 +14,9 @@
 //! rules: copied without a match (T1), kept once as exact copies (T2, C4 comparing them). Two
 //! members are left to rules of their own, which match them otherwise: an operation, matched by its
 //! name and parameters ([`operations`](super::operations), §12.2.3.8), and an association's own
-//! end, mapped by the association rules (§12.2.3.7). Until those rules map an end, it is part of
-//! its holder's result, as before.
+//! end, mapped by the association rules ([`associations`](super::associations), §12.2.3.7). An end
+//! those rules do not map, an n-ary association's or one of a match they leave unsettled, is part
+//! of its holder's result.
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef};
 

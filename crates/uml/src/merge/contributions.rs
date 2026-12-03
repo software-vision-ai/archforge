@@ -16,7 +16,8 @@
 //! package's results and a classifier's nested classifiers are elements, a classifier's other
 //! members members, each keyed under the result that holds it. Operations come after every other
 //! result, matched by their signatures ([`operations`](super::operations)), whose parameter types
-//! are read as the results so far, each followed by its parameters. Its
+//! are read as the results so far, each followed by its parameters, and then the ends of binary
+//! associations, mapped by their types read the same way ([`associations`](super::associations)). Its
 //! [`Provenance`] has one [`Contribution`] for each of those elements and each merge of the
 //! receiving package it enters by (none for the receiving package's own), with its package, the
 //! revision read and its display path from the same snapshot, and one [`RouteEdge`] for each merge
@@ -32,7 +33,7 @@ use archforge_mof::{Obj, Store, Uuid};
 
 use super::classifiers::role;
 use super::matching::{Found, Matched, MatchingError, matched, merges};
-use super::{Evaluation, operations};
+use super::{Evaluation, associations, operations};
 use crate::effective::{Contribution, Inspected, LocalKey, Provenance, RouteEdge, RouteKind, SourceRef};
 
 /// The contribution graph of one receiving package: its matching with every package it reaches
@@ -62,6 +63,10 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
     }
     // Operations match by their signatures, whose parameter types are read as their results.
     for (result, sources) in operations::matched(store, &graph, &found, evaluation)? {
+        add(store, &mut graph, (result, &sources), (&reached, &inspected), evaluation)?;
+    }
+    // A binary association's ends are mapped by their types, read as their results.
+    for (result, sources) in associations::matched(store, &graph, &found, evaluation)? {
         add(store, &mut graph, (result, &sources), (&reached, &inspected), evaluation)?;
     }
     graph.provenance.contributions.sort_by(|a, b| (&a.result, a.source.source, a.source.route).cmp(&(&b.result, b.source.source, b.source.route)));
