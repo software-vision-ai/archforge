@@ -25,6 +25,12 @@
 //! changes, the preview read again.
 //! Applied, the review closes, the result selected where the original was, and a toast names it
 //! with Undo, one step back.
+//!
+//! The keyboard stays in the review (402-N4): Tab and Shift+Tab go round its controls as they read,
+//! never behind it, and a select or Refresh they come to scrolls into sight while the header and
+//! the footer stay put; Escape closes an open select's menu, then the review; Enter on an open menu picks its
+//! row, never Apply. While it is open, nothing behind it takes a key: not the canvas, not the
+//! window's shortcuts, Undo and Redo among them, and not the menu bar.
 
 use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE};
@@ -35,7 +41,7 @@ use crate::uml_state::{menus, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
-use archforge_shell_api::panels::{Look, button_in, control_in, menu_cx, path_field_cx, refusal, said, select_field_cx};
+use archforge_shell_api::panels::{Look, button_in, control_in, focus_ring, menu_cx, path_field_cx, refusal, said, select_field_cx};
 use archforge_shell_api::widgets;
 
 /// The review's automation id; its controls' are this with `.kind`, `.from`, `.to`,
@@ -55,6 +61,8 @@ const KINDS: [(&str, ClassId); 3] = [
     (archforge_uml::convert::TARGET_KINDS[1], PACKAGE_IMPORT),
     (archforge_uml::convert::TARGET_KINDS[2], PACKAGE_MERGE),
 ];
+/// The review's selects, by their places among the fields drawn, as their ids end.
+const SELECTS: [&str; 4] = ["kind", "visibility", "survivor", "final-visibility"];
 /// An import's visibilities, by the preview's `visibility`.
 const VISIBILITIES: [&str; 2] = ["public", "private"];
 /// The card's width in a window wide enough, its inset, and an action's side.
@@ -500,9 +508,10 @@ pub(crate) fn removed(body: &Json) -> Vec<String> {
     if out.is_empty() { vec![tr("Nothing is removed.")] } else { out }
 }
 
-/// Draws the open review over the window, and reads it: a kind or a visibility picked, or Refresh,
-/// reads the preview again; Apply applies it; Cancel conversion, or Escape with no menu open, closes
-/// it. It closes once its relationship is gone, as applying retires it, or a version is shown.
+/// Draws the open review over the window, on a modal layer, and reads it: a kind or a visibility
+/// picked, or Refresh, reads the preview again; Apply applies it; Cancel conversion, or Escape with
+/// no menu open, closes it. It closes once its relationship is gone, as applying retires it, or a
+/// version is shown.
 pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let Some(review) = uml(cx.notation_states).and_then(|u| u.convert.clone()) else { return };
     let Some(facts) = cx.session.as_ref().filter(|_| !cx.looking_only).and_then(|s| facts(s.doc(), review.relationship)) else {
@@ -515,9 +524,11 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let p = *p;
     egui::Area::new(widgets::egui_id(ID)).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
+        // A modal layer: Tab and clicks stay in the review, so nothing behind it takes them.
+        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        // The veil takes every press outside the card, so nothing behind it does.
-        let _ = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag());
+        // The veil takes every press outside the card, so nothing behind it does; never the keyboard.
+        let _ = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::CLICK | Sense::DRAG);
         card(cx, ui, &p, window, (&review, &facts, said.as_ref()));
         ui.expand_to_include_rect(window);
     });
@@ -552,8 +563,8 @@ fn note(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (top, y, width): (egui::Pos2, 
 }
 
 /// One of the footer's actions at `r`: Apply filled, Cancel bordered, each its icon, its accessible
-/// name `name` and its hover `hint`; one not `live` is faded and takes no click. Gives whether it
-/// was clicked.
+/// name `name`, its hover `hint` and its ring while it has the keyboard; one not `live` is faded
+/// and takes no click. Gives whether it was clicked.
 #[allow(clippy::too_many_arguments, reason = "an action is drawn at its place with its look and words")]
 fn action(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, icon: &ux::Icon, name: &str, (live, hint): (bool, &str)) -> bool {
     let paint = ui.painter();
@@ -565,7 +576,9 @@ fn action(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, icon: &ux
     }
     let ink = if primary { p.on_accent } else { p.text_secondary };
     ux::icon_in(paint, Rect::from_center_size(r.center(), Vec2::splat(14.0)), icon, ink);
-    control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint).accessible_name(name).clicked()
+    let resp = control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint).accessible_name(name);
+    focus_ring(paint, p, r, 6.0, &resp);
+    resp.clicked()
 }
 
 /// What the review says of the relationships it may reuse and of the diagrams and references the
@@ -655,6 +668,12 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let mut scrolled = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
     scrolled.set_clip_rect(body.intersect(ui.clip_rect()));
     let (mut fields_at, mut refresh) = ([Rect::NOTHING; 4], false);
+    // Tab, or Shift+Tab, with a select's menu open goes on from that select, its menu opened by a
+    // click too, which gives it no keyboard: it takes the keyboard before the selects are drawn.
+    let menu_of = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m)).and_then(|i| SELECTS.get(i));
+    if let Some(id) = menu_of.filter(|_| ui.input(|i| i.key_pressed(egui::Key::Tab))) {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(&format!("{ID}.{id}"))));
+    }
     let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
     scroll.show_viewport(&mut scrolled, |ui, viewport| {
         let top = pos2(left, body.top() - viewport.min.y);
@@ -670,6 +689,11 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
             if *again {
                 let (r, name) = (Rect::from_min_size(top + vec2(0.0, y), Vec2::splat(BUTTON)), tr("Refresh conversion review"));
                 refresh = action(cx, ui, p, r, &format!("{ID}.refresh"), &icons::LOOK_AGAIN, &name, (true, &name));
+                // Refresh, which the review's words can push below the body's foot, comes into sight
+                // when the keyboard reaches it, as a select does.
+                if gained(ui, &format!("{ID}.refresh")) {
+                    ui.scroll_to_rect(r, None);
+                }
                 y += BUTTON + 16.0;
             }
             return end(ui, y);
@@ -742,8 +766,17 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
             widgets::announce(ui, cx.registry, &format!("{ID}.refusal"), r, why);
             y += r.height() + 12.0;
         }
+        // A select the keyboard has just reached comes into sight; the header and footer stay put.
+        let reached = SELECTS.iter().zip(fields_at).find(|(id, _)| gained(ui, &format!("{ID}.{id}")));
+        if let Some((_, r)) = reached {
+            ui.scroll_to_rect(r, None);
+        }
         end(ui, y);
     });
+    // The open select's menu, over the card, before the footer: so Apply stays the last control,
+    // where Shift+Tab from the first goes round to, never one of the menu's rows.
+    let open = cx.panels.menu;
+    picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
     // The footer: Apply's reason or that nothing has changed, then Cancel conversion and Apply.
     let row = dialog.bottom() - INSET - BUTTON;
     let r = Rect::from_min_size(pos2(left, dialog.bottom() - INSET - said_off.size().y.max(BUTTON)), said_off.size());
@@ -754,11 +787,10 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let name = if reuse.survivor.is_some() { tr("Reuse existing and remove original") } else { tr("Apply conversion") };
     let why_off = review.refused.as_ref().map(|(w, _)| w.as_str());
     let hint = reason.as_deref().or(refused.as_deref()).or(why_off).unwrap_or(&name);
-    let applied = action(cx, ui, p, apply_at, &format!("{ID}.apply"), &icons::TICK, &name, (live, hint));
+    // Cancel first, as they read, so Tab reaches it before Apply.
     let at = apply_at.translate(vec2(-(BUTTON + 16.0), 0.0));
     let cancelled = action(cx, ui, p, at, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel conversion"), (true, &tr("Cancel conversion")));
-    let open = cx.panels.menu;
-    picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
+    let applied = action(cx, ui, p, apply_at, &format!("{ID}.apply"), &icons::TICK, &name, (live, hint));
     // Escape closes an open menu first, which takes it itself; then the review.
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if cancelled || escape {
@@ -774,6 +806,11 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     }
 }
 
+/// Whether the control `id` has just come to have the keyboard, which a click never gives it.
+fn gained(ui: &egui::Ui, id: &str) -> bool {
+    ui.ctx().read_response(widgets::egui_id(id)).is_some_and(|r| r.gained_focus())
+}
+
 /// A pick in one of the review's menus.
 enum Pick {
     Kind(usize),
@@ -787,11 +824,16 @@ enum Pick {
 /// `offered`; a pick is the review's new choice, its preview read again on the next frame. Another
 /// kind drops the survivor and the final visibility chosen for the one before, and another survivor
 /// the final visibility; any pick ends the words that a stale choice was dropped. A menu whose
-/// select is not drawn closes, nothing picked.
+/// select is not drawn, or left by Tab, closes, nothing picked.
 fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (from, offered): (ClassId, &[(Uuid, String)]), at: [Rect; 4]) {
     // A menu whose select is not drawn, as a survivor's once an edit leaves one, closes.
     let open = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m));
     if open.and_then(|i| at.get(i)).is_some_and(|r| !r.is_finite()) {
+        cx.panels.menu = None;
+        return;
+    }
+    // Tab, or Shift+Tab, leaves an open select, and its menu closes, nothing picked.
+    if open.is_some() && ui.input(|i| i.key_pressed(egui::Key::Tab)) {
         cx.panels.menu = None;
         return;
     }

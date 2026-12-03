@@ -685,6 +685,12 @@ pub trait NotationState: Any {
     fn holds_keys(&self) -> bool {
         false
     }
+    /// Whether a dialog of its own is open over the window ([`NotationUi::dialog`]): while it is,
+    /// nothing behind it takes a key, the window's shortcuts and its menu bar included, as for the
+    /// shell's own dialogs; false by default.
+    fn dialog_open(&self) -> bool {
+        false
+    }
     /// Whether `menu`, open in the shell's one menu slot, is one of its own that takes typing,
     /// Backspace, the arrows and Enter (a picker filtered as it is typed), so the canvas and the
     /// Models tree leave those keys to it; false for any other menu, another owner's included.
@@ -763,6 +769,12 @@ impl NotationStates {
     /// Whether something of any notation's open on the canvas holds the keys.
     pub fn holds_keys(&self) -> bool {
         self.0.iter().any(|s| s.holds_keys())
+    }
+
+    /// Whether any notation has a dialog of its own open over the window
+    /// ([`NotationState::dialog_open`]).
+    pub fn dialog_open(&self) -> bool {
+        self.0.iter().any(|s| s.dialog_open())
     }
 
     /// Whether the menu open in the shell's slot, if any, is a notation's that takes the keys

@@ -2716,6 +2716,207 @@ fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
     });
 }
 
+/// The control with the keyboard, by its id, the review's part alone for one of the review's;
+/// another's egui id where the shell records no control there, such as the veil.
+fn review_focus(h: &Harness<'static, Shell>) -> Option<String> {
+    let held = h.ctx.memory(|m| m.focused())?;
+    let control = h.state().widgets().iter().find(|w| archforge_ui_egui::widgets::egui_id(&w.id) == held).map(|w| w.id.clone());
+    let id = control.unwrap_or_else(|| format!("{held:?}"));
+    Some(id.strip_prefix(&format!("{CONVERT}.")).map_or_else(|| id.clone(), str::to_string))
+}
+
+/// Whether the last frame drew the ring of a control with the keyboard around `r`.
+fn ringed(h: &Harness<'static, Shell>, theme: ThemeKind, r: egui::Rect) -> bool {
+    let focus = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).focus);
+    rect_shapes(h).iter().any(|(at, _, stroke)| *at == r.expand(1.0) && *stroke == focus)
+}
+
+/// Presses `k` with `modifiers` and gives the review's control that has the keyboard then.
+fn pressed(h: &mut Harness<'static, Shell>, k: egui::Key, modifiers: egui::Modifiers) -> Option<String> {
+    key(h, k, modifiers);
+    review_focus(h)
+}
+
+/// The keyboard stays in the conversion review (402-N4), in light and dark, key by key: Tab goes
+/// round its controls as they read, Cancel before Apply, each ringed, back to the kind, and
+/// Shift+Tab the other way, never behind it. Enter opens a select, the arrows reach a row, and
+/// Enter picks it and nothing else, the select keeping the keyboard; Tab leaves an open select, its
+/// menu closed. With no control holding the keyboard and the canvas taking keys, Delete, an arrow,
+/// Undo, Redo and History… reach nothing behind it. Escape closes an open menu, then the review,
+/// and History… opens again. Nothing is written.
+#[test]
+fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
+    use egui::{Key, Modifiers};
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        // Sales overview open behind, Pricing lookup's line on it selected.
+        let overview = named(&h, archforge_diagram::DIAGRAM, "Sales overview");
+        archforge_ui_egui::canvas::open(h.state_mut(), overview);
+        select_dependency(&mut h, &d);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let before = untouched(&h);
+        let ring = |h: &Harness<'static, Shell>, part: &str| ringed(h, theme, rect_of(h, &format!("{CONVERT}.{part}")));
+        for part in ["kind", "visibility", "final-visibility", "cancel", "apply", "kind"] {
+            assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some(part), "{theme:?}: Tab");
+            assert!(ring(&h, part), "{theme:?}: {part} ringed");
+        }
+        for part in ["apply", "cancel", "final-visibility", "visibility", "kind"] {
+            assert_eq!(pressed(&mut h, Key::Tab, Modifiers::SHIFT).as_deref(), Some(part), "{theme:?}: Shift+Tab");
+            assert!(ring(&h, part), "{theme:?}: {part} ringed");
+        }
+        // Enter on the visibility opens it; the arrows reach Private, and Enter picks it alone.
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("visibility"), "{theme:?}");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the select");
+        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(pressed(&mut h, Key::ArrowDown, Modifiers::NONE).as_deref(), Some("visibility"), "{theme:?}: the arrows stay in the menu");
+        assert_eq!(pressed(&mut h, Key::Enter, Modifiers::NONE).as_deref(), Some("visibility"), "{theme:?}: the select keeps the keyboard");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.visibility")), ["Private"], "{theme:?}: Enter picked the row reached");
+        assert!(h.state().panels.menu.is_none() && ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: and nothing else");
+        assert_eq!(untouched(&h), before, "{theme:?}: never Apply");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("final-visibility"), "{theme:?}: Tab leaves the open select");
+        assert!(h.state().panels.menu.is_none(), "{theme:?}: and its menu closes");
+        // Nothing behind takes a key, the canvas holding the keys and no control the keyboard.
+        if let Some(held) = h.ctx.memory(|m| m.focused()) {
+            h.ctx.memory_mut(|m| m.surrender_focus(held));
+        }
+        h.state_mut().canvas.focused = true;
+        let history = "workspace.header.version.filter".to_string();
+        let behind = [(Key::Delete, Modifiers::NONE), (Key::ArrowRight, Modifiers::NONE), (Key::Z, Modifiers::COMMAND)];
+        for (k, m) in behind.into_iter().chain([(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT), (Key::H, Modifiers::COMMAND | Modifiers::SHIFT)]) {
+            key(&mut h, k, m);
+            assert_eq!(untouched(&h), before, "{theme:?}: {m:?} {k:?} reaches nothing behind");
+            assert!(ids(&h).contains(&format!("{CONVERT}.kind")) && !ids(&h).contains(&history), "{theme:?}: {m:?} {k:?}");
+        }
+        // Escape closes the open select's menu first, then the review.
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        assert!(h.state().panels.menu.is_none() && ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the menu first");
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        assert!(uml_review_closed(&h), "{theme:?}: then the review");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+        key(&mut h, Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
+        assert!(ids(&h).contains(&history), "{theme:?}: History… opens once it is closed");
+    });
+}
+
+/// A select whose menu a click opened, which gives it no keyboard (402-N4), in light and dark: Tab
+/// goes on to the control after it and Shift+Tab to the one before, round the ends, as from a
+/// select holding the keyboard, the menu closed; and Shift+Tab from the kind with its menu opened by
+/// Enter goes round to Apply too, never to the menu's rows. Nothing is picked or written.
+#[test]
+fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
+    use egui::{Key, Modifiers};
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let before = untouched(&h);
+        let steps = [
+            ("kind", Modifiers::NONE, "visibility"),
+            ("visibility", Modifiers::NONE, "final-visibility"),
+            ("final-visibility", Modifiers::NONE, "cancel"),
+            ("visibility", Modifiers::SHIFT, "kind"),
+            ("kind", Modifiers::SHIFT, "apply"),
+        ];
+        for (opened, modifiers, then) in steps {
+            if let Some(held) = h.ctx.memory(|m| m.focused()) {
+                h.ctx.memory_mut(|m| m.surrender_focus(held));
+            }
+            let at = rect_of(&h, &format!("{CONVERT}.{opened}")).center();
+            click(&mut h, at);
+            assert!(h.state().panels.menu.is_some() && review_focus(&h).is_none(), "{theme:?}: a click opens {opened}, no keyboard given");
+            assert_eq!(pressed(&mut h, Key::Tab, modifiers).as_deref(), Some(then), "{theme:?}: {modifiers:?} Tab from {opened}");
+            assert!(h.state().panels.menu.is_none(), "{theme:?}: {opened}'s menu closed");
+        }
+        // The kind's menu opened by Enter, Shift+Tab goes round to Apply too, never to one of its rows.
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}: Tab from Apply");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the kind");
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::SHIFT).as_deref(), Some("apply"), "{theme:?}: Shift+Tab from the open kind");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.visibility")), ["Public"], "{theme:?}: nothing picked");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+    });
+}
+
+/// A review needing updating in a window too short for its words and Refresh (402-N4), in light
+/// and dark: Refresh starts below the body's foot, and Tab brings it into sight over the footer,
+/// ringed, the footer staying where it was.
+#[test]
+fn tab_brings_refresh_into_sight_in_a_short_window() {
+    in_both_appearances(|theme| {
+        let (mut h, d, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let rename = serde_json::json!({ "relationship": d, "name": "Price check" });
+        h.state_mut().session.as_mut().unwrap().execute("uml.relationship.rename", &rename).unwrap();
+        h.set_size(egui::vec2(1024.0, 260.0));
+        h.run();
+        let foot = |h: &Harness<'static, Shell>| [rect_of(h, &format!("{CONVERT}.unchanged")), rect_of(h, &format!("{CONVERT}.cancel"))];
+        let fixed = foot(&h);
+        let below = |h: &Harness<'static, Shell>| {
+            h.state().widgets().iter().find(|w| w.id == format!("{CONVERT}.refresh")).is_none_or(|w| w.rect[3] > fixed[0].top())
+        };
+        assert!(below(&h), "{theme:?}: Refresh starts below the body's foot");
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        let held = h.ctx.memory(|m| m.focused());
+        assert_eq!(held, Some(archforge_ui_egui::widgets::egui_id(&format!("{CONVERT}.refresh"))), "{theme:?}: Tab reaches Refresh");
+        assert!(!below(&h), "{theme:?}: Refresh, with the keyboard, in sight over the footer");
+        let refresh = rect_of(&h, &format!("{CONVERT}.refresh"));
+        assert!(ringed(&h, theme, refresh), "{theme:?}: Refresh ringed at {refresh:?}");
+        assert_eq!(foot(&h), fixed, "{theme:?}: the footer stays");
+    });
+}
+
+/// The review in a window of 1024 by 768 (402-N4, R12), in light and dark: its title, its footer's
+/// words and its actions inside the window, and its body scrolling between them. Scrolled to its
+/// foot, Tab brings the kind back into sight under the header and over the footer, and Shift+Tab
+/// goes round to Apply; the title and the actions stay where they were.
+#[test]
+fn the_conversion_review_fits_1024_by_768_and_tab_scrolls_its_body_alone() {
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = survivor_sample(theme);
+        open_review(&mut h);
+        h.set_size(egui::vec2(1024.0, 768.0));
+        h.run();
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let title = |h: &Harness<'static, Shell>| text_boxes(h).into_iter().find(|(t, _)| t == "Review existing relationship").map(|(_, r)| r);
+        let foot = |h: &Harness<'static, Shell>| {
+            [rect_of(h, &format!("{CONVERT}.unchanged")), rect_of(h, &format!("{CONVERT}.cancel")), rect_of(h, &format!("{CONVERT}.apply"))]
+        };
+        let (heading, fixed) = (title(&h).unwrap(), foot(&h));
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 768.0));
+        assert!([heading].iter().chain(&fixed).all(|r| window.contains_rect(*r)), "{theme:?}: {heading:?} {fixed:?}");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.references")), "{theme:?}: the body goes on below the fold");
+        let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
+        h.event(egui::Event::PointerMoved(at));
+        for _ in 0..20 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -120.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run();
+        }
+        assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the kind scrolled out of sight");
+        assert_eq!(pressed(&mut h, egui::Key::Tab, egui::Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}");
+        let kind = rect_of(&h, &format!("{CONVERT}.kind"));
+        assert!(kind.top() > heading.bottom() && kind.bottom() < fixed[0].top(), "{theme:?}: the kind in sight at {kind:?}");
+        assert_eq!((title(&h), foot(&h)), (Some(heading), fixed), "{theme:?}: the header and the footer stay");
+        assert_eq!(pressed(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT).as_deref(), Some("apply"), "{theme:?}: round to Apply");
+        assert_eq!((title(&h), foot(&h)), (Some(heading), fixed), "{theme:?}: still");
+    });
+}
+
 /// Presses the review's Apply.
 fn press_apply(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, &format!("{CONVERT}.apply")).center();

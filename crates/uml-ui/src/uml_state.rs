@@ -307,6 +307,11 @@ impl NotationState for UmlState {
         self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some() || self.convert.is_some()
     }
 
+    /// The conversion review (402-N4).
+    fn dialog_open(&self) -> bool {
+        self.convert.is_some()
+    }
+
     /// The Stereotypes picker, which takes typing, Backspace, the arrows and Enter (AR-135).
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
         menu == menus::STEREOTYPE_PICK

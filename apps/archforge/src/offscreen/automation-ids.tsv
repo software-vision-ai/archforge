@@ -5313,8 +5313,8 @@ workspace-dependency-convert	status	workspace.properties.relationship.convert.ef
 workspace-dependency-convert	status	workspace.properties.relationship.convert.losses
 workspace-dependency-convert	status	workspace.properties.relationship.convert.appearances
 workspace-dependency-convert	status	workspace.properties.relationship.convert.unchanged
-workspace-dependency-convert	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert	button	workspace.properties.relationship.convert.cancel
+workspace-dependency-convert	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-refused	tab	workspace.header.home
 workspace-dependency-convert-refused	tab	workspace.header.project.0
 workspace-dependency-convert-refused	button	workspace.header.project.0.close
@@ -5403,8 +5403,8 @@ workspace-dependency-convert-refused	select	workspace.properties.relationship.co
 workspace-dependency-convert-refused	status	workspace.properties.relationship.convert.effects
 workspace-dependency-convert-refused	status	workspace.properties.relationship.convert.refusal
 workspace-dependency-convert-refused	status	workspace.properties.relationship.convert.unchanged
-workspace-dependency-convert-refused	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-refused	button	workspace.properties.relationship.convert.cancel
+workspace-dependency-convert-refused	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-survivor	tab	workspace.header.home
 workspace-dependency-convert-survivor	tab	workspace.header.project.0
 workspace-dependency-convert-survivor	button	workspace.header.project.0.close
@@ -5497,8 +5497,8 @@ workspace-dependency-convert-survivor	status	workspace.properties.relationship.c
 workspace-dependency-convert-survivor	status	workspace.properties.relationship.convert.losses
 workspace-dependency-convert-survivor	status	workspace.properties.relationship.convert.appearances
 workspace-dependency-convert-survivor	status	workspace.properties.relationship.convert.unchanged
-workspace-dependency-convert-survivor	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-survivor	button	workspace.properties.relationship.convert.cancel
+workspace-dependency-convert-survivor	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-survivor-public	tab	workspace.header.home
 workspace-dependency-convert-survivor-public	tab	workspace.header.project.0
 workspace-dependency-convert-survivor-public	button	workspace.header.project.0.close
@@ -5591,8 +5591,8 @@ workspace-dependency-convert-survivor-public	status	workspace.properties.relatio
 workspace-dependency-convert-survivor-public	status	workspace.properties.relationship.convert.losses
 workspace-dependency-convert-survivor-public	status	workspace.properties.relationship.convert.appearances
 workspace-dependency-convert-survivor-public	status	workspace.properties.relationship.convert.unchanged
-workspace-dependency-convert-survivor-public	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-survivor-public	button	workspace.properties.relationship.convert.cancel
+workspace-dependency-convert-survivor-public	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-stale	tab	workspace.header.home
 workspace-dependency-convert-stale	tab	workspace.header.project.0
 workspace-dependency-convert-stale	button	workspace.header.project.0.close
@@ -5677,8 +5677,8 @@ workspace-dependency-convert-stale	button	workspace.status.agent
 workspace-dependency-convert-stale	status	workspace.properties.relationship.convert.apply-refusal
 workspace-dependency-convert-stale	button	workspace.properties.relationship.convert.refresh
 workspace-dependency-convert-stale	status	workspace.properties.relationship.convert.unchanged
-workspace-dependency-convert-stale	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-stale	button	workspace.properties.relationship.convert.cancel
+workspace-dependency-convert-stale	button	workspace.properties.relationship.convert.apply
 workspace-dependency-convert-applied	tab	workspace.header.home
 workspace-dependency-convert-applied	tab	workspace.header.project.0
 workspace-dependency-convert-applied	button	workspace.header.project.0.close
