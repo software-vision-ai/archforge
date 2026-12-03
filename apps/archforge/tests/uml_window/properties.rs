@@ -2804,6 +2804,46 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
     });
 }
 
+/// A select whose menu a click opened, which gives it no keyboard (402-N4), in light and dark: Tab
+/// goes on to the control after it and Shift+Tab to the one before, round the ends, as from a
+/// select holding the keyboard, the menu closed; and Shift+Tab from the kind with its menu opened by
+/// Enter goes round to Apply too, never to the menu's rows. Nothing is picked or written.
+#[test]
+fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
+    use egui::{Key, Modifiers};
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = survivor_sample(theme);
+        open_review(&mut h);
+        pick_in_review(&mut h, "kind", 0);
+        pick_in_review(&mut h, "visibility", 0);
+        let before = untouched(&h);
+        let steps = [
+            ("kind", Modifiers::NONE, "visibility"),
+            ("visibility", Modifiers::NONE, "final-visibility"),
+            ("final-visibility", Modifiers::NONE, "cancel"),
+            ("visibility", Modifiers::SHIFT, "kind"),
+            ("kind", Modifiers::SHIFT, "apply"),
+        ];
+        for (opened, modifiers, then) in steps {
+            if let Some(held) = h.ctx.memory(|m| m.focused()) {
+                h.ctx.memory_mut(|m| m.surrender_focus(held));
+            }
+            let at = rect_of(&h, &format!("{CONVERT}.{opened}")).center();
+            click(&mut h, at);
+            assert!(h.state().panels.menu.is_some() && review_focus(&h).is_none(), "{theme:?}: a click opens {opened}, no keyboard given");
+            assert_eq!(pressed(&mut h, Key::Tab, modifiers).as_deref(), Some(then), "{theme:?}: {modifiers:?} Tab from {opened}");
+            assert!(h.state().panels.menu.is_none(), "{theme:?}: {opened}'s menu closed");
+        }
+        // The kind's menu opened by Enter, Shift+Tab goes round to Apply too, never to one of its rows.
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}: Tab from Apply");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the kind");
+        assert_eq!(pressed(&mut h, Key::Tab, Modifiers::SHIFT).as_deref(), Some("apply"), "{theme:?}: Shift+Tab from the open kind");
+        assert_eq!(lines_in(&h, &format!("{CONVERT}.visibility")), ["Public"], "{theme:?}: nothing picked");
+        assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
+    });
+}
+
 /// The review in a window of 1024 by 768 (402-N4, R12), in light and dark: its title, its footer's
 /// words and its actions inside the window, and its body scrolling between them. Scrolled to its
 /// foot, Tab brings the kind back into sight under the header and over the footer, and Shift+Tab

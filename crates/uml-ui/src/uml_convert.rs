@@ -668,6 +668,12 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let mut scrolled = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
     scrolled.set_clip_rect(body.intersect(ui.clip_rect()));
     let (mut fields_at, mut refresh) = ([Rect::NOTHING; 4], false);
+    // Tab, or Shift+Tab, with a select's menu open goes on from that select, its menu opened by a
+    // click too, which gives it no keyboard: it takes the keyboard before the selects are drawn.
+    let menu_of = cx.panels.menu.and_then(|m| menus::CONVERT.iter().position(|c| *c == m)).and_then(|i| SELECTS.get(i));
+    if let Some(id) = menu_of.filter(|_| ui.input(|i| i.key_pressed(egui::Key::Tab))) {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(&format!("{ID}.{id}"))));
+    }
     let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id(&format!("{ID}.body"))).auto_shrink([false, false]);
     scroll.show_viewport(&mut scrolled, |ui, viewport| {
         let top = pos2(left, body.top() - viewport.min.y);
@@ -762,6 +768,10 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
         }
         end(ui, y);
     });
+    // The open select's menu, over the card, before the footer: so Apply stays the last control,
+    // where Shift+Tab from the first goes round to, never one of the menu's rows.
+    let open = cx.panels.menu;
+    picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
     // The footer: Apply's reason or that nothing has changed, then Cancel conversion and Apply.
     let row = dialog.bottom() - INSET - BUTTON;
     let r = Rect::from_min_size(pos2(left, dialog.bottom() - INSET - said_off.size().y.max(BUTTON)), said_off.size());
@@ -776,8 +786,6 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let at = apply_at.translate(vec2(-(BUTTON + 16.0), 0.0));
     let cancelled = action(cx, ui, p, at, &format!("{ID}.cancel"), &icons::CLOSE, &tr("Cancel conversion"), (true, &tr("Cancel conversion")));
     let applied = action(cx, ui, p, apply_at, &format!("{ID}.apply"), &icons::TICK, &name, (live, hint));
-    let open = cx.panels.menu;
-    picked(cx, ui, p, (facts.from, &reuse.offered), fields_at);
     // Escape closes an open menu first, which takes it itself; then the review.
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if cancelled || escape {
