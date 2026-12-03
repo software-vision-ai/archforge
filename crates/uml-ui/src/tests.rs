@@ -2723,6 +2723,53 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     assert_eq!(values(&other), ["count: 2 · requested conversion: none"], "a value of no text as the preview writes it");
 }
 
+/// The conversion review says what the merge rules found as the preview gives it (AR-871): its
+/// status with the total of its findings, then each finding of the page by its rule, its status
+/// and its paths, in English and in German; nothing for no violations or a dependency's validation.
+#[test]
+fn the_conversion_review_says_what_the_merge_rules_found() {
+    use crate::uml_convert::effects;
+    use serde_json::{Value as Json, json};
+    let merge = archforge_uml::PACKAGE_MERGE;
+    let c1 = json!({ "rule": "merge.property.C1", "status": "violation", "subjects": ["a", "b"], "paths": ["Model::Sales::Order::id", "Model::Shared::Order::id"] });
+    let c5 = json!({ "rule": "merge.general.C5", "status": "unresolved", "subjects": ["m"], "paths": ["Model::Sales → Model::Shared"] });
+    let body =
+        |status: &str, total: u64, findings: Json| json!({ "changes": [], "validation": { "status": status, "total": total, "findings": findings } });
+    let found = |b: &Json| effects(merge, ["Sales", "Shared"], b, None).into_iter().skip(1).collect::<Vec<String>>();
+    for (language, broken, unverified, one, words) in [
+        (
+            "en",
+            "Violations: 2 merge rule findings. The merge is made with them.",
+            "Not fully verified: 1 merge rule finding.",
+            "Violations: 1 merge rule finding. The merge is made with it.",
+            ["violation", "unresolved", "diagnostic"],
+        ),
+        (
+            "de",
+            "Verstöße: 2 Befunde der Merge-Regeln. Das Merge wird mit ihnen angelegt.",
+            "Nicht vollständig geprüft: 1 Befund der Merge-Regeln.",
+            "Verstöße: 1 Befund der Merge-Regeln. Das Merge wird mit ihm angelegt.",
+            ["Verstoß", "ungeklärt", "Hinweis"],
+        ),
+    ] {
+        set_language(language);
+        let c1_said = format!("merge.property.C1 ({}): Model::Sales::Order::id · Model::Shared::Order::id", words[0]);
+        let c5_said = format!("merge.general.C5 ({}): Model::Sales → Model::Shared", words[1]);
+        assert_eq!(found(&body("violations", 2, json!([c5, c1]))), [broken.to_string(), c5_said.clone(), c1_said], "{language}");
+        assert_eq!(found(&body("notFullyVerified", 1, json!([c5]))), [unverified.to_string(), c5_said], "{language}");
+        assert_eq!(found(&body("violations", 1, json!([]))), [one.to_string()], "{language}: one");
+        let other = |status: &str| json!({ "rule": "merge.general.T1", "status": status, "subjects": [], "paths": ["Model::Sales"] });
+        let said = found(&body("notFullyVerified", 2, json!([other("diagnostic"), other("later")])));
+        assert_eq!(
+            said[1..],
+            [format!("merge.general.T1 ({}): Model::Sales", words[2]), "merge.general.T1 (later): Model::Sales".to_string()],
+            "{language}"
+        );
+        assert_eq!(found(&body("noViolations", 0, json!([]))), Vec::<String>::new(), "{language}: nothing found, nothing said");
+    }
+    set_language("en");
+}
+
 /// A preview's refusal drops the survivor chosen only for a survivor gone or reconnected, or a final
 /// visibility with no survivor to take it (402-N2): never for another refusal under the survivor,
 /// such as its stereotypes disagreeing, nor under another parameter, nor for another error.

@@ -538,7 +538,11 @@ str		Nothing is removed.	Nothing is removed.
 str		The relationship stays as it is.	The relationship stays as it is.
 str		The members of {imported} become available in {importing}.	The members of {imported} become available in {importing}.
 str		{receiving} takes in the contents of {merged}.	{receiving} takes in the contents of {merged}.
-str		Not fully verified: the rules about what the two packages hold are not checked yet.	Not fully verified: the rules about what the two packages hold are not checked yet.
+plural		Violations: {n} merge rule finding. The merge is made with it.	Violations: {n} merge rule finding. The merge is made with it.|Violations: {n} merge rule findings. The merge is made with them.
+plural		Not fully verified: {n} merge rule finding.	Not fully verified: {n} merge rule finding.|Not fully verified: {n} merge rule findings.
+str		violation	violation
+str		unresolved	unresolved
+str		diagnostic	diagnostic
 str		Choose the kind it becomes.	Choose the kind it becomes.
 str		No changes have been made.	No changes have been made.
 str		Review needs updating	Review needs updating

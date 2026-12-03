@@ -257,25 +257,6 @@ pub const MERGE_ANCESTOR: &str = "merge.general.C2";
 /// The merge rule against merging a package the receiving package holds, however deep.
 pub const MERGE_DESCENDANT: &str = "merge.general.C3";
 
-/// The rule of the one finding a merge previewed as a conversion's result is answered with while
-/// its other rules are not checked there yet (AR-708): that they are not.
-pub const MERGE_UNCHECKED: &str = "merge.unchecked";
-
-/// The groups of merge rules a conversion's preview does not check yet, by their ids: every rule
-/// about what the two packages hold. Until it does, a merge previewed is not fully verified.
-pub const UNCHECKED_MERGE_RULES: [&str; 10] = [
-    "merge.general.C4–C8",
-    "merge.general.T1–T13",
-    "merge.package.C1–C2/T1–T2",
-    "merge.class.T1–T2",
-    "merge.property.C1–C3/T1–T8",
-    "merge.association.C1–C3/T1–T2",
-    "merge.operation.C1–C2/T1–T2",
-    "merge.enumeration.C1/T1",
-    "merge.constraint.C1/T1",
-    "merge.integrity.dangling-type",
-];
-
 /// The merge's end under `key`: a package of the project's model, checked as an import's end is.
 fn merge_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj, CommandError> {
     crate::relations::model_end(store, p, key, end, "package merge", |c| c == PACKAGE, "packages")
@@ -421,8 +402,8 @@ pub const MERGE_PAGE: usize = 100;
 /// stores them once the edit is made, read at `at`, on a budget of its own, with its findings in
 /// the findings' order. A broken rule never refuses an edit (owner, 2026-12-03): it is the check's
 /// status, `violations`, and its findings. A check that reaches its limits is refused under `key`,
-/// and a store that cannot be read fails.
-fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) -> Result<Checked, CommandError> {
+/// and a store that cannot be read fails. A conversion into a merge is checked by it too (AR-871).
+pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) -> Result<Checked, CommandError> {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::StoredModel, at.into(), &mut budget);
     let checked = crate::merge::check(store, receiving, &mut evaluation).and_then(|()| Ok(evaluation.finish()?));
@@ -475,36 +456,32 @@ pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
     }
 }
 
-/// The one finding a merge from `receiving` to `merged` has where the rules about what the packages
-/// hold are not checked, as in a conversion's preview: unresolved, naming them under `unchecked`, about the merge `m`, when
-/// there is one already, and its two packages, with their paths, each bounded
-/// ([`bounded_path_of`]); a merge only previewed (AR-708) has no id yet, so its packages alone.
-pub(crate) fn unchecked_finding(store: &Store, m: Option<Obj>, receiving: Obj, merged: Obj) -> R {
-    let [r, g] = [receiving, merged].map(|o| bounded_path_of(store, o).into_string());
-    let subjects = m.into_iter().chain([receiving, merged]).map(|o| uuid_of(store, o)).collect::<Result<Vec<String>, CommandError>>()?;
-    let paths = if m.is_some() { vec![format!("{r}{ARROW}{g}"), r, g] } else { vec![r, g] };
-    Ok(json!({ "rule": MERGE_UNCHECKED, "status": "unresolved", "subjects": subjects, "paths": paths, "unchecked": UNCHECKED_MERGE_RULES }))
-}
-
-/// The merge's answer: its id, its two packages, its status as `checked` gives it
-/// ([`crate::effective::Status`] as agents read it), the `total` of its findings and the first
-/// [`MERGE_PAGE`] of them, `findings`, in the findings' order. Each finding gives its rule, status,
-/// subjects and paths; the revision it was read at is the one the call makes, which no token names
-/// before the call ends, so it is left out.
-fn merge_answer(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), checked: &Checked) -> R {
+/// The validation `checked` gives a merge: its status ([`crate::effective::Status`] as agents read
+/// it), the `total` of its findings and the first [`MERGE_PAGE`] of them, `findings`, in the
+/// findings' order, as a merge's answer and a conversion into a merge (AR-871) give it. Each
+/// finding gives its rule, status, subjects and paths; the revision it was read at is the one the
+/// call makes, which no token names before the call ends, so it is left out.
+pub(crate) fn merge_validation(checked: &Checked) -> Json {
     let page = checked.findings.iter().take(MERGE_PAGE).map(|f| {
         let mut finding = f.json();
         finding.as_object_mut().map(|fields| fields.remove("inspected"));
         finding
     });
-    Ok(json!({
+    json!({ "status": checked.outcome.status().word(), "total": checked.findings.len(), "findings": page.collect::<Vec<Json>>() })
+}
+
+/// The merge's answer: its id, its two packages and its validation as `checked` gives it
+/// ([`merge_validation`]).
+fn merge_answer(store: &Store, m: Obj, (receiving, merged): (Obj, Obj), checked: &Checked) -> R {
+    let mut out = json!({
         "id": uuid_of(store, m)?,
         "receiving_package": uuid_of(store, receiving)?,
         "merged_package": uuid_of(store, merged)?,
-        "status": checked.outcome.status().word(),
-        "total": checked.findings.len(),
-        "findings": page.collect::<Vec<Json>>(),
-    }))
+    });
+    if let (Some(fields), Json::Object(validation)) = (out.as_object_mut(), merge_validation(checked)) {
+        fields.extend(validation);
+    }
+    Ok(out)
 }
 
 /// [`merge_answer`] for the merge `m`, with how the call came to it, its `outcome`, and its

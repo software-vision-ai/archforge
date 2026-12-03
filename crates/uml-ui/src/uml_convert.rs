@@ -343,7 +343,7 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
 /// What a change to `to` does, in sentences: what the new kind does between the ends `names`, or,
 /// reusing the relationship called `reuse[1]` in the place of the one called `reuse[0]`, that,
 /// with each of its values the preview `body` changes or keeps and, for an import, what its
-/// visibility does onward; and a merge not fully verified. Only a dependency opens the review, so
+/// visibility does onward; and what the merge rules found ([`merge_findings`]). Only a dependency opens the review, so
 /// its fields are all it loses and it never becomes a dependency; what an import or a merge stops
 /// doing comes with Change kind on theirs (402-N5).
 pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<[&str; 2]>) -> Vec<String> {
@@ -374,10 +374,37 @@ pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<
             None => tr("The existing import's onward visibility is unchanged."),
         });
     }
-    if body["validation"]["status"] == "notFullyVerified" {
-        out.push(tr("Not fully verified: the rules about what the two packages hold are not checked yet."));
-    }
+    out.extend(merge_findings(&body["validation"]));
     out
+}
+
+/// What the merge rules found, as the preview's `validation` gives it (AR-871): its status with
+/// the total of its findings, violations or not fully verified, then each finding of its first page
+/// by its rule, its status and its paths; nothing when none is broken and none unresolved.
+fn merge_findings(validation: &Json) -> Vec<String> {
+    let n = validation["total"].as_u64().unwrap_or_default();
+    let head = match validation["status"].as_str() {
+        Some("violations") => violations_said(n),
+        Some("notFullyVerified") => trn("Not fully verified: {n} merge rule finding.", "Not fully verified: {n} merge rule findings.", n),
+        _ => return Vec::new(),
+    };
+    let finding = |f: &Json| {
+        let status = match f["status"].as_str() {
+            Some("violation") => tr("violation"),
+            Some("unresolved") => tr("unresolved"),
+            Some("diagnostic") => tr("diagnostic"),
+            other => other.unwrap_or_default().to_string(),
+        };
+        let paths: Vec<&str> = f["paths"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
+        format!("{} ({status}): {}", f["rule"].as_str().unwrap_or_default(), paths.join(" · "))
+    };
+    std::iter::once(head).chain(validation["findings"].as_array().into_iter().flatten().map(finding)).collect()
+}
+
+/// The head of a merge's findings when it breaks a rule, `n` of them.
+#[rustfmt::skip]
+fn violations_said(n: u64) -> String {
+    trn("Violations: {n} merge rule finding. The merge is made with it.", "Violations: {n} merge rule findings. The merge is made with them.", n)
 }
 
 /// The survivor's own values the preview `body` lists, each by its key: none without a survivor;

@@ -7,9 +7,12 @@
 //!
 //! The preview checks the new kind as adding it would: an import and a merge join two packages of
 //! the model only, a classifier end refused as the wrong end; an import is public or private, said
-//! explicitly and never assumed; a merge meets the merge rules about its two packages (401-1) and is
-//! not fully verified until the rules about what they hold are checked (401-14). A relationship is
-//! never converted to the kind it is.
+//! explicitly and never assumed; a merge meets the merge rules about its two packages (401-1), and
+//! every other merge rule is checked over the receiving package's merges as the model would store
+//! them once the conversion is applied (AR-871), as adding a merge checks them: tried in the store
+//! and taken back, so the preview answers the status, total and first page of findings applying it
+//! answers. Such a rule never refuses the conversion (owner, 2026-12-03); only a check that reaches
+//! its limits does. A relationship is never converted to the kind it is.
 //!
 //! It gives the ends with the roles they had and take, the final fields of the new relationship,
 //! the fields the old one loses with their values, and what it stops doing in fixed sentences per
@@ -64,13 +67,13 @@ use std::hash::{DefaultHasher, Hasher};
 
 use archforge_diagram::{DiagramView, ProjectView, SpentToken, diagram, edge, label};
 use archforge_engine::{CommandError, Ctx, End, Params, Reason, Revision};
-use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
+use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
 use crate::commands::{a_what, fail, packaged_visibility, refuse, short, text, uuid_of, what};
 use crate::matches::{Kind, candidate_json, existing_matches};
-use crate::package_relationships::{IMPORT_VISIBILITIES, UNVERIFIED, bounded_path_of, merge_problem, unchecked_finding, visibility_of};
+use crate::package_relationships::{IMPORT_VISIBILITIES, bounded_path_of, merge_problem, merge_validation, validated, visibility_of};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
 
 type R = Result<Json, CommandError>;
@@ -171,19 +174,50 @@ fn making(p: &Params, to: Kind) -> Result<Making, CommandError> {
     }
 }
 
-/// What the new relationship is checked to: for a merge the merge rules about its two packages,
-/// refused under `target_kind` as adding one refuses it (401-1), and otherwise not fully verified
-/// with the one finding that the rules about what they hold are not checked yet, naming the
-/// `survivor` reused as `uml.package-merge.add` names a merge; for a dependency or an import, which
-/// meet every rule checked already, no violations.
-fn validation(store: &Store, to: Kind, (from_end, to_end): (Obj, Obj), survivor: Option<Obj>) -> R {
-    if to != Kind::PackageMerge {
+/// What the conversion `plan` lists is checked to once applied to `store`, read at `at`: for a
+/// merge, new or reused, every merge rule over the merges of its receiving package as the model
+/// stores them, answered as `uml.package-merge.add` answers it ([`validated`],
+/// [`merge_validation`]), a broken rule never refused and a check that reaches its limits refused
+/// under `target_kind`; for a dependency or an import, which meet every rule checked already, no
+/// violations.
+fn validation(store: &Store, plan: &Plan, at: Revision) -> R {
+    if !matches!(plan.making, Making::Merge) {
         return Ok(json!({ "status": "noViolations", "total": 0, "findings": [] }));
     }
-    if let Some(refused) = merge_problem(store, (from_end, to_end), None, "target_kind") {
-        return Err(refused);
+    Ok(merge_validation(&validated(store, plan.ends.0, at, "target_kind")?))
+}
+
+/// The id a preview names the merge a conversion makes by in its findings, the nil id: the merge
+/// has none until the conversion is applied, and the one it is tried with ([`tried`]) is another
+/// in each preview.
+const UNMADE: &str = "00000000-0000-0000-0000-000000000000";
+
+/// [`validation`] of the conversion `plan` lists, before it is applied: for a merge, the conversion
+/// made in `store` ([`convert`]), checked and taken back, nothing of it left in the store or in the
+/// change the call records; a new merge, which it makes with a fresh id, named [`UNMADE`]. A store
+/// that cannot take it back fails, refusing every change from then on.
+fn tried(store: &mut Store, plan: &Plan, at: Revision) -> R {
+    if !matches!(plan.making, Making::Merge) {
+        return validation(store, plan, at);
     }
-    Ok(json!({ "status": UNVERIFIED, "total": 1, "findings": [unchecked_finding(store, survivor, from_end, to_end)?] }))
+    let mut checked = None;
+    let back = store.transaction(|s| {
+        let made = convert(s, plan).and_then(|made| uuid_of(s, made));
+        checked = Some(made.and_then(|made| Ok((made, validation(s, plan, at)?))));
+        Err::<(), _>(Invalid::Refused("a conversion tried for its merge rules is taken back".into()))
+    });
+    let (made, mut validation) = match (back, checked) {
+        (Err(Invalid::Refused(_)), Some(checked)) => checked?,
+        (Err(e), _) => return Err(fail(e)),
+        (Ok(()), _) => return Err(CommandError::new("a conversion tried for its merge rules was not taken back")),
+    };
+    if plan.survivor.is_none() {
+        let subjects = validation["findings"].as_array_mut().into_iter().flatten().filter_map(|f| f["subjects"].as_array_mut());
+        for subject in subjects.flatten().filter(|s| **s == *made) {
+            *subject = Json::from(UNMADE);
+        }
+    }
+    Ok(validation)
 }
 
 /// The new relationship's own fields, held by `owner`: a dependency's name, empty, no name
@@ -367,7 +401,11 @@ fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Pla
     check_ends(store, (from, to), ends)?;
     let (found, survivor) = survivor_of(store, p, to, ends)?;
     let final_visibility = final_visibility(p, to, survivor)?;
-    let validation = validation(store, to, ends, survivor)?;
+    if to == Kind::PackageMerge
+        && let Some(refused) = merge_problem(store, ends, None, "target_kind")
+    {
+        return Err(refused);
+    }
     // The end drawn from owns the new relationship: an import's and a merge's, and a dependency's
     // when it is a package, as every end checked here is but a damaged document's.
     let owner = if to == Kind::Dependency { crate::relations::dependency_owner(store, ends.0, key)? } else { ends.0 };
@@ -398,7 +436,8 @@ fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Pla
         "changes": changes,
         "removed": removed(store, from, r)?,
         "losses": losses(store, from, r),
-        "validation": validation,
+        // What applying it breaks, which [`previewed`] tries.
+        "validation": Json::Null,
         "comments": comments,
         "references": redirected,
         "applications": carried,
@@ -726,13 +765,21 @@ pub(crate) fn digest(body: &Json) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// [`body`] with its `validation`: what applying it breaks of the rules the new kind meets, tried
+/// in `store` at `at` and taken back ([`tried`]), as applying it (402-L1a) tries it again.
+fn previewed(store: &mut Store, view: &impl DiagramView, p: &Params, at: Revision) -> Result<(Json, Plan), CommandError> {
+    let (mut out, plan) = body(store, view, p)?;
+    out["validation"] = tried(store, &plan, at)?;
+    Ok((out, plan))
+}
+
 /// `uml.relationship.convert.preview`: what converting the relationship to `target_kind` would do
-/// ([`body`]), with its `token`: the `history` and `revision` the call read, the preview's own
+/// ([`previewed`]), with its `token`: the `history` and `revision` the call read, the preview's own
 /// number, which the session's view gives and keeps with the digest, and its [`digest`]. A query:
 /// the model, the selection and the history do not change, and no undo step is kept.
 pub(crate) fn preview(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
-    let (mut out, _) = body(ctx.doc, &*ctx.view, p)?;
     let at = ctx.revision();
+    let (mut out, _) = previewed(ctx.doc, &*ctx.view, p, at)?;
     let digest = digest(&out);
     let number = ctx.view.previews.give(&digest);
     let token = json!({ "history": at.history, "revision": at.revision, "preview": number, "digest": digest });
@@ -882,16 +929,33 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
 /// relationship is made with a fresh id, held as its kind has it, or the survivor the preview
 /// reuses takes its final values (AR-714), nothing else of it changed; the original's comments,
 /// references, stereotype applications and lines pass to it ([`carry`]); and the original is
-/// retired as `element.remove` removes it. The relationship that results is selected, and the
-/// answer gives its id and the mapping of the old id to it. Any refusal, or the commit check's,
-/// leaves the model and its history as they were.
+/// retired as `element.remove` removes it ([`convert`]). The relationship that results is
+/// selected, and the answer gives its id, the mapping of the old id to it and its `validation`,
+/// checked as the model stores it now ([`validation`]): for a merge, what `uml.package-merge.add`
+/// answers, which the preview gave naming a new merge by the nil id (AR-871). Any refusal, a check
+/// that reaches its limits among them, or the commit check's, leaves the model and its history as
+/// they were.
 pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     let token = token_of(p)?;
-    check_given(ctx.revision(), ctx.view, &token)?;
-    let (preview, plan) = body(ctx.doc, &*ctx.view, p).map_err(reuse_gone)?;
+    let at = ctx.revision();
+    check_given(at, ctx.view, &token)?;
+    let (preview, plan) = previewed(ctx.doc, &*ctx.view, p, at).map_err(reuse_gone)?;
     check_digest(&token, &preview)?;
     let old = uuid_of(ctx.doc, plan.original)?;
-    let store = &mut *ctx.doc;
+    let new = convert(ctx.doc, &plan)?;
+    let validation = validation(ctx.doc, &plan, at)?;
+    ctx.view.selection = vec![new];
+    let id = uuid_of(ctx.doc, new)?;
+    let spent = SpentToken { number: token.number, digest: token.digest.into(), old: old.as_str().into(), new: id.as_str().into() };
+    ctx.view.previews.spend(spent);
+    Ok(json!({ "id": id, "kind": preview["target_kind"], "mapping": { "old": old, "new": id }, "validation": validation }))
+}
+
+/// Applies to `store` the conversion `plan` lists, as [`apply`] does and a preview tries it
+/// ([`tried`]): the new relationship made with a fresh id, or the survivor given its final values;
+/// what the original holds carried onto it ([`carry`]); and the original retired. The relationship
+/// that results.
+fn convert(store: &mut Store, plan: &Plan) -> Result<Obj, CommandError> {
     let new = match (plan.survivor, plan.making) {
         (Some(s), _) => {
             if let Some(v) = plan.final_visibility {
@@ -903,11 +967,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
         (None, Making::Import(v)) => crate::package_relationships::new_import(store, plan.ends, v)?,
         (None, Making::Merge) => crate::package_relationships::new_merge(store, plan.ends)?,
     };
-    carry(store, &plan, new)?;
+    carry(store, plan, new)?;
     crate::commands::remove_elements(store, &[plan.original])?;
-    ctx.view.selection = vec![new];
-    let id = uuid_of(ctx.doc, new)?;
-    let spent = SpentToken { number: token.number, digest: token.digest.into(), old: old.as_str().into(), new: id.as_str().into() };
-    ctx.view.previews.spend(spent);
-    Ok(json!({ "id": id, "kind": preview["target_kind"], "mapping": { "old": old, "new": id } }))
+    Ok(new)
 }

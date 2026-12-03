@@ -539,7 +539,11 @@ str		Nothing is removed.	不会移除任何内容。
 str		The relationship stays as it is.	该关系保持不变。
 str		The members of {imported} become available in {importing}.	{imported} 的成员在 {importing} 中变为可用。
 str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
-str		Not fully verified: the rules about what the two packages hold are not checked yet.	未完全验证：有关两个包所含内容的规则尚未检查。
+plural		Violations: {n} merge rule finding. The merge is made with it.	违规：合并规则发现 {n} 项。合并将连同这些发现一起创建。
+plural		Not fully verified: {n} merge rule finding.	未完全验证：合并规则发现 {n} 项。
+str		violation	违规
+str		unresolved	未解决
+str		diagnostic	诊断
 str		Choose the kind it becomes.	请选择它要变成的类型。
 str		No changes have been made.	尚未进行任何更改。
 str		Review needs updating	审查需要更新

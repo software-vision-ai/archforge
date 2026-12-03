@@ -539,7 +539,11 @@ str		Nothing is removed.	Rien n’est supprimé.
 str		The relationship stays as it is.	La relation reste telle quelle.
 str		The members of {imported} become available in {importing}.	Les membres de {imported} deviennent disponibles dans {importing}.
 str		{receiving} takes in the contents of {merged}.	{receiving} intègre le contenu de {merged}.
-str		Not fully verified: the rules about what the two packages hold are not checked yet.	Pas entièrement vérifié : les règles sur ce que contiennent les deux paquetages ne sont pas encore contrôlées.
+plural		Violations: {n} merge rule finding. The merge is made with it.	Violations : {n} constat des règles de fusion. La fusion est créée avec lui.|Violations : {n} constats des règles de fusion. La fusion est créée avec eux.
+plural		Not fully verified: {n} merge rule finding.	Pas entièrement vérifié : {n} constat des règles de fusion.|Pas entièrement vérifié : {n} constats des règles de fusion.
+str		violation	violation
+str		unresolved	non résolu
+str		diagnostic	diagnostic
 str		Choose the kind it becomes.	Choisissez le type qu’elle prendra.
 str		No changes have been made.	Aucune modification n’a été faite.
 str		Review needs updating	La revue doit être actualisée

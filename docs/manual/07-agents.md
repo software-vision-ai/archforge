@@ -943,7 +943,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   import needs `visibility`, `public` or `private`, which is never assumed: left out it is refused
   (`VisibilityNeeded`); a dependency and a merge take none here, and one given is refused. A
   merge meets the merge rules about its two packages, refused as `uml_package_merge_add` refuses
-  them (`merge.general.C1`, `C2`, `C3`). `final` gives the new relationship's fields: its `owner`,
+  them (`merge.general.C1`, `C2`, `C3`); a check of its other rules that reaches a limit is refused
+  under `target_kind` too (`ResourceLimit`), as adding the merge is. `final` gives the new relationship's fields: its `owner`,
   the end drawn from (the client's package for a dependency whose client is a classifier); a new
   dependency's `name` (empty), `name_expression` (null) and `visibility` (`public`, as
   `uml_dependency_add` leaves one); an import's `visibility`; a merge has none. `removed` lists the
@@ -954,10 +955,14 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   longer available in the importing package, and for a public import `importReexport`, no longer
   passed on; `mergeContribution`, the merged package's contents no longer taken in, though no member
   is deleted. A dependency loses nothing beyond its fields. `validation` gives `status`, `total`
-  and `findings`: `noViolations` for a dependency or an import, and for a merge `notFullyVerified`
-  with the one finding `merge.unchecked`, `unresolved`, naming under `unchecked` the rule groups
-  about what the packages hold that the preview does not check, its `subjects` and `paths` the two
-  packages. `token` holds the `history` and `revision` the preview read, the
+  and `findings`: `noViolations` for a dependency or an import. For a merge, new or reused, every
+  merge rule is checked over the receiving package's merges as the model would hold them once the
+  conversion is applied, as `uml_package_merge_add` checks them: `violations`, `notFullyVerified` or
+  `noViolations`, the `total` of the findings and the first 100 of them, as adding the merge
+  answers. A broken rule, one this conversion breaks or one a merge stored already breaks, never
+  refuses the conversion: it is listed, and applied, stored. The merge a conversion makes has no id
+  until it is applied, so the findings name it by the nil id, `00000000-0000-0000-0000-000000000000`;
+  a merge reused is named by its own. `token` holds the `history` and `revision` the preview read, the
   preview's own number `preview`, which the session gives no other preview, and a `digest` of
   everything else it says, so the same preview has the same digest and any change to what it says
   gives another. `appearances` lists each diagram that shows the relationship, by its
@@ -1000,7 +1005,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   each by its `field` with its `existing` and `final` value, and its own again gives the preview
   it had, `digest` and all. It is refused without a survivor and for a dependency or a merge.
   The survivor's lines, comments, references and stereotypes are those listed above, and a merge
-  reused is the first of `validation`'s `subjects`. Choosing another survivor gives another `digest`.
+  reused is checked with its receiving package's merges as `validation` says. Choosing another survivor gives another `digest`.
 - **Converting a relationship, applied**: `uml_relationship_convert_apply` applies the conversion
   a preview listed, as one undo step. It takes the parameters the preview took (`relationship`,
   `target_kind`, `visibility`, `survivor`, `final_visibility`) and the preview's `token`. Before
@@ -1015,7 +1020,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   stereotype `applications` and the lines `appearances` lists, each line kept with its route and
   style and its removed labels gone; and removes the original as `element_remove` removes it. The
   answer gives the new relationship's `id`, its `kind` and `mapping`, `{ "old", "new" }`, the
-  original's id and the new one's; the new relationship is selected. Undo gives the original back
+  original's id and the new one's, and its `validation`, checked as the model holds it now: the
+  preview's, a new merge named by its id, which is what `uml_package_merge_add` answers for the same
+  merge; the new relationship is selected. Undo gives the original back
   by its id with everything it had, and Redo the same new relationship by the same id. A preview
   that reuses an existing relationship of the new kind (its `survivor` not null, chosen or the only
   one) makes none: the survivor takes the `final` values the preview listed, its `changes` (an

@@ -2320,7 +2320,8 @@ fn pick_in_review(h: &mut Harness<'static, Shell>, part: &str, row: usize) {
 /// A dependency's Change kind opens the conversion review over the window (402-N1, R5), in light
 /// and dark: the kind it becomes and an import's Visibility, both chosen, never assumed; the ends
 /// under the new kind's roles; then what the change does and the fields it removes, read from the
-/// preview, Apply off until the visibility is chosen, then on. Choosing a kind or a visibility, a
+/// preview, a merge's with what the merge rules find (AR-871), Apply off until the visibility is
+/// chosen, then on. Choosing a kind or a visibility, a
 /// press on Apply while it is off, Cancel conversion and Escape change neither the model, nor its
 /// history, nor the selection; Escape closes an open menu first.
 #[test]
@@ -2387,10 +2388,13 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
             "Receiving package",
             "Merged package",
             "Sales takes in the contents of Shared.",
-            "Not fully verified: the rules about what the two packages hold are not checked yet.",
+            "Violations: 2 merge rule findings. The merge is made with them.",
+            "merge.general.C5 (violation): Commerce platform::Sales → Commerce platform::Shared",
         ] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
+        let c7 = |t: &String| t.starts_with("merge.general.C7 (violation): ") && t.ends_with(" · Commerce platform::Shared::CurrencyConverter");
+        assert!(shown.iter().any(c7), "{theme:?}: Sales's reference into Shared, as the preview finds it: {shown:?}");
         let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
         click(&mut h, at);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);

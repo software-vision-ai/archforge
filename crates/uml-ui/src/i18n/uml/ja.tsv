@@ -539,7 +539,11 @@ str		Nothing is removed.	削除されるものはありません。
 str		The relationship stays as it is.	関係はそのまま残ります。
 str		The members of {imported} become available in {importing}.	{imported} のメンバーが {importing} で使えるようになります。
 str		{receiving} takes in the contents of {merged}.	{receiving} が {merged} の内容を取り込みます。
-str		Not fully verified: the rules about what the two packages hold are not checked yet.	完全には検証されていません：2 つのパッケージの内容に関する規則はまだ確認されません。
+plural		Violations: {n} merge rule finding. The merge is made with it.	違反：マージ規則の所見 {n} 件。マージはそれらを含めて作成されます。
+plural		Not fully verified: {n} merge rule finding.	完全には検証されていません：マージ規則の所見 {n} 件。
+str		violation	違反
+str		unresolved	未解決
+str		diagnostic	診断
 str		Choose the kind it becomes.	変更後の種類を選んでください。
 str		No changes have been made.	変更は行われていません。
 str		Review needs updating	レビューの更新が必要です
