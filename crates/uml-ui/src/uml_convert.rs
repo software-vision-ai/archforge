@@ -256,10 +256,11 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
 }
 
 /// Applies the preview `body` the review read for its choices: its token with the values reviewed
-/// ([`params`]) through `uml.relationship.convert.apply`. Applied, the review closes, the command
-/// having selected the result, and a toast says `done` with Undo; refused, the review keeps its
-/// choices and says why, with Refresh where reading the preview again answers it: a token the model
-/// changed under, applied already or not vouched for, or a survivor gone stale.
+/// ([`params`]) through `uml.relationship.convert.apply`. Applied, the command has selected the
+/// result and retired the original, which closes the review ([`draw`]), and a toast says `done`
+/// with Undo; refused, the review keeps its choices and says why, with Refresh where reading the
+/// preview again answers it: a token the model changed under, applied already or not vouched for,
+/// or a survivor gone stale.
 fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     let Some(mut params) = params(review) else { return };
     if let Some(fields) = params.as_object_mut() {
@@ -269,7 +270,6 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     match session.execute(APPLY, &params) {
         Ok(_) => {
             let undo_label = session.undo_label().map(str::to_string);
-            close(cx);
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast { text: done, until: cx.frames.saturating_add(300), undo_label });
         }
         Err(e) => {
