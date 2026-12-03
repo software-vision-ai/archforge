@@ -1780,13 +1780,16 @@ fn a_merge_added_again_is_reused_and_several_need_a_choice() {
 }
 
 /// A session with the packages Sales, Shared and the empty Billing, Sales and Shared each holding a
-/// class Order with the attribute id, Shared's static when `differ`; their ids.
-fn orders(differ: bool) -> (S, [String; 3]) {
+/// class Order with the attributes id and code, Shared's static when `differ` names them; their ids.
+fn orders(differ: &[&str]) -> (S, [String; 3]) {
     let mut s = session();
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
-    for (package, is_static) in [(&sales, false), (&shared, differ)] {
+    for (package, in_shared) in [(&sales, false), (&shared, true)] {
         let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
-        run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer", "static": is_static }));
+        for name in ["id", "code"] {
+            let is_static = in_shared && differ.contains(&name);
+            run(&mut s, "uml.attribute.add", json!({ "class": order, "name": name, "type": "Integer", "static": is_static }));
+        }
     }
     (s, [sales, shared, billing])
 }
@@ -1806,20 +1809,26 @@ fn change_refused(s: &mut S, m: &str, fields: Json, key: &str) -> (Option<Reason
 /// about what the packages hold, Shared's Order's id static and Sales's not, is refused as a merge
 /// violation naming the rule and the two attributes by their paths, the message starting with the
 /// rule and its clause; nothing is stored and no undo step is recorded. Changing a merge onto Shared
-/// is refused alike, under the parameter that moved. Without the difference both are made.
+/// is refused alike, under the parameter that moved. Without the difference both are made. With
+/// two violations, the first in the findings' order is named and the two are counted.
 #[test]
 fn a_known_merge_violation_is_refused_naming_the_rule_and_the_elements_with_nothing_recorded() {
     let id = violation("merge.property.C1", &["Model::Sales::Order::id", "Model::Shared::Order::id"]);
-    let (mut s, [sales, shared, billing]) = orders(true);
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
     let (reason, message) = merge_refused(&mut s, &sales, &shared);
     assert_eq!(reason, id, "{message}");
     assert!(message.starts_with("merge.property.C1: the merge would break UML 2.5.1 §12.2.3.6 C1 at Model::Sales::Order::id, "), "{message}");
+    assert!(!message.contains("known violations"), "one violation is not counted: {message}");
     let m = merge(&mut s, &sales, &billing);
     assert_eq!(change_refused(&mut s, &m, json!({ "merged_package": shared }), "merged_package").0, id);
-    let (mut s, [sales, shared, billing]) = orders(false);
+    let (mut s, [sales, shared, billing]) = orders(&[]);
     let m = merge(&mut s, &sales, &billing);
     let p = change(&s, &m, json!({ "merged_package": shared }));
     assert_eq!(s.execute("uml.package-merge.set", &p).unwrap().value["status"], "noViolations", "{p}");
+    let (mut s, [sales, shared, _]) = orders(&["id", "code"]);
+    let (reason, message) = merge_refused(&mut s, &sales, &shared);
+    assert_eq!(reason, violation("merge.property.C1", &["Model::Sales::Order::code", "Model::Shared::Order::code"]), "{message}");
+    assert!(message.ends_with(" (2 known violations in all)"), "the first in order is named, the others counted: {message}");
 }
 
 /// A merge whose rules leave checks unresolved is stored, not fully verified (AR-627): a hundred
@@ -1899,7 +1908,7 @@ fn a_merge_whose_check_reaches_a_limit_is_refused_with_nothing_recorded() {
 /// with its findings, never a refusal of a change that is not made (AR-627).
 #[test]
 fn a_reused_merge_is_answered_with_its_stored_violations() {
-    let (s, [sales, shared, _]) = orders(true);
+    let (s, [sales, shared, _]) = orders(&["id"]);
     let mut st = read_back(&s);
     let (r, g) = (st.by_uuid(Uuid::parse(&sales).unwrap()).unwrap(), st.by_uuid(Uuid::parse(&shared).unwrap()).unwrap());
     let m = merging_stored(&mut st, r, g);
