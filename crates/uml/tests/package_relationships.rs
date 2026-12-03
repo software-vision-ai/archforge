@@ -1784,7 +1784,11 @@ fn a_merge_added_again_is_reused_and_several_need_a_choice() {
 /// A session with the packages Sales, Shared and the empty Billing, Sales and Shared each holding a
 /// class Order with the attributes id and code, Shared's static when `differ` names them; their ids.
 fn orders(differ: &[&str]) -> (S, [String; 3]) {
-    let mut s = session();
+    orders_in(session(), differ)
+}
+
+/// [`orders`] made in `s`, a session over a store with the project's Model.
+fn orders_in(mut s: S, differ: &[&str]) -> (S, [String; 3]) {
     let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     for (package, in_shared) in [(&sales, false), (&shared, true)] {
         let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
@@ -2101,6 +2105,31 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     assert!(gone, "the merge is gone");
     let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
     expired(reason, message);
+}
+
+/// The merge rules a page checked are kept for that model alone (AR-628): another merge's
+/// receiving package is checked for its own pages, and a view handed to another session, whose
+/// model has as many changes and the same elements but Shared's code static in place of its id,
+/// checks that session's model again, never answering the first one's findings.
+#[test]
+fn a_kept_check_answers_only_its_own_receiving_package_and_session() {
+    let c1 = |page: &Json| {
+        page["findings"].as_array().unwrap().iter().filter(|f| f["rule"] == "merge.property.C1").map(|f| f["paths"][0].clone()).collect::<Vec<_>>()
+    };
+    let (mut s, [sales, shared, billing]) = orders(&["id"]);
+    let other = merge(&mut s, &billing, &shared);
+    let fresh = findings(&mut s, &other, json!({}));
+    let m = merge(&mut s, &sales, &shared);
+    assert_eq!(c1(&findings(&mut s, &m, json!({}))), [json!("Model::Sales::Order::id")], "Sales's own");
+    assert_eq!(findings(&mut s, &other, json!({})), fresh, "Billing's own, not Sales's kept");
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let handed = Session::with_view(registry().unwrap(), st, 1, Options::default(), s.view().clone());
+    let (mut t, [sales, shared, billing]) = orders_in(handed, &["code"]);
+    merge(&mut t, &billing, &shared);
+    let n = merge(&mut t, &sales, &shared);
+    assert_eq!((&n, t.doc().changes()), (&m, s.doc().changes()), "the same ids and as many changes");
+    assert_eq!(c1(&findings(&mut t, &n, json!({}))), [json!("Model::Sales::Order::code")], "this session's model");
 }
 
 /// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or
