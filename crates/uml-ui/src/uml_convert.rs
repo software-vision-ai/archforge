@@ -16,12 +16,13 @@
 //! the stereotype applications carried over, and Apply reads "Reuse existing and remove original".
 //!
 //! Apply (402-N3) turns on once the preview reads a complete review, and sends its token with the
-//! values reviewed through `uml.relationship.convert.apply`. The preview is kept as read while the
-//! model changes elsewhere, so what is applied is what was reviewed: when it no longer is, the
-//! command refuses it, and the review says so in place of its body, Apply off, with Refresh
-//! conversion review, which reads it again, the choices kept where they still apply. Any other
-//! refusal is said in its words, the choices kept; nothing is retried. Applied, the review closes,
-//! the result selected where the original was, and a toast names it with Undo, one step back.
+//! values reviewed through `uml.relationship.convert.apply`. On each revision while it is open the
+//! review reads its preview again, once: an edit the preview does not list leaves it as reviewed;
+//! when it no longer matches, the review needs updating at once, said in place of its body, Apply
+//! off, with Refresh conversion review, which reads it again, the choices kept where they still
+//! apply. Apply's own refusal is said in the command's words, the choices kept; nothing is retried.
+//! Applied, the review closes, the result selected where the original was, and a toast names it
+//! with Undo, one step back.
 
 use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE};
@@ -60,7 +61,7 @@ const INSET: f32 = 24.0;
 const BUTTON: f32 = 28.0;
 
 /// An open review: the relationship, the choices made so far, the preview last read, kept for the
-/// choices it was read for until Refresh, and Apply's refusal.
+/// revision and choices it was read for, and why it cannot be applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Review {
     pub relationship: Uuid,
@@ -76,9 +77,10 @@ pub struct Review {
     /// Whether the survivor chosen, or the one a final visibility was chosen for, went stale and
     /// was dropped, until the next choice.
     changed: bool,
-    read: Option<(Choices, Said)>,
-    /// Apply's refusal in the user's words, and whether reading the preview again answers it; none
-    /// until Apply is refused, and again after Refresh. The body, and so every choice, waits under it.
+    read: Option<(archforge_engine::Revision, Choices, Said)>,
+    /// Why the review cannot be applied, in the user's words, and whether reading the preview again
+    /// answers it: its preview no longer matching, or Apply refused; none again after Refresh. The
+    /// body, and so every choice, waits under it.
     refused: Option<(String, bool)>,
 }
 
@@ -204,14 +206,19 @@ fn params(review: &Review) -> Option<Json> {
     Some(params)
 }
 
-/// The preview of the review's choices ([`params`]), read from the session once per choices and
-/// kept, an edit elsewhere leaving it as reviewed until Refresh; none until a kind is chosen. A
-/// survivor chosen that is gone or no longer joins the ends, or a final visibility left with no
-/// survivor, is dropped with the other and the preview read again without them, never another
-/// picked for the user.
+/// The preview of the review's choices ([`params`]), read from the session once per revision and
+/// choices, a body read before checked ([`check`]); none until a kind is chosen. A survivor chosen
+/// that is gone or no longer joins the ends, or a final visibility left with no survivor, is
+/// dropped with the other and the preview read again without them, never another picked for the
+/// user.
 fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
-    if let Some((_, said)) = review.read.as_ref().filter(|(chose, _)| *chose == review.choices()) {
-        return Some(said.clone());
+    let at = cx.session.as_ref()?.token();
+    if let Some((was, _, said)) = review.read.as_ref().filter(|(_, chose, _)| *chose == review.choices()) {
+        match said {
+            _ if *was == at || review.refused.is_some() => return Some(said.clone()),
+            Said::Body(body) => return check(cx, review, body, at),
+            _ => {}
+        }
     }
     let params = params(review)?;
     let session = cx.session.as_mut()?;
@@ -228,9 +235,28 @@ fn read(cx: &mut Ctx, review: &Review) -> Option<Said> {
         Err(e) => needed(&e).map_or_else(|| Said::Refused(refusal(cx.notation_uis, &e)), Said::Choose),
     };
     if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
-        open.read = Some((review.choices(), said.clone()));
+        open.read = Some((at, review.choices(), said.clone()));
     }
     Some(said)
+}
+
+/// The preview `body` read for the review's choices, checked at the revision `at`: read again with
+/// the same digest, as an edit it does not list leaves it, it stays as reviewed with the new token;
+/// with another, or refused, the model changed what was reviewed, so the review needs updating,
+/// kept as it was, in the words of [`Reason::ReviewRequired`](archforge_engine::Reason::ReviewRequired).
+fn check(cx: &mut Ctx, review: &Review, body: &Json, at: archforge_engine::Revision) -> Option<Said> {
+    let params = params(review)?;
+    let now = cx.session.as_mut()?.execute(PREVIEW, &params);
+    let digest = |b: &Json| b["token"]["digest"].clone();
+    let (kept, why) = match now {
+        Ok(out) if digest(&out.value) == digest(body) => (Said::Body(out.value), None),
+        _ => (Said::Body(body.clone()), Some(said(cx.notation_uis, &archforge_engine::Reason::ReviewRequired).unwrap_or_default())),
+    };
+    if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
+        open.read = Some((at, review.choices(), kept.clone()));
+        open.refused = why.map(|w| (w, true));
+    }
+    Some(kept)
 }
 
 /// Whether the preview refused `e` for a survivor chosen that is gone or no longer joins the ends,
@@ -258,9 +284,9 @@ fn needed(e: &archforge_engine::EngineError) -> Option<Vec<Uuid>> {
 /// Applies the preview `body` the review read for its choices: its token with the values reviewed
 /// ([`params`]) through `uml.relationship.convert.apply`. Applied, the command has selected the
 /// result and retired the original, which closes the review ([`draw`]), and a toast says `done`
-/// with Undo; refused, the review keeps its choices and says why, with Refresh where reading the
-/// preview again answers it: a refusal of the token (the model changed what it says, or it was
-/// applied already or cannot be vouched for), of the survivor or of the final visibility.
+/// with Undo; refused, the review keeps its choices and says why in the command's words, with
+/// Refresh where reading the preview again answers it: a refusal of the token (the model changed
+/// what it says, or it was applied already or cannot be vouched for) or of the survivor.
 fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
     let Some(mut params) = params(review) else { return };
     if let Some(fields) = params.as_object_mut() {
@@ -277,11 +303,7 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
                 archforge_engine::EngineError::Failed { error, .. } => error.key.as_deref(),
                 _ => None,
             };
-            // A final visibility left with no survivor, the only one offered gone, is a review gone
-            // stale, as an offered survivor's is (402-L2), and said so.
-            let stale_offer = (key == Some("final_visibility")).then(|| said(cx.notation_uis, &archforge_engine::Reason::ReviewRequired));
-            let words = stale_offer.flatten().unwrap_or_else(|| refusal(cx.notation_uis, &e));
-            let refused = (words, matches!(key, Some("token" | "survivor" | "final_visibility")));
+            let refused = (refusal(cx.notation_uis, &e), matches!(key, Some("token" | "survivor")));
             if let Some(open) = uml_mut(cx.notation_states).and_then(|s| s.convert.as_mut()) {
                 open.refused = Some(refused);
             }
@@ -466,7 +488,7 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         return close(cx);
     };
     let said = read(cx, &review);
-    // Reading may have dropped a survivor gone stale.
+    // Reading may have dropped a survivor gone stale, or found that the review needs updating.
     let review = uml(cx.notation_states).and_then(|u| u.convert.clone()).unwrap_or(review);
     let window = ui.ctx().content_rect();
     let p = *p;
@@ -619,7 +641,7 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
             ui.allocate_rect(Rect::from_min_size(pos2(dialog.left(), top.y), vec2(width, y)), Sense::hover());
             ui.data_mut(|d| d.insert_temp(widgets::egui_id(&format!("{ID}.content")), y));
         };
-        // Apply refused: why, in place of the body, which the choices come back to; Refresh where
+        // Gone stale or Apply refused: why, in place of the body, which the choices come back to; Refresh where
         // reading the preview again answers it.
         if let Some((words, again)) = &review.refused {
             let title = if *again { tr("Review needs updating") } else { tr("Conversion cannot be applied") };

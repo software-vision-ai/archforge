@@ -1003,7 +1003,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   reconnected or changed since the preview changes what the preview says: the token is refused
   as `ReviewRequired` (or, for a `survivor` chosen that no longer joins the two ends, under
   `survivor` as `StaleChoice`, as the preview refuses it), and another relationship is never
-  reused in its place.
+  reused in its place. A `final_visibility` given for the only import offered, which is gone
+  since, is refused as `ReviewRequired` too, though the preview read again refuses it under
+  `final_visibility`.
   A token is applied once. Applying with a token an apply in this session used already, as a retry
   after an answer that was lost does, is refused under `token` (`PreviewSpent`) with the earlier
   answer's `old` and `new` ids, so the retry learns what it did, and nothing is applied again, also

@@ -251,14 +251,16 @@ fn survivor_of(store: &Store, p: &Params, to: Kind, ends: (Obj, Obj)) -> Result<
     Ok((found, survivor))
 }
 
+/// The refusal of a final visibility without a package import reused to take it.
+const NO_REUSE: &str = "only an existing package import reused in the relationship's place takes a final visibility; leave it out";
+
 /// The final visibility of a package import reused in the relationship's place (Decision 21), which
 /// changes the import's own; none when left out, the import keeping its own. Refused for a new
 /// relationship, whose values are those asked for, and for a dependency or a merge reused.
 fn final_visibility(p: &Params, to: Kind, survivor: Option<Obj>) -> Result<Option<VisibilityKind>, CommandError> {
     let Some(word) = p.str("final_visibility") else { return Ok(None) };
     if to != Kind::PackageImport || survivor.is_none() {
-        let said = "only an existing package import reused in the relationship's place takes a final visibility; leave it out";
-        return Err(refuse("final_visibility", said));
+        return Err(refuse("final_visibility", NO_REUSE));
     }
     // The parameter's choices refuse another word before the handler runs; one is still refused.
     let v = IMPORT_VISIBILITIES.into_iter().find(|v| v.literal() == word);
@@ -793,6 +795,13 @@ fn check_digest(token: &Token<'_>, preview: &Json) -> Result<(), CommandError> {
     if token.digest == digest(preview) { Ok(()) } else { Err(review_required()) }
 }
 
+/// A final visibility refused for want of an import to reuse ([`NO_REUSE`]) once the token checked,
+/// typed as [`Reason::ReviewRequired`]: the preview the token was given for took it, so the import
+/// it offered is gone since (402-L2), or the parameters are not that preview's.
+fn reuse_gone(e: CommandError) -> CommandError {
+    if e.key.as_deref() == Some("final_visibility") && e.message == NO_REUSE { review_required() } else { e }
+}
+
 /// The refusal of a token whose preview is not what converting the relationship does now, typed as
 /// [`Reason::ReviewRequired`].
 fn review_required() -> CommandError {
@@ -867,7 +876,8 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
 /// (AR-712). A token without a preview's parts ([`token_of`]), of another history, applied already
 /// in this session or one it cannot vouch for ([`check_given`]) is refused first. The preview is
 /// recomputed from the same parameters and its digest checked ([`check_digest`]) before anything
-/// changes, so only what was reviewed is applied, and once applied the token is kept spent with the
+/// changes, a final visibility left without the import it was read for refused as the digest is
+/// ([`reuse_gone`]), so only what was reviewed is applied, and once applied the token is kept spent with the
 /// ids the answer maps (AR-713). The new
 /// relationship is made with a fresh id, held as its kind has it, or the survivor the preview
 /// reuses takes its final values (AR-714), nothing else of it changed; the original's comments,
@@ -878,7 +888,7 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
 pub(crate) fn apply(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> R {
     let token = token_of(p)?;
     check_given(ctx.revision(), ctx.view, &token)?;
-    let (preview, plan) = body(ctx.doc, &*ctx.view, p)?;
+    let (preview, plan) = body(ctx.doc, &*ctx.view, p).map_err(reuse_gone)?;
     check_digest(&token, &preview)?;
     let old = uuid_of(ctx.doc, plan.original)?;
     let store = &mut *ctx.doc;

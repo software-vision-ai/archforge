@@ -1391,12 +1391,13 @@ Apply changes the relationship in one step, exactly as the review showed it. The
 closes, the new or reused relationship is selected where the dependency was, on the same line of
 every diagram, and a message at the foot of the canvas names the change, with **Undo** beside it:
 one Undo brings the dependency back as it was, with the existing relationship's own values, and Redo
-applies the change again. What the review shows stays as you read it while the model changes
-elsewhere, for example when an agent edits it. If what applying would do is then no longer what you
-reviewed, nothing is changed: the review says **Review needs updating** with the reason, and
-**Refresh conversion review** reads it again, keeping your choices where they still apply, so you
-can check it before applying. Any other reason it cannot be applied is said in its own words under
-**Conversion cannot be applied**, and nothing is changed.
+applies the change again. While the review is open, every change to the model, for example an
+agent's edit, is checked against it. A change it does not mention leaves it as it is. As soon as
+what applying would do is no longer what the review shows, the review says **Review needs
+updating** in place of what it showed, Apply is off, and **Refresh conversion review** reads it
+again, keeping your choices where they still apply, so you can check it before applying. Any other
+reason it cannot be applied is said in its own words under **Conversion cannot be applied**, and
+nothing is changed.
 
 <!-- picture: workspace-dependency-convert-stale light | The review of Pricing lookup after it was renamed while the review was open: Review needs updating, the model has changed since this conversion was reviewed, the Refresh conversion review button under it, and beside Cancel and the faded Apply that no changes have been made -->
 <!-- picture: workspace-dependency-convert-applied dark | The review applied: Properties shows Sales's import of Shared selected, and the message at the foot of the canvas says the existing relationship Sales → Shared was reused and Pricing lookup removed, with Undo -->

@@ -272,9 +272,9 @@ screens! {
     /// The same with Public chosen as the import's final visibility, listed as a change to it
     /// (402-N2, R8 Public).
     "workspace-dependency-convert-survivor-public" => WorkspaceDependencyConvertSurvivorPublic,
-    /// The review of Pricing lookup reusing the import, Apply pressed after an agent renamed it:
-    /// refused as no longer what was reviewed, said in place of the body with Refresh conversion
-    /// review, Apply off (402-N3, R9).
+    /// The review of Pricing lookup reusing the import after an agent renamed it: at once no longer
+    /// what was reviewed, said in place of the body with Refresh conversion review, Apply off
+    /// (402-N3, R9).
     "workspace-dependency-convert-stale" => WorkspaceDependencyConvertStale,
     /// The same review applied: closed, the import reused selected in Properties, and the toast
     /// naming the change with Undo (402-N3, R10).
@@ -536,17 +536,15 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         }
         harness.run();
     }
-    // Apply pressed as the user presses it (402-N3), after an agent's rename for the stale review.
-    if matches!(screen, Screen::WorkspaceDependencyConvertStale | Screen::WorkspaceDependencyConvertApplied) {
-        if screen == Screen::WorkspaceDependencyConvertStale {
-            let s = harness.state().session.as_ref().ok_or("no project is open")?;
-            let d = s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).ok_or("nothing is selected")?;
-            testing::run(
-                harness.state_mut(),
-                "uml.relationship.rename",
-                serde_json::json!({ "relationship": d.to_string(), "name": "Price check" }),
-            )?;
-        }
+    // An agent's rename, which the open review shows at once as needing updating, or Apply pressed
+    // as the user presses it (402-N3).
+    if screen == Screen::WorkspaceDependencyConvertStale {
+        let s = harness.state().session.as_ref().ok_or("no project is open")?;
+        let d = s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).ok_or("nothing is selected")?;
+        testing::run(harness.state_mut(), "uml.relationship.rename", serde_json::json!({ "relationship": d.to_string(), "name": "Price check" }))?;
+        harness.run();
+    }
+    if screen == Screen::WorkspaceDependencyConvertApplied {
         versions::click(&mut harness, &format!("{}.apply", uml_convert::ID))?;
     }
     // The pointer over a control the screen names, as the design draws it there.
