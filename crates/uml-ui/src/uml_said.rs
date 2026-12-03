@@ -170,10 +170,8 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConflictingStereotype { stereotype, property } => {
             fmt(&conflicting_stereotype(), &[("stereotype", stereotype), ("property", property)])
         }
-        // A conversion applied that is no longer the one reviewed, or that reuses a relationship
-        // of the new kind, which applying does not do yet (AR-712).
+        // A conversion applied that is no longer the one reviewed (AR-712).
         Reason::ReviewRequired => review_required(),
-        Reason::SurvivorReuseUnavailable => reuse_unavailable(),
         // A conversion's token applied already, none a preview gave, or one the session cannot
         // vouch for (AR-713).
         Reason::PreviewSpent { .. } => preview_spent(),
@@ -503,13 +501,6 @@ fn survivor_needed() -> String {
 #[rustfmt::skip]
 fn review_required() -> String {
     tr("The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.")
-}
-
-/// The words for a conversion applied that would reuse a relationship of the new kind, which
-/// applying does not do yet (AR-712).
-#[rustfmt::skip]
-fn reuse_unavailable() -> String {
-    tr("This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.")
 }
 
 /// The words for a conversion applied with a token an apply used already (AR-713).

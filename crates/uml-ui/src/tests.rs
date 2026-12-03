@@ -831,9 +831,8 @@ fn a_conversion_refused_over_its_lines_is_said_in_the_chosen_language() {
 /// (AR-710): a reference the new kind cannot fill, by the referrer and the field; a stereotype that
 /// does not extend the new kind; and one the relationship chosen in its place carries with other
 /// values. And over the relationship to reuse in its place (AR-711): several, none chosen. And a
-/// conversion applied (AR-712): no longer the one reviewed, or reusing a relationship of the new
-/// kind; and its token applied already, none a preview gave, or one the session cannot vouch for
-/// (AR-713).
+/// conversion applied (AR-712): no longer the one reviewed; and its token applied already, none a
+/// preview gave, or one the session cannot vouch for (AR-713).
 #[test]
 fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -844,7 +843,6 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
         Reason::ConflictingStereotype { stereotype: "Tracked".into(), property: "level".into() },
         Reason::SurvivorNeeded { candidates: Box::new(["d-1".into(), "d-2".into()]) },
         Reason::ReviewRequired,
-        Reason::SurvivorReuseUnavailable,
         Reason::PreviewSpent { old: "d-1".into(), new: "i-1".into() },
         Reason::PreviewTokenMissing,
         Reason::PreviewUnverifiable,
@@ -856,7 +854,6 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
         "«Tracked» is applied to the relationship chosen in its place too, with other values of level. Make them agree first; nothing was changed.",
         "Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.",
         "The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.",
-        "This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.",
         "This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.",
         "This conversion has no review to apply. Review it first, then apply it; nothing was changed.",
         "This conversion's review can no longer be checked. Review it again before applying it; nothing was changed.",
@@ -869,7 +866,6 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
         "«Tracked» ist auch auf die an ihrer Stelle gewählte Beziehung angewendet, mit anderen Werten von level. Gleichen Sie sie zuerst an; es wurde nichts geändert.",
         "Mehrere Beziehungen der neuen Art verbinden diese beiden Elemente bereits in dieser Richtung. Wählen Sie die, die an ihrer Stelle wiederverwendet werden soll; es wurde nichts geändert.",
         "Das Modell hat sich geändert, seit diese Umwandlung geprüft wurde. Prüfen Sie sie erneut, bevor Sie sie anwenden; es wurde nichts geändert.",
-        "Diese Umwandlung würde eine vorhandene Beziehung der neuen Art wiederverwenden, was noch nicht angewendet werden kann. Es wurde nichts geändert.",
         "Diese Umwandlung wurde bereits angewendet und wird daher nicht erneut angewendet. Prüfen Sie sie erneut, um noch einmal umzuwandeln; es wurde nichts geändert.",
         "Zu dieser Umwandlung gibt es keine Prüfung, die angewendet werden kann. Prüfen Sie sie zuerst und wenden Sie sie dann an; es wurde nichts geändert.",
         "Die Prüfung dieser Umwandlung lässt sich nicht mehr bestätigen. Prüfen Sie sie erneut, bevor Sie sie anwenden; es wurde nichts geändert.",

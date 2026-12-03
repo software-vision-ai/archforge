@@ -989,8 +989,21 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   original's id and the new one's; the new relationship is selected. Undo gives the original back
   by its id with everything it had, and Redo the same new relationship by the same id. A preview
   that reuses an existing relationship of the new kind (its `survivor` not null, chosen or the only
-  one) is refused under `survivor` (`SurvivorReuseUnavailable`): reusing one is not available yet,
-  and no new relationship is made beside it instead.
+  one) makes none: the survivor takes the `final` values the preview listed, its `changes` (an
+  import's `final_visibility`) and nothing else, keeping its id, and the original's comments
+  (after the survivor's own), `references` and `applications` move onto it, joining it where the
+  preview says so: a reference with `joins_survivor` keeps the survivor alone, and an application
+  that `joins` the survivor's goes, the survivor's own staying. Where both lines are drawn, the
+  original's line, with its route and style, takes the survivor's place and the survivor's line in
+  `removed_edges` goes, its `redirected_links` moved onto the kept line and its `removed_links`
+  removed; where only the original's is drawn it shows the survivor; a diagram showing only the
+  survivor stays as it is. The answer's `id` and `mapping`'s `new` are the survivor's, and the
+  survivor is selected. Undo gives back both, the original by its id and the survivor with its
+  previous values, every line with its route, and Redo the same result. A survivor removed,
+  reconnected or changed since the preview changes what the preview says: the token is refused
+  as `ReviewRequired` (or, for a `survivor` chosen that no longer joins the two ends, under
+  `survivor` as `StaleChoice`, as the preview refuses it), and another relationship is never
+  reused in its place.
   A token is applied once. Applying with a token an apply in this session used already, as a retry
   after an answer that was lost does, is refused under `token` (`PreviewSpent`) with the earlier
   answer's `old` and `new` ids, so the retry learns what it did, and nothing is applied again, also

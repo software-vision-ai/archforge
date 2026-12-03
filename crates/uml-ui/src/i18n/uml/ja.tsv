@@ -54,7 +54,6 @@ str		The stereotype «{stereotype}» on this relationship does not extend {metac
 str		«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.	«{stereotype}» は代わりに選んだ関係にも、{property} の異なる値で適用されています。先に値を一致させてください。何も変更されていません。
 str		Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.	新しい種類の関係がすでに複数、この 2 つの要素をこの向きで結んでいます。代わりに再利用する関係を選んでください。何も変更されていません。
 str		The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.	この変換を確認した後にモデルが変更されました。適用する前にもう一度確認してください。何も変更されていません。
-str		This conversion would reuse an existing relationship of the new kind, which cannot be applied yet. Nothing was changed.	この変換は新しい種類の既存の関係を再利用しますが、これはまだ適用できません。何も変更されていません。
 str		This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.	この変換はすでに適用されているため、再度適用されません。もう一度変換するには、再度確認してください。何も変更されていません。
 str		This conversion has no review to apply. Review it first, then apply it; nothing was changed.	この変換には適用する確認がありません。まず確認してから適用してください。何も変更されていません。
 str		This conversion's review can no longer be checked. Review it again before applying it; nothing was changed.	この変換の確認はもう検証できません。適用する前にもう一度確認してください。何も変更されていません。

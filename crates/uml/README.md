@@ -231,7 +231,9 @@ checked first, one of another history or whose digest is not the recomputed one'
 the new relationship made with a fresh id through `relations::new_dependency`, `package_relationships::new_import` or
 `new_merge` (which `.add` makes its own with too), the original's comments, references, stereotype applications and lines
 moved onto it, and the original removed through `commands::remove_elements`, in one undo step, the new one selected and
-`mapping` giving the old id and the new; a preview that reuses a survivor refused as `Reason::SurvivorReuseUnavailable`;
+`mapping` giving the old id and the new; a preview that reuses a survivor (AR-714) writes its final values to the survivor and
+moves the same onto it, joining what it holds already, the original's line taking the survivor's beside it, and maps the old id
+to the survivor's;
 the token applied once (AR-713): each preview's number given and kept with its digest, and each token applied kept
 with the old and new ids, in the view's `archforge_diagram::PreviewTokens`, the last 64 of each, never saved; before
 anything is recomputed, a token of another history refused as `Reason::ReviewRequired`, a retry, its number and digest both,
