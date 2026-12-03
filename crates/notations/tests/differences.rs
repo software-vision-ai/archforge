@@ -1859,3 +1859,56 @@ fn a_historical_revision_of_a_conversion_stays_isolated_from_the_project() {
     c.s.undo().unwrap();
     assert_eq!(state(&c.s), then, "the project's history steps back to the revision");
 }
+
+/// A conversion saved and opened again reads back as applied: the dependency made a new import, or
+/// reusing the import beside it (402-L2), its line kept showing it. The project opened has nothing
+/// to save, and compared with the revision before, says the same one change the project said, the
+/// survivor's reuse now made by the apply itself.
+#[test]
+fn a_conversion_saved_and_opened_again_reads_back_as_applied() {
+    for reuse in [false, true] {
+        let mut c = converting();
+        let dependency = c.relate("dependency", "");
+        let survivor = reuse.then(|| c.relate("package_import", "public"));
+        let line = c.draw(&dependency);
+        let before = state(&c.s);
+        let became = convert(&mut c.s, &dependency, "package_import", json!({ "visibility": "public" }));
+        assert!(survivor.as_ref().is_none_or(|i| *i == became), "reused: {reuse}: the survivor is what it became");
+        let saved = state(&c.s);
+        let opened = NOTATIONS.session_from_rows(&saved, other_ids()).unwrap();
+        assert!(state(&opened) == saved && !opened.is_dirty(), "reused: {reuse}: read back as saved");
+        let st = opened.doc();
+        let shows = st.get(st.by_uuid(uuid(&line)).unwrap(), archforge_diagram::edge::ELEMENT).unwrap();
+        assert_eq!(shows, Value::Ref(st.by_uuid(uuid(&became)).unwrap()), "reused: {reuse}: the line shows it");
+        assert!(st.by_uuid(uuid(&dependency)).is_none(), "reused: {reuse}: the dependency retired");
+        let found = differences(&before, &state(&opened));
+        let said: Vec<_> = in_the_model(&found).into_iter().map(|m| (m.0, m.1, m.3.map(|w| w.from.to_string()))).collect();
+        assert_eq!(said, [(became, ChangeKind::Changed, Some(dependency))], "reused: {reuse}");
+    }
+}
+
+/// A revision opened read-only, as a version is viewed, previews a conversion as the project
+/// does at that revision, the same digest, and refuses its apply as read-only: the revision, its
+/// revision number and its history as they were, and the token not spent, so it applies once the
+/// session may change again.
+#[test]
+fn a_read_only_revision_previews_a_conversion_and_refuses_to_apply_it() {
+    let mut c = converting();
+    let dependency = c.relate("dependency", "");
+    c.draw(&dependency);
+    let then = state(&c.s);
+    let mut p = json!({ "relationship": dependency, "target_kind": "package_merge" });
+    let project = c.s.execute("uml.relationship.convert.preview", &p).unwrap().value;
+    let mut earlier = NOTATIONS.session_from_rows(&then, other_ids()).unwrap();
+    earlier.set_read_only(true).unwrap();
+    let previewed = earlier.execute("uml.relationship.convert.preview", &p).unwrap().value;
+    assert_eq!(previewed["token"]["digest"], project["token"]["digest"], "as the project previews it");
+    p["token"] = previewed["token"].clone();
+    let own = earlier.token();
+    assert!(matches!(earlier.execute("uml.relationship.convert.apply", &p), Err(EngineError::ReadOnly)));
+    assert!(state(&earlier) == then, "the revision as it was");
+    assert_eq!((earlier.token(), earlier.can_undo(), earlier.can_redo()), (own, false, false), "and its history");
+    earlier.set_read_only(false).unwrap();
+    let applied = earlier.execute("uml.relationship.convert.apply", &p).unwrap().value;
+    assert_eq!(applied["mapping"]["old"], json!(dependency), "the token not spent");
+}

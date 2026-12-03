@@ -34,15 +34,20 @@
 //! with another digest, never answered with that number's ids. And a merge's other rules (AR-871):
 //! a conversion into a merge previewed and applied with violations, not fully verified or none, as
 //! adding the merge answers, the merge it makes named by the nil id until applied; a merge stored
-//! in violation beside it stopping nothing; a check that reaches a limit refused.
+//! in violation beside it stopping nothing; a check that reaches a limit refused. And conversions
+//! end to end (AR-723): each direction with no, one and several matches undone and redone exactly;
+//! a cancelled review leaving the history and the saved state; a token read before the layout
+//! changed, or before a label or reference error came about, refused; a survivor's reuse the commit
+//! check refuses leaving the project and the token as they were; and a merge with findings never
+//! blocking a conversion that makes or reuses it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{EDGE, LABEL, ProjectView, diagram, edge, label};
 use archforge_engine::{End, EngineError, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::{
-    ALONE, COMMENT, DEPENDENCY, PACKAGE_IMPORT, STRUCTURE_DIAGRAM, comment, convert, dependency, element, named_element, package_import,
-    packageable_element, registry,
+    ALONE, COMMENT, DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, STRUCTURE_DIAGRAM, comment, convert, dependency, element, named_element,
+    package_import, packageable_element, registry,
 };
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
@@ -1581,4 +1586,246 @@ fn a_spent_number_with_another_digest_is_not_answered_with_its_ids() {
     other["preview"] = token["preview"].clone();
     let (key, reason, _) = apply_refused(&mut s, &m.dependency, to("package_import"), other);
     assert_eq!((key, reason), unverifiable());
+}
+
+/// The relationships of `class` from `from` to `to` in `st`, by their ids, sorted.
+fn joining(st: &Store, class: ClassId, from: &str, to: &str) -> Vec<String> {
+    let ends = Some((obj(st, from), obj(st, to)));
+    let of = |o: &Obj| st.class_of(*o).ok() == Some(class) && archforge_uml::figures::ends(st, *o) == ends;
+    let mut ids: Vec<String> = st.alive().filter(of).map(|o| st.uuid(o).unwrap().to_string()).collect();
+    ids.sort();
+    ids
+}
+
+/// A further relationship of `class` from Sales to Shared, made in `st` as a document from before
+/// reuse may hold one beside the first: its id.
+fn beside(st: &mut Store, class: ClassId, m: &Model) -> String {
+    let (sales, shared) = (obj(st, &m.sales), obj(st, &m.shared));
+    let r = st.create(class).unwrap();
+    if class == DEPENDENCY {
+        st.push(sales, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(r)).unwrap();
+        st.push(r, dependency::CLIENT, Value::Ref(sales)).unwrap();
+        st.push(r, dependency::SUPPLIER, Value::Ref(shared)).unwrap();
+    } else if class == PACKAGE_IMPORT {
+        st.set(r, package_import::IMPORTED_PACKAGE, Value::Ref(shared)).unwrap();
+        st.set(r, package_import::VISIBILITY, Value::Enum(archforge_uml::VisibilityKind::Public.index())).unwrap();
+        st.push(sales, archforge_uml::namespace::PACKAGE_IMPORT, Value::Ref(r)).unwrap();
+    } else {
+        st.set(r, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(shared)).unwrap();
+        st.push(sales, archforge_uml::package::PACKAGE_MERGE, Value::Ref(r)).unwrap();
+    }
+    st.uuid(r).unwrap().to_string()
+}
+
+/// Each of the six directions applied with no, one and several relationships of the new kind from
+/// Sales to Shared: with none the one made is the only one (its values proven by
+/// `each_of_the_six_directions_is_applied_as_a_new_relationship_with_a_fresh_id`); with one it is
+/// reused, and with several the one chosen, the others left; the original is retired and nothing
+/// made beside them. One Undo gives back the model, its revision and its history exactly, and Redo
+/// the same result by the same ids.
+#[test]
+fn each_direction_with_no_one_or_several_matches_is_undone_and_redone_exactly() {
+    let import = |v: &str| json!({ "target_kind": "package_import", "visibility": v });
+    let cases: [(fn(&Model) -> &String, fn(&Model) -> &String, Json, ClassId); 6] = [
+        (|m| &m.dependency, |m| &m.import, import("private"), PACKAGE_IMPORT),
+        (|m| &m.dependency, |m| &m.merge, to("package_merge"), PACKAGE_MERGE),
+        (|m| &m.import, |m| &m.dependency, to("dependency"), DEPENDENCY),
+        (|m| &m.import, |m| &m.merge, to("package_merge"), PACKAGE_MERGE),
+        (|m| &m.merge, |m| &m.dependency, to("dependency"), DEPENDENCY),
+        (|m| &m.merge, |m| &m.import, import("public"), PACKAGE_IMPORT),
+    ];
+    for (original, existing, more, class) in cases {
+        for matches in 0..3 {
+            let case = format!("{more} with {matches} matches");
+            let (mut s, m) = if matches == 0 { lone(original) } else { model() };
+            let (mut more, mut chosen) = (more.clone(), existing(&m).clone());
+            if matches == 2 {
+                let mut st = read_back(&s);
+                chosen = beside(&mut st, class, &m);
+                s = over(st);
+                more["survivor"] = json!(chosen);
+            }
+            let there = joining(s.doc(), class, &m.sales, &m.shared);
+            assert_eq!(there.len(), matches, "{case}");
+            let before = state(&s);
+            let out = apply(&mut s, original(&m), more);
+            let new = out["id"].as_str().unwrap().to_string();
+            let want = if matches == 0 { vec![new.clone()] } else { there };
+            assert_eq!(joining(s.doc(), class, &m.sales, &m.shared), want, "{case}: nothing made beside");
+            if matches > 0 {
+                assert_eq!(new, chosen, "{case}: the survivor reused");
+            }
+            assert!(s.doc().by_uuid(Uuid::parse(original(&m)).unwrap()).is_none(), "{case}: the original retired");
+            let after = state(&s);
+            step(&mut s, "edit.undo");
+            assert_eq!(state(&s), before, "{case}: undone exactly");
+            step(&mut s, "edit.redo");
+            assert_eq!(state(&s), after, "{case}: redone by the same ids");
+        }
+    }
+}
+
+/// A review cancelled, its previews read and none applied, leaves the project as it was: the
+/// model, its revision, its undo and redo steps and whether it is saved; the step undone before it
+/// is redone after, and the conversion reviewed again then applies.
+#[test]
+fn a_cancelled_review_leaves_the_history_and_the_saved_state_as_they_were() {
+    let (mut s, m) = lone(|m| &m.dependency);
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": m.dependency, "name": "Rates" }));
+    s.mark_saved().unwrap();
+    step(&mut s, "edit.undo");
+    let dirty = s.is_dirty();
+    for more in [to("package_merge"), to("package_import"), json!({ "target_kind": "package_import", "visibility": "private" })] {
+        preview(&mut s, &m.dependency, more);
+    }
+    assert_eq!((s.is_dirty(), s.can_undo(), s.can_redo()), (dirty, true, true), "saved state and history kept");
+    step(&mut s, "edit.redo");
+    assert_eq!(s.doc().get(obj(s.doc(), &m.dependency), named_element::NAME).unwrap(), Value::str("Rates"));
+    assert!(!s.is_dirty(), "back at the saved state");
+    apply(&mut s, &m.dependency, to("package_merge"));
+}
+
+/// A token read before the lines the preview lists changed is refused under `token` as
+/// ReviewRequired, nothing changed: the kept line rerouted, restyled, its name label removed, or
+/// the line removed from its diagram.
+#[test]
+fn a_token_read_before_the_layout_changed_is_refused_as_review_required() {
+    let changes: [fn(&mut S, &Drawn); 4] = [
+        |s, d| drop(run(s, "diagram.route", json!({ "edge": d.line, "points": [{ "x": 250, "y": 100 }] }))),
+        |s, d| drop(run(s, "diagram.style", json!({ "ids": [d.line], "stroke": "#0000cc" }))),
+        |s, d| drop(run(s, "diagram.unlabel", json!({ "label": d.label }))),
+        |s, d| drop(run(s, "diagram.disconnect", json!({ "edge": d.line }))),
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let (mut s, m) = model();
+        let d = drawn(&mut s, &m);
+        remove(&mut s, &[&m.import, &m.merge]);
+        let token = preview(&mut s, &m.dependency, to("package_merge"))["token"].clone();
+        change(&mut s, &d);
+        let (key, reason, _) = apply_refused(&mut s, &m.dependency, to("package_merge"), token);
+        assert_eq!((key.as_deref(), reason), (Some("token"), Some(Reason::ReviewRequired)), "layout change {n}");
+    }
+}
+
+/// A command for the tests alone that damages the model as a document opened may hold it: a label
+/// of the unknown slot "colour" on the line `line`, or the dependency Audit trail with the
+/// relationship `relationship` as its supplier, a reference an import cannot fill.
+fn damage(ctx: &mut archforge_engine::Ctx<'_, Store, ProjectView>, p: &archforge_engine::Params) -> Result<Json, archforge_engine::CommandError> {
+    let st = &mut *ctx.doc;
+    let at = |st: &Store, key: &str| p.get(key).and_then(Json::as_str).filter(|id| !id.is_empty()).map(|id| obj(st, id));
+    if let Some(line) = at(st, "line") {
+        let l = st.create(LABEL).unwrap();
+        st.set(l, label::KIND, Value::str("colour")).unwrap();
+        st.push(line, edge::LABEL, Value::Ref(l)).unwrap();
+    }
+    if let Some(r) = at(st, "relationship") {
+        let owner = st.container(r).unwrap().unwrap().0;
+        let trail = st.create(DEPENDENCY).unwrap();
+        st.set(trail, named_element::NAME, Value::str("Audit trail")).unwrap();
+        st.push(owner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(trail)).unwrap();
+        st.push(trail, dependency::CLIENT, Value::Ref(owner)).unwrap();
+        st.push(trail, dependency::SUPPLIER, Value::Ref(r)).unwrap();
+    }
+    Ok(json!({}))
+}
+
+/// What the review refuses is refused by the apply too, typed as the preview refuses it, where it
+/// came about after the review, nothing changed: a label of a slot neither kind has on the kept
+/// line, and a reference the new kind cannot fill.
+#[test]
+fn a_label_or_reference_error_after_the_review_refuses_the_apply_as_the_preview_does() {
+    let (mut s, m) = model();
+    let d = drawn(&mut s, &m);
+    remove(&mut s, &[&m.import, &m.merge]);
+    let mut specs = archforge_engine::cmd::edit::specs();
+    specs.extend(archforge_uml::relations::specs());
+    let params = "line: string = \"\"; a line\nrelationship: string = \"\"; a relationship";
+    specs.push(archforge_engine::cmd!("test.damage", "Damage", &[], None, params, archforge_engine::cmd::always, damage));
+    let label = Reason::InvalidLabelSlot { slot: "colour".into(), diagram: "Billing view".into() };
+    let reference = Reason::UnsupportedReferenceMapping { referrer: "Audit trail".into(), field: "supplier".into() };
+    for (damaged, want) in
+        [(json!({ "line": d.line }), ("relationship", label)), (json!({ "relationship": m.dependency }), ("target_kind", reference))]
+    {
+        let mut s = Session::with_view(
+            archforge_engine::Registry::new(specs.clone()).unwrap(),
+            read_back(&s),
+            1,
+            Options::default(),
+            ProjectView::new(ALONE),
+        );
+        let token = preview(&mut s, &m.dependency, to("package_import"))["token"].clone();
+        run(&mut s, "test.damage", damaged);
+        let (key, reason, _) = apply_refused(&mut s, &m.dependency, to("package_import"), token);
+        assert_eq!((key.as_deref(), reason), (Some(want.0), Some(want.1)));
+    }
+}
+
+/// Whether the commit check below refuses: set only by
+/// `a_survivor_s_reuse_the_commit_check_refuses_leaves_the_project_and_the_token_as_they_were`.
+static ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A commit check for the test alone: while [`ARMED`], it keeps no change.
+fn refuses_when_armed(st: &Store, delta: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
+    if ARMED.load(std::sync::atomic::Ordering::SeqCst) { keeps_nothing(st, delta) } else { Ok(()) }
+}
+
+/// A conversion reusing a survivor (402-L2) that the commit check refuses after every change is
+/// made leaves the project as it was: the model with its lines, comments and references, its
+/// revision, its undo and redo steps, whether it is saved and the selection; and the token
+/// unspent, so the same token applies once the check lets it.
+#[test]
+fn a_survivor_s_reuse_the_commit_check_refuses_leaves_the_project_and_the_token_as_they_were() {
+    let (mut s, m) = model();
+    drawn(&mut s, &m);
+    run(&mut s, "element.describe", json!({ "element": m.dependency, "text": "Looked up nightly" }));
+    run(&mut s, "uml.constraint.add", json!({ "context": m.sales, "expression": "prices current", "constrained": [m.dependency] }));
+    let mut specs = archforge_engine::cmd::edit::specs();
+    specs.extend(archforge_uml::relations::specs());
+    let checked = archforge_engine::Registry::with_commit_check(specs, refuses_when_armed).unwrap();
+    let mut s = Session::with_view(checked, read_back(&s), 1, Options::default(), ProjectView::new(ALONE));
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": m.dependency, "name": "Rates" }));
+    step(&mut s, "edit.undo");
+    let token = preview(&mut s, &m.dependency, to("package_import"))["token"].clone();
+    let (selected, dirty) = (s.view().selection.clone(), s.is_dirty());
+    ARMED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let refused = apply_refused(&mut s, &m.dependency, to("package_import"), token.clone());
+    ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(refused, (None, None, "nothing is kept".to_string()));
+    assert_eq!((s.view().selection.clone(), s.is_dirty(), s.can_redo()), (selected, dirty, true), "the selection, saved state and redo kept");
+    let p = json!({ "relationship": m.dependency, "target_kind": "package_import", "visibility": "public", "token": token });
+    let out = s.execute("uml.relationship.convert.apply", &p).unwrap().value;
+    assert_eq!(out["mapping"], json!({ "old": m.dependency, "new": m.import }), "the token was not spent");
+}
+
+/// A merge rule never blocks a conversion into a merge, from either kind, making the merge or
+/// reusing one (owner, 2026-12-03): Sales's import of Shared, Shared's Order's id untyped, converts
+/// to a merge answering not fully verified, applied as previewed; the dependency, beside a merge
+/// stored in violation, reuses it, the answer naming it by its id in its findings as the preview
+/// did, in one undo step undone and redone exactly.
+#[test]
+fn a_merge_with_findings_never_blocks_a_conversion_made_or_reusing_it() {
+    let (mut s, [sales, shared, dependency]) = orders(json!({ "type": "" }));
+    let p = json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": token(&s) });
+    let import = run(&mut s, "uml.package-import.add", p);
+    remove(&mut s, &[&dependency]);
+    let previewed = preview(&mut s, &import, to("package_merge"))["validation"].clone();
+    assert_eq!(previewed["status"], "notFullyVerified", "{previewed}");
+    let applied = apply(&mut s, &import, to("package_merge"));
+    let new = applied["id"].as_str().unwrap();
+    assert_eq!(applied["validation"].to_string(), previewed.to_string().replace(UNMADE, new), "applied as previewed");
+
+    let (mut s, [sales, shared, dependency]) = orders(json!({ "static": true }));
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": token(&s) });
+    let stored = run(&mut s, "uml.package-merge.add", p);
+    let before = state(&s);
+    let previewed = preview(&mut s, &dependency, to("package_merge"))["validation"].clone();
+    let applied = apply(&mut s, &dependency, to("package_merge"));
+    assert_eq!(applied["mapping"], json!({ "old": dependency, "new": stored }), "the stored merge reused");
+    assert_eq!((&applied["validation"], &applied["validation"]["status"]), (&previewed, &json!("violations")), "as previewed");
+    assert_eq!(applied["validation"]["findings"][0]["subjects"], json!([stored]), "the stored merge by its id");
+    let after = state(&s);
+    step(&mut s, "edit.undo");
+    assert_eq!(state(&s), before, "undone exactly");
+    step(&mut s, "edit.redo");
+    assert_eq!(state(&s), after, "redone exactly");
 }
