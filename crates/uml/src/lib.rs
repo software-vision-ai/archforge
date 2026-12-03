@@ -63,6 +63,7 @@ pub mod pages;
 pub mod profiles;
 pub mod qualifiers;
 pub mod relations;
+pub mod revalidation;
 pub mod templates;
 
 use std::sync::Arc;
@@ -426,7 +427,8 @@ pub const WORDS: &[&str] = &[
 pub const PLURALS: &[&str] = &["+ {n} more member", "+ {n} more literal", "+ {n} more element", "+ {n} more line"];
 
 /// The command registry of UML alone: the edit area, the shared element commands, UML's, the
-/// diagrams' and the skills'.
+/// diagrams' and the skills', every change checked against the merges it affects as it is about to
+/// be kept ([`revalidation::commit_check`]).
 pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>, String> {
     let mut specs = archforge_engine::cmd::edit::specs();
     specs.extend(archforge_diagram::project::specs());
@@ -445,5 +447,5 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(applications::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
     specs.extend(archforge_core::skills::specs::<ProjectView>());
-    archforge_engine::Registry::new(specs)
+    archforge_engine::Registry::with_commit_check(specs, revalidation::commit_check)
 }

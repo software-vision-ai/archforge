@@ -44,16 +44,16 @@ would change a binding, compared by ids, is refused. A version opened to be look
 
 | Item | What it is |
 |---|---|
-| `Notations`, `Notations::new` | a composition: the parts its notations' metamodels bring after the shared core's and the diagrams', the notations its view asks, and their own commands; every item below but `Session`, `OpenError`, the bindings' check and `differences` is one of its methods |
-| `NOTATIONS` | the composition the product ships: ER's and UML's parts, notations and commands |
+| `Notations`, `Notations::new` | a composition: the parts its notations' metamodels bring after the shared core's and the diagrams', the notations its view asks, their own commands, and the commit check their changes pass, if any; every item below but `Session`, `OpenError`, the bindings' check and `differences` is one of its methods |
+| `NOTATIONS` | the composition the product ships: ER's and UML's parts, notations and commands, every change checked against the UML merges it affects (`archforge_uml::revalidation::commit_check`, 401-16) |
 | `Part`, `parts` | what a metamodel brings to the store, its name rule among it; the shared core's, the diagrams' and the notations' parts a project holds, in the order their tables are stored |
 | `notations` | the notations a project's view asks |
 | `name_kind` | the kind an element is told apart within by name in its owner, by its metamodel's rule (UML's is `archforge_uml::names::kind`, ER's `archforge_er::names::kind`): the check as a project opens refuses only two of one kind named alike (AR-208, AR-209) |
 | `view`, `kinds` | a `ProjectView` of the notations; the diagram kinds they know |
 | `universe`, `store` | the universe of every notation; an empty store over it with the host's ids |
 | `storage` | every metamodel's tables and list tables, in the order of `parts` |
-| `registry`, `Session` | the edit area, the shared element commands, every notation's own, the diagrams' and the skills'; a project's session, `Session<Store, ProjectView>` |
-| `registry_checked` | the commands of `registry` with a commit check run on every change before it is kept, whose refusal takes the change back whole; for tests of an operation's atomicity (AR-641) |
+| `registry`, `Session` | the edit area, the shared element commands, every notation's own, the diagrams' and the skills', with the composition's commit check; a project's session, `Session<Store, ProjectView>` |
+| `registry_checked` | the commands of `registry` with a commit check run on every change before it is kept, in place of the composition's, whose refusal takes the change back whole; for tests of an operation's atomicity (AR-641) |
 | `new_project_session` | a session with the project's Model root named `name`; the host supplies the ids |
 | `session_from_rows`, `session_from_rows_repaired` | a session rebuilt from a project's rows and checked (by `check_kinds_in_rows`, `check_bindings_in_rows`, then `name_kind`), saved as it is; the second runs a repair on the store first; refused with an `OpenError` |
 | `session_from_rows_diagnosed`, `Opened` | the second, with the problems of the store the session gets, after the repair (`open_problems`), beside it |

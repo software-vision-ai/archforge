@@ -99,8 +99,9 @@ const ER_AND_UML: &[Part] = &[
 static ER_AND_UML_VIEWS: &[&dyn Notation] = &[&archforge_er::ErNotation, &archforge_uml::UmlNotation];
 
 /// The notations the product ships, ER and UML: the composition the app and the command-line tool
-/// hand to what makes projects.
-pub static NOTATIONS: Notations = Notations::new(ER_AND_UML, ER_AND_UML_VIEWS, er_and_uml_commands);
+/// hand to what makes projects, every change checked against the UML merges it affects
+/// ([`archforge_uml::revalidation::commit_check`]; ER has no check of its own).
+pub static NOTATIONS: Notations = Notations::new(ER_AND_UML, ER_AND_UML_VIEWS, er_and_uml_commands, Some(archforge_uml::revalidation::commit_check));
 
 /// ER's and UML's own commands, in the order the command table lists them.
 fn er_and_uml_commands() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
@@ -132,6 +133,9 @@ pub struct Notations {
     notations: &'static [&'static dyn Notation],
     /// The notations' own commands, listed between the shared element commands and the diagrams'.
     commands: fn() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>>,
+    /// The check every change of a project passes as it is about to be kept, when the notations
+    /// have one.
+    check: Option<archforge_engine::CommitCheck<Store>>,
 }
 
 /// A project's session: its store, the view and the commands.
@@ -306,13 +310,15 @@ pub struct Opened {
 
 impl Notations {
     /// The composition of the notations whose metamodels bring `parts`, whose view asks
-    /// `notations` and whose own commands `commands` lists, after the shared core and diagrams.
+    /// `notations` and whose own commands `commands` lists, after the shared core and diagrams,
+    /// every change checked by `check` as it is about to be kept, when given.
     pub const fn new(
         parts: &'static [Part],
         notations: &'static [&'static dyn Notation],
         commands: fn() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>>,
+        check: Option<archforge_engine::CommitCheck<Store>>,
     ) -> Notations {
-        Notations { parts, notations, commands }
+        Notations { parts, notations, commands, check }
     }
 
     /// The notations a project's view asks about their diagrams and elements.
@@ -434,13 +440,17 @@ impl Notations {
     }
 
     /// The commands: the edit area, the shared element commands, every notation's own, the diagrams'
-    /// and the skills'.
+    /// and the skills', with the notations' commit check run on every change as it is about to be
+    /// kept, when they have one (UML's merges, 401-16).
     pub fn registry(&self) -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>, String> {
-        archforge_engine::Registry::new(self.specs())
+        match self.check {
+            Some(check) => archforge_engine::Registry::with_commit_check(self.specs(), check),
+            None => archforge_engine::Registry::new(self.specs()),
+        }
     }
 
-    /// The commands of [`Notations::registry`], with `check` run on every change as it is about to be kept: a
-    /// refusal takes the whole change back (AR-641).
+    /// The commands of [`Notations::registry`], with `check` run on every change as it is about to be kept in
+    /// place of the notations' own: a refusal takes the whole change back (AR-641).
     pub fn registry_checked(
         &self,
         check: archforge_engine::CommitCheck<Store>,

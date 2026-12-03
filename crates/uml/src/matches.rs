@@ -15,13 +15,14 @@
 //! shows is selected with nothing changed, one it does not show gets its line there and nothing
 //! else, and several each say whether the diagram shows them.
 
-use archforge_diagram::ProjectView;
 use archforge_diagram::commands::{Placement, check_line, draw_line, edges_showing, placement};
+use archforge_diagram::{KeptResult, ProjectView};
 use archforge_engine::{CommandError, Ctx, Params};
 use archforge_mof::{Obj, PropId, Store, Value};
 use serde_json::{Map, Value as Json, json};
 
 use crate::commands::{name_of, uuid_of};
+use crate::package_relationships::{Checks, UNKEPT};
 use crate::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, dependency, package_import, package_merge};
 
 /// The kind of relationship a repeat is matched for; a kind is matched only by exactly its own
@@ -81,17 +82,18 @@ impl Kind {
 
     /// What else tells a candidate of this kind apart, beside its name and ends: nothing for a
     /// dependency; an import's visibility, `public` or `private`, null for one no import takes, as
-    /// only a project edited by hand holds; a merge's current validation status, `status`
-    /// ([`crate::package_relationships::merge_status`]).
-    fn detail(self, store: &Store, r: Obj) -> Map<String, Json> {
-        match self {
+    /// only a project edited by hand holds; a merge's current validation status, `status`, read
+    /// with `checks` ([`crate::package_relationships::merge_status`]), whose check past its limits
+    /// is refused.
+    fn detail(self, store: &Store, r: Obj, checks: &mut Checks<'_>) -> Result<Map<String, Json>, CommandError> {
+        Ok(match self {
             Kind::Dependency => Map::new(),
             Kind::PackageImport => {
                 let visibility = crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| Json::from(v.literal()));
                 Map::from_iter([("visibility".to_string(), visibility)])
             }
-            Kind::PackageMerge => Map::from_iter([("status".to_string(), crate::package_relationships::merge_status(store, r).into())]),
-        }
+            Kind::PackageMerge => Map::from_iter([("status".to_string(), crate::package_relationships::merge_status(store, checks, r)?.into())]),
+        })
     }
 
     /// The kind as a refusal names it.
@@ -133,10 +135,16 @@ pub fn existing_matches(store: &Store, kind: Kind, from: Obj, to: Obj) -> Vec<Ob
 
 /// A candidate as a command's result gives it: its id, its name (empty for none), its two ends'
 /// ids under the names `ends` gives them, such as `client` and `supplier`, and its `detail`; an id
-/// that cannot be read, as only a damaged store has, is refused.
-pub fn candidate_json(store: &Store, kind: Kind, r: Obj, ends: [&str; 2]) -> Result<Json, CommandError> {
+/// that cannot be read, as only a damaged store has, is refused, as is a merge whose check reaches
+/// its limits, under the second end's name.
+pub fn candidate_json(store: &Store, kind: Kind, r: Obj, ends: [&'static str; 2]) -> Result<Json, CommandError> {
+    candidate_with(store, kind, r, ends, &mut Checks::new(&mut KeptResult::default(), UNKEPT, ends[1]))
+}
+
+/// [`candidate_json`] with a merge's status read with `checks`.
+pub(crate) fn candidate_with(store: &Store, kind: Kind, r: Obj, ends: [&str; 2], checks: &mut Checks<'_>) -> Result<Json, CommandError> {
     let (from, to) = kind.ends(store, r).ok_or_else(|| CommandError::new("the relationship no longer joins two elements"))?;
-    let mut out = json!({ "id": uuid_of(store, r)?, "name": name_of(store, r), "detail": Json::Object(kind.detail(store, r)) });
+    let mut out = json!({ "id": uuid_of(store, r)?, "name": name_of(store, r), "detail": Json::Object(kind.detail(store, r, checks)?) });
     if let Some(fields) = out.as_object_mut() {
         fields.insert(ends[0].to_string(), Json::String(uuid_of(store, from)?));
         fields.insert(ends[1].to_string(), Json::String(uuid_of(store, to)?));
@@ -161,7 +169,9 @@ pub(crate) enum Reuse {
 /// The reuse step of an `.add` command for a relationship of `kind` from `from` to `to`, its
 /// candidates' ends named `names` (AR-699, AR-700). It reads the chosen one under `existing`, as
 /// [`crate::relations::chosen_match`] checks it, and the placement under `diagram`, `source` and
-/// `target`, whose nodes must show the two ends as `diagram.connect` checks them. With a placement,
+/// `target`, whose nodes must show the two ends as `diagram.connect` checks them; a merge
+/// candidate's status is read with the view's kept checks, one past its limits refused under the
+/// second end's name. With a placement,
 /// each candidate also has `shown`, whether the diagram showed it before the call, and a match
 /// reused that the diagram does not show gets its line there. A choice or a placement refused
 /// changes nothing.
@@ -170,7 +180,7 @@ pub(crate) fn reuse(
     kind: Kind,
     p: &Params,
     (from, to): (Obj, Obj),
-    names: [&str; 2],
+    names: [&'static str; 2],
 ) -> Result<Reuse, CommandError> {
     let at = placement(ctx.doc, p)?;
     let found = existing_matches(ctx.doc, kind, from, to);
@@ -183,8 +193,10 @@ pub(crate) fn reuse(
         check_line(&*ctx.view, ctx.doc, at, *first)?;
     }
     let shown = |store: &Store, r: Obj| at.map(|at| !edges_showing(store, at.diagram, r).is_empty());
-    let candidate = |store: &Store, r: Obj| -> Result<Json, CommandError> {
-        let mut out = candidate_json(store, kind, r, names)?;
+    let revision = ctx.revision();
+    let mut checks = Checks::new(&mut ctx.view.kept, revision, names[1]);
+    let mut candidate = |store: &Store, r: Obj| -> Result<Json, CommandError> {
+        let mut out = candidate_with(store, kind, r, names, &mut checks)?;
         if let (Some(fields), Some(shown)) = (out.as_object_mut(), shown(store, r)) {
             fields.insert("shown".to_string(), Json::Bool(shown));
         }

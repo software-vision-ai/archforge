@@ -45,7 +45,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use archforge_diagram::ProjectView;
+use archforge_diagram::{KeptResult, ProjectView};
 use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
@@ -425,15 +425,21 @@ pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) 
 
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
 /// alone, refused under `key`: a cycle of merges it would close (C1), named by the shortest one,
-/// over every merge but `except`, the one checked when it is stored already; the merged package
-/// holding the receiving one (C2); or the receiving package holding the merged one (C3), at any
-/// depth ([`Store::contains`]).
+/// over every merge but `except`, the one checked when it is stored already; else either package
+/// holding the other ([`merge_containment`]).
 pub(crate) fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), except: Option<Obj>, key: &str) -> Option<CommandError> {
     if let Some(back) = merge_route(store, merged, receiving, except) {
         let route: Vec<Obj> = std::iter::once(receiving).chain(back).collect();
         let said = |r: &str| format!("the merge would close a cycle of merges, {r}; a package never merges itself, directly or through others");
         return Some(merge_violation(store, (key, MERGE_CYCLE), &route, said));
     }
+    merge_containment(store, (receiving, merged), key)
+}
+
+/// What a merge from `receiving` to `merged` breaks of the merge rules about where its two packages
+/// sit, refused under `key`: the merged package holding the receiving one (C2), or the receiving
+/// package holding the merged one (C3), at any depth ([`Store::contains`]).
+pub(crate) fn merge_containment(store: &Store, (receiving, merged): (Obj, Obj), key: &str) -> Option<CommandError> {
     if store.contains(merged, receiving) {
         let said = |r: &str| format!("the merged package holds the receiving package ({r}); a package cannot merge a package that holds it");
         return Some(merge_violation(store, (key, MERGE_ANCESTOR), &[receiving, merged], said));
@@ -449,17 +455,52 @@ pub(crate) fn merge_problem(store: &Store, (receiving, merged): (Obj, Obj), exce
 /// verified, as agents read [`crate::effective::Status::NotFullyVerified`].
 pub(crate) const UNVERIFIED: &str = "notFullyVerified";
 
-/// The stored validation status of the merge `m`, as agents read it: `violations`
-/// ([`crate::effective::Status::Violations`]) when it breaks a merge rule about its two packages
-/// alone ([`merge_problem`]), the merge itself left out of the cycle it is checked for, as a
-/// project from an earlier version or edited by hand may hold; else [`UNVERIFIED`], since a stored
-/// merge's rules about what the packages hold are checked only when a merge command changes it
-/// (AR-611). A merge that joins no two packages is not checked either.
-pub(crate) fn merge_status(store: &Store, m: Obj) -> &'static str {
-    match crate::figures::ends(store, m) {
-        Some(ends) if merge_problem(store, ends, Some(m), "relationship").is_some() => "violations",
-        _ => UNVERIFIED,
+/// The revision a check whose findings are not kept reads, none of a session's: such a check
+/// answers only a status, or whether it finishes, never a finding.
+pub(crate) const UNKEPT: Revision = Revision { history: 0, revision: 0 };
+
+/// What a stored merge's status is read with ([`merge_status`]): the checks the view keeps for the
+/// model ([`archforge_diagram::KeptResult`]), the revision the call reads, and the parameter a
+/// check that reaches its limits is refused under.
+pub(crate) struct Checks<'k> {
+    kept: &'k mut KeptResult,
+    at: Revision,
+    key: &'static str,
+}
+
+impl<'k> Checks<'k> {
+    /// Statuses read from `kept` at `at`, a check past its limits refused under `key`.
+    pub(crate) fn new(kept: &'k mut KeptResult, at: Revision, key: &'static str) -> Checks<'k> {
+        Checks { kept, at, key }
     }
+
+    /// The merge rules checked over the merges of `receiving` ([`validated`]) as `kept` holds them
+    /// for the model as it is now, or checked now and kept beside those of other receiving
+    /// packages, so one model's package is checked once, however many reads ask (AR-628).
+    pub(crate) fn of(&mut self, store: &Store, receiving: Obj) -> Result<Arc<Checked>, CommandError> {
+        let at = (self.at.history, store.changes(), receiving);
+        if let Some(checked) = self.kept.get::<Checked>(at) {
+            return Ok(checked);
+        }
+        let checked = Arc::new(validated(store, receiving, self.at, self.key)?);
+        self.kept.keep(at, Arc::clone(&checked));
+        Ok(checked)
+    }
+}
+
+/// The validation status of the stored merge `m`, as agents read it ([`crate::effective::Status`]):
+/// `violations` when it breaks a merge rule about its two packages alone ([`merge_problem`]), the
+/// merge itself left out of the cycle it is checked for, as a project from an earlier version or
+/// edited by hand may hold; else the status of every merge rule checked over its receiving
+/// package's merges as the model stores them now ([`Checks::of`]), as `uml.package-merge.add`
+/// answers it, never one kept from another model. A merge that joins no two packages is not
+/// checked, [`UNVERIFIED`]; a check that reaches its limits is refused.
+pub(crate) fn merge_status(store: &Store, checks: &mut Checks<'_>, m: Obj) -> Result<&'static str, CommandError> {
+    let Some(ends) = crate::figures::ends(store, m) else { return Ok(UNVERIFIED) };
+    if merge_problem(store, ends, Some(m), checks.key).is_some() {
+        return Ok("violations");
+    }
+    Ok(checks.of(store, ends.0)?.outcome.status().word())
 }
 
 /// A merge's finding as agents read it: [`crate::findings::Finding::json`] without `inspected`,
@@ -553,7 +594,7 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     // The merge commands take no diagram yet, so a merge new or reused gets no line here.
     match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
         Reuse::Reused { relationship, outcome, candidate } => {
-            let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
+            let checked = kept_check(ctx, receiving, "merged_package")?;
             return merge_answer_with(ctx.doc, (ctx.revision().history, relationship), ends, &checked, outcome, vec![candidate]);
         }
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
@@ -650,17 +691,11 @@ fn current_cursor(store: &Store, history: u64, word: &str) -> Result<Cursor, Com
 }
 
 /// The merge rules checked over the merges of `receiving` ([`validated`], refused under `key`), as
-/// the view kept them for the model as it is now, or checked now and kept beside those of other
-/// receiving packages ([`archforge_diagram::KeptResult`]), so the pages of one model check each
-/// package once, however their pages interleave (AR-628).
-fn kept_check(ctx: &mut C<'_>, receiving: Obj, key: &str) -> Result<Arc<Checked>, CommandError> {
-    let at = (ctx.revision().history, ctx.doc.changes(), receiving);
-    if let Some(checked) = ctx.view.kept.get::<Checked>(at) {
-        return Ok(checked);
-    }
-    let checked = Arc::new(validated(ctx.doc, receiving, ctx.revision(), key)?);
-    ctx.view.kept.keep(at, Arc::clone(&checked));
-    Ok(checked)
+/// the view kept them for the model as it is now, or checked now and kept ([`Checks::of`]), so the
+/// pages of one model check each package once, however their pages interleave (AR-628).
+fn kept_check(ctx: &mut C<'_>, receiving: Obj, key: &'static str) -> Result<Arc<Checked>, CommandError> {
+    let at = ctx.revision();
+    Checks::new(&mut ctx.view.kept, at, key).of(ctx.doc, receiving)
 }
 
 /// `uml.package-merge.findings`: a page of the findings of the merge under `relationship`

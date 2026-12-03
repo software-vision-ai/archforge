@@ -57,6 +57,7 @@ use crate::commands::{
     a_what, classifier_of, fail, id_of, name_of, packaged_visibility, refuse, set_name, set_packaged_visibility, text, uuid_of, what,
 };
 use crate::matches::{Kind, Reuse, existing_matches};
+use crate::package_relationships::Checks;
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
     PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, generalization, interface_realization,
@@ -1416,8 +1417,9 @@ pub(crate) fn ends_json(store: &Store, r: Obj) -> Json {
 }
 
 /// A relationship as the query commands give it, with its description or nothing (AR-186) and the
-/// findings of `found` about it (400-10a2).
-fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
+/// findings of `found` about it (400-10a2), a merge with its status read with `checks`, whose
+/// check past its limits is refused.
+fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &mut Checks<'_>) -> R {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let (from, to) = crate::figures::ends(store, r).map_or((Json::Null, Json::Null), |(a, b)| (json!(id(a)), json!(id(b))));
     let mut out = match store.class_of(r).ok() {
@@ -1454,7 +1456,7 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
             "kind": "package_merge",
             "receiving": from,
             "merged": to,
-            "status": crate::package_relationships::merge_status(store, r),
+            "status": crate::package_relationships::merge_status(store, checks, r)?,
         }),
         _ => json!({ "id": id(r), "kind": "dependency", "name": name_of(store, r), "client": from, "supplier": to }),
     };
@@ -1462,7 +1464,7 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding]) -> Json {
         fields.insert("description".to_string(), Json::String(crate::descriptions::description_of(store, r)));
         fields.insert("findings".to_string(), store.uuid(r).map_or(Json::Array(Vec::new()), |u| crate::findings::about(found, u)));
     }
-    out
+    Ok(out)
 }
 
 /// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
@@ -1481,7 +1483,9 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
         (None, None) => return Err(refuse("class", "give a class or a package whose relationships to list")),
     };
     let found = crate::findings::shared(store, at);
-    Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r, &found)).collect::<Vec<_>>() }))
+    // A merge's status is its receiving package's check, kept in the view for the model as it is.
+    let mut checks = Checks::new(&mut ctx.view.kept, at, "package");
+    Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r, &found, &mut checks)).collect::<Result<Vec<_>, _>>()? }))
 }
 
 /// Whether there is anything whose relationships may be listed: a classifier, or a package (AR-590).

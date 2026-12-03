@@ -1294,7 +1294,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move package",
             &["Package"],
             None,
-            "package: string; the package's id; the package Types stays directly under the root package while it holds the built-in types\nto: string = \"\"; the id of the package it goes into, or nothing for the model's root package; only its owner changes: its appearances on diagrams stay where they are and none is added; a package named Types goes directly under the root only while there is no package Types and it holds no classifier with a built-in type's name",
+            "package: string; the package's id; the package Types stays directly under the root package while it holds the built-in types\nto: string = \"\"; the id of the package it goes into, or nothing for the model's root package; only its owner changes: its appearances on diagrams stay where they are and none is added; a package named Types goes directly under the root only while there is no package Types and it holds no classifier with a built-in type's name; refused, about no parameter, when it would leave a package merging one that holds it or one it holds (merge.general.C2, C3), or a merge's rules past their limits (ResourceLimit)",
             has_packages,
             package_move
         ),

@@ -29,8 +29,9 @@ pub const KIND: &str = "test.sketch";
 /// The most characters a name of the fake notation's takes.
 pub const MAX_NAME: usize = 128;
 
-/// The fake notation alone, composed: the toy metamodel's part, the notation and its commands.
-pub static NOTATIONS: Notations = Notations::new(PARTS, VIEWS, commands);
+/// The fake notation alone, composed: the toy metamodel's part, the notation and its commands, with
+/// no commit check.
+pub static NOTATIONS: Notations = Notations::new(PARTS, VIEWS, commands, None);
 
 /// What the toy metamodel brings to a project's store.
 const PARTS: &[Part] = &[Part {

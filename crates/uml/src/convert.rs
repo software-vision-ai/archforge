@@ -65,16 +65,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
 
-use archforge_diagram::{DiagramView, ProjectView, SpentToken, diagram, edge, label};
+use archforge_diagram::{DiagramView, KeptResult, ProjectView, SpentToken, diagram, edge, label};
 use archforge_engine::{CommandError, Ctx, End, Params, Reason, Revision};
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
 use crate::commands::{a_what, fail, packaged_visibility, refuse, short, text, uuid_of, what};
-use crate::matches::{Kind, candidate_json, existing_matches};
+use crate::matches::{Kind, candidate_with, existing_matches};
 use crate::package_relationships::{
-    IMPORT_VISIBILITIES, bounded_path_of, merge_problem, merge_validation, merge_validation_of, validated, visibility_of,
+    Checks, IMPORT_VISIBILITIES, UNKEPT, bounded_path_of, merge_problem, merge_validation, merge_validation_of, validated, visibility_of,
 };
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, applications, comment, element, named_element, profiles};
 
@@ -420,8 +420,11 @@ fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Pla
     let requested = final_values(store, to, owner, visibility)?;
     let existing = survivor.map(|s| existing_values(store, to, s)).transpose()?;
     let (values, changes) = existing.as_ref().map_or_else(|| (requested.clone(), Vec::new()), |e| reviewed(e, final_visibility));
-    let candidate = |c: Obj| candidate_json(store, to, c, roles(to));
-    let mut chosen = survivor.map(candidate).transpose()?;
+    // A merge candidate's status is its receiving package's check, one for every candidate here.
+    let mut kept = KeptResult::default();
+    let mut checks = Checks::new(&mut kept, UNKEPT, "target_kind");
+    let mut candidate = |c: Obj| candidate_with(store, to, c, roles(to), &mut checks);
+    let mut chosen = survivor.map(&mut candidate).transpose()?;
     if let Some(fields) = chosen.as_mut().and_then(Json::as_object_mut) {
         fields.insert("action".to_string(), Json::from("Reuse existing and remove original"));
     }
