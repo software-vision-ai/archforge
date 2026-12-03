@@ -1312,6 +1312,39 @@ fn a_cycle_of_merges_is_refused_naming_the_shortest_route() {
     merge(&mut s, &other, &sales);
 }
 
+/// A cycle of dependencies between packages is allowed where a cycle of merges between the same
+/// packages is refused: Sales and Shared depend on each other, and Sales, Shared and Billing
+/// depend round, yet Sales merges Shared and Shared Billing over them; Shared or Billing merging
+/// Sales back is refused naming the shortest route of merges alone, never a dependency. Each
+/// refusal leaves the dependencies, the rows, the revision and the history as they were: Undo then
+/// takes away the merge before it, and Redo brings it back (AR-722).
+#[test]
+fn a_cycle_of_dependencies_is_allowed_beside_a_refused_cycle_of_merges_between_the_same_packages() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (client, supplier) in [(&sales, &shared), (&shared, &sales), (&shared, &billing), (&billing, &sales)] {
+        run(&mut s, "uml.dependency.add", json!({ "client": client, "supplier": supplier }));
+    }
+    merge(&mut s, &sales, &shared);
+    let before_last = snapshot(&s);
+    merge(&mut s, &shared, &billing);
+    let related = |s: &mut S| [&sales, &shared, &billing].map(|p| s.execute("uml.relationship.list", &json!({ "package": p })).unwrap().value);
+    let (rows, listed) = (snapshot(&s), related(&mut s));
+    let (reason, message) = merge_refused(&mut s, &shared, &sales);
+    assert_eq!(reason, violation("merge.general.C1", &["Model::Shared", "Model::Sales", "Model::Shared"]), "{message}");
+    let (reason, _) = merge_refused(&mut s, &billing, &sales);
+    assert_eq!(
+        reason,
+        violation("merge.general.C1", &["Model::Billing", "Model::Sales", "Model::Shared", "Model::Billing"]),
+        "by merges, not Billing's dependency"
+    );
+    assert_eq!(related(&mut s), listed, "the dependencies and merges as they were");
+    s.undo().unwrap();
+    assert_eq!(snapshot(&s), before_last, "Undo takes away the merge before the refusals");
+    s.redo().unwrap();
+    assert_eq!(snapshot(&s), rows, "and Redo brings it back");
+}
+
 /// `merge.general.C2` and `C3`: a package cannot merge a package that holds it, nor one it holds,
 /// directly or deeper, each refused naming both packages by their paths; sibling packages, and
 /// packages in different branches, merge (AR-610).
