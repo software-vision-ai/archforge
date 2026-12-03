@@ -1952,7 +1952,8 @@ fn finding_key(f: &Json) -> (String, String) {
 /// with the last 31, its `offset` 100 and no next cursor. Listed from the start seven at a time,
 /// every page but the last gives the cursor of the next, and the pages together are the merge's
 /// answer's first page and the query's last: every finding once, in the findings' order. Each page
-/// gives the merge, its status and the total, and changes nothing.
+/// gives the merge, its status and the total, and changes nothing; the merge rules are checked once
+/// for all the pages of one model, the result kept in the view.
 #[test]
 fn every_merge_finding_is_listed_once_in_order_page_after_page() {
     let (mut s, [sales, shared, _]) = untyped(130);
@@ -1972,10 +1973,17 @@ fn every_merge_finding_is_listed_once_in_order_page_after_page() {
     sorted.sort_by_key(finding_key);
     sorted.dedup();
     assert_eq!((whole.len(), &whole), (131, &sorted), "every finding once, in the findings' order");
-    let (mut paged, mut cursor, mut pages) = (Vec::new(), None::<String>, 0);
+    // The check the first page ran, kept in the view for the model as it is (one per model).
+    let kept = |s: &S| {
+        let at = (s.token().history, s.doc().changes(), obj(s, &sales));
+        s.view().kept.get::<archforge_uml::merge::Checked>(at).expect("the check kept for this model")
+    };
+    let (mut paged, mut cursor, mut pages, mut first) = (Vec::new(), None::<String>, 0, None);
     loop {
         let more = cursor.map_or_else(|| json!({ "page_size": 7 }), |c| json!({ "page_size": 7, "cursor": c }));
         let page = findings(&mut s, &m, more);
+        let checked = kept(&s);
+        assert!(std::sync::Arc::ptr_eq(first.get_or_insert_with(|| checked.clone()), &checked), "page {pages}: checked once, not again");
         assert_eq!(meta(&page), (json!(m), json!("notFullyVerified"), json!(131), json!(pages * 7), json!(7)), "{page}");
         paged.extend(page["findings"].as_array().unwrap().iter().cloned());
         pages += 1;
@@ -2051,7 +2059,9 @@ fn a_page_size_outside_one_to_a_hundred_is_refused() {
 
 /// A cursor is bound to the model it was read from (AR-628): after a change, and still after that
 /// change is undone, or in another session over the same model, it is refused as `ExpiredResult`,
-/// never answered with what the model holds now; one read again is answered.
+/// never answered with what the model holds now; one read again is answered. The cursor is checked
+/// before the merge: with the merge's own creation undone it is still `ExpiredResult`, while a
+/// current cursor given with the id of no merge is refused under `relationship`.
 #[test]
 fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     let expired = |reason: Option<Reason>, message: String| {
@@ -2078,6 +2088,19 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     expired(reason, message);
     let again = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(findings(&mut s, &m, json!({ "cursor": again }))["offset"], 1, "read again, it continues");
+    // The merge's own creation undone: still expired, never refused as a merge that is gone.
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    let cursor = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    let nothing = "00000000-0000-0000-0000-000000000001";
+    let p = json!({ "relationship": nothing, "cursor": cursor });
+    let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.findings", &p) else { panic!("{p} is refused") };
+    assert_eq!((error.key.as_deref(), error.reason), (Some("relationship"), None), "unchanged, a merge of nothing: {}", error.message);
+    s.undo().unwrap();
+    let gone = s.doc().by_uuid(Uuid::parse(&m).unwrap()).is_none_or(|o| !s.doc().is_alive(o));
+    assert!(gone, "the merge is gone");
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
+    expired(reason, message);
 }
 
 /// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or

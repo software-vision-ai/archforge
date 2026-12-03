@@ -5,7 +5,9 @@
 //! class. The shared commands here select, remove and describe elements of any notation. The view
 //! also keeps the preview tokens of this session ([`PreviewTokens`]), never saved.
 
+use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use archforge_core::skills::SkillHost;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
@@ -365,22 +367,45 @@ impl PreviewTokens {
     }
 }
 
+/// What a query worked out last from the model, as a merge's checked findings, kept so its next
+/// page on the same model reads it instead of working it out again (AR-628): one result, by its
+/// key, the session's history, the store's change count ([`Store::changes`]) and the element it is
+/// about, so a change of the model makes it unreachable; the next result kept replaces it. Kept
+/// with the view, never compared and never saved.
+#[derive(Clone, Default)]
+pub struct KeptResult(Option<((u64, u64, Obj), Arc<dyn Any + Send + Sync>)>);
+
+impl KeptResult {
+    /// The result kept under `key`, when one of type `T` is.
+    pub fn get<T: Any + Send + Sync>(&self, key: (u64, u64, Obj)) -> Option<Arc<T>> {
+        let (_, value) = self.0.as_ref().filter(|(kept, _)| *kept == key)?;
+        Arc::clone(value).downcast::<T>().ok()
+    }
+
+    /// Keeps `value` under `key`, in place of the result kept before.
+    pub fn keep<T: Any + Send + Sync>(&mut self, key: (u64, u64, Obj), value: Arc<T>) {
+        self.0 = Some((key, value));
+    }
+}
+
 /// The view of a project: the selection and the open diagram, which undo never touches, the
-/// preview tokens of this session, and the notations the project holds, which answer for
-/// their diagrams and elements.
+/// preview tokens of this session, the result a query kept, and the notations the project holds,
+/// which answer for their diagrams and elements.
 #[derive(Clone, Default)]
 pub struct ProjectView {
     pub selection: Vec<Obj>,
     pub open_diagram: Option<Obj>,
     /// The preview tokens of this session, each usable once.
     pub previews: PreviewTokens,
+    /// The result a query worked out last, for its next page.
+    pub kept: KeptResult,
     notations: &'static [&'static dyn Notation],
 }
 
 impl ProjectView {
     /// A view of a project holding `notations`, with no preview token given.
     pub fn new(notations: &'static [&'static dyn Notation]) -> ProjectView {
-        ProjectView { selection: Vec::new(), open_diagram: None, previews: PreviewTokens::default(), notations }
+        ProjectView { selection: Vec::new(), open_diagram: None, previews: PreviewTokens::default(), kept: KeptResult::default(), notations }
     }
 
     /// The notations the project holds.
@@ -449,9 +474,9 @@ impl ProjectView {
 }
 
 impl PartialEq for ProjectView {
-    /// Equal when the selection, the open diagram and the notations are. The preview tokens are not
-    /// compared: a preview, a query, gives a number, and the engine refuses a query that changes
-    /// what the view compares.
+    /// Equal when the selection, the open diagram and the notations are. The preview tokens and the
+    /// kept result are not compared: a preview or a page, a query, keeps them, and the engine
+    /// refuses a query that changes what the view compares.
     fn eq(&self, other: &ProjectView) -> bool {
         self.selection == other.selection && self.open_diagram == other.open_diagram && std::ptr::eq(self.notations, other.notations)
     }
