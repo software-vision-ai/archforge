@@ -2063,6 +2063,13 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     let page = findings(&mut s, &m, json!({ "page_size": 1 }));
     let cursor = page["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(findings(&mut s, &m, json!({ "cursor": cursor }))["offset"], 1, "unchanged, it continues");
+    // Another session over the same model, made by the same commands: only the session differs.
+    let (mut other, [sales, shared, _]) = orders(&["id"]);
+    let same = merge(&mut other, &sales, &shared);
+    assert_eq!((&same, other.doc().changes()), (&m, s.doc().changes()), "the same model, ids, changes and all");
+    let theirs = findings(&mut other, &same, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
+    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": theirs }));
+    expired(reason, message);
     run(&mut s, "uml.package.add", json!({ "name": "Audit" }));
     let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": cursor }));
     expired(reason, message);
@@ -2071,12 +2078,6 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     expired(reason, message);
     let again = findings(&mut s, &m, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(findings(&mut s, &m, json!({ "cursor": again }))["offset"], 1, "read again, it continues");
-    let (mut other, [sales, shared, _]) = orders(&["id"]);
-    let same = merge(&mut other, &sales, &shared);
-    assert_eq!(same, m, "the same model, ids and all");
-    let theirs = findings(&mut other, &same, json!({ "page_size": 1 }))["next_cursor"].as_str().unwrap().to_string();
-    let (reason, message) = findings_refused(&mut s, &m, json!({ "cursor": theirs }));
-    expired(reason, message);
 }
 
 /// A cursor is passed back as it was given (AR-628): text that is no cursor, one cut short or
