@@ -3,8 +3,8 @@
 //! break (`Session::invalid`) and the model still breaks one. It says what each notation found,
 //! that the authored contents remain, and lists the first findings, each of which goes to the
 //! element it comes from. What the notations find (`NotationUi::invalid_stored`) is asked once a
-//! revision, never once a frame, so a finding put right leaves the list after the edit and the
-//! banner goes with the last one. A rule about what the model holds, which an edit can break as
+//! revision and language, never once a frame, so a finding put right leaves the list after the
+//! edit, the banner goes with the last one, and a language chosen says the findings in it. A rule about what the model holds, which an edit can break as
 //! well, raises no banner: its findings stay in Problems.
 
 use archforge_engine::Revision;
@@ -27,21 +27,21 @@ const LISTED: usize = 3;
 /// The height of a finding's row, and of the line saying how many more there are.
 const ROW: f32 = 28.0;
 
-/// What the notations found in the open session's model at a revision of it.
+/// What the notations found in the open session's model at a revision of it, in a language.
 pub(crate) struct Kept {
-    at: Revision,
+    at: (Revision, String),
     found: Vec<Invalid>,
 }
 
 /// Asks the notations what of their rules no edit can break the open session's model breaks, when
-/// the session was opened on a model invalid as stored and is at another revision than last asked;
-/// forgets what was found for any other session.
+/// the session was opened on a model invalid as stored and is at another revision, or the
+/// interface in another language, than last asked; forgets what was found for any other session.
 pub(crate) fn refresh(shell: &mut Shell) {
     let Some(session) = shell.session.as_ref().filter(|s| s.invalid().is_some()) else {
         shell.invalid_model = None;
         return;
     };
-    let at = session.token();
+    let at = (session.token(), shell.state.language.clone());
     if shell.invalid_model.as_ref().is_some_and(|kept| kept.at == at) {
         return;
     }

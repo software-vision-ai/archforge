@@ -10173,9 +10173,10 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
 /// AR-632, on the fake notation in both appearances: a session not marked invalid as stored shows
 /// no banner, even over a model its notation would find broken, and is never asked. Marked, it
 /// shows the banner with what the notation found and its findings, asked once a revision, never
-/// once a frame; a click on a finding, or Tab to it and Enter, selects the element it comes from.
-/// Past three findings it says how many more there are; each finding put right leaves the list,
-/// and the banner goes with the last. In German the banner says its own words in German.
+/// once a frame, and again in a language chosen; a click on a finding, or Tab to it and Enter,
+/// selects the element it comes from. Past three findings it says how many more there are; each
+/// finding put right leaves the list, and the banner goes with the last. In German the banner says
+/// its own words in German.
 #[test]
 fn a_model_invalid_as_stored_shows_its_banner_with_findings_that_go_to_their_elements() {
     use crate::invalid_model::BANNER;
@@ -10242,9 +10243,11 @@ fn a_model_invalid_as_stored_shows_its_banner_with_findings_that_go_to_their_ele
         }
         assert!(!ids(&h).iter().any(|i| i == "workspace.invalid-model.finding.3"), "{theme:?}: three listed");
         assert!(painted_has(&h, "… and 1 more finding"), "{theme:?}: {:?}", painted(&h));
+        let asked = SKETCH_INVALID_ASKED.with(std::cell::Cell::get);
         crate::i18n::set_language("de");
         h.state_mut().state.language = "de".into();
         h.run();
+        assert_eq!(SKETCH_INVALID_ASKED.with(std::cell::Cell::get), asked + 1, "{theme:?}: asked again in the language chosen");
         assert!(painted_has(&h, "Ungültiges Modell · A broken class found. Die erstellten Inhalte bleiben verfügbar."), "{:?}", painted(&h));
         assert!(painted_has(&h, "… und 1 weiterer Befund"), "{:?}", painted(&h));
         crate::i18n::set_language("en");
