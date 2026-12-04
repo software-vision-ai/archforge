@@ -2061,7 +2061,8 @@ fn a_notations_method_goes_pending_ready_cancelled_and_past_its_deadline_through
 /// A notation's method only reads: a read-only token and the hold let it run, and so does a
 /// version in view; a request from an earlier session generation is refused; a parameter key the
 /// method list does not give is refused naming those it gives, and so is a value of another type;
-/// an unknown method's refusal names the notations' methods beside the shell's.
+/// an unknown method's refusal names the notations' methods beside the shell's; and a listed method
+/// its notation answers nothing to is refused, never an empty success.
 #[test]
 fn a_notations_method_passes_the_shells_checks_as_a_read() {
     crate::i18n::set_language("en");
@@ -2078,6 +2079,10 @@ fn a_notations_method_passes_the_shells_checks_as_a_read() {
     assert_eq!(refused, "sketch.job.request takes no parameters, not \"package\"");
     let refused = agent_call(&mut h, "sketch.job.stop", serde_json::json!({}), false).unwrap_err();
     assert!(refused.contains("engine.commands") && refused.contains("sketch.job.request, sketch.job.status, sketch.job.cancel"), "{refused}");
+    h.state_mut().notation_states.own_mut::<SketchState>().unwrap().silent = true;
+    let refused = agent_call(&mut h, "sketch.job.status", serde_json::json!({ "request": 1 }), false).unwrap_err();
+    assert_eq!(refused, "sketch.job.status is listed, but its notation answers nothing to it", "never an empty success");
+    h.state_mut().notation_states.own_mut::<SketchState>().unwrap().silent = false;
     h.state_mut().session_replaced();
     let refused = crate::control::answer_request(h.state_mut(), &earlier).unwrap_err();
     assert!(refused.starts_with("changed: "), "{refused}");
@@ -11789,9 +11794,12 @@ struct SketchState {
     colour: usize,
     beside: bool,
     below: bool,
-    /// The job its control methods run for the agent hook's tests, and the jobs started so far.
+    /// The job its control methods run for the agent hook's tests, and the jobs started so far;
+    /// while `silent`, the hook answers no call, as a notation that lists a method it does not
+    /// answer.
     job: Option<SketchJob>,
     jobs: u64,
+    silent: bool,
 }
 
 /// The sketch's job (`sketch.job.*`, ADR 0006): its number, the input time it started at, and how
@@ -12067,6 +12075,9 @@ impl crate::notation_ui::NotationUi for SketchUi {
             }
         }
         let archforge_shell_api::notation_ui::Agent::Call { method, params } = agent else { return None };
+        if state.silent {
+            return None;
+        }
         if method == "sketch.job.request" {
             state.jobs += 1;
             state.job = Some(SketchJob { number: state.jobs, at: now, state: "pending", done: false });
