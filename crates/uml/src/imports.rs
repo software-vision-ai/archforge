@@ -30,14 +30,15 @@
 //! is the one stable answer. Where they still differ, no answer is the only one, and every
 //! candidate it decides is left unresolved ([`Members::unresolved`], the design's
 //! unresolvedNamespaceResolution), never answered by the order the cycle was walked in. Reaching
-//! a limit fails the whole request ([`CandidatesError::Limit`], resourceLimit).
+//! a limit fails the whole request ([`CandidatesError::Limit`], resourceLimit), and so does a
+//! cancel of a cancellable budget ([`CandidatesError::Cancelled`]), which is no limit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Universe, Uuid, Value};
 
 use crate::effective::{RouteEdge, RouteKind};
-use crate::limits::{Budget, LimitReached, depth};
+use crate::limits::{Budget, LimitReached, Stopped, depth};
 use crate::{VisibilityKind, element_import, named_element, namespace, package_import, packageable_element};
 
 /// Why a candidate is in its namespace; the first that holds decides its names and visibility.
@@ -81,12 +82,13 @@ pub struct Candidate {
     pub routes: Box<[ImportRoute]>,
 }
 
-/// Why the candidates could not be found: the request's work budget or depth ran out, or the store
-/// could not be read as its metamodel says. An import cycle is no reason: one without a stable
-/// answer leaves candidates unresolved ([`Members::unresolved`]).
+/// Why the candidates could not be found: the request's work budget or depth ran out, the request
+/// was cancelled, or the store could not be read as its metamodel says. An import cycle is no
+/// reason: one without a stable answer leaves candidates unresolved ([`Members::unresolved`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidatesError {
     Limit(LimitReached),
+    Cancelled,
     Store(Invalid),
 }
 
@@ -94,6 +96,17 @@ impl From<LimitReached> for CandidatesError {
     /// A limit reached.
     fn from(limit: LimitReached) -> Self {
         CandidatesError::Limit(limit)
+    }
+}
+
+impl From<Stopped> for CandidatesError {
+    /// A limit reached, or the request cancelled: a cancellable budget reads its flag as each step
+    /// spends, so a cancel stops the walk within [`crate::limits::CANCEL_EVERY`] units.
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::Limit(limit) => CandidatesError::Limit(limit),
+            Stopped::Cancelled => CandidatesError::Cancelled,
+        }
     }
 }
 
@@ -153,11 +166,13 @@ impl Passed {
 
 /// The candidates of a namespace with their elements' metaclasses, ordered by identity: as many as
 /// the import cycles it reaches may offer, as few as they offer for sure when that is fewer, and
-/// the packages of the cycles without a stable answer, sorted.
+/// the packages of the cycles without a stable answer, sorted, and what each package it reaches
+/// passes on.
 struct Found {
     possible: Vec<Offered>,
     sure: Option<Vec<Offered>>,
     unsettled: Vec<Uuid>,
+    done: BTreeMap<Obj, Passed>,
 }
 
 /// The candidates of `namespace`, after every component it reaches by package imports is resolved,
@@ -188,7 +203,7 @@ fn resolved(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Found,
     unsettled.sort_unstable();
     let possible = gathered(store, namespace, &own, offers(&BTreeMap::new(), &[], &done, true), budget)?;
     let sure = if settled(&own, &done) { None } else { Some(gathered(store, namespace, &own, offers(&BTreeMap::new(), &[], &done, false), budget)?) };
-    Ok(Found { possible, sure, unsettled })
+    Ok(Found { possible, sure, unsettled, done })
 }
 
 /// Whether every package `imports` names passes on what it does in every stable answer.
@@ -264,7 +279,7 @@ fn least(
 ) -> Result<Vec<Vec<Offered>>, CandidatesError> {
     let mut kept = Vec::with_capacity(packages.len());
     for member in packages {
-        budget.spend(1)?;
+        budget.tick(1)?;
         let found = gathered(store, member.package, &member.imports, offers(index, assumed, done, !high), budget)?;
         kept.push(kept_out(store, &found, budget)?);
     }
@@ -272,7 +287,7 @@ fn least(
     loop {
         let mut next = Vec::with_capacity(packages.len());
         for (member, out) in packages.iter().zip(&kept) {
-            budget.spend(1)?;
+            budget.tick(1)?;
             next.push(passes(gathered(store, member.package, &member.imports, offers(index, &passed, done, high), budget)?, out));
         }
         if next == passed {
@@ -429,7 +444,7 @@ fn package_imports(store: &Store, namespace: Obj, budget: &mut Budget) -> Result
     let from = store.uuid(namespace)?;
     let mut imports = Vec::new();
     for import in refs(store.list(namespace, namespace::PACKAGE_IMPORT)?) {
-        budget.spend(1)?;
+        budget.tick(1)?;
         let Some(package) = store.get(import, package_import::IMPORTED_PACKAGE)?.as_ref() else { continue };
         imports.push((route(store, import, from, package, package_import::VISIBILITY)?, package));
     }
@@ -448,13 +463,13 @@ fn gathered<'a>(
     let from = store.uuid(namespace)?;
     let mut found: BTreeMap<Uuid, Gathered> = BTreeMap::new();
     for member in refs(store.list(namespace, namespace::OWNED_MEMBER)?) {
-        budget.spend(1)?;
+        budget.tick(1)?;
         let names = name(store, member)?.into_iter().collect();
         let class = store.class_of(member)?;
         found.insert(store.uuid(member)?, Gathered { class, origin: Origin::Owned, names, public: shown(store, member)?, routes: BTreeSet::new() });
     }
     for import in refs(store.list(namespace, namespace::ELEMENT_IMPORT)?) {
-        budget.spend(1)?;
+        budget.tick(1)?;
         // A stored import without its target is invalid and imports nothing; reporting it is the
         // import findings' work.
         let Some(element) = store.get(import, element_import::IMPORTED_ELEMENT)?.as_ref() else { continue };
@@ -469,7 +484,7 @@ fn gathered<'a>(
         // A package offers what it passes on, under the names it has there; every imported package
         // is resolved before its importers, or with them in their cycle.
         for (class, member) in offered(*package) {
-            budget.spend(1)?;
+            budget.tick(1)?;
             gather(&mut found, (member.identity, *class), Origin::Package, member.names.iter().cloned(), *route);
         }
     }
@@ -553,11 +568,62 @@ impl Members {
 /// answer, they are compared as it offers for sure and as it offers at most, and a candidate is
 /// settled only when both give it the same outcome, which every stable answer then gives it too.
 pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Members, CandidatesError> {
-    let Found { possible, sure, unsettled } = resolved(store, namespace, budget)?;
+    Ok(members_and_passed(store, namespace, budget)?.0)
+}
+
+/// Where an admitted imported identity comes from: every import edge that carries it to its
+/// namespace, from the namespace's own imports on, each once, and where its routes end, for each
+/// of the namespace's imports it enters by: at each package that owns it, or, by an element
+/// import, at the identity itself. A route through a cycle is followed once round.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reach {
+    pub edges: Box<[ImportRoute]>,
+    /// The namespace's import, by its UUID, and the end of a route it starts.
+    pub ends: Box<[(Uuid, Uuid)]>,
+}
+
+/// The members of `namespace`, as [`members`] gives them, and the [`Reach`] of each admitted
+/// imported identity, by identity: each route followed into what the package it imports passes on
+/// for sure, at one unit of `budget` an edge. No package is resolved again.
+pub fn members_reached(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<(Members, BTreeMap<Uuid, Reach>), CandidatesError> {
+    let (found, done) = members_and_passed(store, namespace, budget)?;
+    let mut reached = BTreeMap::new();
+    for candidate in found.admitted.iter().filter(|c| c.origin != Origin::Owned) {
+        let (mut edges, mut ends) = (BTreeSet::new(), BTreeSet::new());
+        for first in &candidate.routes {
+            let (mut todo, mut seen) = (vec![(*first, candidate.origin == Origin::Explicit)], BTreeSet::new());
+            while let Some((route, explicit)) = todo.pop() {
+                budget.tick(1)?;
+                if !seen.insert(route.relationship) {
+                    continue;
+                }
+                edges.insert(route);
+                if explicit {
+                    ends.insert((first.relationship, candidate.identity));
+                    continue;
+                }
+                let passed = store.by_uuid(route.to).and_then(|package| done.get(&package)).map_or(&[][..], |p| p.bound(false));
+                let Some((_, held)) = passed.binary_search_by_key(&candidate.identity, |(_, c)| c.identity).ok().and_then(|i| passed.get(i)) else {
+                    continue;
+                };
+                if held.origin == Origin::Owned {
+                    ends.insert((first.relationship, route.to));
+                }
+                todo.extend(held.routes.iter().map(|r| (*r, held.origin == Origin::Explicit)));
+            }
+        }
+        reached.insert(candidate.identity, Reach { edges: edges.into_iter().collect(), ends: ends.into_iter().collect() });
+    }
+    Ok((found, reached))
+}
+
+/// The members of `namespace` and what each package it reaches passes on.
+fn members_and_passed(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<(Members, BTreeMap<Obj, Passed>), CandidatesError> {
+    let Found { possible, sure, unsettled, done } = resolved(store, namespace, budget)?;
     let (admitted, excluded) = admit(store, possible, budget)?;
     let admitted = admitted.into_iter().map(|(_, member)| member);
     let Some(sure) = sure else {
-        return Ok(Members { admitted: admitted.collect(), excluded: excluded.into(), unresolved: [].into() });
+        return Ok((Members { admitted: admitted.collect(), excluded: excluded.into(), unresolved: [].into() }, done));
     };
     let (in_low, out_low) = admit(store, sure, budget)?;
     let in_both =
@@ -570,12 +636,12 @@ pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Mem
     open.sort_by_key(|candidate| candidate.identity);
     let cycles: Box<[Uuid]> = unsettled.into();
     let unresolved = open.into_iter().map(|candidate| Unresolved { candidate, cycles: cycles.clone() }).collect();
-    Ok(Members { admitted: admitted.into(), excluded: excluded.into(), unresolved })
+    Ok((Members { admitted: admitted.into(), excluded: excluded.into(), unresolved }, done))
 }
 
 /// The candidates `found` split into those admitted, with their metaclasses, and those excluded,
 /// each ordered by identity, at one unit of `budget` a comparison.
-fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec<Offered>, Vec<Excluded>), LimitReached> {
+fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec<Offered>, Vec<Excluded>), Stopped> {
     let (colliding, shadowing) = clashes(store, &found, budget)?;
     let (mut admitted, mut excluded) = (Vec::new(), Vec::new());
     for (((class, candidate), colliding), shadowing) in found.into_iter().zip(colliding).zip(shadowing) {
@@ -589,7 +655,7 @@ fn admit(store: &Store, found: Vec<Offered>, budget: &mut Budget) -> Result<(Vec
 }
 
 /// The identities of `found` that their namespace excludes, at one unit of `budget` a comparison.
-fn kept_out(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<BTreeSet<Uuid>, LimitReached> {
+fn kept_out(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<BTreeSet<Uuid>, Stopped> {
     let (colliding, shadowing) = clashes(store, found, budget)?;
     let clashing = colliding.iter().zip(&shadowing).map(|(c, s)| !c.is_empty() || !s.is_empty());
     Ok(found.iter().zip(clashing).filter(|(_, out)| *out).map(|((_, candidate), _)| candidate.identity).collect())
@@ -604,7 +670,7 @@ fn passes(found: Vec<Offered>, out: &BTreeSet<Uuid>) -> Vec<Offered> {
 /// For each candidate of `found`, by index, the other imported identities it cannot be told apart
 /// from and the owned members that cannot be told apart from it, at one unit of `budget` a
 /// comparison.
-fn clashes(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<(Vec<BTreeSet<Uuid>>, Vec<BTreeSet<Uuid>>), LimitReached> {
+fn clashes(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<(Vec<BTreeSet<Uuid>>, Vec<BTreeSet<Uuid>>), Stopped> {
     // Only candidates that share a name can be indistinguishable: they are compared by name, each
     // name listing its candidates by rising index.
     let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -621,7 +687,7 @@ fn clashes(store: &Store, found: &[Offered], budget: &mut Budget) -> Result<(Vec
             // lone one with none. A pair sharing several names is compared, and charged, once for
             // each; a repeat records nothing new.
             for &b in indices.iter().skip(at.saturating_add(1)) {
-                budget.spend(1)?;
+                budget.tick(1)?;
                 let (Some((a_class, a_member)), Some((b_class, b_member))) = (found.get(a), found.get(b)) else { continue };
                 if !related(store.universe(), *a_class, *b_class) {
                     continue;

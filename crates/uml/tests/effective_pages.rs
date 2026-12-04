@@ -59,7 +59,12 @@ fn with_members(n: u64, mix: impl Fn(&mut Vec<u64>)) -> EffectiveResult {
     for i in numbers {
         let (holder, path) = if i % 2 == 0 { (&order, "Model::Sales::Order") } else { (&invoice, "Model::Sales::Invoice") };
         let key = Arc::new(LocalKey::new(Role::Member, PROPERTY, Some(Arc::clone(holder)), [id(1000 + i)]));
-        out.members.push(Record { key, name: format!("m{i}").into(), path: path.into(), origins: Origins { local: true, ..Origins::default() } });
+        out.members.push(Record {
+            key,
+            names: [format!("m{i}").into()].into(),
+            path: path.into(),
+            origins: Origins { local: true, ..Origins::default() },
+        });
     }
     out
 }
@@ -69,7 +74,7 @@ fn all_members(result: &EffectiveResult) -> (Vec<String>, Vec<Page<&Record>>) {
     let (mut names, mut pages, mut cursor) = (Vec::new(), Vec::new(), None::<String>);
     loop {
         let page = pages::members(result, 7, cursor.as_deref(), 100).unwrap();
-        names.extend(page.entries.iter().map(|r| r.name.to_string()));
+        names.extend(page.entries.iter().flat_map(|r| r.names.iter().map(ToString::to_string)));
         cursor = page.next.as_ref().map(ResultCursor::word);
         pages.push(page);
         if cursor.is_none() {
@@ -201,7 +206,7 @@ fn diamond(levels: u64) -> (EffectiveResult, Arc<LocalKey>) {
         let s = if route.is_some() { source(route, 9, level(levels), &u) } else { source(None, 10, id(100), "Model::Sales::Order::id") };
         r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source: s });
     }
-    r.members.push(Record { key: Arc::clone(&member), name: "u".into(), path: "Model::Sales::Order".into(), origins: Origins::default() });
+    r.members.push(Record { key: Arc::clone(&member), names: ["u".into()].into(), path: "Model::Sales::Order".into(), origins: Origins::default() });
     (r, member)
 }
 
@@ -267,7 +272,7 @@ fn routes_through_a_cycle_pass_no_package_twice() {
     let member = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(9)]));
     let source = SourceRef { source: id(9), package: t, inspected: context(1).inspected, route: Some(id(31)), path: "Model::T".into() };
     r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
-    r.elements.push(Record { key: Arc::clone(&member), name: "A".into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
     let page = pages::sources(&r, 7, &member, None, 100, &mut Budget::new()).unwrap();
     let routes: Vec<Vec<Uuid>> = page.entries.into_iter().map(|e| e.route).collect();
     assert_eq!(routes, [vec![id(31), id(32), id(35)], vec![id(31), id(34)]]);
@@ -291,7 +296,7 @@ fn a_route_past_the_depth_cap_is_cut_short() {
     let source =
         SourceRef { source: id(9), package: package(300), inspected: context(1).inspected, route: Some(id(9000)), path: "Model::Deep".into() };
     r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
-    r.elements.push(Record { key: Arc::clone(&member), name: "A".into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
     let mut budget = Budget::new();
     let page = pages::sources(&r, 7, &member, None, 100, &mut budget).unwrap();
     assert_eq!((page.entries.len(), page.complete, page.next.map(|c| c.offset)), (0, false, Some(0)));
@@ -330,7 +335,7 @@ fn no_route_passes_the_receiving_package_again() {
         let source = SourceRef { source: id(9), package: c, inspected: context(1).inspected, route: Some(route), path: "Model::C".into() };
         r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
     }
-    r.elements.push(Record { key: Arc::clone(&member), name: "A".into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
     let routes = |r: &EffectiveResult| {
         let mut budget = Budget::new();
         let page = pages::sources(r, 7, &member, None, 100, &mut budget).unwrap();

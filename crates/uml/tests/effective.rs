@@ -7,6 +7,14 @@
 //! the budget at its cap and one below it, and a cancel; relationships and an association's own
 //! ends left out, an association class kept; the same result in whatever order elements are
 //! stored; unnamed elements by their UUIDs in paths; a context naming no package.
+//!
+//! Imports (AR-650): an imported Shared::Money with its owner's path, Imported origin, its route and
+//! its attribute; two routes to one identity, one record with both; two distinct Orders both
+//! excluded, as findings; the same results in the reversed order, and a private import passing
+//! nothing on; a cycle that converges and one without a stable answer, which fails with no result;
+//! a cancel in the import pass; two aliases of one identity, both names of one record; a chain
+//! C→B→A whose sources page the whole route, and a diamond keeping each edge once; a source paging
+//! only the edges that carry it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -15,11 +23,14 @@ use std::sync::atomic::AtomicBool;
 use archforge_diagram::ProjectView;
 use archforge_engine::{Options, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::effective::{EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, resolve};
+use archforge_uml::effective::{
+    EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
+};
+use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, LimitReached, Limits, MAX_DEPTH, Resource, Stopped};
 use archforge_uml::{
-    ALONE, ASSOCIATION, ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, PACKAGE, PROPERTY, STRUCTURE_DIAGRAM, association, class, named_element,
-    package, registry,
+    ALONE, ASSOCIATION, ASSOCIATION_CLASS, CLASS, ELEMENT_IMPORT, INSTANCE_SPECIFICATION, PACKAGE, PACKAGE_IMPORT, PROPERTY, STRUCTURE_DIAGRAM,
+    VisibilityKind, association, class, element_import, named_element, namespace, package, package_import, packageable_element, registry,
 };
 use serde_json::{Value as Json, json};
 
@@ -103,9 +114,9 @@ fn of_diagram(s: &S, diagram: &str) -> EffectiveResult {
     resolve(st, &context(s, st.uuid(package).unwrap()), &Limits::DESIGN, &mut Budget::new()).unwrap()
 }
 
-/// The names of `records`.
-fn names(records: &[archforge_uml::effective::Record]) -> Vec<&str> {
-    records.iter().map(|r| &*r.name).collect()
+/// The names of `records`, each record's joined by `/`.
+fn names(records: &[archforge_uml::effective::Record]) -> Vec<String> {
+    records.iter().map(|r| r.names.join("/")).collect()
 }
 
 /// The ids of Decision 14's scene.
@@ -150,10 +161,10 @@ fn the_whole_package_holds_elements_its_diagram_does_not_show() {
     assert_eq!(elements, ["Invoice", "Order"], "Invoice is in the package, though not on its overview");
     let local = Origins { local: true, ..Origins::default() };
     assert!(result.elements.iter().all(|e| *e.path == *path && e.origins == local));
-    let order = result.elements.iter().find(|e| &*e.name == "Order").unwrap();
+    let order = result.elements.iter().find(|e| *e.names == [Box::from("Order")]).unwrap();
     assert_eq!(*order.key, LocalKey::new(Role::Element, CLASS, None, [Uuid::parse(&sc.order).unwrap()]));
     let [id] = result.members.as_slice() else { panic!("Order's one attribute: {:?}", result.members) };
-    assert_eq!((&*id.name, &*id.path, id.origins), ("id", &*format!("{path}::Order"), local));
+    assert_eq!((&*id.names, &*id.path, id.origins), (&[Box::from("id")][..], &*format!("{path}::Order"), local));
     assert_eq!(*id.key, LocalKey::new(Role::Member, PROPERTY, Some(Arc::clone(&order.key)), [Uuid::parse(&sc.attribute).unwrap()]));
     let contributions = &result.provenance.contributions;
     assert_eq!(contributions.len(), 3, "one local contribution a record");
@@ -193,7 +204,7 @@ fn a_nested_package_stays_one_record_and_outer_names_stay_out() {
     let mut elements = names(&result.elements);
     elements.sort_unstable();
     assert_eq!(elements, ["Invoice", "Order", "Orders"]);
-    let nested = result.elements.iter().find(|e| &*e.name == "Orders").unwrap();
+    let nested = result.elements.iter().find(|e| *e.names == [Box::from("Orders")]).unwrap();
     assert_eq!(*nested.key, LocalKey::new(Role::Element, PACKAGE, None, [Uuid::parse(&orders).unwrap()]));
     assert_eq!(names(&result.members), ["id"]);
 }
@@ -256,7 +267,7 @@ fn the_depth_cap_is_entered_and_one_past_it_fails() {
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()).unwrap();
     assert_eq!(result.elements.len(), 256);
     let deepest = result.elements.last().unwrap();
-    assert_eq!(&*deepest.name, "C256");
+    assert_eq!(*deepest.names, [Box::from("C256")]);
     assert_eq!(std::iter::successors(Some(&deepest.key), |k| k.parent()).count(), 256, "each under the one holding it");
     assert!(deepest.path.starts_with("P::C1::C2::") && deepest.path.ends_with("::C255"));
     let past = resolve(&nested(MAX_DEPTH + 1), &at(1), &Limits::DESIGN, &mut Budget::new());
@@ -274,23 +285,24 @@ fn wide(count: u8) -> Store {
     st
 }
 
-/// Resolving spends a unit for each level of the package's path and each element read; a budget
-/// with exactly that much succeeds, one unit less fails naming the work, the units attempted and
-/// the cap, and a cancelled request stops as cancelled, which is no limit.
+/// Resolving spends a unit for each level of the package's path and each element read, and the
+/// import pass one for each member it reads again as a candidate; a budget with exactly that much
+/// succeeds, one unit less fails naming the work, the units attempted and the cap, and a cancelled
+/// request stops as cancelled, which is no limit.
 #[test]
 fn the_budget_at_its_cap_and_a_cancel_are_reported() {
     let st = wide(255);
     let mut budget = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    assert_eq!(budget.spent(), 256, "the path's one level and 255 elements");
+    assert_eq!(budget.spent(), 511, "the path's one level, 255 elements and 255 candidates");
     let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
-    let exact = Limits { work: 256, ..Limits::DESIGN };
+    let exact = Limits { work: 511, ..Limits::DESIGN };
     let mut budget = Budget::cancellable(&exact, &idle);
     assert!(resolve(&st, &at(1), &exact, &mut budget).is_ok());
-    assert_eq!(budget.spent(), 256);
-    let short = Limits { work: 255, ..Limits::DESIGN };
+    assert_eq!(budget.spent(), 511);
+    let short = Limits { work: 510, ..Limits::DESIGN };
     let refused = resolve(&st, &at(1), &short, &mut Budget::cancellable(&short, &idle));
-    assert_eq!(refused, Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: 256, cap: 255 }))));
+    assert_eq!(refused, Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: 511, cap: 510 }))));
     let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
@@ -330,7 +342,7 @@ fn the_order_stored_changes_nothing_and_unnamed_elements_read_by_uuid() {
     let (forward, backward) = (build(&[8, 9]), build(&[9, 8]));
     assert_eq!(forward, backward);
     assert_eq!(forward.elements.iter().map(|e| e.key.sources()[0]).collect::<Vec<_>>(), [id(8), id(9)], "in UUID order");
-    assert_eq!(&*forward.elements[1].name, "");
+    assert!(forward.elements[1].names.is_empty(), "an unnamed element has no name");
     assert_eq!(&*forward.members[1].path, format!("P::{}", id(9)));
 }
 
@@ -343,4 +355,282 @@ fn a_context_naming_no_package_is_refused() {
     for n in [2, 3] {
         assert_eq!(resolve(&st, &at(n), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::NoPackage(id(n))));
     }
+}
+
+/// The visibility `public` or private as stored.
+fn visibility(public: bool) -> Value {
+    Value::Enum(if public { VisibilityKind::Public } else { VisibilityKind::Private }.index())
+}
+
+/// A class `[n; 16]` named `name` in the package `owner`, public or private.
+fn class_in(st: &mut Store, n: u8, name: &str, owner: Obj, public: bool) -> Obj {
+    let c = element(st, CLASS, Some(n), name, owner, package::PACKAGED_ELEMENT);
+    st.set(c, packageable_element::VISIBILITY, visibility(public)).unwrap();
+    c
+}
+
+/// A package import `[n; 16]` of `imported` held by `ns`, public or private.
+fn import(st: &mut Store, n: u8, ns: Obj, imported: Obj, public: bool) {
+    let i = st.create_with_uuid(PACKAGE_IMPORT, id(n)).unwrap();
+    st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
+    st.set(i, package_import::VISIBILITY, visibility(public)).unwrap();
+    st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
+}
+
+/// The result of the package `[n; 16]` of `st` with an unlimited budget.
+fn of(st: &Store, n: u8) -> EffectiveResult {
+    resolve(st, &at(n), &Limits::DESIGN, &mut Budget::new()).unwrap()
+}
+
+/// The route edge of the package import `[n; 16]` from `[from; 16]` to `[to; 16]`.
+fn edge(n: u8, from: u8, to: u8) -> RouteEdge {
+    RouteEdge { relationship: id(n), kind: RouteKind::Import, from: id(from), to: id(to) }
+}
+
+/// Sales imports Shared, whose Money has the attribute amount: Money is an imported element of
+/// Sales at Shared's path, not Sales's, with Shared as its source's package, the import as its
+/// route and its own path as its source's; amount follows it, imported, under Money's key.
+/// Shared's public association is left to the relationships. Each step spends a unit.
+#[test]
+fn an_imported_member_has_its_real_owners_path_and_its_route() {
+    let mut st = store(6000);
+    let (sales, shared) = (package_in(&mut st, 1, "Sales"), package_in(&mut st, 2, "Shared"));
+    let money = class_in(&mut st, 10, "Money", shared, true);
+    element(&mut st, PROPERTY, Some(11), "amount", money, class::OWNED_ATTRIBUTE);
+    let pays = element(&mut st, ASSOCIATION, Some(12), "Pays", shared, package::PACKAGED_ELEMENT);
+    st.set(pays, packageable_element::VISIBILITY, visibility(true)).unwrap();
+    import(&mut st, 20, sales, shared, true);
+    let mut budget = Budget::new();
+    let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
+    // Sales's path; its import, Shared's two members and their two offers; each imported member's
+    // one edge, the two members; Shared's path and Money's attribute.
+    assert_eq!(budget.spent(), 12);
+    let imported = Origins { imported: true, ..Origins::default() };
+    let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
+    assert_eq!(
+        (names(std::slice::from_ref(money))[0].as_str(), &*money.path, money.origins),
+        ("Money", "Shared", imported),
+        "the path of what really owns it"
+    );
+    assert_eq!(*money.key, LocalKey::new(Role::Element, CLASS, None, [id(10)]));
+    let [amount] = result.members.as_slice() else { panic!("Money's attribute: {:?}", result.members) };
+    assert_eq!((names(std::slice::from_ref(amount))[0].as_str(), &*amount.path, amount.origins), ("amount", "Shared::Money", imported));
+    assert_eq!(amount.key.parent(), Some(&money.key));
+    let sources: Vec<_> =
+        result.provenance.contributions.iter().map(|c| (c.source.source, c.source.package, c.source.route, &*c.source.path)).collect();
+    assert_eq!(sources, [(id(10), id(2), Some(id(20)), "Shared::Money"), (id(11), id(2), Some(id(20)), "Shared::Money::amount")]);
+    assert_eq!(result.provenance.routes, [edge(20, 1, 2)]);
+    assert!(result.findings.is_empty() && result.header.path.as_ref() == "Sales");
+}
+
+/// Sales imports Shared directly and through Hub: Money and Rate are each one record with both
+/// routes, a contribution each, and each import is one route edge.
+#[test]
+fn two_routes_to_one_identity_give_one_record_with_both() {
+    let mut st = store(7000);
+    let [sales, shared, hub] = [(1, "Sales"), (2, "Shared"), (3, "Hub")].map(|(n, name)| package_in(&mut st, n, name));
+    class_in(&mut st, 10, "Money", shared, true);
+    class_in(&mut st, 12, "Rate", shared, true);
+    import(&mut st, 20, sales, shared, true);
+    import(&mut st, 21, hub, shared, true);
+    import(&mut st, 23, sales, hub, true);
+    let result = of(&st, 1);
+    assert_eq!(names(&result.elements), ["Money", "Rate"]);
+    let routes = |n| result.provenance.contributions.iter().filter(|c| c.source.source == id(n)).map(|c| c.source.route).collect::<Vec<_>>();
+    assert_eq!((routes(10), routes(12)), (vec![Some(id(20)), Some(id(23))], vec![Some(id(20)), Some(id(23))]));
+    assert_eq!(result.provenance.routes, [edge(20, 1, 2), edge(21, 3, 2), edge(23, 1, 3)], "each import once, Hub's onward one too");
+}
+
+/// The Sales/Reports fixture: A owns an Order and Money, B another Order, Ledger a Total; Sales
+/// imports A and B publicly and Ledger privately, and Reports imports Sales. With `reversed`, every
+/// object is created and every import stored in the opposite order.
+fn sales_and_reports(reversed: bool) -> Store {
+    let mut st = store(8000);
+    let mut packages = [(1, "Sales"), (2, "Reports"), (3, "A"), (4, "B"), (5, "Ledger")];
+    let mut classes = [(10, "Order", 3), (11, "Order", 4), (12, "Money", 3), (13, "Total", 5)];
+    let mut imports = [(20, 1, 3, true), (21, 1, 4, true), (22, 1, 5, false), (23, 2, 1, true)];
+    if reversed {
+        packages.reverse();
+        classes.reverse();
+        imports.reverse();
+    }
+    for (n, name) in packages {
+        package_in(&mut st, n, name);
+    }
+    let get = |st: &Store, n: u8| st.by_uuid(id(n)).unwrap();
+    for (n, name, owner) in classes {
+        let owner = get(&st, owner);
+        class_in(&mut st, n, name, owner, true);
+    }
+    for (n, from, to, public) in imports {
+        let (from, to) = (get(&st, from), get(&st, to));
+        import(&mut st, n, from, to, public);
+    }
+    st
+}
+
+/// Sales cannot tell A's Order from B's and excludes both: no record, a finding of each with the
+/// snapshot's paths. It admits Money and, privately, Total; Reports holds Money through Sales but
+/// not Total, which the private import passes on to no one. The reversed order gives the same.
+#[test]
+fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
+    let st = sales_and_reports(false);
+    let sales = of(&st, 1);
+    assert_eq!(names(&sales.elements), ["Money", "Total"]);
+    let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
+    let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
+    assert_eq!(found, [diagnostic(10, "A::Order"), diagnostic(11, "B::Order")]);
+    assert!(sales.findings.iter().all(|f| f.inspected == sales.header.context.inspected));
+    let reports = of(&st, 2);
+    assert_eq!(names(&reports.elements), ["Money"], "Total stays private to Sales; no Order reaches Reports");
+    assert!(reports.findings.is_empty());
+    let reversed = sales_and_reports(true);
+    assert_eq!((of(&reversed, 1), of(&reversed, 2)), (sales, reports), "the discovery order changes nothing");
+}
+
+/// A and B import each other and A imports Shared: the cycle converges on Shared's Order, in A by
+/// both of A's imports and in B by its import of A. With C importing D and B importing C, either
+/// Order could stand, so A's members have no one stable answer: the request fails, naming both
+/// Orders and the cycle's packages, with no result.
+#[test]
+fn a_converging_cycle_resolves_and_a_conflicting_one_fails_whole() {
+    let mut st = store(9000);
+    let [a, b, shared] = [(1, "A"), (2, "B"), (3, "Shared")].map(|(n, name)| package_in(&mut st, n, name));
+    class_in(&mut st, 10, "Order", shared, true);
+    for (n, from, to) in [(20, a, shared), (21, a, b), (22, b, a)] {
+        import(&mut st, n, from, to, true);
+    }
+    let in_a = of(&st, 1);
+    assert_eq!(names(&in_a.elements), ["Order"]);
+    let round = [edge(20, 1, 3), edge(21, 1, 2), edge(22, 2, 1)];
+    assert_eq!((&in_a.provenance.routes, &of(&st, 2).provenance.routes), (&round.to_vec(), &round.to_vec()), "once round the cycle");
+    let d = package_in(&mut st, 4, "D");
+    class_in(&mut st, 11, "Order", d, true);
+    import(&mut st, 23, b, d, true);
+    let Err(ResolveError::UnresolvedNamespaceResolution(open)) = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()) else {
+        panic!("no stable answer, no result")
+    };
+    assert_eq!(open.iter().map(|u| u.candidate.identity).collect::<Vec<_>>(), [id(10), id(11)]);
+    assert!(open.iter().all(|u| *u.cycles == [id(1), id(2)]));
+}
+
+/// P owns nothing and imports Q, whose 300 private classes it reads in the import pass and admits
+/// none of: a cancelled request stops there as cancelled, which no other step would have seen.
+#[test]
+fn a_cancel_in_the_import_pass_stops_the_request() {
+    let mut st = store(10_000);
+    let (p, q) = (package_in(&mut st, 1, "P"), package_in(&mut st, 2, "Q"));
+    for n in 0..300u16 {
+        let c = element(&mut st, CLASS, None, &format!("C{n}"), q, package::PACKAGED_ELEMENT);
+        st.set(c, packageable_element::VISIBILITY, visibility(false)).unwrap();
+    }
+    import(&mut st, 20, p, q, true);
+    let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &idle);
+    assert!(resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap().elements.is_empty());
+    assert!(budget.spent() > 256, "the import pass reads past one cancel check: {}", budget.spent());
+    let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
+    assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
+}
+
+/// An ElementImport `[n; 16]` of `element` held by `ns` under `alias`, public or private.
+fn alias(st: &mut Store, n: u8, ns: Obj, element: Obj, alias: &str, public: bool) {
+    let i = st.create_with_uuid(ELEMENT_IMPORT, id(n)).unwrap();
+    st.set(i, element_import::IMPORTED_ELEMENT, Value::Ref(element)).unwrap();
+    st.set(i, element_import::ALIAS, Value::str(alias)).unwrap();
+    st.set(i, element_import::VISIBILITY, visibility(public)).unwrap();
+    st.push(ns, namespace::ELEMENT_IMPORT, Value::Ref(i)).unwrap();
+}
+
+/// A public alias A and a private alias B of one X give one record with both names, a
+/// contribution by each import, whose routes end at X itself.
+#[test]
+fn two_aliases_of_one_identity_are_both_names_of_one_record() {
+    let mut st = store(11_000);
+    let (sales, shared) = (package_in(&mut st, 1, "Sales"), package_in(&mut st, 2, "Shared"));
+    let x = class_in(&mut st, 10, "X", shared, true);
+    alias(&mut st, 20, sales, x, "A", true);
+    alias(&mut st, 21, sales, x, "B", false);
+    let result = of(&st, 1);
+    let [record] = result.elements.as_slice() else { panic!("one identity, one record: {:?}", result.elements) };
+    assert_eq!(*record.names, [Box::from("A"), Box::from("B")]);
+    let sources: Vec<_> = result.provenance.contributions.iter().map(|c| (c.source.route, c.source.package)).collect();
+    assert_eq!(sources, [(Some(id(20)), id(10)), (Some(id(21)), id(10))]);
+    let paged = pages::sources(&result, 7, &record.key, None, 100, &mut Budget::new()).unwrap();
+    assert_eq!(paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>(), [vec![id(20)], vec![id(21)]]);
+}
+
+/// C imports B, which imports A, the owner of Money: Money is at A's path, and its sources page the
+/// whole route C→B→A, B's onward import recorded as an edge. B also imports A's Rate by an element
+/// import, which takes precedence there: Rate's route ends at Rate itself.
+#[test]
+fn a_chain_of_imports_pages_its_whole_route() {
+    let mut st = store(12_000);
+    let [c, b, a] = [(1, "C"), (2, "B"), (3, "A")].map(|(n, name)| package_in(&mut st, n, name));
+    class_in(&mut st, 10, "Money", a, true);
+    let rate = class_in(&mut st, 11, "Rate", a, true);
+    import(&mut st, 20, c, b, true);
+    import(&mut st, 21, b, a, true);
+    alias(&mut st, 22, b, rate, "Rate", true);
+    let result = of(&st, 1);
+    let [money, rate] = result.elements.as_slice() else { panic!("Money and Rate: {:?}", result.elements) };
+    assert_eq!((&*money.path, &*rate.path), ("A", "A"));
+    let by_alias = RouteEdge { relationship: id(22), kind: RouteKind::Import, from: id(2), to: id(11) };
+    assert_eq!(result.provenance.routes, [edge(20, 1, 2), edge(21, 2, 3), by_alias]);
+    let routes = |key| {
+        let paged = pages::sources(&result, 7, key, None, 100, &mut Budget::new()).unwrap();
+        assert!(paged.complete);
+        paged.entries.iter().map(|r| (r.source.package, r.route.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(routes(&money.key), [(id(3), vec![id(20), id(21)])]);
+    assert_eq!(routes(&rate.key), [(id(11), vec![id(20), id(22)])]);
+}
+
+/// Top imports Left and Right, which both import Base with Money and Rate: each of the four
+/// imports is one edge, however many members and routes cross it, and Money's sources are the two
+/// routes of the diamond.
+#[test]
+fn a_diamond_keeps_each_edge_once() {
+    let mut st = store(13_000);
+    let [top, left, right, base] = [(1, "Top"), (2, "Left"), (3, "Right"), (4, "Base")].map(|(n, name)| package_in(&mut st, n, name));
+    class_in(&mut st, 10, "Money", base, true);
+    class_in(&mut st, 11, "Rate", base, true);
+    for (n, from, to) in [(20, top, left), (21, top, right), (22, left, base), (23, right, base)] {
+        import(&mut st, n, from, to, true);
+    }
+    let result = of(&st, 1);
+    assert_eq!(result.provenance.routes, [edge(20, 1, 2), edge(21, 1, 3), edge(22, 2, 4), edge(23, 3, 4)]);
+    let money = &result.elements[0].key;
+    let paged = pages::sources(&result, 7, money, None, 100, &mut Budget::new()).unwrap();
+    let routes: Vec<_> = paged.entries.iter().map(|r| r.route.clone()).collect();
+    assert_eq!(routes, [vec![id(20), id(22)], vec![id(21), id(23)]]);
+}
+
+/// Top imports B, which imports A (Money and Rate) and X; X imports A too but keeps Money to itself
+/// by a private element import. B→A and B→X both reach A, but only B→A carries Money: Money's
+/// sources page only that route, as do those of its attribute amount, and Rate, which both carry,
+/// pages its two. Each element's carrying edges are counted in the result's bytes.
+#[test]
+fn a_source_pages_only_the_edges_that_carry_it() {
+    let mut st = store(14_000);
+    let [top, b, a, x] = [(1, "Top"), (2, "B"), (3, "A"), (4, "X")].map(|(n, name)| package_in(&mut st, n, name));
+    let money = class_in(&mut st, 10, "Money", a, true);
+    class_in(&mut st, 11, "Rate", a, true);
+    element(&mut st, PROPERTY, Some(12), "amount", money, class::OWNED_ATTRIBUTE);
+    for (n, from, to) in [(20, top, b), (21, b, a), (22, b, x), (23, x, a)] {
+        import(&mut st, n, from, to, true);
+    }
+    alias(&mut st, 24, x, money, "Money", false);
+    let result = of(&st, 1);
+    assert_eq!(result.provenance.routes, [edge(20, 1, 2), edge(21, 2, 3), edge(22, 2, 4), edge(23, 4, 3)], "X's private import carries nothing");
+    let routes = |key| {
+        let paged = pages::sources(&result, 7, key, None, 100, &mut Budget::new()).unwrap();
+        paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(routes(&result.elements[0].key), [vec![id(20), id(21)]], "Money came only by B→A");
+    assert_eq!(routes(&result.members[0].key), [vec![id(20), id(21)]], "and so did its attribute");
+    assert_eq!(routes(&result.elements[1].key), [vec![id(20), id(21)], vec![id(20), id(22), id(23)]]);
+    let mut bare = result.clone();
+    bare.provenance.carriers.clear();
+    assert_eq!(result.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Box<[usize]>)>() + 6 * size_of::<usize>());
 }

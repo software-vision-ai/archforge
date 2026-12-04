@@ -30,7 +30,7 @@ use archforge_mof::{ClassId, Obj, PropId, Store, Uuid, Value};
 use crate::defaults::path_of;
 use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
-use crate::imports::{Excluded, Unresolved, members};
+use crate::imports::{Excluded, Members, Unresolved, members};
 use crate::limits::Budget;
 use crate::{ELEMENT_IMPORT, PACKAGE, PACKAGE_IMPORT, VisibilityKind, element_import, namespace, package, package_import, packageable_element};
 
@@ -60,11 +60,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
 /// the budget does not reach, which get unresolved findings, are the same whatever order the store
 /// holds its objects in.
 pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Vec<Finding> {
-    let finding = |rule, status, objs: &[Obj]| -> Option<Finding> {
-        let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
-        let paths = objs.iter().map(|o| path(store, *o).into_boxed_str()).collect();
-        Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
-    };
+    let finding = |rule, status, objs: &[Obj]| finding(store, at, rule, status, objs);
     let (mut out, mut namespaces) = (Vec::new(), Vec::new());
     for o in store.alive() {
         let Ok(class) = store.class_of(o) else { continue };
@@ -101,16 +97,32 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
     namespaces.sort();
     for (_, _, ns) in namespaces {
         match members(store, ns, budget) {
-            Ok(found) => {
-                let excluded = found.excluded.iter().flat_map(|x| excluded(store, ns, x));
-                out.extend(excluded.filter_map(|(rule, objs)| finding(rule, FindingStatus::Diagnostic, &objs)));
-                out.extend(found.unresolved.iter().filter_map(|u| finding("ns.unresolved", FindingStatus::Unresolved, &unsettled(store, ns, u))));
-            }
+            Ok(found) => out.extend(of_members(store, at, ns, &found)),
             // Out of budget, a store that cannot be read, or any other refusal: unchecked.
             Err(_) => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[ns]))),
         }
     }
     out
+}
+
+/// The findings of the members `found` of the namespace `ns` in `store` read at `at`: a diagnostic
+/// for each reason that keeps a candidate out, and an unresolved finding for each candidate no
+/// stable answer settles, in the order of `found`. The effective resolver reports a package's
+/// exclusions by it, with the paths of the store it resolves over.
+pub(crate) fn of_members(store: &Store, at: &Inspected, ns: Obj, found: &Members) -> Vec<Finding> {
+    let excluded = found.excluded.iter().flat_map(|x| excluded(store, ns, x));
+    let mut out: Vec<Finding> = excluded.filter_map(|(rule, objs)| finding(store, at, rule, FindingStatus::Diagnostic, &objs)).collect();
+    let unsettled = found.unresolved.iter().map(|u| unsettled(store, ns, u));
+    out.extend(unsettled.filter_map(|objs| finding(store, at, "ns.unresolved", FindingStatus::Unresolved, &objs)));
+    out
+}
+
+/// The finding of `rule` with `status` about `objs` in `store` read at `at`, their UUIDs and paths
+/// in that order; none when one of them has no UUID.
+fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingStatus, objs: &[Obj]) -> Option<Finding> {
+    let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
+    let paths = objs.iter().map(|o| path(store, *o).into_boxed_str()).collect();
+    Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
 }
 
 /// The rules of a namespace's exclusions: a collision between imported identities, and shadowing.

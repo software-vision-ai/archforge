@@ -209,7 +209,9 @@ pub struct SourceRoute<'a> {
 /// paths from the import or merge it enters by to its package that pass no package twice, each
 /// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
 /// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
-/// routes, however many routes come before; else the routes are walked. Each edge spends a unit of
+/// routes, however many routes come before; else the routes are walked. An imported result, or a
+/// member of one, follows only the edges that carry its element ([`super::Provenance::carriers`]),
+/// so no route it did not come by is listed. Each edge spends a unit of
 /// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
 /// The budget is one never cancelled (what `Budget::new` makes): a page reads no cancel flag.
 pub fn sources<'a>(
@@ -225,9 +227,18 @@ pub fn sources<'a>(
     let offset = listing.start(cursor, size)?;
     let mut sources: Vec<&SourceRef> = result.provenance.contributions.iter().filter(|c| *c.result == *of).map(|c| &c.source).collect();
     sources.sort_by(|a, b| (&a.path, a.source, a.route, a.package, &a.inspected).cmp(&(&b.path, b.source, b.route, b.package, &b.inspected)));
+    // An imported result, or a member of one, comes only by the edges that carry its element.
+    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last().map_or(&[][..], LocalKey::sources);
+    let carriers = &result.provenance.carriers;
+    let carried = match root {
+        [element] => carriers.binary_search_by_key(element, |(e, _)| *e).ok().and_then(|at| carriers.get(at)).map(|(_, edges)| edges),
+        _ => None,
+    };
     let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
-    for edge in &result.provenance.routes {
-        out.entry(edge.from).or_default().push(edge);
+    for (at, edge) in result.provenance.routes.iter().enumerate() {
+        if carried.is_none_or(|edges| edges.binary_search(&at).is_ok()) {
+            out.entry(edge.from).or_default().push(edge);
+        }
     }
     out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
     let mut walk = Walk { out: &out, counts: HashMap::new(), budget, found: Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 } };
