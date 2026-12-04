@@ -498,6 +498,28 @@ past the depth limit fails as `Stopped::Limit`, and each element read and each l
 package's path spends a unit, a cancel stopping it as `Stopped::Cancelled`; a context naming no
 package is `ResolveError::NoPackage`.
 
+**A package's imported scope** (AR-650). `resolve` then adds the imported members the package
+admits (`imports::members_reached`): each identity one element record of Imported origin, its
+`names` every name the package gives it (`names_of_member`, so two aliases are two names of one
+record; an owned record holds its one name), whatever the number of imports that reach it, with a
+contribution for each import it enters by and end of the routes it starts (a package that owns
+it, or the identity itself by an element import), its real owner's display path, and its members
+after it. Every import edge that carries an admitted identity, onward ones through other packages
+included (`imports::Reach`, followed in what each package passes on, budget-ticked), is one route
+edge, so `effective::pages::sources` pages the whole route, C→B→A, from a graph, never a list of
+paths. `Provenance::carriers` keeps, for each imported element, the places of the edges that carry
+it, and `sources` follows only those for it and its members, so it never lists a route through an
+edge that brought something else. Beyond the package's own imports only public ones carry a member
+onward, and a route back to the package is none of its, so no contribution names a route `sources`
+would refuse; each contribution spends a unit of the request's budget, and so does each finding
+and each name in its paths. A source page of an imported result reads only its element's carrying
+edges, a unit each. A candidate the
+package excludes is no record but the imports' finding about it (`import_findings`, with the
+store's paths); an import cycle with no one stable answer fails the request as
+`ResolveError::UnresolvedNamespaceResolution` with the candidates it leaves unsettled, never part
+of a result. The import walk ticks the request's budget, so a cancel stops it too
+(`CandidatesError::Cancelled`).
+
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
 50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page
@@ -568,7 +590,7 @@ or import without its target brings nothing; the same answer, findings and work 
 order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
-contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/defaults.rs` (AR-575): each
+contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/effective.rs` (AR-650, imports): an imported Money at its owner's path with its route and attribute; two aliases of one identity, two names of one record; a chain C→B→A paging its whole route, a diamond keeping each edge once; a source paging only the edges that carry it; a private import carrying nothing onward; no route back to the package resolved; two routes to one identity, one record with both; two distinct Orders both findings, never records; the reversed order the same, a private import passing nothing on; a converging cycle and one without a stable answer failing whole; a cancel in the import pass. `tests/defaults.rs` (AR-575): each
 state of a package's default built by hand under fixed ids: bound to a diagram that is not the first
 made, none yet, missing, duplicate, a wrong-kind and a foreign target, a dead target read from
 rows (a dangling id refused as they are read), a profile; a store's problems in id order, the same

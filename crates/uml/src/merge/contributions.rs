@@ -55,7 +55,8 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
     let inspected = evaluation.inspected().clone();
     let (reached, routes) = reach(store, receiving, evaluation)?;
     let packages = reached.iter().map(|(&uuid, &(package, _))| (uuid, package)).collect();
-    let mut graph = Contributions { matched: Vec::new(), keys: Vec::new(), provenance: Provenance { contributions: Vec::new(), routes } };
+    let mut graph =
+        Contributions { matched: Vec::new(), keys: Vec::new(), provenance: Provenance { contributions: Vec::new(), routes, carriers: Vec::new() } };
     let mut found = Vec::new();
     for (result, sources) in matched(store, receiving, packages, evaluation)? {
         add(store, &mut graph, (result, &sources), (&reached, &inspected), evaluation)?;

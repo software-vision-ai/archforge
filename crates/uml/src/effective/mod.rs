@@ -68,7 +68,9 @@ pub struct Header {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     pub key: Arc<LocalKey>,
-    pub name: Box<str>,
+    /// Its names in the receiving package, sorted, each once: an owned element's own, an imported
+    /// one's every alias (UML's getNamesOfMember); none when it is unnamed.
+    pub names: Box<[Box<str>]>,
     pub path: Box<str>,
     pub origins: Origins,
 }
@@ -82,7 +84,9 @@ pub struct Relationship {
 }
 
 /// An authored source: its UUID, package and revision, the import or merge it enters the receiving
-/// package by (none for the package's own), and its display path from the same snapshot.
+/// package by (none for the package's own), and its display path from the same snapshot. Its
+/// package is where its routes from that import end: a package that owns it, or, reached by an
+/// element import, the source itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
     pub source: Uuid,
@@ -115,11 +119,15 @@ pub struct RouteEdge {
     pub to: Uuid,
 }
 
-/// Why each result exists: what contributes to it, and the edges the routes follow.
+/// Why each result exists: what contributes to it, the edges the routes follow, each once, and,
+/// for each imported element by its UUID, the places in `routes` of the edges that carry it, which
+/// its members come by too, sorted; a source's routes follow only those. A result with no entry
+/// here, the package's own, follows every edge.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Provenance {
     pub contributions: Vec<Contribution>,
     pub routes: Vec<RouteEdge>,
+    pub carriers: Vec<(Uuid, Box<[usize]>)>,
 }
 
 /// One package's effective contents at one revision.
@@ -131,7 +139,7 @@ pub struct EffectiveResult {
     pub relationships: Vec<Relationship>,
     pub provenance: Provenance,
     /// The findings about the result, of UML's one findings type, each read at the result's
-    /// revision: none yet, 398-D2 adds the imports'.
+    /// revision: the imports' about the candidates the package leaves out.
     pub findings: Vec<Finding>,
 }
 
@@ -151,12 +159,14 @@ impl EffectiveResult {
             Inspected::Version { commit } => commit.len(),
         };
         let records = self.elements.iter().chain(&self.members);
-        let records = records.map(|r| sum(&[size_of::<Record>(), r.name.len(), r.path.len()]));
+        let records = records
+            .map(|r| r.names.iter().map(|n| n.len()).fold(sum(&[size_of::<Record>(), size_of_val(&*r.names), r.path.len()]), usize::saturating_add));
         let relationships = self.relationships.iter().map(|r| sum(&[size_of::<Relationship>(), size_of_val(&*r.ends)]));
         let sources =
             self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
         let header = sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]);
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
+        let carriers = self.provenance.carriers.iter().map(|(_, edges)| sum(&[size_of::<(Uuid, Box<[usize]>)>(), size_of_val(&**edges)]));
         let findings = self.findings.iter().map(|f| {
             let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
             sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths, commit(&f.inspected)])
@@ -167,7 +177,7 @@ impl EffectiveResult {
             let fresh = successors(Some(key), |&k| k.parent()).take_while(|k| seen.insert(Arc::as_ptr(*k)));
             keys = fresh.fold(keys, |total, k| total.saturating_add(k.accounted_bytes()));
         }
-        records.chain(relationships).chain(sources).chain(findings).fold(sum(&[header, routes, keys]), usize::saturating_add)
+        records.chain(relationships).chain(sources).chain(findings).chain(carriers).fold(sum(&[header, routes, keys]), usize::saturating_add)
     }
 }
 

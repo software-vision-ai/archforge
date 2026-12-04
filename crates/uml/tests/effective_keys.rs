@@ -46,7 +46,8 @@ fn working(history: u64, revision: u64) -> ResultContext {
 /// A result holding these elements, each named "Order" and owned at the given display path.
 fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
     let origins = Origins { local: true, ..Origins::default() };
-    let element = |(key, path): &(&Arc<LocalKey>, &str)| Record { key: Arc::clone(key), name: "Order".into(), path: (*path).into(), origins };
+    let element =
+        |(key, path): &(&Arc<LocalKey>, &str)| Record { key: Arc::clone(key), names: ["Order".into()].into(), path: (*path).into(), origins };
     EffectiveResult {
         header: Header { context: working(1, 1), completeness: Completeness::Whole, status: Status::NotChecked, path: "Sales".into() },
         elements: elements.iter().map(element).collect(),
@@ -112,7 +113,7 @@ fn a_counterpart_is_the_one_match_or_none() {
     assert_eq!((counterpart(&order, &held), counterpart(&line, &held)), (Some(&order), Some(&line)), "members and relationships");
 }
 
-/// Every string, source, record, end, route edge and finding adds its bytes, and each key allocation once:
+/// Every string, name, source, record, end, route edge and finding adds its bytes, and each key allocation once:
 /// a contribution's result and its parents to the root, and a fresh end, but not a shared one.
 #[test]
 fn accounted_bytes_count_every_string_and_each_key_once() {
@@ -120,7 +121,7 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let mut longer = base.clone();
     longer.elements[0].path = "Commerce::Sales".into();
     longer.header.path = "Commerce::Sales".into();
-    longer.elements[0].name = "Order line".into();
+    longer.elements[0].names = ["Order line".into(), "Line".into()].into();
     longer.elements[0].key = class(&[10, 11, 12]);
     longer.members.push(base.elements[0].clone());
     let commit = || Inspected::Version { commit: "abcd".into() };
@@ -142,5 +143,7 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let (strings, sources, one) = (10 + 10 + 5 + 4 + 4 + 12 + 5 + 13 + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
     let records = size_of::<Record>() + 5 + 5 + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
     let records = records + size_of::<Finding>() + 2 * size_of::<Box<str>>();
+    // The second name, "Line", and two more names held: the element's two, the member's one.
+    let records = records + 4 + 2 * size_of::<Box<str>>();
     assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 2 * size_of::<Arc<LocalKey>>());
 }
