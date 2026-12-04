@@ -2541,7 +2541,7 @@ fn every_merge_rule_group_is_found_by_the_merge_command_in_either_store_order() 
             let paths = f["paths"].as_array().unwrap();
             !paths.is_empty() && paths.iter().all(|p| p.as_str().unwrap().contains(path))
         };
-        assert!(theirs.clone().any(names_its_path), "{rule}: {out}");
+        assert_eq!(theirs.clone().filter(|f| names_its_path(f)).count(), 1, "{rule}: found exactly once, {out}");
         let subjects = |f: &Json| {
             let mut each: Vec<String> = f["subjects"].as_array().unwrap().iter().map(ToString::to_string).collect();
             each.sort();
@@ -2589,17 +2589,12 @@ fn a_diamond_brings_its_shared_package_once_through_undo_redo_and_reopening() {
     let both = json!(["Model::Sales → Model::Shared", "Model::Sales → Model::Billing"]);
     let want = vec![(json!("merge.general.C5"), json!("violation"), both), (json!("merge.property.C1"), json!("violation"), id.clone())];
     assert_eq!((&page["status"], named(&page)), (&json!("violations"), want.clone()), "{page}");
-    // Added the other way round, the merges take their ids in that order, and C5 names them so.
-    let unordered = |page: &Json| {
-        let each = named(page).into_iter().map(|(rule, status, paths)| {
-            let mut paths: Vec<String> = paths.as_array().unwrap().iter().map(ToString::to_string).collect();
-            paths.sort();
-            (rule, status, paths)
-        });
-        each.collect::<Vec<_>>()
-    };
+    // Added the other way round, the merges take their ids in that order, and C5 names them so:
+    // Sales's merge of Billing first.
     let (mut other, m_other, _) = diamond(true);
-    assert_eq!(unordered(&findings(&mut other, &m_other, json!({}))), unordered(&page), "the merges added the other way round");
+    let by_id = json!(["Model::Sales → Model::Billing", "Model::Sales → Model::Shared"]);
+    let want_other = vec![(json!("merge.general.C5"), json!("violation"), by_id), (json!("merge.property.C1"), json!("violation"), id.clone())];
+    assert_eq!(named(&findings(&mut other, &m_other, json!({}))), want_other, "the merges added the other way round");
     s.undo().unwrap();
     assert!(!alive(&s, &added[3]), "Sales's merge of Billing undone");
     let shared = (json!("merge.general.C5"), json!("violation"), json!(["Model::Sales → Model::Shared"]));

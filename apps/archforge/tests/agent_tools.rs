@@ -371,8 +371,8 @@ fn static_orders() -> (archforge_notations::Session, String, String) {
 /// `uml_package_merge_add` stores Sales's merge of Shared with its 102 findings, the first hundred
 /// and the total, a merge rule never refusing it, and `uml_package_merge_findings` continues from
 /// the cursor it gives with the last two, the pages, each session's cursor aside, those the
-/// commands give the model. A read-only server lists the findings and refuses the merge before it
-/// runs.
+/// commands give the model. A read-only server lists the findings and refuses a new merge before
+/// it runs, the model unchanged.
 #[test]
 fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
     let (mut model, sales, shared) = static_orders();
@@ -402,10 +402,14 @@ fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
     assert_eq!(rest_through, rest, "the last page");
     let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
     assert_eq!(call(&read_only, "uml_package_merge_findings", &json!({ "relationship": merge, "page_size": 1 }))["total"], json!(102));
-    let theirs = add(&agent.0.borrow());
-    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "uml_package_merge_add", "arguments": theirs } });
+    // A pair with no merge yet, so a merge that ran would show as a new revision.
+    let extra = agent.0.borrow_mut().execute("uml.package.add", &json!({ "name": "Extra" })).unwrap().value["id"].clone();
+    let before = agent.0.borrow().token();
+    let fresh = json!({ "receiving_package": extra, "merged_package": shared, "expected_revision": { "history": before.history, "revision": before.revision } });
+    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "uml_package_merge_add", "arguments": fresh } });
     let refused = archforge_mcp::handle(line.to_string().as_bytes(), &agent, &read_only).unwrap();
     assert_eq!(refused["error"]["code"], json!(archforge_mcp::READ_ONLY), "{refused}");
+    assert_eq!(agent.0.borrow().token(), before, "refused before it runs: no merge made");
 }
 
 /// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
