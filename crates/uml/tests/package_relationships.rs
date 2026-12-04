@@ -14,6 +14,8 @@
 //! violations. Every finding of a merge listed a page at a time (AR-628), continuing from the
 //! cursor a merge's answer, a change or a conversion gives; a page size outside 1 to 100, a cursor
 //! read before a change or in another session, a malformed one and another merge's refused.
+//! Every merge rule group found through the merge command, the same in either store order, and a
+//! diamond's shared package brought once, through Undo, Redo and reading back (AR-635).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -2381,6 +2383,229 @@ fn a_reused_merge_is_answered_with_its_stored_violations() {
     let rules: Vec<&Json> = out["findings"].as_array().unwrap().iter().map(|f| &f["rule"]).collect();
     assert_eq!(rules, [&json!("merge.general.C5"), &json!("merge.property.C1")], "{out}");
     assert_eq!(state(&s), before, "nothing changed and no undo step");
+}
+
+/// What a package holds for one merge rule group (AR-635), made through the commands in `package`,
+/// with the difference that breaks the group's rule when `differ`.
+type Holds = fn(&mut S, &str, bool);
+
+/// The classes Order and Line in `package`; their ids.
+fn order_and_line(s: &mut S, package: &str) -> [String; 2] {
+    ["Order", "Line"].map(|n| run(s, "uml.class.add", json!({ "package": package, "name": n })))
+}
+
+/// Sales merging Shared, each holding what `holds` makes, Shared's with its difference when
+/// `differ`, the merge added through the command to the model as made and to the model read back
+/// with every table's and junction's rows the other way round, so the store holds them in the
+/// opposite order; the two answers.
+fn grouped(holds: Holds, differ: bool) -> [Json; 2] {
+    let mut s = session();
+    let [sales, shared] = [("Sales", false), ("Shared", differ)].map(|(name, differ)| {
+        let package = run(&mut s, "uml.package.add", json!({ "name": name }));
+        holds(&mut s, &package, differ);
+        package
+    });
+    let (tables, junctions) = tables();
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut reversed = rows.clone();
+    reversed.tables.iter_mut().for_each(|t| t.reverse());
+    reversed.junctions.iter_mut().for_each(|j| j.reverse());
+    [rows, reversed].map(|rows| {
+        let mut st = store(5000);
+        archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+        let mut s = over(st);
+        s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value
+    })
+}
+
+/// Every merge rule group of UML 2.5.1 §12.2.3.3–10 through `uml.package-merge.add` (AR-635), each
+/// made by the commands in both store orders: alike in Sales and Shared, nothing is found; with
+/// Shared's difference, the merge is stored all the same, a merge rule never refusing it, and the
+/// group's finding is listed with the same findings in either order, every pair once. The general
+/// group by an interface no exact copy (C4); the package group by an unnamed association class
+/// (C1), unnamed associations never; the class group by an attribute of a nested class (T2, then the
+/// property C1); the property group by uniqueness (C2), and by constraints on an attribute that
+/// differ, the property C3's alone though the constraint C1 sees them too; the association group by
+/// a composite end (C2); the operation group by a difference no rule settles (T2); the enumeration
+/// group by literals in another order (C1); the constraint group by expressions never evaluated (C1).
+#[test]
+fn every_merge_rule_group_is_found_by_the_merge_command_in_either_store_order() {
+    let groups: [(&str, Holds, &str, &str); 9] = [
+        (
+            "merge.general.C4",
+            |s, p, differ| {
+                let pay = run(s, "uml.interface.add", json!({ "package": p, "name": "Pay" }));
+                if differ {
+                    run(s, "uml.attribute.add", json!({ "class": pay, "name": "id", "type": "Integer" }));
+                }
+            },
+            "violation",
+            "Pay",
+        ),
+        (
+            "merge.package.C1",
+            |s, p, differ| {
+                let [order, line] = order_and_line(s, p);
+                run(s, "uml.association.add", json!({ "from": order, "to": line }));
+                if differ {
+                    run(s, "uml.association-class.add", json!({ "from": order, "to": line }));
+                }
+            },
+            "violation",
+            "Model::Shared::",
+        ),
+        (
+            "merge.property.C1",
+            |s, p, differ| {
+                let order = run(s, "uml.class.add", json!({ "package": p, "name": "Order" }));
+                let line = run(s, "uml.nested.add", json!({ "owner": order, "name": "Line" }));
+                run(s, "uml.attribute.add", json!({ "class": line, "name": "qty", "type": "Integer", "static": differ }));
+            },
+            "violation",
+            "Order::Line::qty",
+        ),
+        (
+            "merge.property.C2",
+            |s, p, differ| {
+                let order = run(s, "uml.class.add", json!({ "package": p, "name": "Order" }));
+                run(s, "uml.attribute.add", json!({ "class": order, "name": "code", "type": "Integer", "multiplicity": "*", "unique": !differ }));
+            },
+            "violation",
+            "Order::code",
+        ),
+        (
+            "merge.property.C3",
+            |s, p, differ| {
+                let order = run(s, "uml.class.add", json!({ "package": p, "name": "Order" }));
+                let total = run(s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
+                let rule = if differ { "total >= 0" } else { "total > 0" };
+                run(s, "uml.constraint.add", json!({ "context": order, "name": "positive", "expression": rule, "constrained": [total] }));
+            },
+            "unresolved",
+            "Order::positive",
+        ),
+        (
+            "merge.association.C2",
+            |s, p, differ| {
+                let [order, line] = order_and_line(s, p);
+                let kind = if differ { "composition" } else { "association" };
+                run(s, "uml.association.add", json!({ "from": order, "to": line, "name": "lines", "kind": kind }));
+            },
+            "violation",
+            "::lines::",
+        ),
+        (
+            "merge.operation.T2",
+            |s, p, differ| {
+                let order = run(s, "uml.class.add", json!({ "package": p, "name": "Order" }));
+                run(s, "uml.operation.add", json!({ "class": order, "name": "total", "returns": "Integer", "static": differ }));
+            },
+            "unresolved",
+            "Order::total",
+        ),
+        (
+            "merge.enumeration.C1",
+            |s, p, differ| {
+                let status = run(s, "uml.enumeration.add", json!({ "package": p, "name": "Status" }));
+                let literals = if differ { ["closed", "open"] } else { ["open", "closed"] };
+                for name in literals {
+                    run(s, "uml.literal.add", json!({ "enumeration": status, "name": name }));
+                }
+            },
+            "violation",
+            "Status",
+        ),
+        (
+            "merge.constraint.C1",
+            |s, p, differ| {
+                let order = run(s, "uml.class.add", json!({ "package": p, "name": "Order" }));
+                let rule = if differ { "self.lines->notEmpty()" } else { "self.lines->size() > 0" };
+                run(s, "uml.constraint.add", json!({ "context": order, "name": "filled", "expression": rule }));
+            },
+            "unresolved",
+            "Order",
+        ),
+    ];
+    for (rule, holds, status, path) in groups {
+        let [alike, _] = grouped(holds, false);
+        assert_eq!((&alike["status"], &alike["total"]), (&json!("noViolations"), &json!(0)), "{rule}: alike, {alike}");
+        let [out, other] = grouped(holds, true);
+        assert_eq!(out, other, "{rule}: the same answer in either store order");
+        assert_eq!(out["outcome"], "created", "{rule}: stored, never refused");
+        let worst = if status == "violation" { "violations" } else { "notFullyVerified" };
+        assert_eq!(out["status"], worst, "{rule}: {out}");
+        let findings = out["findings"].as_array().unwrap();
+        let theirs = findings.iter().filter(|f| f["rule"] == rule && f["status"] == status);
+        assert!(theirs.clone().any(|f| f["paths"].as_array().unwrap().iter().all(|p| p.as_str().unwrap().contains(path))), "{rule}: {out}");
+        let subjects = |f: &Json| {
+            let mut each: Vec<String> = f["subjects"].as_array().unwrap().iter().map(ToString::to_string).collect();
+            each.sort();
+            each
+        };
+        let c3: Vec<Vec<String>> = findings.iter().filter(|f| f["rule"] == "merge.property.C3").map(subjects).collect();
+        let again = findings.iter().filter(|f| f["rule"] == "merge.constraint.C1").any(|f| c3.contains(&subjects(f)));
+        assert!(!again, "{rule}: a pair the property C3 finds is reported once, {out}");
+    }
+}
+
+/// A diamond, made through the commands (AR-635): Sales merges Shared and Billing, which both
+/// merge Base, and Base's Order's id is static where Sales's is not; the merges added in the order
+/// given or its reverse. The session, Sales's merge of Shared, and the merges in the order added.
+fn diamond(reversed: bool) -> (S, String, Vec<String>) {
+    let mut s = session();
+    let [sales, shared, billing, base] = ["Sales", "Shared", "Billing", "Base"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    for (package, is_static) in [(&sales, false), (&base, true)] {
+        let order = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer", "static": is_static }));
+    }
+    let mut ends = [(&shared, &base), (&billing, &base), (&sales, &shared), (&sales, &billing)];
+    if reversed {
+        ends.reverse();
+    }
+    let added: Vec<String> = ends.iter().map(|(receiving, merged)| merge(&mut s, receiving, merged)).collect();
+    let of_shared = added[if reversed { 1 } else { 2 }].clone();
+    (s, of_shared, added)
+}
+
+/// A diamond's shared package is one contribution reaching the receiving package by both routes
+/// (AR-635): Base's Order, through Shared and through Billing, gives Sales's merges the property C1
+/// finding once, naming Sales's id and Base's, with C5 naming both merges, in whichever order the
+/// merges are added, C5 naming them in the order of their ids. With Sales's merge of Billing undone
+/// Base still reaches Sales through Shared, and redone the findings are exactly those before. Saved
+/// and read back, the project answers them exactly as before, the sources unchanged.
+#[test]
+fn a_diamond_brings_its_shared_package_once_through_undo_redo_and_reopening() {
+    let (mut s, m, added) = diamond(false);
+    let page = findings(&mut s, &m, json!({}));
+    let named = |page: &Json| {
+        page["findings"].as_array().unwrap().iter().map(|f| (f["rule"].clone(), f["status"].clone(), f["paths"].clone())).collect::<Vec<_>>()
+    };
+    let id = json!(["Model::Sales::Order::id", "Model::Base::Order::id"]);
+    let both = json!(["Model::Sales → Model::Shared", "Model::Sales → Model::Billing"]);
+    let want = vec![(json!("merge.general.C5"), json!("violation"), both), (json!("merge.property.C1"), json!("violation"), id.clone())];
+    assert_eq!((&page["status"], named(&page)), (&json!("violations"), want.clone()), "{page}");
+    // Added the other way round, the merges take their ids in that order, and C5 names them so.
+    let unordered = |page: &Json| {
+        let each = named(page).into_iter().map(|(rule, status, paths)| {
+            let mut paths: Vec<String> = paths.as_array().unwrap().iter().map(ToString::to_string).collect();
+            paths.sort();
+            (rule, status, paths)
+        });
+        each.collect::<Vec<_>>()
+    };
+    let (mut other, m_other, _) = diamond(true);
+    assert_eq!(unordered(&findings(&mut other, &m_other, json!({}))), unordered(&page), "the merges added the other way round");
+    s.undo().unwrap();
+    assert!(!alive(&s, &added[3]), "Sales's merge of Billing undone");
+    let shared = (json!("merge.general.C5"), json!("violation"), json!(["Model::Sales → Model::Shared"]));
+    let c1 = (json!("merge.property.C1"), json!("violation"), id);
+    assert_eq!(named(&findings(&mut s, &m, json!({}))), [shared, c1], "still reached through Shared, C5 naming one merge");
+    s.redo().unwrap();
+    assert_eq!(findings(&mut s, &m, json!({})), page, "redone, exactly as before");
+    let before = snapshot(&s);
+    let mut reopened = reread(&s);
+    assert_eq!(findings(&mut reopened, &m, json!({})), page, "read back, exactly as before");
+    assert_eq!(snapshot(&reopened), before, "the sources unchanged");
 }
 
 /// The edit `cmd` with `p`, which must be refused about no parameter with nothing changed and no
