@@ -58,7 +58,7 @@ use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
 use crate::findings::{Finding, order};
-use crate::limits::{Budget, LimitReached, Resource};
+use crate::limits::{Budget, LimitReached};
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::merge::matching::MatchingError;
 use crate::merge::{Checked, Checking, Evaluation, Failed};
@@ -397,10 +397,7 @@ fn merge_violation(store: &Store, (key, rule): (&str, &'static str), route: &[Ob
 /// never stored unchecked, and the same merge reaches the limit again.
 fn resource_limit(key: &str, limit: LimitReached) -> CommandError {
     let LimitReached { resource, attempted, cap } = limit;
-    let what = match resource {
-        Resource::Depth => "levels of ownership or nesting",
-        Resource::Work => "units of rule work",
-    };
+    let what = resource.counted();
     let message = format!(
         "the merge rules could not all be checked: the check would reach {attempted} {what}, past its cap of {cap}; a merge is never stored unchecked, and trying again reaches the same cap"
     );
