@@ -3237,15 +3237,35 @@ fn the_effective_deadline_fails_a_pending_request_by_input_time() {
     }
 }
 
+/// What a test's resolver holds while anything holds it: `held`, which it lets go of when the
+/// resolver is dropped, and only then raises `signal`, so a wait for the resolver to be let go of
+/// is woken after it has been, never in between.
+struct Held {
+    held: Option<std::sync::Arc<()>>,
+    signal: std::sync::Arc<craft_testkit::deadline::Signal>,
+}
+
+impl Drop for Held {
+    /// Lets go of `held`, then raises the signal.
+    fn drop(&mut self) {
+        self.held.take();
+        self.signal.raise();
+    }
+}
+
 /// A resolver spinning until its cancel flag is set, on a real thread, raising `signal` as it
-/// starts and as it ends; `ended` is set when it has seen the flag.
+/// starts and as it ends; `ended` is set when it has seen the flag. The handle given holds one
+/// count for the test, and the resolver another until it is dropped (`Held`).
 fn spinning_worker(
     signal: &std::sync::Arc<craft_testkit::deadline::Signal>,
     ended: &std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> crate::effective::worker::Worker {
+) -> (crate::effective::worker::Worker, std::sync::Arc<()>) {
     use std::sync::atomic::Ordering;
     let (signal, ended) = (std::sync::Arc::clone(signal), std::sync::Arc::clone(ended));
-    crate::effective::worker::Worker::new(move |_, cancel| {
+    let handle = std::sync::Arc::new(());
+    let held = Held { held: Some(std::sync::Arc::clone(&handle)), signal: std::sync::Arc::clone(&signal) };
+    let worker = crate::effective::worker::Worker::new(move |_, cancel| {
+        let _held = &held;
         signal.raise();
         let started = std::time::Instant::now();
         while !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
@@ -3254,7 +3274,8 @@ fn spinning_worker(
         ended.store(cancel.load(Ordering::Relaxed), Ordering::SeqCst);
         signal.raise();
         Err(crate::effective::worker::Failure::Cancelled)
-    })
+    });
+    (worker, handle)
 }
 
 /// Cancelling a pending request sets its job's cancel flag, which the job sees on its thread, and
@@ -3266,7 +3287,7 @@ fn cancelling_an_effective_request_stops_its_job() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     let (signal, ended) = (Arc::new(craft_testkit::deadline::Signal::new()), Arc::new(AtomicBool::new(false)));
-    let mut w = spinning_worker(&signal, &ended);
+    let (mut w, _handle) = spinning_worker(&signal, &ended);
     let session = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
     let egui = egui::Context::default();
     let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
@@ -3287,14 +3308,16 @@ fn closing_the_project_leaves_no_effective_job() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     let (signal, ended) = (Arc::new(craft_testkit::deadline::Signal::new()), Arc::new(AtomicBool::new(false)));
-    let w = spinning_worker(&signal, &ended);
+    let (w, handle) = spinning_worker(&signal, &ended);
     let mut state = UmlState { effective: w, ..UmlState::default() };
     let session = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
     state.effective.request(&egui::Context::default(), worker_at(1, 1), session.doc(), Limits::DESIGN);
     craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to run", &signal, || state.effective.counts().running == 1);
     drop(state);
+    // The resolver raises the signal as it returns, before its job lets go of it: the wait reads
+    // that it has been let go of from `Held`, which raises the signal only after.
     craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to end", &signal, || {
-        ended.load(Ordering::SeqCst) && Arc::strong_count(&signal) == 1
+        ended.load(Ordering::SeqCst) && Arc::strong_count(&handle) == 1
     });
 }
 
