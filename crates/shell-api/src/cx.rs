@@ -46,6 +46,9 @@ pub struct Ctx<'a> {
     pub menu_bar: menu_bar::Hold<'a>,
     /// Whether a version shows, so that looking at it is all that is on.
     pub looking_only: bool,
+    /// The commit of the version shown, which a notation's work about what shows is keyed by;
+    /// none while the current work shows.
+    pub shown_commit: Option<&'a str>,
     /// What the shell is to carry out after the call returns, in this order.
     pub requests: Vec<Request>,
 }
@@ -62,6 +65,8 @@ pub struct CtxRef<'a> {
     pub notation_states: &'a NotationStates,
     /// Whether a version shows, so that looking at it is all that is on.
     pub looking_only: bool,
+    /// The commit of the version shown; none while the current work shows.
+    pub shown_commit: Option<&'a str>,
 }
 
 /// What the shell carries out for the context once the call that asked it has returned: the parts
@@ -93,6 +98,7 @@ impl Ctx<'_> {
             notation_uis: self.notation_uis,
             notation_states: self.notation_states,
             looking_only: self.looking_only,
+            shown_commit: self.shown_commit,
         }
     }
 }

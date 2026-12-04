@@ -15,7 +15,11 @@ narrow context (`archforge_shell_api::cx`), never the whole shell, and draws thr
 Every text it says goes through the catalogues; the rows only UML's screens name are its own, in
 `src/i18n/uml/<code>.tsv`, embedded, handed to the shell with the notation
 (`NotationUi::catalogues`), and checked at build time by the interfaces' row check
-(`build.rs`). Its modules are private: the app registers `UML`, and behind the `snapshot`
+(`build.rs`). Its modules are private but one, `effective`: a package's effective contents, resolved
+on one background worker per open project, which UML's state holds and parks with the project
+(`effective::worker::Worker`, on craft-host's job queue, keyed by the project's working revision or
+the commit of the version shown, with the design's 10-second deadline measured from egui's input
+time), for UML's view of them and the agents' requests. The app registers `UML`, and behind the `snapshot`
 feature `snapshot` lists what the app's screenshot tool (`apps/archforge/src/offscreen.rs`, with
 its sample builders in `apps/archforge/src/offscreen/uml_samples.rs`) and the app's tests (those
 across every catalogue and the ER and UML window tests) reach in them. The app is the only crate
@@ -32,9 +36,11 @@ for each area beside `main.rs`.
 
 **Layer.** 10, the notations' screens' layer: above the shell's interfaces (9), below the shell
 (11). It takes `archforge-uml` (7), UML's model, `archforge-shell-api` (9) and the crates below
-them: `archforge-diagram` (6), `archforge-core` (5), `archforge-mof` (4) and `archforge-engine`
-(3), with egui and serde_json. Behind its `snapshot` feature, never shipped, it also takes
-`archforge-notations` (8), whose store and session the sample builders make the sample model on.
+them: `archforge-notations` (8), which copies the model for the effective-result worker and rebuilds
+it on the worker's thread, and on whose store and session the sample builders make the sample model,
+`archforge-diagram` (6), `archforge-core` (5), `archforge-mof` (4) and `archforge-engine`
+(3), with egui, serde_json and craft-host (`queue::JobQueue`, the worker's queue, without its `ui`
+feature).
 Builds for the portable target; holds no process or network code (the gate's `layers` step scans
 it as it scans the shell). The same step's notation rules (`xtask/src/notation_rules.rs`) let it
 link `archforge-uml`, its own model crate, and no other notation's crate (rules 1 and 2), and
@@ -46,6 +52,8 @@ refuse UML's model crate without this screens crate or this crate without its mo
 | Item | Signature |
 |---|---|
 | `UML` | `pub const UML: ScreensPart`: UML's screens part, its `NotationUi` with the UML structure diagram's kind, which the app registers (`static SCREENS: ScreensRegistry = ScreensRegistry::new(&[ER, UML])`) |
+| `effective::{shown, request, poll}` | `pub fn shown(cx: &CtxRef) -> Option<(Uuid, Inspected)>`: what the project shows, its model root's UUID and its working revision or the commit of the version shown (`Ctx::shown_commit`); `pub fn request(cx: &mut Ctx, egui: &egui::Context, package: Uuid) -> Option<u64>`: the effective contents of `package` asked of UML's worker as the project shows them, within `Limits::DESIGN`; `pub fn poll(cx: &mut Ctx, egui: &egui::Context)`: the worker's answers taken and its deadline checked, each frame they are read in |
+| `effective::worker::{Worker, Job, Failure, Answer, Progress, resolve_frozen}` | one project's worker: `Worker::new(resolve)` (a thread per lane run, which starts with the first request), `Worker::on(resolve, jobs, refused)` (a test's jobs), `request(egui, context, store, limits) -> u64` (the model copied by `freeze_within`; the same context pending gives its request, any other is dropped and its job cancelled), `cancel(request) -> bool`, `poll(egui, project, inspected)` (an answer published only for the request still wanted and its context as the project shows it; the deadline from egui's input time, a repaint asked for by then while pending), `progress(request) -> Progress` (`Pending`, `Ready`, `Failed`, `Unknown`), `pending`, `counts`; dropping it cancels its job. `Failure`: `Limit`, `Resolve`, `DeadlineExceeded`, `Cancelled`, `Expired`, `Unavailable`. `resolve_frozen(notations, job, cancel)`: the store rebuilt from the copy (`Notations::store_from_frozen`), then UML's resolver, on one cancellable budget |
 | `snapshot::{uml_ui, uml_state, uml_classifier, uml_panel, uml_inline, uml_relate, uml_nary, uml_sets, uml_constraints, uml_qualifiers, uml_templates, uml_bindings, uml_nesting, uml_profiles, uml_stereotypes, uml_package, uml_package_nav, uml_nav_route, icons}` | feature `snapshot`: the items of UML's modules the app's screenshot tool and the app's tests reach, each under its module's name: the sample builders over the narrow context (`uml_ui::open_sample`, `put_payment_kinds`, `uml_profiles::put_profiles` and the rest), UML's state and menus, the editors they open and the items their tests name |
 | `snapshot::word_lists` | feature `snapshot`: `pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)>`: every word a module hands `tr` through a table rather than as a literal, each list with the name of its module (`src/<name>.rs`), for the app's tests across every catalogue |
 

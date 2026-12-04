@@ -24,6 +24,7 @@ impl Shell {
             frames: self.frames,
             menu_bar: self.menu_bar.hold(),
             looking_only,
+            shown_commit: self.viewing.as_deref().map(crate::viewing::Viewing::commit),
             requests: Vec::new(),
         };
         let out = f(&mut cx);
@@ -40,6 +41,7 @@ impl Shell {
             notation_uis: self.notation_uis,
             notation_states: &self.notation_states,
             looking_only: self.looking_only(),
+            shown_commit: self.viewing(),
         }
     }
 

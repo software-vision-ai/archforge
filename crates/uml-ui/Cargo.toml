@@ -12,7 +12,7 @@ publish = false
 # What the app's screenshot tool, its catalogue tests and its window tests reach in UML's screens
 # (`archforge_uml_ui::snapshot`): the sample builders, the word lists and the items they name;
 # never shipped.
-snapshot = ["dep:archforge-notations"]
+snapshot = []
 
 [dependencies]
 # The names, skills and comments of the elements UML's screens show.
@@ -22,21 +22,24 @@ archforge-diagram.workspace = true
 # The refusals and reasons UML's screens say, and the session they run commands on.
 archforge-engine.workspace = true
 archforge-mof.workspace = true
-# The sample model the builders make for the screenshots and the tests, with the feature `snapshot` only.
-archforge-notations = { workspace = true, optional = true }
+# The model copy the effective-result worker takes and rebuilds (`freeze_within`,
+# `store_from_frozen`), and the sample model the builders make for the screenshots and the tests.
+archforge-notations.workspace = true
 archforge-shell-api.workspace = true
 archforge-uml.workspace = true
+# The queue the effective-result worker runs its jobs on (`queue::JobQueue`, `Jobs`, `Wake`).
+craft-host.workspace = true
 egui.workspace = true
 # The parameters of the commands UML's screens run.
 serde_json.workspace = true
 
 [dev-dependencies]
-# A project's session for the tests (`new_project_session`).
-archforge-notations.workspace = true
 # The test context the screens' tests run against without the shell (ADR 0005).
 archforge-shell-api = { workspace = true, features = ["testing"] }
 # The harness the test context draws a screen in, which the tests drive.
 egui_kittest.workspace = true
+# A bounded wait for what the effective-result worker's thread makes true (`deadline::wait_until`).
+craft-testkit.workspace = true
 
 [lints]
 workspace = true

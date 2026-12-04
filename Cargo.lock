@@ -527,6 +527,8 @@ dependencies = [
  "archforge-notations",
  "archforge-shell-api",
  "archforge-uml",
+ "craft-host",
+ "craft-testkit",
  "egui",
  "egui_kittest",
  "serde_json",
