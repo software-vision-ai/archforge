@@ -31,9 +31,9 @@
 //!
 //! The walk is an iterative worklist, breadth first, each holder's elements in UUID order, so the
 //! result is the same in whatever order the model stores them. An element entered past the depth
-//! limit fails the request, and each element read, each level of a path, each step of the imports
-//! and each imported member spends a unit of the request's budget, which also stops it when it is
-//! cancelled. Nothing in the store is changed.
+//! limit fails the request, and each element read, each level of a path, each step of the imports,
+//! each imported member and each contribution spends a unit of the request's budget, which also
+//! stops it when it is cancelled. Nothing in the store is changed.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -155,23 +155,31 @@ impl Build<'_> {
         while let Some(holder) = self.work.pop_front() {
             for (uuid, element, class) in held(self.store, &holder, budget)? {
                 let own = name(self.store, element)?;
-                self.add(&holder, (uuid, element, class), [own].into_iter().filter(|n| !n.is_empty()).collect())?;
+                self.add(&holder, (uuid, element, class), [own].into_iter().filter(|n| !n.is_empty()).collect(), budget)?;
             }
         }
         Ok(())
     }
 
     /// Adds the record of `element`, with `names`, under `holder`, with one contribution for each
-    /// import its holder's records enter by and end of its routes, one with no route for the package's own, and
+    /// import its holder's records enter by and end of its routes, one with no route for the package's own, a unit
+    /// of `budget` each, and
     /// queues it to be entered when it is a namespace: a nested package is a scope of its own, one
     /// record, its contents not the package's.
-    fn add(&mut self, holder: &Holder, (uuid, element, class): (Uuid, Obj, ClassId), names: Box<[Box<str>]>) -> Result<(), ResolveError> {
+    fn add(
+        &mut self,
+        holder: &Holder,
+        (uuid, element, class): (Uuid, Obj, ClassId),
+        names: Box<[Box<str>]>,
+        budget: &mut Budget<'_>,
+    ) -> Result<(), ResolveError> {
         let store = self.store;
         let role = role(store, holder.class, class);
         let key = Arc::new(LocalKey::new(role, class, holder.key.clone(), [uuid]));
         let own: Box<str> = format!("{}::{}", holder.path, shown(store, element)?).into();
         let entry = &holder.entry;
         for &(route, package) in &entry.sources {
+            budget.tick(1)?;
             let source = SourceRef { source: uuid, package, inspected: self.ctx.inspected.clone(), route, path: own.clone() };
             self.result.provenance.contributions.push(Contribution { result: Arc::clone(&key), source });
         }
@@ -231,7 +239,7 @@ impl Build<'_> {
             // Held by the receiving package, at the path of the element's real owner.
             let holder =
                 Holder { element: package, class: PACKAGE, key: None, path, level: 0, entry: Arc::new(Entry { origins: imported, sources }) };
-            self.add(&holder, (*identity, element, class), found.names_of_member(*identity).into())?;
+            self.add(&holder, (*identity, element, class), found.names_of_member(*identity).into(), budget)?;
         }
         Ok(())
     }

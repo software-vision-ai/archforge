@@ -14,7 +14,8 @@
 //! nothing on; a cycle that converges and one without a stable answer, which fails with no result;
 //! a cancel in the import pass; two aliases of one identity, both names of one record; a chain
 //! C→B→A whose sources page the whole route, and a diamond keeping each edge once; a source paging
-//! only the edges that carry it.
+//! only the edges that carry it; a private import carrying nothing onward, a route back to the
+//! package resolved being none, and a budget unit for each contribution.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -285,8 +286,8 @@ fn wide(count: u8) -> Store {
     st
 }
 
-/// Resolving spends a unit for each level of the package's path and each element read, and the
-/// import pass one for each member it reads again as a candidate; a budget with exactly that much
+/// Resolving spends a unit for each level of the package's path, each element read and each
+/// contribution recorded, and the import pass one for each member it reads again as a candidate; a budget with exactly that much
 /// succeeds, one unit less fails naming the work, the units attempted and the cap, and a cancelled
 /// request stops as cancelled, which is no limit.
 #[test]
@@ -294,15 +295,15 @@ fn the_budget_at_its_cap_and_a_cancel_are_reported() {
     let st = wide(255);
     let mut budget = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    assert_eq!(budget.spent(), 511, "the path's one level, 255 elements and 255 candidates");
+    assert_eq!(budget.spent(), 766, "the path's one level, 255 elements, their 255 contributions and 255 candidates");
     let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
-    let exact = Limits { work: 511, ..Limits::DESIGN };
+    let exact = Limits { work: 766, ..Limits::DESIGN };
     let mut budget = Budget::cancellable(&exact, &idle);
     assert!(resolve(&st, &at(1), &exact, &mut budget).is_ok());
-    assert_eq!(budget.spent(), 511);
-    let short = Limits { work: 510, ..Limits::DESIGN };
+    assert_eq!(budget.spent(), 766);
+    let short = Limits { work: 765, ..Limits::DESIGN };
     let refused = resolve(&st, &at(1), &short, &mut Budget::cancellable(&short, &idle));
-    assert_eq!(refused, Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: 511, cap: 510 }))));
+    assert_eq!(refused, Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: 766, cap: 765 }))));
     let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
@@ -403,8 +404,9 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     let mut budget = Budget::new();
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
     // Sales's path; its import, Shared's two members and their two offers; each imported member's
-    // one edge, the two members; Shared's path and Money's attribute.
-    assert_eq!(budget.spent(), 12);
+    // one edge, the two members; Shared's path, Money's contribution, its attribute read and the
+    // attribute's contribution.
+    assert_eq!(budget.spent(), 14);
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(
@@ -502,8 +504,14 @@ fn a_converging_cycle_resolves_and_a_conflicting_one_fails_whole() {
     }
     let in_a = of(&st, 1);
     assert_eq!(names(&in_a.elements), ["Order"]);
-    let round = [edge(20, 1, 3), edge(21, 1, 2), edge(22, 2, 1)];
-    assert_eq!((&in_a.provenance.routes, &of(&st, 2).provenance.routes), (&round.to_vec(), &round.to_vec()), "once round the cycle");
+    // A route back to the package resolved is no route: A's Order does not come by A→B→A.
+    assert_eq!(in_a.provenance.routes, [edge(20, 1, 3), edge(21, 1, 2)]);
+    let by_route = |r: &EffectiveResult| r.provenance.contributions.iter().map(|c| (c.source.route, c.source.package)).collect::<Vec<_>>();
+    assert_eq!(by_route(&in_a), [(Some(id(20)), id(3))], "no contribution by a route that returns to A");
+    let in_b = of(&st, 2);
+    assert_eq!((in_b.provenance.routes.as_slice(), by_route(&in_b)), ([edge(20, 1, 3), edge(22, 2, 1)].as_slice(), vec![(Some(id(22)), id(3))]));
+    let paged = pages::sources(&in_a, 7, &in_a.elements[0].key, None, 100, &mut Budget::new()).unwrap();
+    assert_eq!(paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>(), [vec![id(20)]]);
     let d = package_in(&mut st, 4, "D");
     class_in(&mut st, 11, "Order", d, true);
     import(&mut st, 23, b, d, true);
@@ -633,4 +641,21 @@ fn a_source_pages_only_the_edges_that_carry_it() {
     let mut bare = result.clone();
     bare.provenance.carriers.clear();
     assert_eq!(result.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Box<[usize]>)>() + 6 * size_of::<usize>());
+}
+
+/// B imports A's X under a public alias P and a private alias Q, and C imports B: X reaches C only
+/// through the public one, so the private import is no edge of C's result and no route of X's.
+#[test]
+fn a_private_import_carries_nothing_onward() {
+    let mut st = store(15_000);
+    let [c, b, a] = [(1, "C"), (2, "B"), (3, "A")].map(|(n, name)| package_in(&mut st, n, name));
+    let x = class_in(&mut st, 10, "X", a, true);
+    alias(&mut st, 20, b, x, "P", true);
+    alias(&mut st, 21, b, x, "Q", false);
+    import(&mut st, 22, c, b, true);
+    let result = of(&st, 1);
+    let public = RouteEdge { relationship: id(20), kind: RouteKind::Import, from: id(2), to: id(10) };
+    assert_eq!(result.provenance.routes, [public, edge(22, 1, 2)]);
+    let paged = pages::sources(&result, 7, &result.elements[0].key, None, 100, &mut Budget::new()).unwrap();
+    assert_eq!(paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>(), [vec![id(22), id(20)]]);
 }

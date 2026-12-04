@@ -574,7 +574,8 @@ pub fn members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Mem
 /// Where an admitted imported identity comes from: every import edge that carries it to its
 /// namespace, from the namespace's own imports on, each once, and where its routes end, for each
 /// of the namespace's imports it enters by: at each package that owns it, or, by an element
-/// import, at the identity itself. A route through a cycle is followed once round.
+/// import, at the identity itself. Beyond the namespace's own imports only public ones carry it,
+/// a route through a cycle is followed once round, and none returns to the namespace.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reach {
     pub edges: Box<[ImportRoute]>,
@@ -587,6 +588,7 @@ pub struct Reach {
 /// for sure, at one unit of `budget` an edge. No package is resolved again.
 pub fn members_reached(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<(Members, BTreeMap<Uuid, Reach>), CandidatesError> {
     let (found, done) = members_and_passed(store, namespace, budget)?;
+    let receiver = store.uuid(namespace)?;
     let mut reached = BTreeMap::new();
     for candidate in found.admitted.iter().filter(|c| c.origin != Origin::Owned) {
         let (mut edges, mut ends) = (BTreeSet::new(), BTreeSet::new());
@@ -594,7 +596,9 @@ pub fn members_reached(store: &Store, namespace: Obj, budget: &mut Budget) -> Re
             let (mut todo, mut seen) = (vec![(*first, candidate.origin == Origin::Explicit)], BTreeSet::new());
             while let Some((route, explicit)) = todo.pop() {
                 budget.tick(1)?;
-                if !seen.insert(route.relationship) {
+                // A route back to the namespace is none of its routes: a source's path passes no
+                // package twice.
+                if route.to == receiver || !seen.insert(route.relationship) {
                     continue;
                 }
                 edges.insert(route);
@@ -609,7 +613,9 @@ pub fn members_reached(store: &Store, namespace: Obj, budget: &mut Budget) -> Re
                 if held.origin == Origin::Owned {
                     ends.insert((first.relationship, route.to));
                 }
-                todo.extend(held.routes.iter().map(|r| (*r, held.origin == Origin::Explicit)));
+                // A package passes a member on only by its public routes (UML-I2): a private import
+                // carries nothing onward, whether or not the identity is public by another.
+                todo.extend(held.routes.iter().filter(|r| r.public).map(|r| (*r, held.origin == Origin::Explicit)));
             }
         }
         reached.insert(candidate.identity, Reach { edges: edges.into_iter().collect(), ends: ends.into_iter().collect() });
