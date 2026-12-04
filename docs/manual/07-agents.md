@@ -976,6 +976,41 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `element_remove` of a package removes, in the same step, the merges it holds and the merges
   of it, and those of every package it takes along, never moving an end onto another package; a
   package a removed package hands up keeps its merges. `relationships` counts them.
+- **A package's effective contents**: what a package holds once its imports are taken in, its own
+  elements and members, the imported ones, and the sources each comes from, is worked out in the
+  background, as the window does it, so it is asked for, followed and cancelled rather than read
+  at once. These are control-channel methods of UML's, `uml.package.effective.request`,
+  `uml.package.effective.status` and `uml.package.effective.cancel`, each an MCP tool of the same
+  name (`uml_package_effective_request`, `uml_package_effective_status`,
+  `uml_package_effective_cancel`) and reachable with `call_app` and `archforge-cli app`. None of
+  them changes anything, so a read-only session, a Chat conversation without Allow changes and a
+  version in view may call them. `uml_package_effective_request` takes the package's id as
+  `package` and answers at once with the request's number as `request`, its `context` (the
+  project's and the package's ids, and the `history` and `revision` of the work, or the `version`
+  shown, as its commit, while one shows: the request is about what the window shows) and its
+  `state`: `pending` while the work runs, never an empty result; `ready` when the project already
+  holds the result; or `failed`. Ask `uml_package_effective_status` with that `request` until it is
+  `ready` or `failed`. Ready, it gives the receiving package's `path`, the result's `status`
+  (`notChecked` for now), its `counts` (`elements`, `members`, `relationships`, `findings`,
+  `sources`) and `pages`, the handles of the first pages of its `members` and `findings`, which the
+  pages, not offered yet, will take. Failed, it gives a `reason`, one word in every language, and a `message`:
+  `resourceLimit` (the work would pass one of its caps, and asking again unchanged reaches it
+  again), `deadlineExceeded` (it was unfinished after 10 seconds; asking again may finish),
+  `cancelled`, `unresolvedNamespaceResolution` (the imports the package reaches give some of its
+  members no one stable answer, so it has no effective contents) or `expiredResult` (the window
+  came to show another revision or version before it was ready; ask again). The 10 seconds count
+  on, and the work stops at them, whether or not anything asks. `uml_package_effective_cancel`
+  stops a request while it is pending, which then reads `failed` with `cancelled`; it changes no
+  model, revision or undo history, and one already answered stays as it was. The project works on
+  one request at a time: a new one for another package, or the window asking for its own view,
+  takes the place of the one pending. A `status` or `cancel` of a request the project no longer
+  holds (never made there, replaced by a later one, or from before the project was replaced, as a
+  branch switch replaces it) is refused, the message starting `expiredResult:`; ask again. Given
+  `request` as well as `package`, `uml_package_effective_request` answers that earlier request as
+  it stands, starting nothing again, while the project holds it for that package as the window
+  shows it now, and refuses it as `expiredResult` otherwise. A `package` that is no package of the
+  model shown is refused under `package`, and a parameter it does not take is refused naming those
+  it takes.
 - **Converting a relationship, previewed**: `uml_relationship_convert_preview` says what
   converting the ordinary dependency, package import or package merge `relationship` to
   `target_kind`, `dependency`, `package_import` or `package_merge`, would do, and changes nothing:
