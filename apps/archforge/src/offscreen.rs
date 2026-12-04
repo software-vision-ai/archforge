@@ -146,6 +146,10 @@ screens! {
     /// The same with Lost selected (396-K): its card and Foreign's badged, and Properties' Default
     /// diagram offering Choose… and New diagram under it, the problem listed under Problems.
     "workspace-package-default-fix" => WorkspacePackageDefaultFix,
+    /// A project whose stored merges close a cycle, Sales merging Shared and Shared merging Sales
+    /// back, opened on Shared details: the invalid-model banner with the cycle's two merges
+    /// (AR-632).
+    "workspace-invalid-model" => WorkspaceInvalidModel,
     /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
     /// open, and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
@@ -938,6 +942,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             session.execute("view.select", &serde_json::json!({ "ids": [lost] })).map_err(|e| format!("view.select: {e:?}"))?;
             shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
         }
+    }
+    if screen == Screen::WorkspaceInvalidModel {
+        testing::adopt_project(&mut shell);
+        sample_invalid_model(&mut shell)?;
     }
     if screen == Screen::WorkspacePackageTop {
         testing::adopt_project(&mut shell);
@@ -2292,6 +2300,55 @@ fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     run(session, "diagram.place", json!({ "diagram": top, "element": invoice, "x": 600, "y": 60, "width": 140, "height": 100 }))?;
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// Sales and Shared, each holding Order with the attribute id : Integer, and Shared's diagram Shared
+/// details showing its Order; Sales merges Shared, and Shared merges Sales back, stored as a project
+/// from an earlier version or edited by hand may hold it, which no edit makes (AR-632). The project
+/// is opened again from that model, as a project so stored opens, on Shared details.
+fn sample_invalid_model(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let mut packages = Vec::new();
+    for name in ["Sales", "Shared"] {
+        let p = run(session, "uml.package.add", json!({ "name": name }))?;
+        let order = run(session, "uml.class.add", json!({ "package": p, "name": "Order" }))?;
+        run(session, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer" }))?;
+        packages.push((p, order));
+    }
+    let [(sales, _), (shared, order)] = &packages[..] else { return Err("the sample's packages".into()) };
+    let d = run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shared, "name": "Shared details" }))?;
+    run(session, "diagram.place", json!({ "diagram": d, "element": order, "x": 80, "y": 120 }))?;
+    let at = session.token();
+    let revision = json!({ "history": at.history, "revision": at.revision });
+    run(session, "uml.package-merge.add", json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision }))?;
+    run(session, "view.select", json!({ "ids": [] }))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [0xee; 10])))?;
+    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).map_err(|e| e.to_string())?;
+    let obj = |st: &archforge_mof::Store, id: &str| archforge_mof::Uuid::parse(id).and_then(|u| st.by_uuid(u)).ok_or("the sample's ids");
+    let back = st.create(archforge_uml::PACKAGE_MERGE).map_err(|e| e.to_string())?;
+    st.set(back, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(obj(&st, sales)?)).map_err(|e| e.to_string())?;
+    st.push(obj(&st, shared)?, archforge_uml::package::PACKAGE_MERGE, archforge_mof::Value::Ref(back)).map_err(|e| e.to_string())?;
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).map_err(|e| e.to_string())?;
+    let d = archforge_mof::Uuid::parse(&d).ok_or("the diagram's id")?;
+    shell.close_project();
+    shell.open_project(archforge_ui_egui::Opened {
+        name: "Commerce platform".into(),
+        path: "/Users/robin/Documents/Archforge/Commerce platform.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    testing::adopt_project(shell);
+    archforge_ui_egui::canvas::open(shell, d);
     shell.canvas.fit_pending = true;
     Ok(())
 }

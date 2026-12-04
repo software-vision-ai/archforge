@@ -1002,6 +1002,8 @@ str		Viewing an earlier version · Read only	Viewing an earlier version · Read 
 str		Back to current work	Back to current work
 str		Back to current work to chat	Back to current work to chat
 str		Viewing the version of {date} · Read only	Viewing the version of {date} · Read only
+str		Invalid model · {found} Authored contents remain available.	Invalid model · {found} Authored contents remain available.
+plural		… and {n} more finding	… and {n} more finding|… and {n} more findings
 str		Older version	Older version
 str		Newer version	Newer version
 str		No older version	No older version

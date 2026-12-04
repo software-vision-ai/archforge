@@ -1212,6 +1212,12 @@ impl NotationUi for UmlUi {
         }
     }
 
+    /// The stored merges that break a merge rule about their two packages alone, each on the merge
+    /// itself ([`crate::uml_said::invalid_stored`]).
+    fn invalid_stored(&self, store: &Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
+        crate::uml_said::invalid_stored(store)
+    }
+
     /// A member's problems show on its classifier, a literal's on its enumeration.
     fn problem_holder(&self, store: &Store, o: Obj) -> Obj {
         owner_of(store, o).unwrap_or(o)

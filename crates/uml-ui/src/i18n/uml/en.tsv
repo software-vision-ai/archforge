@@ -60,6 +60,11 @@ str		The chosen relationship does not join these two elements, or no longer does
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.
 plural		… and {n} more package	… and {n} more package|… and {n} more packages
+str		Merge cycle found.	Merge cycle found.
+str		Merge of nested packages found.	Merge of nested packages found.
+str		Merge cycle: {route}. Remove one merge to resolve this finding.	Merge cycle: {route}. Remove one merge to resolve this finding.
+str		{receiving} merges {merged}, which holds it. Remove this merge to resolve this finding.	{receiving} merges {merged}, which holds it. Remove this merge to resolve this finding.
+str		{receiving} merges {merged}, which it holds. Remove this merge to resolve this finding.	{receiving} merges {merged}, which it holds. Remove this merge to resolve this finding.
 str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.
 str		The package merge rules could not all be checked: what they read is nested more than {cap} levels deep. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.	The package merge rules could not all be checked: what they read is nested more than {cap} levels deep. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.

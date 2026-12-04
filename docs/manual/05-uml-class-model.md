@@ -762,6 +762,22 @@ selected cards at once, and one Undo puts them all back.
 
 <!-- picture: workspace-package-parent light | Properties for the package Sales: its Parent package menu lists the root and Billing -->
 
+### A model that opens with broken merges
+
+No edit can make a package merge itself, directly or through other packages, or merge a package that
+holds it or that it holds. A project from an earlier version, or one edited by hand, may still hold
+such merges. It opens as it was saved, nothing deleted or repaired, and a banner over the diagram
+says so: *Invalid model · Merge cycle found. Authored contents remain available.*, or *Merge of
+nested packages found.* when a package merges one it holds or that holds it. Under it the banner
+lists the first three merges at fault, such as *Merge cycle: Commerce platform::Sales → Commerce
+platform::Shared → Commerce platform::Sales. Remove one merge to resolve this finding.*, and says how
+many more there are. Click one, or reach it with Tab and press Enter, to select that merge. Remove
+the merges at fault and the banner goes; it shows only for these merges, while a merge rule about
+what the packages hold lists its findings under **Problems**. Looking at such a version in
+**Versions** shows the same banner.
+
+<!-- picture: workspace-invalid-model light | Shared details open in a project whose packages Sales and Shared merge each other: the banner says Invalid model · Merge cycle found. Authored contents remain available., and lists the two merges of the cycle by their routes -->
+
 ## Going further
 
 Steps 1 to 12 cover what most class models need. Each section below adds one more idea, for when

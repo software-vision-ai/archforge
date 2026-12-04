@@ -4,11 +4,11 @@
 //! dropped on another runs, its renames, what a removal takes with it and what is said of it, what
 //! Delete and a chord of its own on the canvas do to its selected elements, what it draws over the
 //! canvas whatever diagram shows and what a problem badge that offers a way out does, its entries in
-//! the project search, its problems, the heading and the body of Properties for its elements and
-//! which share a page, what of its own Properties ends as the selection moves on and the panel it
-//! draws there in place of the selection's, its commands' refusals in the user's words, the words
-//! for the kinds of its elements and Chat's counts of them, and the limits of their names and
-//! descriptions; `NotationState` is what its own editors, menus and drawings keep between frames,
+//! the project search, its problems, what makes a model invalid as stored, the heading and the body
+//! of Properties for its elements and which share a page, what of its own Properties ends as the
+//! selection moves on and the panel it draws there in place of the selection's, its commands'
+//! refusals in the user's words, the words for the kinds of its elements and Chat's counts of them,
+//! and the limits of their names and descriptions; `NotationState` is what its own editors, menus and drawings keep between frames,
 //! `NotationStates` the shell's one of each, and the free functions ask the notations the shell
 //! registered (`of`, the limits, `label`, what a removal says). The shells (the tree, the filter,
 //! the scroll, the search list, the sections, the fields, the editors) stay shared; each answer is
@@ -16,11 +16,11 @@
 //!
 //! The data types: what `+` in Models adds, what an addition gives back, what New inside ▸ offers,
 //! a row of the Models tree and what a notation's rows are made with (the filter, the rows opened,
-//! the skills by subject), a project search entry, a problem, Properties' words and the selection
-//! they describe, what Chat counts an element as, what is said of a removal, an overlay's layer and
-//! the canvas it is drawn over, a Properties editor's card and where it edits, and a menu of the
-//! shell's one open-menu slot (`archforge_ui_egui::notation_ui`, `explorer`, `problems` and
-//! `panels` re-export them under their old paths).
+//! the skills by subject), a project search entry, a problem, what makes a model invalid as stored,
+//! Properties' words and the selection they describe, what Chat counts an element as, what is said
+//! of a removal, an overlay's layer and the canvas it is drawn over, a Properties editor's card and
+//! where it edits, and a menu of the shell's one open-menu slot (`archforge_ui_egui::notation_ui`,
+//! `explorer`, `problems` and `panels` re-export them under their old paths).
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -271,6 +271,17 @@ pub struct Problem {
     pub text: String,
 }
 
+/// What makes a model invalid as stored, as one notation finds it in the model now (AR-632): what
+/// it found in a few words, as the banner says it after "Invalid model ·"; its first findings,
+/// each on the element it comes from, the one the user would fix it on, in the user's words; and
+/// how many there are in all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invalid {
+    pub found: String,
+    pub findings: Vec<Problem>,
+    pub total: usize,
+}
+
 /// A Properties editor's card, which `reveal` brings into view: several can be open at once, and
 /// each card answers only for its own editor. It is named by the metamodel of the notation whose
 /// editor it is and the card's own name there, so two notations' cards never meet.
@@ -465,6 +476,13 @@ pub trait NotationUi: Sync {
     fn problem_holder(&self, store: &Store, obj: Obj) -> Obj {
         let _ = store;
         obj
+    }
+    /// What of its rules no edit can break `store` breaks now ([`Invalid`]), asked once a revision
+    /// while the session was opened on a model invalid as stored (`Session::invalid`), so the banner
+    /// goes when the last one is put right; none when it breaks none, and by default.
+    fn invalid_stored(&self, store: &Store) -> Option<Invalid> {
+        let _ = store;
+        None
     }
 
     // Properties.

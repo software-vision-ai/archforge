@@ -1003,6 +1003,8 @@ str		Viewing an earlier version · Read only	Eine frühere Version wird angezeig
 str		Back to current work	Zurück zur aktuellen Arbeit
 str		Back to current work to chat	Zurück zur aktuellen Arbeit, um zu chatten
 str		Viewing the version of {date} · Read only	Version vom {date} wird angezeigt · Schreibgeschützt
+str		Invalid model · {found} Authored contents remain available.	Ungültiges Modell · {found} Die erstellten Inhalte bleiben verfügbar.
+plural		… and {n} more finding	… und {n} weiterer Befund|… und {n} weitere Befunde
 str		Older version	Ältere Version
 str		Newer version	Neuere Version
 str		No older version	Keine ältere Version

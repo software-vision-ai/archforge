@@ -1003,6 +1003,8 @@ str		Viewing an earlier version · Read only	正在查看较早的版本 · 只�
 str		Back to current work	返回当前工作
 str		Back to current work to chat	返回当前工作以进行聊天
 str		Viewing the version of {date} · Read only	正在查看 {date} 的版本 · 只读
+str		Invalid model · {found} Authored contents remain available.	模型无效 · {found} 已创建的内容仍可使用。
+plural		… and {n} more finding	… 另外 {n} 项发现
 str		Older version	较旧的版本
 str		Newer version	较新的版本
 str		No older version	没有更旧的版本

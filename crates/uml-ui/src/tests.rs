@@ -854,6 +854,67 @@ fn a_cursor_that_never_ends_is_stopped_and_the_list_is_said_partial() {
     set_language("en");
 }
 
+/// AR-632: a model whose stored merges break a merge rule about their two packages alone is invalid
+/// as stored, in the chosen language: what was found, a cycle of merges or a merge of nested
+/// packages, and each such merge on itself, by its route or its two packages and the way to resolve
+/// it. A model whose merges break none is not.
+#[test]
+fn the_merges_of_a_model_invalid_as_stored_are_said_in_the_chosen_language() {
+    use serde_json::json;
+    let tc = &mut context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(tc, "uml.package.add", json!({ "name": n })));
+    let orders = id(tc, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let at = tc.session.as_ref().unwrap().token();
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+    let first = id(tc, "uml.package-merge.add", p);
+    let doc = tc.session.as_ref().unwrap().doc();
+    assert_eq!(UmlUi.invalid_stored(doc), None, "merges that break none");
+    let notations = &archforge_notations::NOTATIONS;
+    let (tables, junctions) = notations.storage();
+    let rows = archforge_mof::rows::snapshot(doc, &tables, &junctions).unwrap();
+    // The model with stored merges no edit makes, each `(receiving, merged)`, given back with them.
+    let stored = |merges: &[(&str, &str)]| {
+        let later = std::sync::atomic::AtomicU64::new(1);
+        let ids = move || Uuid::v7(1_761_670_900_000 + later.fetch_add(1, std::sync::atomic::Ordering::Relaxed), [9; 10]);
+        let mut st = notations.store(Box::new(ids)).unwrap();
+        archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+        let obj = |st: &archforge_mof::Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+        let made: Vec<archforge_mof::Obj> = merges
+            .iter()
+            .map(|(receiving, merged)| {
+                let m = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+                st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(obj(&st, merged))).unwrap();
+                st.push(obj(&st, receiving), archforge_uml::package::PACKAGE_MERGE, archforge_mof::Value::Ref(m)).unwrap();
+                m
+            })
+            .collect();
+        let first = obj(&st, &first);
+        (st, first, made)
+    };
+    set_language("de");
+    let root = "Commerce platform";
+    let remove = "Entfernen Sie eine Verschmelzung, um diesen Befund zu beheben.";
+    let this = "Entfernen Sie diese Verschmelzung, um diesen Befund zu beheben.";
+    let (st, first, made) = stored(&[(&shared, &sales), (&orders, &sales)]);
+    let found = UmlUi.invalid_stored(&st).unwrap();
+    assert_eq!(found.found, "Kreis von Verschmelzungen gefunden. Verschmelzung verschachtelter Pakete gefunden.");
+    assert_eq!(found.total, 3);
+    let said: std::collections::BTreeSet<(archforge_mof::Obj, String)> = found.findings.into_iter().map(|f| (f.element, f.text)).collect();
+    let want = [
+        (first, format!("Kreis von Verschmelzungen: {root}::Sales → {root}::Shared → {root}::Sales. {remove}")),
+        (made[0], format!("Kreis von Verschmelzungen: {root}::Shared → {root}::Sales → {root}::Shared. {remove}")),
+        (made[1], format!("{root}::Sales::Orders verschmilzt {root}::Sales, das es enthält. {this}")),
+    ];
+    assert_eq!(said, want.into_iter().collect(), "each on its merge");
+    let (st, _, made) = stored(&[(&sales, &orders)]);
+    let found = UmlUi.invalid_stored(&st).unwrap();
+    assert_eq!((found.found.as_str(), found.total), ("Verschmelzung verschachtelter Pakete gefunden.", 1), "no cycle");
+    let held = format!("{root}::Sales verschmilzt {root}::Sales::Orders, das in ihm liegt. {this}");
+    assert_eq!(found.findings, [archforge_shell_api::notation_ui::Problem { element: made[0], text: held }]);
+    set_language("en");
+}
+
 /// A merge check that reached its depth or work limit is said in the chosen language with the cap,
 /// and that trying again reaches it as well (AR-627); a limit no sentence names is left to the
 /// engine's sentence.

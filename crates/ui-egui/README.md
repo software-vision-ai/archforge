@@ -84,7 +84,7 @@ expression of a computed column, collation under More), then its keys, checks, i
 and problems; a table's keys with the key editor — name, the columns in key
 order, Add a column, Nulls distinct; a table's check constraints (name, expression) and indexes
 (name, Unique, the columns in index order with a direction button and a nulls order from the row's
-menu, an expression typed in place, Where and Method under More) with their editors; `problems`: those problems by element, badged on the canvas), the right rail between the
+menu, an expression typed in place, Where and Method under More) with their editors; `problems`: those problems by element, badged on the canvas; `invalid_model`: the banner over the centre while the session was opened on a model invalid as stored and the model still breaks what made it so, what each notation finds (`NotationUi::invalid_stored`) asked once a revision, the first three findings each going to the element it comes from, keyboard reachable, in the band the version shown's banner draws too (`workspace::band`), AR-632), the right rail between the
 canvas and its panel with Properties (`panels`: the body the selection's notation draws, a scroll kept
 while the selection moves within what its notation calls one page (a column and its table), a
 diagram's name and schema,

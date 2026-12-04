@@ -104,7 +104,7 @@ fn columns(body: Rect, explorer: Option<f32>, panel: Option<f32>) -> Columns {
 }
 
 /// A wrap width that is never negative.
-fn room(w: f32) -> Option<f32> {
+pub(crate) fn room(w: f32) -> Option<f32> {
     Some(w.max(0.0))
 }
 
@@ -394,24 +394,33 @@ fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, body: Rect, id:
 /// tabs over the canvas, drawn by the canvas module.
 fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let r = if shell.looking_only() { banner(shell, ui, p, r) } else { r };
+    let r = crate::invalid_model::banner(shell, ui, p, r);
     if !crate::version_details::draw(shell, ui, p, r) && !crate::change_view::draw(shell, ui, p, r) {
         crate::canvas::centre(shell, ui, p, r);
     }
 }
 
+/// A banner's band across the top of `r`, tinted `tint`, with `icon` in `ink` at its left: the
+/// version shown's and the invalid model's (`crate::invalid_model`). Gives the band and where the
+/// words after the icon start.
+pub(crate) fn band(paint: &egui::Painter, r: Rect, (tint, icon, ink): (ux::Colour, &ux::Icon, ux::Colour)) -> (Rect, f32) {
+    let band = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
+    paint.rect_filled(band, 0.0, tint);
+    ux::icon_mid(paint, pos2(band.left() + 20.0, band.center().y), icon, ink);
+    (band, band.left() + 36.0)
+}
+
 /// The banner over the centre while a version shows, with the way back; gives the room left below.
 fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Rect {
-    let band = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
     let paint = ui.painter();
-    paint.rect_filled(band, 0.0, p.accent_tint);
-    ux::icon_mid(paint, pos2(band.left() + 20.0, band.center().y), &icons::VERSION_CLOCK, p.accent);
+    let (band, text_start) = band(paint, r, (p.accent_tint, &icons::VERSION_CLOCK, p.accent));
     let words = crate::version_chip::read_only_words(shell);
     let back = tr("Back to current work");
     let g = ux::galley(paint, &back, types::UI, p.on_accent, None);
     let button = Rect::from_min_size(pos2(band.right() - 12.0 - g.size().x - 20.0, band.top() + 8.0), vec2(g.size().x + 20.0, 28.0));
     let beside = branch_in_banner(shell, ui, p, button);
     let text_end = restore_in_banner(shell, ui, p, beside);
-    ux::text_mid(paint, band.left() + 36.0, band.center().y, &words, types::UI, p.accent, room(text_end - band.left() - 48.0));
+    ux::text_mid(paint, text_start, band.center().y, &words, types::UI, p.accent, room(text_end - text_start - 12.0));
     paint.rect_filled(button, 6.0, p.accent_fill);
     paint.galley(button.center() - g.size() / 2.0, g, p.on_accent.into());
     if control(shell, ui, "workspace.banner.back", "button", button, true).accessible_name(&back).clicked() {

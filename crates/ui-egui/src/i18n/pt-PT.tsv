@@ -1003,6 +1003,8 @@ str		Viewing an earlier version · Read only	A ver uma versão anterior · Só d
 str		Back to current work	Voltar ao trabalho atual
 str		Back to current work to chat	Volte ao trabalho atual para conversar
 str		Viewing the version of {date} · Read only	A ver a versão de {date} · Só de leitura
+str		Invalid model · {found} Authored contents remain available.	Modelo inválido · {found} O conteúdo criado continua disponível.
+plural		… and {n} more finding	… e mais {n} constatação|… e mais {n} constatações
 str		Older version	Versão anterior
 str		Newer version	Versão mais recente
 str		No older version	Não há versão anterior
