@@ -515,9 +515,9 @@ fn lower(low: &mut BTreeMap<Obj, (usize, usize)>, p: Obj, order: usize) {
     }
 }
 
-/// Where each of some objects sits in the ownership tree, read once, so whether one holds another
-/// at any depth ([`Store::contains`]) is answered without walking up again: the moments a walk
-/// down the tree of the objects and everything above them enters and leaves each one.
+/// Where each of some objects sits in the ownership tree, read once, so whether either of two holds
+/// the other at any depth ([`Store::contains`]) is answered without walking up again: the moments a
+/// walk down the tree of the objects and everything above them enters and leaves each one.
 struct Holding(BTreeMap<Obj, (usize, usize)>);
 
 impl Holding {
@@ -559,13 +559,13 @@ impl Holding {
         Holding(span)
     }
 
-    /// Whether `outer` holds `inner` at any depth, as [`Store::contains`] says: `inner` is entered
-    /// after `outer` and left before it.
-    fn holds(&self, outer: Obj, inner: Obj) -> bool {
-        match (self.0.get(&outer), self.0.get(&inner)) {
-            (Some(&(enter, leave)), Some(&(inner_enter, inner_leave))) => enter < inner_enter && inner_leave < leave,
-            _ => false,
-        }
+    /// Whether either of `a` and `b` holds the other at any depth, as [`Store::contains`] says: the
+    /// one entered later is left before the other. An object without a place, which only owners
+    /// that hold one another would leave, as the store never lets them, holds nothing.
+    fn nested(&self, a: Obj, b: Obj) -> bool {
+        let (Some(&a), Some(&b)) = (self.0.get(&a), self.0.get(&b)) else { return false };
+        let ((enter, leave), (inner_enter, inner_leave)) = if a.0 <= b.0 { (a, b) } else { (b, a) };
+        enter < inner_enter && inner_leave < leave
     }
 }
 
@@ -590,7 +590,7 @@ pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
     let component = components(&edges);
     let cycle = |r: Obj, m: Obj| component.get(&r).is_some_and(|c| component.get(&m) == Some(c));
     let holding = Holding::of(store, edges.keys().copied());
-    let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || holding.holds(m, r) || holding.holds(r, m));
+    let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || holding.nested(r, m));
     let mut broken: Vec<(Option<Uuid>, Obj, (Obj, Obj))> = broken.map(|(m, ends)| (store.uuid(m).ok(), m, ends)).collect();
     if broken.is_empty() {
         return None;
