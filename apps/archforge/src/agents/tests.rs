@@ -21,6 +21,7 @@ use archforge_ui_egui::Shell;
 use archforge_ui_egui::ai_agents::{AccountError, AgentHost, CodexAccount, CodexSignIn, LoginEvent, LoginWay, Provider};
 use archforge_ui_egui::chat::{ChatEvent, ChatRefusal, ChatStart, EventSink, HostEvent, MAX_RUNNING, TurnEnd};
 use archforge_ui_egui::control::{ControlRequest, TAKEN, WAITING};
+use craft_testkit::deadline::Signal;
 use serde_json::{Value, json};
 
 use super::{Agents, Window};
@@ -215,6 +216,8 @@ struct Host {
     settings: PathBuf,
     events: Receiver<HostEvent>,
     wakes: Arc<AtomicUsize>,
+    /// Raised after every wake, so a test waiting for the wakes looks again.
+    woke: Arc<Signal>,
     requests: Receiver<ControlRequest>,
 }
 
@@ -267,14 +270,16 @@ impl Host {
         let agents = Agents::build(&settings, opener, Some(env), setup.cli, window);
         let (tx, events) = std::sync::mpsc::channel();
         let wakes = Arc::new(AtomicUsize::new(0));
-        let counted = wakes.clone();
+        let (counted, woke) = (wakes.clone(), Arc::new(Signal::new()));
+        let raised = woke.clone();
         agents.connect(EventSink::new(
             tx,
             Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
+                raised.raise();
             }),
         ));
-        Host { agents, base, settings, events, wakes, requests }
+        Host { agents, base, settings, events, wakes, woke, requests }
     }
 
     /// The host's events until `done` holds for one, within [`WAIT`].
@@ -473,7 +478,7 @@ fn a_conversation_holds_its_own_read_only_token_until_it_ends() {
     // The sink wakes the window after it sent the event (`EventSink::send`), so the last event can
     // arrive here before its wake is counted (AR-801): wait for the wakes, within [`WAIT`].
     let woken = wakes + events.len();
-    craft_testkit::deadline::wait_until(WAIT, "every event to wake the window", || host.wakes.load(Ordering::SeqCst) >= woken);
+    craft_testkit::deadline::wait_until(WAIT, "every event to wake the window", &host.woke, || host.wakes.load(Ordering::SeqCst) >= woken);
     // Stop, with no turn running, and a second start of it: refused.
     host.agents.stop(CHAT).unwrap();
     assert_eq!(host.agents.start(claude(CHAT, "Chat 1", false)), Err(ChatRefusal::AlreadyRunning));
