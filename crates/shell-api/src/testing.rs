@@ -51,6 +51,8 @@ pub struct TestContext {
     pub menu_held: Option<egui::Id>,
     /// Whether a version shows, so that looking at it is all that is on.
     pub looking_only: bool,
+    /// The commit of the version shown: none until the test shows one.
+    pub shown_commit: Option<String>,
     /// Every request made through the context, in the order made; none is carried out.
     pub requests: Vec<Request>,
 }
@@ -76,6 +78,7 @@ impl TestContext {
             frames: 0,
             menu_held: None,
             looking_only: false,
+            shown_commit: None,
             requests: Vec::new(),
         })
     }
@@ -94,6 +97,7 @@ impl TestContext {
             frames: self.frames,
             menu_bar: menu_bar::Hold { open: None, chosen: None, back: None, rect: None, held: &mut self.menu_held },
             looking_only: self.looking_only,
+            shown_commit: self.shown_commit.as_deref(),
             requests: Vec::new(),
         };
         let out = f(&mut cx);
@@ -110,6 +114,7 @@ impl TestContext {
             notation_uis: self.notation_uis,
             notation_states: &self.notation_states,
             looking_only: self.looking_only,
+            shown_commit: self.shown_commit.as_deref(),
         }
     }
 }

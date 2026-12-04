@@ -28,6 +28,11 @@ pub(crate) struct Viewing {
 }
 
 impl Viewing {
+    /// The commit of the version viewed.
+    pub(crate) fn commit(&self) -> &str {
+        &self.commit
+    }
+
     /// Whether the real work holds changes not yet saved.
     pub(crate) fn unsaved(&self) -> bool {
         self.session.is_dirty() || crate::typing_unkept(&self.panels, &self.canvas)
@@ -37,7 +42,7 @@ impl Viewing {
 impl Shell {
     /// The version being viewed, if one is.
     pub fn viewing(&self) -> Option<&str> {
-        self.viewing.as_ref().map(|v| v.commit.as_str())
+        self.viewing.as_deref().map(Viewing::commit)
     }
 
     /// The person's own work: the session set aside while a version shows, otherwise the one shown.

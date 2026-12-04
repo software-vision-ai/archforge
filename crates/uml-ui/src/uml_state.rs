@@ -187,6 +187,9 @@ pub struct UmlState {
     /// Package navigation between a package's diagram and its parent's: each tab's way back and a
     /// landing still to be shown (AR-95).
     pub nav: crate::uml_package_nav::Nav,
+    /// The project's effective-result worker, its request pending and its last answer: parked
+    /// with the project and dropped with it, which cancels its job.
+    pub effective: crate::effective::worker::Worker,
 }
 
 /// UML's state among the shell's; none while UML is not one of its notations.

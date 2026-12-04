@@ -3071,3 +3071,321 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
         assert_eq!(revision(h.state()), before, "dark {dark}: nothing written");
     }
 }
+
+/// The project every worker test's results are of.
+const WORKER_PROJECT: Uuid = Uuid([7; 16]);
+
+/// The context of package `package` at working revision `revision` of the worker tests' project.
+fn worker_at(package: u8, revision: u64) -> archforge_uml::effective::ResultContext {
+    use archforge_uml::effective::{Inspected, ResultContext};
+    ResultContext { project: WORKER_PROJECT, inspected: Inspected::Working { history: 1, revision }, package: Uuid([package; 16]) }
+}
+
+/// An empty result of `context`, as a resolver given a test's job answers.
+fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
+    use archforge_uml::effective::{Completeness, EffectiveResult, Header, Provenance, Status};
+    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
+    Ok(EffectiveResult {
+        header,
+        elements: Vec::new(),
+        members: Vec::new(),
+        relationships: Vec::new(),
+        provenance: Provenance::default(),
+        findings: Vec::new(),
+    })
+}
+
+/// A worker that answers `resolve`, its lane run only when the test runs it on the jobs given,
+/// and a store to copy.
+fn manual_worker(
+    resolve: impl Fn(&crate::effective::worker::Job, &std::sync::atomic::AtomicBool) -> crate::effective::worker::Answer + Send + Sync + 'static,
+) -> (crate::effective::worker::Worker, std::sync::Arc<craft_host::ManualJobs>, archforge_notations::Session) {
+    let jobs = std::sync::Arc::new(craft_host::ManualJobs::new());
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
+    (worker, jobs, archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap())
+}
+
+/// Runs one frame of `egui` at input time `time`, with no input events, calling `f`; gives the
+/// delay after which the frame asked to be repainted.
+fn worker_frame(egui: &egui::Context, time: f64, mut f: impl FnMut(&egui::Context)) -> std::time::Duration {
+    let out = egui.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| f(ui.ctx()));
+    let delay = out.viewport_output.get(&egui::ViewportId::ROOT).unwrap().repaint_delay;
+    out.drop_without_applying_deltas();
+    delay
+}
+
+/// The effective-result worker (398-I) publishes a result only for the request still wanted: a
+/// job that finished for a request since replaced is not published for the newer one, which stays
+/// pending until its own job answers.
+#[test]
+fn the_effective_worker_publishes_a_result_only_for_the_request_still_wanted() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    let (mut w, jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let egui = egui::Context::default();
+    let first = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert_eq!(jobs.run_all(), 1, "the first job finishes, its answer filed");
+    let second = w.request(&egui, worker_at(2, 1), session.doc(), Limits::DESIGN);
+    w.poll(&egui, WORKER_PROJECT, &worker_at(2, 1).inspected);
+    assert_eq!(w.progress(first), Progress::Unknown, "the replaced request answers nothing");
+    assert_eq!(w.progress(second), Progress::Pending, "the first's answer is not the second's");
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(2, 1).inspected);
+    let Progress::Ready(result) = w.progress(second) else { panic!("{:?}", w.progress(second)) };
+    assert_eq!(result.header.context, worker_at(2, 1));
+    assert_eq!(w.pending(), None);
+    // An answer for an earlier request of the same context is not the later request's either.
+    let earlier = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    w.request(&egui, worker_at(2, 1), session.doc(), Limits::DESIGN);
+    let later = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    assert_eq!((w.progress(earlier), w.progress(later)), (Progress::Unknown, Progress::Pending));
+    // An answer filed for a request cancelled since is dropped, not kept.
+    jobs.run_all();
+    let n = w.request(&egui, worker_at(3, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    assert!(w.cancel(n));
+    w.poll(&egui, WORKER_PROJECT, &worker_at(3, 1).inspected);
+    assert_eq!(w.counts(), craft_host::queue::QueueCounts::default(), "nothing left");
+}
+
+/// The worker never publishes a result for a revision the project no longer shows, nor one whose
+/// context is not its request's: the first fails as expired, the second as unavailable.
+#[test]
+fn the_effective_worker_publishes_no_result_of_another_revision_or_context() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::limits::Limits;
+    let (mut w, jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let egui = egui::Context::default();
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 2).inspected);
+    assert_eq!(w.progress(n), Progress::Failed(&Failure::Expired), "an edit since the request");
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    w.poll(&egui, Uuid([8; 16]), &worker_at(1, 1).inspected);
+    assert_eq!(w.progress(n), Progress::Failed(&Failure::Expired), "another project");
+    for (package, project) in [(9, WORKER_PROJECT), (1, Uuid([8; 16]))] {
+        let (mut w, jobs, session) =
+            manual_worker(move |_, _| worker_result(archforge_uml::effective::ResultContext { project, ..worker_at(package, 1) }));
+        let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        jobs.run_all();
+        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+        assert!(matches!(w.progress(n), Progress::Failed(Failure::Unavailable(_))), "{package}: {:?}", w.progress(n));
+    }
+}
+
+/// A newer request replaces the one waiting and is never queued behind it: at most one job waits,
+/// only the newest runs, and the context still pending asked again is that request.
+#[test]
+fn an_effective_request_pending_is_replaced_never_queued() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let ran = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&ran);
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        worker_result(job.context.clone())
+    });
+    let egui = egui::Context::default();
+    let asked: Vec<u64> = (1..=4).map(|p| w.request(&egui, worker_at(p, 1), session.doc(), Limits::DESIGN)).collect();
+    let counts = w.counts();
+    assert_eq!((counts.queued, counts.running), (1, 0), "one waits");
+    assert_eq!(w.request(&egui, worker_at(4, 1), session.doc(), Limits::DESIGN), asked[3], "the same context is the request pending");
+    jobs.run_all();
+    assert_eq!(ran.load(Ordering::SeqCst), 1, "only the newest ran");
+    w.poll(&egui, WORKER_PROJECT, &worker_at(4, 1).inspected);
+    assert!(matches!(w.progress(asked[3]), Progress::Ready(_)));
+    for n in &asked[..3] {
+        assert_eq!(w.progress(*n), Progress::Unknown);
+    }
+}
+
+/// The deadline is measured from egui's input time, with no input events: while the request is
+/// pending each frame asks to be repainted by the time it falls due, and at the deadline the
+/// request fails as `DeadlineExceeded`. Asking again is a new request, and retries keep at most one
+/// job waiting.
+#[test]
+fn the_effective_deadline_fails_a_pending_request_by_input_time() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::limits::Limits;
+    let (mut w, _jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let egui = egui::Context::default();
+    let inspected = worker_at(1, 1).inspected;
+    // A new context asks for frames of its own at first; the test starts once it no longer does.
+    let settled = (0..10).map(|i| worker_frame(&egui, f64::from(i), |_| {})).any(|d| d == std::time::Duration::MAX);
+    assert!(settled, "the context settles");
+    let mut start = 100.0;
+    for retry in 0..3 {
+        let mut n = 0;
+        worker_frame(&egui, start, |e| n = w.request(e, worker_at(1, 1), session.doc(), Limits::DESIGN));
+        let delay = worker_frame(&egui, start + 4.0, |e| w.poll(e, WORKER_PROJECT, &inspected));
+        assert_eq!(w.progress(n), Progress::Pending, "{retry}");
+        assert!(
+            delay > std::time::Duration::from_secs(5) && delay <= std::time::Duration::from_secs(6),
+            "{retry}: a repaint asked for by the deadline, {delay:?}"
+        );
+        assert_eq!(w.counts().queued, 1, "{retry}: one job waits");
+        worker_frame(&egui, start + 10.0, |e| w.poll(e, WORKER_PROJECT, &inspected));
+        assert_eq!(w.progress(n), Progress::Failed(&Failure::DeadlineExceeded), "{retry}");
+        assert_eq!(w.counts().queued, 0, "{retry}: its job dropped");
+        start += 20.0;
+    }
+}
+
+/// What a test's resolver holds while anything holds it: `held`, which it lets go of when the
+/// resolver is dropped, and only then raises `signal`, so a wait for the resolver to be let go of
+/// is woken after it has been, never in between.
+struct Held {
+    held: Option<std::sync::Arc<()>>,
+    signal: std::sync::Arc<craft_testkit::deadline::Signal>,
+}
+
+impl Drop for Held {
+    /// Lets go of `held`, then raises the signal.
+    fn drop(&mut self) {
+        self.held.take();
+        self.signal.raise();
+    }
+}
+
+/// A resolver spinning until its cancel flag is set, on a real thread, raising `signal` as it
+/// starts and as it ends; `ended` is set when it has seen the flag. The handle given holds one
+/// count for the test, and the resolver another until it is dropped (`Held`).
+fn spinning_worker(
+    signal: &std::sync::Arc<craft_testkit::deadline::Signal>,
+    ended: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> (crate::effective::worker::Worker, std::sync::Arc<()>) {
+    use std::sync::atomic::Ordering;
+    let (signal, ended) = (std::sync::Arc::clone(signal), std::sync::Arc::clone(ended));
+    let handle = std::sync::Arc::new(());
+    let held = Held { held: Some(std::sync::Arc::clone(&handle)), signal: std::sync::Arc::clone(&signal) };
+    let worker = crate::effective::worker::Worker::new(move |_, cancel| {
+        let _held = &held;
+        signal.raise();
+        let started = std::time::Instant::now();
+        while !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+            std::thread::yield_now();
+        }
+        ended.store(cancel.load(Ordering::Relaxed), Ordering::SeqCst);
+        signal.raise();
+        Err(crate::effective::worker::Failure::Cancelled)
+    });
+    (worker, handle)
+}
+
+/// Cancelling a pending request sets its job's cancel flag, which the job sees on its thread, and
+/// fails it as cancelled; a request not pending is not cancelled.
+#[test]
+fn cancelling_an_effective_request_stops_its_job() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::limits::Limits;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (signal, ended) = (Arc::new(craft_testkit::deadline::Signal::new()), Arc::new(AtomicBool::new(false)));
+    let (mut w, _handle) = spinning_worker(&signal, &ended);
+    let session = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
+    let egui = egui::Context::default();
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to run", &signal, || w.counts().running == 1);
+    assert!(!w.cancel(n + 1), "no such request");
+    assert_eq!(w.progress(n), Progress::Pending);
+    assert!(w.cancel(n));
+    assert_eq!(w.progress(n), Progress::Failed(&Failure::Cancelled));
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to see the cancel", &signal, || ended.load(Ordering::SeqCst));
+    assert!(!w.cancel(n), "answered, no longer pending");
+}
+
+/// Closing the project drops its worker, which cancels the job that runs: the job ends on its
+/// thread and nothing holds the resolver after.
+#[test]
+fn closing_the_project_leaves_no_effective_job() {
+    use archforge_uml::limits::Limits;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (signal, ended) = (Arc::new(craft_testkit::deadline::Signal::new()), Arc::new(AtomicBool::new(false)));
+    let (w, handle) = spinning_worker(&signal, &ended);
+    let mut state = UmlState { effective: w, ..UmlState::default() };
+    let session = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
+    state.effective.request(&egui::Context::default(), worker_at(1, 1), session.doc(), Limits::DESIGN);
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to run", &signal, || state.effective.counts().running == 1);
+    drop(state);
+    // The resolver raises the signal as it returns, before its job lets go of it: the wait reads
+    // that it has been let go of from `Held`, which raises the signal only after.
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to end", &signal, || {
+        ended.load(Ordering::SeqCst) && Arc::strong_count(&handle) == 1
+    });
+}
+
+/// A thread refused fails the request at once, so does one refused later for its lane, and a model
+/// past the snapshot records fails it before any copy or job.
+#[test]
+fn an_effective_request_with_no_thread_or_past_the_snapshot_records_fails() {
+    use crate::effective::worker::{Failure, Progress, Worker};
+    use archforge_uml::limits::{Limits, Resource};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Jobs whose threads are always refused.
+    struct Refusing(Arc<AtomicBool>);
+    impl craft_host::Jobs for Refusing {
+        /// Drops `job` unrun and notes the refusal.
+        fn spawn(&self, _: &str, _: Box<dyn FnOnce() + Send>) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let refused = Arc::new(AtomicBool::new(false));
+    let mut w = Worker::on(|job, _| worker_result(job.context.clone()), Arc::new(Refusing(Arc::clone(&refused))), refused);
+    let session = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
+    let egui = egui::Context::default();
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert!(matches!(w.progress(n), Progress::Failed(Failure::Unavailable(_))), "{:?}", w.progress(n));
+    let jobs = Arc::new(craft_host::ManualJobs::new());
+    let refused = Arc::new(AtomicBool::new(false));
+    let mut w = Worker::on(|job, _| worker_result(job.context.clone()), jobs, Arc::clone(&refused));
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    refused.store(true, Ordering::Relaxed);
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    assert!(matches!(w.progress(n), Progress::Failed(Failure::Unavailable(_))), "a lane refused later: {:?}", w.progress(n));
+    let (mut w, _jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits { snapshot_records: 0, ..Limits::DESIGN });
+    let Progress::Failed(Failure::Limit(limit)) = w.progress(n) else { panic!("{:?}", w.progress(n)) };
+    assert_eq!((limit.resource, limit.cap), (Resource::SnapshotRecords, 0));
+    assert_eq!(w.counts(), craft_host::queue::QueueCounts::default(), "no job");
+}
+
+/// A request through the narrow context is keyed by what the project shows, its working revision
+/// or the version shown by its commit, and UML's own worker resolves the package over the copy on
+/// its thread; a version shown since the request expires it.
+#[test]
+fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::effective::Inspected;
+    use std::sync::Arc;
+    let mut tc = context();
+    let sales = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let signal = Arc::new(craft_testkit::deadline::Signal::new());
+    let egui = egui::Context::default();
+    let raised = Arc::clone(&signal);
+    egui.set_request_repaint_callback(move |_| raised.raise());
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    let token = tc.session.as_ref().unwrap().token();
+    let (_, asked) = uml(&tc).effective.pending().unwrap();
+    assert_eq!(asked.inspected, Inspected::from(token), "the working revision");
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the result", &signal, || {
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        uml(&tc).effective.progress(n) != Progress::Pending
+    });
+    let Progress::Ready(result) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    assert!(result.header.path.ends_with("Sales"), "{}", result.header.path);
+    tc.shown_commit = Some("c0ffee".into());
+    let shown = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    let (_, asked) = uml(&tc).effective.pending().unwrap();
+    assert_eq!(asked.inspected, Inspected::Version { commit: "c0ffee".into() }, "the version shown");
+    tc.shown_commit = None;
+    tc.cx(|cx| crate::effective::poll(cx, &egui));
+    assert_eq!(uml(&tc).effective.progress(shown), Progress::Failed(&Failure::Expired));
+}

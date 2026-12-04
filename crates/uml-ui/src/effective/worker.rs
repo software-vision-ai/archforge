@@ -1,0 +1,310 @@
+//! One background worker per open project for its packages' effective results (design, "Effective
+//! result identity, caching and limits": "one resolver worker per open project with one active
+//! job and one replaceable newest pending request"). UML's state holds it, so it is parked with
+//! its project and dropped with it.
+//!
+//! A request copies the model on the interface thread, refused before the copy past the snapshot
+//! records ([`freeze_within`]), and hands the copy to a job on craft-host's [`JobQueue`], one lane,
+//! whose thread starts with the first request. A newer request for another context cancels the
+//! job that runs and replaces the one that waits, so at most one job runs and one waits; the same
+//! context asked again is the request already pending. A result is published only when it answers
+//! the request still wanted: the same request number, and the same project, inspected revision and
+//! package as that request and as the project shows now. The deadline is measured on the
+//! interface thread from egui's input time, and while a request is pending a repaint is asked for
+//! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
+//! and the request fails as `DeadlineExceeded`, and asking again is a new request. Dropping the
+//! worker cancels its job and drops the one waiting; the lane's thread ends when the job has.
+//! A thread the system refuses (always on the web, which has none) fails the request.
+//!
+//! What resolves a job is given to the worker, so tests give their own; [`resolve_frozen`] is
+//! UML's resolver over the rebuilt copy. The view and the agents' requests reach the same worker.
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use archforge_mof::{Frozen, Store, Uuid};
+use archforge_notations::{Notations, SnapshotError, freeze_within};
+use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
+use archforge_uml::limits::{Budget, LimitReached, Limits, Stopped};
+use craft_host::queue::{JobQueue, Priority, QueueCounts, QueueOptions, QueueOrder};
+use craft_host::{Jobs, Wake};
+
+/// What a job resolves: the context and number of its request, the model copied for it and the
+/// limits it runs under.
+pub struct Job {
+    pub context: ResultContext,
+    pub request: u64,
+    pub frozen: Frozen,
+    pub limits: Limits,
+}
+
+/// Why a request gave no result.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    /// A snapshot limit was reached copying or rebuilding the model; asking again unchanged
+    /// reaches it again.
+    Limit(LimitReached),
+    /// The resolver refused or stopped.
+    Resolve(ResolveError),
+    /// The request was still pending at its deadline; asking again may finish.
+    DeadlineExceeded,
+    /// The request was cancelled.
+    Cancelled,
+    /// The project shows another revision or version than the request was made for.
+    Expired,
+    /// No thread could run the job, the job ended without an answer, its answer was for another
+    /// context, or the copy did not build: what went wrong, said for the log.
+    Unavailable(String),
+}
+
+impl From<Stopped> for Failure {
+    /// A limit reached, or cancelled.
+    fn from(stopped: Stopped) -> Failure {
+        match stopped {
+            Stopped::Limit(limit) => Failure::Limit(limit),
+            Stopped::Cancelled => Failure::Cancelled,
+        }
+    }
+}
+
+impl From<SnapshotError> for Failure {
+    /// A copy that stopped, or did not build.
+    fn from(error: SnapshotError) -> Failure {
+        match error {
+            SnapshotError::Stopped(stopped) => stopped.into(),
+            SnapshotError::Unbuildable(why) => Failure::Unavailable(why),
+        }
+    }
+}
+
+impl From<ResolveError> for Failure {
+    /// The resolver's refusal, as it gave it.
+    fn from(error: ResolveError) -> Failure {
+        Failure::Resolve(error)
+    }
+}
+
+/// What a job answers.
+pub type Answer = Result<EffectiveResult, Failure>;
+
+/// What resolves a job on the worker's thread, reading its cancel flag.
+type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
+
+/// UML's resolver over the job's copy: the store rebuilt from it within the job's limits, then the
+/// package resolved, both spending one budget that the job's cancel flag stops.
+pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
+    let mut budget = Budget::cancellable(&job.limits, cancel);
+    let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;
+    Ok(resolve(&store, &job.context, &job.limits, &mut budget)?)
+}
+
+/// Where a request stands.
+#[derive(Debug, PartialEq)]
+pub enum Progress<'a> {
+    Pending,
+    Ready(&'a EffectiveResult),
+    Failed(&'a Failure),
+    /// The worker holds no such request: never made, replaced, or answered and followed by another.
+    Unknown,
+}
+
+/// The request still wanted: its number, context, the input time it was made at and its deadline.
+struct Asked {
+    request: u64,
+    context: ResultContext,
+    at: f64,
+    deadline: Duration,
+}
+
+/// The threads a worker's lane runs on, one per run; a thread the system refuses is noted in
+/// `refused`.
+struct Threads {
+    refused: Arc<AtomicBool>,
+}
+
+impl Jobs for Threads {
+    /// Runs `job` on a new thread named `name`, or notes that none started.
+    fn spawn(&self, name: &str, job: Box<dyn FnOnce() + Send>) {
+        if std::thread::Builder::new().name(name.to_owned()).spawn(job).is_err() {
+            self.refused.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// One project's effective-result worker.
+pub struct Worker {
+    resolve: Arc<Resolve>,
+    jobs: Arc<dyn Jobs>,
+    /// Set when the lane's thread was refused.
+    refused: Arc<AtomicBool>,
+    /// None until the first request.
+    queue: Option<JobQueue<u64, Answer>>,
+    /// The number of the last request made.
+    last: u64,
+    wanted: Option<Asked>,
+    /// The last request answered, and how.
+    answered: Option<(u64, Answer)>,
+}
+
+impl Default for Worker {
+    /// A worker that resolves with UML's resolver over the copy, rebuilt by the notations Archforge
+    /// composes, which wrote the store it was copied from.
+    fn default() -> Worker {
+        Worker::new(|job, cancel| resolve_frozen(&archforge_notations::NOTATIONS, job, cancel))
+    }
+}
+
+impl fmt::Debug for Worker {
+    /// The request pending and the last answered, by number.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let pending = self.wanted.as_ref().map(|a| a.request);
+        f.debug_struct("Worker").field("pending", &pending).field("answered", &self.answered.as_ref().map(|(n, _)| *n)).finish()
+    }
+}
+
+impl Worker {
+    /// A worker whose jobs `resolve` answers, each on a thread of its own.
+    pub fn new(resolve: impl Fn(&Job, &AtomicBool) -> Answer + Send + Sync + 'static) -> Worker {
+        let refused = Arc::new(AtomicBool::new(false));
+        Worker::on(resolve, Arc::new(Threads { refused: Arc::clone(&refused) }), refused)
+    }
+
+    /// A worker whose lane runs on `jobs`, which sets `refused` when it cannot start one: a test's
+    /// order of runs (craft-host's `ManualJobs`) or its refusal.
+    pub fn on(resolve: impl Fn(&Job, &AtomicBool) -> Answer + Send + Sync + 'static, jobs: Arc<dyn Jobs>, refused: Arc<AtomicBool>) -> Worker {
+        Worker { resolve: Arc::new(resolve), jobs, refused, queue: None, last: 0, wanted: None, answered: None }
+    }
+
+    /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
+    /// input time; gives the request's number. The same context while it is pending gives the
+    /// request pending. Any other request pending is dropped, its job cancelled. A model past the
+    /// snapshot records, or a thread refused, fails the request at once.
+    pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
+        if let Some(asked) = self.wanted.as_ref().filter(|a| a.context == context) {
+            return asked.request;
+        }
+        self.call_off();
+        self.last = self.last.saturating_add(1);
+        let request = self.last;
+        let frozen = match freeze_within(store, &limits) {
+            Ok(frozen) => frozen,
+            Err(limit) => {
+                self.answered = Some((request, Err(Failure::Limit(limit))));
+                return request;
+            }
+        };
+        let jobs = &self.jobs;
+        let queue = self.queue.get_or_insert_with(|| {
+            let egui = egui.clone();
+            let options = QueueOptions { lanes: 1, name: "effective-worker", order: QueueOrder::NewestFirst };
+            JobQueue::new(Arc::clone(jobs), Wake::new(move || egui.request_repaint()), options)
+        });
+        let resolve = Arc::clone(&self.resolve);
+        let job = Job { context: context.clone(), request, frozen, limits };
+        queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
+        self.wanted = Some(Asked { request, context, at: egui.input(|i| i.time), deadline: limits.deadline });
+        if self.refused.swap(false, Ordering::Relaxed) {
+            self.fail(Failure::Unavailable("no thread could start".into()));
+        }
+        request
+    }
+
+    /// Cancels `request` while it is pending: its job's cancel flag is set and it fails as
+    /// cancelled. False, changing nothing, for a request not pending.
+    pub fn cancel(&mut self, request: u64) -> bool {
+        if self.wanted.as_ref().is_none_or(|a| a.request != request) {
+            return false;
+        }
+        self.fail(Failure::Cancelled);
+        true
+    }
+
+    /// Takes what the jobs have finished and publishes the answer of the request still wanted,
+    /// while the project shows `project` at `inspected`; checks the deadline at egui's input time,
+    /// and asks for a repaint by then while the request is still pending. Called each frame the
+    /// worker's answers are read in.
+    pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
+        let Some(asked) = &self.wanted else {
+            self.drain();
+            return;
+        };
+        if asked.context.project != project || asked.context.inspected != *inspected {
+            self.fail(Failure::Expired);
+            return;
+        }
+        if self.refused.swap(false, Ordering::Relaxed) {
+            self.fail(Failure::Unavailable("no thread could start".into()));
+            return;
+        }
+        // Read before the answers: a job's answer is filed as it leaves the queue, so a job gone
+        // here has filed whatever it answered.
+        let running = self.queue.as_ref().is_some_and(|q| q.contains(&asked.request));
+        let (request, context, at, deadline) = (asked.request, asked.context.clone(), asked.at, asked.deadline);
+        for (number, answer) in self.drain() {
+            let same = answer.as_ref().map_or(true, |result| result.header.context == context);
+            if number == request && same {
+                self.wanted = None;
+                self.answered = Some((number, answer));
+            }
+        }
+        if self.wanted.is_none() {
+            return;
+        }
+        if !running {
+            self.fail(Failure::Unavailable("the job ended without an answer for its request".into()));
+            return;
+        }
+        let left = deadline.as_secs_f64() - (egui.input(|i| i.time) - at);
+        if left <= 0.0 {
+            self.fail(Failure::DeadlineExceeded);
+            return;
+        }
+        egui.request_repaint_after(Duration::try_from_secs_f64(left).unwrap_or(deadline));
+    }
+
+    /// Where `request` stands.
+    pub fn progress(&self, request: u64) -> Progress<'_> {
+        if self.wanted.as_ref().is_some_and(|a| a.request == request) {
+            return Progress::Pending;
+        }
+        match &self.answered {
+            Some((number, Ok(result))) if *number == request => Progress::Ready(result),
+            Some((number, Err(failure))) if *number == request => Progress::Failed(failure),
+            _ => Progress::Unknown,
+        }
+    }
+
+    /// The request pending, by its number and context.
+    pub fn pending(&self) -> Option<(u64, &ResultContext)> {
+        self.wanted.as_ref().map(|a| (a.request, &a.context))
+    }
+
+    /// The jobs waiting, running and finished but not yet taken.
+    pub fn counts(&self) -> QueueCounts {
+        self.queue.as_ref().map(JobQueue::counts).unwrap_or_default()
+    }
+
+    /// The answers the jobs have finished, by request.
+    fn drain(&mut self) -> Vec<(u64, Answer)> {
+        let Some(queue) = &self.queue else { return Vec::new() };
+        std::iter::from_fn(|| queue.try_recv()).map(|f| (f.key, f.result)).collect()
+    }
+
+    /// Cancels the job that runs and drops the one waiting; nothing is pending after.
+    fn call_off(&mut self) {
+        if let Some(queue) = &self.queue {
+            queue.reprioritize(|_, _| None);
+        }
+        self.wanted = None;
+    }
+
+    /// Fails the request pending as `failure`, its job called off.
+    fn fail(&mut self, failure: Failure) {
+        if let Some(asked) = self.wanted.take() {
+            self.answered = Some((asked.request, Err(failure)));
+        }
+        self.call_off();
+    }
+}
