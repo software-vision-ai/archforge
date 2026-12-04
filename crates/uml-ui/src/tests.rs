@@ -2814,7 +2814,9 @@ fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
 /// shows it; only the comments moved from the original, each reference redirected or already
 /// held by the survivor, named or by its id, and each stereotype carried or joined; and a
 /// survivor's values against those requested, each change or each value kept, and what an
-/// import's visibility does onward, a merge reused having none.
+/// import's visibility does onward, a merge reused having none; what a dependency does, and what
+/// the relationship converted stops doing (402-N5), a loss it has no words for as the preview says
+/// it.
 #[test]
 fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     use crate::uml_convert::{appearances, effects, references, values};
@@ -2882,6 +2884,20 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
         ["The members of Shared become available in Sales."],
         "a new import: nothing reused"
     );
+    // What the relationship stops doing as it is (402-N5), after what the new one does, a loss the
+    // review has no words for as the preview says it, and with a survivor, before its values.
+    let losses = json!([{ "loss": "mergeContribution" }, { "loss": "retired.loss", "said": "Something else stops." }]);
+    let lost =
+        ["Sales no longer takes in the contents of Shared through this merge; no member of either package is deleted.", "Something else stops."];
+    let new = json!({ "existing": null, "changes": [], "validation": {}, "losses": losses });
+    let mut said = vec!["Sales depends on Shared."];
+    said.extend(lost);
+    assert_eq!(effects(archforge_uml::DEPENDENCY, ["Sales", "Shared"], &new, None), said, "a merge becomes a dependency");
+    let mut kept = reused("private", None);
+    kept["losses"] = losses;
+    let said: Vec<&str> =
+        head.into_iter().chain(lost).chain(["Visibility stays Private.", "The existing import's onward visibility is unchanged."]).collect();
+    assert_eq!(effects(import, ["Sales", "Shared"], &kept, reuse), said, "and reusing an import in its place");
     assert_eq!(values(&reused("private", None)), ["Visibility: Private · requested conversion: Public"]);
     let dependency = json!({ "existing": { "owner": "o", "name": "Pricing lookup", "name_expression": "e-1", "visibility": null }, "requested": { "name": "", "visibility": "public" } });
     assert_eq!(
@@ -3027,7 +3043,7 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
         let reviewed = std::rc::Rc::new(std::cell::Cell::new(true));
         let drawn = std::rc::Rc::clone(&reviewed);
         let mut h = testing::harness(tc, "en", dark, egui::vec2(1000.0, 800.0), move |cx, ui, p| {
-            let _ = crate::uml_convert::entry(cx, ui, p, egui::pos2(16.0, 16.0), d);
+            let _ = crate::uml_convert::entry(cx, ui, p, (egui::pos2(16.0, 16.0), crate::uml_convert::OPEN_ID), d);
             if drawn.get() {
                 crate::uml_convert::draw(cx, ui, p);
             }

@@ -1,8 +1,9 @@
 //! A package import's Properties (400-14): its importing and its imported package, each by its kind
 //! and owning path, read only; its visibility, Public or Private, changed through
-//! `uml.package-import.set` on the revision shown, one undo step, with a refusal said under it; and
-//! the findings that name it, from UML's one findings source, in the words the Problems panel says
-//! them with. Its header says Package import or Package access by the visibility (`words_of`).
+//! `uml.package-import.set` on the revision shown, one undo step, with a refusal said under it;
+//! Change kind under the packages, which opens the conversion review (402-N5); and the findings
+//! that name it, from UML's one findings source, in the words the Problems panel says them with.
+//! Its header says Package import or Package access by the visibility (`words_of`).
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::VisibilityKind;
@@ -17,15 +18,15 @@ use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{PAD, menu_cx, path_field_cx, problems_list_cx, run_cx, select_field_cx};
 
 /// The stem of a package import's automation ids in Properties: `.importing`, `.imported`,
-/// `.visibility` (its menu's rows `.visibility.<i>`), `.refusal` and `.findings` (its rows
-/// `.findings.<i>`).
+/// `.change-kind`, `.visibility` (its menu's rows `.visibility.<i>`), `.refusal` and `.findings`
+/// (its rows `.findings.<i>`).
 pub const ID: &str = "workspace.properties.package-import";
 
 /// The visibilities the select offers, in its menu's order, as the command takes them.
 const VISIBILITIES: [&str; 2] = ["public", "private"];
 
-/// The import `o`'s panel at `y`: its two packages, its visibility, a refusal of the last change
-/// of it, and its findings.
+/// The import `o`'s panel at `y`: its two packages, Change kind, its visibility, a refusal of the
+/// last change of it, and its findings.
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -41,6 +42,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             let field = path_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, &format!("{ID}.{key}"), &label, &kind, &parts);
             y = field.bottom() + 12.0;
         }
+        y = crate::uml_convert::entry(cx, ui, p, (pos2(r.left() + PAD, y), &format!("{ID}.change-kind")), id);
     }
     let visibility = format!("{ID}.visibility");
     let field = select_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, &visibility, &tr("Visibility"), &shown, menus::IMPORT_VISIBILITY);
