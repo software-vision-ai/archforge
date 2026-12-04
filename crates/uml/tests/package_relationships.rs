@@ -2527,8 +2527,9 @@ fn every_merge_rule_group_is_found_by_the_merge_command_in_either_store_order() 
         ),
     ];
     for (rule, holds, status, path) in groups {
-        let [alike, _] = grouped(holds, false);
+        let [alike, alike_other] = grouped(holds, false);
         assert_eq!((&alike["status"], &alike["total"]), (&json!("noViolations"), &json!(0)), "{rule}: alike, {alike}");
+        assert_eq!(alike, alike_other, "{rule}: alike, the same answer in either store order");
         let [out, other] = grouped(holds, true);
         assert_eq!(out, other, "{rule}: the same answer in either store order");
         assert_eq!(out["outcome"], "created", "{rule}: stored, never refused");
@@ -2536,7 +2537,11 @@ fn every_merge_rule_group_is_found_by_the_merge_command_in_either_store_order() 
         assert_eq!(out["status"], worst, "{rule}: {out}");
         let findings = out["findings"].as_array().unwrap();
         let theirs = findings.iter().filter(|f| f["rule"] == rule && f["status"] == status);
-        assert!(theirs.clone().any(|f| f["paths"].as_array().unwrap().iter().all(|p| p.as_str().unwrap().contains(path))), "{rule}: {out}");
+        let names_its_path = |f: &Json| {
+            let paths = f["paths"].as_array().unwrap();
+            !paths.is_empty() && paths.iter().all(|p| p.as_str().unwrap().contains(path))
+        };
+        assert!(theirs.clone().any(names_its_path), "{rule}: {out}");
         let subjects = |f: &Json| {
             let mut each: Vec<String> = f["subjects"].as_array().unwrap().iter().map(ToString::to_string).collect();
             each.sort();

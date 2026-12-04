@@ -2105,9 +2105,11 @@ fn a_merge_lists_every_page_of_its_findings() {
 
 /// Every finding of the merge `merge` as an agent lists it (AR-635): `uml.package-merge.findings`
 /// asked through the control channel, a page at a time from the cursor each page gives; the
-/// findings and the total the pages give.
+/// findings and the total the pages give. A cursor given twice, or more findings than the total,
+/// fails at once rather than paging on.
 fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde_json::Value>, u64) {
     let (mut listed, mut cursor) = (Vec::new(), None::<serde_json::Value>);
+    let mut seen = Vec::new();
     loop {
         let mut params = serde_json::json!({ "relationship": merge });
         if let Some(cursor) = cursor.take() {
@@ -2117,8 +2119,13 @@ fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde
         let page = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &asked).unwrap()["result"].clone();
         listed.extend(page["findings"].as_array().unwrap_or_else(|| panic!("{page}")).iter().cloned());
         let total = page["total"].as_u64().unwrap();
+        assert!(listed.len() as u64 <= total, "more findings than the total {total}: {page}");
         match page.get("next_cursor") {
-            Some(next) => cursor = Some(next.clone()),
+            Some(next) => {
+                assert!(!seen.contains(next), "the cursor {next} came twice");
+                seen.push(next.clone());
+                cursor = Some(next.clone());
+            }
             None => return (listed, total),
         }
     }
