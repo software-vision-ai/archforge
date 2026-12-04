@@ -282,7 +282,8 @@ fn the_package_import_tool_is_listed_with_its_parameters() {
 
 /// 401-1: `uml.package-merge.add` is in the app's command table and listed to agents as the tool
 /// `uml_package_merge_add`, with its parameters: the receiving and the merged package, required,
-/// the merge to reuse, `existing`, an optional id (401-2), and the expected revision, which the
+/// the merge to reuse, `existing`, an optional id (401-2), the diagram to show it on with its
+/// `source` and `target` nodes, optional ids (401-19a), and the expected revision, which the
 /// schema leaves optional so a call without it reaches the command's typed refusal; an undoable
 /// change. 401-2: `uml.package-merge.set` is listed as `uml_package_merge_set`, the merge under
 /// `relationship` required, either package optional, kept when left out, and the expected revision
@@ -296,7 +297,7 @@ fn the_package_merge_tools_are_listed_with_their_parameters() {
         (
             "uml.package-merge.add",
             "uml_package_merge_add",
-            &["receiving_package", "merged_package", "existing", "expected_revision"][..],
+            &["receiving_package", "merged_package", "existing", "diagram", "source", "target", "expected_revision"][..],
             json!(["receiving_package", "merged_package"]),
         ),
         (
