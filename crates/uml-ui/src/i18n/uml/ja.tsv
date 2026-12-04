@@ -541,8 +541,8 @@ str		The members of {imported} become available in {importing}.	{imported} の�
 str		{receiving} takes in the contents of {merged}.	{receiving} が {merged} の内容を取り込みます。
 str		{client} depends on {supplier}.	{client} は {supplier} に依存します。
 str		The members of {imported} are no longer available in {importing} through this import.	{imported} のメンバーは、このインポートを通じて {importing} で使えなくなります。
-str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} は {imported} のメンバーを、それをインポートするパッケージへ先に渡さなくなります。
-str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} は {merged} の内容を取り込まなくなります。どちらのパッケージのメンバーも削除されません。
+str		{importing} no longer passes the members of {imported} on through this import to the packages that import it.	{importing} は {imported} のメンバーを、このインポートを通じて、それをインポートするパッケージへ先に渡さなくなります。
+str		{receiving} no longer takes in the contents of {merged} through this merge; no member of either package is deleted.	{receiving} は、このマージを通じて {merged} の内容を取り込まなくなります。どちらのパッケージのメンバーも削除されません。
 plural		Violations: {n} merge rule finding. The merge is made with it.	違反：マージ規則の所見 {n} 件。マージはそれらを含めて作成されます。
 plural		Not fully verified: {n} merge rule finding.	完全には検証されていません：マージ規則の所見 {n} 件。
 plural		The list is partial: {n} finding could not be read.	一覧は一部のみです：所見 {n} 件を読み取れませんでした。

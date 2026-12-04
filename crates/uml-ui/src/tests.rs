@@ -2826,7 +2826,8 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     // What the relationship stops doing as it is (402-N5), after what the new one does, a loss the
     // review has no words for as the preview says it, and with a survivor, before its values.
     let losses = json!([{ "loss": "mergeContribution" }, { "loss": "retired.loss", "said": "Something else stops." }]);
-    let lost = ["Sales no longer takes in the contents of Shared; no member of either package is deleted.", "Something else stops."];
+    let lost =
+        ["Sales no longer takes in the contents of Shared through this merge; no member of either package is deleted.", "Something else stops."];
     let new = json!({ "existing": null, "changes": [], "validation": {}, "losses": losses });
     let mut said = vec!["Sales depends on Shared."];
     said.extend(lost);

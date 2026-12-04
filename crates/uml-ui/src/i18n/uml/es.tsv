@@ -541,8 +541,8 @@ str		The members of {imported} become available in {importing}.	Los miembros de 
 str		{receiving} takes in the contents of {merged}.	{receiving} incorpora el contenido de {merged}.
 str		{client} depends on {supplier}.	{client} depende de {supplier}.
 str		The members of {imported} are no longer available in {importing} through this import.	Los miembros de {imported} dejan de estar disponibles en {importing} a través de esta importación.
-str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} deja de transmitir los miembros de {imported} a los paquetes que lo importan.
-str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} deja de incorporar el contenido de {merged}; no se elimina ningún miembro de ninguno de los dos paquetes.
+str		{importing} no longer passes the members of {imported} on through this import to the packages that import it.	{importing} deja de transmitir los miembros de {imported} a través de esta importación a los paquetes que lo importan.
+str		{receiving} no longer takes in the contents of {merged} through this merge; no member of either package is deleted.	{receiving} deja de incorporar el contenido de {merged} a través de esta fusión; no se elimina ningún miembro de ninguno de los dos paquetes.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Infracciones: {n} hallazgo de las reglas de fusión. La fusión se crea con él.|Infracciones: {n} hallazgos de las reglas de fusión. La fusión se crea con ellos.
 plural		Not fully verified: {n} merge rule finding.	No verificado del todo: {n} hallazgo de las reglas de fusión.|No verificado del todo: {n} hallazgos de las reglas de fusión.
 plural		The list is partial: {n} finding could not be read.	La lista está incompleta: no se pudo leer {n} hallazgo.|La lista está incompleta: no se pudieron leer {n} hallazgos.

@@ -1431,15 +1431,16 @@ A package import and a package merge change kind the same way: press **Change ki
 two packages, and the same review opens, offering the two other kinds. **Visibility** is asked for
 only when the new kind is an import, so a merge that becomes an import gets one, and an import that
 becomes a dependency or a merge has none to choose. **Changes** then also says what the relationship
-stops doing: an import's members are no longer available in the importing package, and a public
-import no longer passes them on; a merge's receiving package no longer takes in the merged
-package's contents, and no member of either package is deleted. The import's visibility is listed
-under **Fields removed**. When the new kind is a merge, **Changes** lists what UML's merge rules find
+stops doing through itself, as another import or merge between the same packages may still do it:
+an import's members are no longer available in the importing package, and a public import no
+longer passes them on; a merge's receiving package no longer takes in the merged package's
+contents, and no member of either package is deleted. The import's visibility is listed under
+**Fields removed**. When the new kind is a merge, **Changes** lists what UML's merge rules find
 for it, and **Apply conversion** stays on: a merge rule never stops a conversion, and the findings
 show on the merge once it is made.
 
-<!-- picture: workspace-package-import-convert light | The review of Sales's public import of Shared, opened from its Properties: Package import → Dependency, the Client Sales and the Supplier Shared, no Visibility, under Changes that Sales depends on Shared, that the members of Shared are no longer available in Sales through this import and that Sales no longer passes them on, and under Fields removed its Visibility Public -->
-<!-- picture: workspace-package-merge-convert dark | The review of Sales's merge of Shared, opened from its Properties: Package merge → Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales and that Sales no longer takes in the contents of Shared, no member of either package deleted, and that nothing is removed -->
+<!-- picture: workspace-package-import-convert light | The review of Sales's public import of Shared, opened from its Properties: Package import → Dependency, the Client Sales and the Supplier Shared, no Visibility, under Changes that Sales depends on Shared, that the members of Shared are no longer available in Sales through this import and that Sales no longer passes them on through it, and under Fields removed its Visibility Public -->
+<!-- picture: workspace-package-merge-convert dark | The review of Sales's merge of Shared, opened from its Properties: Package merge → Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales and that Sales no longer takes in the contents of Shared through this merge, no member of either package deleted, and that nothing is removed -->
 
 ### What each line can join
 

@@ -541,8 +541,8 @@ str		The members of {imported} become available in {importing}.	Die Elemente von
 str		{receiving} takes in the contents of {merged}.	{receiving} übernimmt den Inhalt von {merged}.
 str		{client} depends on {supplier}.	{client} hängt von {supplier} ab.
 str		The members of {imported} are no longer available in {importing} through this import.	Die Elemente von {imported} sind über diesen Import nicht mehr in {importing} verfügbar.
-str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} gibt die Elemente von {imported} nicht mehr an die Pakete weiter, die es importieren.
-str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} übernimmt den Inhalt von {merged} nicht mehr; kein Element der beiden Pakete wird gelöscht.
+str		{importing} no longer passes the members of {imported} on through this import to the packages that import it.	{importing} gibt die Elemente von {imported} über diesen Import nicht mehr an die Pakete weiter, die es importieren.
+str		{receiving} no longer takes in the contents of {merged} through this merge; no member of either package is deleted.	{receiving} übernimmt den Inhalt von {merged} über diese Verschmelzung nicht mehr; kein Element der beiden Pakete wird gelöscht.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Verstöße: {n} Befund der Merge-Regeln. Das Merge wird mit ihm angelegt.|Verstöße: {n} Befunde der Merge-Regeln. Das Merge wird mit ihnen angelegt.
 plural		Not fully verified: {n} merge rule finding.	Nicht vollständig geprüft: {n} Befund der Merge-Regeln.|Nicht vollständig geprüft: {n} Befunde der Merge-Regeln.
 plural		The list is partial: {n} finding could not be read.	Die Liste ist unvollständig: {n} Befund konnte nicht gelesen werden.|Die Liste ist unvollständig: {n} Befunde konnten nicht gelesen werden.

@@ -385,13 +385,16 @@ pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<
 }
 
 /// What the relationship between the ends `names` stops doing as it is, as the preview `body` lists
-/// it by code, in fixed sentences that name the two packages, never a list of members: an import's
-/// members no longer available, a public import's no longer passed on, a merge's contents no longer
-/// taken in, though no member is deleted; a loss it has no words for as the preview says it.
+/// it by code, in fixed sentences that name the two packages, never a list of members, each through
+/// this relationship alone, as another may still do it: an import's members no longer available, a
+/// public import's no longer passed on, a merge's contents no longer taken in, though no member is
+/// deleted; a loss it has no words for as the preview says it.
 fn losses(names: [&str; 2], body: &Json) -> Vec<String> {
     let said = |loss: &Json| match loss["loss"].as_str() {
         Some("importAvailability") => fmt(&tr("The members of {imported} are no longer available in {importing} through this import."), &args(names)),
-        Some("importReexport") => fmt(&tr("{importing} no longer passes the members of {imported} on to the packages that import it."), &args(names)),
+        Some("importReexport") => {
+            fmt(&tr("{importing} no longer passes the members of {imported} on through this import to the packages that import it."), &args(names))
+        }
         Some("mergeContribution") => merge_lost(names),
         _ => loss["said"].as_str().unwrap_or_default().to_string(),
     };
@@ -403,10 +406,11 @@ fn args(names: [&str; 2]) -> [(&'static str, &str); 2] {
     [("importing", names[0]), ("imported", names[1])]
 }
 
-/// That the merge between the ends `names` no longer takes in the merged package's contents.
+/// That the merge between the ends `names` no longer takes in the merged package's contents through
+/// itself, another merge of them aside.
 #[rustfmt::skip]
 fn merge_lost(names: [&str; 2]) -> String {
-    fmt(&tr("{receiving} no longer takes in the contents of {merged}; no member of either package is deleted."), &[("receiving", names[0]), ("merged", names[1])])
+    fmt(&tr("{receiving} no longer takes in the contents of {merged} through this merge; no member of either package is deleted."), &[("receiving", names[0]), ("merged", names[1])])
 }
 
 /// What the merge rules found, as the preview's `validation` gives it (AR-871): its status with

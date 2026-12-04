@@ -3362,7 +3362,7 @@ fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_resto
         all_painted(&h, &["Change relationship kind", "Package import", "Importing package", "Imported package"]).unwrap();
         let lost = [
             "The members of Shared are no longer available in Sales through this import.",
-            "Sales no longer passes the members of Shared on to the packages that import it.",
+            "Sales no longer passes the members of Shared on through this import to the packages that import it.",
             "Visibility: Public",
         ];
         // A merge: what its rules find, Apply on all the same.
@@ -3411,7 +3411,7 @@ fn a_merge_changes_kind_to_an_import_from_its_properties_with_its_visibility_cho
         click(&mut h, at);
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review opens");
         all_painted(&h, &["Package merge", "Receiving package", "Merged package"]).unwrap();
-        let lost = "Sales no longer takes in the contents of Shared; no member of either package is deleted.";
+        let lost = "Sales no longer takes in the contents of Shared through this merge; no member of either package is deleted.";
         pick_in_review(&mut h, "kind", 0);
         all_painted(&h, &["Package merge → Dependency", "Sales depends on Shared.", lost, "Nothing is removed."]).unwrap();
         assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility for a dependency");
@@ -3425,7 +3425,7 @@ fn a_merge_changes_kind_to_an_import_from_its_properties_with_its_visibility_cho
         assert!(apply_on(&h, theme), "{theme:?}: Apply on");
         h.state_mut().state.language = "de".into();
         h.run();
-        let german = "Sales übernimmt den Inhalt von Shared nicht mehr; kein Element der beiden Pakete wird gelöscht.";
+        let german = "Sales übernimmt den Inhalt von Shared über diese Verschmelzung nicht mehr; kein Element der beiden Pakete wird gelöscht.";
         all_painted(&h, &["Art der Beziehung ändern", german]).unwrap();
         archforge_ui_egui::i18n::set_language("en");
         h.state_mut().state.language = "en".into();
