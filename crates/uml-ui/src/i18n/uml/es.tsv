@@ -69,6 +69,8 @@ str		Choose existing dependency	Elegir una dependencia existente
 str		Unnamed dependency · {id}	Dependencia sin nombre · {id}
 str		Choose existing import	Elegir una importación existente
 str		Import · {id}	Importación · {id}
+str		Choose existing merge	Elegir una fusión existente
+str		Merge · {id}	Fusión · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Una relación de la lista cambió mientras estaba abierta, así que la lista se muestra de nuevo. No se ha cambiado nada.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	El diagrama cambió mientras la lista estaba abierta, así que se vuelve a mostrar lo que hace elegir cada una. No se ha cambiado nada.
 str		No package is given. Give its id.	No se ha indicado ningún paquete. Indica su identificador.
@@ -604,12 +606,16 @@ str		Package merge	Fusión de paquetes
 str		Package access	Acceso a paquete
 str		Package import «import»: from the importing package to the imported one, its members passed on	Importación de paquete «import»: del paquete importador al importado, sus miembros transmitidos
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Acceso a paquete «access»: del paquete importador al importado, sus miembros reservados a él
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Fusión de paquetes «merge»: del paquete receptor al fusionado, su contenido fusionado en él
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	Añadir importación de paquete
 str		Add package access	Añadir acceso a paquete
+str		Add package merge	Añadir fusión de paquetes
 str		A package import joins two packages, never a classifier	Una importación de paquete une dos paquetes, nunca un clasificador
 str		A package access joins two packages, never a classifier	Un acceso a paquete une dos paquetes, nunca un clasificador
+str		A package merge joins two packages, never a classifier	Una fusión de paquetes une dos paquetes, nunca un clasificador
 str		Choose an existing package	Elige un paquete existente
 str		Create supplier	Crear proveedor
 str		In {path}	En {path}
@@ -1015,3 +1021,4 @@ str	access	model.relate.n-ary	S
 str	access	model.relate.template-binding	V
 str	access	model.relate.package-import	B
 str	access	model.relate.package-access	F
+str	access	model.relate.package-merge	J

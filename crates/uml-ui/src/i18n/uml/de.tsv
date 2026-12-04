@@ -69,6 +69,8 @@ str		Choose existing dependency	Vorhandene Abhängigkeit wählen
 str		Unnamed dependency · {id}	Unbenannte Abhängigkeit · {id}
 str		Choose existing import	Vorhandenen Import wählen
 str		Import · {id}	Import · {id}
+str		Choose existing merge	Vorhandene Verschmelzung wählen
+str		Merge · {id}	Verschmelzung · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Eine Beziehung in der Liste hat sich geändert, während sie offen war, daher wird die Liste erneut angezeigt. Es wurde nichts geändert.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	Das Diagramm hat sich geändert, während die Liste offen war; was die Auswahl jeweils bewirkt, wird daher neu angezeigt. Es wurde nichts geändert.
 str		No package is given. Give its id.	Es ist kein Paket angegeben. Geben Sie seine ID an.
@@ -604,12 +606,16 @@ str		Package merge	Paketverschmelzung
 str		Package access	Paketzugriff
 str		Package import «import»: from the importing package to the imported one, its members passed on	Paketimport «import»: vom importierenden Paket zum importierten, seine Elemente weitergegeben
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Paketzugriff «access»: vom importierenden Paket zum importierten, seine Elemente bei ihm behalten
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Paketverschmelzung «merge»: vom empfangenden Paket zum verschmolzenen, dessen Inhalt in es verschmolzen
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	Paketimport hinzufügen
 str		Add package access	Paketzugriff hinzufügen
+str		Add package merge	Paketverschmelzung hinzufügen
 str		A package import joins two packages, never a classifier	Ein Paketimport verbindet zwei Pakete, nie einen Klassifikator
 str		A package access joins two packages, never a classifier	Ein Paketzugriff verbindet zwei Pakete, nie einen Klassifikator
+str		A package merge joins two packages, never a classifier	Eine Paketverschmelzung verbindet zwei Pakete, nie einen Klassifikator
 str		Choose an existing package	Wählen Sie ein vorhandenes Paket
 str		Create supplier	Lieferanten anlegen
 str		In {path}	In {path}
@@ -1015,3 +1021,4 @@ str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	I
 str	access	model.relate.package-access	F
+str	access	model.relate.package-merge	M

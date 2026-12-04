@@ -62,7 +62,7 @@ fn drawn_rows(h: &mut Harness<'static, Shell>) -> Vec<String> {
 fn the_menu_lists_only_what_the_open_diagram_offers() {
     for theme in BOTH {
         let mut h = uml_sized(theme, BIG);
-        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [6, 6, 2, 2, 2, 2], "{theme:?}: the tools' own sections");
+        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [6, 6, 2, 2, 3, 2], "{theme:?}: the tools' own sections");
         assert_eq!(drawn_rows(&mut h), model_sections(h.state()).concat(), "{theme:?}");
         let root = h.state().session.as_ref().map(|s| s.doc().uuid(archforge_uml::commands::root_package(s.doc()).unwrap()).unwrap()).unwrap();
         let skill = serde_json::json!({ "subject": root.to_string(), "name": "Naming", "body": "text" });
@@ -180,7 +180,7 @@ fn each_kind_answers_its_own_rows() {
         ],
         vec!["model.relate.realization", "model.relate.association-class"],
         vec!["model.relate.n-ary", "model.relate.template-binding"],
-        vec!["model.relate.package-import", "model.relate.package-access"],
+        vec!["model.relate.package-import", "model.relate.package-access", "model.relate.package-merge"],
     ];
     let uml: Vec<Vec<&str>> = std::iter::once(classifiers.to_vec()).chain(relate).collect();
     assert_eq!(ids_of(uml_ui::UmlKind.menu_rows()), uml);

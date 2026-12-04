@@ -69,6 +69,8 @@ str		Choose existing dependency	选择现有依赖
 str		Unnamed dependency · {id}	未命名依赖 · {id}
 str		Choose existing import	选择现有导入
 str		Import · {id}	导入 · {id}
+str		Choose existing merge	选择现有合并
+str		Merge · {id}	合并 · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	列表打开期间其中的关系已更改，因此重新显示列表。未做任何更改。
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	列表打开期间图已更改，因此重新显示选择每一项的效果。未做任何更改。
 str		No package is given. Give its id.	未给出包。请给出其 ID。
@@ -604,12 +606,16 @@ str		Package merge	包合并
 str		Package access	包访问
 str		Package import «import»: from the importing package to the imported one, its members passed on	包导入 «import»：从导入包指向被导入包，其成员向外传递
 str		Package access «access»: from the importing package to the imported one, its members kept to it	包访问 «access»：从导入包指向被导入包，其成员仅限该包使用
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	包合并 «merge»：从接收包指向被合并包，其内容合并到接收包中
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	添加包导入
 str		Add package access	添加包访问
+str		Add package merge	添加包合并
 str		A package import joins two packages, never a classifier	包导入连接两个包，从不连接分类器
 str		A package access joins two packages, never a classifier	包访问连接两个包，从不连接分类器
+str		A package merge joins two packages, never a classifier	包合并连接两个包，从不连接分类器
 str		Choose an existing package	请选择一个现有的包
 str		Create supplier	创建供应者
 str		In {path}	位于 {path}
@@ -1015,3 +1021,4 @@ str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
+str	access	model.relate.package-merge	U

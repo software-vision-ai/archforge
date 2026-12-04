@@ -504,7 +504,7 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     set_language("en");
 }
 
-/// The reuse chooser's rows of unnamed imports, and of unnamed dependencies, whose ids end in the
+/// The reuse chooser's rows of unnamed imports, of unnamed merges, and of unnamed dependencies, whose ids end in the
 /// same eight characters show as many more as tell them apart, the whole id where only its first
 /// differs, so no two rows, tooltips or accessible names read the same; one whose last eight are
 /// its own, and a named one, keep theirs; in English and German.
@@ -522,11 +522,15 @@ fn unnamed_reuse_rows_whose_ids_end_alike_show_enough_of_each_id_to_tell_them_ap
         "019a2bc3-2280-7000-8000-000000004444",
         "019a2bc3-2280-7000-8000-100000003333",
     ];
-    for (language, import, dependency) in [("en", "Import", "Unnamed dependency"), ("de", "Import", "Unbenannte Abhängigkeit")] {
+    for (language, import, merge, dependency) in
+        [("en", "Import", "Merge", "Unnamed dependency"), ("de", "Import", "Verschmelzung", "Unbenannte Abhängigkeit")]
+    {
         set_language(language);
-        for (kind, word, [from, to]) in
-            [(Relate::PackageImport, import, ["importing_package", "imported_package"]), (Relate::Dependency, dependency, ["client", "supplier"])]
-        {
+        for (kind, word, [from, to]) in [
+            (Relate::PackageImport, import, ["importing_package", "imported_package"]),
+            (Relate::PackageMerge, merge, ["receiving_package", "merged_package"]),
+            (Relate::Dependency, dependency, ["client", "supplier"]),
+        ] {
             // The last a named one, which ends as the third does but tells itself apart by its name.
             let candidates: Vec<serde_json::Value> = ids
                 .iter()

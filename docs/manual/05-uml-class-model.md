@@ -148,7 +148,7 @@ the link (*navigability*).
    current one highlighted.
 2. Choose **Association**.
 
-<!-- picture: workspace-guide-relate-kinds light | The Relationship tool's menu open over Customer and Order: Association highlighted, then the other kinds of line, Interface realization and Association class below a line, N-ary association and Template binding below another, and Package import and Package access below a third -->
+<!-- picture: workspace-guide-relate-kinds light | The Relationship tool's menu open over Customer and Order: Association highlighted, then the other kinds of line, Interface realization and Association class below a line, N-ary association and Template binding below another, and Package import, Package access and Package merge below a third -->
 
 3. Press on *Customer*, drag onto *Order*, and let go.
 
@@ -235,6 +235,19 @@ The menu's other kinds of line, for later:
   one and **Package access** for a private one, and what choosing it does, **Select** or **Add to
   diagram**, as for dependencies. Choosing one keeps its visibility; **Escape** or a click outside
   the list closes it, nothing added and the selection as it was.
+- **Package merge**, after them in the same group: one package merges another, drawn as a dashed
+  line with an open arrow at the merged package, labelled `«merge»`. Drag from the receiving
+  package's card to the merged package's card. The line is one step that **Undo** takes back, and
+  the merge ends selected, with **Properties** showing its status and findings. A merge rule it
+  breaks never stops it: the merge is drawn, and what the rules found is listed in **Properties**
+  and under **Problems**, as described for a selected merge further down. Only three things refuse it,
+  said at the top of the canvas with nothing changed: a merge that would close a cycle of merges, a
+  package merging a package that holds it or one it holds, and a check that reaches its limits.
+  Both ends are packages, as for an import: a class at either end is refused, and on empty canvas it
+  makes no package. Drawn again between two packages a merge already joins that way, it adds no
+  second one: the existing merge is selected, or its line alone is added if this diagram does not
+  show it. If several merges already join the two, the list **Choose existing merge** shows each by
+  its receiving and merged package, with **Package merge**, and what choosing it does.
 
 ## 5. Give an order a status: an enumeration
 
@@ -1429,9 +1442,10 @@ nothing is changed.
 ### What each line can join
 
 When a line is not allowed, nothing is drawn and the reason shows at the top of the canvas. Only
-a dependency, a package import and a package access join a package: any other line started at a
-package, or dropped on one, is refused and the canvas says what that line joins. A package import
-or access joins nothing but packages, and is refused at a class in the same way.
+a dependency, a package import, a package access and a package merge join a package: any other
+line started at a package, or dropped on one, is refused and the canvas says what that line joins.
+A package import, access or merge joins nothing but packages, and is refused at a class in the
+same way.
 
 | Line | Can join |
 |---|---|
@@ -1442,11 +1456,12 @@ or access joins nothing but packages, and is refused at a class in the same way.
 | Association class | Two classes, never the same class at both ends. |
 | N-ary association | Three or more classes and interfaces, a class at several ends when their roles differ. Never an enumeration, a data type or a primitive type. |
 | Package import, package access | Two packages, from the importing package to the imported one, never a package to itself. Never a classifier. |
+| Package merge | Two packages, from the receiving package to the merged one, never a package to itself, a package that holds it or one it holds, nor one that would close a cycle of merges. Never a classifier. |
 
 When you let go on empty canvas, the line makes a new card there, its name ready to type: a new
 interface for an interface realization, a new class for an association class, and for a
 generalization a new element of the kind it started from. A dependency asks first whether its new
-supplier is a class or a package, as its kind of line says above. A package import or access makes no package there:
+supplier is a class or a package, as its kind of line says above. A package import, access or merge makes no package there:
 nothing changes, and the canvas asks you to choose an existing package.
 
 <!-- picture: workspace-dependency-supplier light | A dependency from Order let go on empty canvas; a small menu at the drop says Create supplier, In Commerce, and offers Class and Package -->

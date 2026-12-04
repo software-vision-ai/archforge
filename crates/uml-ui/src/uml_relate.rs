@@ -24,6 +24,13 @@
 //! another package, the import keeping its id; a classifier there is refused in words, and empty
 //! canvas changes nothing.
 //!
+//! A package merge, «merge», closes that group (AR-633): drawn from the receiving package to the
+//! merged one through `uml.package-merge.add`, its ends packages alone as an import's are, reused
+//! and offered in the chooser as an import is, each row saying Package merge. A merge rule it
+//! breaks never refuses it (owner, 2026-12-03): it is drawn, selected and its findings listed; only
+//! a cycle of merges, a package merging one that holds it or one it holds, or a check that reaches
+//! its limits refuses it, said at the canvas's top with nothing changed.
+//!
 //! An association class (AR-125) is drawn between two classes as an association is: its line and
 //! its card above the line's middle come as one element and one undo step, the card's name open
 //! for typing; dropped on empty canvas it makes a new class there, named in place. Its ends are
@@ -74,10 +81,13 @@ pub enum Relate {
     PackageImport,
     /// A private package import, a package access, «access», as a package import is drawn.
     PackageAccess,
+    /// A package merge, «merge», from the receiving package to the merged one (AR-633): drawn
+    /// between two packages alone, as an import is.
+    PackageMerge,
 }
 
 impl Relate {
-    pub const ALL: [Relate; 12] = [
+    pub const ALL: [Relate; 13] = [
         Relate::Association,
         Relate::Directed,
         Relate::Aggregation,
@@ -90,6 +100,7 @@ impl Relate {
         Relate::TemplateBinding,
         Relate::PackageImport,
         Relate::PackageAccess,
+        Relate::PackageMerge,
     ];
 
     /// Its name in the menu, in the catalogue.
@@ -107,6 +118,7 @@ impl Relate {
             Relate::NAry => "N-ary association",
             Relate::PackageImport => "Package import",
             Relate::PackageAccess => "Package access",
+            Relate::PackageMerge => "Package merge",
         }
     }
 
@@ -121,6 +133,7 @@ impl Relate {
             Relate::NAry => Some("N-ary association: click each class in turn, then press Enter"),
             Relate::PackageImport => Some("Package import «import»: from the importing package to the imported one, its members passed on"),
             Relate::PackageAccess => Some("Package access «access»: from the importing package to the imported one, its members kept to it"),
+            Relate::PackageMerge => Some("Package merge «merge»: from the receiving package to the merged one, its contents merged into it"),
             _ => None,
         }
     }
@@ -129,7 +142,7 @@ impl Relate {
     /// specializing; the association class follows the realization in that group; an n-ary
     /// association, drawn class by class, and a template binding share the group after it (design
     /// A2), the n-ary association first; a package import and a package access, which join packages
-    /// alone, close the menu in a group of their own.
+    /// alone, close the menu in a group of their own, a package merge after them.
     fn after_separator(self) -> bool {
         matches!(self, Relate::Realization | Relate::NAry | Relate::PackageImport)
     }
@@ -142,9 +155,9 @@ impl Relate {
 
     /// Whether its add command takes the placement too, the diagram and the two nodes, and draws
     /// the line itself, reusing the relationship that joins the two ends already and saying how in
-    /// its outcome (AR-700): a dependency, a package import and a package access.
+    /// its outcome (AR-700): a dependency, a package import, a package access and a package merge.
     fn placed(self) -> bool {
-        matches!(self, Relate::Dependency | Relate::PackageImport | Relate::PackageAccess)
+        matches!(self, Relate::Dependency | Relate::PackageImport | Relate::PackageAccess | Relate::PackageMerge)
     }
 
     /// Whether it draws a package import, public or private, whose ends are packages alone.
@@ -152,14 +165,20 @@ impl Relate {
         matches!(self, Relate::PackageImport | Relate::PackageAccess)
     }
 
+    /// Whether its ends are packages alone, a classifier refused in words and empty canvas making
+    /// none: an import, public or private, and a merge, each added on the revision the canvas shows.
+    fn packages(self) -> bool {
+        self.imports() || self == Relate::PackageMerge
+    }
+
     /// How the model matches a placed kind drawn again ([`Relate::placed`]), and the names its
     /// candidates give their two ends: a dependency's client and supplier; an import's importing
-    /// and imported package, public and private alike.
+    /// and imported package, public and private alike; a merge's receiving and merged package.
     fn matched(self) -> (archforge_uml::matches::Kind, [&'static str; 2]) {
-        if self.imports() {
-            (archforge_uml::matches::Kind::PackageImport, ["importing_package", "imported_package"])
-        } else {
-            (archforge_uml::matches::Kind::Dependency, ["client", "supplier"])
+        match self {
+            Relate::PackageImport | Relate::PackageAccess => (archforge_uml::matches::Kind::PackageImport, ["importing_package", "imported_package"]),
+            Relate::PackageMerge => (archforge_uml::matches::Kind::PackageMerge, ["receiving_package", "merged_package"]),
+            _ => (archforge_uml::matches::Kind::Dependency, ["client", "supplier"]),
         }
     }
 
@@ -169,6 +188,7 @@ impl Relate {
             Relate::TemplateBinding => Some(tr("«bind»")),
             Relate::PackageImport => Some(tr("«import»")),
             Relate::PackageAccess => Some(tr("«access»")),
+            Relate::PackageMerge => Some(tr("«merge»")),
             _ => None,
         }
     }
@@ -193,6 +213,7 @@ impl Relate {
             Relate::NAry => "n-ary",
             Relate::PackageImport => "package-import",
             Relate::PackageAccess => "package-access",
+            Relate::PackageMerge => "package-merge",
         }
     }
 
@@ -207,7 +228,9 @@ impl Relate {
             Relate::Dependency => ([EndMark::None, EndMark::OpenArrow], true),
             Relate::Realization => ([EndMark::None, EndMark::Triangle], true),
             Relate::AssociationClass | Relate::NAry => ([EndMark::None, EndMark::None], false),
-            Relate::TemplateBinding | Relate::PackageImport | Relate::PackageAccess => ([EndMark::None, EndMark::OpenArrow], true),
+            Relate::TemplateBinding | Relate::PackageImport | Relate::PackageAccess | Relate::PackageMerge => {
+                ([EndMark::None, EndMark::OpenArrow], true)
+            }
         }
     }
 
@@ -223,6 +246,7 @@ impl Relate {
             Relate::Realization => ("uml.realization.add", json!({ "class": from, "interface": to }), "Add interface realization"),
             Relate::PackageImport => ("uml.package-import.add", import(from, to, "public"), "Add package import"),
             Relate::PackageAccess => ("uml.package-import.add", import(from, to, "private"), "Add package access"),
+            Relate::PackageMerge => ("uml.package-merge.add", json!({ "receiving_package": from, "merged_package": to }), "Add package merge"),
             k => ("uml.association.add", json!({ "from": from, "to": to, "kind": k.key() }), "Add association"),
         }
     }
@@ -362,22 +386,23 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
 }
 
 /// The element a node shows where a line of `kind` may end at it: a classifier (a class, an
-/// interface, an enumeration, a data type or a primitive type) for every kind but an import, and a
-/// package for a dependency and an import, public or private, whose ends are packages alone. Any
-/// other kind's end at a package, and an import's at a classifier, is refused in words ([`joins`]).
+/// interface, an enumeration, a data type or a primitive type) for every kind but an import or a
+/// merge, and a package for a dependency and for an import, public or private, and a merge, whose
+/// ends are packages alone. Any other kind's end at a package, and an import's or a merge's at a
+/// classifier, is refused in words ([`joins`]).
 pub(crate) fn end_of_node(kind: Relate, store: &Store, node: Uuid) -> Option<Obj> {
     let n = store.by_uuid(node)?;
     let e = store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref()?;
     ends_at(kind, store, e).then_some(e)
 }
 
-/// Whether a line of `kind` may end at `element`: a classifier for every kind but an import, a
-/// package for a dependency and an import alone.
+/// Whether a line of `kind` may end at `element`: a classifier for every kind but an import or a
+/// merge, a package for a dependency, an import and a merge alone.
 fn ends_at(kind: Relate, store: &Store, element: Obj) -> bool {
     let Ok(class) = store.class_of(element) else { return false };
     match kind {
         Relate::Dependency => archforge_uml::is_classifier(class) || class == archforge_uml::PACKAGE,
-        Relate::PackageImport | Relate::PackageAccess => class == archforge_uml::PACKAGE,
+        _ if kind.packages() => class == archforge_uml::PACKAGE,
         _ => archforge_uml::is_classifier(class),
     }
 }
@@ -393,8 +418,8 @@ fn is_package(store: &Store, element: Obj) -> bool {
 }
 
 /// What a line of `kind` joins, in the user's words: said when an end is refused at a package,
-/// which only a dependency and an import join, at what no dependency joins, or at a classifier,
-/// which no import joins.
+/// which only a dependency, an import and a merge join, at what no dependency joins, or at a
+/// classifier, which no import or merge joins.
 fn joins(kind: Relate) -> String {
     match kind {
         Relate::Dependency => tr("A dependency joins classes, other classifiers and packages"),
@@ -404,6 +429,7 @@ fn joins(kind: Relate) -> String {
         Relate::TemplateBinding => tr("A template binding joins classifiers, never a package"),
         Relate::PackageImport => tr("A package import joins two packages, never a classifier"),
         Relate::PackageAccess => tr("A package access joins two packages, never a classifier"),
+        Relate::PackageMerge => tr("A package merge joins two packages, never a classifier"),
         Relate::Association | Relate::Directed | Relate::Aggregation | Relate::Composition | Relate::NAry => {
             tr("An association joins classes and interfaces, never a package")
         }
@@ -453,15 +479,16 @@ fn is_class(store: &Store, element: Obj) -> bool {
     store.class_of(element).is_ok_and(|c| c == archforge_uml::CLASS || c == archforge_uml::ASSOCIATION_CLASS)
 }
 
-/// Why `kind` starts no line at `element`, when it does not: only a dependency and an import start
-/// at a package, an import only there, a realization only at a class (an association class is one), no association at an enumeration,
-/// a data type or a primitive type, and an association class only at a class.
+/// Why `kind` starts no line at `element`, when it does not: only a dependency, an import and a
+/// merge start at a package, an import and a merge only there, a realization only at a class (an
+/// association class is one), no association at an enumeration, a data type or a primitive type,
+/// and an association class only at a class.
 fn kind_start_problem(kind: Relate, store: &Store, element: Obj) -> Option<String> {
     // An n-ary association is drawn by clicks, never dragged from a class (AR-128).
     if kind == Relate::NAry {
         return Some(tr("An n-ary association is drawn by clicking each class in turn"));
     }
-    if (is_package(store, element) || kind.imports()) && !ends_at(kind, store, element) {
+    if (is_package(store, element) || kind.packages()) && !ends_at(kind, store, element) {
         return Some(joins(kind));
     }
     if kind == Relate::Realization && !is_class(store, element) {
@@ -514,7 +541,9 @@ pub(crate) fn tool_hint(cx: &CtxRef) -> Option<String> {
 /// changed and no undo step; else its line alone is added (AR-706), as [`reused`] says; several are
 /// refused rather than added to. A package import or access, drawn between two packages alone, is
 /// added public or private as its kind says, and reused likewise, an import reused keeping its own
-/// visibility.
+/// visibility. A package merge is drawn and reused as an import is, a merge rule it breaks never
+/// refusing it; a cycle of merges, a package merging one that holds it or one it holds, or a check
+/// that reaches its limits is said in the user's words, nothing changed.
 pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     cx.canvas.notice = None;
     let kind = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
@@ -595,7 +624,8 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
 }
 
 /// Puts on `params`, the add command's of the placed `kind` ([`Relate::placed`]), each of `ids`
-/// under its key, and for an import the revision `session` shows, the only one it is added on.
+/// under its key, and for an import or a merge the revision `session` shows, the only one it is
+/// added on.
 fn place(
     kind: Relate,
     session: &archforge_engine::Session<Store, archforge_diagram::ProjectView>,
@@ -606,7 +636,7 @@ fn place(
     for (key, id) in ids {
         fields.insert((*key).to_string(), json!(id.to_string()));
     }
-    if kind.imports() {
+    if kind.packages() {
         let at = session.token();
         fields.insert("expected_revision".to_string(), json!({ "history": at.history, "revision": at.revision }));
     }
@@ -628,8 +658,8 @@ fn reused(cx: &mut Ctx, kind: Relate, out: Option<&serde_json::Value>, at: (Uuid
 
 /// Opens the canvas's chooser among the relationships of `kind` `candidates`, as its add command
 /// gives them, over the diagram and nodes `at` holds, closing to the selection `restore`, with
-/// `reason` said above them when the list was refreshed: dependencies, or imports, public and
-/// private together.
+/// `reason` said above them when the list was refreshed: dependencies, imports, public and private
+/// together, or merges.
 fn choose_among(
     cx: &mut Ctx,
     kind: Relate,
@@ -640,7 +670,11 @@ fn choose_among(
 ) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let candidates = rows(store, kind, candidates);
-    let title = if kind.imports() { tr("Choose existing import") } else { tr("Choose existing dependency") };
+    let title = match kind.matched().0 {
+        archforge_uml::matches::Kind::PackageImport => tr("Choose existing import"),
+        archforge_uml::matches::Kind::PackageMerge => tr("Choose existing merge"),
+        archforge_uml::matches::Kind::Dependency => tr("Choose existing dependency"),
+    };
     cx.canvas.reuse = Some(Chooser { title, kind: kind.key(), candidates, reason, restore, diagram, source, target });
 }
 
@@ -660,8 +694,9 @@ pub(crate) fn rows(store: &Store, kind: Relate, candidates: &[serde_json::Value]
 /// its name, or, with none, its kind with the end of its id, which tells it apart from the unnamed
 /// ones `among` ([`unnamed`]); its two
 /// ends by their owning paths, a dependency's client and supplier, an import's importing and
-/// imported package. A dependency has no detail; an import's is its visibility in its tool's
-/// words, Package access for a private one and Package import for any other, as its keyword says.
+/// imported package, a merge's receiving and merged package. A dependency has no detail; an
+/// import's is its visibility in its tool's words, Package access for a private one and Package
+/// import for any other, as its keyword says; a merge's is Package merge.
 fn candidate(store: &Store, kind: Relate, c: &serde_json::Value, among: &[Uuid]) -> Option<Candidate> {
     let id = Uuid::parse(c.get("id")?.as_str()?)?;
     let name = c.get("name")?.as_str()?;
@@ -674,6 +709,8 @@ fn candidate(store: &Store, kind: Relate, c: &serde_json::Value, among: &[Uuid])
     let (ends, detail) = if kind.imports() {
         let private = c.get("detail").and_then(|d| d.get("visibility")).and_then(|v| v.as_str()) == Some("private");
         ([end(from, tr("Importing package"))?, end(to, tr("Imported package"))?], visibility(private))
+    } else if kind == Relate::PackageMerge {
+        ([end(from, tr("Receiving package"))?, end(to, tr("Merged package"))?], vec![tr("Package merge")])
     } else {
         ([end(from, tr("Client"))?, end(to, tr("Supplier"))?], Vec::new())
     };
@@ -699,10 +736,10 @@ pub(crate) fn detail_now(store: &Store, kind: &'static str, id: Uuid) -> Option<
     Some(visibility(private))
 }
 
-/// A relationship of `kind` without a name, as the chooser names it: Unnamed dependency, or Import,
-/// as no import has a name, and the last eight characters of its id, where ids made together
-/// differ, or as many more as tell it apart from each other of `among` ending as it does, the
-/// whole id at most.
+/// A relationship of `kind` without a name, as the chooser names it: Unnamed dependency, or Import
+/// or Merge, as no import or merge has a name, and the last eight characters of its id, where ids
+/// made together differ, or as many more as tell it apart from each other of `among` ending as it
+/// does, the whole id at most.
 fn unnamed(kind: Relate, id: Uuid, among: &[Uuid]) -> String {
     let id = id.to_string();
     let others: Vec<String> = among.iter().map(Uuid::to_string).filter(|o| *o != id).collect();
@@ -712,13 +749,17 @@ fn unnamed(kind: Relate, id: Uuid, among: &[Uuid]) -> String {
         n += 1;
     }
     let short = tail(n);
-    let said = if kind.imports() { tr("Import · {id}") } else { tr("Unnamed dependency · {id}") };
+    let said = match kind.matched().0 {
+        archforge_uml::matches::Kind::PackageImport => tr("Import · {id}"),
+        archforge_uml::matches::Kind::PackageMerge => tr("Merge · {id}"),
+        archforge_uml::matches::Kind::Dependency => tr("Unnamed dependency · {id}"),
+    };
     fmt(&said, &[("id", short)])
 }
 
 /// The choice of `chosen` in the canvas's chooser `chooser` among the relationships of its kind
-/// that join the elements of its two nodes ([`reused`]), dependencies or imports, checked again as
-/// its add command reuses it with its line on the chooser's diagram, an import keeping its own
+/// that join the elements of its two nodes ([`reused`]), dependencies, imports or merges, checked
+/// again as its add command reuses it with its line on the chooser's diagram, an import keeping its own
 /// visibility: the diagram showing it, it is selected with nothing changed; else its line alone is
 /// added, one undo step. What its row said choosing would do must still
 /// hold: a line taken off or added since, or its detail changed since, such as an import's
@@ -876,8 +917,9 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
 /// the source, the diagram, the package the diagram is of and the point. A generalization dragged out of an
 /// interface makes an interface, the only kind an interface specializes, one out of an
 /// enumeration an enumeration, one out of a data type a data type, one out of a primitive type a
-/// primitive type, and a realization an interface, the only kind a class realizes. An import makes no package: it is
-/// cancelled with nothing changed, the canvas asking for an existing package.
+/// primitive type, and a realization an interface, the only kind a class realizes. An import or a
+/// merge makes no package: it is cancelled with nothing changed, the canvas asking for an existing
+/// package.
 pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f64) {
     cx.canvas.notice = None;
     let kind = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
@@ -900,7 +942,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         cx.canvas.notice = Some(tr("A binding ends at a template: a class, an interface or a data type with template parameters"));
         return;
     }
-    if kind.imports() {
+    if kind.packages() {
         cx.canvas.notice = Some(tr("Choose an existing package"));
         return;
     }
@@ -2024,6 +2066,7 @@ pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
         "Add association class",
         "Add package import",
         "Add package access",
+        "Add package merge",
         "An association class joins only classes",
         "An association class does not join itself",
         "Nothing specializes an association class",
