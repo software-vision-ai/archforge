@@ -205,7 +205,11 @@ change of nothing too, answered as for `.add`, only a check past its limits refu
 `outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, `violations` when
 it breaks C1–C3, else its receiving package's merge rules checked over the model as it is now (401-16), through
 `package_relationships::Checks` and the view's kept checks, never stored; `notFullyVerified` for one that names no merged
-package; `revalidation::commit_check` (401-16), the commit check of `registry` and of the product's commands, checks every
+package; `package_relationships::invalid_stored` (AR-631) gives what makes a model an invalid stored model as it opens: every
+stored merge that breaks C1–C3, the cycles found in one walk of the merges (their strongly connected components) and which
+package holds which in one walk of the packages and their owners, each owner read once, and each named as
+`merge_status` reads it, the first hundred in the order of the merges' ids with how many in all, never one that breaks only a rule
+about what its packages hold; `revalidation::commit_check` (401-16), the commit check of `registry` and of the product's commands, checks every
 change against the merges it affects (those whose packages hold, at any depth, what it changed or placed or a UML element
 that refers to what it changed, then every merge reaching their receiving packages through merges): it refuses, about no
 parameter, with nothing kept and no undo step, only a merge the change left breaking C1–C3 that the change broke

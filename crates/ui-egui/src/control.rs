@@ -287,7 +287,9 @@ pub fn answer_from(shell: &mut Shell, method: &str, params: &Value, origin: Opti
 /// a command's `expected_revision` names; while a gesture shows a preview, the preview's revision,
 /// which never matches) and what is selected and shown; `viewing` names the version in
 /// view, whether it is still being read (the work still shows then), and whether the work has
-/// unsaved changes, which the rest of the answer does not describe once the version shows.
+/// unsaved changes, which the rest of the answer does not describe once the version shows; and
+/// `invalid_stored_model`, the mark of a model that broke, as stored, rules no edit can break
+/// ([`invalid_stored_model`]).
 fn inspect(shell: &Shell) -> Value {
     let Some(session) = shell.session.as_ref() else {
         return json!({ "open": false, "branch": null, "projects": shell.tabs.iter().map(|t| t.name.clone()).collect::<Vec<_>>() });
@@ -315,7 +317,18 @@ fn inspect(shell: &Shell) -> Value {
         "selection": ids(&session.view().selection),
         "diagram": shell.canvas.active.map(|d| d.to_string()),
         "tabs": shell.canvas.tabs.iter().map(|t| t.to_string()).collect::<Vec<_>>(),
+        "invalid_stored_model": invalid_stored_model(session),
     })
+}
+
+/// The mark of a session opened on a model that breaks, as stored, rules no edit can break
+/// (AR-631), as agents read it: how many in all (`total`) and the first of them (`violations`),
+/// each a rule's id with the packages that show it by their paths, the receiving package first, and
+/// how many of them a route too long leaves out; null for a model that keeps them.
+fn invalid_stored_model(session: &archforge_notations::Session) -> Value {
+    let Some(archforge_engine::Reason::InvalidStoredModel(invalid)) = session.invalid() else { return Value::Null };
+    let violation = |v: &archforge_engine::MergeViolation| json!({ "rule": v.rule, "route": v.route, "omitted": v.omitted });
+    json!({ "total": invalid.total, "violations": invalid.violations.iter().map(violation).collect::<Vec<_>>() })
 }
 
 /// Saves the open project as the Save button does: its changes are written, then the host makes a

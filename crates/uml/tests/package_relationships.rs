@@ -1720,6 +1720,129 @@ fn a_packages_merges_either_way_are_listed_with_their_status() {
     assert_eq!([status(&out), status(&back), status(&into)], [json!("violations"), json!("violations"), json!("noViolations")]);
 }
 
+/// What `st` breaks as stored of the merge rules about a merge's two packages alone
+/// ([`archforge_uml::package_relationships::invalid_stored`]): each violation by its rule and route,
+/// and how many there are in all; none for a model that keeps them.
+fn invalid(st: &Store) -> Option<(Vec<(&'static str, Vec<String>)>, usize)> {
+    let found = archforge_uml::package_relationships::invalid_stored(st)?;
+    let each = found.violations.iter().map(|v| (v.rule, v.route.iter().map(ToString::to_string).collect())).collect();
+    Some((each, found.total))
+}
+
+/// AR-631: a model whose stored merges break a rule about their two packages alone, which no edit
+/// makes, is an invalid stored model: each merge of a cycle (Sales ⇄ Shared, Stock → Audit → Tax →
+/// Stock, and Ledger merging itself) by the shortest cycle back to it, a merge into a package that
+/// holds the receiving one (C2) and one into a package it holds (C3), in the order of the merges'
+/// ids whatever order the store holds them in, as a merge's status reads them. A merge that only
+/// reaches a cycle (Billing → Sales), one between packages beside each other and one that joins no
+/// two packages are none of them.
+#[test]
+fn stored_merges_in_a_cycle_or_holding_one_another_make_an_invalid_stored_model() {
+    let mut s = session();
+    let [sales, shared, billing, ledger] = ["Sales", "Shared", "Billing", "Ledger"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [stock, audit, tax] = ["Stock", "Audit", "Tax"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let lines = run(&mut s, "uml.package.add", json!({ "name": "Lines", "parent": shared }));
+    merge(&mut s, &billing, &sales);
+    merge(&mut s, &ledger, &billing);
+    assert_eq!(invalid(s.doc()), None, "merges that break no rule about their packages");
+    let mut st = read_back(&s);
+    let o = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let ends = [
+        (&sales, &shared),
+        (&shared, &sales),
+        (&stock, &audit),
+        (&audit, &tax),
+        (&tax, &stock),
+        (&ledger, &ledger),
+        (&orders, &sales),
+        (&shared, &lines),
+    ];
+    for (receiving, merged) in ends {
+        let (receiving, merged) = (o(&st, receiving), o(&st, merged));
+        merging_stored(&mut st, receiving, merged);
+    }
+    // A merge that names no merged package joins no two packages.
+    let open = st.create(PACKAGE_MERGE).unwrap();
+    st.push(o(&st, &billing), archforge_uml::package::PACKAGE_MERGE, Value::Ref(open)).unwrap();
+    let route = |r: &[&str]| r.iter().map(|p| format!("Model::{p}")).collect::<Vec<_>>();
+    let expected = vec![
+        ("merge.general.C1", route(&["Sales", "Shared", "Sales"])),
+        ("merge.general.C1", route(&["Shared", "Sales", "Shared"])),
+        ("merge.general.C1", route(&["Stock", "Audit", "Tax", "Stock"])),
+        ("merge.general.C1", route(&["Audit", "Tax", "Stock", "Audit"])),
+        ("merge.general.C1", route(&["Tax", "Stock", "Audit", "Tax"])),
+        ("merge.general.C1", route(&["Ledger", "Ledger"])),
+        ("merge.general.C2", route(&["Sales::Orders", "Sales"])),
+        ("merge.general.C3", route(&["Shared", "Shared::Lines"])),
+    ];
+    assert_eq!(invalid(&st), Some((expected.clone(), 8)));
+    // The same rows read back with the merges' rows the other way round: the store holds them in the
+    // opposite order, and they are named in the same.
+    let (tables, junctions) = tables();
+    let mut rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    rows.tables[tables.iter().position(|t| t.class == PACKAGE_MERGE).unwrap()].reverse();
+    let mut reversed = store(9000);
+    archforge_mof::rows::restore(&mut reversed, &rows, &tables, &junctions).unwrap();
+    assert_eq!(invalid(&reversed), Some((expected, 8)));
+    let mut s = over(st);
+    let listed = s.execute("uml.relationship.list", &json!({ "package": sales })).unwrap().value["relationships"].clone();
+    let statuses = listed.as_array().unwrap().iter().filter(|r| r["receiving"] != json!(billing)).map(|r| r["status"].clone());
+    assert_eq!(statuses.collect::<Vec<_>>(), vec![json!("violations"); 3], "{listed}");
+}
+
+/// AR-631: a chain of packages twenty thousand deep, each merging the package it holds (C3), is an
+/// invalid stored model of every one of those merges, each the receiving package holding its
+/// merged one, never the other way round, found in one walk of the packages and their owners well
+/// within a generous bound, there to catch a hang.
+#[test]
+fn a_deep_chain_of_packages_each_merging_the_one_it_holds_is_checked_in_one_walk() {
+    const DEPTH: usize = 20_000;
+    let mut st = read_back(&session());
+    let mut owner = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let mut chain = Vec::with_capacity(DEPTH);
+    for level in 0..DEPTH {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.set(p, archforge_uml::named_element::NAME, Value::str(&format!("P{level}"))).unwrap();
+        let prop = if level == 0 { archforge_core::model::MEMBER } else { archforge_uml::package::PACKAGED_ELEMENT };
+        st.push(owner, prop, Value::Ref(p)).unwrap();
+        chain.push(p);
+        owner = p;
+    }
+    for pair in chain.windows(2) {
+        merging_stored(&mut st, pair[0], pair[1]);
+    }
+    let started = std::time::Instant::now();
+    let (violations, total) = invalid(&st).unwrap();
+    let took = started.elapsed();
+    assert_eq!((violations.len(), total), (archforge_engine::InvalidStoredModel::KEPT, DEPTH - 1));
+    assert!(violations.iter().all(|(rule, _)| *rule == "merge.general.C3"), "{:?}", &violations[..2]);
+    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+}
+
+/// AR-631: merges that break only the rules about what their packages hold (Shared's Order's id
+/// static, Sales's not, against the property C1) make no invalid stored model: the merge's status
+/// and findings say them. A model of many broken merges names the first hundred and counts
+/// them all.
+#[test]
+fn only_content_rules_broken_make_no_invalid_stored_model_and_many_are_counted() {
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let m = merge(&mut s, &sales, &shared);
+    assert_eq!(invalid(s.doc()), None);
+    let page = findings(&mut s, &m, json!({}));
+    assert_eq!(page["status"], "violations", "{page}");
+    assert!(page["findings"].as_array().unwrap().iter().any(|f| f["rule"] == "merge.property.C1"), "{page}");
+    let mut st = read_back(&session());
+    let root = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    for _ in 0..103 {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.push(root, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+        merging_stored(&mut st, p, p);
+    }
+    let (violations, total) = invalid(&st).unwrap();
+    assert_eq!((violations.len(), total), (archforge_engine::InvalidStoredModel::KEPT, 103));
+}
+
 /// A merge added again between the same two packages in the same order is the one there is,
 /// selected as `selected` with nothing changed and no undo step, its candidate's detail its checked
 /// status (401-16);

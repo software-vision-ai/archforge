@@ -1,6 +1,7 @@
 //! Models with UML's elements: packages and classifiers added, named, moved, nested and deleted
-//! there, the delete dialog it asks with, its refusals and notices read out; and a project from
-//! before the root package opened with its packages in one.
+//! there, the delete dialog it asks with, its refusals and notices read out; a project from
+//! before the root package opened with its packages in one; and a project whose stored merges close
+//! a cycle marked an invalid stored model as it is opened, looked at or loaded.
 
 use super::*;
 
@@ -674,6 +675,83 @@ fn a_project_from_before_the_root_package_opens_with_its_packages_in_the_root_as
     let st = h.state().session.as_ref().unwrap().doc();
     assert!(archforge_uml::commands::root_package(st).is_none());
     assert_eq!(archforge_uml::commands::packages(st).len(), 2);
+}
+
+/// The rows of three projects with the packages Sales and Shared, each holding a class Order with
+/// the attribute id, Shared's static: in the first they merge each other, the merge back stored as a
+/// project from an earlier version or edited by hand may hold it, which no edit makes; in the second
+/// Sales merges Shared, breaking only the property C1, a rule about what they hold; in the third
+/// they merge nothing. With the second's merge id.
+fn merge_projects() -> ([std::sync::Arc<archforge_mof::rows::Rows>; 3], String) {
+    let notations = &archforge_notations::NOTATIONS;
+    let (tables, junctions) = notations.storage();
+    let rows = |st: &archforge_mof::Store| std::sync::Arc::new(archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap());
+    let ids = test_ids();
+    let mut s = notations.new_project_session("Commerce platform", Box::new(move || ids())).unwrap();
+    let run =
+        |s: &mut archforge_notations::Session, cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", serde_json::json!({ "name": n })));
+    for (package, is_static) in [(&sales, false), (&shared, true)] {
+        let order = run(&mut s, "uml.class.add", serde_json::json!({ "package": package, "name": "Order" }));
+        run(&mut s, "uml.attribute.add", serde_json::json!({ "class": order, "name": "id", "type": "Integer", "static": is_static }));
+    }
+    let valid = rows(s.doc());
+    let at = s.token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let merge = run(
+        &mut s,
+        "uml.package-merge.add",
+        serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision }),
+    );
+    let content = rows(s.doc());
+    // The merge back takes an id of a later moment than the session's.
+    let mut st = notations.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
+    archforge_mof::rows::restore(&mut st, &content, &tables, &junctions).unwrap();
+    let obj = |st: &archforge_mof::Store, id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let back = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+    st.set(back, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(obj(&st, &sales))).unwrap();
+    st.push(obj(&st, &shared), archforge_uml::package::PACKAGE_MERGE, archforge_mof::Value::Ref(back)).unwrap();
+    ([rows(&st), content, valid], merge)
+}
+
+/// AR-631: a project whose stored merges close a cycle opens as it was stored, its rows unchanged,
+/// and `document.inspect` says it is an invalid stored model, naming each merge of the cycle by
+/// its rule and route; so does that model looked at as a version, while the work it is looked at
+/// from is not marked, and loaded as a version in the work's place. A project whose merge breaks
+/// only a rule about what its packages hold is not marked, its merge listing that rule among its
+/// findings, and one whose packages merge nothing is not marked.
+#[test]
+fn a_stored_cycle_of_merges_marks_the_session_opened_looked_at_or_loaded() {
+    use serde_json::{Value, json};
+    let ([cycle, content, valid], merge) = merge_projects();
+    let inspected = |h: &mut Harness<'static, Shell>| {
+        archforge_ui_egui::control::answer(h.state_mut(), "document.inspect", &json!({})).unwrap()["invalid_stored_model"].clone()
+    };
+    let opened = |rows: &std::sync::Arc<archforge_mof::rows::Rows>| {
+        saving_harness(Some(archforge_ui_egui::Opened { model: Some(rows.clone()), ..commerce() }), None)
+    };
+    let c1 = |route: [&str; 3]| json!({ "rule": "merge.general.C1", "route": route.map(|p| format!("Commerce platform::{p}")), "omitted": 0 });
+    let marked = json!({ "total": 2, "violations": [c1(["Sales", "Shared", "Sales"]), c1(["Shared", "Sales", "Shared"])] });
+    let (mut h, _) = opened(&cycle);
+    assert_eq!((inspected(&mut h), rows_now(&h)), (marked.clone(), cycle.clone()), "opened, the rows as they were read");
+    let (mut h, host) = opened(&valid);
+    assert_eq!(inspected(&mut h), Value::Null, "packages that merge nothing");
+    start_viewing(&mut h, "c1");
+    answer_read(&mut h, &host, Ok(cycle.clone()));
+    assert_eq!((inspected(&mut h), rows_now(&h)), (marked.clone(), cycle.clone()), "looked at as a version");
+    assert!(h.state_mut().back_to_current_work());
+    h.run_steps(4);
+    assert_eq!(inspected(&mut h), Value::Null, "the work it was looked at from");
+    let read = start_replacing(&mut h, None);
+    read.send(Ok(cycle.clone())).unwrap();
+    h.steps(4);
+    assert_eq!((inspected(&mut h), rows_now(&h)), (marked, cycle), "loaded in the work's place");
+    let (mut h, _) = opened(&content);
+    assert_eq!(inspected(&mut h), Value::Null, "a rule about what the packages hold broken");
+    let params = json!({ "command": "uml.package-merge.findings", "params": { "relationship": merge } });
+    let page = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &params).unwrap();
+    let rules: Vec<&Value> = page["result"]["findings"].as_array().unwrap_or_else(|| panic!("{page}")).iter().map(|f| &f["rule"]).collect();
+    assert!(rules.contains(&&json!("merge.property.C1")), "{page}");
 }
 
 /// Nested classifiers (AR-132, design page 08, D1 to D4), in light and dark: a right click on
