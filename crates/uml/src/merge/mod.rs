@@ -300,27 +300,16 @@ pub struct Checked {
     pub findings: Vec<Finding>,
 }
 
-/// A request's [`Budget`] as an [`Evaluation`] spends from it, whatever cancel flag it borrows, so an
-/// evaluation names only its own borrow of it.
-trait Spends: std::fmt::Debug {
-    /// Spends `units`, as [`Budget::spend`] does.
-    fn spend(&mut self, units: u64) -> Result<(), LimitReached>;
-}
-
-impl Spends for Budget<'_> {
-    /// Spends `units`, as [`Budget::spend`] does.
-    fn spend(&mut self, units: u64) -> Result<(), LimitReached> {
-        Budget::spend(self, units)
-    }
-}
-
 /// One check of merge rules under way: what it is about, the revision it reads, the findings so
 /// far and the request's budget it spends from. Once a step fails, the evaluation stays failed.
 #[derive(Debug)]
 pub struct Evaluation<'b> {
     checking: Checking,
     inspected: Inspected,
-    budget: &'b mut dyn Spends,
+    /// The request's budget, one that is never cancelled ([`Budget::new`]): a check spends from it
+    /// and reads no cancel flag, so a [`Budget::cancellable`] one borrowing a job's flag does not
+    /// compile here. Cancelling a merge check is wired by the later steps (398-E1, 398-I).
+    budget: &'b mut Budget<'static>,
     findings: Vec<Finding>,
     failed: Option<Failed>,
 }
@@ -329,7 +318,7 @@ impl<'b> Evaluation<'b> {
     /// A check of what `checking` names in the model read at `inspected`, which each of its
     /// findings carries, as every findings contributor's do, nothing found yet, spending from
     /// `budget`.
-    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'_>) -> Evaluation<'b> {
+    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'static>) -> Evaluation<'b> {
         Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None }
     }
 
@@ -358,7 +347,7 @@ impl<'b> Evaluation<'b> {
 
     /// Takes a step that `limit` allows or refuses: a refusal fails the evaluation for good, and
     /// no step is taken after a failure.
-    fn step(&mut self, limit: impl FnOnce(&mut dyn Spends) -> Result<(), LimitReached>) -> Result<(), Failed> {
+    fn step(&mut self, limit: impl FnOnce(&mut Budget<'static>) -> Result<(), LimitReached>) -> Result<(), Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
         }

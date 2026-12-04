@@ -233,19 +233,22 @@ pub struct Budget<'c> {
     cancel: Option<&'c AtomicBool>,
 }
 
-impl Default for Budget<'_> {
+impl Default for Budget<'static> {
     /// A budget with nothing spent, out of [`MAX_WORK`], that is never cancelled.
     fn default() -> Self {
         Budget::new()
     }
 }
 
-impl<'c> Budget<'c> {
-    /// A budget with nothing spent, out of [`MAX_WORK`], that is never cancelled.
-    pub fn new() -> Budget<'c> {
+impl Budget<'static> {
+    /// A budget with nothing spent, out of [`MAX_WORK`], that is never cancelled: it borrows no
+    /// flag, so it is a `Budget<'static>`, the only kind a merge check takes.
+    pub fn new() -> Budget<'static> {
         Budget { spent: 0, cap: MAX_WORK, unread: 0, cancel: None }
     }
+}
 
+impl<'c> Budget<'c> {
     /// A budget with nothing spent, out of `limits`' work, cancelled once `cancel` is set, as a
     /// job's cancel flag is.
     pub fn cancellable(limits: &Limits, cancel: &'c AtomicBool) -> Budget<'c> {
