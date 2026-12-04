@@ -83,8 +83,8 @@ pub fn about(found: &[Finding], id: Uuid) -> Json {
 pub type Contributor = fn(&Store, &Inspected) -> Vec<Finding>;
 
 /// UML's contributors, in the order they are asked. Each rule family adds its own here: the
-/// default-diagram bindings (396-K), the imports (400-10a2) and the merges later.
-pub const CONTRIBUTORS: &[Contributor] = &[crate::defaults::findings, crate::import_findings::findings];
+/// default-diagram bindings (396-K), the imports (400-10a2) and the merges (401-20).
+pub const CONTRIBUTORS: &[Contributor] = &[crate::defaults::findings, crate::import_findings::findings, crate::merge_findings::findings];
 
 /// Every finding of `contributors` in `store` read at `at`, each key once (an earlier contributor's
 /// kept), ordered by the owning path, then by the sources' UUIDs as named, then by the rule.

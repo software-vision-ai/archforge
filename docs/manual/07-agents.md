@@ -604,6 +604,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the namespace, then the member, the packages of those cycles and the imports it may come by.
   Such a member is neither
   admitted nor left out; a cycle that settles gives none.
+  The package merge rules are listed there too, each `merge.…` as the merge's own answer and
+  `uml_package_merge_findings` name it (the merge rules, below); a receiving package whose merges
+  cannot be checked, past the merge rules' limits or over a model they cannot read, gets one
+  `merge.general.C5`, `unresolved`, about its merges, never nothing.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.

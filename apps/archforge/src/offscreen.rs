@@ -284,6 +284,12 @@ screens! {
     /// importing and imported package by kind and owning path, its Visibility, Public, and the
     /// finding that names it, Shared's CurrencyConverter hidden by Sales's own (400-14).
     "workspace-package-import" => WorkspacePackageImport,
+    /// The sample class model with the packages Sales and Shared beside it, each holding a class
+    /// Order with an attribute total, typed Integer in Sales and untyped in Shared, and Sales's merge
+    /// of Shared selected: Properties names its receiving and merged package by kind and owning
+    /// path, its validation, not fully verified with its two findings counted, and the findings,
+    /// the totals' types and the merge rule that needs them (401-20).
+    "workspace-package-merge" => WorkspacePackageMerge,
     /// The sample class model with four dependencies from Order to Customer, as a project of an
     /// earlier version may hold: places, whose line the diagram shows, audits and two without a
     /// name. Drawn again, the canvas lists each to choose one (402-J2).
@@ -1107,6 +1113,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_package_import(&mut shell)?;
     }
+    if screen == Screen::WorkspacePackageMerge {
+        testing::adopt_project(&mut shell);
+        testing::cx(&mut shell, uml_ui::open_sample)?;
+        sample_package_merge(&mut shell)?;
+    }
     if screen == Screen::WorkspaceRelationshipReuse {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -1814,6 +1825,27 @@ fn sample_package_import(shell: &mut Shell) -> Result<(), String> {
     let params = serde_json::json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": revision });
     let import = id(testing::run(shell, "uml.package-import.add", params)?)?;
     testing::run(shell, "view.select", serde_json::json!({ "ids": [import] }))?;
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
+    Ok(())
+}
+
+/// Sales's merge of Shared beside the sample, each holding a class Order with an attribute total,
+/// typed Integer in Sales's and untyped in Shared's, so the merge is not fully verified: the merge
+/// selected, Properties open (401-20).
+fn sample_package_merge(shell: &mut Shell) -> Result<(), String> {
+    let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
+    let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
+    let shared = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Shared" }))?)?;
+    for (package, ty) in [(&sales, "Integer"), (&shared, "")] {
+        let order = id(testing::run(shell, "uml.class.add", serde_json::json!({ "package": package, "name": "Order" }))?)?;
+        testing::run(shell, "uml.attribute.add", serde_json::json!({ "class": order, "name": "total", "type": ty }))?;
+    }
+    let at = shell.session.as_ref().ok_or("no project is open")?.token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let params = serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision });
+    let merge = id(testing::run(shell, "uml.package-merge.add", params)?)?;
+    testing::run(shell, "view.select", serde_json::json!({ "ids": [merge] }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     Ok(())

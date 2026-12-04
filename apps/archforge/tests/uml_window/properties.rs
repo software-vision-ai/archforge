@@ -1931,6 +1931,306 @@ fn imports_findings_listed_for_agents_are_those_properties_and_problems_show() {
     });
 }
 
+/// The automation id of a package merge's control `part` in Properties (401-20).
+fn merge_part(part: &str) -> String {
+    format!("workspace.properties.package-merge.{part}")
+}
+
+/// A model for a package merge's Properties (401-20), Properties open at `panel` wide in
+/// `language`: the packages Sales and Shared, each holding a class Order with an attribute total,
+/// Sales's typed Integer and Shared's as `shared` says: `Integer` alike, untyped (`""`), or Integer
+/// and static (`static`); and Sales's merge of Shared, selected. Gives the harness, the merge,
+/// Sales's total and Sales.
+fn merge_sample(theme: ThemeKind, panel: f32, language: &str, shared: &str) -> (Harness<'static, Shell>, [String; 3]) {
+    let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+    let [sales, shared_package] = ["Sales", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+    let shared_type = if shared.is_empty() { "" } else { "Integer" };
+    let totals = [(&sales, "Integer", false), (&shared_package, shared_type, shared == "static")].map(|(package, ty, is_static)| {
+        let order = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": package, "name": "Order" }));
+        let p = serde_json::json!({ "class": order, "name": "total", "type": ty, "static": is_static });
+        owning_path_made(&mut h, "uml.attribute.add", p)
+    });
+    let at = h.state().session.as_ref().unwrap().token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let params = serde_json::json!({ "receiving_package": sales, "merged_package": shared_package, "expected_revision": revision });
+    let merge = owning_path_made(&mut h, "uml.package-merge.add", params);
+    h.state_mut().state.language = language.into();
+    h.state_mut().state.panel_width = panel;
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    select_dependency(&mut h, &merge);
+    let [own, _] = totals;
+    (h, [merge, own, sales])
+}
+
+/// A package merge's Properties (401-20), in English and German, light and dark, wide and at their
+/// narrowest: its Receiving and Merged package by kind and owning path, and its validation in words
+/// with its count, as its status read answers it: no violations for two Orders' totals alike, not
+/// fully verified for one untyped, violations for one static, each count the findings listed, a
+/// broken rule's said by its clause and its sources; nothing refused, so no refusal shows.
+#[test]
+fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
+    let words = [
+        (
+            "en",
+            ["Receiving package", "Merged package", "Package", "Validation"],
+            ["No violations found in the checked scope.", "Not fully verified: 2 merge rule findings.", "Violations: 2 merge rule findings."],
+            "Package merge rule UML 2.5.1 §12.2.3.6 C1 is broken: ",
+        ),
+        (
+            "de",
+            ["Empfangendes Paket", "Verschmolzenes Paket", "Paket", "Prüfung"],
+            [
+                "Keine Verstöße im geprüften Umfang gefunden.",
+                "Nicht vollständig geprüft: 2 Befunde der Merge-Regeln.",
+                "Verstöße: 2 Befunde der Merge-Regeln.",
+            ],
+            "Merge-Regel UML 2.5.1 §12.2.3.6 C1 ist verletzt: ",
+        ),
+    ];
+    for (language, [receiving, merged, package, validation], statuses, broken) in words {
+        in_both_appearances(|theme| {
+            for panel in [420.0, 240.0] {
+                for ((shared, total), said) in [("Integer", 0), ("", 2), ("static", 2)].into_iter().zip(statuses) {
+                    let (h, _) = merge_sample(theme, panel, language, shared);
+                    let at = format!("{language} {theme:?} {panel} {shared:?}");
+                    let found = ids(&h);
+                    for part in ["receiving", "merged", "status"] {
+                        assert!(found.contains(&merge_part(part)), "{at}: {part} in {found:?}");
+                    }
+                    assert!(!found.contains(&merge_part("refusal")), "{at}: nothing refused");
+                    let texts = painted(&h);
+                    for label in [receiving, merged, validation] {
+                        assert!(texts.iter().any(|t| t == label), "{at}: {label} in {texts:?}");
+                    }
+                    assert_eq!(lines_in(&h, &merge_part("status")).concat(), said, "{at}");
+                    for (part, name) in [("receiving", "Sales"), ("merged", "Shared")] {
+                        let shown = lines_in(&h, &merge_part(part));
+                        assert_eq!(shown[0], format!("{package} · {name}"), "{at}");
+                        assert!(shown[1].ends_with(&format!(" › {name}")), "{at}: {shown:?}");
+                    }
+                    if panel < 300.0 {
+                        continue;
+                    }
+                    let rows: Vec<String> = (0..total).map(|i| finding_words(&h, &merge_part(&format!("findings.{i}"))).concat()).collect();
+                    assert!(!found.contains(&merge_part(&format!("findings.{total}"))), "{at}: {total} findings in {found:?}");
+                    assert_eq!(found.contains(&merge_part("findings")), total > 0, "{at}: the list only with findings");
+                    if shared == "static" {
+                        assert!(rows.iter().any(|r| r.starts_with(broken) && r.contains("::Sales::Order::total")), "{at}: {rows:?}");
+                    }
+                }
+            }
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// A merge's findings in Properties (401-20), light and dark: as many rows as
+/// `uml.package-merge.findings` lists, read once for a state, so frames read them no more and
+/// collect UML's findings no more; a click on the static total's finding selects that total, and
+/// Sales's Problems list it in the same words; Shared's total made not static, the merge is read
+/// again and has no violations.
+#[test]
+fn a_merge_finding_selects_its_source_whose_problems_list_it() {
+    in_both_appearances(|theme| {
+        let (mut h, [merge, own, sales]) = merge_sample(theme, 420.0, "en", "static");
+        let page =
+            archforge_ui_egui::testing::run(h.state_mut(), "uml.package-merge.findings", serde_json::json!({ "relationship": merge })).unwrap();
+        let rows = rows_of(&mut h, &merge_part("findings"));
+        assert_eq!(rows.len() as u64, page["total"].as_u64().unwrap(), "{theme:?}: {rows:?} for {page}");
+        let kept = uml_of(h.state()).merge_read.clone().expect("the read kept");
+        let collected = archforge_uml::findings::shared_collections();
+        h.run();
+        h.run();
+        let again = uml_of(h.state()).merge_read.clone().expect("the read kept");
+        assert!(std::sync::Arc::ptr_eq(&kept.read, &again.read), "{theme:?}: frames at the same state read nothing again");
+        assert_eq!(archforge_uml::findings::shared_collections(), collected, "{theme:?}: none collected again");
+        let i = rows.iter().position(|r| r.contains("§12.2.3.6 C1")).expect("the static totals' finding");
+        let row = merge_part(&format!("findings.{i}"));
+        assert!(wheeled_to(&mut h, &row), "{theme:?}: {row} in view");
+        let at = rect_of(&h, &row).center();
+        click(&mut h, at);
+        h.run();
+        let selected = h.state().session.as_ref().unwrap().view().selection.clone();
+        let st = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(selected.iter().map(|o| st.uuid(*o).unwrap().to_string()).collect::<Vec<_>>(), std::slice::from_ref(&own), "{theme:?}");
+        select_dependency(&mut h, &sales);
+        let problems = rows_of(&mut h, "workspace.properties.problem");
+        assert!(problems.contains(&rows[i]), "{theme:?}: {} under {problems:?}", rows[i]);
+        // Shared's total made not static: a new state, read again, with nothing broken.
+        let st = h.state().session.as_ref().unwrap().doc();
+        let shared_total = st.alive().find(|o| {
+            st.class_of(*o).ok() == Some(archforge_uml::PROPERTY)
+                && archforge_core::name_of(st, *o) == "total"
+                && st.uuid(*o).unwrap().to_string() != own
+        });
+        let shared_total = st.uuid(shared_total.unwrap()).unwrap().to_string();
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.set", serde_json::json!({ "attribute": shared_total, "static": false }))
+            .unwrap();
+        select_dependency(&mut h, &merge);
+        let read = uml_of(h.state()).merge_read.clone().expect("the read kept");
+        assert!(!std::sync::Arc::ptr_eq(&kept.read, &read.read), "{theme:?}: read again after the change");
+        assert_eq!(lines_in(&h, &merge_part("status")).concat(), "No violations found in the checked scope.", "{theme:?}");
+        assert!(!ids(&h).iter().any(|i| i.starts_with(&merge_part("findings"))), "{theme:?}: no findings");
+    });
+}
+
+/// A merge with more findings than one page of `uml.package-merge.findings` holds (401-20): 110
+/// more attributes alike by name in the two Orders, each static in Shared's alone, give over 100
+/// findings; Properties read every page, so they list as many as the status counts, the last row
+/// among them. In light and dark.
+#[test]
+fn a_merge_lists_every_page_of_its_findings() {
+    in_both_appearances(|theme| {
+        let (mut h, [merge, ..]) = merge_sample(theme, 420.0, "en", "static");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let orders: Vec<String> = st
+            .alive()
+            .filter(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Order")
+            .map(|o| st.uuid(o).unwrap().to_string())
+            .collect();
+        for i in 0..110 {
+            for (class, is_static) in orders.iter().zip([false, true]) {
+                let p = serde_json::json!({ "class": class, "name": format!("n{i}"), "type": "Integer", "static": is_static });
+                archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.add", p).unwrap();
+            }
+        }
+        select_dependency(&mut h, &merge);
+        let read = uml_of(h.state()).merge_read.clone().expect("the read kept");
+        let v = read.read.as_ref().as_ref().expect("read");
+        assert!(v.total > 100 && v.findings.len() as u64 == v.total, "{theme:?}: {} listed of {}", v.findings.len(), v.total);
+        let last = merge_part(&format!("findings.{}", v.total - 1));
+        assert!(wheeled_to(&mut h, &last), "{theme:?}: {last}");
+    });
+}
+
+/// The harness's project opened again from its rows as `edit` leaves them, as a file edited by hand
+/// or of an earlier version holds them, `edit` given the store and a lookup of an element by id;
+/// Properties open, `language` chosen.
+fn reopened(
+    h: &mut Harness<'static, Shell>,
+    language: &str,
+    edit: impl FnOnce(&mut archforge_mof::Store, &dyn Fn(&archforge_mof::Store, &str) -> archforge_mof::Obj),
+) {
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    // Ids of their own for what `edit` makes, however often a test opens the project again.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let next = || archforge_mof::Uuid::v7(1_761_670_800_000 + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), [9; 10]);
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(next)).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows_now(h), &tables, &junctions).unwrap();
+    edit(&mut st, &|st, id| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    h.state_mut().open_project(archforge_ui_egui::Opened {
+        name: "Commerce platform".into(),
+        path: "/tmp/Edited by hand.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    h.run();
+    h.state_mut().state.language = language.into();
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+}
+
+/// A merge of `merged` held by `receiving`, as a loaded file may hold one; its id.
+fn merge_stored(st: &mut archforge_mof::Store, receiving: archforge_mof::Obj, merged: archforge_mof::Obj) -> String {
+    let m = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+    st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(merged)).unwrap();
+    st.push(receiving, archforge_uml::package::PACKAGE_MERGE, archforge_mof::Value::Ref(m)).unwrap();
+    st.uuid(m).unwrap().to_string()
+}
+
+/// A merge that closes a cycle of merges, as no edit makes it and a loaded file may hold it
+/// (401-20): Sales merges Shared and Shared merges Sales back; the merge back has violations by that
+/// rule about its two packages alone, said in words, though no finding names it, and nothing is
+/// refused. In English and German, light and dark.
+#[test]
+fn a_merge_that_closes_a_cycle_of_merges_has_violations_in_words() {
+    let words = [
+        ("en", "Violations: this merge closes a cycle of merges, or one of its packages holds the other."),
+        ("de", "Verstöße: Dieses Merge schließt einen Kreis von Merges, oder eines seiner Pakete enthält das andere."),
+    ];
+    for (language, cycle) in words {
+        in_both_appearances(|theme| {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let [sales, shared] = ["Sales", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+            let mut back = String::new();
+            reopened(&mut h, language, |st, by| {
+                let (sales, shared) = (by(st, &sales), by(st, &shared));
+                merge_stored(st, sales, shared);
+                back = merge_stored(st, shared, sales);
+            });
+            let before = revision(&h);
+            select_dependency(&mut h, &back);
+            let at = format!("{language} {theme:?}");
+            assert_eq!(lines_in(&h, &merge_part("status")).concat(), cycle, "{at}");
+            let found = ids(&h);
+            assert!(!found.contains(&merge_part("refusal")), "{at}: read, nothing refused");
+            assert!(!found.iter().any(|i| i.starts_with(&merge_part("findings"))), "{at}: no finding names it");
+            assert_eq!(revision(&h), before, "{at}: nothing changed");
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// Ids for what a project read back makes, apart from those the harness's project made.
+fn later_ids() -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
+    let mut n: u64 = 0;
+    Box::new(move || {
+        n += 1;
+        let mut r = [7u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_670_900_000, r)
+    })
+}
+
+/// A merge whose status read is refused (401-20), as a project read back may hold it: its
+/// receiving package nested 258 deep, past the 256 levels its rules read, which opening a file
+/// refuses before, so the session is given the model as read. Its Properties say Not checked, the
+/// refusal under it in the chosen language, and the finding of UML's one source that says its rules
+/// could not be checked; nothing changes. In English and German, light and dark.
+#[test]
+fn a_merge_whose_status_read_is_refused_says_why() {
+    let words = [
+        ("en", ["Not checked", "nested more than 256 levels deep", "Package merge rule UML 2.5.1 §12.2.3.3 C5 could not be checked: "]),
+        ("de", ["Nicht geprüft", "mehr als 256 Ebenen tief verschachtelt", "Merge-Regel UML 2.5.1 §12.2.3.3 C5 konnte nicht geprüft werden: "]),
+    ];
+    for (language, [unchecked, why, unresolved]) in words {
+        in_both_appearances(|theme| {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let [top, shared] = ["L0", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
+            let mut merge = String::new();
+            let read = archforge_notations::NOTATIONS.session_from_rows_repaired(&rows_now(&h), later_ids(), |st| {
+                let by = |st: &archforge_mof::Store, id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+                let mut deep = by(st, &top);
+                for level in 1..258 {
+                    let p = st.create(archforge_uml::PACKAGE).unwrap();
+                    st.set(p, archforge_uml::named_element::NAME, archforge_mof::Value::str(&format!("L{level}"))).unwrap();
+                    st.push(deep, archforge_uml::package::PACKAGED_ELEMENT, archforge_mof::Value::Ref(p)).unwrap();
+                    deep = p;
+                }
+                let shared = by(st, &shared);
+                merge = merge_stored(st, deep, shared);
+            });
+            h.state_mut().session = Some(read.unwrap());
+            h.state_mut().state.language = language.into();
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            select_dependency(&mut h, &merge);
+            let before = revision(&h);
+            let at = format!("{language} {theme:?}");
+            let found = ids(&h);
+            for part in ["receiving", "merged", "status", "refusal"] {
+                assert!(found.contains(&merge_part(part)), "{at}: {part} in {found:?}");
+            }
+            assert_eq!(lines_in(&h, &merge_part("status")).concat(), unchecked, "{at}");
+            let refused = lines_in(&h, &merge_part("refusal")).concat();
+            assert!(refused.contains(why), "{at}: {refused}");
+            let rows = rows_of(&mut h, &merge_part("findings"));
+            assert!(rows.len() == 1 && rows[0].starts_with(unresolved), "{at}: {rows:?}");
+            assert_eq!(revision(&h), before, "{at}: nothing changed");
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
 /// A loaded package import held by a class, as no command leaves it (400-14): Properties name the
 /// class as its importing end, and a change of its visibility is refused under the select, in
 /// English and German, light and dark, with nothing changed.

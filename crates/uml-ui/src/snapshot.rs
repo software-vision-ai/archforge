@@ -52,6 +52,11 @@ pub mod uml_convert {
     pub use crate::uml_convert::{ID, OPEN_ID, Review};
 }
 
+/// A package merge's Properties: its ids' stem and what they read of it, kept for one state (401-20).
+pub mod uml_merges {
+    pub use crate::uml_merges::{ID, Listed, MergeRead, Validation};
+}
+
 pub mod uml_supplier {
     pub use crate::uml_supplier::{ID, Pending};
 }

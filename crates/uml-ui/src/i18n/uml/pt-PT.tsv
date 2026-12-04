@@ -541,6 +541,14 @@ str		The members of {imported} become available in {importing}.	Os membros de {i
 str		{receiving} takes in the contents of {merged}.	{receiving} incorpora o conteúdo de {merged}.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Violações: {n} constatação das regras de fusão. A fusão é criada com ela.|Violações: {n} constatações das regras de fusão. A fusão é criada com elas.
 plural		Not fully verified: {n} merge rule finding.	Não totalmente verificado: {n} constatação das regras de fusão.|Não totalmente verificado: {n} constatações das regras de fusão.
+str		Validation	Validação
+str		No violations found in the checked scope.	Não foram encontradas violações no âmbito verificado.
+plural		Violations: {n} merge rule finding.	Violações: {n} constatação das regras de fusão.|Violações: {n} constatações das regras de fusão.
+str		Violations: this merge closes a cycle of merges, or one of its packages holds the other.	Violações: esta fusão fecha um ciclo de fusões, ou um dos seus pacotes contém o outro.
+str		Not checked	Não verificado
+str		Package merge rule {rule} is broken: {sources}	A regra de fusão de pacotes {rule} é violada: {sources}
+str		Package merge rule {rule} could not be checked: {sources}	Não foi possível verificar a regra de fusão de pacotes {rule}: {sources}
+str		Package merge rule {rule}: {sources}	Regra de fusão de pacotes {rule}: {sources}
 str		violation	violação
 str		unresolved	por resolver
 str		diagnostic	diagnóstico

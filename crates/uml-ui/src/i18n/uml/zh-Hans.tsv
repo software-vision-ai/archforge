@@ -541,6 +541,14 @@ str		The members of {imported} become available in {importing}.	{imported} 的�
 str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
 plural		Violations: {n} merge rule finding. The merge is made with it.	违规：合并规则发现 {n} 项。合并将连同这些发现一起创建。
 plural		Not fully verified: {n} merge rule finding.	未完全验证：合并规则发现 {n} 项。
+str		Validation	验证
+str		No violations found in the checked scope.	在已检查的范围内未发现违规。
+plural		Violations: {n} merge rule finding.	违规：合并规则发现 {n} 项。
+str		Violations: this merge closes a cycle of merges, or one of its packages holds the other.	违规：此合并形成了合并循环，或其中一个包包含另一个包。
+str		Not checked	未检查
+str		Package merge rule {rule} is broken: {sources}	违反了包合并规则 {rule}：{sources}
+str		Package merge rule {rule} could not be checked: {sources}	无法检查包合并规则 {rule}：{sources}
+str		Package merge rule {rule}: {sources}	包合并规则 {rule}：{sources}
 str		violation	违规
 str		unresolved	未解决
 str		diagnostic	诊断

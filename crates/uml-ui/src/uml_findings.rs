@@ -3,8 +3,9 @@
 //! show it on the element it concerns first. A default-diagram binding's is said of its package
 //! (396-K); an import's of the import, whose line the canvas badges; a packaged element's
 //! visibility of the element; and an imported member a namespace leaves out, or cannot settle, of
-//! the namespace (400-10a2). Each source is named by the display path the finding carries, from
-//! the snapshot it was read in. A rule not worded here, such as a merge's, shows nothing.
+//! the namespace (400-10a2); a package merge's by its rule's clause and its sources (401-20). Each
+//! source is named by the display path the finding carries, from the snapshot it was read in. A
+//! rule not worded here shows nothing.
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::i18n::{fmt, tr};
@@ -20,6 +21,10 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
     let said = |text: String, args: &[(&str, &str)]| Some(fmt(&text, args));
     let unresolved = f.status == FindingStatus::Unresolved;
     match f.rule {
+        rule if rule.starts_with("merge.") => {
+            let paths: Vec<&str> = f.paths.iter().map(|p| &**p).collect();
+            Some(merge_said(rule, f.status.word(), &paths))
+        }
         "ns.import.endpoint" if class_of(store, element) == Some(archforge_uml::ELEMENT_IMPORT) => {
             said(tr("{import} is held outside the model or imports nothing"), &[("import", &path(0))])
         }
@@ -55,6 +60,21 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
             said(text, &[("package", &archforge_core::name_of(store, element))])
         }
     }
+}
+
+/// A package merge's finding of `rule`, its `status` as agents read it (`violation`, `unresolved`
+/// or `diagnostic`), about the sources at `paths`, in the user's words: the rule by its clause
+/// (`UML 2.5.1 §12.2.3.7 C1`), or by its id for one UML's catalogue does not hold, broken, not
+/// checkable or only told, and its sources by their paths. The Problems section and a merge's
+/// Properties say it alike.
+pub(crate) fn merge_said(rule: &str, status: &str, paths: &[&str]) -> String {
+    let clause = archforge_uml::merge::Rule::ALL.iter().find(|r| r.id() == rule).map_or(rule, |r| r.clause());
+    let text = match status {
+        "violation" => tr("Package merge rule {rule} is broken: {sources}"),
+        "unresolved" => tr("Package merge rule {rule} could not be checked: {sources}"),
+        _ => tr("Package merge rule {rule}: {sources}"),
+    };
+    fmt(&text, &[("rule", clause), ("sources", &paths.join(" · "))])
 }
 
 /// The metaclass of `o`, when it has one.

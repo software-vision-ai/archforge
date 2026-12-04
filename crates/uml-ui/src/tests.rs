@@ -747,6 +747,55 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A package merge's finding is said in the chosen language by its rule's clause and its sources
+/// (401-20): broken, not checkable, or told; a rule the merge rules do not hold, by its id.
+#[test]
+fn a_merge_finding_is_said_by_its_rules_clause_in_the_chosen_language() {
+    let _ = context();
+    let said = |status| crate::uml_findings::merge_said("merge.property.C1", status, &["Sales::Order::total", "Shared::Order::total"]);
+    let sources = "Sales::Order::total · Shared::Order::total";
+    assert_eq!(
+        [said("violation"), said("unresolved"), said("diagnostic")],
+        [
+            format!("Package merge rule UML 2.5.1 §12.2.3.6 C1 is broken: {sources}"),
+            format!("Package merge rule UML 2.5.1 §12.2.3.6 C1 could not be checked: {sources}"),
+            format!("Package merge rule UML 2.5.1 §12.2.3.6 C1: {sources}"),
+        ]
+    );
+    assert_eq!(crate::uml_findings::merge_said("merge.retired.C9", "violation", &["Sales"]), "Package merge rule merge.retired.C9 is broken: Sales");
+    set_language("de");
+    assert_eq!(
+        [said("violation"), said("unresolved")],
+        [
+            format!("Merge-Regel UML 2.5.1 §12.2.3.6 C1 ist verletzt: {sources}"),
+            format!("Merge-Regel UML 2.5.1 §12.2.3.6 C1 konnte nicht geprüft werden: {sources}"),
+        ]
+    );
+    set_language("en");
+}
+
+/// A merge's validation is clean only without violations (401-20): every other status, a refused
+/// read among them, has the warning mark before its words, so they never rest on colour alone; a
+/// status the listing does not give, or a merge it does not name, says nothing.
+#[test]
+fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
+    use crate::uml_merges::{Validation, status_said};
+    let _ = context();
+    let read = |status: Option<&str>, total| -> Result<Validation, String> {
+        Ok(Validation { status: status.map(str::to_string), total, findings: Vec::new() })
+    };
+    let clean = |read: Result<Validation, String>| status_said(&read).map(|(_, clean)| clean);
+    let statuses = [
+        read(Some("noViolations"), 0),
+        read(Some("notFullyVerified"), 1),
+        read(Some("violations"), 0),
+        read(Some("violations"), 2),
+        Err("refused".into()),
+    ];
+    assert_eq!(statuses.map(clean), [Some(true), Some(false), Some(false), Some(false), Some(false)]);
+    assert_eq!([read(None, 0), read(Some("retired"), 0)].map(clean), [None, None], "nothing said");
+}
+
 /// A merge check that reached its depth or work limit is said in the chosen language with the cap,
 /// and that trying again reaches it as well (AR-627); a limit no sentence names is left to the
 /// engine's sentence.
@@ -1746,7 +1795,8 @@ fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
 
 /// A namespace whose imported members cannot be checked gets each exclusion rule's unresolved
 /// finding about it alone, said as not checked, never as a member left out; a rule no words are
-/// given for yet, such as a merge's, shows nothing (400-10b).
+/// given for, such as one a later version retired, shows nothing (400-10b), while a merge's is said
+/// by its clause (401-20).
 #[test]
 fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_nothing() {
     use archforge_uml::findings::{Finding, FindingStatus};
@@ -1766,7 +1816,8 @@ fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_noth
         Some("Whether the members imported into Sales can be told apart could not be checked")
     );
     assert_eq!(said("ns.shadowing", FindingStatus::Unresolved).as_deref(), Some("Whether members of Sales hide imported ones could not be checked"));
-    assert_eq!(said("merge.general.C1", FindingStatus::Violation), None, "no words for a merge's yet");
+    assert_eq!(said("ns.retired", FindingStatus::Violation), None, "no words for a retired rule");
+    assert_eq!(said("merge.general.C1", FindingStatus::Violation).as_deref(), Some("Package merge rule UML 2.5.1 §12.2.3.3 C1 is broken: Sales"));
 }
 
 /// Each fix of a missing or unsound default changes the model only when chosen (396-K): frames go
