@@ -665,12 +665,17 @@ fn method_infos() -> Vec<Value> {
         json!({ "id": "sketch.job.request", "label": "Start a job", "params": [param("package", "string", false), param("request", "integer", true)], "journal": false, "undoable": false }),
         json!({ "id": "sketch.job.status", "label": "How a job stands", "params": [param("request", "integer", false)], "journal": false, "undoable": false }),
         json!({ "id": "sketch.job.clear", "label": "Clear a job", "params": [], "journal": true, "undoable": false }),
+        // Each named as another tool is: a command's, a general tool's, and an earlier method's.
+        json!({ "id": "er.foreign-key.list", "label": "Shadows a command", "params": [], "journal": false, "undoable": false }),
+        json!({ "id": "inspect.document", "label": "Shadows a general tool", "params": [], "journal": false, "undoable": false }),
+        json!({ "id": "sketch.job.status", "label": "Shadows a method", "params": [], "journal": false, "undoable": false }),
     ]
 }
 
 /// Each notation method that reads is a tool calling its method with the arguments as given,
 /// listed in every mode and read-only, so a read-only session offers and runs it; its schema refuses
-/// what the method does not take; one that would change is left out; call_app names them.
+/// what the method does not take; one that would change is left out, and so is one named as
+/// another tool is; call_app names them.
 #[test]
 fn a_notations_methods_are_read_only_tools_that_call_them() {
     for (compact, read_only) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -683,6 +688,10 @@ fn a_notations_methods_are_read_only_tools_that_call_them() {
         assert_eq!(status["inputSchema"]["required"], json!(["request"]));
         assert_eq!(tool("sketch_job_request").unwrap()["inputSchema"]["required"], json!(["package"]), "request may be left out");
         assert!(tool("sketch_job_clear").is_none(), "a change is not offered");
+        for taken in ["er_foreign_key_list", "inspect_document", "sketch_job_status"] {
+            let named: Vec<&Value> = tools.iter().filter(|t| t["name"] == taken).collect();
+            assert!(named.len() <= 1 && named.iter().all(|t| !t["description"].as_str().unwrap().starts_with("Shadows")), "{taken}: {named:?}");
+        }
         if !read_only {
             let call_app = tool("call_app").unwrap()["description"].as_str().unwrap().to_string();
             assert!(call_app.contains("app.saved") && call_app.contains("sketch.job.request, sketch.job.status."), "{call_app}");
