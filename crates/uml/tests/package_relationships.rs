@@ -6,7 +6,8 @@
 //! or «access», once each (AR-591), as merges are, labelled «merge» (AR-612); imports removed alone or with their packages, counted, as one
 //! undo step, their lines going with them, while a line removed keeps its import (AR-592); an
 //! import added again between the same two packages reused rather than repeated (AR-602), and with
-//! a diagram and two of its nodes its line drawn there or the one shown selected; the sweep. A
+//! a diagram and two of its nodes its line drawn there or the one shown selected, as a merge's is
+//! (AR-870), its validation the same with a diagram or without; the sweep. A
 //! merge added or changed has every merge rule checked (AR-627): a known violation refused naming
 //! the rule and the elements, a check past its limits refused, each with nothing recorded; one not
 //! fully verified stored with its total and first page; a merge reused answered with its stored
@@ -2858,5 +2859,186 @@ fn import_nodes_that_do_not_show_the_packages_are_refused_with_nothing_changed()
     refused(&mut s, "a match not shown");
     let p = import_with(&s, &sales, &shared, "public", json!({ "diagram": d, "source": from, "target": to }));
     s.execute("uml.package-import.add", &p).unwrap();
+    refused(&mut s, "a match shown");
+}
+
+/// The ids of a structure diagram of a new package Commerce placing `receiving` and `merged`, given
+/// by their ids, once each: the diagram and the two nodes (AR-870).
+fn merges_on_a_diagram(s: &mut S, receiving: &str, merged: &str) -> [String; 3] {
+    let commerce = run(s, "uml.package.add", json!({ "name": "Commerce" }));
+    let d = run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": commerce, "name": "Commerce" }));
+    let [from, to] = [(receiving, 0), (merged, 400)].map(|(p, x)| run(s, "diagram.place", json!({ "diagram": d, "element": p, "x": x, "y": 0 })));
+    [d, from, to]
+}
+
+/// The parameters of `uml.package-merge.add` from `receiving` to `merged`, on the revision `s` is
+/// at, with `extra` beside them, such as a diagram and its nodes.
+fn merging_with(s: &S, receiving: &str, merged: &str, extra: Json) -> Json {
+    let mut p = merging(s, receiving, merged);
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    p
+}
+
+/// The number of merges in the session's model.
+fn merges(s: &S) -> usize {
+    s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(PACKAGE_MERGE)).count()
+}
+
+/// A merge's answer `out` as text, its id `m` written `<merge>`, so answers of two merges made
+/// alike compare equal: the merge rules name it among the receiving package's merges.
+fn merge_id_hidden(out: &Json, m: &str) -> String {
+    out.to_string().replace(m, "<merge>")
+}
+
+/// A new merge with a diagram and its packages' nodes is added with its line there, from the
+/// receiving package's node to the merged one's, labelled by its figure alone, as one undo step,
+/// `created` as without a diagram; Undo takes the merge and its line back together. Its answer,
+/// the property C1 broken, is the one the same merge gets without a diagram: a line is no part of
+/// what the merge rules read (AR-870).
+#[test]
+fn on_a_diagram_a_new_merge_gets_its_line_in_the_same_undo_step_answered_as_without() {
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let [d, from, to] = merges_on_a_diagram(&mut s, &sales, &shared);
+    let before = state(&s);
+    let plain = s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value;
+    s.undo().unwrap();
+    let p = merging_with(&s, &sales, &shared, json!({ "diagram": d, "source": from, "target": to }));
+    let out = s.execute("uml.package-merge.add", &p).unwrap().value;
+    let m = out["id"].as_str().unwrap().to_string();
+    assert_eq!((&out["outcome"], &out["candidates"], &out["status"]), (&json!("created"), &json!([]), &json!("violations")), "{out}");
+    let plain_id = plain["id"].as_str().unwrap();
+    assert_eq!(merge_id_hidden(&out, &m), merge_id_hidden(&plain, plain_id), "answered as without a diagram");
+    assert_eq!(import_lines(&s, &d), [(obj(&s, &m), Value::Ref(obj(&s, &from)), Value::Ref(obj(&s, &to)), 0)]);
+    assert_eq!((s.view().selection.clone(), s.undo_label()), (vec![obj(&s, &m)], Some("Add package merge")));
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "one undo step takes the merge and its line back");
+    assert_eq!((merges(&s), import_lines(&s, &d).len()), (0, 0));
+}
+
+/// A merge added again on a diagram that shows it already is selected, as `selected` with its
+/// candidate `shown`: nothing changes, no undo step is added, and its line keeps its route
+/// (AR-870).
+#[test]
+fn on_a_diagram_that_shows_the_merge_it_is_selected_its_route_untouched() {
+    let mut s = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [d, from, to] = merges_on_a_diagram(&mut s, &sales, &shared);
+    let at = json!({ "diagram": d, "source": from, "target": to });
+    let p = merging_with(&s, &sales, &shared, at.clone());
+    let m = run(&mut s, "uml.package-merge.add", p);
+    let edge = s.doc().uuid(s.doc().list(obj(&s, &d), archforge_diagram::diagram::EDGE).unwrap()[0].as_ref().unwrap()).unwrap().to_string();
+    run(&mut s, "diagram.route", json!({ "edge": edge, "points": [{ "x": 150, "y": 120 }, { "x": 220, "y": 120 }] }));
+    run(&mut s, "view.select", json!({ "ids": [] }));
+    let waypoints = |s: &S| format!("{:?}", s.doc().list(obj(s, &edge), archforge_diagram::edge::WAYPOINT).unwrap());
+    let (before, route) = (state(&s), waypoints(&s));
+    let again = s.execute("uml.package-merge.add", &merging_with(&s, &sales, &shared, at)).unwrap().value;
+    let mut chosen = merge_candidate(&m, &sales, &shared, "noViolations");
+    chosen["shown"] = json!(true);
+    let want = json!({
+        "id": m, "receiving_package": sales, "merged_package": shared, "status": "noViolations", "total": 0, "findings": [],
+        "outcome": "selected", "candidates": [chosen],
+    });
+    assert_eq!(again, want);
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    assert_eq!(waypoints(&s), route, "the line's route untouched");
+    assert_eq!(s.view().selection, [obj(&s, &m)], "selected");
+}
+
+/// A merge added again on a diagram that does not show it gets its line there and nothing else,
+/// as `appearanceAdded` with its candidate not `shown` before, one undo step, answered with its
+/// validation as it is without a diagram; Undo takes the line back and the model keeps its one
+/// merge, as it was (AR-870).
+#[test]
+fn on_a_diagram_that_does_not_show_the_merge_only_its_line_is_added() {
+    let (mut s, [sales, shared, _]) = orders(&["id"]);
+    let [d, from, to] = merges_on_a_diagram(&mut s, &sales, &shared);
+    let m = merge(&mut s, &sales, &shared);
+    let plain = s.execute("uml.package-merge.add", &merging(&s, &sales, &shared)).unwrap().value;
+    assert_eq!(plain["outcome"], "selected", "{plain}");
+    let (before, held) = (state(&s), merge_stored(&s, obj(&s, &m)));
+    let p = merging_with(&s, &sales, &shared, json!({ "diagram": d, "source": from, "target": to }));
+    let out = s.execute("uml.package-merge.add", &p).unwrap().value;
+    let mut chosen = merge_candidate(&m, &sales, &shared, "violations");
+    chosen["shown"] = json!(false);
+    assert_eq!((&out["id"], &out["outcome"], &out["candidates"]), (&json!(m), &json!("appearanceAdded"), &json!([chosen])), "{out}");
+    let validation = |o: &Json| (o["status"].clone(), o["total"].clone(), o["findings"].clone());
+    assert_eq!(validation(&out), validation(&plain), "its validation as without a diagram");
+    assert_eq!(import_lines(&s, &d), [(obj(&s, &m), Value::Ref(obj(&s, &from)), Value::Ref(obj(&s, &to)), 0)]);
+    assert_eq!(merge_stored(&s, obj(&s, &m)), held, "the merge as it was");
+    assert_eq!((merges(&s), s.undo_label()), (1, Some("Add package merge")), "the line alone, as one undo step");
+    assert_eq!(s.view().selection, [obj(&s, &m)], "selected");
+    s.undo().unwrap();
+    assert_eq!(state(&s).0, before.0, "Undo takes the line back");
+    assert_eq!((merges(&s), merge_stored(&s, obj(&s, &m))), (1, held), "the merge kept as it was");
+}
+
+/// Several merges joining the two packages in that order, as a loaded document may hold them,
+/// asked with a diagram that shows one, give `choiceRequired` with each candidate saying whether
+/// the diagram shows it, nothing changed; `existing` then picks the one not shown, whose line alone
+/// is added (AR-870).
+#[test]
+fn several_merges_on_a_diagram_each_say_whether_it_shows_them() {
+    let mut built = session();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut built, "uml.package.add", json!({ "name": n })));
+    let [d, from, to] = merges_on_a_diagram(&mut built, &sales, &shared);
+    let at = json!({ "diagram": d, "source": from, "target": to });
+    let p = merging_with(&built, &sales, &shared, at.clone());
+    let shown = run(&mut built, "uml.package-merge.add", p);
+    let mut st = read_back(&built);
+    let ends = [&sales, &shared].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    let hidden = merging_stored(&mut st, ends[0], ends[1]);
+    let hidden = st.uuid(hidden).unwrap().to_string();
+    let mut s = over(st);
+    let before = state(&s);
+    let ask = s.execute("uml.package-merge.add", &merging_with(&s, &sales, &shared, at.clone())).unwrap().value;
+    let mut all = [merge_candidate(&shown, &sales, &shared, "noViolations"), merge_candidate(&hidden, &sales, &shared, "noViolations")];
+    all[0]["shown"] = json!(true);
+    all[1]["shown"] = json!(false);
+    assert_eq!(ask, json!({ "id": null, "outcome": "choiceRequired", "candidates": all }));
+    assert_eq!(state(&s), before, "nothing changed and no undo step");
+    let mut p = merging_with(&s, &sales, &shared, at);
+    p["existing"] = json!(hidden);
+    let picked = s.execute("uml.package-merge.add", &p).unwrap().value;
+    assert_eq!((&picked["id"], &picked["outcome"], &picked["candidates"]), (&json!(hidden), &json!("appearanceAdded"), &json!([all[1]])));
+    let drawn: Vec<_> = import_lines(&s, &d).into_iter().map(|(e, ..)| e).collect();
+    assert_eq!(drawn, [obj(&s, &shown), obj(&s, &hidden)], "the chosen one's line added beside the other");
+    assert_eq!(merges(&s), 2, "never merged into one, none added");
+}
+
+/// Nodes that do not show the receiving and the merged package, in that order, are refused as
+/// `diagram.connect` refuses them, and so are a diagram that is none, a node of another diagram, a
+/// node missing and nodes without a diagram: with no match, with one not shown and with one shown,
+/// with nothing changed and no line drawn (AR-870).
+#[test]
+fn merge_nodes_that_do_not_show_the_packages_are_refused_with_nothing_changed() {
+    let mut s = session();
+    let [sales, shared, billing] = ["Sales", "Shared", "Billing"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [d, from, to] = merges_on_a_diagram(&mut s, &sales, &shared);
+    let other = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": billing, "name": "other" }));
+    let elsewhere = run(&mut s, "diagram.place", json!({ "diagram": other, "element": sales, "x": 0, "y": 0 }));
+    let b = run(&mut s, "diagram.place", json!({ "diagram": d, "element": billing, "x": 800, "y": 0 }));
+    let cases = [
+        (json!({ "diagram": d, "source": to, "target": from }), "source", Reason::NotAtEnd { end: End::Source }),
+        (json!({ "diagram": d, "source": from, "target": b }), "target", Reason::NotAtEnd { end: End::Target }),
+        (json!({ "diagram": d, "source": elsewhere, "target": to }), "source", Reason::OtherDiagram),
+        (json!({ "diagram": sales, "source": from, "target": to }), "diagram", Reason::NotA { kind: "diagram", name: "Sales".into() }),
+        (json!({ "diagram": d, "source": from }), "target", Reason::IdEmpty { kind: "node" }),
+        (json!({ "source": from, "target": to }), "diagram", Reason::IdEmpty { kind: "diagram" }),
+        (json!({ "diagram": null, "target": to }), "diagram", Reason::IdEmpty { kind: "diagram" }),
+    ];
+    let refused = |s: &mut S, what: &str| {
+        for (extra, key, reason) in &cases {
+            let p = merging_with(s, &sales, &shared, extra.clone());
+            let before = (state(s), import_lines(s, &d).len(), s.view().selection.clone());
+            let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.add", &p) else { panic!("{what}: {p} is refused") };
+            assert_eq!((error.key.as_deref(), error.reason.as_ref()), (Some(*key), Some(reason)), "{what}: {p}");
+            assert_eq!((state(s), import_lines(s, &d).len(), s.view().selection.clone()), before, "{what}: {p} changed nothing");
+        }
+    };
+    refused(&mut s, "no match");
+    assert_eq!(merges(&s), 0, "none added");
+    merge(&mut s, &sales, &shared);
+    refused(&mut s, "a match not shown");
+    s.execute("uml.package-merge.add", &merging_with(&s, &sales, &shared, json!({ "diagram": d, "source": from, "target": to }))).unwrap();
     refused(&mut s, "a match shown");
 }
