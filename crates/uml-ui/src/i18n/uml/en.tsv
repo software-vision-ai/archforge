@@ -73,6 +73,8 @@ str		Choose existing dependency	Choose existing dependency
 str		Unnamed dependency · {id}	Unnamed dependency · {id}
 str		Choose existing import	Choose existing import
 str		Import · {id}	Import · {id}
+str		Choose existing merge	Choose existing merge
+str		Merge · {id}	Merge · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.
 str		No package is given. Give its id.	No package is given. Give its id.
@@ -501,6 +503,7 @@ str		A line's end moves onto a classifier, never onto a package	A line's end mov
 str		Drag onto another class to move this end	Drag onto another class to move this end
 str		An association class does not join itself	An association class does not join itself
 str		A package cannot import itself	A package cannot import itself
+str		A package cannot merge itself	A package cannot merge itself
 str		This association class has an attribute named {name}; an end's role takes another name.	This association class has an attribute named {name}; an end's role takes another name.
 str		An end of this association class has the role {name}; an attribute takes another name.	An end of this association class has the role {name}; an attribute takes another name.
 str		An enumeration is a data type and joins no association	An enumeration is a data type and joins no association
@@ -612,12 +615,16 @@ str		Package merge	Package merge
 str		Package access	Package access
 str		Package import «import»: from the importing package to the imported one, its members passed on	Package import «import»: from the importing package to the imported one, its members passed on
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Package access «access»: from the importing package to the imported one, its members kept to it
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Package merge «merge»: from the receiving package to the merged one, its contents merged into it
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	Add package import
 str		Add package access	Add package access
+str		Add package merge	Add package merge
 str		A package import joins two packages, never a classifier	A package import joins two packages, never a classifier
 str		A package access joins two packages, never a classifier	A package access joins two packages, never a classifier
+str		A package merge joins two packages, never a classifier	A package merge joins two packages, never a classifier
 str		Choose an existing package	Choose an existing package
 str		Create supplier	Create supplier
 str		In {path}	In {path}
@@ -1023,3 +1030,4 @@ str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
+str	access	model.relate.package-merge	U

@@ -441,6 +441,8 @@ fn relationship_said(reason: &Reason) -> Option<String> {
         Reason::Itself { relationship: "association class", .. } => tr("An association class does not join itself"),
         // An import's end moved onto the package at its other end (400-15), public or private.
         Reason::Itself { relationship: "package import", .. } => tr("A package cannot import itself"),
+        // A merge drawn from a package onto itself (AR-633).
+        Reason::Itself { relationship: "package merge", .. } => tr("A package cannot merge itself"),
         Reason::Again { relationship: "generalization" } => tr("This one specializes that one already"),
         Reason::Again { relationship: "realization" } => tr("This class realizes that interface already"),
         Reason::Cycle { relationship: "generalization" } => tr("That one specializes this one already, which would make a cycle"),

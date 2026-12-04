@@ -6107,6 +6107,243 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
     });
 }
 
+/// Each package merge in the open project: the merge, its receiving and its merged package by name.
+fn merge_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, String)> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    st.alive()
+        .filter(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE_MERGE))
+        .filter_map(|m| {
+            let (receiving, merged) = archforge_uml::figures::ends(st, m)?;
+            Some((m, archforge_core::name_of(st, receiving), archforge_core::name_of(st, merged)))
+        })
+        .collect()
+}
+
+/// The undo step's name, the revision, whether there is a redo, the count of lines and of merges:
+/// what a refused or cancelled merge leaves as it was.
+fn merge_history(h: &Harness<'static, Shell>) -> (Option<String>, u64, bool, usize, usize) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.undo_label().map(str::to_string), s.revision(), s.can_redo(), edge_count(h), merge_ends(h).len())
+}
+
+/// The Relationship menu's package group ends with Package merge, no separator above it, its row's
+/// accessible name saying its keyword and direction, its sample under «merge»; picked, it draws
+/// from Sales to Archive their merge as one undo step, the merge selected and Properties showing
+/// it, «merge» at the line's middle. The two packages' Orders differ in whether their id is static,
+/// which breaks a merge rule: the merge is drawn and selected all the same, never refused, its
+/// findings listed in Properties (owner, 2026-12-03). Undo takes the merge and its line back, Redo
+/// brings them again. In light and dark.
+#[test]
+fn the_relationship_tool_draws_a_package_merge_as_one_step_whatever_rule_it_breaks() {
+    use egui_kittest::kittest::Queryable;
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        for (package, statik) in [("Sales", false), ("Archive", true)] {
+            let order = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": made[package].0, "name": "Order" }));
+            let p = serde_json::json!({ "class": order, "name": "id", "type": "Integer", "static": statik });
+            owning_path_made(&mut h, "uml.attribute.add", p);
+        }
+        h.run();
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
+        click(&mut h, at);
+        let [import, access, merge] = ["package-import", "package-access", "package-merge"].map(|k| rect_of(&h, &format!("workspace.relate.{k}")));
+        assert_eq!(merge.top() - access.top(), access.top() - import.top(), "{theme:?}: in the imports' group, no separator above it");
+        let hint = "Package merge «merge»: from the receiving package to the merged one, its contents merged into it";
+        assert!(h.query_by_label(hint).is_some(), "{theme:?}: {hint}");
+        assert!(painted(&h).iter().any(|t| t == "«merge»"), "{theme:?}: its sample's keyword");
+        click(&mut h, merge.center());
+        assert_eq!(uml_of(h.state()).relation, Relate::PackageMerge, "{theme:?}: a pick arms the tool");
+        let (edges, revision) = (edge_count(&h), h.state().session.as_ref().unwrap().revision());
+        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let what = format!("{theme:?}: Sales merging Archive");
+        assert_eq!(h.state().canvas.notice, None, "{what}: not refused");
+        assert_eq!(edge_count(&h), edges + 1, "{what}: its line");
+        let [(m, ref receiving, ref merged)] = merge_ends(&h)[..] else { panic!("{what}: one merge, {:?}", merge_ends(&h)) };
+        assert_eq!((receiving.as_str(), merged.as_str()), ("Sales", "Archive"), "{what}: from the receiving package to the merged one");
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!(s.view().selection, vec![m], "{what}: the merge selected");
+        assert_eq!((s.undo_label(), s.revision()), (Some("Add package merge"), revision + 1), "{what}: one undo step");
+        let list = serde_json::json!({ "package": made["Sales"].0 });
+        let listed = h.state_mut().session.as_mut().unwrap().execute("uml.relationship.list", &list).unwrap().value;
+        let status = listed["relationships"].as_array().unwrap().iter().find(|r| r["kind"] == "package_merge").map(|r| r["status"].clone());
+        assert_eq!(status, Some(serde_json::json!("violations")), "{what}: a merge rule broken");
+        let ids = ids(&h);
+        assert!(ids.iter().any(|i| i == "workspace.properties.package-merge.findings.0"), "{what}: Properties lists its findings");
+        assert!(painted(&h).iter().any(|t| t == "«merge»"), "{what}: «merge» on its line");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((edge_count(&h), merge_ends(&h).len()), (edges, 0), "{what}: Undo takes both back");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        assert_eq!((edge_count(&h), merge_ends(&h).len()), (edges + 1, 1), "{what}: Redo brings them again");
+    });
+}
+
+/// A merge started at a class, or dropped on one, draws nothing, and the canvas says that it joins
+/// two packages; dropped on empty canvas it makes no package and asks for an existing one; dropped
+/// back on its own package, the canvas says a package cannot merge itself. A merge
+/// that would close a cycle of merges, Archive merging Sales once Sales merges Archive, is refused
+/// with UML's rule said at the canvas's top. Each in English and German, with the model and its
+/// history as they were. In light and dark.
+#[test]
+fn a_merge_refuses_a_class_or_a_cycle_in_words_and_a_drop_on_empty_canvas_changes_nothing() {
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let empty = rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0);
+        let before = merge_history(&h);
+        let class =
+            ("A package merge joins two packages, never a classifier", "Eine Paketverschmelzung verbindet zwei Pakete, nie einen Klassifikator");
+        let empty_said = ("Choose an existing package", "Wählen Sie ein vorhandenes Paket");
+        let itself = ("A package cannot merge itself", "Ein Paket kann nicht mit sich selbst verschmelzen");
+        let inside = rect_of(&h, &format!("workspace.canvas.node.{}", made["Sales"].1)).center() + egui::vec2(60.0, 30.0);
+        for (language, pick) in [("en", 0), ("de", 1)] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            let said = |words: (&'static str, &'static str)| if pick == 0 { words.0 } else { words.1 };
+            for (from, to, words) in [
+                ("Sales", "Order", class),
+                ("Order", "Sales", class),
+                ("Customer", "", class),
+                ("Sales", "", empty_said),
+                ("Sales", "itself", itself),
+            ] {
+                let b = match to {
+                    "" => empty,
+                    "itself" => inside,
+                    to => centre(&h, to),
+                };
+                let a = centre(&h, from);
+                relate_from(&mut h, Relate::PackageMerge, a, b);
+                let what = format!("{theme:?} {language}: from {from} to {to:?}");
+                assert_eq!(h.state().canvas.notice.as_deref(), Some(said(words)), "{what}");
+                assert!(painted(&h).iter().any(|t| t == said(words)), "{what}: said at the canvas's top");
+                assert_eq!((merge_history(&h), h.state().canvas.rename.is_none()), (before.clone(), true), "{what}: nothing made");
+            }
+        }
+        h.state_mut().state.language = "en".into();
+        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let drawn = merge_history(&h);
+        assert_eq!(drawn.4, 1, "{theme:?}: Sales merges Archive");
+        let cycle = (
+            "This merge would close a cycle of merges: Commerce platform::Operations::Archive → Commerce platform::Sales → Commerce platform::Operations::Archive. A package never merges itself, directly or through others. Nothing was changed.",
+            "Diese Verschmelzung würde einen Kreis von Verschmelzungen schließen: Commerce platform::Operations::Archive → Commerce platform::Sales → Commerce platform::Operations::Archive. Ein Paket verschmilzt nie mit sich selbst, weder direkt noch über andere. Es wurde nichts geändert.",
+        );
+        for (language, words) in [("en", cycle.0), ("de", cycle.1)] {
+            h.state_mut().state.language = language.into();
+            h.run();
+            relate_from(&mut h, Relate::PackageMerge, archive, sales);
+            let what = format!("{theme:?} {language}: Archive merging Sales back");
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(words), "{what}");
+            assert_eq!(merge_history(&h), drawn, "{what}: nothing changed, no undo step");
+        }
+        h.state_mut().state.language = "en".into();
+    });
+}
+
+/// A merge drawn again between the two packages a merge joins already reuses it: with the diagram
+/// showing it, it is selected with nothing changed and no undo step; with its line gone, the line
+/// alone comes back, selected, one undo step. Two merges of Archive into Sales, as a project edited
+/// by hand may hold, add none: the chooser, Choose existing merge, offers both, each row saying
+/// Package merge with its receiving and merged package, in English and German; choosing one selects
+/// it, nothing changed. In light and dark.
+#[test]
+fn a_merge_drawn_again_is_selected_its_line_added_or_offered_to_choose() {
+    use egui_kittest::kittest::Queryable;
+    use uml_relate::Relate;
+    in_both_appearances(|theme| {
+        let (mut h, made) = package_ends(theme);
+        let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
+        let (sales, archive) = (centre(&h, "Sales"), centre(&h, "Archive"));
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let [(merge, ..)] = merge_ends(&h)[..] else { panic!("{theme:?}: one merge, {:?}", h.state().canvas.notice) };
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let before = merge_history(&h);
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let what = format!("{theme:?}: drawn again on its line");
+        assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (None, None), "{what}: nothing said or offered");
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![merge], "{what}: selected");
+        assert_eq!(merge_history(&h), before, "{what}: no step, no merge");
+        // Its line gone: the line alone comes back, one undo step.
+        let s = h.state_mut().session.as_mut().unwrap();
+        let edge = s.doc().uuid(archforge_diagram::views_of(s.doc(), merge).1[0]).unwrap().to_string();
+        s.execute("diagram.disconnect", &serde_json::json!({ "edge": edge })).unwrap();
+        h.run();
+        let gone = merge_history(&h);
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let what = format!("{theme:?}: drawn again with no line here");
+        assert_eq!(h.state().canvas.notice, None, "{what}");
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![merge], "{what}: selected");
+        let added = (Some("Add package merge".to_string()), gone.1 + 1, false, gone.3 + 1, 1);
+        assert_eq!(merge_history(&h), added, "{what}: its line alone, one undo step");
+        // A second merge of Sales, of Operations, moved onto Archive behind the commands' backs.
+        let first = h.state().session.as_ref().unwrap().doc().uuid(merge).unwrap();
+        let at = h.state().session.as_ref().unwrap().token();
+        let operations = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let found = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Operations");
+            st.uuid(found.unwrap()).unwrap().to_string()
+        };
+        let p = serde_json::json!({
+            "receiving_package": made["Sales"].0, "merged_package": operations,
+            "expected_revision": { "history": at.history, "revision": at.revision },
+        });
+        let second = archforge_mof::Uuid::parse(&owning_path_made(&mut h, "uml.package-merge.add", p)).unwrap();
+        let archive_id = archforge_mof::Uuid::parse(&made["Archive"].0).unwrap();
+        edited_by_hand(&mut h, |st| {
+            let (m, to) = (st.by_uuid(second).unwrap(), st.by_uuid(archive_id).unwrap());
+            st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(to)).unwrap();
+        });
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let before = merge_history(&h);
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let what = format!("{theme:?}: drawn again over two merges");
+        let open = h.state().canvas.reuse.clone().expect("the chooser open");
+        assert_eq!((open.title.as_str(), h.state().canvas.notice.as_deref()), ("Choose existing merge", None), "{what}");
+        let mut offered: Vec<archforge_mof::Uuid> = open.candidates.iter().map(|c| c.id).collect();
+        offered.sort();
+        let mut both = vec![first, second];
+        both.sort();
+        assert_eq!(offered, both, "{what}: both offered");
+        assert_eq!(merge_history(&h), before, "{what}: nothing changed");
+        let ends = "Receiving package: Commerce platform › Sales · Merged package: Commerce platform › Operations › Archive";
+        for (id, action) in [(first, "Select"), (second, "Add to diagram")] {
+            let said = format!("{action}: Merge · {} · {ends} · Package merge", &id.to_string()[28..]);
+            let name = open.candidates.iter().find(|c| c.id == id).unwrap().accessible_name();
+            assert_eq!(name, said, "{what}");
+            let _ = h.get_by_label(&said);
+        }
+        let texts = painted(&h);
+        for text in ["Choose existing merge", "Receiving package", "Merged package", "Package merge"] {
+            assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
+        }
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().state.language = "de".into();
+        relate_from(&mut h, Relate::PackageMerge, sales, archive);
+        let texts = painted(&h);
+        for text in ["Vorhandene Verschmelzung wählen", "Empfangendes Paket", "Verschmolzenes Paket", "Paketverschmelzung"] {
+            assert!(texts.iter().any(|t| t == text), "{theme:?}: {text} painted in German: {texts:?}");
+        }
+        h.state_mut().state.language = "en".into();
+        h.run();
+        let at = rect_of(&h, &format!("workspace.canvas.relationship.reuse.row.{first}")).center();
+        click(&mut h, at);
+        let what = format!("{theme:?}: the shown merge chosen");
+        assert_eq!(h.state().canvas.reuse.as_ref(), None, "{what}: closed");
+        let s = h.state().session.as_ref().unwrap();
+        let selected: Vec<archforge_mof::Uuid> = s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap()).collect();
+        assert_eq!(selected, vec![first], "{what}: selected");
+        assert_eq!(merge_history(&h), before, "{what}: nothing changed");
+    });
+}
+
 /// A dependency's package end dragged and let go on its own package, at the card's middle or just
 /// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
 /// class end dropped back on its class neither; let go on another package, it moves there, while an

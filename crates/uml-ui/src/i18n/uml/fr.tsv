@@ -74,6 +74,8 @@ str		Choose existing dependency	Choisir une dépendance existante
 str		Unnamed dependency · {id}	Dépendance sans nom · {id}
 str		Choose existing import	Choisir une importation existante
 str		Import · {id}	Importation · {id}
+str		Choose existing merge	Choisir une fusion existante
+str		Merge · {id}	Fusion · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Une relation de la liste a changé pendant qu’elle était ouverte, la liste est donc affichée à nouveau. Rien n’a été modifié.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	Le diagramme a changé pendant que la liste était ouverte ; ce que fait le choix de chacune est donc affiché à nouveau. Rien n'a été modifié.
 str		No package is given. Give its id.	Aucun paquetage n’est indiqué. Indiquez son identifiant.
@@ -502,6 +504,7 @@ str		A line's end moves onto a classifier, never onto a package	L’extrémité 
 str		Drag onto another class to move this end	Faire glisser sur une autre classe pour déplacer cette extrémité
 str		An association class does not join itself	Une classe d’association ne se joint pas à elle-même
 str		A package cannot import itself	Un paquetage ne peut pas s’importer lui-même
+str		A package cannot merge itself	Un paquetage ne peut pas fusionner avec lui-même
 str		This association class has an attribute named {name}; an end's role takes another name.	Cette classe d’association a un attribut nommé {name} ; le rôle d’une extrémité prend un autre nom.
 str		An end of this association class has the role {name}; an attribute takes another name.	Une extrémité de cette classe d’association a le rôle {name} ; un attribut prend un autre nom.
 str		An enumeration is a data type and joins no association	Une énumération est un type de données et ne participe à aucune association
@@ -613,12 +616,16 @@ str		Package merge	Fusion de paquetages
 str		Package access	Accès au paquetage
 str		Package import «import»: from the importing package to the imported one, its members passed on	Importation de paquetage «import» : du paquetage importateur au paquetage importé, ses membres transmis
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Accès au paquetage «access» : du paquetage importateur au paquetage importé, ses membres gardés pour lui
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Fusion de paquetages «merge» : du paquetage receveur au paquetage fusionné, son contenu fusionné en lui
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	Ajouter une importation de paquetage
 str		Add package access	Ajouter un accès au paquetage
+str		Add package merge	Ajouter une fusion de paquetages
 str		A package import joins two packages, never a classifier	Une importation de paquetage joint deux paquetages, jamais un classificateur
 str		A package access joins two packages, never a classifier	Un accès au paquetage joint deux paquetages, jamais un classificateur
+str		A package merge joins two packages, never a classifier	Une fusion de paquetages joint deux paquetages, jamais un classificateur
 str		Choose an existing package	Choisissez un paquetage existant
 str		Create supplier	Créer le fournisseur
 str		In {path}	Dans {path}
@@ -1024,3 +1031,4 @@ str	access	model.relate.n-ary	S
 str	access	model.relate.template-binding	M
 str	access	model.relate.package-import	B
 str	access	model.relate.package-access	H
+str	access	model.relate.package-merge	K

@@ -74,6 +74,8 @@ str		Choose existing dependency	Escolher uma dependência existente
 str		Unnamed dependency · {id}	Dependência sem nome · {id}
 str		Choose existing import	Escolher uma importação existente
 str		Import · {id}	Importação · {id}
+str		Choose existing merge	Escolher uma fusão existente
+str		Merge · {id}	Fusão · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	Uma relação da lista mudou enquanto estava aberta, por isso a lista é mostrada de novo. Nada foi alterado.
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	O diagrama mudou enquanto a lista estava aberta, pelo que o que faz escolher cada uma é mostrado de novo. Nada foi alterado.
 str		No package is given. Give its id.	Não foi indicado nenhum pacote. Indique o seu identificador.
@@ -502,6 +504,7 @@ str		A line's end moves onto a classifier, never onto a package	A ponta de uma l
 str		Drag onto another class to move this end	Arraste para outra classe para mover esta ponta
 str		An association class does not join itself	Uma classe de associação não se liga a si mesma
 str		A package cannot import itself	Um pacote não se pode importar a si próprio
+str		A package cannot merge itself	Um pacote não se pode fundir consigo próprio
 str		This association class has an attribute named {name}; an end's role takes another name.	Esta classe de associação tem um atributo chamado {name}; o papel de uma extremidade precisa de outro nome.
 str		An end of this association class has the role {name}; an attribute takes another name.	Uma extremidade desta classe de associação tem o papel {name}; um atributo precisa de outro nome.
 str		An enumeration is a data type and joins no association	Uma enumeração é um tipo de dados e não faz parte de nenhuma associação
@@ -613,12 +616,16 @@ str		Package merge	Fusão de pacotes
 str		Package access	Acesso a pacote
 str		Package import «import»: from the importing package to the imported one, its members passed on	Importação de pacote «import»: do pacote importador para o importado, os seus membros passados adiante
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Acesso a pacote «access»: do pacote importador para o importado, os seus membros reservados a ele
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Fusão de pacotes «merge»: do pacote recetor para o fundido, o seu conteúdo fundido nele
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	Adicionar importação de pacote
 str		Add package access	Adicionar acesso a pacote
+str		Add package merge	Adicionar fusão de pacotes
 str		A package import joins two packages, never a classifier	Uma importação de pacote liga dois pacotes, nunca um classificador
 str		A package access joins two packages, never a classifier	Um acesso a pacote liga dois pacotes, nunca um classificador
+str		A package merge joins two packages, never a classifier	Uma fusão de pacotes liga dois pacotes, nunca um classificador
 str		Choose an existing package	Escolha um pacote existente
 str		Create supplier	Criar fornecedor
 str		In {path}	Em {path}
@@ -1024,3 +1031,4 @@ str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	V
 str	access	model.relate.package-import	B
 str	access	model.relate.package-access	H
+str	access	model.relate.package-merge	J

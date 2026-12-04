@@ -939,7 +939,9 @@ What is UML's own, beside the shared rules above.
   diamond on the line with a leg down) and Template binding (AR-131), then after a third separator
   Package import and Package access (their samples a dashed line with an open arrow under a tiny
   `«import»` or `«access»`; `workspace.relate.package-import`, `.package-access`), drawn from the
-  importing package to the imported one, packages alone, in that order, each a row with its sample line, the current kind tinted and ticked at the
+  importing package to the imported one, packages alone, then Package merge (AR-633; `«merge»`,
+  `.package-merge`), drawn from the receiving package to the merged one, packages alone, a merge
+  rule it breaks listed and never refused, in that order, each a row with its sample line, the current kind tinted and ticked at the
   row's right as the classifier tool's menu ticks its own (AR-191), and a pick closes it.
   A line is drawn from the whole to the part, from the specific class to the general one, from the
   client to the supplier, from the implementing class to its interface; dropped on empty canvas it

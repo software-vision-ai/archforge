@@ -74,6 +74,8 @@ str		Choose existing dependency	既存の依存を選択
 str		Unnamed dependency · {id}	名前のない依存 · {id}
 str		Choose existing import	既存のインポートを選択
 str		Import · {id}	インポート · {id}
+str		Choose existing merge	既存のマージを選択
+str		Merge · {id}	マージ · {id}
 str		A relationship in the list changed while it was open, so the list is shown again. Nothing was changed.	一覧を開いている間に一覧内の関係が変更されたため、一覧を再表示しています。何も変更されていません。
 str		The diagram changed while the list was open, so what choosing each does is shown again. Nothing was changed.	リストを開いている間に図が変更されたため、それぞれを選んだときの動作を表示し直しました。何も変更されていません。
 str		No package is given. Give its id.	パッケージが指定されていません。その ID を指定してください。
@@ -502,6 +504,7 @@ str		A line's end moves onto a classifier, never onto a package	線の端は分�
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
+str		A package cannot merge itself	パッケージは自分自身をマージできません
 str		This association class has an attribute named {name}; an end's role takes another name.	この関連クラスには {name} という属性があります。端のロールには別の名前を付けてください。
 str		An end of this association class has the role {name}; an attribute takes another name.	この関連クラスの端にはロール {name} があります。属性には別の名前を付けてください。
 str		An enumeration is a data type and joins no association	列挙はデータ型であり、関連には加わりません
@@ -613,12 +616,16 @@ str		Package merge	パッケージマージ
 str		Package access	パッケージアクセス
 str		Package import «import»: from the importing package to the imported one, its members passed on	パッケージインポート «import»：インポートするパッケージからインポートされるパッケージへ、メンバーを先へ渡す
 str		Package access «access»: from the importing package to the imported one, its members kept to it	パッケージアクセス «access»：インポートするパッケージからインポートされるパッケージへ、メンバーはそのパッケージ内に留める
+str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	パッケージマージ «merge»：受け取るパッケージからマージされるパッケージへ、その内容を受け取る側にマージする
 str		«import»	«import»
 str		«access»	«access»
+str		«merge»	«merge»
 str		Add package import	パッケージインポートを追加
 str		Add package access	パッケージアクセスを追加
+str		Add package merge	パッケージマージを追加
 str		A package import joins two packages, never a classifier	パッケージインポートは 2 つのパッケージを結び、分類子は結びません
 str		A package access joins two packages, never a classifier	パッケージアクセスは 2 つのパッケージを結び、分類子は結びません
+str		A package merge joins two packages, never a classifier	パッケージマージは 2 つのパッケージを結び、分類子は結びません
 str		Choose an existing package	既存のパッケージを選んでください
 str		Create supplier	サプライヤーを作成
 str		In {path}	{path} 内
@@ -1024,3 +1031,4 @@ str	access	model.relate.n-ary	R
 str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
+str	access	model.relate.package-merge	U
