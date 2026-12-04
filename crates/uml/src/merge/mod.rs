@@ -306,7 +306,10 @@ pub struct Checked {
 pub struct Evaluation<'b> {
     checking: Checking,
     inspected: Inspected,
-    budget: &'b mut Budget,
+    /// The request's budget, one that is never cancelled ([`Budget::new`]): a check spends from it
+    /// and reads no cancel flag, so a [`Budget::cancellable`] one borrowing a job's flag does not
+    /// compile here. Cancelling a merge check is wired by the later steps (398-E1, 398-I).
+    budget: &'b mut Budget<'static>,
     findings: Vec<Finding>,
     failed: Option<Failed>,
 }
@@ -315,7 +318,7 @@ impl<'b> Evaluation<'b> {
     /// A check of what `checking` names in the model read at `inspected`, which each of its
     /// findings carries, as every findings contributor's do, nothing found yet, spending from
     /// `budget`.
-    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget) -> Evaluation<'b> {
+    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'static>) -> Evaluation<'b> {
         Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None }
     }
 
@@ -344,7 +347,7 @@ impl<'b> Evaluation<'b> {
 
     /// Takes a step that `limit` allows or refuses: a refusal fails the evaluation for good, and
     /// no step is taken after a failure.
-    fn step(&mut self, limit: impl FnOnce(&mut Budget) -> Result<(), LimitReached>) -> Result<(), Failed> {
+    fn step(&mut self, limit: impl FnOnce(&mut Budget<'static>) -> Result<(), LimitReached>) -> Result<(), Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
         }
