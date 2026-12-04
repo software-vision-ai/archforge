@@ -39,6 +39,9 @@ process. Caps: 10 million live objects, 1 million ops per change set, 1 million 
 | `Store::{validate, validate_all}` | lower bounds and sibling names |
 | `Store::apply_delta` | a delta outside a recording, all or nothing |
 | `Store::freeze`, `Frozen::rows` | `pub fn freeze(&self) -> Frozen`: the objects as they are now, copied in bulk (the registry's arrays and each slab, text shared) into a `Send` copy with no indexes; `Frozen::rows(tables, junctions)` builds on another thread exactly the rows `rows::snapshot` gave at the copy, and later edits never reach it |
+| `Frozen::account`, `rows::account`, `rows::Account` | `pub fn account(&self, tables, junctions, caps: Account) -> R<Account>`: the reference edges and accounted bytes (every row, cell and text) of the rows `Frozen::rows` would build, counted object by object without building a row, the walk stopping after the first object that takes a count past its cap in `caps`; plain counts, which the caller holds against its own limits (an effective-result worker's snapshot, 398-C) |
+| `rows::restore_into_empty_ticked`, `rows::Halted` | `restore_into_empty` asking a tick before each object is made and before its values are set; an error the tick gives stops the restore with no store given back, as `Halted::Stopped`, and refused rows are `Halted::Refused` |
+| `store::frozen_here` | feature `testing`: how many times `Store::freeze` ran on the calling thread, for tests that no copy was taken |
 | `Store::changes` | `pub fn changes(&self) -> u64`: how many ops the store has applied, rollbacks, undo and redo included; while it reads the same, nothing changed, so a reader may keep what it worked out at that count (UML's findings source does) |
 | `Reflect`, `Slabs` | what generated code implements; `Slabs::duplicate` is the copy `freeze` takes |
 | `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data |

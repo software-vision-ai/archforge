@@ -1322,3 +1322,127 @@ fn each_notation_takes_its_own_step_as_a_project_opens_and_a_refused_one_is_said
     assert_eq!((archforge_uml::commands::root_package(refused.doc()), refused.undo_label()), (None, None));
     assert_eq!(archforge_uml::commands::packages(refused.doc()).len(), 2);
 }
+
+/// A session of Shop with a package Sales of `classes` classes, each class a packaged element: its
+/// id and Sales's.
+fn shop_of(classes: usize) -> (Session, String) {
+    let mut s = NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    for c in 0..classes {
+        id(&mut s, "uml.class.add", json!({ "package": sales, "name": format!("C{c}") }));
+    }
+    (s, sales)
+}
+
+/// 398-C: the interface thread takes a worker's copy only of a model within the snapshot's records,
+/// the handles the store has given out counted before the copy is made: one over the cap is refused
+/// with no copy taken, as the limit reached, its count and its cap.
+#[test]
+fn a_model_over_the_snapshot_records_is_refused_before_a_copy_is_taken() {
+    use archforge_uml::limits::{LimitReached, Limits, Resource};
+    let (s, _) = shop_of(3);
+    let held = s.doc().len() as u64;
+    let copies = archforge_mof::store::frozen_here();
+    let at_cap = Limits { snapshot_records: held, ..Limits::DESIGN };
+    assert!(archforge_notations::freeze_within(s.doc(), &at_cap).is_ok(), "the cap itself is within it");
+    assert_eq!(archforge_mof::store::frozen_here(), copies + 1);
+    let under = Limits { snapshot_records: held - 1, ..Limits::DESIGN };
+    let refused = archforge_notations::freeze_within(s.doc(), &under).unwrap_err();
+    assert_eq!(refused, LimitReached { resource: Resource::SnapshotRecords, attempted: held, cap: held - 1 });
+    assert_eq!(archforge_mof::store::frozen_here(), copies + 1, "no copy was taken of the model over the cap");
+}
+
+/// 398-C: the worker's store is rebuilt from the copy as it was frozen: the same ids, names and
+/// references, whatever the session does after the copy; taking and rebuilding it leaves the
+/// session's revision and history as they were.
+#[test]
+fn the_worker_store_is_the_model_as_frozen_and_the_session_is_untouched() {
+    use archforge_uml::limits::{Budget, Limits};
+    let (mut s, sales) = shop_of(3);
+    let (tables, junctions) = NOTATIONS.storage();
+    let source = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let before = (s.revision(), s.history(), s.counter(), s.can_undo(), s.undo_label(), s.is_dirty());
+    let frozen = archforge_notations::freeze_within(s.doc(), &Limits::DESIGN).unwrap();
+    assert_eq!((s.revision(), s.history(), s.counter(), s.can_undo(), s.undo_label(), s.is_dirty()), before, "the copy changes no session");
+    // Edits after the copy: Sales renamed and a package added.
+    s.execute("uml.package.rename", &json!({ "package": sales, "name": "Billing" })).unwrap();
+    id(&mut s, "uml.package.add", json!({ "name": "Stock" }));
+    let after = (s.revision(), s.history(), s.counter(), s.can_undo(), s.undo_label(), s.is_dirty());
+    let st = NOTATIONS.store_from_frozen(&frozen, &Limits::DESIGN, &mut Budget::new()).unwrap();
+    assert_eq!((s.revision(), s.history(), s.counter(), s.can_undo(), s.undo_label(), s.is_dirty()), after, "the rebuild changes no session");
+    assert_eq!(rows::snapshot(&st, &tables, &junctions).unwrap(), source, "every id, name and reference as frozen");
+    let package = st.by_uuid(Uuid::parse(&sales).unwrap()).unwrap();
+    assert_eq!(archforge_core::name_of(&st, package), "Sales");
+    let names: Vec<String> = archforge_uml::commands::packages(&st).into_iter().map(|p| archforge_core::name_of(&st, p)).collect();
+    assert!(!names.contains(&"Stock".to_string()), "{names:?}");
+    let classes = st.list(package, archforge_uml::package::PACKAGED_ELEMENT).unwrap();
+    assert_eq!(classes.len(), 3, "Sales's classes, referred to as they were");
+    assert_eq!(st.live() + 1, s.doc().live(), "the package added after the copy is not in it");
+}
+
+/// The cells of `rows` that refer to an object, and the bytes they hold as the snapshot accounts
+/// them: each table row's `Vec` and cells, each list row's tuple, and every text's length.
+fn held_by(rows: &rows::Rows) -> (u64, u64) {
+    let text = |c: &Cell| if let Cell::Text(t) = c { t.len() } else { 0 };
+    let mut references = rows.junctions.iter().flatten().filter(|(_, _, c)| matches!(c, Cell::Id(_))).count();
+    let mut bytes = rows.junctions.iter().flatten().map(|(_, _, c)| size_of::<(Uuid, u32, Cell)>() + text(c)).sum::<usize>();
+    for row in rows.tables.iter().flatten() {
+        // A row's first cell is its own id, which refers to nothing.
+        references += row.iter().skip(1).filter(|c| matches!(c, Cell::Id(_))).count();
+        bytes += size_of::<Vec<Cell>>() + row.iter().map(|c| size_of::<Cell>() + text(c)).sum::<usize>();
+    }
+    (references as u64, bytes as u64)
+}
+
+/// 398-C: the worker counts the copy's reference edges and accounted bytes, without building its
+/// rows, as the rows built hold them; a count at its cap is within it, one past it is refused
+/// before a row is built, and the walk stops at the first object past a cap.
+#[test]
+fn the_snapshot_references_and_bytes_are_refused_one_past_their_caps() {
+    use archforge_mof::rows::Account;
+    use archforge_notations::SnapshotError;
+    use archforge_uml::limits::{Budget, LimitReached, Limits, Resource, Stopped};
+    let (s, _) = shop_of(3);
+    let (tables, junctions) = NOTATIONS.storage();
+    let frozen = archforge_notations::freeze_within(s.doc(), &Limits::DESIGN).unwrap();
+    let all = frozen.account(&tables, &junctions, Account { references: u64::MAX, bytes: u64::MAX }).unwrap();
+    assert_eq!((all.references, all.bytes), held_by(&frozen.rows(&tables, &junctions).unwrap()), "counted as the rows hold them");
+    assert!(all.references > 4, "{all:?}");
+    // The walk stops after the first object past a cap.
+    let first = frozen.account(&tables, &junctions, Account { references: 0, bytes: u64::MAX }).unwrap();
+    assert!(first.references > 0 && first.references < all.references, "{first:?} of {all:?}");
+    let first = frozen.account(&tables, &junctions, Account { references: u64::MAX, bytes: 0 }).unwrap();
+    assert!(first.bytes > 0 && first.bytes < all.bytes, "{first:?} of {all:?}");
+    let rebuilt = |limits: Limits| NOTATIONS.store_from_frozen(&frozen, &limits, &mut Budget::new());
+    let at = Limits { snapshot_references: all.references, snapshot_bytes: all.bytes, ..Limits::DESIGN };
+    assert!(rebuilt(at).is_ok(), "both caps themselves are within them");
+    for (resource, held, limits) in [
+        (Resource::SnapshotReferences, all.references, Limits { snapshot_references: all.references - 1, ..at }),
+        (Resource::SnapshotBytes, all.bytes, Limits { snapshot_bytes: all.bytes - 1, ..at }),
+    ] {
+        let cap = limits.cap(resource);
+        let Err(SnapshotError::Stopped(Stopped::Limit(LimitReached { resource: reached, attempted, cap: told }))) = rebuilt(limits) else {
+            panic!("{resource:?} one past its cap is refused")
+        };
+        assert_eq!((reached, told), (resource, cap));
+        assert!(attempted > cap && attempted <= held, "{attempted} against {cap}");
+    }
+}
+
+/// 398-C: the restore ticks the request's budget once as each object is made and once as its values
+/// are set, so a cancel is seen during the restore, as cancelled, with no store given back.
+#[test]
+fn a_cancel_during_the_restore_stops_it_as_cancelled() {
+    use archforge_uml::limits::{Budget, CANCEL_EVERY, Limits, Stopped};
+    use std::sync::atomic::AtomicBool;
+    let (s, _) = shop_of(150);
+    let frozen = archforge_notations::freeze_within(s.doc(), &Limits::DESIGN).unwrap();
+    let (go, stop) = (AtomicBool::new(false), AtomicBool::new(true));
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &go);
+    let st = NOTATIONS.store_from_frozen(&frozen, &Limits::DESIGN, &mut budget).unwrap();
+    assert_eq!(budget.spent(), 2 * st.live() as u64, "two units for each object");
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &stop);
+    let stopped = NOTATIONS.store_from_frozen(&frozen, &Limits::DESIGN, &mut budget).unwrap_err();
+    assert_eq!(stopped, archforge_notations::SnapshotError::Stopped(Stopped::Cancelled));
+    assert_eq!(budget.spent(), CANCEL_EVERY - 1, "stopped during the restore, once the flag was read");
+}

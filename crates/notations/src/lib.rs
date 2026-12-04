@@ -18,9 +18,10 @@ use std::sync::Arc;
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 use archforge_diagram::{DiagramView, Notation, OpenProblem, ProjectView};
-use archforge_mof::rows::{Cell, Rows};
+use archforge_mof::rows::{Account, Cell, Halted, Rows};
 use archforge_mof::schema::{Junction, Table};
-use archforge_mof::{ClassId, CompositeSlabs, MetaError, Metamodel, NameKind, Slabs, Store, Universe, Uuid};
+use archforge_mof::{ClassId, CompositeSlabs, Frozen, MetaError, Metamodel, NameKind, Slabs, Store, Universe, Uuid};
+use archforge_uml::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 
 /// What a metamodel brings to a project's store.
 pub struct Part {
@@ -574,5 +575,62 @@ impl Notations {
             session.mark_invalid(archforge_engine::Reason::InvalidStoredModel(why));
         }
         Ok(Opened { session, problems })
+    }
+}
+
+/// The model an effective-result worker resolves, copied on the interface thread
+/// ([`Store::freeze`]) only when the store has given out no more handles than `limits`' snapshot
+/// records: a model over the cap is refused before the copy is taken, so nothing beyond the cap is
+/// allocated. Handles given out count removed objects too, so the copy's records are within the cap
+/// as well. The worker rebuilds the copy with [`Notations::store_from_frozen`].
+pub fn freeze_within(store: &Store, limits: &Limits) -> Result<Frozen, LimitReached> {
+    limits.check(Resource::SnapshotRecords, u64::try_from(store.len()).unwrap_or(u64::MAX))?;
+    Ok(store.freeze())
+}
+
+/// Why no store was rebuilt from a frozen copy for a worker ([`Notations::store_from_frozen`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum SnapshotError {
+    /// A snapshot limit was reached, the budget's work was spent, or the request was cancelled.
+    Stopped(Stopped),
+    /// The copy's rows did not build, or not back into a store: the model the store held, so an
+    /// internal error.
+    Unbuildable(String),
+}
+
+impl From<LimitReached> for SnapshotError {
+    /// The limit reached, as what stopped the copy.
+    fn from(limit: LimitReached) -> SnapshotError {
+        SnapshotError::Stopped(Stopped::Limit(limit))
+    }
+}
+
+impl From<String> for SnapshotError {
+    /// What did not build, as an internal error.
+    fn from(why: String) -> SnapshotError {
+        SnapshotError::Unbuildable(why)
+    }
+}
+
+impl Notations {
+    /// The store a worker resolves in, rebuilt from `frozen` ([`freeze_within`]): the input copy of
+    /// one authored revision, not a result store. The copy's rows are counted first, without
+    /// building them, and refused at a reference edge or an accounted byte past `limits`' snapshot
+    /// caps; then they are built and restored into an empty store, `budget` ticking one unit before
+    /// each object is made and one before its values are set, so a cancel stops the restore. The
+    /// session the copy came from is not touched. The store makes no object of its own, so its id
+    /// source, which nothing asks, mints only the zero id.
+    pub fn store_from_frozen(&self, frozen: &Frozen, limits: &Limits, budget: &mut Budget<'_>) -> Result<Store, SnapshotError> {
+        let (tables, junctions) = self.storage();
+        let caps = Account { references: limits.snapshot_references, bytes: limits.snapshot_bytes };
+        let counted = frozen.account(&tables, &junctions, caps).map_err(|e| e.to_string())?;
+        limits.check(Resource::SnapshotReferences, counted.references)?;
+        limits.check(Resource::SnapshotBytes, counted.bytes)?;
+        let rows = frozen.rows(&tables, &junctions).map_err(|e| e.to_string())?;
+        let empty = self.store(Box::new(|| Uuid([0; 16])))?;
+        archforge_mof::rows::restore_into_empty_ticked(empty, &rows, &tables, &junctions, || budget.tick(1)).map_err(|halted| match halted {
+            Halted::Stopped(stopped) => SnapshotError::Stopped(stopped),
+            Halted::Refused(refusal) => SnapshotError::Unbuildable(refusal.to_string()),
+        })
     }
 }
