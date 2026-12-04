@@ -499,6 +499,7 @@ str		A line's end moves onto a classifier, never onto a package	線の端は分�
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
+str		A package cannot merge itself	パッケージは自分自身をマージできません
 str		This association class has an attribute named {name}; an end's role takes another name.	この関連クラスには {name} という属性があります。端のロールには別の名前を付けてください。
 str		An end of this association class has the role {name}; an attribute takes another name.	この関連クラスの端にはロール {name} があります。属性には別の名前を付けてください。
 str		An enumeration is a data type and joins no association	列挙はデータ型であり、関連には加わりません

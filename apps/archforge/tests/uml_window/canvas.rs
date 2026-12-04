@@ -6183,7 +6183,8 @@ fn the_relationship_tool_draws_a_package_merge_as_one_step_whatever_rule_it_brea
 }
 
 /// A merge started at a class, or dropped on one, draws nothing, and the canvas says that it joins
-/// two packages; dropped on empty canvas it makes no package and asks for an existing one. A merge
+/// two packages; dropped on empty canvas it makes no package and asks for an existing one; dropped
+/// back on its own package, the canvas says a package cannot merge itself. A merge
 /// that would close a cycle of merges, Archive merging Sales once Sales merges Archive, is refused
 /// with UML's rule said at the canvas's top. Each in English and German, with the model and its
 /// history as they were. In light and dark.
@@ -6198,12 +6199,24 @@ fn a_merge_refuses_a_class_or_a_cycle_in_words_and_a_drop_on_empty_canvas_change
         let class =
             ("A package merge joins two packages, never a classifier", "Eine Paketverschmelzung verbindet zwei Pakete, nie einen Klassifikator");
         let empty_said = ("Choose an existing package", "Wählen Sie ein vorhandenes Paket");
+        let itself = ("A package cannot merge itself", "Ein Paket kann nicht mit sich selbst verschmelzen");
+        let inside = rect_of(&h, &format!("workspace.canvas.node.{}", made["Sales"].1)).center() + egui::vec2(60.0, 30.0);
         for (language, pick) in [("en", 0), ("de", 1)] {
             h.state_mut().state.language = language.into();
             h.run();
             let said = |words: (&'static str, &'static str)| if pick == 0 { words.0 } else { words.1 };
-            for (from, to, words) in [("Sales", "Order", class), ("Order", "Sales", class), ("Customer", "", class), ("Sales", "", empty_said)] {
-                let b = if to.is_empty() { empty } else { centre(&h, to) };
+            for (from, to, words) in [
+                ("Sales", "Order", class),
+                ("Order", "Sales", class),
+                ("Customer", "", class),
+                ("Sales", "", empty_said),
+                ("Sales", "itself", itself),
+            ] {
+                let b = match to {
+                    "" => empty,
+                    "itself" => inside,
+                    to => centre(&h, to),
+                };
                 let a = centre(&h, from);
                 relate_from(&mut h, Relate::PackageMerge, a, b);
                 let what = format!("{theme:?} {language}: from {from} to {to:?}");

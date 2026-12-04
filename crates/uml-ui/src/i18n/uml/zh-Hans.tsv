@@ -499,6 +499,7 @@ str		A line's end moves onto a classifier, never onto a package	线的端点可�
 str		Drag onto another class to move this end	拖到另一个类上以移动此端
 str		An association class does not join itself	关联类不连接自身
 str		A package cannot import itself	包不能导入自身
+str		A package cannot merge itself	包不能合并自身
 str		This association class has an attribute named {name}; an end's role takes another name.	此关联类已有名为 {name} 的属性；端的角色需使用其他名称。
 str		An end of this association class has the role {name}; an attribute takes another name.	此关联类的一端已有角色 {name}；属性需使用其他名称。
 str		An enumeration is a data type and joins no association	枚举是数据类型，不参与任何关联
