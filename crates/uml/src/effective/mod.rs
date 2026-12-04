@@ -5,6 +5,7 @@
 
 pub mod keys;
 pub mod pages;
+pub mod resolve;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
 
@@ -13,6 +14,7 @@ use archforge_mof::Uuid;
 use crate::findings::Finding;
 
 pub use keys::{Inspected, LocalKey, ResultContext, ResultKey, Role};
+pub use resolve::{ResolveError, resolve};
 
 /// Whether the whole package was resolved; an incomplete result never passes for the whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
