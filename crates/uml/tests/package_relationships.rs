@@ -2485,26 +2485,33 @@ fn an_edit_that_leaves_an_affected_merge_past_its_limits_is_refused_and_one_else
     run(&mut s, "uml.class.add", json!({ "package": other, "name": "Z" }));
 }
 
-/// A merge whose rules read an object the model no longer holds, Shared's Order gone while Shared
-/// still lists it, as a damaged project may hold it, refuses no edit near it, since a merge rule
-/// never refuses one (401-16): a class added to Sales, which merges Shared, is made as one undo
-/// step, and reading the merge's status answers the problem instead.
+/// A merge whose rules cannot read the model, as a damaged project may hold it, refuses no edit
+/// near it, since a merge rule never refuses one (401-16): with Shared's Order gone while Shared
+/// still lists it, a class added to Sales, which merges Shared, is made as one undo step, and
+/// reading the merge's status answers the problem instead; so it is with the type Shared's Order's
+/// item reads gone while the item still names it.
 #[test]
-fn a_merge_whose_rules_read_an_object_the_model_does_not_hold_refuses_no_edit() {
+fn a_merge_whose_rules_cannot_read_a_damaged_model_refuses_no_edit() {
     use archforge_mof::{Delta, Op};
-    let mut s = session();
-    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
-    let order = run(&mut s, "uml.class.add", json!({ "package": shared, "name": "Order" }));
-    merge(&mut s, &sales, &shared);
-    let mut st = read_back(&s);
-    let gone = st.by_uuid(Uuid::parse(&order).unwrap()).unwrap();
-    let (class, uuid) = (st.class_of(gone).unwrap(), st.uuid(gone).unwrap());
-    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class, uuid }])).unwrap();
-    let mut s = over(st);
-    let invoice = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Invoice" }));
-    assert_eq!((holder(&s, &invoice), s.undo_label()), (Some(obj(&s, &sales)), Some("Add class")), "made, as one undo step");
-    let Err(read) = s.execute("uml.relationship.list", &json!({ "package": sales })) else { panic!("the merge's status answers the problem") };
-    assert!(read.to_string().contains("was destroyed"), "{read}");
+    for item_type_gone in [false, true] {
+        let mut s = session();
+        let [sales, shared, other] = ["Sales", "Shared", "Other"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+        let t = run(&mut s, "uml.class.add", json!({ "package": other, "name": "T" }));
+        let order = run(&mut s, "uml.class.add", json!({ "package": shared, "name": "Order" }));
+        run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "item", "type": t }));
+        merge(&mut s, &sales, &shared);
+        let mut st = read_back(&s);
+        let gone = st.by_uuid(Uuid::parse(if item_type_gone { &t } else { &order }).unwrap()).unwrap();
+        let (class, uuid) = (st.class_of(gone).unwrap(), st.uuid(gone).unwrap());
+        st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class, uuid }])).unwrap();
+        let mut s = over(st);
+        let invoice = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Invoice" }));
+        assert_eq!((holder(&s, &invoice), s.undo_label()), (Some(obj(&s, &sales)), Some("Add class")), "made, as one undo step");
+        if !item_type_gone {
+            let Err(read) = s.execute("uml.relationship.list", &json!({ "package": sales })) else { panic!("the merge's status answers it") };
+            assert!(read.to_string().contains("was destroyed"), "{read}");
+        }
+    }
 }
 
 /// A merge removed alone goes alone, both its packages staying; a package that goes takes along,

@@ -12,11 +12,10 @@
 
 use std::collections::BTreeSet;
 
-use archforge_engine::CommandError;
-use archforge_mof::{Delta, Invalid, Obj, Op, Store, Value};
+use archforge_engine::{CommandError, Reason};
+use archforge_mof::{Delta, Obj, Op, Store, Value};
 
-use crate::merge::matching::MatchingError;
-use crate::package_relationships::{UNKEPT, merge_containment, merge_problem, rules_checked, unchecked};
+use crate::package_relationships::{UNKEPT, merge_containment, merge_problem, validated};
 use crate::{package, package_merge};
 
 /// What an edit did that the merge rules read, every object live after it: the objects its steps
@@ -132,10 +131,9 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
 
 /// The commit check of UML's merges: refuses the edit `delta` made to `store` when it broke a
 /// merge rule about a merge's two packages alone ([`new_problem`]), or when the merge rules over an
-/// affected receiving package's merges can no longer be checked within their limits, or cannot
-/// read the store as its metamodel says ([`unchecked`]); about no parameter, since the edit, not
-/// one of its values, is refused. Every other merge rule broken, and every object they read that the model
-/// does not hold, is answered, never refused.
+/// affected receiving package's merges can no longer be checked within their limits
+/// ([`validated`]); about no parameter, since the edit, not one of its values, is refused. Every
+/// other merge rule broken, and every check that cannot read the model, is answered, never refused.
 pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
     let edit = Edit::of(store, delta);
     let unkeyed = |e: CommandError| CommandError { key: None, ..e };
@@ -143,11 +141,12 @@ pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
         return Err(unkeyed(refused));
     }
     for receiving in affected(store, &edit) {
-        match rules_checked(store, receiving, UNKEPT) {
-            // An object the rules read that the model does not hold, as a damaged project may name
-            // one, is the merge's status to answer when read, never the edit's to refuse.
-            Ok(_) | Err(MatchingError::Unknown(_) | MatchingError::Store(Invalid::Dead(_) | Invalid::NoSuchObject(_))) => {}
-            Err(stopped) => return Err(unkeyed(unchecked("", stopped))),
+        // Only a check past its limits refuses: one that stops on a model it cannot read, as a
+        // damaged project may hold, is the merge's status to answer when read.
+        if let Err(e) = validated(store, receiving, UNKEPT, "")
+            && matches!(e.reason, Some(Reason::ResourceLimit(_)))
+        {
+            return Err(unkeyed(e));
         }
     }
     Ok(())

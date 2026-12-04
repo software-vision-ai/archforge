@@ -408,31 +408,19 @@ pub const MERGE_PAGE: usize = PAGE_MAX;
 /// stores them once the edit is made, read at `at`, on a budget of its own, with its findings in
 /// the findings' order. A broken rule never refuses an edit (owner, 2026-12-03): it is the check's
 /// status, `violations`, and its findings. A check that reaches its limits is refused under `key`,
-/// and a store that cannot be read fails ([`unchecked`]). A conversion into a merge is checked by
-/// it too (AR-871).
+/// and a store that cannot be read fails. A conversion into a merge is checked by it too (AR-871).
 pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) -> Result<Checked, CommandError> {
-    let mut checked = rules_checked(store, receiving, at).map_err(|e| unchecked(key, e))?;
-    order(&mut checked.findings);
-    Ok(checked)
-}
-
-/// Every merge rule checked over the merges of `receiving` ([`crate::merge::check`]) as `store`
-/// holds them, read at `at`, on a budget of its own, its findings unordered; or why it stopped.
-pub(crate) fn rules_checked(store: &Store, receiving: Obj, at: Revision) -> Result<Checked, MatchingError> {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::StoredModel, at.into(), &mut budget);
-    crate::merge::check(store, receiving, &mut evaluation).and_then(|()| Ok(evaluation.finish()?))
-}
-
-/// Why the merge rules could not all be checked, refused under `key`: a limit reached
-/// ([`resource_limit`]), a store that cannot be read as its metamodel says, or an element read
-/// that the model does not hold.
-pub(crate) fn unchecked(key: &str, stopped: MatchingError) -> CommandError {
-    match stopped {
-        MatchingError::Failed(Failed::Limit(limit)) => resource_limit(key, limit),
-        MatchingError::Store(invalid) => fail(invalid),
-        MatchingError::Unknown(uuid) => CommandError::new(format!("the merge rules read {uuid}, which the model does not hold")),
-    }
+    let checked = crate::merge::check(store, receiving, &mut evaluation).and_then(|()| Ok(evaluation.finish()?));
+    let mut checked = match checked {
+        Ok(checked) => checked,
+        Err(MatchingError::Failed(Failed::Limit(limit))) => return Err(resource_limit(key, limit)),
+        Err(MatchingError::Store(invalid)) => return Err(fail(invalid)),
+        Err(MatchingError::Unknown(uuid)) => return Err(CommandError::new(format!("the merge rules read {uuid}, which the model does not hold"))),
+    };
+    order(&mut checked.findings);
+    Ok(checked)
 }
 
 /// What a merge from `receiving` to `merged` would break of the merge rules about the two packages
