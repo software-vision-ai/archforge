@@ -305,3 +305,39 @@ fn a_route_past_the_depth_cap_is_cut_short() {
     let page = pages::sources(&r, 7, &member, None, 100, &mut Budget::new()).unwrap();
     assert_eq!((page.entries.len(), page.complete), (0, false), "walked, not counted, and cut");
 }
+
+/// No route passes the receiving package again: Sales merges B, B merges Sales back and Sales
+/// merges C, where the source is, entering by both of Sales's merges. By B there is no route, since
+/// [Sales→B, B→Sales, Sales→C] passes Sales twice, so the only route is [Sales→C]; with B merging C
+/// as well, B's route is [Sales→B, B→C]. Meeting Sales again ends the way at once: the 50 merges
+/// below Sales's first merge, D1 to D50, which reach no source, are never counted or walked.
+#[test]
+fn no_route_passes_the_receiving_package_again() {
+    let mut r = result(context(1));
+    let (sales, b, c) = (id(2), id(40), id(41));
+    let (sales_b, b_sales, sales_c, b_c) = (id(51), id(52), id(53), id(54));
+    for (relationship, from, to) in [(sales_b, sales, b), (b_sales, b, sales), (sales_c, sales, c)] {
+        r.provenance.routes.push(RouteEdge { relationship, kind: RouteKind::Merge, from, to });
+    }
+    let d = |i: u64| if i == 0 { sales } else { id(30_000 + i) };
+    for i in 0..50 {
+        // Sales's merge into D1 comes before its others, by UUID.
+        let relationship = if i == 0 { id(50) } else { id(20_000 + i) };
+        r.provenance.routes.push(RouteEdge { relationship, kind: RouteKind::Merge, from: d(i), to: d(i + 1) });
+    }
+    let member = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(9)]));
+    for route in [sales_b, sales_c] {
+        let source = SourceRef { source: id(9), package: c, inspected: context(1).inspected, route: Some(route), path: "Model::C".into() };
+        r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
+    }
+    r.elements.push(Record { key: Arc::clone(&member), name: "A".into(), path: "Model::Sales".into(), origins: Origins::default() });
+    let routes = |r: &EffectiveResult| {
+        let mut budget = Budget::new();
+        let page = pages::sources(r, 7, &member, None, 100, &mut budget).unwrap();
+        assert!(budget.spent() < 10, "{} units", budget.spent());
+        (page.entries.into_iter().map(|e| e.route).collect::<Vec<_>>(), page.total, page.complete)
+    };
+    assert_eq!(routes(&r), (vec![vec![sales_c]], 1, true));
+    r.provenance.routes.push(RouteEdge { relationship: b_c, kind: RouteKind::Merge, from: b, to: c });
+    assert_eq!(routes(&r), (vec![vec![sales_b, b_c], vec![sales_c]], 2, true));
+}

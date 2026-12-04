@@ -289,7 +289,9 @@ impl<'a> Walk<'_, 'a> {
         };
         // A route edge the graph lacks leads nowhere: no route.
         let Some(edge) = routes.iter().find(|edge| edge.relationship == first) else { return Ok(()) };
-        let (on, path) = (&mut HashSet::new(), &mut vec![first]);
+        // The receiving package the route leaves is on its way from the start: no route returns to it.
+        let start = || HashSet::from([edge.from]);
+        let (on, path) = (&mut start(), &mut vec![first]);
         match self.count(edge.to, source.package, 1, on) {
             Ok(n) => {
                 let seen = self.found.seen.saturating_add(n);
@@ -297,7 +299,7 @@ impl<'a> Walk<'_, 'a> {
                 self.found.seen = seen;
                 Ok(())
             }
-            Err(Uncounted::Cycle) => self.walk(edge.to, (source, false), path, &mut HashSet::new()),
+            Err(Uncounted::Cycle) => self.walk(edge.to, (source, false), path, &mut start()),
             Err(Uncounted::Cut) => Err(Cut),
         }
     }
