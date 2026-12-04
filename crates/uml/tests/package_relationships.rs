@@ -1730,15 +1730,17 @@ fn invalid(st: &Store) -> Option<(Vec<(&'static str, Vec<String>)>, usize)> {
 }
 
 /// AR-631: a model whose stored merges break a rule about their two packages alone, which no edit
-/// makes, is an invalid stored model: each merge of a cycle (Sales ⇄ Shared, and Ledger merging
-/// itself) by the shortest cycle back to it, a merge into a package that holds the receiving one
-/// (C2) and one into a package it holds (C3), in the order of the merges' ids, as a merge's status
-/// reads them. A merge that only reaches a cycle (Billing → Sales), one between packages beside
-/// each other and one that joins no two packages are none of them.
+/// makes, is an invalid stored model: each merge of a cycle (Sales ⇄ Shared, Stock → Audit → Tax →
+/// Stock, and Ledger merging itself) by the shortest cycle back to it, a merge into a package that
+/// holds the receiving one (C2) and one into a package it holds (C3), in the order of the merges'
+/// ids whatever order the store holds them in, as a merge's status reads them. A merge that only
+/// reaches a cycle (Billing → Sales), one between packages beside each other and one that joins no
+/// two packages are none of them.
 #[test]
 fn stored_merges_in_a_cycle_or_holding_one_another_make_an_invalid_stored_model() {
     let mut s = session();
     let [sales, shared, billing, ledger] = ["Sales", "Shared", "Billing", "Ledger"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [stock, audit, tax] = ["Stock", "Audit", "Tax"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
     let lines = run(&mut s, "uml.package.add", json!({ "name": "Lines", "parent": shared }));
     merge(&mut s, &billing, &sales);
@@ -1746,7 +1748,16 @@ fn stored_merges_in_a_cycle_or_holding_one_another_make_an_invalid_stored_model(
     assert_eq!(invalid(s.doc()), None, "merges that break no rule about their packages");
     let mut st = read_back(&s);
     let o = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
-    let ends = [(&sales, &shared), (&shared, &sales), (&ledger, &ledger), (&orders, &sales), (&shared, &lines)];
+    let ends = [
+        (&sales, &shared),
+        (&shared, &sales),
+        (&stock, &audit),
+        (&audit, &tax),
+        (&tax, &stock),
+        (&ledger, &ledger),
+        (&orders, &sales),
+        (&shared, &lines),
+    ];
     for (receiving, merged) in ends {
         let (receiving, merged) = (o(&st, receiving), o(&st, merged));
         merging_stored(&mut st, receiving, merged);
@@ -1758,11 +1769,22 @@ fn stored_merges_in_a_cycle_or_holding_one_another_make_an_invalid_stored_model(
     let expected = vec![
         ("merge.general.C1", route(&["Sales", "Shared", "Sales"])),
         ("merge.general.C1", route(&["Shared", "Sales", "Shared"])),
+        ("merge.general.C1", route(&["Stock", "Audit", "Tax", "Stock"])),
+        ("merge.general.C1", route(&["Audit", "Tax", "Stock", "Audit"])),
+        ("merge.general.C1", route(&["Tax", "Stock", "Audit", "Tax"])),
         ("merge.general.C1", route(&["Ledger", "Ledger"])),
         ("merge.general.C2", route(&["Sales::Orders", "Sales"])),
         ("merge.general.C3", route(&["Shared", "Shared::Lines"])),
     ];
-    assert_eq!(invalid(&st), Some((expected, 5)));
+    assert_eq!(invalid(&st), Some((expected.clone(), 8)));
+    // The same rows read back with the merges' rows the other way round: the store holds them in the
+    // opposite order, and they are named in the same.
+    let (tables, junctions) = tables();
+    let mut rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    rows.tables[tables.iter().position(|t| t.class == PACKAGE_MERGE).unwrap()].reverse();
+    let mut reversed = store(9000);
+    archforge_mof::rows::restore(&mut reversed, &rows, &tables, &junctions).unwrap();
+    assert_eq!(invalid(&reversed), Some((expected, 8)));
     let mut s = over(st);
     let listed = s.execute("uml.relationship.list", &json!({ "package": sales })).unwrap().value["relationships"].clone();
     let statuses = listed.as_array().unwrap().iter().filter(|r| r["receiving"] != json!(billing)).map(|r| r["status"].clone());
