@@ -1596,13 +1596,13 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// The conversion review opened from a relationship's Properties (402-N1).
     /// UML's control methods: a package's effective contents asked for, how a request stands, and
     /// its cancel; each frame, the request pending looked after (`effective::agent`).
     fn agent(&self, cx: &mut Ctx, egui: &egui::Context, agent: Agent<'_>) -> Option<Result<serde_json::Value, archforge_engine::CommandError>> {
         crate::effective::agent::answer(cx, egui, agent)
     }
 
+    /// The conversion review opened from a relationship's Properties (402-N1).
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
     }
