@@ -560,12 +560,12 @@ impl Holding {
     }
 
     /// Whether either of `a` and `b` holds the other at any depth, as [`Store::contains`] says: the
-    /// one entered later is left before the other. An object without a place, which only owners
+    /// one entered later is left before the other, where one beside the other is left after it. An object without a place, which only owners
     /// that hold one another would leave, as the store never lets them, holds nothing.
     fn nested(&self, a: Obj, b: Obj) -> bool {
         let (Some(&a), Some(&b)) = (self.0.get(&a), self.0.get(&b)) else { return false };
-        let ((enter, leave), (inner_enter, inner_leave)) = if a.0 <= b.0 { (a, b) } else { (b, a) };
-        enter < inner_enter && inner_leave < leave
+        let ((_, leave), (_, inner_leave)) = if a.0 <= b.0 { (a, b) } else { (b, a) };
+        inner_leave < leave
     }
 }
 
