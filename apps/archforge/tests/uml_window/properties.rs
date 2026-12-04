@@ -2103,6 +2103,115 @@ fn a_merge_lists_every_page_of_its_findings() {
     });
 }
 
+/// Every finding of the merge `merge` as an agent lists it (AR-635): `uml.package-merge.findings`
+/// asked through the control channel, a page at a time from the cursor each page gives; the
+/// findings and the total the pages give. A cursor given twice, an empty page with a next cursor,
+/// or more findings than the total, fails at once rather than paging on.
+fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde_json::Value>, u64) {
+    let (mut listed, mut cursor) = (Vec::new(), None::<serde_json::Value>);
+    let mut seen = Vec::new();
+    loop {
+        let mut params = serde_json::json!({ "relationship": merge });
+        if let Some(cursor) = cursor.take() {
+            params["cursor"] = cursor;
+        }
+        let asked = serde_json::json!({ "command": "uml.package-merge.findings", "params": params });
+        let page = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &asked).unwrap()["result"].clone();
+        listed.extend(page["findings"].as_array().unwrap_or_else(|| panic!("{page}")).iter().cloned());
+        let total = page["total"].as_u64().unwrap();
+        assert!(listed.len() as u64 <= total, "more findings than the total {total}: {page}");
+        match page.get("next_cursor") {
+            Some(next) => {
+                assert!(!page["findings"].as_array().unwrap().is_empty(), "an empty page with a next cursor: {page}");
+                assert!(!seen.contains(next), "the cursor {next} came twice");
+                seen.push(next.clone());
+                cursor = Some(next.clone());
+            }
+            None => return (listed, total),
+        }
+    }
+}
+
+/// Agent and window say the same of a merge (AR-635), in light and dark: with 100 more attributes
+/// alike by name in the two Orders, each static in Shared's alone, the merge has 102 findings, more
+/// than a page, which an agent lists every one of through the control channel; the merge's
+/// Validation says the total the query gives, its Properties list the findings one row for one in
+/// the query's order, each in its rule's words with its sources' paths, and Sales's Problems list
+/// every one of those rows.
+#[test]
+fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() {
+    in_both_appearances(|theme| {
+        let (mut h, [merge, _, sales]) = merge_sample(theme, 420.0, "en", "static");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let orders = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Order");
+        let orders: Vec<String> = orders.map(|o| st.uuid(o).unwrap().to_string()).collect();
+        for i in 0..100 {
+            for (class, is_static) in orders.iter().zip([false, true]) {
+                let p = serde_json::json!({ "class": class, "name": format!("n{i:03}"), "type": "Integer", "static": is_static });
+                archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.add", p).unwrap();
+            }
+        }
+        let (listed, total) = listed_for_agents(&mut h, &merge);
+        assert_eq!((listed.len(), total), (102, 102), "{theme:?}: every finding once");
+        let distinct: std::collections::BTreeSet<String> = listed.iter().map(ToString::to_string).collect();
+        assert_eq!(distinct.len(), 102, "{theme:?}: no finding listed twice");
+        select_dependency(&mut h, &merge);
+        assert_eq!(lines_in(&h, &merge_part("status")).concat(), "Violations: 102 merge rule findings.", "{theme:?}");
+        let squeezed = |t: &str| t.split_whitespace().collect::<String>();
+        let said = listed.iter().map(|f| {
+            let rule = archforge_uml::merge::Rule::ALL.iter().find(|r| r.id() == f["rule"]).unwrap().clause();
+            let how = if f["status"] == "violation" { "is broken" } else { "could not be checked" };
+            let paths: Vec<&str> = f["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+            squeezed(&format!("Package merge rule {rule} {how}: {}", paths.join(" · ")))
+        });
+        let rows: Vec<String> = rows_of(&mut h, &merge_part("findings")).iter().map(|r| squeezed(r)).collect();
+        assert_eq!(rows, said.collect::<Vec<_>>(), "{theme:?}: one row for each finding, in order, in its words");
+        select_dependency(&mut h, &sales);
+        let problems: Vec<String> = rows_of(&mut h, "workspace.properties.problem").iter().map(|r| squeezed(r)).collect();
+        let missing: Vec<&String> = rows.iter().filter(|r| !problems.contains(r)).collect();
+        assert!(missing.is_empty(), "{theme:?}: {missing:?} not under Sales's Problems");
+    });
+}
+
+/// An earlier version is looked at read only with its merges' status as it was (AR-635), in light
+/// and dark: Shared's total made not static in the work, Sales's merge has no violations there,
+/// while the version from before, looked at, says Violations with the property C1 finding, as
+/// `uml.package-merge.findings` answers an agent through the control channel; back at the work,
+/// the merge again has no violations, its findings gone.
+#[test]
+fn an_earlier_version_shows_its_merges_status_as_it_was() {
+    in_both_appearances(|theme| {
+        let (mut h, [merge, own, _]) = merge_sample(theme, 420.0, "en", "static");
+        let earlier = rows_now(&h);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let total = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(st, *o) == "total";
+        let shared_total = st.alive().filter(total).map(|o| st.uuid(o).unwrap().to_string()).find(|u| *u != own).unwrap();
+        let mend = serde_json::json!({ "attribute": shared_total, "static": false });
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.set", mend).unwrap();
+        let (mut h, host) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(rows_now(&h)), ..commerce() }), None);
+        h.state_mut().state.theme = theme;
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        let status = |h: &mut Harness<'static, Shell>| {
+            select_dependency(h, &merge);
+            lines_in(h, &merge_part("status")).concat()
+        };
+        assert_eq!(status(&mut h), "No violations found in the checked scope.", "{theme:?}: the work");
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        assert_eq!(h.state().viewing(), Some("c1"), "{theme:?}: looked at read only");
+        assert_eq!(status(&mut h), "Violations: 2 merge rule findings.", "{theme:?}: the version");
+        let rows = rows_of(&mut h, &merge_part("findings"));
+        assert!(rows.iter().any(|r| r.contains("§12.2.3.6 C1")), "{theme:?}: {rows:?}");
+        let (listed, total) = listed_for_agents(&mut h, &merge);
+        assert_eq!((rows.len() as u64, total), (2, 2), "{theme:?}: {listed:?}");
+        assert!(listed.iter().any(|f| f["rule"] == "merge.property.C1"), "{theme:?}: {listed:?}");
+        assert!(h.state_mut().back_to_current_work());
+        h.run_steps(4);
+        assert_eq!(status(&mut h), "No violations found in the checked scope.", "{theme:?}: back at the work");
+        assert!(!ids(&h).iter().any(|i| i.starts_with(&merge_part("findings"))), "{theme:?}: no findings");
+    });
+}
+
 /// The harness's project opened again from its rows as `edit` leaves them, as a file edited by hand
 /// or of an earlier version holds them, `edit` given the store and a lookup of an element by id;
 /// Properties open, `language` chosen.

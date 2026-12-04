@@ -346,6 +346,72 @@ fn the_merge_findings_query_is_a_read_only_tool() {
     }
 }
 
+/// A project of the app's notations, made under the same ids each time, with the packages Sales and
+/// Shared each holding a class Order with the attributes a000 to a100, Shared's static: (session,
+/// Sales, Shared).
+fn static_orders() -> (archforge_notations::Session, String, String) {
+    let mut n: u128 = 0;
+    let ids = Box::new(move || {
+        n = n.wrapping_add(1);
+        archforge_mof::Uuid(n.to_le_bytes())
+    });
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Model", ids).unwrap();
+    let mut run = |cmd: &str, p: Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+    let [sales, shared] = ["Sales", "Shared"].map(|name| run("uml.package.add", json!({ "name": name })));
+    for (package, is_static) in [(&sales, false), (&shared, true)] {
+        let order = run("uml.class.add", json!({ "package": package, "name": "Order" }));
+        for i in 0..101 {
+            run("uml.attribute.add", json!({ "class": order, "name": format!("a{i:03}"), "type": "Integer", "static": is_static }));
+        }
+    }
+    (s, sales, shared)
+}
+
+/// AR-635: the merge tools, called by the names the MCP server lists, answer as the model does:
+/// `uml_package_merge_add` stores Sales's merge of Shared with its 102 findings, the first hundred
+/// and the total, a merge rule never refusing it, and `uml_package_merge_findings` continues from
+/// the cursor it gives with the last two, the pages, each session's cursor aside, those the
+/// commands give the model. A read-only server lists the findings and refuses a new merge before
+/// it runs, the model unchanged.
+#[test]
+fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
+    let (mut model, sales, shared) = static_orders();
+    let agent = Live(std::cell::RefCell::new(static_orders().0));
+    let all = infos().unwrap();
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: &Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        let reply = archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap();
+        assert_eq!(reply["result"]["isError"], json!(false), "{name}: {reply}");
+        serde_json::from_str::<Value>(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()["result"].clone()
+    };
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    // Each session reads its own revision, as each caller does.
+    let add = |s: &archforge_notations::Session| json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": s.token().history, "revision": s.token().revision } });
+    let mut direct = model.execute("uml.package-merge.add", &add(&model)).unwrap().value;
+    let theirs = add(&agent.0.borrow());
+    let mut through = call(&catalog, "uml_package_merge_add", &theirs);
+    let merge = direct["id"].clone();
+    let more = |page: &Value| json!({ "relationship": merge, "cursor": page["next_cursor"] });
+    let (rest, rest_through) =
+        (model.execute("uml.package-merge.findings", &more(&direct)).unwrap().value, call(&catalog, "uml_package_merge_findings", &more(&through)));
+    for page in [&mut direct, &mut through] {
+        page.as_object_mut().unwrap().remove("next_cursor").expect("a page past the first");
+    }
+    assert_eq!((&through["status"], &through["total"], through["findings"].as_array().map(Vec::len)), (&json!("violations"), &json!(102), Some(100)));
+    assert_eq!((through, rest_through["findings"].as_array().map(Vec::len)), (direct, Some(2)));
+    assert_eq!(rest_through, rest, "the last page");
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    assert_eq!(call(&read_only, "uml_package_merge_findings", &json!({ "relationship": merge, "page_size": 1 }))["total"], json!(102));
+    // A pair with no merge yet, so a merge that ran would show as a new revision.
+    let extra = agent.0.borrow_mut().execute("uml.package.add", &json!({ "name": "Extra" })).unwrap().value["id"].clone();
+    let before = agent.0.borrow().token();
+    let fresh = json!({ "receiving_package": extra, "merged_package": shared, "expected_revision": { "history": before.history, "revision": before.revision } });
+    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "uml_package_merge_add", "arguments": fresh } });
+    let refused = archforge_mcp::handle(line.to_string().as_bytes(), &agent, &read_only).unwrap();
+    assert_eq!(refused["error"]["code"], json!(archforge_mcp::READ_ONLY), "{refused}");
+    assert_eq!(agent.0.borrow().token(), before, "refused before it runs: no merge made");
+}
+
 /// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
 /// beside the client and the supplier, required, and the optional name and `existing`, an optional
 /// `diagram` and its `source` and `target` nodes, each an id.

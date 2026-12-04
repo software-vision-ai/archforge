@@ -820,6 +820,37 @@ fn a_stored_cycle_of_merges_shows_the_invalid_model_banner_until_a_merge_is_remo
     }
 }
 
+/// AR-635, in light and dark: a version whose stored merge names a merged package that is not in
+/// the project, loaded in the work's place, cannot be rebuilt safely, so the loading fails through
+/// the open-failure path, saying which reference points at nothing, and the project open before
+/// stays open as it was: its rows and revision unchanged, its merge still there.
+#[test]
+fn a_version_whose_merge_names_a_missing_package_is_refused_keeping_the_open_project() {
+    let ([_, content, _], merge) = merge_projects();
+    let (tables, _) = archforge_notations::NOTATIONS.storage();
+    let row = tables.iter().position(|t| t.class == archforge_uml::PACKAGE_MERGE).unwrap();
+    let missing = archforge_mof::Uuid::v7(1_761_670_999_000, [5; 10]);
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(content.clone()), ..commerce() }), None);
+        h.state_mut().state.theme = theme;
+        h.run();
+        let st = h.state().session.as_ref().unwrap().doc();
+        let shared = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Shared");
+        let shared = archforge_mof::rows::Cell::Id(st.uuid(shared.unwrap()).unwrap());
+        let mut damaged = (*content).clone();
+        damaged.tables[row].iter_mut().flatten().filter(|c| **c == shared).for_each(|c| *c = archforge_mof::rows::Cell::Id(missing));
+        assert_ne!(&damaged, content.as_ref(), "{theme:?}: the merged package's reference changed");
+        let before = (rows_now(&h), revision(&h));
+        let read = start_replacing(&mut h, None);
+        read.send(Ok(std::sync::Arc::new(damaged))).unwrap();
+        h.steps(4);
+        let said = h.state().save_error.clone().unwrap_or_default();
+        assert!(said.contains(&missing.to_string()) && said.contains("not in the project"), "{theme:?}: {said}");
+        assert_eq!((rows_now(&h), revision(&h)), before, "{theme:?}: the open project as it was");
+        assert!(alive_in(&h, archforge_mof::Uuid::parse(&merge).unwrap()), "{theme:?}: its merge still there");
+    }
+}
+
 /// Nested classifiers (AR-132, design page 08, D1 to D4), in light and dark: a right click on
 /// Order's row in Models opens its menu, New inside Order ▸ offers the kinds and Package disabled,
 /// a pick makes one nested classifier in one undo step, named in place, `nested` after its row;

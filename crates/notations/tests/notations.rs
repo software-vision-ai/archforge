@@ -948,6 +948,37 @@ fn a_stored_cycle_of_merges_opens_unchanged_marked_invalid_and_content_rules_mar
     assert_eq!(archforge_notations::fake::NOTATIONS.invalid_stored(fake.doc()), None, "a composition without a check finds nothing");
 }
 
+/// AR-635: a stored merge whose merged or receiving package is not in the model, as a damaged or
+/// hand-edited project may hold it, cannot be rebuilt safely, so opening it is refused through the
+/// open-failure path, with the reference to nothing named: never opened, marked or the merge
+/// dropped. The same rows with both packages there open.
+#[test]
+fn a_stored_merge_whose_package_is_missing_is_refused_on_opening() {
+    let mut s = NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(&mut s, "uml.package.add", json!({ "name": n })));
+    let at = s.token();
+    let merge =
+        json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+    let merge = Uuid::parse(&id(&mut s, "uml.package-merge.add", merge)).unwrap();
+    let (tables, junctions) = NOTATIONS.storage();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    assert!(NOTATIONS.session_from_rows(&saved, ids(1 << 41)).is_ok(), "both packages there");
+    let missing = ids(1 << 50)();
+    // Shared gone from the merge's own row; Sales gone as the package that holds the merge.
+    let mut merged_gone = saved.clone();
+    let row = tables.iter().position(|t| t.class == archforge_uml::PACKAGE_MERGE).unwrap();
+    let shared = Cell::Id(Uuid::parse(&shared).unwrap());
+    merged_gone.tables[row].iter_mut().flatten().filter(|c| **c == shared).for_each(|c| *c = Cell::Id(missing));
+    let mut receiving_gone = saved.clone();
+    let held = junctions.iter().position(|j| j.prop == archforge_uml::package::PACKAGE_MERGE).unwrap();
+    receiving_gone.junctions[held].iter_mut().filter(|(_, _, c)| *c == Cell::Id(merge)).for_each(|(owner, _, _)| *owner = missing);
+    for (what, damaged) in [("merged", merged_gone), ("receiving", receiving_gone)] {
+        assert_ne!(damaged, saved, "{what}: the package's reference changed");
+        let Err(refused) = NOTATIONS.session_from_rows(&damaged, ids(1 << 41)) else { panic!("{what}: a merge to nothing opened") };
+        assert!(matches!(&refused, OpenError::Unreadable(why) if why.contains(&missing.to_string())), "{what}: {refused:?}");
+    }
+}
+
 /// A project of both notations with one of each figure the canvas asks its notation about
 /// (AR-784): UML's nested package, classes, a qualified binary association, an n-ary association
 /// with its diamond, an association class with its card and a generalization set with its label,
