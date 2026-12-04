@@ -96,7 +96,9 @@ impl Shell {
 
     /// The version a step asked for has been read, as `rows`: it takes the place of the one in
     /// view, on the diagram in view when it arrives if it has it, otherwise its first, and what
-    /// was set aside stays as it is. One that cannot be built changes nothing and gives why.
+    /// was set aside stays as it is. The notations' states start fresh, given what of theirs
+    /// belongs to the project ([`NotationStates::hand_over`](crate::notation_ui::NotationStates::hand_over)).
+    /// One that cannot be built changes nothing and gives why.
     pub(crate) fn show_step(&mut self, rows: &Rows, commit: String, label: Option<String>) -> Result<(), String> {
         let mut preview = self.build(rows)?;
         preview.set_read_only(true).map_err(|e| e.to_string())?;
@@ -104,7 +106,9 @@ impl Shell {
         viewing.commit.clone_from(&commit);
         let showing = self.canvas.active;
         (self.explorer, self.diagrams, self.canvas, self.panels) = Default::default();
-        self.notation_states = crate::notation_ui::NotationStates::new(self.notation_uis);
+        let mut fresh = crate::notation_ui::NotationStates::new(self.notation_uis);
+        self.notation_states.hand_over(&mut fresh);
+        self.notation_states = fresh;
         self.session = Some(preview);
         self.session_replaced();
         self.open_in_version(showing);
@@ -128,6 +132,7 @@ impl Shell {
     /// The version read takes the session's place, and the real session and its view are set aside
     /// as they are. The hold ends first, while the real session is in place, so that it gets back
     /// the read-only state it had before the hold. It opens on the diagram showing, if it has it.
+    /// The notations' states set aside hand the version's fresh ones what belongs to the project.
     pub(crate) fn show_version(&mut self, mut preview: Session, commit: String) {
         if let Err(e) = preview.set_read_only(true) {
             self.give_up(Some(e.to_string()));
@@ -136,6 +141,8 @@ impl Shell {
         self.end_hold();
         let showing = self.canvas.active;
         let Some(session) = self.session.take() else { return };
+        let mut set_aside = std::mem::replace(&mut self.notation_states, crate::notation_ui::NotationStates::new(self.notation_uis));
+        set_aside.hand_over(&mut self.notation_states);
         self.viewing = Some(Box::new(Viewing {
             commit,
             session,
@@ -145,7 +152,7 @@ impl Shell {
             diagrams: std::mem::take(&mut self.diagrams),
             canvas: std::mem::take(&mut self.canvas),
             panels: std::mem::take(&mut self.panels),
-            notation_states: std::mem::replace(&mut self.notation_states, crate::notation_ui::NotationStates::new(self.notation_uis)),
+            notation_states: set_aside,
         }));
         self.session = Some(preview);
         self.session_replaced();
@@ -164,7 +171,8 @@ impl Shell {
         }
     }
 
-    /// Back to current work: what was set aside returns as it was. A version still being read is
+    /// Back to current work: what was set aside returns as it was, the notations' states given back
+    /// what belongs to the project by the version's. A version still being read is
     /// dropped instead: its answer can then replace nothing and only goes into the cache. False
     /// when neither applies. Any step on its way is called off.
     pub fn back_to_current_work(&mut self) -> bool {
@@ -186,7 +194,9 @@ impl Shell {
         self.diagrams = v.diagrams;
         self.canvas = v.canvas;
         self.panels = v.panels;
-        self.notation_states = v.notation_states;
+        let mut returning = v.notation_states;
+        self.notation_states.hand_over(&mut returning);
+        self.notation_states = returning;
         self.session_replaced();
         true
     }

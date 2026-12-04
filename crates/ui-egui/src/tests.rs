@@ -11694,8 +11694,10 @@ fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
 /// sees it asked, and whether an editor card of its own is open or a drawing of its own is under
 /// way, which a test sets to see the shell ask whether the notation is editing, whether a menu of
 /// its own is open on the canvas, which holds the keys, a mark a test leaves to see whose state
-/// it is reading, how often it was told the session's history was replaced, the tabs it was told
-/// closed, and the colour picked and the check boxes beside and under it of a class named
+/// it is reading, a mark that belongs to the project and goes with it from view to view
+/// ([`NotationState::hand_over`](archforge_shell_api::notation_ui::NotationState::hand_over)), how
+/// often it was told the session's history was replaced, the tabs it was told closed, and the
+/// colour picked and the check boxes beside and under it of a class named
 /// [`SKETCH_COLOURED`].
 #[derive(Default)]
 struct SketchState {
@@ -11704,6 +11706,7 @@ struct SketchState {
     drawing: bool,
     menu: bool,
     mark: u8,
+    carried: u8,
     replaced: u8,
     closed: Vec<archforge_mof::Uuid>,
     colour: usize,
@@ -11715,6 +11718,12 @@ impl archforge_shell_api::notation_ui::NotationState for SketchState {
     /// Counts it, so a test sees it told.
     fn history_replaced(&mut self) {
         self.replaced += 1;
+    }
+    /// Hands its project's mark to `next`, so a test sees it go from view to view.
+    fn hand_over(&mut self, next: &mut dyn archforge_shell_api::notation_ui::NotationState) {
+        if let Some(next) = <dyn std::any::Any>::downcast_mut::<SketchState>(next) {
+            next.carried = std::mem::take(&mut self.carried);
+        }
     }
     /// Keeps it, so a test sees it told.
     fn tab_closed(&mut self, diagram: archforge_mof::Uuid) {

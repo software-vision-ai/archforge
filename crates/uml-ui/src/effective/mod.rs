@@ -1,8 +1,10 @@
 //! A package's effective contents on UML's screens: the worker that resolves them in the
-//! background, one per open project in UML's state ([`worker`]), and the requests made to it
-//! through the narrow context, keyed by what the project shows: its working revision, or the
-//! commit of the version shown (`Ctx::shown_commit`).
+//! background, one per open project in UML's state ([`worker`]), the results it published kept for
+//! the project ([`cache`]), and the requests made to it through the narrow context, keyed by what
+//! the project shows: its working revision, or the commit of the version shown
+//! (`Ctx::shown_commit`).
 
+pub mod cache;
 pub mod worker;
 
 use archforge_mof::Uuid;

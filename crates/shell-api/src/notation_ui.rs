@@ -724,6 +724,13 @@ pub trait NotationState: Any {
     /// replaced, whose diagrams are of another revision. A project set aside or a version shown
     /// takes its state along instead, and never calls this. Nothing by default.
     fn history_replaced(&mut self) {}
+    /// The project shows another view of itself with a fresh state of this notation, `next` (a
+    /// version shown, the next version stepped to), or returns to the view `next` was set aside
+    /// with (back to current work): hands `next` what of its own belongs to the project rather than
+    /// to the view, so the project has one of it whichever view shows. Nothing by default.
+    fn hand_over(&mut self, next: &mut dyn NotationState) {
+        let _ = next;
+    }
     /// The tab of `diagram` was closed: drops what of its own belonged to that tab, at once, so the
     /// diagram opened again, even in the same frame, starts without it. Nothing by default.
     fn tab_closed(&mut self, diagram: Uuid) {
@@ -810,6 +817,12 @@ impl NotationStates {
     /// ([`NotationState::history_replaced`]).
     pub fn history_replaced(&mut self) {
         self.0.iter_mut().for_each(|s| s.history_replaced());
+    }
+
+    /// Hands each notation's state in `next`, the states of the view that shows next, what of its
+    /// own belongs to the project ([`NotationState::hand_over`]).
+    pub fn hand_over(&mut self, next: &mut NotationStates) {
+        self.0.iter_mut().zip(next.0.iter_mut()).for_each(|(s, n)| s.hand_over(&mut **n));
     }
 
     /// Tells every notation the tab of `diagram` was closed ([`NotationState::tab_closed`]).

@@ -1275,15 +1275,19 @@ fn dated_as_before(h: &Harness<'static, Shell>) {
 
 /// A step takes no hold, wakes the window, and leaves the version, its date and its view until the
 /// next arrives, which shows with the notations' state fresh; what was set aside stays through it,
-/// the notations' own state among it.
+/// the notations' own state among it. What a notation's state holds for the project goes with the
+/// view that shows: to the version, to the next, and back to current work.
 #[test]
 fn a_step_takes_no_hold_and_the_version_stays_until_the_next_arrives() {
     let mark = |h: &Harness<'static, Shell>| h.state().notation_states.own::<SketchState>().unwrap().mark;
     let set = |h: &mut Harness<'static, Shell>, m: u8| h.state_mut().notation_states.own_mut::<SketchState>().unwrap().mark = m;
+    let carried = |h: &Harness<'static, Shell>| h.state().notation_states.own::<SketchState>().unwrap().carried;
     in_both(|mut h, host| {
         set(&mut h, 1);
+        h.state_mut().notation_states.own_mut::<SketchState>().unwrap().carried = 7;
         let [b, _] = stepping(&mut h, &host);
         assert_eq!(mark(&h), 0, "a version shows with the notations' state of its own");
+        assert_eq!(carried(&h), 7, "the project's part goes to the version's state");
         answer_versions(&host);
         h.run_steps(3);
         // What a notation kept for the version in view is that session's: the next starts fresh.
@@ -1296,9 +1300,11 @@ fn a_step_takes_no_hold_and_the_version_stays_until_the_next_arrives() {
         answer_read(&mut h, &host, Ok(b));
         showing(&h, "b", (true, false));
         assert_eq!(mark(&h), 0, "the next version shows with the notations' state fresh, nothing the last version's session kept");
+        assert_eq!(carried(&h), 7, "the project's part goes on to the next version's state");
         assert!(!h.state().is_held() && h.query_by_label("Viewing the version of 9 Nov b").is_some(), "the date comes with it");
         assert!(h.state_mut().back_to_current_work() && schema_names(&h).contains(&"c".to_string()), "the work comes back");
         assert_eq!(mark(&h), 1, "the notations' state set aside comes back with it");
+        assert_eq!(carried(&h), 7, "and is given back the project's part");
     });
 }
 
