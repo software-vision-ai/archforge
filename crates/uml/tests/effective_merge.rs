@@ -8,8 +8,9 @@
 //! merged interface's operation merged and a merged dependency left out; a receiving ElementImport
 //! kept, its target not merged; the paths those of the store resolved after a live rename; a merged
 //! source paging only the routes it came by, never past a merge edge on an import, its page
-//! charged; a merge of nothing bringing nothing; a cancel during the merge part stopping the
-//! request.
+//! charged; a merge of nothing bringing nothing; a merged nested package one record; an element
+//! import of a merging package importing the package; results sharing a source never mixing their
+//! routes; a cancel during the merge part stopping the request.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -434,4 +435,80 @@ fn a_merge_of_nothing_brings_nothing() {
     assert_eq!(merged, build(false));
     assert_eq!(records(&merged.elements), [("A".into(), "R", origins(true, false, false), vec![id(10)])]);
     assert!(merged.provenance.routes.is_empty());
+}
+
+/// R merges P (30), which holds the package Nested with C: Nested is one merged record, with its
+/// contribution, and its contents stay its own, as an own nested package's do (398-D1).
+#[test]
+fn a_merged_nested_package_is_one_record_as_an_own_one_is() {
+    let mut st = store();
+    let [r, p] = [(1, "R"), (2, "P")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let nested = element(&mut st, PACKAGE, 11, "Nested", Some((p, package::PACKAGED_ELEMENT)));
+    class_in(&mut st, 12, "C", nested, &[]);
+    let own = element(&mut st, PACKAGE, 13, "Own", Some((r, package::PACKAGED_ELEMENT)));
+    class_in(&mut st, 14, "D", own, &[]);
+    merge(&mut st, 30, r, p);
+    let result = of(&st, 1);
+    assert_eq!(
+        records(&result.elements),
+        [("Own".into(), "R", origins(true, false, false), vec![id(13)]), ("Nested".into(), "R", origins(false, false, true), vec![id(11)])]
+    );
+    assert_eq!(sources(&result, &result.elements[1]), [(id(11), id(2), Some(id(30)), "P::Nested")]);
+    assert!(result.members.is_empty());
+}
+
+/// R element-imports P (40), a package Root holds that merges Q (41): P is imported as itself, at
+/// its owner Root's path, never as a result of its own merges.
+#[test]
+fn an_element_import_of_a_merging_package_imports_the_package() {
+    let mut st = store();
+    let [root, r, q] = [(1, "Root"), (2, "R"), (3, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let p = element(&mut st, PACKAGE, 4, "P", Some((root, package::PACKAGED_ELEMENT)));
+    class_in(&mut st, 10, "B", q, &[]);
+    merge(&mut st, 41, p, q);
+    element_import(&mut st, 40, r, p);
+    let result = of(&st, 2);
+    assert_eq!(records(&result.elements), [("P".into(), "Root", origins(false, true, false), vec![id(4)])]);
+    assert_eq!(sources(&result, &result.elements[0]), [(id(4), id(4), Some(id(40)), "Root::P")]);
+}
+
+/// R imports H (40), which imports P2 (41) and P3 (42); both merge P1 (30, 31), whose A each
+/// matches with an A of its own: two results sharing P1's A, both named A, so H cannot tell them
+/// apart and passes neither on, and R has no record of either.
+#[test]
+fn two_results_sharing_a_source_cannot_both_reach_one_package() {
+    let mut st = store();
+    let [r, h, p1, p2, p3] = [(1, "R"), (2, "H"), (3, "P1"), (4, "P2"), (5, "P3")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 10, "A", p1, &[]);
+    class_in(&mut st, 20, "A", p2, &[(21, "b")]);
+    class_in(&mut st, 25, "A", p3, &[(26, "c")]);
+    merge(&mut st, 30, p2, p1);
+    merge(&mut st, 31, p3, p1);
+    import(&mut st, 40, r, h);
+    import(&mut st, 41, h, p2);
+    import(&mut st, 42, h, p3);
+    assert_eq!(names(&of(&st, 1).elements), Vec::<String>::new());
+    let found: Vec<_> = of(&st, 2).findings.iter().map(|f| (f.rule, f.names(id(20)), f.names(id(25)))).collect();
+    assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
+}
+
+/// R element-imports P1's A as Base (40) and imports P2 (41), which merges P1 (30): Base and P2's A
+/// are two records sharing P1's A, told apart by their names, and each pages only its own routes,
+/// Base its element import, P2's A the import and then the merge.
+#[test]
+fn two_records_sharing_a_source_each_page_their_own_routes() {
+    let mut st = p1_p2_p3();
+    let r = element(&mut st, PACKAGE, 5, "R", None);
+    let (a, p2) = (obj(&st, 10), obj(&st, 2));
+    element_import(&mut st, 40, r, a);
+    let base = st.list(r, namespace::ELEMENT_IMPORT).unwrap()[0].clone();
+    let Value::Ref(base) = base else { panic!("an element import") };
+    st.set(base, element_import::ALIAS, Value::str("Base")).unwrap();
+    import(&mut st, 41, r, p2);
+    let result = of(&st, 5);
+    let base = result.elements.iter().find(|e| e.names.as_ref() == ["Base".into()]).unwrap();
+    let merged = result.elements.iter().find(|e| e.key.sources() == [id(10), id(20)]).unwrap();
+    assert_eq!(base.key.sources(), [id(10)]);
+    assert_eq!(routes(&result, base), [vec![id(40)]]);
+    assert_eq!(routes(&result, merged), [vec![id(41), id(30)], vec![id(41)]]);
 }

@@ -443,12 +443,14 @@ impl Build<'_> {
                 let place = self.route(route.edge());
                 self.carriers.entry(*identity).or_default().insert(place);
             }
-            // A route ending at a package that receives merges enters by those merges, at that
-            // package's path, the element's result there; any other as the element itself, at its
-            // real owner's.
+            // A route ending at a package whose merges make a result of the element enters by those
+            // merges, at that package's path; any other, one ending at a package that merges but
+            // makes no result of it, or at the element itself, imported alone (a package included),
+            // as the element itself, at its real owner's.
             let mut ends: BTreeMap<Option<(usize, Uuid)>, Vec<(Option<Uuid>, Uuid)>> = BTreeMap::new();
             for &(route, end) in reach.ends.iter() {
                 let merges = store.by_uuid(end).map_or(Ok(None), |end| self.merges_of(end, budget))?;
+                let merges = merges.filter(|&m| self.merges.get(m).is_some_and(|merges| merges.at.contains_key(identity)));
                 ends.entry(merges.map(|m| (m, end))).or_default().push((Some(route), end));
             }
             for (merges, sources) in ends {
