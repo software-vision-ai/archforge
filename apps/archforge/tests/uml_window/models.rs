@@ -796,7 +796,7 @@ fn a_stored_cycle_of_merges_shows_the_invalid_model_banner_until_a_merge_is_remo
         };
         let at = rect_of(&h, &finding(1)).center();
         click(&mut h, at);
-        assert_eq!(selected(&h), [back.clone()], "{theme:?}: the second finding goes to the merge back");
+        assert_eq!(selected(&h), std::slice::from_ref(&back), "{theme:?}: the second finding goes to the merge back");
         let mut tabs = 0;
         while focused(&h).as_deref() != Some(finding(0).as_str()) && tabs < 120 {
             key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
@@ -804,7 +804,7 @@ fn a_stored_cycle_of_merges_shows_the_invalid_model_banner_until_a_merge_is_remo
         }
         assert_eq!(focused(&h), Some(finding(0)), "{theme:?}: Tab reaches the first finding");
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        assert_eq!(selected(&h), [merge.clone()], "{theme:?}: Enter goes to Sales's merge");
+        assert_eq!(selected(&h), std::slice::from_ref(&merge), "{theme:?}: Enter goes to Sales's merge");
         archforge_ui_egui::i18n::set_language("de");
         h.state_mut().state.language = "de".into();
         h.run();
