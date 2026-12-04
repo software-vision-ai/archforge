@@ -608,6 +608,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `uml_package_merge_findings` name it (the merge rules, below); a receiving package whose merges
   cannot be checked, past the merge rules' limits or over a model they cannot read, gets one
   `merge.general.C5`, `unresolved`, about its merges, never nothing.
+- **An invalid stored model**: a project whose stored merges break a rule no edit can break, as a
+  project from an earlier version or edited by hand may hold (a merge in a cycle of merges,
+  `merge.general.C1`, or a merge between two packages of which either holds the other, `C2` and
+  `C3`), opens as it was stored, and `inspect_document` marks it with `invalid_stored_model`: its
+  `total`, how many merges break one, and the first hundred of them as `violations`, in the order
+  of the merges' ids, each with its `rule`, its `route` (the packages that show it by their paths,
+  the receiving package first, as a refusal of the merge names them) and `omitted`, how many
+  packages a route too long leaves out. Any other model gives null. The mark is set as the project
+  opens, as a version is loaded in the work's place (a restore or a branch change), and as a
+  version is looked at, for that version alone; it stays until the model is opened again, and the
+  work a version is looked at from keeps its own. Nothing is deleted, repaired or refused for it:
+  each such merge answers `violations` as its status, and edits run as they do on any model. A
+  merge that breaks only a rule about what its packages hold never marks the model: its status and
+  findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
