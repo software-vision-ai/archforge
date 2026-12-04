@@ -561,8 +561,20 @@ pub enum Reason {
     ReviewRequired,
     /// A page asked for with a cursor read before the model changed, or in another session
     /// (AR-628, the design's expiredResult): the pages it continued are gone, and what the model
-    /// holds now is never answered under it. The caller asks for the first page again.
+    /// holds now is never answered under it. The caller asks for the first page again. Also a
+    /// status, a cancel or a page asked of work the project no longer holds: never started there,
+    /// replaced, or dropped with its session (ADR 0006).
     ExpiredResult,
+    /// Work started on a request was still unfinished at its deadline, so it was stopped and gives
+    /// no result, not even part of one; asking again may finish.
+    DeadlineExceeded,
+    /// Work started on a request was cancelled before it finished, by the one who asked or as the
+    /// project was set aside, and gives no result; nothing in the model changed.
+    Cancelled,
+    /// The names a namespace's members are given have no one stable answer, as when cycles of
+    /// imports each admit a member only if another does not; the request gives no result rather
+    /// than one picked by the order the cycle was walked in.
+    UnresolvedNamespaceResolution,
     /// A conversion applied with a preview token an apply in this session used already (AR-713):
     /// a token is used once, so a retry is answered with the earlier result, `old` the id of the
     /// relationship it replaced and `new` the one it made, and nothing is applied again.
@@ -593,6 +605,24 @@ pub enum Reason {
     /// diagram of the same kind of `package` (each its name, or its id when it has none), so it
     /// cannot take that default's place (AR-640).
     NotReplacement { diagram: Box<str>, package: Box<str> },
+}
+
+impl Reason {
+    /// The design's word for a reason that ends work started on a request ("Command and result
+    /// contracts", the error taxonomy), the same in every language, so an agent tells the reason
+    /// without reading the sentence after it: `resourceLimit`, `deadlineExceeded`, `cancelled`,
+    /// `unresolvedNamespaceResolution`, `invalidStoredModel` or `expiredResult`; none for any other.
+    pub fn word(&self) -> Option<&'static str> {
+        Some(match self {
+            Reason::ResourceLimit(_) => "resourceLimit",
+            Reason::DeadlineExceeded => "deadlineExceeded",
+            Reason::Cancelled => "cancelled",
+            Reason::UnresolvedNamespaceResolution => "unresolvedNamespaceResolution",
+            Reason::InvalidStoredModel(_) => "invalidStoredModel",
+            Reason::ExpiredResult => "expiredResult",
+            _ => return None,
+        })
+    }
 }
 
 /// What is wrong with a package's default-diagram binding, in a [`Reason::InvalidBinding`].

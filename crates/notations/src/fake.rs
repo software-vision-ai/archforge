@@ -9,7 +9,7 @@
 
 use archforge_diagram::figure::{Card, End, EndMark, Line, Row, Text, Tone};
 use archforge_diagram::{Notation, ProjectView, Removed, Standing};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MethodSpec, Params, Reason, always, cmd};
 use archforge_mof::schema::{Column, Junction, Table};
 use archforge_mof::toy::{
     ASSOCIATION, ASSOCIATION_MEMBER_END, ASSOCIATION_OWNED_END, CLASS, CLASS_FEATURE, CLASS_GENERALIZATION, CLASS_IS_ABSTRACT, CLASS_OWNED_ATTRIBUTE,
@@ -42,7 +42,16 @@ const PARTS: &[Part] = &[Part {
     tables: TABLES,
     junctions: JUNCTIONS,
     name_kind: |_| Some(NameKind::Group("")),
+    methods: METHODS,
 }];
+
+/// The fake notation's control methods (ADR 0006), which the shell's tests answer with a job of
+/// their own screens: the job started, how it stands, and stopped.
+pub const METHODS: &[MethodSpec] = &[
+    MethodSpec { name: "sketch.job.request", label: "Start the sketch's job", params: "", changes: false },
+    MethodSpec { name: "sketch.job.status", label: "How a sketch's job stands", params: "request: integer; the job's number", changes: false },
+    MethodSpec { name: "sketch.job.cancel", label: "Stop a sketch's job", params: "request: integer; the job's number", changes: false },
+];
 
 /// The notation the view asks.
 static VIEWS: &[&dyn Notation] = &[&Sketch];

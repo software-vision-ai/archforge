@@ -38,6 +38,10 @@ pub struct Part {
     /// the check a project gets as it opens ([`Notations::name_kind`]); none for names that never clash
     /// there.
     pub name_kind: fn(ClassId) -> Option<NameKind>,
+    /// The control methods its notation answers through the shell's agent hook (ADR 0006), listed
+    /// beside its command table, so the command-line tool offers them before Archforge runs and
+    /// the shell finds the notation of a method by this list; none for a part that answers none.
+    pub methods: &'static [archforge_engine::MethodSpec],
 }
 
 /// One kind for every named element of a notation: two named alike in one owner always clash.
@@ -57,6 +61,7 @@ const SHARED: &[Part] = &[
         // Skills share the model's one list but are named uniquely per subject, by their own rule
         // (`archforge_core::skills::first_duplicate`).
         name_kind: |c| if c == archforge_core::SKILL { None } else { ONE_KIND },
+        methods: &[],
     },
     Part {
         name: "diagram",
@@ -68,6 +73,7 @@ const SHARED: &[Part] = &[
         // A diagram's name is a label: two diagrams may be named alike, as `diagram.add`, `diagram.rename`
         // and a package's own diagram, named like its package, let them be (AR-208).
         name_kind: |c| if c == archforge_diagram::DIAGRAM { None } else { ONE_KIND },
+        methods: &[],
     },
 ];
 
@@ -83,6 +89,8 @@ const ER_AND_UML: &[Part] = &[
         junctions: archforge_er::JUNCTIONS,
         // ER's own rule, the one its commands ask too (AR-209).
         name_kind: archforge_er::names::kind,
+        // ER answers no control method of its own.
+        methods: &[],
     },
     Part {
         name: "uml",
@@ -93,6 +101,7 @@ const ER_AND_UML: &[Part] = &[
         junctions: archforge_uml::JUNCTIONS,
         // UML's own rule, the one its commands ask too.
         name_kind: archforge_uml::names::kind,
+        methods: archforge_uml::methods::METHODS,
     },
 ];
 
@@ -349,6 +358,12 @@ impl Notations {
     /// What a project's store holds: the shared core's and the diagrams' parts, then the notations'.
     pub fn parts(&self) -> impl Iterator<Item = &'static Part> {
         SHARED.iter().chain(self.parts)
+    }
+
+    /// Every control method the notations answer through the shell's agent hook, each with the
+    /// index of the metamodel whose part lists it ([`Part::methods`]), in the order of the parts.
+    pub fn methods(&self) -> impl Iterator<Item = (u16, &'static archforge_engine::MethodSpec)> {
+        self.parts().flat_map(|p| p.methods.iter().map(move |m| (p.index, m)))
     }
 
     /// The kind an element of `class` is told apart within by its name among its owner's elements, by

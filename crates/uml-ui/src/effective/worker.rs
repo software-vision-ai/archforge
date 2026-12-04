@@ -151,8 +151,8 @@ pub struct Worker {
     /// The number of the last request made.
     last: u64,
     wanted: Option<Asked>,
-    /// The last request answered, and how.
-    answered: Option<(u64, Result<Arc<Published>, Failure>)>,
+    /// The last request answered, its context, and how.
+    answered: Option<(u64, ResultContext, Result<Arc<Published>, Failure>)>,
     /// The results published for the project.
     cache: Cache,
 }
@@ -169,7 +169,7 @@ impl fmt::Debug for Worker {
     /// The request pending and the last answered, by number.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let pending = self.wanted.as_ref().map(|a| a.request);
-        f.debug_struct("Worker").field("pending", &pending).field("answered", &self.answered.as_ref().map(|(n, _)| *n)).finish()
+        f.debug_struct("Worker").field("pending", &pending).field("answered", &self.answered.as_ref().map(|(n, ..)| *n)).finish()
     }
 }
 
@@ -202,13 +202,13 @@ impl Worker {
         self.cache.observe(&context.inspected, store.changes());
         let key = Key::new(context.clone(), store);
         if let Some(kept) = self.cache.get(&key) {
-            self.answered = Some((request, Ok(kept)));
+            self.answered = Some((request, context, Ok(kept)));
             return request;
         }
         let frozen = match freeze_within(store, &limits) {
             Ok(frozen) => frozen,
             Err(limit) => {
-                self.answered = Some((request, Err(Failure::Limit(limit))));
+                self.answered = Some((request, context, Err(Failure::Limit(limit))));
                 return request;
             }
         };
@@ -267,7 +267,7 @@ impl Worker {
                     self.cache.put(key.clone(), Arc::clone(published));
                 }
                 self.wanted = None;
-                self.answered = Some((number, answer));
+                self.answered = Some((number, key.context.clone(), answer));
             }
         }
         if self.wanted.is_none() {
@@ -291,9 +291,19 @@ impl Worker {
             return Progress::Pending;
         }
         match &self.answered {
-            Some((number, Ok(published))) if *number == request => Progress::Ready(published),
-            Some((number, Err(failure))) if *number == request => Progress::Failed(failure),
+            Some((number, _, Ok(published))) if *number == request => Progress::Ready(published),
+            Some((number, _, Err(failure))) if *number == request => Progress::Failed(failure),
             _ => Progress::Unknown,
+        }
+    }
+
+    /// The context of `request` while the worker holds it, pending or the last answered; none for
+    /// a request it does not hold ([`Progress::Unknown`]).
+    pub fn context(&self, request: u64) -> Option<&ResultContext> {
+        match (&self.wanted, &self.answered) {
+            (Some(asked), _) if asked.request == request => Some(&asked.key.context),
+            (_, Some((number, context, _))) if *number == request => Some(context),
+            _ => None,
         }
     }
 
@@ -344,7 +354,7 @@ impl Worker {
     /// Fails the request pending as `failure`, its job called off.
     fn fail(&mut self, failure: Failure) {
         if let Some(asked) = self.wanted.take() {
-            self.answered = Some((asked.request, Err(failure)));
+            self.answered = Some((asked.request, asked.key.context, Err(failure)));
         }
         self.call_off();
     }

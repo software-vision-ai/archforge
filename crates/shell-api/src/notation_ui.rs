@@ -656,6 +656,19 @@ pub trait NotationUi: Sync {
         let _ = (cx, element);
     }
 
+    // Agents.
+
+    /// Answers an agent's call of one of the control methods its model part lists (ADR 0006), as
+    /// JSON or a typed refusal, at once: it starts, reads or cancels work and never waits for it.
+    /// `egui` gives the input time a deadline is measured from and takes the repaints asked for.
+    /// The shell hands it [`Agent::Frame`] each frame as well, which it answers with none. None by
+    /// default, for a notation that lists no method; the shell never calls it for a method
+    /// another notation lists.
+    fn agent(&self, cx: &mut Ctx, egui: &egui::Context, agent: Agent<'_>) -> Option<Result<serde_json::Value, archforge_engine::CommandError>> {
+        let _ = (cx, egui, agent);
+        None
+    }
+
     // As a project opens.
 
     /// Puts right, in `store`, a project's model read as it opens and before its session starts, a
@@ -671,6 +684,18 @@ pub trait NotationUi: Sync {
     /// A fresh state for its own editors, menus and drawings, as a window or a project opened
     /// anew starts with: nothing open, its tools at their first choice.
     fn new_state(&self) -> Box<dyn NotationState>;
+}
+
+/// What the shell brings to a notation's agent hook ([`NotationUi::agent`], ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Agent<'a> {
+    /// An agent calls `method`, one of the control methods the notation lists, with `params`
+    /// checked against that list: no key it does not take, each of its type, defaults filled in.
+    /// The shell's own checks (the token, the session generation, Chat's turn) have passed.
+    Call { method: &'a str, params: &'a serde_json::Value },
+    /// A frame passes: the notation looks after the work its calls started, a result to publish or
+    /// a deadline fallen due, and answers nothing.
+    Frame,
 }
 
 /// What a notation keeps between frames for its own editors, menus and drawings: the shell holds
