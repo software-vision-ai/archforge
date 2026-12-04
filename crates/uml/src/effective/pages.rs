@@ -211,13 +211,14 @@ pub struct SourceRoute<'a> {
 /// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
 /// routes, however many routes come before; else the routes are walked. Each edge spends a unit of
 /// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
+/// The budget is one never cancelled (what `Budget::new` makes): a page reads no cancel flag.
 pub fn sources<'a>(
     result: &'a EffectiveResult,
     request: u64,
     of: &LocalKey,
     cursor: Option<&str>,
     size: usize,
-    budget: &mut Budget,
+    budget: &mut Budget<'static>,
 ) -> Result<Page<SourceRoute<'a>>, Refusal> {
     let subject = result.keys().position(|key| **key == *of).and_then(|at| u64::try_from(at).ok()).unwrap_or(u64::MAX);
     let listing = Listing { result, request, list: List::Sources, subject };
@@ -275,7 +276,7 @@ impl<'a> Progress<'a> {
 struct Walk<'g, 'a> {
     out: &'g BTreeMap<Uuid, Vec<&'a RouteEdge>>,
     counts: HashMap<(Uuid, Uuid), usize>,
-    budget: &'g mut Budget,
+    budget: &'g mut Budget<'static>,
     found: Progress<'a>,
 }
 
