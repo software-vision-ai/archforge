@@ -782,7 +782,7 @@ fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
     use crate::uml_merges::{Validation, status_said};
     let _ = context();
     let read = |status: Option<&str>, total| -> Result<Validation, String> {
-        Ok(Validation { status: status.map(str::to_string), total, findings: Vec::new() })
+        Ok(Validation { status: status.map(str::to_string), total, findings: Vec::new(), omitted: 0 })
     };
     let clean = |read: Result<Validation, String>| status_said(&read).map(|(_, clean)| clean);
     let statuses = [
@@ -794,6 +794,64 @@ fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
     ];
     assert_eq!(statuses.map(clean), [Some(true), Some(false), Some(false), Some(false), Some(false)]);
     assert_eq!([read(None, 0), read(Some("retired"), 0)].map(clean), [None, None], "nothing said");
+}
+
+/// A page of `total` findings from `offset`, `size` of them, as `uml.package-merge.findings` answers,
+/// its next cursor the offset after it while findings follow, or always with `endless`.
+fn findings_page(total: u64, offset: u64, size: u64, endless: bool) -> serde_json::Value {
+    let findings: Vec<_> = (offset..(offset + size).min(total))
+        .map(|i| serde_json::json!({ "rule": "merge.property.C1", "status": "violation", "subjects": [], "paths": [format!("p{i}")] }))
+        .collect();
+    let mut page = serde_json::json!({ "total": total, "findings": findings });
+    if endless || offset + size < total {
+        page["next_cursor"] = serde_json::json!((offset + size).to_string());
+    }
+    page
+}
+
+/// A merge's Properties read every page of its findings, however many (401-20): 2,500 findings,
+/// 25 pages, all listed, none omitted, each page asked for by the cursor the one before gave.
+#[test]
+fn a_merge_with_thousands_of_findings_lists_every_page() {
+    let mut asked = Vec::new();
+    let (total, found, omitted) = crate::uml_merges::pages(|cursor| {
+        asked.push(cursor.clone());
+        let offset = cursor.as_str().map_or(0, |c| c.parse().unwrap());
+        Ok(findings_page(2_500, offset, 100, false))
+    })
+    .unwrap();
+    assert_eq!((total, found.len(), omitted, asked.len()), (2_500, 2_500, 0, 25));
+    assert_eq!(found.last().unwrap().paths, ["p2499"]);
+    assert_eq!(asked[..2], [serde_json::Value::Null, serde_json::json!("100")]);
+}
+
+/// A cursor that never ends, as no page should give, is followed one page past those its total
+/// fills, then stopped (401-20): what was read is listed, and the status says the list is partial
+/// with how many findings it leaves out, never silently, under the warning mark. In English and
+/// German.
+#[test]
+fn a_cursor_that_never_ends_is_stopped_and_the_list_is_said_partial() {
+    use crate::uml_merges::{Validation, status_said};
+    let _ = context();
+    let mut asked = 0;
+    let (total, findings, omitted) = crate::uml_merges::pages(|_| {
+        asked += 1;
+        Ok(findings_page(250, 0, 1, true))
+    })
+    .unwrap();
+    assert_eq!((total, findings.len(), omitted, asked), (250, 4, 246, 4), "three pages its total fills, and one more");
+    let read = Ok(Validation { status: Some("violations".into()), total, findings, omitted });
+    let words = [
+        ("en", "Violations: 250 merge rule findings. The list is partial: 246 findings could not be read."),
+        ("de", "Verstöße: 250 Befunde der Merge-Regeln. Die Liste ist unvollständig: 246 Befunde konnten nicht gelesen werden."),
+    ];
+    for (language, said) in words {
+        set_language(language);
+        assert_eq!(status_said(&read), Some((said.to_string(), false)), "{language}");
+    }
+    let clean = Ok(Validation { status: Some("noViolations".into()), total: 0, findings: Vec::new(), omitted: 1 });
+    assert_eq!(status_said(&clean).map(|(_, clean)| clean), Some(false), "a partial list is never clean");
+    set_language("en");
 }
 
 /// A merge check that reached its depth or work limit is said in the chosen language with the cap,

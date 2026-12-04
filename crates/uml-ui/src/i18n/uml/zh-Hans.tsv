@@ -541,6 +541,7 @@ str		The members of {imported} become available in {importing}.	{imported} 的�
 str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
 plural		Violations: {n} merge rule finding. The merge is made with it.	违规：合并规则发现 {n} 项。合并将连同这些发现一起创建。
 plural		Not fully verified: {n} merge rule finding.	未完全验证：合并规则发现 {n} 项。
+plural		The list is partial: {n} finding could not be read.	列表不完整：有 {n} 项发现无法读取。
 str		Validation	验证
 str		No violations found in the checked scope.	在已检查的范围内未发现违规。
 plural		Violations: {n} merge rule finding.	违规：合并规则发现 {n} 项。

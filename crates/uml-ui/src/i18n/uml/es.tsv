@@ -541,6 +541,7 @@ str		The members of {imported} become available in {importing}.	Los miembros de 
 str		{receiving} takes in the contents of {merged}.	{receiving} incorpora el contenido de {merged}.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Infracciones: {n} hallazgo de las reglas de fusión. La fusión se crea con él.|Infracciones: {n} hallazgos de las reglas de fusión. La fusión se crea con ellos.
 plural		Not fully verified: {n} merge rule finding.	No verificado del todo: {n} hallazgo de las reglas de fusión.|No verificado del todo: {n} hallazgos de las reglas de fusión.
+plural		The list is partial: {n} finding could not be read.	La lista está incompleta: no se pudo leer {n} hallazgo.|La lista está incompleta: no se pudieron leer {n} hallazgos.
 str		Validation	Validación
 str		No violations found in the checked scope.	No se encontraron infracciones en el ámbito comprobado.
 plural		Violations: {n} merge rule finding.	Infracciones: {n} hallazgo de las reglas de fusión.|Infracciones: {n} hallazgos de las reglas de fusión.

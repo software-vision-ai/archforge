@@ -23,9 +23,9 @@ use archforge_shell_api::panels::{PAD, path_field_cx, problems_list_cx, run_cx};
 /// `.refusal` and `.findings` (its rows `.findings.<i>`).
 pub const ID: &str = "workspace.properties.package-merge";
 
-/// The most pages of findings a merge's Properties read, 100 findings each: the status still
-/// counts them all.
-const MOST_PAGES: usize = 20;
+/// The findings a merge's Properties ask for in one page of `uml.package-merge.findings`, the most
+/// a page holds.
+const PAGE: u64 = 100;
 
 /// What a merge's Properties read of it, kept for the state it was read in: the merge, the
 /// project's revision, the store's change count and the language its refusal is said in.
@@ -36,12 +36,14 @@ pub struct MergeRead {
 }
 
 /// A merge's validation as its reads answer it: its status as agents read it, none when the
-/// listing names no such merge, the total of its findings and the findings listed.
+/// listing names no such merge, the total of its findings, the findings listed and how many of
+/// the total its pages never gave, none unless a page's cursor went on past them ([`pages`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validation {
     pub status: Option<String>,
     pub total: u64,
     pub findings: Vec<Listed>,
+    pub omitted: u64,
 }
 
 /// One finding as `uml.package-merge.findings` lists it: its rule, its status, the source it
@@ -122,25 +124,40 @@ fn validation(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Arc<Result<Validation,
 }
 
 /// The merge `id`'s validation as agents read it: its status from `uml.relationship.list` over its
-/// receiving package `receiving`, the merge's status read, and its findings from the pages of
-/// `uml.package-merge.findings`, at most [`MOST_PAGES`] of them, their total from the first. A read
-/// refused, as one past the merge rules' limits or over a damaged model is, gives the refusal in
-/// the user's words.
+/// receiving package `receiving`, the merge's status read, and every finding from the pages of
+/// `uml.package-merge.findings` ([`pages`]). A read refused, as one past the merge rules' limits or
+/// over a damaged model is, gives the refusal in the user's words.
 fn read(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Result<Validation, String> {
     let listed = run_cx(cx, "uml.relationship.list", json!({ "package": receiving.to_string() }))?;
     let merge = listed["relationships"].as_array().into_iter().flatten().find(|m| m["id"] == id.to_string());
     let status = merge.and_then(|m| m["status"].as_str()).map(str::to_string);
-    let (mut findings, mut total, mut cursor) = (Vec::new(), 0, Json::Null);
-    for _ in 0..MOST_PAGES {
-        let page = run_cx(cx, "uml.package-merge.findings", json!({ "relationship": id.to_string(), "cursor": cursor }))?;
-        total = page["total"].as_u64().unwrap_or_default();
-        findings.extend(page["findings"].as_array().into_iter().flatten().map(listed_of));
-        match page.get("next_cursor") {
-            Some(next) => cursor = next.clone(),
-            None => break,
+    let relationship = id.to_string();
+    let (total, findings, omitted) =
+        pages(|cursor| run_cx(cx, "uml.package-merge.findings", json!({ "relationship": relationship, "cursor": cursor, "page_size": PAGE })))?;
+    Ok(Validation { status, total, findings, omitted })
+}
+
+/// Every finding of the pages `page` answers, each asked for by the cursor the page before gave,
+/// none for the first, until a page gives no next cursor: their total from the first page, the
+/// findings, and how many of the total were never given. A cursor that goes on past the pages its
+/// total fills, as no page should give, is followed for one page more, then the rest is counted
+/// as omitted, never left out unsaid.
+pub(crate) fn pages(mut page: impl FnMut(Json) -> Result<Json, String>) -> Result<(u64, Vec<Listed>, u64), String> {
+    let first = page(Json::Null)?;
+    let total = first["total"].as_u64().unwrap_or_default();
+    let most = total.div_ceil(PAGE) + 1;
+    let mut findings = Vec::new();
+    let (mut at, mut asked) = (first, 1);
+    loop {
+        findings.extend(at["findings"].as_array().into_iter().flatten().map(listed_of));
+        let Some(next) = at.get("next_cursor").cloned() else { return Ok((total, findings, 0)) };
+        if asked >= most {
+            let omitted = total.saturating_sub(findings.len() as u64);
+            return Ok((total, findings, omitted));
         }
+        at = page(next)?;
+        asked += 1;
     }
-    Ok(Validation { status, total, findings })
 }
 
 /// A finding of a page as [`Listed`] keeps it.
@@ -172,9 +189,21 @@ fn status(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (left, width): (f32, f32), y
 /// What the validation `read` says and whether it found nothing: no violations; not fully verified
 /// or violations with the count of its findings; violations without any, which only a rule about
 /// its two packages alone gives (a cycle of merges, or a package holding the other); or not
-/// checked, its read refused. None for a status the listing does not give.
+/// checked, its read refused. Then, when its pages left findings out, that the list is partial and
+/// how many. None for a status the listing does not give.
 pub(crate) fn status_said(read: &Result<Validation, String>) -> Option<(String, bool)> {
     let Ok(v) = read else { return Some((tr("Not checked"), false)) };
+    let (said, clean) = counted(v)?;
+    if v.omitted == 0 {
+        return Some((said, clean));
+    }
+    let partial = trn("The list is partial: {n} finding could not be read.", "The list is partial: {n} findings could not be read.", v.omitted);
+    Some((format!("{said} {partial}"), false))
+}
+
+/// The status of the validation `v` with the count of its findings, as [`status_said`] says it,
+/// and whether it found nothing.
+fn counted(v: &Validation) -> Option<(String, bool)> {
     let n = v.total;
     Some(match v.status.as_deref()? {
         "noViolations" => (tr("No violations found in the checked scope."), true),

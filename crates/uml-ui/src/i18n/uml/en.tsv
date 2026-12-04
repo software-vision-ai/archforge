@@ -540,6 +540,7 @@ str		The members of {imported} become available in {importing}.	The members of {
 str		{receiving} takes in the contents of {merged}.	{receiving} takes in the contents of {merged}.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Violations: {n} merge rule finding. The merge is made with it.|Violations: {n} merge rule findings. The merge is made with them.
 plural		Not fully verified: {n} merge rule finding.	Not fully verified: {n} merge rule finding.|Not fully verified: {n} merge rule findings.
+plural		The list is partial: {n} finding could not be read.	The list is partial: {n} finding could not be read.|The list is partial: {n} findings could not be read.
 str		Validation	Validation
 str		No violations found in the checked scope.	No violations found in the checked scope.
 plural		Violations: {n} merge rule finding.	Violations: {n} merge rule finding.|Violations: {n} merge rule findings.

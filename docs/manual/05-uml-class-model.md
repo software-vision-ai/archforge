@@ -693,17 +693,19 @@ member hides; click one to select the element it is about.
 <!-- picture: workspace-package-import light | Sales's import of Shared selected; Properties shows its Importing package Package · Sales and Imported package Package · Shared with their paths, Visibility Public, and under Problems · 1 that Shared's CurrencyConverter is hidden by Sales's own -->
 
 Select a package merge, and **Properties** shows its **Receiving package** and its **Merged
-package** the same way, each by its kind and name with its path under it. Under them,
-**Validation** says what UML's merge rules found, in words, never by colour alone: **No violations
-found in the checked scope.**; **Not fully verified** or **Violations** with how many findings, such
-as *Not fully verified: 2 merge rule findings.*, a warning mark before it; violations without a
-finding when the merge closes a cycle of merges or one of its packages holds the other; or **Not
-checked** when the rules could not be read, with the reason under it, for example a package nested
-more than 256 levels deep. A merge rule never stops an edit: the findings are listed, and nothing is
-refused or disabled because of them. Last come the findings, each naming its rule and what it
-concerns by path, such as *Package merge rule UML 2.5.1 §12.2.3.3 C6 could not be checked: total · total*;
-click one to select the element it is about. The same findings badge the elements on the canvas and
-show under **Problems** in the receiving package's Properties, beside those of its imports.
+package** the same way, each by its kind and name with its path under it. Under them, **Validation**
+says what UML's merge rules found, in words, never by colour alone: **No violations found in the
+checked scope.**; **Not fully verified** or **Violations** with how many findings, such as *Not
+fully verified: 2 merge rule findings.*, a warning mark before it; violations without a finding when
+the merge closes a cycle of merges or one of its packages holds the other; or **Not checked** when
+the rules could not be read, with the reason under it, for example a package nested more than 256
+levels deep. Every finding is listed, however many; should some of them not be read, **Validation**
+adds that the list is partial and how many findings it leaves out. A merge rule never stops an edit:
+the findings are listed, and nothing is refused or disabled because of them. Last come the findings,
+each naming its rule and what it concerns by path, such as *Package merge rule UML 2.5.1 §12.2.3.3
+C6 could not be checked: total · total*; click one to select the element it is about. The same
+findings badge the elements on the canvas and show under **Problems** in the receiving package's
+Properties, beside those of its imports.
 
 <!-- picture: workspace-package-merge light | Sales's merge of Shared selected; Properties shows its Receiving package Package · Sales and Merged package Package · Shared with their paths, Validation: Not fully verified: 2 merge rule findings. with a warning mark, and under Problems · 2 that rules C5 and C6 could not be checked -->
 
