@@ -211,7 +211,7 @@ impl Build<'_> {
         if !found.unresolved.is_empty() {
             return Err(ResolveError::UnresolvedNamespaceResolution(found.unresolved));
         }
-        self.result.findings = of_members(store, &self.ctx.inspected, package, &found);
+        self.result.findings = of_members(store, &self.ctx.inspected, package, &found, budget)?;
         let (imported, mut edges) = (Origins { imported: true, ..Origins::default() }, BTreeMap::new());
         for (identity, reach) in &reached {
             budget.tick(1)?;

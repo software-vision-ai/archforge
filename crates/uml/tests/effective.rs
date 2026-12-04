@@ -15,7 +15,8 @@
 //! a cancel in the import pass; two aliases of one identity, both names of one record; a chain
 //! C→B→A whose sources page the whole route, and a diamond keeping each edge once; a source paging
 //! only the edges that carry it; a private import carrying nothing onward, a route back to the
-//! package resolved being none, and a budget unit for each contribution.
+//! package resolved being none, and a budget unit for each contribution; an element import of a
+//! package only ending a route; a source page charging what it reads; each finding charged.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -472,12 +473,16 @@ fn sales_and_reports(reversed: bool) -> Store {
 }
 
 /// Sales cannot tell A's Order from B's and excludes both: no record, a finding of each with the
-/// snapshot's paths. It admits Money and, privately, Total; Reports holds Money through Sales but
+/// snapshot's paths, each finding charged to the budget. It admits Money and, privately, Total; Reports holds Money through Sales but
 /// not Total, which the private import passes on to no one. The reversed order gives the same.
 #[test]
 fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     let st = sales_and_reports(false);
-    let sales = of(&st, 1);
+    let mut budget = Budget::new();
+    let sales = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
+    // 21 units for the scope, the imports and the records, then each finding a unit and each name
+    // in its paths one: Sales, A::Order, B::Order and the import Sales → A, seven, for each Order.
+    assert_eq!(budget.spent(), 21 + 2 * 8);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
     let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
     let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
@@ -635,6 +640,19 @@ fn a_source_pages_only_the_edges_that_carry_it() {
         let paged = pages::sources(&result, 7, key, None, 100, &mut Budget::new()).unwrap();
         paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>()
     };
+    // A page reads only the element's carrying edges, a unit each, then counts and walks: Money's
+    // two edges, one counted and one walked; Rate's four, three counted and three walked.
+    let spent = |n: usize| {
+        let mut budget = Budget::new();
+        pages::sources(&result, 7, &result.elements[n].key, None, 100, &mut budget).unwrap();
+        budget.spent()
+    };
+    assert_eq!((spent(0), spent(1)), (4, 10));
+    // A budget that cannot read Money's two edges answers no route, and never says it is complete.
+    let mut short = Budget::new();
+    short.spend(archforge_uml::limits::MAX_WORK - 1).unwrap();
+    let cut = pages::sources(&result, 7, &result.elements[0].key, None, 100, &mut short).unwrap();
+    assert_eq!((cut.entries.len(), cut.complete, cut.next.map(|c| c.offset)), (0, false, Some(0)));
     assert_eq!(routes(&result.elements[0].key), [vec![id(20), id(21)]], "Money came only by B→A");
     assert_eq!(routes(&result.members[0].key), [vec![id(20), id(21)]], "and so did its attribute");
     assert_eq!(routes(&result.elements[1].key), [vec![id(20), id(21)], vec![id(20), id(22), id(23)]]);
@@ -658,4 +676,27 @@ fn a_private_import_carries_nothing_onward() {
     assert_eq!(result.provenance.routes, [public, edge(22, 1, 2)]);
     let paged = pages::sources(&result, 7, &result.elements[0].key, None, 100, &mut Budget::new()).unwrap();
     assert_eq!(paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>(), [vec![id(22), id(20)]]);
+}
+
+/// R imports H, which imports the package X and B; B imports X itself by an element import, and X
+/// imports A, the owner of M. X comes by R→H→B and its element import, M by R→H→X→A: the package
+/// import of X never ends X's route, and the element import of X never leads on to A.
+#[test]
+fn an_element_import_of_a_package_only_ends_a_route() {
+    let mut st = store(16_000);
+    let [r, h, x, b, a] = [(1, "R"), (2, "H"), (3, "X"), (4, "B"), (5, "A")].map(|(n, name)| package_in(&mut st, n, name));
+    st.set(x, packageable_element::VISIBILITY, visibility(true)).unwrap();
+    class_in(&mut st, 10, "M", a, true);
+    for (n, from, to) in [(20, r, h), (21, h, x), (22, h, b), (24, x, a)] {
+        import(&mut st, n, from, to, true);
+    }
+    alias(&mut st, 23, b, x, "X", true);
+    let result = of(&st, 1);
+    assert_eq!(names(&result.elements), ["X", "M"]);
+    let routes = |n: usize| {
+        let paged = pages::sources(&result, 7, &result.elements[n].key, None, 100, &mut Budget::new()).unwrap();
+        paged.entries.iter().map(|r| (r.source.package, r.route.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(routes(0), [(id(3), vec![id(20), id(22), id(23)])], "X by B's element import alone");
+    assert_eq!(routes(1), [(id(5), vec![id(20), id(21), id(24)])], "M by the package imports alone");
 }

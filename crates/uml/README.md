@@ -511,7 +511,9 @@ paths. `Provenance::carriers` keeps, for each imported element, the places of th
 it, and `sources` follows only those for it and its members, so it never lists a route through an
 edge that brought something else. Beyond the package's own imports only public ones carry a member
 onward, and a route back to the package is none of its, so no contribution names a route `sources`
-would refuse; each contribution spends a unit of the request's budget. A candidate the
+would refuse; each contribution spends a unit of the request's budget, and so does each finding
+and each name in its paths. A source page of an imported result reads only its element's carrying
+edges, a unit each. A candidate the
 package excludes is no record but the imports' finding about it (`import_findings`, with the
 store's paths); an import cycle with no one stable answer fails the request as
 `ResolveError::UnresolvedNamespaceResolution` with the candidates it leaves unsettled, never part

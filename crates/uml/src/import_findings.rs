@@ -31,7 +31,7 @@ use crate::defaults::path_of;
 use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
 use crate::imports::{Excluded, Members, Unresolved, members};
-use crate::limits::Budget;
+use crate::limits::{Budget, Stopped};
 use crate::{ELEMENT_IMPORT, PACKAGE, PACKAGE_IMPORT, VisibilityKind, element_import, namespace, package, package_import, packageable_element};
 
 /// A kind of stored import: its metaclass, the properties naming what it imports and its
@@ -96,10 +96,10 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
     }
     namespaces.sort();
     for (_, _, ns) in namespaces {
-        match members(store, ns, budget) {
-            Ok(found) => out.extend(of_members(store, at, ns, &found)),
+        match members(store, ns, budget).ok().and_then(|found| of_members(store, at, ns, &found, budget).ok()) {
+            Some(found) => out.extend(found),
             // Out of budget, a store that cannot be read, or any other refusal: unchecked.
-            Err(_) => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[ns]))),
+            None => out.extend(EXCLUSION_RULES.iter().filter_map(|rule| finding(rule, FindingStatus::Unresolved, &[ns]))),
         }
     }
     out
@@ -107,14 +107,20 @@ pub fn findings_within(store: &Store, at: &Inspected, budget: &mut Budget) -> Ve
 
 /// The findings of the members `found` of the namespace `ns` in `store` read at `at`: a diagnostic
 /// for each reason that keeps a candidate out, and an unresolved finding for each candidate no
-/// stable answer settles, in the order of `found`. The effective resolver reports a package's
-/// exclusions by it, with the paths of the store it resolves over.
-pub(crate) fn of_members(store: &Store, at: &Inspected, ns: Obj, found: &Members) -> Vec<Finding> {
-    let excluded = found.excluded.iter().flat_map(|x| excluded(store, ns, x));
-    let mut out: Vec<Finding> = excluded.filter_map(|(rule, objs)| finding(store, at, rule, FindingStatus::Diagnostic, &objs)).collect();
-    let unsettled = found.unresolved.iter().map(|u| unsettled(store, ns, u));
-    out.extend(unsettled.filter_map(|objs| finding(store, at, "ns.unresolved", FindingStatus::Unresolved, &objs)));
-    out
+/// stable answer settles, in the order of `found`, each a unit of `budget` and each name in its
+/// paths one, which a cancel stops too. The effective resolver reports a package's exclusions by
+/// it, with the paths of the store it resolves over.
+pub(crate) fn of_members(store: &Store, at: &Inspected, ns: Obj, found: &Members, budget: &mut Budget) -> Result<Vec<Finding>, Stopped> {
+    let excluded = found.excluded.iter().flat_map(|x| excluded(store, ns, x)).map(|(rule, objs)| (rule, FindingStatus::Diagnostic, objs));
+    let unsettled = found.unresolved.iter().map(|u| ("ns.unresolved", FindingStatus::Unresolved, unsettled(store, ns, u)));
+    let mut out = Vec::new();
+    for (rule, status, objs) in excluded.chain(unsettled) {
+        let Some(made) = finding(store, at, rule, status, &objs) else { continue };
+        let names = made.paths.iter().flat_map(|p| p.split(" → ")).map(|p| p.split("::").count()).fold(1usize, usize::saturating_add);
+        budget.tick(u64::try_from(names).unwrap_or(u64::MAX))?;
+        out.push(made);
+    }
+    Ok(out)
 }
 
 /// The finding of `rule` with `status` about `objs` in `store` read at `at`, their UUIDs and paths

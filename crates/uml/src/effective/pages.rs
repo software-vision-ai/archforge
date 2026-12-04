@@ -210,8 +210,9 @@ pub struct SourceRoute<'a> {
 /// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
 /// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
 /// routes, however many routes come before; else the routes are walked. An imported result, or a
-/// member of one, follows only the edges that carry its element ([`super::Provenance::carriers`]),
-/// so no route it did not come by is listed. Each edge spends a unit of
+/// member of one, reads and follows only the edges that carry its element
+/// ([`super::Provenance::carriers`]), a unit of `budget` each, so no route it did not come by is
+/// listed. Each edge spends a unit of
 /// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
 /// The budget is one never cancelled (what `Budget::new` makes): a page reads no cancel flag.
 pub fn sources<'a>(
@@ -234,15 +235,21 @@ pub fn sources<'a>(
         [element] => carriers.binary_search_by_key(element, |(e, _)| *e).ok().and_then(|at| carriers.get(at)).map(|(_, edges)| edges),
         _ => None,
     };
+    // It reads just those edges, by their places, a unit each; any other result reads every edge.
+    let read = carried.map_or(Ok(()), |edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)));
+    let mut graph: Vec<&RouteEdge> = match carried {
+        Some(_) if read.is_err() => Vec::new(),
+        Some(edges) => edges.iter().filter_map(|&at| result.provenance.routes.get(at)).collect(),
+        None => result.provenance.routes.iter().collect(),
+    };
+    graph.sort_by_key(|edge| edge.relationship);
     let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
-    for (at, edge) in result.provenance.routes.iter().enumerate() {
-        if carried.is_none_or(|edges| edges.binary_search(&at).is_ok()) {
-            out.entry(edge.from).or_default().push(edge);
-        }
+    for &edge in &graph {
+        out.entry(edge.from).or_default().push(edge);
     }
     out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
     let mut walk = Walk { out: &out, counts: HashMap::new(), budget, found: Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 } };
-    let complete = sources.into_iter().try_for_each(|source| walk.source(source, &result.provenance.routes)).is_ok();
+    let complete = read.is_ok() && sources.into_iter().try_for_each(|source| walk.source(source, &graph)).is_ok();
     let Progress { routes: entries, seen: total, .. } = walk.found;
     if complete && offset > 0 && offset >= total {
         return Err(Refusal::ExpiredResult);
@@ -292,15 +299,16 @@ struct Walk<'g, 'a> {
 }
 
 impl<'a> Walk<'_, 'a> {
-    /// Passes every route of `source`, which enters by one of `routes` or is the package's own:
-    /// counted, and walked only as far as the page needs, or, past a cycle, all walked.
-    fn source(&mut self, source: &'a SourceRef, routes: &[RouteEdge]) -> Result<(), Cut> {
+    /// Passes every route of `source`, which enters by one of `routes`, sorted by relationship, or
+    /// is the package's own: counted, and walked only as far as the page needs, or, past a cycle,
+    /// all walked.
+    fn source(&mut self, source: &'a SourceRef, routes: &[&RouteEdge]) -> Result<(), Cut> {
         let Some(first) = source.route else {
             self.found.pass(source, &[]);
             return Ok(());
         };
         // A route edge the graph lacks leads nowhere: no route.
-        let Some(edge) = routes.iter().find(|edge| edge.relationship == first) else { return Ok(()) };
+        let Some(&edge) = routes.binary_search_by_key(&first, |edge| edge.relationship).ok().and_then(|at| routes.get(at)) else { return Ok(()) };
         // The receiving package the route leaves is on its way from the start: no route returns to it.
         let start = || HashSet::from([edge.from]);
         let (on, path) = (&mut start(), &mut vec![first]);
