@@ -16,6 +16,11 @@
 //! worker cancels its job and drops the one waiting; the lane's thread ends when the job has.
 //! A thread the system refuses (always on the web, which has none) fails the request.
 //!
+//! A published result goes into the project's cache ([`Cache`]), and a request whose result the
+//! cache holds is answered from it at once, ready, with no job (ADR 0006: "ready when the
+//! project's cache already holds the result"). Parking the project cancels the request pending
+//! and keeps the cache; a new session generation clears both ([`Worker::park`], [`Worker::clear`]).
+//!
 //! What resolves a job is given to the worker, so tests give their own; [`resolve_frozen`] is
 //! UML's resolver over the rebuilt copy. The view and the agents' requests reach the same worker.
 
@@ -24,6 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::cache::{Cache, Key, Published};
 use archforge_mof::{Frozen, Store, Uuid};
 use archforge_notations::{Notations, SnapshotError, freeze_within};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
@@ -104,16 +110,17 @@ pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> 
 #[derive(Debug, PartialEq)]
 pub enum Progress<'a> {
     Pending,
-    Ready(&'a EffectiveResult),
+    Ready(&'a Published),
     Failed(&'a Failure),
     /// The worker holds no such request: never made, replaced, or answered and followed by another.
     Unknown,
 }
 
-/// The request still wanted: its number, context, the input time it was made at and its deadline.
+/// The request still wanted: its number, the key its result is kept by (its context among it), the
+/// input time it was made at and its deadline.
 struct Asked {
     request: u64,
-    context: ResultContext,
+    key: Key,
     at: f64,
     deadline: Duration,
 }
@@ -145,7 +152,9 @@ pub struct Worker {
     last: u64,
     wanted: Option<Asked>,
     /// The last request answered, and how.
-    answered: Option<(u64, Answer)>,
+    answered: Option<(u64, Result<Arc<Published>, Failure>)>,
+    /// The results published for the project.
+    cache: Cache,
 }
 
 impl Default for Worker {
@@ -174,20 +183,28 @@ impl Worker {
     /// A worker whose lane runs on `jobs`, which sets `refused` when it cannot start one: a test's
     /// order of runs (craft-host's `ManualJobs`) or its refusal.
     pub fn on(resolve: impl Fn(&Job, &AtomicBool) -> Answer + Send + Sync + 'static, jobs: Arc<dyn Jobs>, refused: Arc<AtomicBool>) -> Worker {
-        Worker { resolve: Arc::new(resolve), jobs, refused, queue: None, last: 0, wanted: None, answered: None }
+        Worker { resolve: Arc::new(resolve), jobs, refused, queue: None, last: 0, wanted: None, answered: None, cache: Cache::default() }
     }
 
     /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
     /// input time; gives the request's number. The same context while it is pending gives the
-    /// request pending. Any other request pending is dropped, its job cancelled. A model past the
-    /// snapshot records, or a thread refused, fails the request at once.
+    /// request pending. Any other request pending is dropped, its job cancelled. A result the cache
+    /// holds answers the request at once and starts no job ([`Cache::observe`] first drops the
+    /// working results of another working state). A model past the snapshot records, or a thread
+    /// refused, fails the request at once.
     pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
-        if let Some(asked) = self.wanted.as_ref().filter(|a| a.context == context) {
+        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context) {
             return asked.request;
         }
         self.call_off();
         self.last = self.last.saturating_add(1);
         let request = self.last;
+        self.cache.observe(&context.inspected, store.changes());
+        let key = Key::new(context.clone(), store);
+        if let Some(kept) = self.cache.get(&key) {
+            self.answered = Some((request, Ok(kept)));
+            return request;
+        }
         let frozen = match freeze_within(store, &limits) {
             Ok(frozen) => frozen,
             Err(limit) => {
@@ -202,9 +219,9 @@ impl Worker {
             JobQueue::new(Arc::clone(jobs), Wake::new(move || egui.request_repaint()), options)
         });
         let resolve = Arc::clone(&self.resolve);
-        let job = Job { context: context.clone(), request, frozen, limits };
+        let job = Job { context, request, frozen, limits };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
-        self.wanted = Some(Asked { request, context, at: egui.input(|i| i.time), deadline: limits.deadline });
+        self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), deadline: limits.deadline });
         if self.refused.swap(false, Ordering::Relaxed) {
             self.fail(Failure::Unavailable("no thread could start".into()));
         }
@@ -221,16 +238,16 @@ impl Worker {
         true
     }
 
-    /// Takes what the jobs have finished and publishes the answer of the request still wanted,
-    /// while the project shows `project` at `inspected`; checks the deadline at egui's input time,
-    /// and asks for a repaint by then while the request is still pending. Called each frame the
-    /// worker's answers are read in.
+    /// Takes what the jobs have finished and publishes the answer of the request still wanted, a
+    /// result into the cache too, while the project shows `project` at `inspected`; checks the
+    /// deadline at egui's input time, and asks for a repaint by then while the request is still
+    /// pending. Called each frame the worker's answers are read in.
     pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
         let Some(asked) = &self.wanted else {
             self.drain();
             return;
         };
-        if asked.context.project != project || asked.context.inspected != *inspected {
+        if asked.key.context.project != project || asked.key.context.inspected != *inspected {
             self.fail(Failure::Expired);
             return;
         }
@@ -241,10 +258,14 @@ impl Worker {
         // Read before the answers: a job's answer is filed as it leaves the queue, so a job gone
         // here has filed whatever it answered.
         let running = self.queue.as_ref().is_some_and(|q| q.contains(&asked.request));
-        let (request, context, at, deadline) = (asked.request, asked.context.clone(), asked.at, asked.deadline);
+        let (request, key, at, deadline) = (asked.request, asked.key.clone(), asked.at, asked.deadline);
         for (number, answer) in self.drain() {
-            let same = answer.as_ref().map_or(true, |result| result.header.context == context);
+            let same = answer.as_ref().map_or(true, |result| result.header.context == key.context);
             if number == request && same {
+                let answer = answer.map(|result| Arc::new(Published::new(result)));
+                if let Ok(published) = &answer {
+                    self.cache.put(key.clone(), Arc::clone(published));
+                }
                 self.wanted = None;
                 self.answered = Some((number, answer));
             }
@@ -270,7 +291,7 @@ impl Worker {
             return Progress::Pending;
         }
         match &self.answered {
-            Some((number, Ok(result))) if *number == request => Progress::Ready(result),
+            Some((number, Ok(published))) if *number == request => Progress::Ready(published),
             Some((number, Err(failure))) if *number == request => Progress::Failed(failure),
             _ => Progress::Unknown,
         }
@@ -278,7 +299,27 @@ impl Worker {
 
     /// The request pending, by its number and context.
     pub fn pending(&self) -> Option<(u64, &ResultContext)> {
-        self.wanted.as_ref().map(|a| (a.request, &a.context))
+        self.wanted.as_ref().map(|a| (a.request, &a.key.context))
+    }
+
+    /// The results published for the project.
+    pub fn cache(&self) -> &Cache {
+        &self.cache
+    }
+
+    /// The project is parked: the request pending fails as cancelled, its job called off, and the
+    /// cache stays (breakdown decision: "Parking a project cancels its pending job and keeps its
+    /// cache").
+    pub fn park(&mut self) {
+        self.fail(Failure::Cancelled);
+    }
+
+    /// A new session generation of the project: the request pending is called off, and every
+    /// request answered and result kept is dropped.
+    pub fn clear(&mut self) {
+        self.call_off();
+        self.answered = None;
+        self.cache.clear();
     }
 
     /// The jobs waiting, running and finished but not yet taken.

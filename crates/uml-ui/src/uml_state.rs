@@ -187,8 +187,9 @@ pub struct UmlState {
     /// Package navigation between a package's diagram and its parent's: each tab's way back and a
     /// landing still to be shown (AR-95).
     pub nav: crate::uml_package_nav::Nav,
-    /// The project's effective-result worker, its request pending and its last answer: parked
-    /// with the project and dropped with it, which cancels its job.
+    /// The project's effective-result worker, its request pending, its last answer and the results
+    /// it published: parked with the project, handed to the next view of it, and dropped with it,
+    /// which cancels its job.
     pub effective: crate::effective::worker::Worker,
 }
 
@@ -323,16 +324,30 @@ impl NotationState for UmlState {
         menu == menus::STEREOTYPE_PICK
     }
 
-    /// An n-ary association being drawn and its menu end with the project they were on (AR-128).
+    /// An n-ary association being drawn and its menu end with the project they were on (AR-128);
+    /// the effective request pending is cancelled and the results kept stay
+    /// ([`crate::effective::worker::Worker::park`]).
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
+        self.effective.park();
     }
 
     /// Package navigation's routes and landing go with the session replaced
-    /// ([`crate::uml_package_nav::Nav::forget`]).
+    /// ([`crate::uml_package_nav::Nav::forget`]), and so do the effective requests and the results
+    /// kept ([`crate::effective::worker::Worker::clear`]).
     fn history_replaced(&mut self) {
         self.nav.forget();
+        self.effective.clear();
+    }
+
+    /// The effective-result worker, its results kept among it, is the project's, not the view's: it
+    /// goes to UML's state in `next`, so the project has one worker and one cache whichever view
+    /// shows.
+    fn hand_over(&mut self, next: &mut dyn NotationState) {
+        if let Some(next) = <dyn std::any::Any>::downcast_mut::<UmlState>(next) {
+            next.effective = std::mem::take(&mut self.effective);
+        }
     }
 
     /// The closed tab's route goes with it ([`crate::uml_package_nav::Nav::closed`]).

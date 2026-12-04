@@ -464,7 +464,8 @@ path is a value worked out from the same snapshot, never an identity. `LocalKey`
 structural key of a result: role, metatype, parent key and the sorted, unique UUIDs of its authored
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
-version by commit, receiving package). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
+version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
+the resolver gives for the same model; the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,

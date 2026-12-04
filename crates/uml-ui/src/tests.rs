@@ -3132,8 +3132,8 @@ fn the_effective_worker_publishes_a_result_only_for_the_request_still_wanted() {
     assert_eq!(w.progress(second), Progress::Pending, "the first's answer is not the second's");
     jobs.run_all();
     w.poll(&egui, WORKER_PROJECT, &worker_at(2, 1).inspected);
-    let Progress::Ready(result) = w.progress(second) else { panic!("{:?}", w.progress(second)) };
-    assert_eq!(result.header.context, worker_at(2, 1));
+    let Progress::Ready(published) = w.progress(second) else { panic!("{:?}", w.progress(second)) };
+    assert_eq!(published.result.header.context, worker_at(2, 1));
     assert_eq!(w.pending(), None);
     // An answer for an earlier request of the same context is not the later request's either.
     let earlier = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
@@ -3379,8 +3379,8 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
         tc.cx(|cx| crate::effective::poll(cx, &egui));
         uml(&tc).effective.progress(n) != Progress::Pending
     });
-    let Progress::Ready(result) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
-    assert!(result.header.path.ends_with("Sales"), "{}", result.header.path);
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    assert!(published.result.header.path.ends_with("Sales"), "{}", published.result.header.path);
     tc.shown_commit = Some("c0ffee".into());
     let shown = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
     let (_, asked) = uml(&tc).effective.pending().unwrap();
@@ -3388,4 +3388,158 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
     tc.shown_commit = None;
     tc.cx(|cx| crate::effective::poll(cx, &egui));
     assert_eq!(uml(&tc).effective.progress(shown), Progress::Failed(&Failure::Expired));
+}
+
+/// The cache key of package `package` at working revision 1 of the worker tests' project.
+fn cache_key(package: u8) -> crate::effective::cache::Key {
+    use archforge_uml::effective::keys::RESOLVER_VERSION;
+    crate::effective::cache::Key { context: worker_at(package, 1), resolver: RESOLVER_VERSION, schema: Box::new(["s1".into()]) }
+}
+
+/// A result published for `key`, its receiving package's display path `path_bytes` long.
+fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
+    let mut result = worker_result(key.context.clone()).unwrap();
+    result.header.path = "p".repeat(path_bytes).into();
+    std::sync::Arc::new(crate::effective::cache::Published::new(result))
+}
+
+/// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result
+/// read counting as used, and one kept again under its key replaces itself. A key of another
+/// resolver or schema reads nothing.
+#[test]
+fn the_effective_cache_keeps_four_results_and_drops_the_least_recently_used() {
+    use crate::effective::cache::{Cache, Key, MAX_ENTRIES};
+    let mut cache = Cache::default();
+    cache.observe(&worker_at(1, 1).inspected, 0);
+    for package in 1..=4 {
+        cache.put(cache_key(package), cache_entry(&cache_key(package), 8));
+    }
+    cache.put(cache_key(4), cache_entry(&cache_key(4), 8));
+    assert_eq!(cache.kept().0, MAX_ENTRIES, "kept again under its key, once");
+    assert!(cache.get(&cache_key(1)).is_some(), "the first read, now the most recently used");
+    cache.put(cache_key(5), cache_entry(&cache_key(5), 8));
+    let held: Vec<bool> = (1..=5).map(|p| cache.holds(&cache_key(p))).collect();
+    assert_eq!(held, [true, false, true, true, true], "the second, least recently used, went");
+    for other in [Key { resolver: cache_key(1).resolver + 1, ..cache_key(1) }, Key { schema: Box::new(["s2".into()]), ..cache_key(1) }] {
+        assert!(cache.get(&other).is_none(), "{other:?}");
+    }
+}
+
+/// The byte ceiling drops the least recently used results while fewer than four are kept, and a
+/// result over the ceiling on its own is not kept and drops nothing.
+#[test]
+fn the_effective_cache_byte_ceiling_drops_the_least_recently_used() {
+    use crate::effective::cache::{Cache, MAX_BYTES};
+    let mut cache = Cache::default();
+    cache.observe(&worker_at(1, 1).inspected, 0);
+    let third = MAX_BYTES / 3 - 4096;
+    for package in 1..=3 {
+        cache.put(cache_key(package), cache_entry(&cache_key(package), third));
+    }
+    assert_eq!(cache.kept().0, 3, "three thirds fit");
+    cache.put(cache_key(4), cache_entry(&cache_key(4), third));
+    let held: Vec<bool> = (1..=4).map(|p| cache.holds(&cache_key(p))).collect();
+    assert_eq!(held, [false, true, true, true], "the first went for the bytes");
+    assert!(cache.kept().1 <= MAX_BYTES);
+    cache.put(cache_key(5), cache_entry(&cache_key(5), MAX_BYTES + 1));
+    assert!(!cache.holds(&cache_key(5)), "over the ceiling alone");
+    assert_eq!(cache.kept().0, 3, "and nothing dropped for it");
+}
+
+/// The test context's session with a worker whose lane the test runs, in UML's state.
+fn cached_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid) {
+    let mut tc = context();
+    let sales = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let (worker, jobs, _) = manual_worker(|job, _| worker_result(job.context.clone()));
+    uml_mut(&mut tc).effective = worker;
+    (tc, jobs, sales)
+}
+
+/// Asks for `package` as the project shows it and, when that starts a job, runs it and publishes
+/// its answer: gives whether the request was answered from the cache, ready at once with no job.
+fn ask_cached(tc: &mut TestContext, jobs: &craft_host::ManualJobs, egui: &egui::Context, package: Uuid) -> bool {
+    use crate::effective::worker::Progress;
+    let n = tc.cx(|cx| crate::effective::request(cx, egui, package)).unwrap();
+    let hit = matches!(uml(tc).effective.progress(n), Progress::Ready(_));
+    assert_eq!(jobs.run_all(), usize::from(!hit), "a job only for a miss");
+    tc.cx(|cx| crate::effective::poll(cx, egui));
+    assert!(matches!(uml(tc).effective.progress(n), Progress::Ready(_)), "{:?}", uml(tc).effective.progress(n));
+    hit
+}
+
+/// A request whose result the cache holds is ready at once and starts no job; Edit, Undo and Redo
+/// each miss, even when Undo brings an earlier revision number back, and so do an Undo and a Redo
+/// made while nothing asked, which leave the same revision number as before.
+#[test]
+fn edit_undo_and_redo_each_miss_the_effective_cache() {
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    let token = |tc: &TestContext| tc.session.as_ref().unwrap().token();
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "the first request resolves");
+    assert!(ask_cached(&mut tc, &jobs, &egui, sales), "the same revision asked again reads the cache");
+    assert_eq!(uml(&tc).effective.counts(), craft_host::queue::QueueCounts::default(), "no job");
+    let first = token(&tc);
+    run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Billing" })).unwrap();
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "an edit misses");
+    let edited = token(&tc);
+    tc.session.as_mut().unwrap().undo().unwrap();
+    assert_eq!(token(&tc), first, "Undo brings the first revision number back");
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "Undo misses");
+    tc.session.as_mut().unwrap().redo().unwrap();
+    assert_eq!(token(&tc), edited);
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "Redo misses");
+    assert!(ask_cached(&mut tc, &jobs, &egui, sales));
+    tc.session.as_mut().unwrap().undo().unwrap();
+    tc.session.as_mut().unwrap().redo().unwrap();
+    assert_eq!(token(&tc), edited, "the same revision number, unseen changes between");
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "an Undo and a Redo unseen miss");
+}
+
+/// A version's result is read again for the same commit, after the working revision changed and
+/// was asked for between; another commit misses; and versions asked for leave current work's
+/// result kept.
+#[test]
+fn a_version_reopened_hits_the_effective_cache_and_another_commit_misses() {
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    tc.shown_commit = Some("c0ffee".into());
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "the version resolves");
+    tc.shown_commit = None;
+    run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Billing" })).unwrap();
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "current work, edited");
+    tc.shown_commit = Some("c0ffee".into());
+    assert!(ask_cached(&mut tc, &jobs, &egui, sales), "the same version reopened");
+    tc.shown_commit = Some("decade".into());
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "another commit");
+    tc.shown_commit = None;
+    assert!(ask_cached(&mut tc, &jobs, &egui, sales), "current work unchanged since, its result kept through the versions");
+}
+
+/// Parking the project cancels the effective request pending and keeps the results; a new session
+/// generation drops both; and the worker with its results goes to UML's state in the next view of
+/// the project, so the project has one.
+#[test]
+fn parking_keeps_the_effective_cache_and_a_new_session_generation_clears_it() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_shell_api::notation_ui::NotationState;
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    let billing = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Billing" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    ask_cached(&mut tc, &jobs, &egui, sales);
+    let pending = tc.cx(|cx| crate::effective::request(cx, &egui, billing)).unwrap();
+    uml_mut(&mut tc).set_aside();
+    assert_eq!(uml(&tc).effective.progress(pending), Progress::Failed(&Failure::Cancelled), "parking cancels");
+    assert_eq!(uml(&tc).effective.counts(), craft_host::queue::QueueCounts::default(), "its job dropped");
+    assert_eq!(uml(&tc).effective.cache().kept().0, 1, "the result kept stays");
+    let mut next = UmlState::default();
+    uml_mut(&mut tc).hand_over(&mut next);
+    assert_eq!((uml(&tc).effective.cache().kept().0, next.effective.cache().kept().0), (0, 1), "the next view's");
+    std::mem::swap(uml_mut(&mut tc), &mut next);
+    let asked = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    uml_mut(&mut tc).history_replaced();
+    assert_eq!(uml(&tc).effective.progress(asked), Progress::Unknown, "the answer goes");
+    assert_eq!(uml(&tc).effective.cache().kept().0, 0, "and the results kept");
+    let pending = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    uml_mut(&mut tc).history_replaced();
+    assert_eq!((uml(&tc).effective.pending(), uml(&tc).effective.counts()), (None, craft_host::queue::QueueCounts::default()), "{pending}");
 }
