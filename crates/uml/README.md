@@ -485,6 +485,19 @@ and its own routes, never the routes before it; through a cycle they are walked.
 from the request's `Budget`, and a list the budget or the depth cap cut short is answered with what
 was found, `complete` false, and a cursor where it stopped.
 
+**A package's own scope** (AR-647, Decision 14). `effective::resolve(store, ctx, limits, budget)`
+resolves the package `ctx` names over a snapshot store, reading no diagram or appearance: every
+element the package owns, placed or not, as a local element record, and each element's members
+(attributes, operations, literals) as member records under its key, a nested classifier as an
+element under its holder. A nested package is one record, never entered; the names around the
+package are not its members; relationships and an association's own ends are left to the
+relationship step, an association class kept as a class. Each record has one local contribution
+with no route, and every display path (the package's, each record's owner's, each source's own)
+is read from the same store. The walk is an iterative worklist in UUID order, an element entered
+past the depth limit fails as `Stopped::Limit`, and each element read and each level of the
+package's path spends a unit, a cancel stopping it as `Stopped::Cancelled`; a context naming no
+package is `ResolveError::NoPackage`.
+
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
 50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page

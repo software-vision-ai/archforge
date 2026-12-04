@@ -38,11 +38,11 @@ pub(super) fn left(store: &Store, member: Obj) -> Result<bool, Invalid> {
 
 /// The role of a result of `metatype` held by a result of `holder`: an element of a package, or a
 /// classifier nested in a classifier, is an element; anything else a classifier holds is a member.
-pub(super) fn role(store: &Store, holder: ClassId, metatype: ClassId) -> Role {
+pub(crate) fn role(store: &Store, holder: ClassId, metatype: ClassId) -> Role {
     if conforms(store, holder, PACKAGE) || conforms(store, metatype, CLASSIFIER) { Role::Element } else { Role::Member }
 }
 
 /// Whether the metaclass `class` is `of` or a kind of it.
-pub(super) fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
+pub(crate) fn conforms(store: &Store, class: ClassId, of: ClassId) -> bool {
     store.universe().conforms(class, TypeRef::Class(of))
 }
