@@ -85,8 +85,8 @@ pub struct Relationship {
 
 /// An authored source: its UUID, package and revision, the import or merge it enters the receiving
 /// package by (none for the package's own), and its display path from the same snapshot. Its
-/// package is where its routes from that import end: a package that owns it, or, reached by an
-/// element import, the source itself.
+/// package is where its routes from that import or merge end: a package that owns it, reached by
+/// an element import the source itself, or, by merges, the merged package holding it at any depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
     pub source: Uuid,
@@ -120,9 +120,10 @@ pub struct RouteEdge {
 }
 
 /// Why each result exists: what contributes to it, the edges the routes follow, each once, and,
-/// for each imported element by its UUID, the places in `routes` of the edges that carry it, which
-/// its members come by too, sorted; a source's routes follow only those. A result with no entry
-/// here, the package's own, follows every edge.
+/// for each imported element and each merged source of a root result by its UUID, the places in
+/// `routes` of the edges that carry it, which its members come by too, sorted; a source's routes
+/// follow only those of its result's root, and past a merge edge only merge edges, merges carrying
+/// no imports. A result with no entry here, the package's own, follows every edge.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Provenance {
     pub contributions: Vec<Contribution>,

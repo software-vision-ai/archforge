@@ -13,7 +13,8 @@
 //! the time before an outcome, not one of them.
 //!
 //! Every step of a check spends from the request's [`Budget`]. Reaching its cap fails the whole
-//! evaluation ([`Failed::Limit`], the design's resourceLimit), whatever was found before it: an
+//! evaluation ([`Failed::Limit`], the design's resourceLimit), whatever was found before it, and so
+//! does a cancel of a cancellable budget, which each step reads ([`Failed::Cancelled`]): an
 //! evaluation that did not finish never passes for a merge with nothing found, nor for one Not fully
 //! verified.
 //!
@@ -70,7 +71,7 @@ use archforge_mof::{Obj, Store, Uuid};
 
 use crate::effective::{Inspected, Status};
 use crate::findings::{Finding, FindingStatus};
-use crate::limits::{Budget, LimitReached, depth};
+use crate::limits::{Budget, LimitReached, Stopped, depth};
 use matching::MatchingError;
 
 /// Declares [`Rule`] with every rule's id and clause, and [`Rule::ALL`] in that order.
@@ -280,16 +281,40 @@ impl Outcome {
     }
 }
 
-/// Why an evaluation failed: the request's work ran out.
+/// Why an evaluation failed: the request's work ran out, or the request was cancelled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failed {
     Limit(LimitReached),
+    Cancelled,
+}
+
+impl From<Stopped> for Failed {
+    /// What stopped the request.
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::Limit(limit) => Failed::Limit(limit),
+            Stopped::Cancelled => Failed::Cancelled,
+        }
+    }
 }
 
 impl From<LimitReached> for Failed {
     /// A limit reached.
     fn from(limit: LimitReached) -> Self {
         Failed::Limit(limit)
+    }
+}
+
+/// A budget an evaluation spends from, whatever cancel flag it borrows.
+trait Tick: std::fmt::Debug {
+    /// Spends `units`, or stops at the cap or on a cancel ([`Budget::tick`]).
+    fn tick(&mut self, units: u64) -> Result<(), Stopped>;
+}
+
+impl Tick for Budget<'_> {
+    /// [`Budget::tick`].
+    fn tick(&mut self, units: u64) -> Result<(), Stopped> {
+        Budget::tick(self, units)
     }
 }
 
@@ -306,10 +331,9 @@ pub struct Checked {
 pub struct Evaluation<'b> {
     checking: Checking,
     inspected: Inspected,
-    /// The request's budget, one that is never cancelled ([`Budget::new`]): a check spends from it
-    /// and reads no cancel flag, so a [`Budget::cancellable`] one borrowing a job's flag does not
-    /// compile here. Cancelling a merge check is wired by the later steps (398-E1, 398-I).
-    budget: &'b mut Budget<'static>,
+    /// The request's budget, one never cancelled ([`Budget::new`]) or a cancellable one, whose
+    /// flag each step reads ([`Budget::tick`]).
+    budget: &'b mut dyn Tick,
     findings: Vec<Finding>,
     failed: Option<Failed>,
 }
@@ -317,8 +341,8 @@ pub struct Evaluation<'b> {
 impl<'b> Evaluation<'b> {
     /// A check of what `checking` names in the model read at `inspected`, which each of its
     /// findings carries, as every findings contributor's do, nothing found yet, spending from
-    /// `budget`.
-    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'static>) -> Evaluation<'b> {
+    /// `budget`, which a cancel of stops.
+    pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'_>) -> Evaluation<'b> {
         Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None }
     }
 
@@ -333,25 +357,26 @@ impl<'b> Evaluation<'b> {
     }
 
     /// Spends `units` of work on a step, or fails the evaluation when the budget's cap would be
-    /// passed, with nothing spent. A step after a failure fails again with the first failure.
+    /// passed, or its request is cancelled, with nothing spent. A step after a failure fails again
+    /// with the first failure.
     pub fn spend(&mut self, units: u64) -> Result<(), Failed> {
-        self.step(|budget| budget.spend(units))
+        self.step(|budget| Ok(budget.tick(units)?))
     }
 
     /// Enters an ownership or nesting `level`, or fails the evaluation when it is deeper than the
     /// depth cap; the level at the cap is still entered. After a failure it fails again with the
     /// first failure.
     pub fn enter(&mut self, level: u64) -> Result<(), Failed> {
-        self.step(|_| depth(level))
+        self.step(|_| Ok(depth(level)?))
     }
 
     /// Takes a step that `limit` allows or refuses: a refusal fails the evaluation for good, and
     /// no step is taken after a failure.
-    fn step(&mut self, limit: impl FnOnce(&mut Budget<'static>) -> Result<(), LimitReached>) -> Result<(), Failed> {
+    fn step(&mut self, limit: impl FnOnce(&mut dyn Tick) -> Result<(), Failed>) -> Result<(), Failed> {
         if let Some(failed) = self.failed {
             return Err(failed);
         }
-        limit(self.budget).map_err(|limit| *self.failed.insert(Failed::from(limit)))
+        limit(&mut *self.budget).map_err(|failed| *self.failed.insert(failed))
     }
 
     /// Records a finding of `rule` about `subjects`, with their display paths from the same snapshot,

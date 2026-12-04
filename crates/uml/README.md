@@ -465,7 +465,7 @@ structural key of a result: role, metatype, parent key and the sorted, unique UU
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
-the resolver gives for the same model; the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
+the resolver gives for the same model (2 since merged results, AR-651); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
@@ -521,6 +521,26 @@ store's paths); an import cycle with no one stable answer fails the request as
 of a result. The import walk ticks the request's budget, so a cancel stops it too
 (`CandidatesError::Cancelled`).
 
+**A package's merged results** (AR-651). For a package that merges others, `resolve` keys its own
+scope by the merge contribution graph (`merge::contributions`, read through `Evaluation` over the
+request's budget): a receiving element and the merged elements it matches are one record of Local and
+Merged origin under the `LocalKey` of all their sources, and what only the merges bring (a merged
+element with no match, its members, a copied nested package's contents) a record of Merged origin at
+the receiving package's paths, with a contribution for each merged source and route, its package the
+merged package the route ends at, at any depth. A merge diamond's shared element is one record with
+a contribution by each route. An element reached by an import and a merge is one record with both
+origins; what a package both merges and imports is its own, the import adding nothing. The
+receiving package's ElementImports stay imports (T2), their targets not merged, and a merge of
+nothing brings nothing. The merged sources of a root result get `Provenance::carriers`, the merge
+edges, read with the import edges that carry the result's identity, and `sources` never walks an
+import edge after a merge edge, so a merged source pages only the routes it came by, each carrier
+edge a unit. A merged relationship is left to the relationship step, as the package's own are. What a merge brings is owned by
+the receiving package for its importers: `imports` admits a merged result (`contributions::received`)
+as it admits an authored member, its collisions and visibility included (public when one of its
+sources is, T5), so an importer of the
+receiving package sees the receiving package's result, at its path, by the import and then the merge.
+A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
+
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
 50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page
@@ -545,7 +565,7 @@ An `Evaluation` is made with the revision it reads (`Inspected`), which each of 
 carries, as every findings contributor's do. It spends each step's work from the request's
 `limits::Budget`; reaching the cap fails
 it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
-passes as one with nothing found. The merge findings join UML's findings source in a later step.
+passes as one with nothing found, and a cancelled request's budget fails it as `Failed::Cancelled`. The merge findings join UML's findings source in a later step.
 
 **Merge matching** (AR-614). `merge::matching` pairs a receiving package's elements with those of
 every package it merges (§12.2.3.4): one `Matched` result for each name and exact metaclass (a
@@ -591,7 +611,7 @@ or import without its target brings nothing; the same answer, findings and work 
 order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
-contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/effective.rs` (AR-650, imports): an imported Money at its owner's path with its route and attribute; two aliases of one identity, two names of one record; a chain C→B→A paging its whole route, a diamond keeping each edge once; a source paging only the edges that carry it; a private import carrying nothing onward; no route back to the package resolved; two routes to one identity, one record with both; two distinct Orders both findings, never records; the reversed order the same, a private import passing nothing on; a converging cycle and one without a stable answer failing whole; a cancel in the import pass. `tests/defaults.rs` (AR-575): each
+contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/effective.rs` (AR-650, imports): an imported Money at its owner's path with its route and attribute; two aliases of one identity, two names of one record; a chain C→B→A paging its whole route, a diamond keeping each edge once; a source paging only the edges that carry it; a private import carrying nothing onward; no route back to the package resolved; two routes to one identity, one record with both; two distinct Orders both findings, never records; the reversed order the same, a private import passing nothing on; a converging cycle and one without a stable answer failing whole; a cancel in the import pass. `tests/effective_merge.rs` (AR-651): P2 merging P1, its A one record of both A's with a and b and their provenance, what the merge alone brings merged, P1's A keeping a, an importer of P1 seeing the original and an importer of P2 P2's result by the import and then the merge, a private merged element not passed on; a merged element and another package's of one name both findings for their importer; a merged result public when one of its sources is; a package both merging and importing one element owning it; R with S and T the same for every insertion order; a merge diamond's shared element one record with both routes, paged at the carrier edges' cost, and one contribution for an importer of the diamond; a merged interface's operation merged and a merged dependency left out; a receiving ElementImport kept, its target not merged; paths from the store resolved after a live rename; a merged source paging only its own routes, never past a merge edge on an import; a merge of nothing bringing nothing; a cancel during the merge part. `tests/defaults.rs` (AR-575): each
 state of a package's default built by hand under fixed ids: bound to a diagram that is not the first
 made, none yet, missing, duplicate, a wrong-kind and a foreign target, a dead target read from
 rows (a dangling id refused as they are read), a profile; a store's problems in id order, the same

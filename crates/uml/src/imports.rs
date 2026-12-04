@@ -17,6 +17,11 @@
 //! admitted members with a public route of their own (UML-I2): a private import passes nothing on,
 //! and another, public, import does not change that.
 //!
+//! A package that receives merges owns what they bring too (UML 2.5.1 §12.2.3.3): each result a
+//! merged package contributes to is an owned member of it ([`crate::merge::contributions`]), by its
+//! first source, its own element or else the first merged one by UUID, and public when one of its
+//! sources is (T5), so its importers see what the merges made, admitted by the same rules.
+//!
 //! A package import offers what the imported package passes on, so its members come through
 //! routes of any length (design, "propagate removals downstream"). The imported packages are
 //! resolved first, each once, deepest first: what one excludes is never passed on, and the answer
@@ -37,8 +42,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Universe, Uuid, Value};
 
-use crate::effective::{RouteEdge, RouteKind};
+use crate::effective::{Inspected, RouteEdge, RouteKind};
 use crate::limits::{Budget, LimitReached, Stopped, depth};
+use crate::merge::Failed;
+use crate::merge::contributions::received;
+use crate::merge::matching::MatchingError;
 use crate::{VisibilityKind, element_import, named_element, namespace, package_import, packageable_element};
 
 /// Why a candidate is in its namespace; the first that holds decides its names and visibility.
@@ -83,13 +91,28 @@ pub struct Candidate {
 }
 
 /// Why the candidates could not be found: the request's work budget or depth ran out, the request
-/// was cancelled, or the store could not be read as its metamodel says. An import cycle is no
-/// reason: one without a stable answer leaves candidates unresolved ([`Members::unresolved`]).
+/// was cancelled, the store could not be read as its metamodel says, or a package's merges named an
+/// element it does not hold. An import cycle is no reason: one without a stable answer leaves
+/// candidates unresolved ([`Members::unresolved`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidatesError {
     Limit(LimitReached),
     Cancelled,
     Store(Invalid),
+    Unknown(Uuid),
+}
+
+impl From<MatchingError> for CandidatesError {
+    /// Reading a package's merges stopped (a limit reached, or cancelled), could not read the
+    /// store, or met an element it does not hold.
+    fn from(error: MatchingError) -> Self {
+        match error {
+            MatchingError::Failed(Failed::Limit(limit)) => CandidatesError::Limit(limit),
+            MatchingError::Failed(Failed::Cancelled) => CandidatesError::Cancelled,
+            MatchingError::Store(invalid) => CandidatesError::Store(invalid),
+            MatchingError::Unknown(uuid) => CandidatesError::Unknown(uuid),
+        }
+    }
 }
 
 impl From<LimitReached> for CandidatesError {
@@ -468,6 +491,7 @@ fn gathered<'a>(
         let class = store.class_of(member)?;
         found.insert(store.uuid(member)?, Gathered { class, origin: Origin::Owned, names, public: shown(store, member)?, routes: BTreeSet::new() });
     }
+    found.extend(merged_members(store, namespace, budget)?);
     for import in refs(store.list(namespace, namespace::ELEMENT_IMPORT)?) {
         budget.tick(1)?;
         // A stored import without its target is invalid and imports nothing; reporting it is the
@@ -489,6 +513,27 @@ fn gathered<'a>(
         }
     }
     Ok(found.into_iter().map(|(identity, g)| (g.class, candidate(identity, g))).collect())
+}
+
+/// What the merges `namespace` receives bring it as owned members: each result a merged package
+/// contributes to, by its first source, with its metaclass, its name, and public when one of its
+/// sources is (T5); none when it receives no merges. Reading the merges spends from `budget`, and
+/// each source's visibility a unit.
+fn merged_members(store: &Store, namespace: Obj, budget: &mut Budget) -> Result<Vec<(Uuid, Gathered)>, CandidatesError> {
+    // The graph's sources are not kept, so the revision they would be read at says nothing here.
+    let Some(graph) = received(store, namespace, &Inspected::Working { history: 0, revision: 0 }, budget)? else { return Ok(Vec::new()) };
+    let mut found = Vec::new();
+    for result in graph.matched.iter().filter(|result| result.parent == Some(0) && !result.merged.is_empty()) {
+        let mut public = false;
+        for &source in result.receiving.iter().chain(&result.merged) {
+            budget.tick(1)?;
+            public |= store.by_uuid(source).map_or(Ok(false), |source| shown(store, source))?;
+        }
+        let Some(&identity) = result.receiving.iter().chain(&result.merged).next() else { continue };
+        let names = result.name.iter().cloned().collect();
+        found.push((identity, Gathered { class: result.metatype, origin: Origin::Owned, names, public, routes: BTreeSet::new() }));
+    }
+    Ok(found)
 }
 
 /// Adds `route` and `names` to the candidate `identity` of metaclass `class` reached as `origin`,
