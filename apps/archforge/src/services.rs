@@ -266,6 +266,7 @@ fn picked(answer: Answer) -> Picked {
         Answer::Cancelled => Picked::Nothing,
         Answer::Unavailable(why) => unavailable(&why),
         Answer::Message(result) => unavailable(&format!("a folder pick answered as a message box ({result:?})")),
+        Answer::Saved { .. } => unavailable("a folder pick answered as a Save panel"),
     }
 }
 
@@ -531,7 +532,7 @@ mod tests {
         archforge_ui_egui::i18n::set_language("en");
         let woken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let wake = woken.clone();
-        let mut pickers = Pickers::new(std::sync::Arc::new(move || {
+        let mut pickers = Pickers::new(craft_dialogs::Wake::new(move || {
             wake.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }));
         let chosen = std::env::temp_dir();
@@ -588,6 +589,10 @@ mod tests {
         let Some(Request::File(dialog)) = shown.borrow().last().cloned() else { panic!("no file dialog shown") };
         assert_eq!(dialog.title.as_deref(), Some("Pin a folder"), "the newest pick shows");
         assert_eq!(answers.borrow().len(), 1, "one answer left for a pick never shown");
+
+        // A Save panel's answer is no folder: the picker says it could not open, as for a message box.
+        let saved = Answer::Saved { path: chosen.clone(), filter: None };
+        assert_eq!(picked(saved), Picked::Unavailable("No folder picker could open; Archforge's log says why.".into()));
     }
 
     /// A pick asked while a picker is on screen waits for it; withdrawn by the shell before that
@@ -604,7 +609,7 @@ mod tests {
 
         archforge_ui_egui::i18n::set_language("en");
         let chosen = std::env::temp_dir();
-        let mut pickers = Pickers::new(std::sync::Arc::new(|| {}));
+        let mut pickers = Pickers::new(craft_dialogs::Wake::none());
         let shown = Rc::new(RefCell::new(Vec::<Option<String>>::new()));
         let (seen, folder) = (shown.clone(), chosen.clone());
         pickers.dialogs.set_override(Some(Box::new(move |request: &Request| {
@@ -668,7 +673,7 @@ mod tests {
 
         archforge_ui_egui::i18n::set_language("en");
         let chosen = std::env::temp_dir();
-        let mut pickers = Pickers::new(std::sync::Arc::new(|| {}));
+        let mut pickers = Pickers::new(craft_dialogs::Wake::none());
         let shown = Rc::new(RefCell::new(Vec::<FileDialog>::new()));
         let (seen, folder) = (shown.clone(), chosen.clone());
         pickers.dialogs.set_override(Some(Box::new(move |request: &Request| {
@@ -712,7 +717,7 @@ mod tests {
 
         archforge_ui_egui::i18n::set_language("en");
         let chosen = std::env::temp_dir();
-        let mut pickers = Pickers::new(std::sync::Arc::new(|| {}));
+        let mut pickers = Pickers::new(craft_dialogs::Wake::none());
         let shown = Rc::new(Cell::new(0_usize));
         let (seen, folder) = (shown.clone(), chosen.clone());
         pickers.dialogs.set_override(Some(Box::new(move |_: &craft_dialogs::Request| {

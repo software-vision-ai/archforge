@@ -256,7 +256,7 @@ fn run() -> i32 {
                 let _ = projects.stop_orphans();
                 let agents = std::sync::Arc::new(agents::Agents::new(&settings, window.clone()));
                 let ctx = cc.egui_ctx.clone();
-                let pickers = services::Pickers::new(std::sync::Arc::new(move || ctx.request_repaint()));
+                let pickers = services::Pickers::new(craft_dialogs::Wake::new(move || ctx.request_repaint()));
                 let mut shell =
                     Shell::new(services::native(projects.clone(), agents.clone(), pickers.asks()), &archforge_notations::NOTATIONS, &SCREENS);
                 prefs::apply(&stored, &mut shell);
