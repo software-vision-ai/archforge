@@ -910,9 +910,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   (`"created"`). Every result keeps the fields above and adds `outcome` and `candidates`, each
   candidate with its `id`, `name` (empty), `receiving_package`, `merged_package` and its `detail`,
   the merge's stored `status`, as `uml_relationship_list` gives it. An `existing` that was removed or changed since, or never joined
-  the two, is refused under `existing`, naming the ids of those that join them now. The merge
-  commands take no diagram yet. Show it on a UML structure
-  diagram with `diagram_connect`, from the receiving package's node to the merged package's, or
+  the two, is refused under `existing`, naming the ids of those that join them now. To show the
+  merge on a diagram in the same call, add `diagram` with `source`, the id of the diagram's node
+  that shows the receiving package, and `target`, the node that shows the merged package, as for
+  an import. A merge added then gets its line there, and one Undo takes both back. One that joins
+  the two already and that the diagram shows is selected with nothing changed and no undo step
+  (`"selected"`), its line and its route as they are. One the diagram does not show gets its line
+  there and nothing else (`"appearanceAdded"`), as one undo step that takes back only the line,
+  the merge staying. With a diagram, each candidate also has `shown`, whether the diagram showed
+  it before the call. Nodes that do not show the receiving and the merged package in that order, a
+  node of another diagram, and `source` or `target` without `diagram` are refused as
+  `diagram_connect` refuses them, with nothing changed. Without `diagram`, nothing is drawn. A
+  line is no part of what the merge rules read, so `status`, `total` and `findings` are the same
+  with a diagram or without. Show a merge on a UML structure
+  diagram also with `diagram_connect`, from the receiving package's node to the merged package's, or
   with `diagram_connect_all`: a dashed line with an open arrow at the merged package, labelled
   «merge», never translated, and with no name. A diagram shows a merge once.
   `uml_package_merge_set` changes the merge `relationship` in place, keeping its id: its

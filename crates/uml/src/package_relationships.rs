@@ -36,7 +36,8 @@
 //! holding it in the old one's place, checked as a new merge is, the merge itself left out of the
 //! cycle it is checked for. A merge between two packages that one joins already is reused rather
 //! than repeated, matched as an import is ([`crate::matches`]), each candidate with its stored
-//! validation status ([`merge_status`]).
+//! validation status ([`merge_status`]). Given a diagram and two of its nodes, the merge new or
+//! reused gets its line there unless the diagram shows it already, as an import does (AR-870).
 //!
 //! A merge's answer lists the first page of its findings; every finding is listed by
 //! `uml.package-merge.findings` (AR-628), a page at a time, each page continued by the cursor the
@@ -733,6 +734,14 @@ fn merge_answer_with(store: &Store, (history, m): (u64, Obj), ends: (Obj, Obj), 
 /// candidate with its stored validation status ([`merge_status`]) as its detail; a choice that no longer joins the two is refused,
 /// naming those that do. Every result has `id`, null only while a choice is needed, its `outcome`
 /// and its `candidates`, as `uml.package-import.add`'s.
+///
+/// With a diagram and two of its nodes, `source` showing the receiving package and `target` the
+/// merged one, the merge is shown there too, as an import is (AR-870): a new one gets its line, in
+/// the same undo step; one reused that the diagram shows is selected with nothing changed
+/// (`selected`), and one it does not show gets its line and nothing else (`appearanceAdded`). Each
+/// candidate then says whether the diagram showed it (`shown`). Nodes that do not show the two
+/// packages are refused as `diagram.connect` refuses them, with nothing changed. A line is no part
+/// of what the merge rules read, so the answer's validation is the same with a diagram or without.
 fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let receiving = merge_end(ctx.doc, p, "receiving_package", End::Source)?;
@@ -745,16 +754,20 @@ fn package_merge_add(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some(refused) = merge_problem(ctx.doc, ends, None, "merged_package") {
         return Err(refused);
     }
-    // The merge commands take no diagram yet, so a merge new or reused gets no line here.
-    match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
+    let at = match crate::matches::reuse(ctx, Kind::PackageMerge, p, ends, ["receiving_package", "merged_package"])? {
         Reuse::Reused { relationship, outcome, candidate } => {
             let checked = kept_check(ctx, receiving, "merged_package")?;
             return merge_answer_with(ctx.doc, (ctx.revision().history, relationship), ends, &checked, outcome, vec![candidate]);
         }
         Reuse::Choice(candidates) => return Ok(json!({ "id": Json::Null, "outcome": "choiceRequired", "candidates": candidates })),
-        Reuse::New(_) => {}
-    }
+        Reuse::New(at) => at,
+    };
     let m = new_merge(ctx.doc, ends)?;
+    // The line's check needs the merge; a line refused fails the call, which the engine rolls
+    // back whole, the new merge with it. A line is no part of the model the merge rules read.
+    if let Some(at) = at {
+        archforge_diagram::commands::draw_line(&*ctx.view, ctx.doc, at, m)?;
+    }
     let checked = validated(ctx.doc, receiving, ctx.revision(), "merged_package")?;
     ctx.view.selection = vec![m];
     merge_answer_with(ctx.doc, (ctx.revision().history, m), ends, &checked, "created", Vec::new())
@@ -947,6 +960,9 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "receiving_package: string; the id of the package that merges, which holds the merge; a package of the model, never a classifier, a profile or UML's own library\n",
                 "merged_package: string; the id of the package it merges; a package of the model, never the receiving package itself, one that merges the receiving package directly or through other merges (merge.general.C1), one that holds it (C2) or one it holds (C3), however deep; another merge rule broken is answered in status and findings, never refused, but a check that reaches its limits is refused (ResourceLimit)\n",
                 "existing: string?; the id of the package merge to reuse among the candidates a call gave, one that merges the merged package into the receiving package; refused when it no longer does (removed or changed since), naming the ones that do; left out or null, a single merge that joins them already is reused, several give outcome choiceRequired, with nothing changed, and none adds one; each candidate's detail gives its status\n",
+                "diagram: string?; the id of a diagram to show the merge on as well, between the nodes source and target: a merge added gets its line there, in the same undo step; one reused that the diagram shows is selected with nothing changed (outcome selected), and one it does not show gets its line there and nothing else (outcome appearanceAdded); with it, each candidate has shown, whether the diagram showed it before the call; the merge's status and findings are the same with it or without; left out or null, no line is drawn\n",
+                "source: string?; with diagram, the id of the diagram's node that shows the receiving package; refused as diagram.connect refuses it, with nothing changed\n",
+                "target: string?; with diagram, the id of the diagram's node that shows the merged package; refused as diagram.connect refuses it, with nothing changed\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; refused when left out, null or not the revision the model is at"
             ),
             has_packages,
