@@ -3568,7 +3568,8 @@ fn agent_status(tc: &mut TestContext, egui: &egui::Context, n: &serde_json::Valu
 /// An agent's request for a package's effective contents (398-K1) is pending, never an empty
 /// success, until its job is published; then ready, with what it was resolved from, the receiving
 /// package's path, its counts and the handles of its first pages. Asked again by its number it is
-/// answered as it stands with no new job; a number the worker does not hold is expiredResult.
+/// answered as it stands with no new job; a number the worker does not hold is expiredResult. An
+/// id that is not a package's, a class's included, is refused under `package`.
 #[test]
 fn an_agents_effective_request_is_pending_until_it_is_ready() {
     use archforge_uml::effective::pages::{List, ResultCursor};
@@ -3608,8 +3609,12 @@ fn an_agents_effective_request_is_pending_until_it_is_ready() {
         let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, unknown).unwrap_err();
         assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult), "{}", refused.message);
     }
-    let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, serde_json::json!({ "package": "nope" })).unwrap_err();
-    assert_eq!(refused.key.as_deref(), Some("package"), "{}", refused.message);
+    let class = run(&mut tc, "uml.class.add", serde_json::json!({ "package": shop.to_string(), "name": "Order" })).unwrap()["id"].clone();
+    for not_a_package in [serde_json::json!({ "package": "nope" }), serde_json::json!({ "package": class })] {
+        let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, not_a_package).unwrap_err();
+        assert_eq!(refused.key.as_deref(), Some("package"), "{}", refused.message);
+    }
+    assert_eq!(jobs.run_all(), 0, "nothing started for them");
 }
 
 /// An agent's cancel stops a request pending and changes no model, revision or undo history: the
