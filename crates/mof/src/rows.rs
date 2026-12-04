@@ -12,9 +12,10 @@
 //! once before it is built.
 
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
-use crate::meta::{ClassId, DataKind, Property, TypeRef};
+use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef};
 use crate::schema::{Junction, Table};
 use crate::store::{Invalid, Obj, Store};
 use crate::{Uuid, Value};
@@ -221,39 +222,145 @@ pub fn restore(store: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Ju
         return Err(refused("the rows do not match the project's tables"));
     }
     check_nesting(store, rows, tables, junctions)?;
-    store.transaction(|st| build(st, rows, tables, junctions))
+    store.transaction(|st| build(st, rows, tables, junctions, &mut go_on).map_err(Halted::refusal))
 }
 
 /// Builds the objects of `rows` into `store`, which must hold nothing yet, and gives it back built.
 /// No undo log is kept, so a model of any size the read budgets let through opens: all of
 /// it or none comes from the store being given back only when everything was built, and dropped
 /// otherwise. The caller validates the result.
-pub fn restore_into_empty(mut store: Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<Store, Invalid> {
+pub fn restore_into_empty(store: Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<Store, Invalid> {
+    restore_into_empty_ticked(store, rows, tables, junctions, go_on).map_err(Halted::refusal)
+}
+
+/// [`restore_into_empty`], asking `tick` before each object is made and before its values are set,
+/// so a caller can stop it as it goes (a cancelled request): an error `tick` gives stops the
+/// restore, the store half built is dropped, and the error comes back as [`Halted::Stopped`].
+pub fn restore_into_empty_ticked<E>(
+    mut store: Store,
+    rows: &Rows,
+    tables: &[Table],
+    junctions: &[Junction],
+    mut tick: impl FnMut() -> Result<(), E>,
+) -> Result<Store, Halted<E>> {
     if store.live() != 0 {
-        return Err(Invalid::Internal("a model is built into an empty store only".into()));
+        return Err(Invalid::Internal("a model is built into an empty store only".into()).into());
     }
     if rows.tables.len() != tables.len() || rows.junctions.len() != junctions.len() {
-        return Err(refused("the rows do not match the project's tables"));
+        return Err(refused("the rows do not match the project's tables").into());
     }
     check_nesting(&store, rows, tables, junctions)?;
-    build(&mut store, rows, tables, junctions)?;
+    build(&mut store, rows, tables, junctions, &mut tick)?;
     Ok(store)
 }
 
-/// The objects of `rows`, their single values, then their lists, built into `st`.
-fn build(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<(), Invalid> {
+/// The tick of a restore nobody stops.
+fn go_on() -> Result<(), Infallible> {
+    Ok(())
+}
+
+/// Why a restore that can be stopped ([`restore_into_empty_ticked`]) gave back no store.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Halted<E> {
+    /// The rows were refused, as [`restore_into_empty`] refuses them.
+    Refused(Invalid),
+    /// The caller's tick stopped the restore with this error.
+    Stopped(E),
+}
+
+impl<E> From<Invalid> for Halted<E> {
+    /// The refusal, as what halted the restore.
+    fn from(refusal: Invalid) -> Halted<E> {
+        Halted::Refused(refusal)
+    }
+}
+
+impl Halted<Infallible> {
+    /// The refusal of a restore nobody could stop.
+    fn refusal(self) -> Invalid {
+        match self {
+            Halted::Refused(refusal) => refusal,
+            Halted::Stopped(never) => match never {},
+        }
+    }
+}
+
+/// What the rows of a store would hold, counted without building them ([`account`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Account {
+    /// The cells that refer to an object, single values and list values; a row's own id is none.
+    pub references: u64,
+    /// The bytes the rows would hold: every row, every cell and the length of every text.
+    pub bytes: u64,
+}
+
+impl Account {
+    /// Counts one cell holding `value` in a holder of `holder` bytes: a column's cell, or a list's
+    /// row with its cell.
+    fn add(&mut self, value: &Value, holder: usize) {
+        let text = if let Value::Str(t) = value { t.len() } else { 0 };
+        self.bytes = self.bytes.saturating_add(count(holder)).saturating_add(count(text));
+        self.references = self.references.saturating_add(u64::from(matches!(value, Value::Ref(_))));
+    }
+}
+
+/// `n` as a count, at most `u64::MAX`.
+fn count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// The reference edges and accounted bytes of the rows [`snapshot`] builds of `store` for `tables`
+/// and `junctions`, counted object by object without building a row: a table row is its `Vec` and
+/// its cells, a list's row its (owner, position, value) tuple, and a text adds its length. The walk
+/// stops after the first object that takes a count past its cap in `caps`, so the account it gives
+/// back holds a count past its cap exactly when the rows would. An object whose class has no table
+/// is left for [`snapshot`] to refuse.
+pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Account) -> Result<Account, Invalid> {
+    let table: HashMap<ClassId, &Table> = tables.iter().map(|t| (t.class, t)).collect();
+    let mut lists: HashMap<ClassId, Vec<PropId>> = HashMap::new();
+    for j in junctions {
+        lists.entry(j.class).or_default().push(j.prop);
+    }
+    let mut total = Account::default();
+    for o in store.alive() {
+        let class = store.class_of(o)?;
+        let Some(t) = table.get(&class) else { continue };
+        total.bytes = total.bytes.saturating_add(count(size_of::<Vec<Cell>>()));
+        for c in t.columns {
+            let value = match c.prop {
+                None => Value::Null,
+                Some(p) => store.get(o, p)?,
+            };
+            total.add(&value, size_of::<Cell>());
+        }
+        for p in lists.get(&class).map(Vec::as_slice).unwrap_or_default() {
+            for v in store.slice(o, *p)? {
+                total.add(v, size_of::<(Uuid, u32, Cell)>());
+            }
+        }
+        if total.references > caps.references || total.bytes > caps.bytes {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+/// The objects of `rows`, their single values, then their lists, built into `st`, asking `tick`
+/// before each object is made and before its values are set: an error it gives stops the build.
+fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction], tick: &mut dyn FnMut() -> Result<(), E>) -> Result<(), Halted<E>> {
     {
         let mut ids: HashMap<Uuid, Obj> = HashMap::new();
         for (table, table_rows) in tables.iter().zip(&rows.tables) {
             let id_column =
                 table.columns.iter().position(|c| c.prop.is_none()).ok_or_else(|| Invalid::Internal(format!("{} has no id column", table.name)))?;
             for row in table_rows {
+                tick().map_err(Halted::Stopped)?;
                 if row.len() != table.columns.len() {
-                    return Err(refused(format!("a row of {} has {} columns, not {}", table.name, row.len(), table.columns.len())));
+                    return Err(refused(format!("a row of {} has {} columns, not {}", table.name, row.len(), table.columns.len())).into());
                 }
-                let Some(Cell::Id(uuid)) = row.get(id_column) else { return Err(refused(format!("a row of {} has no id", table.name))) };
+                let Some(Cell::Id(uuid)) = row.get(id_column) else { return Err(refused(format!("a row of {} has no id", table.name)).into()) };
                 if ids.contains_key(uuid) {
-                    return Err(refused(format!("the id {uuid} is there twice")));
+                    return Err(refused(format!("the id {uuid} is there twice")).into());
                 }
                 let o = st.create_with_uuid(table.class, *uuid)?;
                 ids.insert(*uuid, o);
@@ -261,6 +368,7 @@ fn build(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) 
         }
         for (table, table_rows) in tables.iter().zip(&rows.tables) {
             for row in table_rows {
+                tick().map_err(Halted::Stopped)?;
                 let Some(Cell::Id(uuid)) = table.columns.iter().zip(row).find(|(c, _)| c.prop.is_none()).map(|(_, cell)| cell) else { continue };
                 let o = ids.get(uuid).copied().ok_or_else(|| Invalid::Internal("a created object went missing".into()))?;
                 for (column, cell) in table.columns.iter().zip(row) {
@@ -299,12 +407,12 @@ fn build(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) 
                 let mut order: Vec<Value> = if paired { Vec::with_capacity(items.len()) } else { Vec::new() };
                 for (k, (at, cell)) in items.iter().enumerate() {
                     if *at as usize != k {
-                        return Err(refused(format!("{} misses position {k} of a list", j.name)));
+                        return Err(refused(format!("{} misses position {k} of a list", j.name)).into());
                     }
                     let value = value_of(st, &prop, cell, &ids)?;
                     if prop.is_unique {
                         if !seen.insert(key(&value)) {
-                            return Err(refused(format!("{} holds a value twice in a list", j.name)));
+                            return Err(refused(format!("{} holds a value twice in a list", j.name)).into());
                         }
                         if paired {
                             order.push(value.clone());

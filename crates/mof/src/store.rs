@@ -356,6 +356,30 @@ impl Frozen {
     pub fn rows(&self, tables: &[crate::schema::Table], junctions: &[crate::schema::Junction]) -> R<crate::rows::Rows> {
         crate::rows::snapshot(&self.0, tables, junctions)
     }
+
+    /// The reference edges and accounted bytes of the rows [`Frozen::rows`] would build, counted
+    /// without building them and stopping once a count passes its cap, as [`crate::rows::account`]
+    /// does.
+    pub fn account(
+        &self,
+        tables: &[crate::schema::Table],
+        junctions: &[crate::schema::Junction],
+        caps: crate::rows::Account,
+    ) -> R<crate::rows::Account> {
+        crate::rows::account(&self.0, tables, junctions, caps)
+    }
+}
+
+#[cfg(feature = "testing")]
+thread_local! {
+    static FROZEN_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`Store::freeze`] has run on the calling thread, for tests that check a copy was
+/// never taken.
+#[cfg(feature = "testing")]
+pub fn frozen_here() -> u64 {
+    FROZEN_HERE.with(std::cell::Cell::get)
 }
 
 impl Store {
@@ -380,6 +404,8 @@ impl Store {
     /// property and builds no row: it copies the registry's arrays and each slab's objects, whose
     /// text is shared, not copied.
     pub fn freeze(&self) -> Frozen {
+        #[cfg(feature = "testing")]
+        FROZEN_HERE.with(|n| n.set(n.get().saturating_add(1)));
         Frozen(Store {
             universe: self.universe.clone(),
             slabs: self.slabs.duplicate(),
@@ -601,7 +627,7 @@ impl Store {
     }
 
     /// The stored list of `prop` on a live `obj`, borrowed; empty when there is none.
-    fn slice(&self, obj: Obj, prop: PropId) -> R<&[Value]> {
+    pub(crate) fn slice(&self, obj: Obj, prop: PropId) -> R<&[Value]> {
         Ok(self.reflect(obj)?.list(prop).unwrap_or(&[]))
     }
 
