@@ -57,7 +57,7 @@ pub(crate) fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> 
     let found: Vec<&str> = kept.found.iter().map(|f| f.found.as_str()).collect();
     let words = fmt(&tr("Invalid model · {found} Authored contents remain available."), &[("found", &found.join(" "))]);
     let listed: Vec<(String, Obj)> = kept.found.iter().flat_map(|f| &f.findings).take(LISTED).map(|f| (f.text.clone(), f.element)).collect();
-    let more = kept.found.iter().map(|f| f.total).sum::<usize>().saturating_sub(listed.len());
+    let more = kept.found.iter().fold(0usize, |n, f| n.saturating_add(f.total)).saturating_sub(listed.len());
     let paint = ui.painter().clone();
     let (band, text_start) = crate::workspace::band(&paint, r, (p.danger_tint, &icons::WARNING, p.danger));
     ux::text_mid(&paint, text_start, band.center().y, &words, types::UI, p.danger, room(band.right() - 12.0 - text_start));
