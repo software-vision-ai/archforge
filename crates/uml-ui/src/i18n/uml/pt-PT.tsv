@@ -539,6 +539,10 @@ str		Nothing is removed.	Nada é removido.
 str		The relationship stays as it is.	A relação fica como está.
 str		The members of {imported} become available in {importing}.	Os membros de {imported} passam a estar disponíveis em {importing}.
 str		{receiving} takes in the contents of {merged}.	{receiving} incorpora o conteúdo de {merged}.
+str		{client} depends on {supplier}.	{client} depende de {supplier}.
+str		The members of {imported} are no longer available in {importing} through this import.	Os membros de {imported} deixam de estar disponíveis em {importing} através desta importação.
+str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} deixa de passar os membros de {imported} aos pacotes que o importam.
+str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} deixa de incorporar o conteúdo de {merged}; nenhum membro de qualquer dos pacotes é eliminado.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Violações: {n} constatação das regras de fusão. A fusão é criada com ela.|Violações: {n} constatações das regras de fusão. A fusão é criada com elas.
 plural		Not fully verified: {n} merge rule finding.	Não totalmente verificado: {n} constatação das regras de fusão.|Não totalmente verificado: {n} constatações das regras de fusão.
 plural		The list is partial: {n} finding could not be read.	A lista está incompleta: não foi possível ler {n} constatação.|A lista está incompleta: não foi possível ler {n} constatações.

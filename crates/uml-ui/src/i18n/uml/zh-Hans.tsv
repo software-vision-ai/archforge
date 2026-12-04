@@ -539,6 +539,10 @@ str		Nothing is removed.	不会移除任何内容。
 str		The relationship stays as it is.	该关系保持不变。
 str		The members of {imported} become available in {importing}.	{imported} 的成员在 {importing} 中变为可用。
 str		{receiving} takes in the contents of {merged}.	{receiving} 纳入 {merged} 的内容。
+str		{client} depends on {supplier}.	{client} 依赖于 {supplier}。
+str		The members of {imported} are no longer available in {importing} through this import.	{imported} 的成员不再通过此导入在 {importing} 中可用。
+str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} 不再将 {imported} 的成员传递给导入它的包。
+str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} 不再纳入 {merged} 的内容；两个包的成员都不会被删除。
 plural		Violations: {n} merge rule finding. The merge is made with it.	违规：合并规则发现 {n} 项。合并将连同这些发现一起创建。
 plural		Not fully verified: {n} merge rule finding.	未完全验证：合并规则发现 {n} 项。
 plural		The list is partial: {n} finding could not be read.	列表不完整：有 {n} 项发现无法读取。

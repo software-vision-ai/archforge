@@ -284,12 +284,20 @@ screens! {
     /// importing and imported package by kind and owning path, its Visibility, Public, and the
     /// finding that names it, Shared's CurrencyConverter hidden by Sales's own (400-14).
     "workspace-package-import" => WorkspacePackageImport,
+    /// The same import under review to become a dependency from its Properties' Change kind: no
+    /// Visibility to choose, what the import stops doing, its availability and its passing on, and
+    /// its Visibility removed (402-N5).
+    "workspace-package-import-convert" => WorkspacePackageImportConvert,
     /// The sample class model with the packages Sales and Shared beside it, each holding a class
     /// Order with an attribute total, typed Integer in Sales and untyped in Shared, and Sales's merge
     /// of Shared selected: Properties names its receiving and merged package by kind and owning
     /// path, its validation, not fully verified with its two findings counted, and the findings,
     /// the totals' types and the merge rule that needs them (401-20).
     "workspace-package-merge" => WorkspacePackageMerge,
+    /// The same merge under review to become a public package import from its Properties' Change
+    /// kind: its Visibility chosen, what the import does and what the merge stops doing, no member
+    /// deleted (402-N5).
+    "workspace-package-merge-convert" => WorkspacePackageMergeConvert,
     /// The sample class model with four dependencies from Order to Customer, as a project of an
     /// earlier version may hold: places, whose line the diagram shows, audits and two without a
     /// name. Drawn again, the canvas lists each to choose one (402-J2).
@@ -528,14 +536,16 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
-    // The review opened once Properties shows the dependency, as Change kind opens it, the kind
-    // and visibility chosen as the user chooses them (402-N1), and a final visibility (402-N2).
-    if SURVIVOR.contains(&screen) || matches!(screen, Screen::WorkspaceDependencyConvert | Screen::WorkspaceDependencyConvertRefused) {
+    // The review opened once Properties shows the relationship, as Change kind opens it, the kind
+    // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
+    // (402-N2): an import becomes a dependency, the others a public import.
+    let converted = [Screen::WorkspaceDependencyConvert, Screen::WorkspaceDependencyConvertRefused, Screen::WorkspacePackageMergeConvert];
+    if SURVIVOR.contains(&screen) || converted.contains(&screen) || screen == Screen::WorkspacePackageImportConvert {
         let shell = harness.state_mut();
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
         let d = shell.session.as_ref().and_then(|s| s.view().selection.first().copied()).ok_or("nothing is selected")?;
         let mut review = uml_convert::Review::new(store.uuid(d).map_err(|e| e.to_string())?);
-        (review.target, review.visibility) = (Some(1), Some(0));
+        (review.target, review.visibility) = if screen == Screen::WorkspacePackageImportConvert { (Some(0), None) } else { (Some(1), Some(0)) };
         review.final_visibility = (screen == Screen::WorkspaceDependencyConvertSurvivorPublic).then_some(0);
         if let Some(uml) = uml_mut(testing::notation_states(shell)) {
             uml.convert = Some(review);
@@ -1108,12 +1118,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             sample_survivor(&mut shell, made)?;
         }
     }
-    if screen == Screen::WorkspacePackageImport {
+    if matches!(screen, Screen::WorkspacePackageImport | Screen::WorkspacePackageImportConvert) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_package_import(&mut shell)?;
     }
-    if screen == Screen::WorkspacePackageMerge {
+    if matches!(screen, Screen::WorkspacePackageMerge | Screen::WorkspacePackageMergeConvert) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_package_merge(&mut shell)?;

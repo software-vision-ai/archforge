@@ -1,12 +1,13 @@
 //! The conversion review (402-N1): Change kind in a dependency's Properties opens it over the
-//! window, behind a veil, as R5 draws it. A fixed header names the change (`Dependency → Package
-//! import`); under it the body scrolls: the kind it becomes, the two ends under the roles the new
-//! kind gives them, a Visibility for an import, never assumed, then what the change does and the
-//! fields it removes, or why it is refused, as `uml.relationship.convert.preview` reads them from
-//! the session for the choices made; the action footer stays at its foot. Choosing a kind or a
-//! visibility only reads the preview again, and Cancel conversion or Escape closes it, the model,
-//! its history and the selection as they were. A relationship gone, a version shown, or a selection
-//! moved on closes it too.
+//! window, behind a veil, as R5 draws it, and the same entry in a package import's or a package
+//! merge's (402-N5). A fixed header names the change (`Dependency → Package import`); under it the
+//! body scrolls: the kind it becomes, the two ends under the roles the new kind gives them, a
+//! Visibility for an import only, never assumed, then what the change does, with what the
+//! relationship stops doing as it is, and the fields it removes, or why it is refused, as
+//! `uml.relationship.convert.preview` reads them from the session for the choices made; the action
+//! footer stays at its foot. Choosing a kind or a visibility only reads the preview again, and
+//! Cancel conversion or Escape closes it, the model, its history and the selection as they were. A
+//! relationship gone, a version shown, or a selection moved on closes it too.
 //!
 //! Where relationships of the new kind join the ends already (402-N2, R7 and R8), the review asks
 //! which one to reuse when there are several, nothing chosen for the user, and shows the only one;
@@ -49,7 +50,8 @@ use archforge_shell_api::widgets;
 /// `.appearances`, `.references`, `.refusal`, `.undo`, `.apply-refusal`, `.refresh`, `.reason`
 /// (Apply's) or `.unchanged`, `.apply` and `.cancel`.
 pub const ID: &str = "workspace.properties.relationship.convert";
-/// Change kind in a dependency's Properties, which opens the review.
+/// Change kind in a dependency's Properties, which opens the review; an import's and a merge's is
+/// their Properties' stem with `.change-kind`.
 pub const OPEN_ID: &str = "workspace.properties.dependency.change-kind";
 
 /// The command the review reads, and the one Apply runs.
@@ -135,12 +137,13 @@ enum Said {
     Refused(String),
 }
 
-/// Change kind at `at` in the Properties of the relationship `id`, off while a version is shown;
-/// a click opens the review. Gives the y under it.
-pub(crate) fn entry(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, id: Uuid) -> f32 {
+/// Change kind at `at`, recorded as `control`, in the Properties of the relationship `id`: a
+/// dependency's, a package import's or a package merge's; off while a version is shown, a click
+/// opens the review. Gives the y under it.
+pub(crate) fn entry(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (at, control): (egui::Pos2, &str), id: Uuid) -> f32 {
     let live = !cx.looking_only;
     let off = (!live).then(|| archforge_shell_api::panels::off_words_cx(&cx.cx_ref()));
-    let (r, resp) = button_in(cx.registry, ui, p, OPEN_ID, at, &tr("Change kind"), Look::Secondary, live, off.as_deref());
+    let (r, resp) = button_in(cx.registry, ui, p, control, at, &tr("Change kind"), Look::Secondary, live, off.as_deref());
     if resp.clicked()
         && let Some(state) = uml_mut(cx.notation_states)
     {
@@ -341,11 +344,10 @@ fn apply(cx: &mut Ctx, review: &Review, body: &Json, done: String) {
 }
 
 /// What a change to `to` does, in sentences: what the new kind does between the ends `names`, or,
-/// reusing the relationship called `reuse[1]` in the place of the one called `reuse[0]`, that,
-/// with each of its values the preview `body` changes or keeps and, for an import, what its
-/// visibility does onward; and what the merge rules found ([`merge_findings`]). Only a dependency opens the review, so
-/// its fields are all it loses and it never becomes a dependency; what an import or a merge stops
-/// doing comes with Change kind on theirs (402-N5).
+/// reusing the relationship called `reuse[1]` in the place of the one called `reuse[0]`, that;
+/// what the relationship stops doing as it is ([`losses`]); each of the survivor's values the
+/// preview `body` changes or keeps and, for an import, what its visibility does onward; and what
+/// the merge rules found ([`merge_findings`]).
 pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<[&str; 2]>) -> Vec<String> {
     let mut out = match reuse {
         Some([original, survivor]) => vec![
@@ -355,8 +357,12 @@ pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<
         None if to == PACKAGE_MERGE => {
             vec![fmt(&tr("{receiving} takes in the contents of {merged}."), &[("receiving", names[0]), ("merged", names[1])])]
         }
-        None => vec![fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])])],
+        None if to == PACKAGE_IMPORT => {
+            vec![fmt(&tr("The members of {imported} become available in {importing}."), &[("imported", names[1]), ("importing", names[0])])]
+        }
+        None => vec![fmt(&tr("{client} depends on {supplier}."), &[("client", names[0]), ("supplier", names[1])])],
     };
+    out.extend(losses(names, body));
     let changed = |key: &str| body["changes"].as_array().into_iter().flatten().find(|c| c["field"] == key);
     for (key, existing) in reused_fields(body) {
         let (field, was) = (field_word(key), value_word(key, existing));
@@ -376,6 +382,31 @@ pub(crate) fn effects(to: ClassId, names: [&str; 2], body: &Json, reuse: Option<
     }
     out.extend(merge_findings(&body["validation"]));
     out
+}
+
+/// What the relationship between the ends `names` stops doing as it is, as the preview `body` lists
+/// it by code, in fixed sentences that name the two packages, never a list of members: an import's
+/// members no longer available, a public import's no longer passed on, a merge's contents no longer
+/// taken in, though no member is deleted; a loss it has no words for as the preview says it.
+fn losses(names: [&str; 2], body: &Json) -> Vec<String> {
+    let said = |loss: &Json| match loss["loss"].as_str() {
+        Some("importAvailability") => fmt(&tr("The members of {imported} are no longer available in {importing} through this import."), &args(names)),
+        Some("importReexport") => fmt(&tr("{importing} no longer passes the members of {imported} on to the packages that import it."), &args(names)),
+        Some("mergeContribution") => merge_lost(names),
+        _ => loss["said"].as_str().unwrap_or_default().to_string(),
+    };
+    body["losses"].as_array().into_iter().flatten().map(said).collect()
+}
+
+/// An import's ends `names` as its sentences take them.
+fn args(names: [&str; 2]) -> [(&'static str, &str); 2] {
+    [("importing", names[0]), ("imported", names[1])]
+}
+
+/// That the merge between the ends `names` no longer takes in the merged package's contents.
+#[rustfmt::skip]
+fn merge_lost(names: [&str; 2]) -> String {
+    fmt(&tr("{receiving} no longer takes in the contents of {merged}; no member of either package is deleted."), &[("receiving", names[0]), ("merged", names[1])])
 }
 
 /// What the merge rules found, as the preview's `validation` gives it (AR-871): its status with

@@ -681,20 +681,21 @@ told apart, an imported member hidden by one the package owns, or a member whose
 decided because the imports go round in a cycle.
 
 Select a package import, and **Properties** shows its **Importing package** and its **Imported
-package**, each by its kind and name with its path under it, as a dependency's ends read. Under
-them, **Visibility** says whether it is **Public**, a package import that passes the imported
-members on, or **Private**, a package access that keeps them to the importing package. Choose the
-other from its menu to change it, in one step you can undo; the heading of **Properties** and the
-line's keyword follow. If the change is refused, for example because the import was found held by a
-class in a file edited by hand, the reason shows under **Visibility** and nothing changes. Last come
-the problems that concern the import, such as a member it brings that the importing package's own
-member hides; click one to select the element it is about.
+package**, each by its kind and name with its path under it, as a dependency's ends read, and
+**Change kind** under them, which opens the review a dependency's does, described under *Moving a
+line's end*. Then **Visibility** says whether it is **Public**, a package import that passes the
+imported members on, or **Private**, a package access that keeps them to the importing package.
+Choose the other from its menu to change it, in one step you can undo; the heading of **Properties**
+and the line's keyword follow. If the change is refused, for example because the import was found
+held by a class in a file edited by hand, the reason shows under **Visibility** and nothing changes.
+Last come the problems that concern the import, such as a member it brings that the importing
+package's own member hides; click one to select the element it is about.
 
-<!-- picture: workspace-package-import light | Sales's import of Shared selected; Properties shows its Importing package Package · Sales and Imported package Package · Shared with their paths, Visibility Public, and under Problems · 1 that Shared's CurrencyConverter is hidden by Sales's own -->
+<!-- picture: workspace-package-import light | Sales's import of Shared selected; Properties shows its Importing package Package · Sales and Imported package Package · Shared with their paths, Change kind, Visibility Public, and under Problems · 1 that Shared's CurrencyConverter is hidden by Sales's own -->
 
 Select a package merge, and **Properties** shows its **Receiving package** and its **Merged
-package** the same way, each by its kind and name with its path under it. Under them, **Validation**
-says what UML's merge rules found, in words, never by colour alone: **No violations found in the
+package** the same way, each by its kind and name with its path under it, and **Change kind** under
+them, as an import has. Then **Validation** says what UML's merge rules found, in words, never by colour alone: **No violations found in the
 checked scope.**; **Not fully verified** or **Violations** with how many findings, such as *Not
 fully verified: 2 merge rule findings.*, a warning mark before it; violations without a finding when
 the merge closes a cycle of merges or one of its packages holds the other; or **Not checked** when
@@ -707,7 +708,7 @@ C6 could not be checked: total · total*; click one to select the element it is 
 findings badge the elements on the canvas and show under **Problems** in the receiving package's
 Properties, beside those of its imports.
 
-<!-- picture: workspace-package-merge light | Sales's merge of Shared selected; Properties shows its Receiving package Package · Sales and Merged package Package · Shared with their paths, Validation: Not fully verified: 2 merge rule findings. with a warning mark, and under Problems · 2 that rules C5 and C6 could not be checked -->
+<!-- picture: workspace-package-merge light | Sales's merge of Shared selected; Properties shows its Receiving package Package · Sales and Merged package Package · Shared with their paths, Change kind, Validation: Not fully verified: 2 merge rule findings. with a warning mark, and under Problems · 2 that rules C5 and C6 could not be checked -->
 
 A package and a classifier have a visibility within their owner too. Select one, and
 **Properties** shows its **Visibility**, under **Parent package** for a package and under **Name**
@@ -1425,6 +1426,20 @@ nothing is changed.
 
 <!-- picture: workspace-dependency-convert-stale light | The review of Pricing lookup after it was renamed while the review was open: Review needs updating, the model has changed since this conversion was reviewed, the Refresh conversion review button under it, and beside Cancel and the faded Apply that no changes have been made -->
 <!-- picture: workspace-dependency-convert-applied dark | The review applied: Properties shows Sales's import of Shared selected, and the message at the foot of the canvas says the existing relationship Sales → Shared was reused and Pricing lookup removed, with Undo -->
+
+A package import and a package merge change kind the same way: press **Change kind** under their
+two packages, and the same review opens, offering the two other kinds. **Visibility** is asked for
+only when the new kind is an import, so a merge that becomes an import gets one, and an import that
+becomes a dependency or a merge has none to choose. **Changes** then also says what the relationship
+stops doing: an import's members are no longer available in the importing package, and a public
+import no longer passes them on; a merge's receiving package no longer takes in the merged
+package's contents, and no member of either package is deleted. The import's visibility is listed
+under **Fields removed**. When the new kind is a merge, **Changes** lists what UML's merge rules find
+for it, and **Apply conversion** stays on: a merge rule never stops a conversion, and the findings
+show on the merge once it is made.
+
+<!-- picture: workspace-package-import-convert light | The review of Sales's public import of Shared, opened from its Properties: Package import → Dependency, the Client Sales and the Supplier Shared, no Visibility, under Changes that Sales depends on Shared, that the members of Shared are no longer available in Sales through this import and that Sales no longer passes them on, and under Fields removed its Visibility Public -->
+<!-- picture: workspace-package-merge-convert dark | The review of Sales's merge of Shared, opened from its Properties: Package merge → Package import, the Importing package Sales and the Imported package Shared, the Visibility Public, under Changes that the members of Shared become available in Sales and that Sales no longer takes in the contents of Shared, no member of either package deleted, and that nothing is removed -->
 
 ### What each line can join
 

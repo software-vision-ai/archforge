@@ -3321,6 +3321,131 @@ fn applying_a_conversion_that_reuses_an_import_selects_it_and_one_undo_restores_
     });
 }
 
+/// Whether the review's Apply is drawn on, filled, in `theme`.
+fn apply_on(h: &Harness<'static, Shell>, theme: ThemeKind) -> bool {
+    let (apply, live) = (rect_of(h, &format!("{CONVERT}.apply")), archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill);
+    rect_shapes(h).iter().any(|(r, fill, _)| *r == apply && *fill == egui::Color32::from(live))
+}
+
+/// Whether every text of `said` is painted, said with what is.
+fn all_painted(h: &Harness<'static, Shell>, said: &[&str]) -> Result<(), String> {
+    let shown = painted(h);
+    said.iter().find(|s| !shown.iter().any(|t| t == *s)).map_or(Ok(()), |s| Err(format!("{s} not in {shown:?}")))
+}
+
+/// Sales's public import of Shared changes kind from its Properties (402-N5), in light and dark:
+/// Change kind under its packages opens the same review, the kind and no Visibility to choose; as a
+/// merge, what the merge rules find, the two CurrencyConverters' rates unlike, is listed and Apply
+/// stays on; as a dependency, the dependency's
+/// sentence, what the import stops doing, its availability and, public, its passing on, and its
+/// Visibility removed, none of it written. Applied, the review closes, the dependency is selected
+/// and the toast names the change; one Undo restores the import exactly.
+#[test]
+fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_restores_it() {
+    in_both_appearances(|theme| {
+        let (mut h, [import, _, own]) = import_sample(theme, 420.0, "en");
+        // A rate in each CurrencyConverter, static in Sales's alone, which breaks a merge rule.
+        let theirs = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let other = |o: &archforge_mof::Obj| archforge_core::name_of(st, *o) == "CurrencyConverter" && st.uuid(*o).unwrap().to_string() != own;
+            st.uuid(st.alive().find(other).unwrap()).unwrap().to_string()
+        };
+        for (class, is_static) in [(own, true), (theirs, false)] {
+            let rate = serde_json::json!({ "class": class, "name": "rate", "type": "Integer", "static": is_static });
+            owning_path_made(&mut h, "uml.attribute.add", rate);
+        }
+        select_dependency(&mut h, &import);
+        let before = untouched(&h);
+        let at = rect_of(&h, &import_part("change-kind")).center();
+        click(&mut h, at);
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review opens");
+        all_painted(&h, &["Change relationship kind", "Package import", "Importing package", "Imported package"]).unwrap();
+        let lost = [
+            "The members of Shared are no longer available in Sales through this import.",
+            "Sales no longer passes the members of Shared on to the packages that import it.",
+            "Visibility: Public",
+        ];
+        // A merge: what its rules find, Apply on all the same.
+        pick_in_review(&mut h, "kind", 1);
+        all_painted(&h, &["Package import → Package merge", "Receiving package", "Merged package", "Sales takes in the contents of Shared."])
+            .unwrap();
+        all_painted(&h, &lost).unwrap();
+        let shown = painted(&h);
+        assert!(shown.iter().any(|t| t.starts_with("Violations: ")), "{theme:?}: the merge rules' findings listed: {shown:?}");
+        assert!(apply_on(&h, theme), "{theme:?}: a merge rule never blocks the conversion");
+        assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility for a merge");
+        // A dependency.
+        pick_in_review(&mut h, "kind", 0);
+        all_painted(&h, &["Package import → Dependency", "Client", "Supplier", "Sales depends on Shared."]).unwrap();
+        all_painted(&h, &lost).unwrap();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility for a dependency");
+        assert!(apply_on(&h, theme), "{theme:?}: Apply on");
+        assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
+        let rows = rows_now(&h);
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h), "{theme:?}: applied, the review closes");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let [d] = h.state().session.as_ref().unwrap().view().selection[..] else { panic!("{theme:?}: one result selected") };
+        assert_eq!(st.class_of(d).unwrap(), archforge_uml::DEPENDENCY, "{theme:?}: a new dependency");
+        assert!(held(&h, &import).is_none(), "{theme:?}: the import retired");
+        all_painted(&h, &["Changed Sales → Shared: Package import → Dependency."]).unwrap();
+        assert!(ids(&h).contains(&archforge_uml_ui::snapshot::uml_convert::OPEN_ID.to_string()), "{theme:?}: its Properties shown");
+        let at = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, at);
+        assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: one Undo restores the import");
+    });
+}
+
+/// Sales's merge of Shared changes kind from its Properties (402-N5), in light and dark: Change
+/// kind under its packages opens the same review; as a dependency, no Visibility, and what the
+/// merge stops doing, no member deleted, and nothing removed; as an import, the Visibility asked
+/// for, never assumed, Apply off until it is chosen; German says it in its words. Applied, the
+/// review closes, the private import is selected and the toast names the change; one Undo restores
+/// the merge exactly.
+#[test]
+fn a_merge_changes_kind_to_an_import_from_its_properties_with_its_visibility_chosen() {
+    in_both_appearances(|theme| {
+        let (mut h, [merge, ..]) = merge_sample(theme, 420.0, "en", "Integer");
+        let before = untouched(&h);
+        let at = rect_of(&h, &merge_part("change-kind")).center();
+        click(&mut h, at);
+        assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review opens");
+        all_painted(&h, &["Package merge", "Receiving package", "Merged package"]).unwrap();
+        let lost = "Sales no longer takes in the contents of Shared; no member of either package is deleted.";
+        pick_in_review(&mut h, "kind", 0);
+        all_painted(&h, &["Package merge → Dependency", "Sales depends on Shared.", lost, "Nothing is removed."]).unwrap();
+        assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility for a dependency");
+        pick_in_review(&mut h, "kind", 1);
+        all_painted(&h, &["Package merge → Package import", "Importing package", "Imported package"]).unwrap();
+        assert!(ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: an import's visibility asked for");
+        assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: never assumed");
+        assert!(!apply_on(&h, theme), "{theme:?}: Apply off until it is chosen");
+        pick_in_review(&mut h, "visibility", 1);
+        all_painted(&h, &["The members of Shared become available in Sales.", lost, "Nothing is removed."]).unwrap();
+        assert!(apply_on(&h, theme), "{theme:?}: Apply on");
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let german = "Sales übernimmt den Inhalt von Shared nicht mehr; kein Element der beiden Pakete wird gelöscht.";
+        all_painted(&h, &["Art der Beziehung ändern", german]).unwrap();
+        archforge_ui_egui::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        h.run();
+        assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
+        let rows = rows_now(&h);
+        press_apply(&mut h);
+        assert!(uml_review_closed(&h), "{theme:?}: applied, the review closes");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let [import] = h.state().session.as_ref().unwrap().view().selection[..] else { panic!("{theme:?}: one result selected") };
+        assert_eq!(st.class_of(import).unwrap(), archforge_uml::PACKAGE_IMPORT, "{theme:?}: a new import");
+        assert_eq!(archforge_uml::package_relationships::visibility_of(st, import), Some(archforge_uml::VisibilityKind::Private), "{theme:?}");
+        assert!(held(&h, &merge).is_none(), "{theme:?}: the merge retired");
+        all_painted(&h, &["Changed Sales → Shared: Package merge → Package import."]).unwrap();
+        let at = rect_of(&h, "workspace.toast.undo").center();
+        click(&mut h, at);
+        assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: one Undo restores the merge");
+    });
+}
+
 /// Pricing lookup renamed by an agent while its review is open (402-N3, R9), in light and dark:
 /// on that revision the review needs updating at once, said in place of the body, never the read
 /// preview beside the live model, with Refresh conversion review, Apply off and nothing written,

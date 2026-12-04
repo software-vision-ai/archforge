@@ -538,6 +538,10 @@ str		Nothing is removed.	Nothing is removed.
 str		The relationship stays as it is.	The relationship stays as it is.
 str		The members of {imported} become available in {importing}.	The members of {imported} become available in {importing}.
 str		{receiving} takes in the contents of {merged}.	{receiving} takes in the contents of {merged}.
+str		{client} depends on {supplier}.	{client} depends on {supplier}.
+str		The members of {imported} are no longer available in {importing} through this import.	The members of {imported} are no longer available in {importing} through this import.
+str		{importing} no longer passes the members of {imported} on to the packages that import it.	{importing} no longer passes the members of {imported} on to the packages that import it.
+str		{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.	{receiving} no longer takes in the contents of {merged}; no member of either package is deleted.
 plural		Violations: {n} merge rule finding. The merge is made with it.	Violations: {n} merge rule finding. The merge is made with it.|Violations: {n} merge rule findings. The merge is made with them.
 plural		Not fully verified: {n} merge rule finding.	Not fully verified: {n} merge rule finding.|Not fully verified: {n} merge rule findings.
 plural		The list is partial: {n} finding could not be read.	The list is partial: {n} finding could not be read.|The list is partial: {n} findings could not be read.

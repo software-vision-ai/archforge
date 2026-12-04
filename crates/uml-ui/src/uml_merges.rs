@@ -1,9 +1,10 @@
 //! A package merge's Properties (401-20): its receiving and its merged package, each by its kind
-//! and owning path, read only; its validation, the status the merge's status read answers with the
-//! count of its findings in words; why that read was refused, when it was; and every finding of the
-//! merge, listed through `uml.package-merge.findings`' pages, each selecting its source when
-//! clicked. A merge rule never stops an edit (owner, 2026-12-03): the panel lists violations and
-//! disables nothing. Both reads are kept for one state of the model, so a frame reads neither again.
+//! and owning path, read only; Change kind under them, which opens the conversion review (402-N5);
+//! its validation, the status the merge's status read answers with the count of its findings in
+//! words; why that read was refused, when it was; and every finding of the merge, listed through
+//! `uml.package-merge.findings`' pages, each selecting its source when clicked. A merge rule never
+//! stops an edit (owner, 2026-12-03): the panel lists violations and disables nothing. Both reads
+//! are kept for one state of the model, so a frame reads neither again.
 
 use std::sync::Arc;
 
@@ -19,8 +20,8 @@ use archforge_shell_api::i18n::{tr, trn};
 use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{PAD, path_field_cx, problems_list_cx, run_cx};
 
-/// The stem of a package merge's automation ids in Properties: `.receiving`, `.merged`, `.status`,
-/// `.refusal` and `.findings` (its rows `.findings.<i>`).
+/// The stem of a package merge's automation ids in Properties: `.receiving`, `.merged`,
+/// `.change-kind`, `.status`, `.refusal` and `.findings` (its rows `.findings.<i>`).
 pub const ID: &str = "workspace.properties.package-merge";
 
 /// The findings a merge's Properties ask for in one page of `uml.package-merge.findings`, the most
@@ -56,7 +57,8 @@ pub struct Listed {
     pub paths: Vec<String>,
 }
 
-/// The merge `o`'s panel at `y`: its two packages, its validation, a refused read and its findings.
+/// The merge `o`'s panel at `y`: its two packages, Change kind, its validation, a refused read and
+/// its findings.
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -70,7 +72,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         let field = path_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, &format!("{ID}.{key}"), &label, &kind, &parts);
         y = field.bottom() + 12.0;
     }
-    // 402-N5's Change kind goes here, under the packages, as on an import's.
+    y = crate::uml_convert::entry(cx, ui, p, (pos2(r.left() + PAD, y), &format!("{ID}.change-kind")), id);
     let read = validation(cx, id, receiving_id);
     y = status(cx, ui, p, (r.left() + PAD, width), y, &read);
     let found: Vec<(Option<Uuid>, String)> = match &*read {
