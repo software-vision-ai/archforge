@@ -5,12 +5,14 @@
 //! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, a merge check that reached its limits, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
-//! (`panels::said`, `engine_said`).
+//! (`panels::said`, `engine_said`). The stored merges that make a model invalid as stored are said
+//! in the same words, as findings the invalid-model banner lists (AR-632).
 
-use archforge_engine::{BindingFault, MergeViolation, Reason, ResourceLimit};
+use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, Reason, ResourceLimit};
+use archforge_mof::Store;
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
-use archforge_shell_api::notation_ui::NotationUi;
+use archforge_shell_api::notation_ui::{Invalid, NotationUi, Problem};
 
 /// A kind of UML element as a refusal names it, with its article where the language has one, as
 /// `archforge_uml`'s commands alone type it; none for another kind.
@@ -233,13 +235,60 @@ fn merge_said(violation: &MergeViolation) -> Option<String> {
         (MERGE_DESCENDANT, [_, _]) => tr("{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed."),
         _ => return None,
     };
+    route_said(&template, route, *omitted)
+}
+
+/// `template` said of the packages of `route`, by their paths, the receiving package first:
+/// `{route}` the whole route, saying how many packages a route too long leaves out (`omitted`)
+/// before its last, `{receiving}` and `{merged}` its first two.
+fn route_said(template: &str, route: &[Box<str>], omitted: usize) -> Option<String> {
     let mut hops: Vec<String> = route.iter().map(ToString::to_string).collect();
-    if *omitted > 0 {
-        let more = trn("… and {n} more package", "… and {n} more packages", u64::try_from(*omitted).ok()?);
+    if omitted > 0 {
+        let more = trn("… and {n} more package", "… and {n} more packages", u64::try_from(omitted).ok()?);
         hops.insert(hops.len().saturating_sub(1), more);
     }
     let (receiving, merged) = (route.first().map_or("", |p| &**p), route.get(1).map_or("", |p| &**p));
-    Some(fmt(&template, &[("route", &hops.join(" → ")), ("receiving", receiving), ("merged", merged)]))
+    Some(fmt(template, &[("route", &hops.join(" → ")), ("receiving", receiving), ("merged", merged)]))
+}
+
+/// What makes `store` invalid as stored now, for the invalid-model banner (AR-632): its stored
+/// merges that break a merge rule about their two packages alone, as the check a model is opened
+/// with finds them ([`archforge_uml::package_relationships::broken_stored`]), the first
+/// [`InvalidStoredModel::KEPT`] each on the merge itself in the user's words ([`stored_said`]),
+/// with what was found, a cycle of merges or a merge of nested packages, and how many in all; none
+/// when no merge breaks one. A merge that breaks only a rule about what its packages hold is not
+/// among them: its findings stay in Problems.
+pub(crate) fn invalid_stored(store: &Store) -> Option<Invalid> {
+    use archforge_uml::package_relationships::{MERGE_CYCLE, broken_stored};
+    let (broken, total) = broken_stored(store, InvalidStoredModel::KEPT);
+    if total == 0 {
+        return None;
+    }
+    let cycle = broken.iter().any(|(_, v)| v.rule == MERGE_CYCLE);
+    let nested = broken.iter().any(|(_, v)| v.rule != MERGE_CYCLE);
+    let found: Vec<String> = [(cycle, tr("Merge cycle found.")), (nested, tr("Merge of nested packages found."))]
+        .into_iter()
+        .filter_map(|(found, words)| found.then_some(words))
+        .collect();
+    let findings = broken.iter().filter_map(|(merge, v)| Some(Problem { element: *merge, text: stored_said(v)? })).collect();
+    Some(Invalid { found: found.join(" "), findings, total })
+}
+
+/// A stored merge that breaks a merge rule about its two packages alone, as the invalid-model
+/// banner lists it (AR-632), its packages by their paths, the receiving package first: a cycle of
+/// merges by its whole route, or a package that holds the other, with the way to resolve it; none
+/// for another rule, or a route that names not both.
+fn stored_said(violation: &MergeViolation) -> Option<String> {
+    use archforge_uml::package_relationships::{MERGE_ANCESTOR, MERGE_CYCLE, MERGE_DESCENDANT};
+    let MergeViolation { rule, route, omitted } = violation;
+    #[rustfmt::skip]
+    let template = match (*rule, &route[..]) {
+        (MERGE_CYCLE, _) => tr("Merge cycle: {route}. Remove one merge to resolve this finding."),
+        (MERGE_ANCESTOR, [_, _]) => tr("{receiving} merges {merged}, which holds it. Remove this merge to resolve this finding."),
+        (MERGE_DESCENDANT, [_, _]) => tr("{receiving} merges {merged}, which it holds. Remove this merge to resolve this finding."),
+        _ => return None,
+    };
+    route_said(&template, route, *omitted)
 }
 
 /// A merge check that reached one of its limits (AR-627), with the cap, which trying again reaches

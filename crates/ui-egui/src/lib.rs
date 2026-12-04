@@ -37,6 +37,7 @@ pub mod hold;
 pub mod home;
 pub mod home_search;
 pub mod i18n;
+mod invalid_model;
 mod kinds;
 mod leaving;
 pub mod markdown;
@@ -977,6 +978,9 @@ pub struct Shell {
     pub(crate) markdown: egui_commonmark::CommonMarkCache,
     /// The problems the rules find, by element, read once per frame while a session is open.
     pub problems: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>>,
+    /// What makes the open model invalid as stored, as the notations found it at a revision of a
+    /// session opened on such a model, for its banner (`invalid_model`).
+    pub(crate) invalid_model: Option<invalid_model::Kept>,
     /// Set by `request_quit`; the next frame closes the window.
     quit_requested: bool,
     /// The control channel's requests, from every opening of agent access.
@@ -1070,6 +1074,7 @@ impl Shell {
             notation_states: notation_ui::NotationStates::new(notation_uis),
             markdown: Default::default(),
             problems: Default::default(),
+            invalid_model: None,
             quit_requested: false,
             control: None,
             generation: control::SessionGeneration::default(),
@@ -2200,6 +2205,7 @@ impl Shell {
             self.notation_states.retain_valid(session.doc(), &self.canvas);
             self.problems = problems::by_element(self.notation_uis, session.doc(), session.token());
         }
+        invalid_model::refresh(self);
         // Quitting, by the menu or the window's close button, asks about unsaved projects first;
         // once each is answered the window closes through the normal path, so the exit hook runs.
         let closing_window = ctx.input(|i| i.viewport().close_requested());

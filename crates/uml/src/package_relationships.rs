@@ -50,7 +50,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use archforge_diagram::{KeptResult, ProjectView};
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, InvalidStoredModel, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
+use archforge_engine::{
+    CommandError, CommandSpec, Ctx, End, InvalidStoredModel, MergeViolation, Params, Reason, ResourceLimit, Revision, cmd, expected_revision,
+};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -571,17 +573,25 @@ impl Holding {
     }
 }
 
-/// What makes `store` an invalid stored model (AR-631): every stored merge that breaks a merge rule
-/// about its two packages alone, which no edit can make ([`crate::revalidation`]), as a project
-/// from an earlier version or edited by hand may hold: a merge in a cycle of merges (C1), or one
-/// between two packages of which either holds the other (C2, C3). The first
-/// [`InvalidStoredModel::KEPT`] of them, in the order of their ids, each as [`merge_problem`]
-/// refuses it with the merge itself left out, as [`merge_status`] reads it, with how many in all;
-/// none when no merge breaks one. A merge that joins no two packages is not checked, as its status
-/// is not. The cycles are found in one walk of the merges ([`components`]), and which package holds
-/// which in one walk of the packages and their owners ([`Holding`]); the rules about their content
-/// never mark a model.
+/// What makes `store` an invalid stored model (AR-631): the stored merges [`broken_stored`] finds,
+/// the first [`InvalidStoredModel::KEPT`] of them by the rules they break, with how many in all;
+/// none when no merge breaks one. The rules about their content never mark a model.
 pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
+    let (broken, total) = broken_stored(store, InvalidStoredModel::KEPT);
+    let violations = broken.into_iter().map(|(_, v)| v).collect();
+    (total > 0).then(|| Box::new(InvalidStoredModel { violations, total }))
+}
+
+/// Every stored merge that breaks a merge rule about its two packages alone, which no edit can make
+/// ([`crate::revalidation`]), as a project from an earlier version or edited by hand may hold: a
+/// merge in a cycle of merges (C1), or one between two packages of which either holds the other
+/// (C2, C3). The first `kept` of them, in the order of their ids, each with the rule it breaks as
+/// [`merge_problem`] refuses it with the merge itself left out, as [`merge_status`] reads it, and
+/// how many in all, so the invalid-model banner reaches each merge (AR-632) by the one check
+/// [`invalid_stored`] marks a model with. A merge that joins no two packages is not checked, as its
+/// status is not. The cycles are found in one walk of the merges ([`components`]), and which
+/// package holds which in one walk of the packages and their owners ([`Holding`]).
+pub fn broken_stored(store: &Store, kept: usize) -> (Vec<(Obj, MergeViolation)>, usize) {
     let merges = store.alive().filter(|m| store.class_of(*m).ok() == Some(PACKAGE_MERGE));
     let merges: Vec<(Obj, (Obj, Obj))> = merges.filter_map(|m| Some((m, crate::figures::ends(store, m)?))).collect();
     let mut edges: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
@@ -594,16 +604,12 @@ pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
     let holding = Holding::of(store, edges.keys().copied());
     let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || holding.nested(r, m));
     let mut broken: Vec<(Option<Uuid>, Obj, (Obj, Obj))> = broken.map(|(m, ends)| (store.uuid(m).ok(), m, ends)).collect();
-    if broken.is_empty() {
-        return None;
-    }
     broken.sort_unstable();
     let violation = |&(_, m, ends): &(Option<Uuid>, Obj, (Obj, Obj))| match merge_problem(store, ends, Some(m), "")?.reason? {
-        Reason::MergeViolation(v) => Some(*v),
+        Reason::MergeViolation(v) => Some((m, *v)),
         _ => None,
     };
-    let violations = broken.iter().take(InvalidStoredModel::KEPT).filter_map(violation).collect();
-    Some(Box::new(InvalidStoredModel { violations, total: broken.len() }))
+    (broken.iter().take(kept).filter_map(violation).collect(), broken.len())
 }
 
 /// The status of a merge whose rules about what its packages hold are not checked: not fully

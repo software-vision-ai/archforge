@@ -1,7 +1,8 @@
 //! Models with UML's elements: packages and classifiers added, named, moved, nested and deleted
 //! there, the delete dialog it asks with, its refusals and notices read out; a project from
 //! before the root package opened with its packages in one; and a project whose stored merges close
-//! a cycle marked an invalid stored model as it is opened, looked at or loaded.
+//! a cycle marked an invalid stored model as it is opened, looked at or loaded, its banner listing
+//! the merges until the cycle is gone.
 
 use super::*;
 
@@ -752,6 +753,71 @@ fn a_stored_cycle_of_merges_marks_the_session_opened_looked_at_or_loaded() {
     let page = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &params).unwrap();
     let rules: Vec<&Value> = page["result"]["findings"].as_array().unwrap_or_else(|| panic!("{page}")).iter().map(|f| &f["rule"]).collect();
     assert!(rules.contains(&&json!("merge.property.C1")), "{page}");
+}
+
+/// AR-632, in light and dark: a project whose stored merges close a cycle opens with the
+/// invalid-model banner, saying a merge cycle was found and that the authored contents remain, and
+/// a finding for each merge of the cycle by its route; a click on one, or Tab to it and Enter,
+/// selects its merge. In German it says so in German. Removing one merge of the cycle ends it, and
+/// the banner goes. A project whose merge breaks only a rule about what its packages hold shows no
+/// banner: that finding stays in Problems.
+#[test]
+fn a_stored_cycle_of_merges_shows_the_invalid_model_banner_until_a_merge_is_removed() {
+    let ([cycle, content, _], merge) = merge_projects();
+    let banner = "workspace.invalid-model.banner";
+    let finding = |n: usize| format!("workspace.invalid-model.finding.{n}");
+    let focused = |h: &Harness<'static, Shell>| {
+        let id = h.ctx.memory(|m| m.focused())?;
+        h.state().widgets().iter().find(|w| archforge_ui_egui::widgets::egui_id(&w.id) == id).map(|w| w.id.clone())
+    };
+    let selected = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok().map(|u| u.to_string())).collect::<Vec<_>>()
+    };
+    let route = |a: &str, b: &str| format!("Commerce platform::{a} → Commerce platform::{b} → Commerce platform::{a}");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(content.clone()), ..commerce() }), None);
+        h.state_mut().state.theme = theme;
+        h.run();
+        assert!(!ids(&h).iter().any(|i| i == banner), "{theme:?}: a rule about what the packages hold raises no banner");
+        let (mut h, _) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(cycle.clone()), ..commerce() }), None);
+        h.state_mut().state.theme = theme;
+        h.run();
+        assert!(ids(&h).iter().any(|i| i == banner), "{theme:?}: {:?}", ids(&h));
+        assert!(painted_has(&h, "Invalid model · Merge cycle found. Authored contents remain available."), "{theme:?}: {:?}", painted(&h));
+        for (a, b) in [("Sales", "Shared"), ("Shared", "Sales")] {
+            let said = format!("Merge cycle: {}. Remove one merge to resolve this finding.", route(a, b));
+            assert!(painted_has(&h, &said), "{theme:?}: {said} in {:?}", painted(&h));
+        }
+        let back = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let merges = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE_MERGE));
+            merges.filter_map(|o| st.uuid(o).ok().map(|u| u.to_string())).find(|u| *u != merge).unwrap()
+        };
+        let at = rect_of(&h, &finding(1)).center();
+        click(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(&back), "{theme:?}: the second finding goes to the merge back");
+        let mut tabs = 0;
+        while focused(&h).as_deref() != Some(finding(0).as_str()) && tabs < 120 {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+        }
+        assert_eq!(focused(&h), Some(finding(0)), "{theme:?}: Tab reaches the first finding");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(selected(&h), std::slice::from_ref(&merge), "{theme:?}: Enter goes to Sales's merge");
+        archforge_ui_egui::i18n::set_language("de");
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let german = "Ungültiges Modell · Kreis von Verschmelzungen gefunden. Die erstellten Inhalte bleiben verfügbar.";
+        assert!(painted_has(&h, german), "{theme:?}: {:?}", painted(&h));
+        let said = format!("Kreis von Verschmelzungen: {}. Entfernen Sie eine Verschmelzung, um diesen Befund zu beheben.", route("Sales", "Shared"));
+        assert!(painted_has(&h, &said), "{theme:?}: {:?}", painted(&h));
+        archforge_ui_egui::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [back] })).unwrap();
+        h.run();
+        assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.invalid-model.")), "{theme:?}: the cycle is gone, and the banner with it");
+    }
 }
 
 /// Nested classifiers (AR-132, design page 08, D1 to D4), in light and dark: a right click on

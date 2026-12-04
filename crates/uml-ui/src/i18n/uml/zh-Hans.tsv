@@ -61,6 +61,11 @@ str		The chosen relationship does not join these two elements, or no longer does
 str		The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.	所选的关系未连接这两个元素，或已不再连接，目前也没有任何关系连接它们。未做任何更改。
 str		This merge would close a cycle of merges: {route}. A package never merges itself, directly or through others. Nothing was changed.	此合并会形成合并循环：{route}。包永远不会合并自身，无论是直接还是通过其他包。未做任何更改。
 plural		… and {n} more package	… 另外 {n} 个包
+str		Merge cycle found.	发现合并循环。
+str		Merge of nested packages found.	发现嵌套包的合并。
+str		Merge cycle: {route}. Remove one merge to resolve this finding.	合并循环：{route}。删除其中一个合并即可解决此发现。
+str		{receiving} merges {merged}, which holds it. Remove this merge to resolve this finding.	{receiving} 合并了包含它的 {merged}。删除此合并即可解决此发现。
+str		{receiving} merges {merged}, which it holds. Remove this merge to resolve this finding.	{receiving} 合并了它所包含的 {merged}。删除此合并即可解决此发现。
 str		{merged} holds {receiving}, and a package cannot merge a package that holds it. Choose a package that does not hold {receiving}. Nothing was changed.	{merged} 包含 {receiving}，而包不能合并包含它的包。请选择不包含 {receiving} 的包。未做任何更改。
 str		{receiving} holds {merged}, and a package cannot merge a package it holds. Choose a package outside {receiving}. Nothing was changed.	{receiving} 包含 {merged}，而包不能合并它所包含的包。请选择 {receiving} 之外的包。未做任何更改。
 str		The package merge rules could not all be checked: what they read is nested more than {cap} levels deep. Nothing is stored unchecked, and trying again reaches the same limit. Nothing was changed.	无法检查全部包合并规则：它们读取的内容嵌套超过 {cap} 层。未经检查的内容不会被保存，重试也会达到同样的上限。未做任何更改。

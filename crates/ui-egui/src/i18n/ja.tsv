@@ -1003,6 +1003,8 @@ str		Viewing an earlier version · Read only	以前のバージョンを表示�
 str		Back to current work	現在の作業に戻る
 str		Back to current work to chat	チャットするには現在の作業に戻ってください
 str		Viewing the version of {date} · Read only	{date} のバージョンを表示中 · 読み取り専用
+str		Invalid model · {found} Authored contents remain available.	無効なモデル · {found} 作成した内容はそのまま利用できます。
+plural		… and {n} more finding	… 他 {n} 件の指摘
 str		Older version	古いバージョン
 str		Newer version	新しいバージョン
 str		No older version	これより古いバージョンはありません

@@ -10170,6 +10170,100 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
     assert_eq!(sketch_calls(), ["place class", "connect inherit Customer Party", "connect to new inherit", "rename Person", "open Some(0)"]);
 }
 
+/// AR-632, on the fake notation in both appearances: a session not marked invalid as stored shows
+/// no banner, even over a model its notation would find broken, and is never asked. Marked, it
+/// shows the banner with what the notation found and its findings, asked once a revision, never
+/// once a frame, and again in a language chosen; a click on a finding, or Tab to it and Enter,
+/// selects the element it comes from. Past three findings it says how many more there are; each
+/// finding put right leaves the list, and the banner goes with the last. In German the banner says
+/// its own words in German.
+#[test]
+fn a_model_invalid_as_stored_shows_its_banner_with_findings_that_go_to_their_elements() {
+    use crate::invalid_model::BANNER;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ..) = sketch_harness();
+        h.state_mut().state.theme = theme;
+        let class = |h: &Harness<'static, Shell>, name: &str| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let o = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(st, *o) == name);
+            st.uuid(o.unwrap()).unwrap()
+        };
+        let rename = |h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, name: &str| {
+            let p = serde_json::json!({ "class": id.to_string(), "name": name });
+            h.state_mut().session.as_mut().unwrap().execute("sketch.class.rename", &p).unwrap();
+            h.run();
+        };
+        let selected = |h: &Harness<'static, Shell>| {
+            let s = h.state().session.as_ref().unwrap();
+            s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect::<Vec<_>>()
+        };
+        let customer = class(&h, "Customer");
+        rename(&mut h, customer, "Broken Customer");
+        SKETCH_INVALID_ASKED.with(|n| n.set(0));
+        h.run();
+        assert!(!ids(&h).iter().any(|i| i == BANNER), "{theme:?}: a session not marked shows no banner");
+        assert_eq!(SKETCH_INVALID_ASKED.with(std::cell::Cell::get), 0, "{theme:?}: nor asks");
+        let why = archforge_engine::InvalidStoredModel { violations: Box::default(), total: 1 };
+        h.state_mut().session.as_mut().unwrap().mark_invalid(archforge_engine::Reason::InvalidStoredModel(Box::new(why)));
+        h.run();
+        h.run();
+        assert_eq!(SKETCH_INVALID_ASKED.with(std::cell::Cell::get), 1, "{theme:?}: asked once for the revision");
+        assert!(ids(&h).iter().any(|i| i == BANNER), "{theme:?}: {:?}", ids(&h));
+        assert!(painted_has(&h, "Invalid model · A broken class found. Authored contents remain available."), "{theme:?}: {:?}", painted(&h));
+        assert!(painted_has(&h, "Broken Customer breaks a stored rule."), "{theme:?}");
+        assert!(!painted(&h).iter().any(|t| t.starts_with("… and")), "{theme:?}: one finding, none more");
+        let at = rect_of(&h, "workspace.invalid-model.finding.0").center();
+        click(&mut h, at);
+        assert_eq!(selected(&h), [customer], "{theme:?}: the click goes to the class");
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+        h.run();
+        let mut tabs = 0;
+        while focused(&h).as_deref() != Some("workspace.invalid-model.finding.0") && tabs < 80 {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+        }
+        assert_eq!(focused(&h).as_deref(), Some("workspace.invalid-model.finding.0"), "{theme:?}: Tab reaches the finding");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert_eq!(selected(&h), [customer], "{theme:?}: Enter goes to the class");
+        let party = class(&h, "Party");
+        rename(&mut h, party, "Broken Party");
+        let pkg = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let o = st.by_uuid(customer).unwrap();
+            st.uuid(st.container(o).unwrap().unwrap().0).unwrap()
+        };
+        for name in ["Broken A", "Broken B"] {
+            let p = serde_json::json!({ "package": pkg.to_string(), "name": name });
+            h.state_mut().session.as_mut().unwrap().execute("sketch.class.add", &p).unwrap();
+        }
+        h.run();
+        for n in 0..3 {
+            assert!(ids(&h).iter().any(|i| *i == format!("workspace.invalid-model.finding.{n}")), "{theme:?}: finding {n}");
+        }
+        assert!(!ids(&h).iter().any(|i| i == "workspace.invalid-model.finding.3"), "{theme:?}: three listed");
+        assert!(painted_has(&h, "… and 1 more finding"), "{theme:?}: {:?}", painted(&h));
+        let asked = SKETCH_INVALID_ASKED.with(std::cell::Cell::get);
+        crate::i18n::set_language("de");
+        h.state_mut().state.language = "de".into();
+        h.run();
+        assert_eq!(SKETCH_INVALID_ASKED.with(std::cell::Cell::get), asked + 1, "{theme:?}: asked again in the language chosen");
+        assert!(painted_has(&h, "Ungültiges Modell · A broken class found. Die erstellten Inhalte bleiben verfügbar."), "{:?}", painted(&h));
+        assert!(painted_has(&h, "… und 1 weiterer Befund"), "{:?}", painted(&h));
+        crate::i18n::set_language("en");
+        h.state_mut().state.language = "en".into();
+        h.run();
+        for name in ["Broken A", "Broken B", "Broken Party"] {
+            let id = class(&h, name);
+            rename(&mut h, id, &name.replace("Broken ", "Mended "));
+        }
+        assert!(painted_has(&h, "Broken Customer breaks a stored rule.") && ids(&h).iter().any(|i| i == BANNER), "{theme:?}: one left");
+        assert!(!ids(&h).iter().any(|i| i == "workspace.invalid-model.finding.1"), "{theme:?}: the mended leave the list");
+        rename(&mut h, customer, "Customer");
+        assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.invalid-model.")), "{theme:?}: the banner goes with the last");
+    }
+}
+
 /// The canvas's Delete and chords on the selection are asked of every notation the shell knows,
 /// the sketch's after the worded notation's: on an element the sketch holds, selected alone, Delete
 /// and K are the sketch's, and nothing is removed; on Party, Delete goes on to the shared removals.
@@ -11566,6 +11660,15 @@ fn sketch_classes(store: &archforge_mof::Store, pkg: archforge_mof::Obj) -> Vec<
 /// The name of an element whose Delete and K the sketch takes on the canvas itself.
 const SKETCH_HELD: &str = "Held by the sketch";
 
+/// The start of the name of a class the sketch finds broken as stored, as no edit could leave it
+/// ([`NotationUi::invalid_stored`](crate::notation_ui::NotationUi::invalid_stored)).
+const SKETCH_BROKEN: &str = "Broken";
+
+thread_local! {
+    /// How often the sketch was asked what its model breaks as stored, on this thread.
+    static SKETCH_INVALID_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The name of a class the sketch hands up to its package when it is removed, as a nested package
 /// hands what it holds up in a notation that does.
 const SKETCH_HANDS_UP: &str = "Hands up";
@@ -11856,6 +11959,18 @@ impl crate::notation_ui::NotationUi for SketchUi {
     /// A class held over the package it is in already: a drop there is refused.
     fn drop_refused(&self, store: &archforge_mof::Store, dragged: archforge_mof::Obj, target: archforge_mof::Obj) -> bool {
         store.container(dragged).ok().flatten().is_some_and(|(owner, _)| owner == target)
+    }
+    /// Every class whose name starts with [`SKETCH_BROKEN`] breaks a stored rule, each a finding
+    /// on the class itself; counted, so a test sees how often it was asked.
+    fn invalid_stored(&self, store: &archforge_mof::Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
+        SKETCH_INVALID_ASKED.with(|n| n.set(n.get() + 1));
+        let broken = store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_mof::toy::CLASS));
+        let findings: Vec<crate::problems::Problem> = broken
+            .filter(|o| archforge_core::name_of(store, *o).starts_with(SKETCH_BROKEN))
+            .map(|element| crate::problems::Problem { element, text: format!("{} breaks a stored rule.", archforge_core::name_of(store, element)) })
+            .collect();
+        let total = findings.len();
+        (total > 0).then(|| archforge_shell_api::notation_ui::Invalid { found: "A broken class found.".into(), findings, total })
     }
     /// An attribute's problems are held by its class, so Properties on the attribute shows them.
     fn problem_holder(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> archforge_mof::Obj {
@@ -12421,7 +12536,8 @@ fn words_asked(method: &'static str) {
 /// command that is off and of a kind, how Chat counts a table, whether a command may leave its
 /// element unnamed, whether it takes Properties in place or the canvas's keys, its catalogues and
 /// the classes it makes, what it draws over the canvas, its repair as a project opens, its own
-/// state, its problems, and that the selection moved. The worded notation is asked nothing else
+/// state, its problems, what its model breaks as stored while the session was opened on a model
+/// invalid as stored, and that the selection moved. The worded notation is asked nothing else
 /// while the sketch's elements are shown: the rest is asked of an element's own notation.
 const EVERY_NOTATION_ASKS: &[&str] = &[
     "a_kind",
@@ -12432,6 +12548,7 @@ const EVERY_NOTATION_ASKS: &[&str] = &[
     "chat_kind",
     "created_classes",
     "disabled",
+    "invalid_stored",
     "is_top",
     "may_be_unnamed",
     "new_state",
@@ -12605,6 +12722,11 @@ impl crate::notation_ui::NotationUi for WordsUi {
         _: &mut Vec<archforge_shell_api::notation_ui::Problem>,
     ) {
         words_asked("problems");
+    }
+    /// Finds nothing broken as stored, as it holds no element.
+    fn invalid_stored(&self, _: &archforge_mof::Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
+        words_asked("invalid_stored");
+        None
     }
     /// The model's root holds every problem.
     fn problem_holder(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> archforge_mof::Obj {
