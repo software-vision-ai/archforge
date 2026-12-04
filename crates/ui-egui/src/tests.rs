@@ -1944,6 +1944,8 @@ fn an_agent_can_read_a_version_and_change_nothing_until_it_goes_back() {
         ("engine.commands", serde_json::json!({})),
         ("engine.describe", serde_json::json!({ "command": "sketch.package.add" })),
         ("ui.inspect", serde_json::json!({})),
+        // A notation's method only reads.
+        ("sketch.job.request", serde_json::json!({})),
     ] {
         let request = accepted(&h, method, params, false);
         assert!(crate::control::answer_request(h.state_mut(), &request).is_ok(), "{method}");
@@ -2005,6 +2007,81 @@ fn a_request_accepted_before_a_change_of_session_runs_on_neither() {
     let work = revision(&h);
     assert!(from_another_session(crate::control::answer_request(h.state_mut(), &while_viewing)));
     assert_eq!(revision(&h), work);
+}
+
+/// What the control channel answers `method` with `params`, sent on a token that may only read
+/// (`read_only`) or may change.
+fn agent_call(h: &mut Harness<'static, Shell>, method: &str, params: serde_json::Value, read_only: bool) -> Result<serde_json::Value, String> {
+    let request = accepted(h, method, params, read_only);
+    crate::control::answer_request(h.state_mut(), &request)
+}
+
+/// How the sketch's job stands in its own state, read without a call.
+fn sketch_job(h: &Harness<'static, Shell>) -> Option<&'static str> {
+    h.state().notation_states.own::<SketchState>().unwrap().job.as_ref().map(|j| j.state)
+}
+
+/// A notation's control method goes through the agent hook (ADR 0006): its job is pending, never
+/// an empty success, then ready once done; another is cancelled; and one left alone is past its
+/// deadline by input time with no input event and no call, each frame handing the hook its turn.
+/// A job replaced is expired.
+#[test]
+fn a_notations_method_goes_pending_ready_cancelled_and_past_its_deadline_through_the_hook() {
+    let (mut h, ..) = sketch_harness();
+    let status = |h: &mut Harness<'static, Shell>, n: u64| agent_call(h, "sketch.job.status", serde_json::json!({ "request": n }), false);
+    let first = agent_call(&mut h, "sketch.job.request", serde_json::json!({}), false).unwrap();
+    assert_eq!(first["state"], "pending");
+    assert_eq!(status(&mut h, 1).unwrap()["state"], "pending", "pending until done");
+    h.state_mut().notation_states.own_mut::<SketchState>().unwrap().job.as_mut().unwrap().done = true;
+    h.step();
+    assert_eq!(sketch_job(&h), Some("ready"), "the frame looked after it");
+    assert_eq!(status(&mut h, 1).unwrap()["state"], "ready");
+
+    assert_eq!(agent_call(&mut h, "sketch.job.request", serde_json::json!({}), true).unwrap()["request"], 2, "a read-only token may ask");
+    assert_eq!(agent_call(&mut h, "sketch.job.cancel", serde_json::json!({ "request": 2 }), true).unwrap()["state"], "cancelled");
+    assert_eq!(status(&mut h, 2).unwrap()["state"], "cancelled");
+    assert!(status(&mut h, 1).unwrap_err().starts_with("expiredResult: "), "the job replaced");
+
+    agent_call(&mut h, "sketch.job.request", serde_json::json!({}), false).unwrap();
+    let start = h.ctx.input(|i| i.time);
+    // Frames at the input times given, with no input event.
+    let frames_until = |h: &mut Harness<'static, Shell>, seconds: f64| {
+        for tenth in 1..=(seconds * 10.0) as u32 {
+            h.input_mut().time = Some(start + f64::from(tenth) / 10.0);
+            h.step();
+        }
+    };
+    frames_until(&mut h, 1.0);
+    assert_eq!(sketch_job(&h), Some("pending"), "a second of input time");
+    frames_until(&mut h, 2.5);
+    assert_eq!(sketch_job(&h), Some("deadlineExceeded"), "past two seconds, with no input event and no call");
+    assert_eq!(status(&mut h, 3).unwrap()["state"], "deadlineExceeded");
+}
+
+/// A notation's method only reads: a read-only token and the hold let it run, and so does a
+/// version in view; a request from an earlier session generation is refused; a parameter key the
+/// method list does not give is refused naming those it gives, and so is a value of another type;
+/// an unknown method's refusal names the notations' methods beside the shell's.
+#[test]
+fn a_notations_method_passes_the_shells_checks_as_a_read() {
+    crate::i18n::set_language("en");
+    let (mut h, ..) = sketch_harness();
+    let earlier = accepted(&h, "sketch.job.request", serde_json::json!({}), true);
+    h.state_mut().begin_hold().unwrap();
+    assert!(agent_call(&mut h, "sketch.job.request", serde_json::json!({}), true).is_ok(), "held, read-only");
+    h.state_mut().end_hold();
+    let refused = agent_call(&mut h, "sketch.job.status", serde_json::json!({ "request": 1, "page": 2 }), false).unwrap_err();
+    assert_eq!(refused, "sketch.job.status has no parameter \"page\"; it takes request");
+    let refused = agent_call(&mut h, "sketch.job.status", serde_json::json!({ "request": "one" }), false).unwrap_err();
+    assert!(refused.contains("\"request\" must be of type integer"), "{refused}");
+    let refused = agent_call(&mut h, "sketch.job.request", serde_json::json!({ "package": "x" }), false).unwrap_err();
+    assert_eq!(refused, "sketch.job.request takes no parameters, not \"package\"");
+    let refused = agent_call(&mut h, "sketch.job.stop", serde_json::json!({}), false).unwrap_err();
+    assert!(refused.contains("engine.commands") && refused.contains("sketch.job.request, sketch.job.status, sketch.job.cancel"), "{refused}");
+    h.state_mut().session_replaced();
+    let refused = crate::control::answer_request(h.state_mut(), &earlier).unwrap_err();
+    assert!(refused.starts_with("changed: "), "{refused}");
+    assert_eq!(h.state().notation_states.own::<SketchState>().unwrap().jobs, 1, "the earlier request started nothing");
 }
 
 /// The word stays the same in every language and the sentence after it is translated; the
@@ -11712,7 +11789,22 @@ struct SketchState {
     colour: usize,
     beside: bool,
     below: bool,
+    /// The job its control methods run for the agent hook's tests, and the jobs started so far.
+    job: Option<SketchJob>,
+    jobs: u64,
 }
+
+/// The sketch's job (`sketch.job.*`, ADR 0006): its number, the input time it started at, and how
+/// it stands, a word; `done`, set by a test, finishes it at the next frame.
+struct SketchJob {
+    number: u64,
+    at: f64,
+    state: &'static str,
+    done: bool,
+}
+
+/// The seconds a sketch's job may stay pending.
+const SKETCH_DEADLINE: f64 = 2.0;
 
 impl archforge_shell_api::notation_ui::NotationState for SketchState {
     /// Counts it, so a test sees it told.
@@ -11952,6 +12044,44 @@ impl crate::notation_ui::NotationUi for SketchUi {
     /// The sketch keeps nothing of its own between frames but the selection it was last told of.
     fn new_state(&self) -> Box<dyn archforge_shell_api::notation_ui::NotationState> {
         Box::new(SketchState::default())
+    }
+    /// The sketch's job: each frame or call, a pending job a test finished is ready, and one
+    /// pending [`SKETCH_DEADLINE`] seconds of input time is past its deadline, with a repaint asked
+    /// for by then; `sketch.job.request` starts a new one in its place, `.status` says how one
+    /// stands and `.cancel` stops it while pending; another job's number is expiredResult.
+    fn agent(
+        &self,
+        cx: &mut crate::cx::Ctx,
+        egui: &egui::Context,
+        agent: archforge_shell_api::notation_ui::Agent<'_>,
+    ) -> Option<Result<serde_json::Value, archforge_engine::CommandError>> {
+        let state = cx.notation_states.own_mut::<SketchState>()?;
+        let now = egui.input(|i| i.time);
+        if let Some(job) = state.job.as_mut().filter(|j| j.state == "pending") {
+            if job.done {
+                job.state = "ready";
+            } else if now - job.at >= SKETCH_DEADLINE {
+                job.state = "deadlineExceeded";
+            } else {
+                egui.request_repaint_after(std::time::Duration::from_secs_f64(SKETCH_DEADLINE - (now - job.at)));
+            }
+        }
+        let archforge_shell_api::notation_ui::Agent::Call { method, params } = agent else { return None };
+        if method == "sketch.job.request" {
+            state.jobs += 1;
+            state.job = Some(SketchJob { number: state.jobs, at: now, state: "pending", done: false });
+            egui.request_repaint_after(std::time::Duration::from_secs_f64(SKETCH_DEADLINE));
+            return Some(Ok(serde_json::json!({ "request": state.jobs, "state": "pending" })));
+        }
+        let asked = params.get("request").and_then(serde_json::Value::as_u64);
+        let Some(job) = state.job.as_mut().filter(|j| Some(j.number) == asked) else {
+            let expired = archforge_engine::CommandError::new("expiredResult: no such job is held").because(archforge_engine::Reason::ExpiredResult);
+            return Some(Err(expired));
+        };
+        if method == "sketch.job.cancel" && job.state == "pending" {
+            job.state = "cancelled";
+        }
+        Some(Ok(serde_json::json!({ "request": job.number, "state": job.state })))
     }
     /// A class held over a package in Models would go into it (the drop itself is not run by the
     /// tests that ask); nothing else is dropped.

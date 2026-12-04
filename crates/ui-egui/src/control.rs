@@ -609,6 +609,22 @@ mod tests {
         shell
     }
 
+    /// A method list that declares a change is refused whole, naming that method, so none of it is
+    /// offered and a listed method is not taken for a read; one that only reads is offered as it is.
+    #[test]
+    fn a_method_list_that_declares_a_change_is_refused() {
+        let reads = MethodSpec { name: "sketch.job.status", label: "How it stands", params: "", changes: false };
+        let changes = MethodSpec { name: "sketch.job.clear", label: "Clear it", params: "", changes: true };
+        assert_eq!(notation_methods([(1, &reads)]).unwrap(), [(1, &reads)]);
+        let refused = notation_methods([(1, &reads), (2, &changes)]).unwrap_err();
+        assert!(refused.contains("sketch.job.clear is listed as a change"), "{refused}");
+        // The shell's own notations list reads only, each a read for every check.
+        let shell = project();
+        assert_eq!(notation_method(&shell, "sketch.job.status").unwrap().map(|(_, m)| m.name), Some("sketch.job.status"));
+        assert!(only_reads(&shell, "sketch.job.status", &json!({ "request": 1 })).unwrap());
+        assert!(!only_reads(&shell, "sketch.job.stop", &json!({})).unwrap(), "a method no list has may change");
+    }
+
     /// A request with `read_only` and a token whose liveness is `live`.
     fn request(method: &str, params: Value, read_only: bool, live: bool) -> ControlRequest {
         let (reply, _) = std::sync::mpsc::channel();

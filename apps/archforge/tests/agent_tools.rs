@@ -522,3 +522,34 @@ fn the_package_and_classifier_set_tools_take_a_visibility() {
         assert_eq!(set["annotations"]["destructiveHint"], true, "{name}: an undoable change");
     }
 }
+
+/// The notations' control methods as the command-line tool reads them (ADR 0006).
+fn method_infos() -> Vec<Value> {
+    archforge_notations::NOTATIONS.methods().map(|(_, m)| serde_json::to_value(m.info().unwrap()).unwrap()).collect()
+}
+
+/// UML's effective request, status and cancel (398-K1) are listed by UML alone, ER listing none;
+/// each only reads, and is an MCP tool calling its method, read-only, so a read-only session offers
+/// it, with the keys the method list gives and those it requires.
+#[test]
+fn the_effective_methods_are_read_only_tools_with_the_method_lists_keys() {
+    let listed: Vec<(u16, &str)> = archforge_notations::NOTATIONS.methods().map(|(index, m)| (index, m.name)).collect();
+    let uml = archforge_uml::INDEX;
+    assert_eq!(listed, [(uml, "uml.package.effective.request"), (uml, "uml.package.effective.status"), (uml, "uml.package.effective.cancel")]);
+    assert!(archforge_notations::NOTATIONS.methods().all(|(_, m)| !m.changes));
+    let catalog = archforge_mcp::Catalog::new(&infos().unwrap(), true).methods(&method_infos()).read_only(true);
+    let list = catalog.list();
+    for (_, method) in archforge_notations::NOTATIONS.methods() {
+        let name = archforge_mcp::tool_name(method.name);
+        let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name.as_str()).unwrap_or_else(|| panic!("{name} listed"));
+        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{name}");
+        let docs = method.docs().unwrap();
+        let mut keys: Vec<&str> = tool["inputSchema"]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut taken: Vec<&str> = docs.iter().map(|d| d.key.as_str()).collect();
+        taken.sort_unstable();
+        assert_eq!(keys, taken, "{name}");
+        let required: Vec<&str> = docs.iter().filter(|d| !d.optional && d.default.is_none()).map(|d| d.key.as_str()).collect();
+        assert_eq!(tool["inputSchema"]["required"], json!(required), "{name}");
+    }
+}

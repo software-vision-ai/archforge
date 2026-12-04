@@ -656,3 +656,46 @@ fn a_read_only_search_finds_only_reads_and_runs_them_by_their_tool() {
     let said = init["result"]["instructions"].as_str().unwrap();
     assert!(said.contains("read-only") && !said.contains("execute_command") && !said.contains("batch"), "{said}");
 }
+
+/// Two notation methods that read and one that would change, as the notations' lists give them
+/// (`engine::MethodInfo` as JSON).
+fn method_infos() -> Vec<Value> {
+    let param = |key: &str, kind: &str, optional: bool| json!({ "key": key, "kind": kind, "default": null, "optional": optional, "range": null, "choices": [], "meaning": "m" });
+    vec![
+        json!({ "id": "sketch.job.request", "label": "Start a job", "params": [param("package", "string", false), param("request", "integer", true)], "journal": false, "undoable": false }),
+        json!({ "id": "sketch.job.status", "label": "How a job stands", "params": [param("request", "integer", false)], "journal": false, "undoable": false }),
+        json!({ "id": "sketch.job.clear", "label": "Clear a job", "params": [], "journal": true, "undoable": false }),
+    ]
+}
+
+/// Each notation method that reads is a tool calling its method with the arguments as given,
+/// listed in every mode and read-only, so a read-only session offers and runs it; its schema refuses
+/// what the method does not take; one that would change is left out; call_app names them.
+#[test]
+fn a_notations_methods_are_read_only_tools_that_call_them() {
+    for (compact, read_only) in [(false, false), (true, false), (false, true), (true, true)] {
+        let catalog = Catalog::new(&infos(), compact).methods(&method_infos()).read_only(read_only);
+        let list = catalog.list();
+        let tools = list["tools"].as_array().unwrap();
+        let tool = |name: &str| tools.iter().find(|t| t["name"] == name).cloned();
+        let status = tool("sketch_job_status").unwrap_or_else(|| panic!("listed: compact {compact}, read-only {read_only}"));
+        assert_eq!(status["annotations"]["readOnlyHint"], true);
+        assert_eq!(status["inputSchema"]["required"], json!(["request"]));
+        assert_eq!(tool("sketch_job_request").unwrap()["inputSchema"]["required"], json!(["package"]), "request may be left out");
+        assert!(tool("sketch_job_clear").is_none(), "a change is not offered");
+        if !read_only {
+            let call_app = tool("call_app").unwrap()["description"].as_str().unwrap().to_string();
+            assert!(call_app.contains("app.saved") && call_app.contains("sketch.job.request, sketch.job.status."), "{call_app}");
+        }
+        let fake = Fake::ok();
+        let r = handle(&tool_call("sketch_job_status", json!({ "request": 3 })), &fake, &catalog).unwrap();
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        assert_eq!(fake.calls.borrow().clone(), [("sketch.job.status".to_string(), json!({ "request": 3 }))]);
+        let r = handle(&tool_call("sketch_job_status", json!({ "request": 3, "page": 1 })), &fake, &catalog).unwrap();
+        assert_eq!(r["result"]["isError"], true, "an argument it does not take: {r}");
+        assert_eq!(fake.calls.borrow().len(), 1, "refused before it was sent");
+    }
+    let plain = Catalog::new(&infos(), false).list();
+    let call_app = plain["tools"].as_array().unwrap().iter().find(|t| t["name"] == "call_app").unwrap()["description"].clone();
+    assert_eq!(call_app, TOOLS.iter().find(|t| t.method.is_none()).unwrap().description, "no methods, its own words");
+}
