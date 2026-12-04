@@ -10,6 +10,8 @@
 //! while: undoable commands, undo, redo and gestures are refused, view commands and queries run.
 //! A registry's commit check ([`crate::CommitCheck`]) sees each change as it is about to be kept:
 //! a command's, a gesture's commit, a whole batch's; a refusal rolls it back like a failed call.
+//! A session opened on a model that breaks, as stored, rules no edit can break is marked with why
+//! ([`Session::mark_invalid`]); the mark refuses nothing.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::cmd::{CommandSpec, Ctx, Facts, Handler, Registry};
 use crate::params::{self, ParamDoc, Params};
-use crate::{CommandError, Document, EngineError, View};
+use crate::{CommandError, Document, EngineError, Reason, View};
 
 /// Why a call that ran was still refused.
 pub const QUERY_CHANGED: &str = "a query changed the project";
@@ -210,6 +212,8 @@ pub struct Session<D: Document, V> {
     poisoned: Option<String>,
     /// Whether every change of the document is refused ([`Session::set_read_only`]).
     read_only: bool,
+    /// Why the model was invalid as stored when the session opened ([`Session::mark_invalid`]).
+    invalid: Option<Reason>,
 }
 
 /// Runs `f`, turning a panic into an error that names the command; on wasm32 a panic aborts, so
@@ -269,6 +273,7 @@ impl<D: Document, V: View<D>> Session<D, V> {
             groups: Vec::new(),
             poisoned: None,
             read_only: false,
+            invalid: None,
         }
     }
 
@@ -491,6 +496,19 @@ impl<D: Document, V: View<D>> Session<D, V> {
     /// Whether the document can't be changed now ([`Session::set_read_only`]).
     pub fn read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Marks the session as opened on a model that breaks, as stored, rules no edit can break,
+    /// for `reason`, as [`Reason::InvalidStoredModel`] (AR-631). The mark stays for the session's
+    /// life and refuses nothing: the model is kept as stored, and edits run as on any other.
+    pub fn mark_invalid(&mut self, reason: Reason) {
+        self.invalid = Some(reason);
+    }
+
+    /// Why the model was invalid as stored when the session opened ([`Session::mark_invalid`]);
+    /// none for a model that kept the rules.
+    pub fn invalid(&self) -> Option<&Reason> {
+        self.invalid.as_ref()
     }
 
     /// Makes the session read-only, or lets it change again. While it is read-only, undoable

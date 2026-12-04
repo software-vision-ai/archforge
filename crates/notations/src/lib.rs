@@ -100,8 +100,10 @@ static ER_AND_UML_VIEWS: &[&dyn Notation] = &[&archforge_er::ErNotation, &archfo
 
 /// The notations the product ships, ER and UML: the composition the app and the command-line tool
 /// hand to what makes projects, every change checked against the UML merges it affects
-/// ([`archforge_uml::revalidation::commit_check`]; ER has no check of its own).
-pub static NOTATIONS: Notations = Notations::new(ER_AND_UML, ER_AND_UML_VIEWS, er_and_uml_commands, Some(archforge_uml::revalidation::commit_check));
+/// ([`archforge_uml::revalidation::commit_check`]) and every model opened against UML's stored
+/// merges ([`archforge_uml::package_relationships::invalid_stored`]); ER has no check of its own.
+pub static NOTATIONS: Notations = Notations::new(ER_AND_UML, ER_AND_UML_VIEWS, er_and_uml_commands, Some(archforge_uml::revalidation::commit_check))
+    .stored_check(archforge_uml::package_relationships::invalid_stored);
 
 /// ER's and UML's own commands, in the order the command table lists them.
 fn er_and_uml_commands() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
@@ -136,7 +138,13 @@ pub struct Notations {
     /// The check every change of a project passes as it is about to be kept, when the notations
     /// have one.
     check: Option<archforge_engine::CommitCheck<Store>>,
+    /// The check a model passes as it opens, when the notations have one ([`StoredCheck`]).
+    stored: Option<StoredCheck>,
 }
+
+/// What a model breaks, as it opens, of the rules no edit can break, which marks its session an
+/// invalid stored model ([`archforge_engine::Session::mark_invalid`]); none when it keeps them.
+pub type StoredCheck = fn(&Store) -> Option<Box<archforge_engine::InvalidStoredModel>>;
 
 /// A project's session: its store, the view and the commands.
 pub type Session = archforge_engine::Session<Store, ProjectView>;
@@ -318,7 +326,18 @@ impl Notations {
         commands: fn() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>>,
         check: Option<archforge_engine::CommitCheck<Store>>,
     ) -> Notations {
-        Notations { parts, notations, commands, check }
+        Notations { parts, notations, commands, check, stored: None }
+    }
+
+    /// The composition with `check` run on every model as it opens ([`StoredCheck`]).
+    pub const fn stored_check(self, check: StoredCheck) -> Notations {
+        Notations { stored: Some(check), ..self }
+    }
+
+    /// What `store`, a model as it opens, breaks of the rules no edit can break, by the notations'
+    /// check ([`Notations::stored_check`]); none when it keeps them or the notations have none.
+    pub fn invalid_stored(&self, store: &Store) -> Option<Box<archforge_engine::InvalidStoredModel>> {
+        self.stored.and_then(|check| check(store))
     }
 
     /// The notations a project's view asks about their diagrams and elements.
@@ -500,7 +519,10 @@ impl Notations {
 
     /// [`Notations::session_from_rows_repaired`], with the problems its notations report in the model opened. A
     /// version opened to be looked at reports those of its own revision. No repair changes a binding,
-    /// its ids compared whatever store the repair leaves: one that would is refused.
+    /// its ids compared whatever store the repair leaves: one that would is refused. A model that
+    /// breaks rules no edit can break ([`Notations::invalid_stored`]) opens as it was stored, its
+    /// session marked an invalid stored model, as one opened, a version loaded and a version looked
+    /// at are alike.
     pub fn session_from_rows_diagnosed(
         &self,
         rows: &archforge_mof::rows::Rows,
@@ -545,8 +567,12 @@ impl Notations {
         }
         // Read from the store the session gets, so they hold whatever the repair changed around a binding.
         let problems = self.open_problems(&st);
+        let invalid = self.invalid_stored(&st);
         let mut session = Session::with_view(registry, st, FIRST_COUNTER, archforge_engine::Options::default(), self.view());
         session.mark_saved().map_err(|e| e.to_string())?;
+        if let Some(why) = invalid {
+            session.mark_invalid(archforge_engine::Reason::InvalidStoredModel(why));
+        }
         Ok(Opened { session, problems })
     }
 }

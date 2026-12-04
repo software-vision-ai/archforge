@@ -902,6 +902,52 @@ fn a_repair_is_judged_by_ids_and_the_problems_reported_follow_it() {
     assert_eq!(diagnosed(opened.session.doc(), &opened.problems), expected);
 }
 
+/// AR-631: a project whose stored merges close a cycle, which no edit makes, opens as it was
+/// stored, its rows unchanged and nothing to save, its session marked an invalid stored model
+/// naming each merge of the cycle by the rule and the route, as UML's check finds it; edits still
+/// run. A merge that breaks only a rule about what its packages hold (Shared's Order's id static,
+/// Sales's not) marks nothing, and neither does a model whose merges break no rule.
+#[test]
+fn a_stored_cycle_of_merges_opens_unchanged_marked_invalid_and_content_rules_mark_nothing() {
+    let mut s = NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(&mut s, "uml.package.add", json!({ "name": n })));
+    for (package, is_static) in [(&sales, false), (&shared, true)] {
+        let order = id(&mut s, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        id(&mut s, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer", "static": is_static }));
+    }
+    let (tables, junctions) = NOTATIONS.storage();
+    let opened = |rows: &rows::Rows| NOTATIONS.session_from_rows(rows, ids(1 << 41)).unwrap();
+    assert_eq!(opened(&rows::snapshot(s.doc(), &tables, &junctions).unwrap()).invalid(), None, "packages that merge nothing");
+    let at = s.token();
+    let merge =
+        json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+    assert_eq!(s.execute("uml.package-merge.add", &merge).unwrap().value["status"], "violations", "the property C1 broken");
+    assert_eq!(opened(&rows::snapshot(s.doc(), &tables, &junctions).unwrap()).invalid(), None, "a content rule broken");
+    // Shared → Sales as a project from an earlier version or edited by hand may hold it.
+    let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut st, &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let obj = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let back = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+    st.set(back, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(obj(&st, &sales))).unwrap();
+    st.push(obj(&st, &shared), archforge_uml::package::PACKAGE_MERGE, Value::Ref(back)).unwrap();
+    let written = rows::snapshot(&st, &tables, &junctions).unwrap();
+    let mut session = opened(&written);
+    assert_eq!(rows::snapshot(session.doc(), &tables, &junctions).unwrap(), written, "the rows are as they were read");
+    assert!(!session.is_dirty(), "nothing to save");
+    let cycle = |route: [&str; 3]| archforge_engine::MergeViolation {
+        rule: "merge.general.C1",
+        route: route.map(|p| format!("Shop::{p}").into_boxed_str()).into(),
+        omitted: 0,
+    };
+    let violations = Box::new([cycle(["Sales", "Shared", "Sales"]), cycle(["Shared", "Sales", "Shared"])]);
+    let expected = archforge_engine::InvalidStoredModel { violations, total: 2 };
+    assert_eq!(session.invalid(), Some(&archforge_engine::Reason::InvalidStoredModel(Box::new(expected))));
+    id(&mut session, "uml.package.add", json!({ "name": "Billing" }));
+    assert!(session.invalid().is_some(), "an edit runs, and the mark stays");
+    let fake = archforge_notations::fake::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    assert_eq!(archforge_notations::fake::NOTATIONS.invalid_stored(fake.doc()), None, "a composition without a check finds nothing");
+}
+
 /// A project of both notations with one of each figure the canvas asks its notation about
 /// (AR-784): UML's nested package, classes, a qualified binary association, an n-ary association
 /// with its diamond, an association class with its card and a generalization set with its label,

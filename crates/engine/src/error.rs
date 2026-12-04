@@ -521,6 +521,11 @@ pub enum Reason {
     /// cap; boxed, so the error stays small. The same change reaches it again: only a smaller one
     /// passes it, never a retry.
     ResourceLimit(Box<ResourceLimit>),
+    /// The model as stored breaks rules no edit can break, as a project from an earlier version or
+    /// edited by hand may (AR-631): which, and how many in all; boxed, so the error stays small. A
+    /// session opened on such a model is marked with it ([`crate::Session::invalid`]), and nothing
+    /// in the model is deleted, repaired or refused for it.
+    InvalidStoredModel(Box<InvalidStoredModel>),
     /// A relationship would be converted to the kind it is already (AR-708): `relationship` is
     /// that kind, as a command names it ("dependency", "package import" or "package merge").
     SameKind { relationship: &'static str },
@@ -902,6 +907,21 @@ pub struct MergeViolation {
     pub route: Box<[Box<str>]>,
     /// How many packages of the route were left out before its last one; none for a whole route.
     pub omitted: usize,
+}
+
+/// What a [`Reason::InvalidStoredModel`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidStoredModel {
+    /// The first rules broken, at most [`InvalidStoredModel::KEPT`], each as an edit that broke it
+    /// would be refused: a package merge's by its rule and the packages that show it.
+    pub violations: Box<[MergeViolation]>,
+    /// How many are broken in all.
+    pub total: usize,
+}
+
+impl InvalidStoredModel {
+    /// The most rules broken an invalid stored model names; its `total` counts them all.
+    pub const KEPT: usize = 100;
 }
 
 /// What a [`Reason::ResourceLimit`] names; boxed in the reason, so the error stays small.

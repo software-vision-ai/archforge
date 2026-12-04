@@ -41,13 +41,16 @@
 //! A merge's answer lists the first page of its findings; every finding is listed by
 //! `uml.package-merge.findings` (AR-628), a page at a time, each page continued by the cursor the
 //! one before it, or the merge's answer, gave ([`crate::pages`]).
+//!
+//! A project whose stored merges break C1–C3, which no edit makes, as one from an earlier version
+//! or edited by hand may hold, is an invalid stored model as it opens ([`invalid_stored`], AR-631).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use archforge_diagram::{KeptResult, ProjectView};
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
-use archforge_mof::{Obj, Store, Value};
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, InvalidStoredModel, Params, Reason, ResourceLimit, Revision, cmd, expected_revision};
+use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
@@ -449,6 +452,100 @@ pub(crate) fn merge_containment(store: &Store, (receiving, merged): (Obj, Obj), 
         return Some(merge_violation(store, (key, MERGE_DESCENDANT), &[receiving, merged], said));
     }
     None
+}
+
+/// The component of each package of `edges`, receiving packages each with the packages it merges,
+/// in the graph of merges, by a number of its own: two packages share one exactly when each reaches
+/// the other through merges, as two in a cycle of merges do. Tarjan's walk without recursion, each
+/// package and each merge taken once, so it costs no more than the merges.
+fn components(edges: &BTreeMap<Obj, Vec<Obj>>) -> BTreeMap<Obj, usize> {
+    // Each package reached with the order it was reached in and the lowest order it reaches back to.
+    let mut low: BTreeMap<Obj, (usize, usize)> = BTreeMap::new();
+    let (mut component, mut held, mut open) = (BTreeMap::new(), Vec::new(), BTreeSet::new());
+    let reach = |p: Obj, low: &mut BTreeMap<Obj, (usize, usize)>, held: &mut Vec<Obj>, open: &mut BTreeSet<Obj>| {
+        let order = low.len();
+        low.insert(p, (order, order));
+        held.push(p);
+        open.insert(p);
+    };
+    for &start in edges.keys() {
+        if low.contains_key(&start) {
+            continue;
+        }
+        reach(start, &mut low, &mut held, &mut open);
+        let mut walk = vec![(start, 0usize)];
+        while let Some((at, next)) = walk.last_mut() {
+            let at = *at;
+            if let Some(&to) = edges.get(&at).and_then(|out| out.get(*next)) {
+                *next += 1;
+                match low.get(&to).copied() {
+                    None => {
+                        reach(to, &mut low, &mut held, &mut open);
+                        walk.push((to, 0));
+                    }
+                    Some((order, _)) if open.contains(&to) => lower(&mut low, at, order),
+                    Some(_) => {}
+                }
+                continue;
+            }
+            walk.pop();
+            let Some(&(order, reached)) = low.get(&at) else { continue };
+            if let Some(&(above, _)) = walk.last() {
+                lower(&mut low, above, reached);
+            }
+            if order == reached {
+                let id = component.len();
+                while let Some(p) = held.pop() {
+                    open.remove(&p);
+                    component.insert(p, id);
+                    if p == at {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    component
+}
+
+/// Lowers the lowest order `p` reaches back to in `low` to `order`, when that is lower.
+fn lower(low: &mut BTreeMap<Obj, (usize, usize)>, p: Obj, order: usize) {
+    if let Some((_, reached)) = low.get_mut(&p) {
+        *reached = (*reached).min(order);
+    }
+}
+
+/// What makes `store` an invalid stored model (AR-631): every stored merge that breaks a merge rule
+/// about its two packages alone, which no edit can make ([`crate::revalidation`]), as a project
+/// from an earlier version or edited by hand may hold: a merge in a cycle of merges (C1), or one
+/// between two packages of which either holds the other (C2, C3). The first
+/// [`InvalidStoredModel::KEPT`] of them, in the order of their ids, each as [`merge_problem`]
+/// refuses it with the merge itself left out, as [`merge_status`] reads it, with how many in all;
+/// none when no merge breaks one. A merge that joins no two packages is not checked, as its status
+/// is not. The cycles are found in one walk of the merges ([`components`]); the rules about their
+/// content never mark a model.
+pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
+    let merges = store.alive().filter(|m| store.class_of(*m).ok() == Some(PACKAGE_MERGE));
+    let merges: Vec<(Obj, (Obj, Obj))> = merges.filter_map(|m| Some((m, crate::figures::ends(store, m)?))).collect();
+    let mut edges: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+    for &(_, (receiving, merged)) in &merges {
+        edges.entry(receiving).or_default().push(merged);
+        edges.entry(merged).or_default();
+    }
+    let component = components(&edges);
+    let cycle = |r: Obj, m: Obj| component.get(&r).is_some_and(|c| component.get(&m) == Some(c));
+    let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || store.contains(m, r) || store.contains(r, m));
+    let mut broken: Vec<(Option<Uuid>, Obj, (Obj, Obj))> = broken.map(|(m, ends)| (store.uuid(m).ok(), m, ends)).collect();
+    if broken.is_empty() {
+        return None;
+    }
+    broken.sort_unstable();
+    let violation = |&(_, m, ends): &(Option<Uuid>, Obj, (Obj, Obj))| match merge_problem(store, ends, Some(m), "")?.reason? {
+        Reason::MergeViolation(v) => Some(*v),
+        _ => None,
+    };
+    let violations = broken.iter().take(InvalidStoredModel::KEPT).filter_map(violation).collect();
+    Some(Box::new(InvalidStoredModel { violations, total: broken.len() }))
 }
 
 /// The status of a merge whose rules about what its packages hold are not checked: not fully
