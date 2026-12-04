@@ -515,6 +515,60 @@ fn lower(low: &mut BTreeMap<Obj, (usize, usize)>, p: Obj, order: usize) {
     }
 }
 
+/// Where each of some objects sits in the ownership tree, read once, so whether one holds another
+/// at any depth ([`Store::contains`]) is answered without walking up again: the moments a walk
+/// down the tree of the objects and everything above them enters and leaves each one.
+struct Holding(BTreeMap<Obj, (usize, usize)>);
+
+impl Holding {
+    /// The places of `objects` and of every object above them, each owner read once however many
+    /// objects sit below it, then one walk down from the topmost, without recursion.
+    fn of(store: &Store, objects: impl IntoIterator<Item = Obj>) -> Holding {
+        let mut owner: BTreeMap<Obj, Option<Obj>> = BTreeMap::new();
+        for o in objects {
+            let mut at = Some(o);
+            // Each object is read once: a chain stops at the first object read before it.
+            while let Some(o) = at.filter(|o| !owner.contains_key(o)) {
+                at = store.container(o).ok().flatten().map(|(up, _)| up);
+                owner.insert(o, at);
+            }
+        }
+        let mut below: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+        for (&o, &up) in &owner {
+            below.entry(up.unwrap_or(o)).or_default().extend(up.map(|_| o));
+        }
+        let (mut span, mut clock) = (BTreeMap::new(), 0usize);
+        for top in owner.iter().filter(|(_, up)| up.is_none()).map(|(o, _)| *o) {
+            let mut walk = vec![(top, 0usize)];
+            span.insert(top, (clock, clock));
+            while let Some((at, next)) = walk.last_mut() {
+                let at = *at;
+                clock += 1;
+                if let Some(&child) = below.get(&at).and_then(|b| b.get(*next)) {
+                    *next += 1;
+                    span.insert(child, (clock, clock));
+                    walk.push((child, 0));
+                } else {
+                    walk.pop();
+                    if let Some((_, left)) = span.get_mut(&at) {
+                        *left = clock;
+                    }
+                }
+            }
+        }
+        Holding(span)
+    }
+
+    /// Whether `outer` holds `inner` at any depth, as [`Store::contains`] says: `inner` is entered
+    /// after `outer` and left before it.
+    fn holds(&self, outer: Obj, inner: Obj) -> bool {
+        match (self.0.get(&outer), self.0.get(&inner)) {
+            (Some(&(enter, leave)), Some(&(inner_enter, inner_leave))) => enter < inner_enter && inner_leave < leave,
+            _ => false,
+        }
+    }
+}
+
 /// What makes `store` an invalid stored model (AR-631): every stored merge that breaks a merge rule
 /// about its two packages alone, which no edit can make ([`crate::revalidation`]), as a project
 /// from an earlier version or edited by hand may hold: a merge in a cycle of merges (C1), or one
@@ -522,8 +576,9 @@ fn lower(low: &mut BTreeMap<Obj, (usize, usize)>, p: Obj, order: usize) {
 /// [`InvalidStoredModel::KEPT`] of them, in the order of their ids, each as [`merge_problem`]
 /// refuses it with the merge itself left out, as [`merge_status`] reads it, with how many in all;
 /// none when no merge breaks one. A merge that joins no two packages is not checked, as its status
-/// is not. The cycles are found in one walk of the merges ([`components`]); the rules about their
-/// content never mark a model.
+/// is not. The cycles are found in one walk of the merges ([`components`]), and which package holds
+/// which in one walk of the packages and their owners ([`Holding`]); the rules about their content
+/// never mark a model.
 pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
     let merges = store.alive().filter(|m| store.class_of(*m).ok() == Some(PACKAGE_MERGE));
     let merges: Vec<(Obj, (Obj, Obj))> = merges.filter_map(|m| Some((m, crate::figures::ends(store, m)?))).collect();
@@ -534,7 +589,8 @@ pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
     }
     let component = components(&edges);
     let cycle = |r: Obj, m: Obj| component.get(&r).is_some_and(|c| component.get(&m) == Some(c));
-    let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || store.contains(m, r) || store.contains(r, m));
+    let holding = Holding::of(store, edges.keys().copied());
+    let broken = merges.into_iter().filter(|&(_, (r, m))| cycle(r, m) || holding.holds(m, r) || holding.holds(r, m));
     let mut broken: Vec<(Option<Uuid>, Obj, (Obj, Obj))> = broken.map(|(m, ends)| (store.uuid(m).ok(), m, ends)).collect();
     if broken.is_empty() {
         return None;

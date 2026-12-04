@@ -1791,6 +1791,35 @@ fn stored_merges_in_a_cycle_or_holding_one_another_make_an_invalid_stored_model(
     assert_eq!(statuses.collect::<Vec<_>>(), vec![json!("violations"); 3], "{listed}");
 }
 
+/// AR-631: a chain of packages twenty thousand deep, each merging the package it holds (C3), is an
+/// invalid stored model of every one of those merges, each the receiving package holding its
+/// merged one, never the other way round, found in one walk of the packages and their owners well
+/// within a generous bound, there to catch a hang.
+#[test]
+fn a_deep_chain_of_packages_each_merging_the_one_it_holds_is_checked_in_one_walk() {
+    const DEPTH: usize = 20_000;
+    let mut st = read_back(&session());
+    let mut owner = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let mut chain = Vec::with_capacity(DEPTH);
+    for level in 0..DEPTH {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.set(p, archforge_uml::named_element::NAME, Value::str(&format!("P{level}"))).unwrap();
+        let prop = if level == 0 { archforge_core::model::MEMBER } else { archforge_uml::package::PACKAGED_ELEMENT };
+        st.push(owner, prop, Value::Ref(p)).unwrap();
+        chain.push(p);
+        owner = p;
+    }
+    for pair in chain.windows(2) {
+        merging_stored(&mut st, pair[0], pair[1]);
+    }
+    let started = std::time::Instant::now();
+    let (violations, total) = invalid(&st).unwrap();
+    let took = started.elapsed();
+    assert_eq!((violations.len(), total), (archforge_engine::InvalidStoredModel::KEPT, DEPTH - 1));
+    assert!(violations.iter().all(|(rule, _)| *rule == "merge.general.C3"), "{:?}", &violations[..2]);
+    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+}
+
 /// AR-631: merges that break only the rules about what their packages hold (Shared's Order's id
 /// static, Sales's not, against the property C1) make no invalid stored model: the merge's status
 /// and findings say them. A model of many broken merges names the first hundred and counts
