@@ -202,8 +202,16 @@ the cycle it is checked for, so a stored merge that breaks C1–C3 is refused, u
 `relationship`, as an import's is; a move onto the two packages another merge joins the same way is refused as
 `Reason::ConnectionExists` with `relationship` `"package merge"`; every other merge rule is checked with the change made, a
 change of nothing too, answered as for `.add`, only a check past its limits refused; it answers as `.add` does for a merge added, without
-`outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, which no command
-rechecks yet, `violations` when it breaks C1–C3, else `notFullyVerified`; `uml.package-merge.findings` (AR-628), a query,
+`outcome` and `candidates`; `package_relationships::merge_status` gives a stored merge's validation status, `violations` when
+it breaks C1–C3, else its receiving package's merge rules checked over the model as it is now (401-16), through
+`package_relationships::Checks` and the view's kept checks, never stored; `notFullyVerified` for one that names no merged
+package; `revalidation::commit_check` (401-16), the commit check of `registry` and of the product's commands, checks every
+change against the merges it affects (those whose packages hold, at any depth, what it changed or placed or a UML element
+that refers to what it changed, then every merge reaching their receiving packages through merges): it refuses, about no
+parameter, with nothing kept and no undo step, only a merge the change left breaking C1–C3 that the change broke
+(`package_relationships::merge_containment` for a package placed under another) and an affected receiving package whose
+rules can no longer be checked within their limits, as `Reason::ResourceLimit`; a model with no merges does no merge work,
+and every other merge rule broken is answered in the status and findings; `uml.package-merge.findings` (AR-628), a query,
 lists a page of the merge `relationship`'s findings, checked as `.add` checks them, from the start or from a `cursor`
 (`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
 `page_size` 1 to 100 (`pages::PAGE_MAX`), answering `status`, `total`, `offset`, `page_size`, `findings` and `next_cursor`

@@ -1171,6 +1171,33 @@ fn a_new_replacement_whose_commit_is_refused_is_taken_back_whole() {
     assert_eq!((&kept["diagram"], &kept["created"]), (&json!(d), &json!(true)));
 }
 
+/// The product's commands check every change against the UML merges it affects as it is about to be
+/// kept (401-16), wired by the notations: a package moved into the package that merges it is
+/// refused about no parameter with nothing kept, as `merge.general.C3`; the commands with a check
+/// of the test's own run that one in its place, so the same move is made.
+#[test]
+fn the_products_commands_refuse_a_change_that_breaks_a_merges_packages() {
+    let mut s = NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(&mut s, "uml.package.add", json!({ "name": n })));
+    let at = s.token();
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+    id(&mut s, "uml.package-merge.add", p);
+    let label = s.undo_label().map(str::to_string);
+    let moved = json!({ "package": shared, "to": sales });
+    let Err(archforge_engine::EngineError::Failed { error, .. }) = s.execute("uml.package.move", &moved) else { panic!("the move is refused") };
+    assert_eq!(error.key, None, "{}", error.message);
+    assert!(error.message.starts_with("merge.general.C3: "), "{}", error.message);
+    assert_eq!(s.undo_label().map(str::to_string), label, "no undo step");
+    let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+    st.create(archforge_core::MODEL).unwrap();
+    let mut other = Session::with_view(NOTATIONS.registry_checked(|_, _| Ok(())).unwrap(), st, 1, Options::default(), NOTATIONS.view());
+    let [sales, shared] = ["Sales", "Shared"].map(|n| id(&mut other, "uml.package.add", json!({ "name": n })));
+    let at = other.token();
+    let p = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": at.history, "revision": at.revision } });
+    id(&mut other, "uml.package-merge.add", p);
+    other.execute("uml.package.move", &json!({ "package": shared, "to": sales })).unwrap();
+}
+
 /// A commit check for the test alone: it keeps no change.
 fn nothing_kept(_: &Store, _: &archforge_mof::Delta) -> Result<(), CommandError> {
     Err(CommandError::new("nothing is kept"))
