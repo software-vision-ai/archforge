@@ -2105,8 +2105,8 @@ fn a_merge_lists_every_page_of_its_findings() {
 
 /// Every finding of the merge `merge` as an agent lists it (AR-635): `uml.package-merge.findings`
 /// asked through the control channel, a page at a time from the cursor each page gives; the
-/// findings and the total the pages give. A cursor given twice, or more findings than the total,
-/// fails at once rather than paging on.
+/// findings and the total the pages give. A cursor given twice, an empty page with a next cursor,
+/// or more findings than the total, fails at once rather than paging on.
 fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde_json::Value>, u64) {
     let (mut listed, mut cursor) = (Vec::new(), None::<serde_json::Value>);
     let mut seen = Vec::new();
@@ -2122,6 +2122,7 @@ fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde
         assert!(listed.len() as u64 <= total, "more findings than the total {total}: {page}");
         match page.get("next_cursor") {
             Some(next) => {
+                assert!(!page["findings"].as_array().unwrap().is_empty(), "an empty page with a next cursor: {page}");
                 assert!(!seen.contains(next), "the cursor {next} came twice");
                 seen.push(next.clone());
                 cursor = Some(next.clone());
@@ -2152,6 +2153,8 @@ fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() 
         }
         let (listed, total) = listed_for_agents(&mut h, &merge);
         assert_eq!((listed.len(), total), (102, 102), "{theme:?}: every finding once");
+        let distinct: std::collections::BTreeSet<String> = listed.iter().map(ToString::to_string).collect();
+        assert_eq!(distinct.len(), 102, "{theme:?}: no finding listed twice");
         select_dependency(&mut h, &merge);
         assert_eq!(lines_in(&h, &merge_part("status")).concat(), "Violations: 102 merge rule findings.", "{theme:?}");
         let squeezed = |t: &str| t.split_whitespace().collect::<String>();
