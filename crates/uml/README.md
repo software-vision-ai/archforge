@@ -470,6 +470,20 @@ none when there is none or more than one. `EffectiveResult::accounted_bytes` cou
 string and collection for the caps and the cache, and each key allocation once by its address,
 however many record keys, ends, contribution results and parents share it, and each finding's
 inspected commit. `findings` stays empty until import findings come into results (398-D2).
+`effective::pages` (AR-657) pages a result's `members`, `findings` and the `sources` of one result,
+1 to 100 at a time (`pages::PAGE_MAX`), in the shape of a merge's findings pages: `offset`, `size`,
+`total`, `complete`, the entries and the `next` cursor. Members come by owning path, then their
+sources' UUIDs; findings by owning path, then their subjects. A `ResultCursor` binds the result's
+`ResultContext` (a shown version's commit included), the request id, the list, for sources the
+result they are of, and the offset, sealed in the same hexadecimal and check as `pages::Cursor`
+(`pages::seal`/`open`, each kind of cursor in a domain of its own); one that does not read, of
+another context or request, or past the list is `Refusal::ExpiredResult` (`Reason::ExpiredResult`),
+one of another list `OtherList`, a size outside 1 to 100 `PageSize`. Sources list each route by
+which a source enters: the merges and imports from the receiving package to the source's package,
+no package twice. Routes are counted where no cycle is reached, so a page costs the graph's edges
+and its own routes, never the routes before it; through a cycle they are walked. Every edge spends
+from the request's `Budget`, and a list the budget or the depth cap cut short is answered with what
+was found, `complete` false, and a cursor where it stopped.
 
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
@@ -541,9 +555,7 @@ or import without its target brings nothing; the same answer, findings and work 
 order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
-contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at
-one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units
-and never a limit, a budget made as before never cancelled. `tests/defaults.rs` (AR-575): each
+contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/defaults.rs` (AR-575): each
 state of a package's default built by hand under fixed ids: bound to a diagram that is not the first
 made, none yet, missing, duplicate, a wrong-kind and a foreign target, a dead target read from
 rows (a dangling id refused as they are read), a profile; a store's problems in id order, the same

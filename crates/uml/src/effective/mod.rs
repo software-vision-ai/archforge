@@ -4,6 +4,7 @@
 //! never read one from another revision. Provenance is a graph of contributions and route edges.
 
 pub mod keys;
+pub mod pages;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
 

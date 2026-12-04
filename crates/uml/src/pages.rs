@@ -15,8 +15,6 @@ pub const PAGE_MAX: usize = 100;
 
 /// The bytes a cursor's fields take: history, changes, the subject's id and the offset.
 const FIELDS: usize = 8 + 8 + 16 + 8;
-/// The bytes a cursor takes with its check.
-const BYTES: usize = FIELDS + 8;
 
 /// Where the next page of a list starts, and what it is bound to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,30 +44,13 @@ impl Cursor {
 
     /// The cursor as agents are given it: its fields and their check, as lower-case hexadecimal.
     pub fn word(&self) -> String {
-        let fields = self.fields();
-        let mut out = String::with_capacity(BYTES * 2);
-        for b in fields.iter().chain(&check(&fields).to_be_bytes()) {
-            out.push_str(&format!("{b:02x}"));
-        }
-        out
+        seal(DOMAIN, &self.fields())
     }
 
     /// The cursor `word` gives, or none when it is no cursor's: not of a cursor's length, not
     /// hexadecimal, not matching its check, or with an offset past what this machine counts.
     pub fn read(word: &str) -> Option<Cursor> {
-        if word.len() != BYTES * 2 {
-            return None;
-        }
-        let mut bytes = [0u8; BYTES];
-        for (b, pair) in bytes.iter_mut().zip(word.as_bytes().chunks_exact(2)) {
-            let [high, low] = pair else { return None };
-            *b = (nibble(*high)? << 4) | nibble(*low)?;
-        }
-        let (fields, kept) = bytes.split_at(FIELDS);
-        let fields: [u8; FIELDS] = fields.try_into().ok()?;
-        if u64::from_be_bytes(kept.try_into().ok()?) != check(&fields) {
-            return None;
-        }
+        let fields: [u8; FIELDS] = open(DOMAIN, word)?.try_into().ok()?;
         let number = |at: usize| Some(u64::from_be_bytes(fields.get(at..at + 8)?.try_into().ok()?));
         let subject = Uuid(fields.get(16..32)?.try_into().ok()?);
         let offset = usize::try_from(number(32)?).ok()?;
@@ -90,10 +71,42 @@ impl Cursor {
     }
 }
 
-/// The check of a cursor's `fields`, which tells a cursor cut short or mistyped from one given.
-fn check(fields: &[u8; FIELDS]) -> u64 {
+/// What a merge findings cursor's check is taken over besides its fields.
+const DOMAIN: &[u8] = b"archforge.page-cursor.1";
+
+/// `fields` and their check in `domain`, as lower-case hexadecimal: the one encoding of every page
+/// cursor, this module's and the effective results' ([`crate::effective::pages`]). The domain names
+/// the kind of cursor, so one kind never reads as another.
+pub(crate) fn seal(domain: &[u8], fields: &[u8]) -> String {
+    let mut out = String::with_capacity(fields.len().saturating_add(8).saturating_mul(2));
+    for b in fields.iter().chain(&check(domain, fields).to_be_bytes()) {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// The fields `word` holds, when it is hexadecimal, of either case, and ends in their check in
+/// `domain` ([`seal`]); none for a word cut short, mistyped or sealed in another domain.
+pub(crate) fn open(domain: &[u8], word: &str) -> Option<Vec<u8>> {
+    if !word.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = word.as_bytes().chunks_exact(2).map(|pair| match pair {
+        [high, low] => Some((nibble(*high)? << 4) | nibble(*low)?),
+        _ => None,
+    });
+    let mut fields = bytes.collect::<Option<Vec<u8>>>()?;
+    let at = fields.len().checked_sub(8)?;
+    let kept = u64::from_be_bytes(fields.get(at..)?.try_into().ok()?);
+    fields.truncate(at);
+    (kept == check(domain, &fields)).then_some(fields)
+}
+
+/// The check of a cursor's `fields` in `domain`, which tells a cursor cut short or mistyped from
+/// one given.
+fn check(domain: &[u8], fields: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
-    hasher.write(b"archforge.page-cursor.1");
+    hasher.write(domain);
     hasher.write(fields);
     hasher.finish()
 }
