@@ -541,6 +541,15 @@ str		The members of {imported} become available in {importing}.	{imported} の�
 str		{receiving} takes in the contents of {merged}.	{receiving} が {merged} の内容を取り込みます。
 plural		Violations: {n} merge rule finding. The merge is made with it.	違反：マージ規則の所見 {n} 件。マージはそれらを含めて作成されます。
 plural		Not fully verified: {n} merge rule finding.	完全には検証されていません：マージ規則の所見 {n} 件。
+plural		The list is partial: {n} finding could not be read.	一覧は一部のみです：所見 {n} 件を読み取れませんでした。
+str		Validation	検証
+str		No violations found in the checked scope.	確認した範囲に違反は見つかりませんでした。
+plural		Violations: {n} merge rule finding.	違反：マージ規則の所見 {n} 件。
+str		Violations: this merge closes a cycle of merges, or one of its packages holds the other.	違反：このマージはマージの循環を閉じるか、一方のパッケージがもう一方を含んでいます。
+str		Not checked	未確認
+str		Package merge rule {rule} is broken: {sources}	パッケージマージ規則 {rule} に違反しています：{sources}
+str		Package merge rule {rule} could not be checked: {sources}	パッケージマージ規則 {rule} を確認できませんでした：{sources}
+str		Package merge rule {rule}: {sources}	パッケージマージ規則 {rule}：{sources}
 str		violation	違反
 str		unresolved	未解決
 str		diagnostic	診断

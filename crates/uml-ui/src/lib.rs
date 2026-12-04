@@ -21,6 +21,7 @@ mod uml_convert;
 mod uml_findings;
 mod uml_imports;
 mod uml_inline;
+mod uml_merges;
 mod uml_nary;
 mod uml_nav_route;
 mod uml_nesting;

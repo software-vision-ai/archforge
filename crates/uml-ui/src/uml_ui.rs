@@ -1193,8 +1193,9 @@ impl NotationUi for UmlUi {
     /// The findings of UML's one source at `at` ([`findings_at`]), each on the element it concerns
     /// first, in the user's words, as its rule says it ([`crate::uml_findings::said`]): a
     /// default-diagram binding's on its package, named, as its Diagram preview says it (396-K), an
-    /// import's on its line, a packaged element's visibility on the element and an imported member
-    /// left out or unsettled on its namespace (400-10b).
+    /// import's on its line, a packaged element's visibility on the element, an imported member
+    /// left out or unsettled on its namespace (400-10b), and a package merge rule's on what it
+    /// concerns first, C5's on the merge's line (401-20).
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
             // A binding that names no live owner comes first itself, which nothing selects or mends;
@@ -1345,7 +1346,7 @@ impl NotationUi for UmlUi {
     }
 
     /// A package's name; a classifier's panel, which a member's or a literal's selection shows too;
-    /// a relationship's, a package import's among them.
+    /// a relationship's, a package import's and a package merge's among them.
     fn body(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         let Some(o) = subject.obj else { return };
@@ -1372,6 +1373,8 @@ impl NotationUi for UmlUi {
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
             // A package import's own panel: its packages, its visibility and its findings (400-14).
             Some(c) if c == archforge_uml::PACKAGE_IMPORT => return crate::uml_imports::body(cx, ui, p, r, y, subject),
+            // A package merge's: its packages, its validation and its findings (401-20).
+            Some(c) if c == archforge_uml::PACKAGE_MERGE => return crate::uml_merges::body(cx, ui, p, r, y, subject),
             _ => {}
         }
         // A qualifier shows its association's panel, its row marked (AR-127).

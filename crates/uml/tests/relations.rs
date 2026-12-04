@@ -845,7 +845,8 @@ fn a_cycle_of_dependencies_through_packages_and_classifiers_is_closed_by_adding_
 /// dependency it is the client or the supplier of, to and from a package and a classifier of
 /// another branch, Operations › Archive, with its name and its two ends as drawn, beside its import
 /// and its merge; a dependency Orders holds between two of its classes, and one of a package
-/// nested in it, are not its own. The other end lists the same dependency alike (AR-722).
+/// nested in it, are not its own. The other end lists the same dependency alike (AR-722). The two
+/// from Orders into what it merges come with the merge rule C7's finding (401-20).
 #[test]
 fn a_package_lists_its_dependencies_either_way_with_their_ends_beside_its_import_and_merge() {
     let mut s = session();
@@ -872,9 +873,16 @@ fn a_package_lists_its_dependencies_either_way_with_their_ends_beside_its_import
     let mut want: Vec<&str> = deps.iter().chain([&import, &merge]).map(String::as_str).collect();
     want.sort_unstable();
     assert_eq!(ids, want, "its four dependencies, its import and its merge, nothing it only holds");
-    for (id, (client, supplier, name)) in deps.iter().zip(ends) {
-        let said = json!({ "id": id, "kind": "dependency", "name": name, "client": client, "supplier": supplier, "description": "", "findings": [] });
-        assert_eq!(by(&listed, id), Some(said), "{id}: its ends as drawn");
+    // Orders refers to what it merges by its two dependencies on Archive and Invoice, which breaks
+    // the merge rule C7 (401-20): their findings name it; the two of Archive's and Invoice's none.
+    for (id, ((client, supplier, name), rules)) in deps.iter().zip(ends.into_iter().zip([1, 1, 0, 0])) {
+        let mut item = by(&listed, id).unwrap();
+        let findings = item.as_object_mut().unwrap().remove("findings").unwrap();
+        let said = json!({ "id": id, "kind": "dependency", "name": name, "client": client, "supplier": supplier, "description": "" });
+        assert_eq!(item, said, "{id}: its ends as drawn");
+        let found: Vec<&Json> = findings.as_array().unwrap().iter().map(|f| &f["rule"]).collect();
+        assert_eq!(found, vec![&json!("merge.general.C7"); rules], "{id}: {findings}");
+        assert!(findings.as_array().unwrap().iter().all(|f| f["inspected"] == token(&s)), "{id}: read at the revision listed");
     }
     let kinds = [&import, &merge].map(|id| by(&listed, id).map(|r| (r["kind"].clone(), r["importing"].clone(), r["receiving"].clone())));
     assert_eq!(kinds, [Some((json!("package_import"), json!(orders), Json::Null)), Some((json!("package_merge"), Json::Null, json!(orders)))]);

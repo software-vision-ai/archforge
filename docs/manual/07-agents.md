@@ -604,6 +604,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the namespace, then the member, the packages of those cycles and the imports it may come by.
   Such a member is neither
   admitted nor left out; a cycle that settles gives none.
+  The package merge rules are listed there too, each `merge.…` as the merge's own answer and
+  `uml_package_merge_findings` name it (the merge rules, below); a receiving package whose merges
+  cannot be checked, past the merge rules' limits or over a model they cannot read, gets one
+  `merge.general.C5`, `unresolved`, about its merges, never nothing.
 - **An invalid stored model**: a project whose stored merges break a rule no edit can break, as a
   project from an earlier version or edited by hand may hold (a merge in a cycle of merges,
   `merge.general.C1`, or a merge between two packages of which either holds the other, `C2` and

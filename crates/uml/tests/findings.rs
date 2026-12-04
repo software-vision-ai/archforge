@@ -302,6 +302,32 @@ fn a_package_importing_itself_is_reported() {
     assert_eq!(violations, [("ns.import.self", FindingStatus::Violation, vec![0x51, 0x50], "Loop → Loop".into())]);
 }
 
+/// The merges' contributor (401-20): packages nested past the 256 levels the merge rules read, none
+/// receiving a merge, give nothing; the deepest made to receive one gives one unresolved
+/// `merge.general.C5` about its merge, `Receiving → Merged`, read at the revision asked, never
+/// nothing, which would pass for a merge with nothing found.
+#[test]
+fn a_merge_whose_rules_cannot_be_checked_is_unresolved_and_a_package_without_one_gives_nothing() {
+    let mut st = bare();
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let shared = package_in(&mut st, model, 0x61, "Shared");
+    let mut deep = package_in(&mut st, model, 0x60, "L0");
+    for level in 1..300 {
+        let p = st.create(PACKAGE).unwrap();
+        st.set(p, named_element::NAME, Value::str(&format!("L{level}"))).unwrap();
+        st.push(deep, package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        deep = p;
+    }
+    assert!(archforge_uml::merge_findings::findings(&st, &HERE).is_empty(), "no merge, nothing to check");
+    let merge = st.create_with_uuid(archforge_uml::PACKAGE_MERGE, id(0x70)).unwrap();
+    st.set(merge, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(shared)).unwrap();
+    st.push(deep, package::PACKAGE_MERGE, Value::Ref(merge)).unwrap();
+    let found = archforge_uml::merge_findings::findings(&st, &HERE);
+    let [f] = found.as_slice() else { panic!("one finding: {found:?}") };
+    assert_eq!((f.rule, f.status, &f.subjects[..], f.inspected.clone()), ("merge.general.C5", FindingStatus::Unresolved, &[id(0x70)][..], HERE));
+    assert!(f.paths[0].ends_with("::L299 → Shared"), "{:?}", f.paths);
+}
+
 /// A and B `41`, `42` import each other, A also C `43` and B also D `44`, each with an Order, `50`
 /// and `51`, C also with a Money `52`, and Sales `45` imports A. With `settled`, D's Order is
 /// called Invoice, and the cycle has one answer.

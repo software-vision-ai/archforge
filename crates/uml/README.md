@@ -375,6 +375,10 @@ namespace, the candidate, what keeps it out and its imports (`ns.members-disting
 `ns.shadowing`), unresolved for a namespace the request's work budget does not reach; and, as
 unresolved, each candidate no stable answer of an import cycle settles (`ns.unresolved`, from
 `Members::unresolved`), about the namespace, the candidate, the cycles' packages and its imports.
+`merge_findings::findings` (401-20) is the third: every merge rule's findings over each receiving
+package's merges, checked as the merge commands check them, and, for a receiving package whose
+check cannot finish (past its limits, or over a model it cannot read), one unresolved
+`merge.general.C5` about its merges instead.
 Every finding
 carries the revision it was read at (`Inspected`), which the source hands each contributor.
 `uml.package.list` and `uml.relationship.list` give each item the findings that name it, read

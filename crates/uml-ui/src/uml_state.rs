@@ -131,6 +131,9 @@ pub struct UmlState {
     /// Why the selected package import's change of visibility was refused: said under its
     /// Visibility until the selection moves on (400-14).
     pub import_refused: Option<String>,
+    /// What the selected package merge's Properties last read of it, kept for that state of the
+    /// model, so a frame reads it again only after a change (401-20).
+    pub merge_read: Option<crate::uml_merges::MergeRead>,
     /// Why the selected classifier's or package's change of visibility was refused: said under its
     /// Visibility until the selection moves on (400-17b).
     pub visibility_refused: Option<String>,
