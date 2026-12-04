@@ -471,6 +471,15 @@ string and collection for the caps and the cache, and each key allocation once b
 however many record keys, ends, contribution results and parents share it, and each finding's
 inspected commit. `findings` stays empty until import findings come into results (398-D2).
 
+**Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
+2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
+50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page
+holds at most `pages::PAGE_MAX`. `Limits` holds them, the design's by default (`Limits::DESIGN`),
+smaller in tests; `Limits::check` refuses a count one past its cap as a `LimitReached` with the
+`Resource`, the value attempted and the cap. `Budget::new` spends out of 2,000,000 units and is
+never cancelled; `Budget::cancellable` spends out of its limits' work and `tick` reads the request's
+cancel flag at least every 256 units, stopping as `Stopped::Cancelled`, which is no limit reached.
+
 **Package merge rules** (AR-613). `merge` is a pure module, like `imports`, that holds the merge
 rules' catalogue: `Rule` has one id for each numbered constraint and transformation of UML 2.5.1's
 clauses on package merge (`merge.general.C1`–`C8` and `T1`–`T13`, `merge.package`, `merge.class`,
@@ -532,7 +541,9 @@ or import without its target brings nothing; the same answer, findings and work 
 order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
-contribution's result and its parents to the root included. `tests/defaults.rs` (AR-575): each
+contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at
+one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units
+and never a limit, a budget made as before never cancelled. `tests/defaults.rs` (AR-575): each
 state of a package's default built by hand under fixed ids: bound to a diagram that is not the first
 made, none yet, missing, duplicate, a wrong-kind and a foreign target, a dead target read from
 rows (a dangling id refused as they are read), a profile; a store's problems in id order, the same
