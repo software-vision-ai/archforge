@@ -9,8 +9,10 @@
 //! A request answers pending, ready (from the project's cache at once) or failed. A status or a
 //! cancel of a request the worker no longer holds (never made there, replaced, or dropped with its
 //! session generation) is refused as `expiredResult`. A failure reads with the design's word for
-//! it: `resourceLimit`, `deadlineExceeded`, `cancelled`, `unresolvedNamespaceResolution` or
-//! `expiredResult` (the project came to show another state than the request was made for).
+//! it: `resourceLimit`, `deadlineExceeded`, `cancelled`, `unresolvedNamespaceResolution`,
+//! `invalidStoredModel` (a request on a model invalid as stored, failed at once with nothing run,
+//! as the view's request is: [`super::request`]) or `expiredResult` (the project came to show
+//! another state than the request was made for).
 //!
 //! A ready request's members, findings and sources are read a page at a time (398-K2), with the
 //! cursors of `archforge_uml::effective::pages` (398-G), from its result as the project's cache
@@ -346,6 +348,13 @@ fn failed(failure: &Failure) -> (Option<Reason>, String) {
         Failure::Expired => (
             Some(Reason::ExpiredResult),
             "the project came to show another revision or version than the request was made for; ask again for what it shows now".to_string(),
+        ),
+        Failure::InvalidStoredModel(why) => (
+            Some(Reason::InvalidStoredModel(why.clone())),
+            format!(
+                "the model as stored breaks merge rules no edit can break, in {} of its merges, so its effective contents are unavailable and nothing ran; document.inspect names them under invalid_stored_model, and once they are corrected asking again runs",
+                why.total
+            ),
         ),
         Failure::Unavailable(why) => (None, format!("the work could not run: {why}")),
     }

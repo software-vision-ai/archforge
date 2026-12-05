@@ -22,7 +22,9 @@
 //! and keeps the cache; a new session generation clears both ([`Worker::park`], [`Worker::clear`]).
 //!
 //! What resolves a job is given to the worker, so tests give their own; [`resolve_frozen`] is
-//! UML's resolver over the rebuilt copy. The view and the agents' requests reach the same worker.
+//! UML's resolver over the rebuilt copy. The view and the agents' requests reach the same worker,
+//! and a request the project cannot be asked for as it is (a model invalid as stored) fails there
+//! at once, with no job ([`Worker::refuse`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -30,6 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::cache::{Cache, Key, Published};
+use archforge_engine::InvalidStoredModel;
 use archforge_mof::{Frozen, Store, Uuid};
 use archforge_notations::{Notations, SnapshotError, freeze_within};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
@@ -60,6 +63,10 @@ pub enum Failure {
     Cancelled,
     /// The project shows another revision or version than the request was made for.
     Expired,
+    /// The session was opened on a model that breaks, as stored, rules no edit can break, and the
+    /// model still breaks them: which, and how many in all. No job ran; once they are corrected,
+    /// asking again runs.
+    InvalidStoredModel(Box<InvalidStoredModel>),
     /// No thread could run the job, the job ended without an answer, its answer was for another
     /// context, or the copy did not build: what went wrong, said for the log.
     Unavailable(String),
@@ -226,6 +233,16 @@ impl Worker {
             self.fail(Failure::Unavailable("no thread could start".into()));
         }
         request
+    }
+
+    /// Fails a request for `context` at once as `failure`, with no copy and no job, as the project
+    /// cannot be asked for it as it is (a model invalid as stored); gives the request's number. The
+    /// request pending is dropped, its job cancelled, as any other request drops it.
+    pub fn refuse(&mut self, context: ResultContext, failure: Failure) -> u64 {
+        self.call_off();
+        self.last = self.last.saturating_add(1);
+        self.answered = Some((self.last, context, Err(failure)));
+        self.last
     }
 
     /// Cancels `request` while it is pending: its job's cancel flag is set and it fails as

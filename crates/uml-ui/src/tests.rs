@@ -3715,6 +3715,73 @@ fn an_agents_failed_request_reads_with_the_designs_word() {
     assert_eq!(agent_status(&mut tc, &egui, &n).unwrap()["reason"], "deadlineExceeded");
 }
 
+/// The cached context's project opened again on its model with Shared, Sales merging it, and the
+/// merge back, which no edit makes, stored as a project from an earlier version or edited by hand
+/// may hold it: a session marked an invalid stored model. With Sales's id and the merge back's.
+fn invalid_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid, Uuid) {
+    use archforge_mof::{Value, rows};
+    let (mut tc, jobs, sales) = cached_context();
+    let shared = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Shared" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let at = tc.session.as_ref().unwrap().token();
+    let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
+    let merge = serde_json::json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(), "expected_revision": revision });
+    run(&mut tc, "uml.package-merge.add", merge).unwrap();
+    let notations = &archforge_notations::NOTATIONS;
+    let (tables, junctions) = notations.storage();
+    // Ids of moments after the first session's, so neither the store nor the session reuses one.
+    let later = |at: u64| -> Box<dyn FnMut() -> Uuid + Send> {
+        let mut n = 0;
+        Box::new(move || {
+            n += 1;
+            Uuid::v7(at + n, [9; 10])
+        })
+    };
+    let mut st = notations.store(later(1_761_670_900_000)).unwrap();
+    rows::restore(&mut st, &rows::snapshot(tc.session.as_ref().unwrap().doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let back = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+    st.set(back, archforge_uml::package_merge::MERGED_PACKAGE, Value::Ref(st.by_uuid(sales).unwrap())).unwrap();
+    st.push(st.by_uuid(shared).unwrap(), archforge_uml::package::PACKAGE_MERGE, Value::Ref(back)).unwrap();
+    let back = st.uuid(back).unwrap();
+    let session = notations.session_from_rows(&rows::snapshot(&st, &tables, &junctions).unwrap(), later(1_761_671_000_000)).unwrap();
+    assert!(session.invalid().is_some(), "marked as it opens");
+    tc.session = Some(session);
+    (tc, jobs, sales, back)
+}
+
+/// 398-N (AR-676): while the session is an invalid stored model that still breaks its rules, a
+/// request for a package's effective contents, the view's through the narrow context and an
+/// agent's alike, fails at once as invalidStoredModel, naming what the model breaks, runs nothing
+/// and drops the request pending; its status says so, and it has no pages. Removing the merge
+/// back, the correction the model allows, lets the next request run, and an Undo of it refuses
+/// again.
+#[test]
+fn an_invalid_stored_model_refuses_effective_requests_until_it_is_corrected() {
+    use crate::effective::worker::{Failure, Progress};
+    use craft_host::queue::QueueCounts;
+    use serde_json::json;
+    let (mut tc, jobs, sales, back) = invalid_context();
+    let egui = egui::Context::default();
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    let Progress::Failed(Failure::InvalidStoredModel(why)) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    assert_eq!(why.total, 2, "the two merges of the cycle");
+    let asked = agent_request(&mut tc, &egui, sales);
+    assert_eq!((&asked["state"], &asked["reason"]), (&json!("failed"), &json!("invalidStoredModel")), "{asked}");
+    assert_eq!(agent_status(&mut tc, &egui, &asked["request"]).unwrap(), asked);
+    let page = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_MEMBERS, json!({ "request": asked["request"] })).unwrap_err();
+    assert!(matches!(page.reason, Some(archforge_engine::Reason::InvalidStoredModel(_))), "{}", page.message);
+    assert_eq!((jobs.run_all(), uml(&tc).effective.counts()), (0, QueueCounts::default()), "nothing ran");
+    run(&mut tc, "element.remove", json!({ "ids": [back.to_string()] })).unwrap();
+    assert_eq!(agent_request(&mut tc, &egui, sales)["state"], "pending", "corrected, it runs");
+    tc.session.as_mut().unwrap().undo().unwrap();
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    assert!(matches!(uml(&tc).effective.progress(n), Progress::Failed(Failure::InvalidStoredModel(_))), "the cycle back");
+    assert_eq!((uml(&tc).effective.pending(), uml(&tc).effective.counts()), (None, QueueCounts::default()), "the pending one dropped");
+    tc.session.as_mut().unwrap().redo().unwrap();
+    let asked = agent_request(&mut tc, &egui, sales);
+    assert_eq!(jobs.run_all(), 1);
+    assert_eq!(agent_status(&mut tc, &egui, &asked["request"]).unwrap()["state"], "ready");
+}
+
 /// A UUID ordered as `n`.
 fn ordered(n: u64) -> Uuid {
     let mut bytes = [0u8; 16];

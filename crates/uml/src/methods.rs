@@ -46,7 +46,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: EFFECTIVE_STATUS,
-        label: "How a request for a package's effective contents stands: pending; ready, with what it was resolved from (project, package, revision or version), the receiving package's path, its counts and the handles of its first pages; or failed, with resourceLimit, deadlineExceeded, cancelled, unresolvedNamespaceResolution or expiredResult. A request the project no longer holds is refused as expiredResult",
+        label: "How a request for a package's effective contents stands: pending; ready, with what it was resolved from (project, package, revision or version), the receiving package's path, its counts and the handles of its first pages; or failed, with resourceLimit, deadlineExceeded, cancelled, unresolvedNamespaceResolution, invalidStoredModel (the model shown is an invalid stored model that still breaks its rules, so nothing ran) or expiredResult. A request the project no longer holds is refused as expiredResult",
         params: REQUEST,
         changes: false,
     },
