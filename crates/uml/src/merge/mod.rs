@@ -73,6 +73,8 @@ use crate::effective::{Inspected, Status};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, LimitReached, Stopped, depth};
 use matching::MatchingError;
+use transformations::Transformed;
+use types::ResultType;
 
 /// Declares [`Rule`] with every rule's id and clause, and [`Rule::ALL`] in that order.
 macro_rules! rules {
@@ -218,8 +220,9 @@ rules! {
 /// the transformation; then C4, T5–T13, C6, C7, C8, the property, operation, association,
 /// enumeration and constraint rules; and C5 last, which reads every other finding. The general
 /// C1–C3, about a merge's two packages alone, are the merge commands' to refuse before. A step that
-/// fails ends the check, and its evaluation then has no outcome.
-pub fn check(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
+/// fails ends the check, and its evaluation then has no outcome. Gives the transformed merges and
+/// each result's type by C6, which an effective result's records take (398-E2).
+pub fn check(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<(Transformed, Vec<Option<ResultType>>), MatchingError> {
     let transformed = transformations::transform(store, receiving, evaluation)?;
     general::exact_copies(store, &transformed.contributions.matched, evaluation)?;
     let fields = fields::fields(store, &transformed, evaluation)?;
@@ -231,7 +234,8 @@ pub fn check(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> 
     associations::navigability(store, &transformed, evaluation)?;
     enumerations::enumerations(store, &transformed, evaluation)?;
     constraints::constraints(store, &transformed, evaluation)?;
-    general::valid(store, receiving, evaluation)
+    general::valid(store, receiving, evaluation)?;
+    Ok((transformed, types))
 }
 
 /// What a check is about: a proposed edit, which a known violation refuses, or a model already

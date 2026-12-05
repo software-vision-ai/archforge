@@ -16,17 +16,35 @@
 //! bringing nothing; a merged nested package one record; an element import of a merging package
 //! importing the package; results sharing a source never mixing their routes; a cancel during the
 //! merge part stopping the request.
+//!
+//! Types and status (AR-653, design "Optional types and merge result precision"): the type-case
+//! table case by case, each with its status, again beside a known violation, which dominates; a
+//! dangling type failing the result, merged or not, never absent or Not fully verified, while a
+//! package holding a merging package as one record holds none of its results; a record no merge
+//! makes typed as authored, or where T4 points it among the merges' results; an importer typed and
+//! checked as the merging package's results are; a record the merges make and an import share
+//! having the merges' type and key, whichever came first, and an alias of a receiving package's own
+//! element its merges' type (AR-873).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::effective::{EffectiveResult, Inspected, Origins, Record, ResolveError, ResultContext, RouteKind, pages, resolve};
+use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, Store, Uuid, Value};
+use archforge_uml::effective::{
+    EffectiveResult, Inspected, LocalKey, Origins, Record, ResolveError, ResultContext, Role, RouteKind, Status, pages, resolve,
+};
+use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::limits::{Budget, Limits, Stopped};
+use archforge_uml::merge::contributions::received;
+use archforge_uml::merge::transformations::Target;
+use archforge_uml::merge::types::ResultType;
+use archforge_uml::merge::{Checking, Evaluation, check};
 use archforge_uml::{
-    CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, class,
-    dependency, element_import, interface, named_element, namespace, package, package_import, package_merge, packageable_element,
+    ASSOCIATION, CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INSTANCE_VALUE, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT,
+    PACKAGE_MERGE, PROPERTY, VisibilityKind, association, class, classifier, dependency, element_import, generalization, interface, named_element,
+    namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -380,10 +398,15 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     assert_eq!(routes(&result, shared), [vec![id(50), id(52)], vec![id(51), id(53)]]);
     assert!(result.provenance.routes.iter().all(|edge| edge.kind == RouteKind::Merge));
     // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
-    // three references to A's sources, their attributes', read for its relationships.
+    // three references to A's sources, their attributes', read for its relationships, and checks
+    // R's merges, every rule over the contribution graph: what the rules spend beyond the graph
+    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F).
     let mut built = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
-    assert_eq!(built.spent(), 64);
+    let (mut graph, mut rules) = (Budget::new(), Budget::new());
+    received(&st, r, &at(1).inspected, &mut graph).unwrap();
+    check(&st, r, &mut Evaluation::new(Checking::StoredModel, at(1).inspected, &mut rules)).unwrap();
+    assert_eq!(built.spent(), 64 - graph.spent() + rules.spent());
     // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
     // (52, 53) and two walked.
     let mut budget = Budget::new();
@@ -694,4 +717,347 @@ fn an_unsettled_merged_result_names_the_package_that_makes_it() {
     let found = archforge_uml::import_findings::findings(&st, &Inspected::Working { history: 1, revision: 1 });
     let in_a: Vec<_> = found.iter().filter(|f| f.subjects.first() == Some(&id(1)) && f.names(id(11))).map(|f| (f.rule, f.names(id(4)))).collect();
     assert_eq!(in_a, [("ns.unresolved", true)]);
+}
+
+/// R (1) merges P (2) by 30; each holds a class A, R's 10 and P's 20, and a class Amount, R's 15 and
+/// P's 25. Lib (3), outside the merge, holds the classes Money (31), Gold (32) and Silver (33), both
+/// specializing Base (34), and the interfaces Port (35) and Plug (36); Ghost (37) is gone, its
+/// references left. Each of `typed` is `(n, holder, name, type)`, type 0 for none: an instance value
+/// of the package `holder` below 10, else an attribute of the class `holder`.
+fn typed(typed: &[(u8, u8, &str, u8)]) -> Store {
+    let mut st = store();
+    let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    for (n, name, package) in [(10, "A", r), (15, "Amount", r), (20, "A", p), (25, "Amount", p), (31, "Money", lib), (32, "Gold", lib)] {
+        class_in(&mut st, n, name, package, &[]);
+    }
+    for (n, name) in [(33, "Silver"), (34, "Base")] {
+        class_in(&mut st, n, name, lib, &[]);
+    }
+    for (n, name) in [(35, "Port"), (36, "Plug")] {
+        element(&mut st, INTERFACE, n, name, Some((lib, package::PACKAGED_ELEMENT)));
+    }
+    for (n, specific) in [(38, 32), (39, 33)] {
+        let g = st.create_with_uuid(GENERALIZATION, id(n)).unwrap();
+        st.push(obj(&st, specific), classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        st.set(g, generalization::GENERAL, Value::Ref(obj(&st, 34))).unwrap();
+    }
+    let ghost = st.create_with_uuid(CLASS, id(37)).unwrap();
+    merge(&mut st, 30, r, p);
+    for &(n, holder, name, ty) in typed {
+        let held = if holder < 10 { (INSTANCE_VALUE, package::PACKAGED_ELEMENT) } else { (PROPERTY, class::OWNED_ATTRIBUTE) };
+        let owner = obj(&st, holder);
+        let e = element(&mut st, held.0, n, name, Some((owner, held.1)));
+        if ty != 0 {
+            st.set(e, typed_element::TYPE, Value::Ref(obj(&st, ty))).unwrap();
+        }
+    }
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: ghost, class: CLASS, uuid: id(37) }])).unwrap();
+    st
+}
+
+/// The type of the record of `result` made of the sources `sources`, an element or a member.
+fn type_of(result: &EffectiveResult, sources: &[u8]) -> Option<ResultType> {
+    let sources: Vec<Uuid> = sources.iter().map(|&n| id(n)).collect();
+    let mut records = result.elements.iter().chain(&result.members);
+    records.find(|r| r.key.sources() == sources).unwrap_or_else(|| panic!("a record of {sources:?}")).ty.clone()
+}
+
+/// Each finding of `result` by its rule and status.
+fn found(result: &EffectiveResult) -> Vec<(&'static str, FindingStatus)> {
+    result.findings.iter().map(|f| (f.rule, f.status)).collect()
+}
+
+/// An unresolved type of the sources `[n; 16]`, each with the type `[t; 16]`, none for 0.
+fn unresolved(alternatives: &[(u8, u8)]) -> ResultType {
+    ResultType::Unresolved(alternatives.iter().map(|&(n, t)| (id(n), (t != 0).then(|| id(t)))).collect())
+}
+
+/// A known violation of C6: R's and P's A each with an attribute clash, of the interfaces Port and
+/// Plug, which do not conform.
+const CLASH: [(u8, u8, &str, u8); 2] = [(12, 10, "clash", 35), (22, 20, "clash", 36)];
+
+/// The design's type cases, each a record of R's result with its type, the result's status and
+/// findings: an unmatched untyped attribute and untyped exact copies absent; a match with both
+/// types absent absent, with one absent unresolved with each source's type, Not fully verified;
+/// the same type itself, and types with one result that result, the record the result holds;
+/// different classes with a common supertype unresolved with both, never Base, Not fully verified;
+/// unrelated classes and other nonconforming types a known violation, unresolved too, since no rule
+/// gives them a type. Beside a known violation each keeps its type, and the violation dominates.
+#[test]
+fn each_type_case_gives_its_type_and_the_status_a_known_violation_dominates() {
+    let (none, unsure) = ([], [("merge.general.C6", FindingStatus::Unresolved), ("merge.general.C5", FindingStatus::Unresolved)]);
+    let wrong = [("merge.general.C6", FindingStatus::Violation), ("merge.general.C5", FindingStatus::Violation)];
+    let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
+    let money = ResultType::Resolved(Target::Authored(id(31)));
+    let cases: [(&str, &[(u8, u8, &str, u8)], &[u8], ResultType, Status, &[(&str, FindingStatus)]); 9] = [
+        ("an unmatched untyped attribute", &[(21, 20, "solo", 0)], &[21], ResultType::Absent, Status::NoViolations, &none),
+        ("untyped exact copies", &[(61, 1, "blank", 0), (71, 2, "blank", 0)], &[61, 71], ResultType::Absent, Status::NoViolations, &none),
+        ("both types absent", &[(11, 10, "bare", 0), (21, 20, "bare", 0)], &[11, 21], ResultType::Absent, Status::NoViolations, &none),
+        (
+            "one type absent",
+            &[(11, 10, "half", 31), (21, 20, "half", 0)],
+            &[11, 21],
+            unresolved(&[(11, 31), (21, 0)]),
+            Status::NotFullyVerified,
+            &unsure,
+        ),
+        ("the same type", &[(11, 10, "cost", 31), (21, 20, "cost", 31)], &[11, 21], money, Status::NoViolations, &none),
+        ("types with one result", &[(11, 10, "fee", 15), (21, 20, "fee", 25)], &[11, 21], amount, Status::NoViolations, &none),
+        (
+            "a common supertype",
+            &[(11, 10, "prize", 32), (21, 20, "prize", 33)],
+            &[11, 21],
+            unresolved(&[(11, 32), (21, 33)]),
+            Status::NotFullyVerified,
+            &unsure,
+        ),
+        ("unrelated classes", &[(11, 10, "odd", 31), (21, 20, "odd", 32)], &[11, 21], unresolved(&[(11, 31), (21, 32)]), Status::Violations, &wrong),
+        (
+            "other nonconforming types",
+            &[(11, 10, "link", 35), (21, 20, "link", 36)],
+            &[11, 21],
+            unresolved(&[(11, 35), (21, 36)]),
+            Status::Violations,
+            &wrong,
+        ),
+    ];
+    for (case, typed_as, sources, ty, status, findings) in cases {
+        let result = of(&typed(typed_as), 1);
+        assert_eq!((type_of(&result, sources), result.header.status, found(&result)), (Some(ty.clone()), status, findings.to_vec()), "{case}");
+        if let ResultType::Resolved(Target::Result(key)) = &ty {
+            assert!(result.elements.iter().any(|e| e.key == *key), "{case}: the type is a record of the result");
+        }
+        let beside = of(&typed(&[typed_as, &CLASH].concat()), 1);
+        assert_eq!((type_of(&beside, sources), beside.header.status), (Some(ty), Status::Violations), "{case} beside a known violation");
+        assert_eq!(type_of(&beside, &[12, 22]), Some(unresolved(&[(12, 35), (22, 36)])));
+    }
+}
+
+/// A type reference to no element fails the result as the integrity error about the element that
+/// holds it, never an absent type or Not fully verified: R's merged attribute gone, of Ghost, beside
+/// a known violation too, and Money's own attribute lost in Lib, which merges nothing. X, which
+/// element-imports R, holds R as one record and none of its results, so it resolves.
+#[test]
+fn a_dangling_type_fails_the_result_that_holds_it() {
+    let dangling = |n: u8, path: &str| {
+        let (subjects, paths) = (Box::new([id(n)]), Box::new([path.into()]));
+        let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(1).inspected };
+        Err(ResolveError::DanglingType(Box::new([found])))
+    };
+    let resolved = |st: &Store, n: u8| resolve(st, &at(n), &Limits::DESIGN, &mut Budget::new());
+    let gone = [(11, 10, "gone", 37), (21, 20, "gone", 31)];
+    assert_eq!(resolved(&typed(&gone), 1), dangling(11, "R::A::gone"));
+    assert_eq!(resolved(&typed(&[&gone[..], &CLASH].concat()), 1), dangling(11, "R::A::gone"));
+    assert_eq!(resolved(&typed(&[(41, 31, "lost", 37)]), 3), dangling(41, "Lib::Money::lost"));
+    let mut st = typed(&gone);
+    let x = element(&mut st, PACKAGE, 6, "X", None);
+    let r = obj(&st, 1);
+    element_import(&mut st, 40, x, r);
+    let x = of(&st, 6);
+    assert_eq!((names(&x.elements), x.header.status, x.findings), (vec!["R".to_string()], Status::NoViolations, vec![]));
+}
+
+/// A record no merge makes has its authored type: Lib's Money's attribute rate of Gold, as itself,
+/// and note untyped, absent, in a result with no violations. P's interface Gate, which R's merge
+/// copies, keeps its attributes under it: total, of P's Amount, has R's Amount result, where T4
+/// points it; price, of Lib's Money, outside the merges, has Money itself, where T4 points it too;
+/// and hook, of Hook nested in Gate, which T4 points nowhere yet, is unresolved.
+#[test]
+fn a_record_no_merge_makes_has_its_authored_type() {
+    let mut st = typed(&[(41, 31, "rate", 32), (42, 31, "note", 0)]);
+    let lib = of(&st, 3);
+    let gold = ResultType::Resolved(Target::Authored(id(32)));
+    assert_eq!((type_of(&lib, &[41]), type_of(&lib, &[42]), lib.header.status), (Some(gold), Some(ResultType::Absent), Status::NoViolations));
+    assert_eq!(type_of(&lib, &[31]), None, "a class is no typed element");
+    let p = obj(&st, 2);
+    let gate = element(&mut st, INTERFACE, 40, "Gate", Some((p, package::PACKAGED_ELEMENT)));
+    let hook = element(&mut st, CLASS, 44, "Hook", Some((gate, interface::NESTED_CLASSIFIER)));
+    for (n, name, ty) in [(43, "total", obj(&st, 25)), (45, "hook", hook), (46, "price", obj(&st, 31))] {
+        let a = element(&mut st, PROPERTY, n, name, Some((gate, interface::OWNED_ATTRIBUTE)));
+        st.set(a, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    }
+    let r = of(&st, 1);
+    let amount = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&r, &[43]), Some(ResultType::Resolved(Target::Result(amount))));
+    assert_eq!(type_of(&r, &[46]), Some(ResultType::Resolved(Target::Authored(id(31)))));
+    assert_eq!((type_of(&r, &[45]), r.header.status), (Some(unresolved(&[(45, 44)])), Status::NoViolations));
+}
+
+/// Q imports R (50), whose merge leaves A's attribute half unresolved, and Z (51), whose Amount
+/// collides with R's Amount result: Q holds R's A with half's unresolved type and is Not fully
+/// verified by R's merge's findings, the collision a diagnostic. A's fee keeps R's Amount result as
+/// its type, a result Q holds no record of. The result's account holds half's alternatives and the
+/// key of fee's type, which no record shares.
+#[test]
+fn an_importer_holds_the_merges_types_and_their_findings() {
+    let mut st = typed(&[(11, 10, "half", 31), (21, 20, "half", 0), (13, 10, "fee", 15), (23, 20, "fee", 25)]);
+    let [q, z] = [(4, "Q"), (5, "Z")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 52, "Amount", z, &[]);
+    let r = obj(&st, 1);
+    import(&mut st, 50, q, r);
+    import(&mut st, 51, q, z);
+    let q = of(&st, 4);
+    assert_eq!(names(&q.elements), ["A"]);
+    assert_eq!((type_of(&q, &[11, 21]), q.header.status), (Some(unresolved(&[(11, 31), (21, 0)])), Status::NotFullyVerified));
+    let amount = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&q, &[13, 23]), Some(ResultType::Resolved(Target::Result(Arc::clone(&amount)))));
+    let unsure = [("merge.general.C6", FindingStatus::Unresolved), ("merge.general.C5", FindingStatus::Unresolved)];
+    assert_eq!(found(&q), [[("ns.members-distinguishable", FindingStatus::Diagnostic); 2].as_slice(), &unsure].concat());
+    let mut bare = q.clone();
+    for record in &mut bare.members {
+        record.ty = None;
+    }
+    assert_eq!(q.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Option<Uuid>)>() + amount.accounted_bytes());
+}
+
+/// Resolving spends what the merges' check spends and a unit for each source an unresolved
+/// violation's type reads and each finding it takes: A's odd, of the unrelated Money and Gold, two
+/// sources and two findings, spends four more than odd of Money twice beyond what their checks do.
+#[test]
+fn types_and_findings_spend_from_the_request() {
+    let spent = |typed_as: &[(u8, u8, &str, u8)]| {
+        let st = typed(typed_as);
+        let (mut resolved, mut checked) = (Budget::new(), Budget::new());
+        resolve(&st, &at(1), &Limits::DESIGN, &mut resolved).unwrap();
+        check(&st, obj(&st, 1), &mut Evaluation::new(Checking::StoredModel, at(1).inspected, &mut checked)).unwrap();
+        (resolved.spent(), checked.spent())
+    };
+    let (odd, odd_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 32)]);
+    let (same, same_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 31)]);
+    assert_eq!(odd - same, odd_check - same_check + 2 + 2);
+}
+
+/// R merges P (30) and imports S (31), which merges P too (32) and owns Extra; P holds a class with
+/// no name, which the package rule C1 refuses: R holds results of both packages' merges, and the
+/// finding both checks make about that class is R's once, beside each merge's own C5.
+#[test]
+fn a_finding_two_packages_merges_make_is_the_results_once() {
+    let mut st = store();
+    let [r, p, s] = [(1, "R"), (2, "P"), (3, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 10, "", p, &[]);
+    class_in(&mut st, 20, "Extra", s, &[]);
+    merge(&mut st, 30, r, p);
+    import(&mut st, 31, r, s);
+    merge(&mut st, 32, s, p);
+    let result = of(&st, 1);
+    assert_eq!(records(&result.elements)[1], ("Extra".into(), "S", origins(false, true, false), vec![id(20)]));
+    let rules: Vec<_> = result.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
+    let c5 = |merge: u8| ("merge.general.C5", vec![id(merge)]);
+    assert_eq!(rules, [("merge.package.C1", vec![id(10)]), c5(30), c5(32)]);
+    assert_eq!(result.header.status, Status::Violations);
+}
+
+/// R merges P (30) and element-imports P's Solo (40) as Alias: the merge's copy of Solo and the
+/// imported Solo share Solo's key, so they are one record, as are their attributes value, of P's
+/// Amount, and next, of Solo. The record is the merge's result, whatever order the two arrive in,
+/// so value has the merge's type, R's Amount result, never the authored P::Amount, and next has
+/// Solo's result, the record, by the very key the record holds, the merge's. The result's account
+/// is the same without next's type: the key it points to is counted once.
+#[test]
+fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
+    let mut st = typed(&[]);
+    let (r, p, amount) = (obj(&st, 1), obj(&st, 2), obj(&st, 25));
+    let solo = class_in(&mut st, 26, "Solo", p, &[]);
+    let value = element(&mut st, PROPERTY, 27, "value", Some((solo, class::OWNED_ATTRIBUTE)));
+    st.set(value, typed_element::TYPE, Value::Ref(amount)).unwrap();
+    let next = element(&mut st, PROPERTY, 28, "next", Some((solo, class::OWNED_ATTRIBUTE)));
+    st.set(next, typed_element::TYPE, Value::Ref(solo)).unwrap();
+    element_import(&mut st, 40, r, solo);
+    let Value::Ref(alias) = st.list(r, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+    st.set(alias, element_import::ALIAS, Value::str("Alias")).unwrap();
+    let result = of(&st, 1);
+    let solo = result.elements.iter().find(|e| e.key.sources() == [id(26)]).unwrap();
+    assert_eq!(solo.origins, origins(false, true, true));
+    let key = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&result, &[27]), Some(ResultType::Resolved(Target::Result(key))));
+    let Some(ResultType::Resolved(Target::Result(of_next))) = type_of(&result, &[28]) else { panic!("next's type is a result") };
+    assert_eq!(of_next, solo.key);
+    assert!(Arc::ptr_eq(&of_next, &solo.key), "the record holds the merge's key, the one its type points to");
+    let mut bare = result.clone();
+    bare.members.iter_mut().filter(|m| m.key.sources() == [id(28)]).for_each(|m| m.ty = None);
+    assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
+}
+
+/// R merges P (30) and owns Own, which nothing matches, so R's merges make a result of Own alone,
+/// as they do of each of R's own elements, whose attribute value, of P's Amount, has R's Amount
+/// result. Q imports R (50) and S (52), which element-imports Own as Mine (51): Q meets Own as R's
+/// result and as the authored element, under one key, so one record, Mine and Own. It is R's
+/// result, though no source of it comes by a merge, so value has R's Amount result, in either
+/// order of the imports, never the authored P::Amount.
+#[test]
+fn a_record_a_receiving_packages_own_result_joins_has_the_merges_type() {
+    let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
+    for r_first in [true, false] {
+        let mut st = typed(&[]);
+        let (r, p_amount) = (obj(&st, 1), obj(&st, 25));
+        let own = class_in(&mut st, 16, "Own", r, &[]);
+        let value = element(&mut st, PROPERTY, 17, "value", Some((own, class::OWNED_ATTRIBUTE)));
+        st.set(value, typed_element::TYPE, Value::Ref(p_amount)).unwrap();
+        let [q, s] = [(4, "Q"), (5, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+        element_import(&mut st, 51, s, own);
+        let Value::Ref(mine) = st.list(s, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+        st.set(mine, element_import::ALIAS, Value::str("Mine")).unwrap();
+        let imports = if r_first { [(50, r), (52, s)] } else { [(52, s), (50, r)] };
+        for (n, imported) in imports {
+            import(&mut st, n, q, imported);
+        }
+        assert_eq!(type_of(&of(&st, 1), &[17]), Some(amount.clone()), "R's own result");
+        let q = of(&st, 4);
+        let own = q.elements.iter().find(|e| e.key.sources() == [id(16)]).unwrap();
+        assert_eq!((own.names.len(), own.origins), (2, origins(false, true, false)), "R first: {r_first}");
+        assert_eq!(type_of(&q, &[17]), Some(amount.clone()), "R first: {r_first}");
+    }
+}
+
+/// Q imports R (50) and element-imports R's Own as Mine (51), which R's merges make a result of
+/// alone: the alias enters by R's merges (AR-873), so Mine is R's result and value has R's Amount
+/// result, never the authored P::Amount.
+#[test]
+fn an_alias_of_a_receiving_packages_own_element_has_the_merges_type() {
+    let mut st = typed(&[]);
+    let (r, p_amount) = (obj(&st, 1), obj(&st, 25));
+    let own = class_in(&mut st, 16, "Own", r, &[]);
+    let value = element(&mut st, PROPERTY, 17, "value", Some((own, class::OWNED_ATTRIBUTE)));
+    st.set(value, typed_element::TYPE, Value::Ref(p_amount)).unwrap();
+    let q = element(&mut st, PACKAGE, 4, "Q", None);
+    element_import(&mut st, 51, q, own);
+    let Value::Ref(mine) = st.list(q, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+    st.set(mine, element_import::ALIAS, Value::str("Mine")).unwrap();
+    import(&mut st, 50, q, r);
+    let q = of(&st, 4);
+    assert!(names(&q.elements).contains(&"Mine".to_string()));
+    let amount = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&q, &[17]), Some(ResultType::Resolved(Target::Result(amount))));
+}
+
+/// An association the result reads with an end whose type is no element fails it as the integrity
+/// error about that end, never read as an end with no type (398-F): Lib's own link, between Money
+/// and Gone, and Y's tie, which touches Lib's Money. Lib's loose, whose other end has no type,
+/// relates nothing to draw and fails nothing.
+#[test]
+fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
+    let with = |holder: (u8, &str), (n, name): (u8, &str), other: Option<u8>| {
+        let mut st = typed(&[]);
+        let money = obj(&st, 31);
+        let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+        let package = if holder.0 == 3 { obj(&st, 3) } else { element(&mut st, PACKAGE, holder.0, holder.1, None) };
+        let link = element(&mut st, ASSOCIATION, n, name, Some((package, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(n + 1, "money", Some(money)), (n + 2, "other", other.map(|_| gone))] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            if let Some(ty) = ty {
+                st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            }
+        }
+        st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+        resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new())
+    };
+    let dangling = |n: u8, path: &str| {
+        let (subjects, paths) = (Box::new([id(n)]), Box::new([path.into()]));
+        let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(3).inspected };
+        Err(ResolveError::DanglingType(Box::new([found])))
+    };
+    assert_eq!(with((3, "Lib"), (60, "link"), Some(57)), dangling(62, "Lib::link::other"));
+    assert_eq!(with((6, "Y"), (63, "tie"), Some(57)), dangling(65, "Y::tie::other"));
+    let loose = with((3, "Lib"), (66, "loose"), None).unwrap();
+    assert_eq!((loose.header.status, loose.findings), (Status::NoViolations, vec![]));
 }
