@@ -250,23 +250,29 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
 /// account counts them, their parents too. Each key read spends a unit of `budget`.
 fn share_keys(result: &mut EffectiveResult, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
     let mut shared = BTreeSet::new();
-    let records = result.elements.iter_mut().chain(&mut result.members);
-    let (mut keys, mut types) = (Vec::new(), Vec::new());
-    for record in records {
-        keys.push(&mut record.key);
-        if let Some(ResultType::Resolved(Target::Result(key))) = &mut record.ty {
-            types.push(key);
-        }
-    }
-    for relationship in &mut result.relationships {
-        keys.push(&mut relationship.key);
-        keys.extend(relationship.ends.iter_mut().filter_map(|end| if let End::Result(key) = end { Some(key) } else { None }));
-    }
-    keys.extend(result.provenance.contributions.iter_mut().map(|c| &mut c.result));
-    keys.extend(result.provenance.carriers.iter_mut().map(|c| &mut c.result));
-    for key in keys.into_iter().chain(types) {
+    let mut each = |key: &mut Arc<LocalKey>| -> Result<(), ResolveError> {
         budget.tick(1)?;
         *key = share(&mut shared, key);
+        Ok(())
+    };
+    for record in result.elements.iter_mut().chain(&mut result.members) {
+        each(&mut record.key)?;
+    }
+    for relationship in &mut result.relationships {
+        each(&mut relationship.key)?;
+        for end in relationship.ends.iter_mut() {
+            if let End::Result(key) = end {
+                each(key)?;
+            }
+        }
+    }
+    for key in result.provenance.contributions.iter_mut().map(|c| &mut c.result).chain(result.provenance.carriers.iter_mut().map(|c| &mut c.result)) {
+        each(key)?;
+    }
+    for record in result.elements.iter_mut().chain(&mut result.members) {
+        if let Some(ResultType::Resolved(Target::Result(key))) = &mut record.ty {
+            each(key)?;
+        }
     }
     Ok(())
 }
