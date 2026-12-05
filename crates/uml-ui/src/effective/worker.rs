@@ -317,6 +317,15 @@ impl Worker {
         &self.cache
     }
 
+    /// The result kept for `context`, what the project shows now, with its model in `store`, for a
+    /// page of it, now the most recently used; none when the cache no longer keeps it: evicted, or
+    /// dropped as a working result of another working state ([`Cache::observe`]), as an Undo and a
+    /// Redo leave one with the revision number it had.
+    pub fn kept(&mut self, context: &ResultContext, store: &Store) -> Option<Arc<Published>> {
+        self.cache.observe(&context.inspected, store.changes());
+        self.cache.get(&Key::new(context.clone(), store))
+    }
+
     /// The project is parked: the request pending fails as cancelled, its job called off, and the
     /// cache stays (breakdown decision: "Parking a project cancels its pending job and keeps its
     /// cache").

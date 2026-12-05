@@ -528,14 +528,16 @@ fn method_infos() -> Vec<Value> {
     archforge_notations::NOTATIONS.methods().map(|(_, m)| serde_json::to_value(m.info().unwrap()).unwrap()).collect()
 }
 
-/// UML's effective request, status and cancel (398-K1) are listed by UML alone, ER listing none;
-/// each only reads, and is an MCP tool calling its method, read-only, so a read-only session offers
-/// it, with the keys the method list gives and those it requires.
+/// UML's effective request, status and cancel (398-K1) and its pages of members, findings and
+/// sources (398-K2) are listed by UML alone, ER listing none; each only reads, and is an MCP tool
+/// calling its method, read-only, so a read-only session offers it, with the keys the method list
+/// gives and those it requires, a page's size from 1 to 100.
 #[test]
 fn the_effective_methods_are_read_only_tools_with_the_method_lists_keys() {
-    let listed: Vec<(u16, &str)> = archforge_notations::NOTATIONS.methods().map(|(index, m)| (index, m.name)).collect();
-    let uml = archforge_uml::INDEX;
-    assert_eq!(listed, [(uml, "uml.package.effective.request"), (uml, "uml.package.effective.status"), (uml, "uml.package.effective.cancel")]);
+    let listed: Vec<&str> = archforge_notations::NOTATIONS.methods().map(|(_, m)| m.name).collect();
+    assert!(archforge_notations::NOTATIONS.methods().all(|(index, _)| index == archforge_uml::INDEX));
+    let effective = ["request", "status", "cancel", "members", "findings", "sources"].map(|m| format!("uml.package.effective.{m}"));
+    assert_eq!(listed, effective);
     assert!(archforge_notations::NOTATIONS.methods().all(|(_, m)| !m.changes));
     let catalog = archforge_mcp::Catalog::new(&infos().unwrap(), true).methods(&method_infos()).read_only(true);
     let list = catalog.list();
@@ -551,5 +553,8 @@ fn the_effective_methods_are_read_only_tools_with_the_method_lists_keys() {
         assert_eq!(keys, taken, "{name}");
         let required: Vec<&str> = docs.iter().filter(|d| !d.optional && d.default.is_none()).map(|d| d.key.as_str()).collect();
         assert_eq!(tool["inputSchema"]["required"], json!(required), "{name}");
+        let size = tool["inputSchema"]["properties"].get("page_size").map(|s| (s["minimum"].clone(), s["maximum"].clone()));
+        let paged = [".members", ".findings", ".sources"].iter().any(|list| method.name.ends_with(list));
+        assert_eq!(size, paged.then(|| (json!(1.0), json!(100.0))), "{name}: a page holds 1 to 100");
     }
 }

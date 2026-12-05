@@ -89,9 +89,9 @@ pub struct Cache {
 }
 
 impl Cache {
-    /// Notes that a request is made at `inspected`, its store at `changes`: a working state other
-    /// than the one the working results kept were resolved at drops them all. A version changes
-    /// nothing.
+    /// Notes that a request is made, or a page read, at `inspected`, its store at `changes`: a
+    /// working state other than the one the working results kept were resolved at drops them all.
+    /// A version changes nothing.
     pub fn observe(&mut self, inspected: &Inspected, changes: u64) {
         let same = self.working.as_ref().is_some_and(|(at, count)| at == inspected && *count == changes);
         if !matches!(inspected, Inspected::Working { .. }) || same {

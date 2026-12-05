@@ -3714,3 +3714,298 @@ fn an_agents_failed_request_reads_with_the_designs_word() {
     assert!(uml(&tc).effective.pending().is_none(), "the frame failed it");
     assert_eq!(agent_status(&mut tc, &egui, &n).unwrap()["reason"], "deadlineExceeded");
 }
+
+/// A UUID ordered as `n`.
+fn ordered(n: u64) -> Uuid {
+    let mut bytes = [0u8; 16];
+    bytes[8..].copy_from_slice(&n.to_be_bytes());
+    Uuid(bytes)
+}
+
+/// A result of `context` to page: Order with 101 attributes, `m0` to `m100`, held in reverse, the
+/// source of each `ordered(1000 + i)`; findings about `B`, `A` and `A`; `m0`'s source in Lib
+/// (`ordered(2)`), reached by the import `ordered(50)` and by `ordered(51)` to Mid (`ordered(3)`),
+/// which imports Lib by `ordered(52)`; and `m1`'s at the end of 300 merges, past the depth cap.
+fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
+    use archforge_uml::effective::{
+        Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, Role, RouteEdge, RouteKind, SourceRef, Status,
+    };
+    use archforge_uml::findings::{Finding, FindingStatus};
+    use std::sync::Arc;
+    let record = |key, name: &str, path: &str| Record {
+        key,
+        names: [name.into()].into(),
+        path: path.into(),
+        origins: Origins { local: true, ..Origins::default() },
+    };
+    let order = Arc::new(LocalKey::new(Role::Element, archforge_uml::CLASS, None, [ordered(10)]));
+    let member = |i: u64| Arc::new(LocalKey::new(Role::Member, archforge_uml::PROPERTY, Some(Arc::clone(&order)), [ordered(1000 + i)]));
+    let members: Vec<Record> = (0..101).rev().map(|i| record(member(i), &format!("m{i}"), "Shop::Order")).collect();
+    let finding = |path: &str, subject: u64| Finding {
+        rule: "merge.property.C1",
+        status: FindingStatus::Violation,
+        subjects: [ordered(subject)].into(),
+        paths: [path.into()].into(),
+        inspected: context.inspected.clone(),
+    };
+    let source = |source, package, route, path: &str| SourceRef {
+        source: ordered(source),
+        package: ordered(package),
+        inspected: context.inspected.clone(),
+        route: Some(ordered(route)),
+        path: path.into(),
+    };
+    let contributions = vec![
+        Contribution { result: member(0), source: source(1000, 2, 50, "Lib::Order::m0") },
+        Contribution { result: member(0), source: source(1000, 2, 51, "Lib::Order::m0") },
+        Contribution { result: member(1), source: source(1001, 5300, 9000, "Deep::Order::m1") },
+    ];
+    let edge = |relationship, kind, from, to| RouteEdge { relationship: ordered(relationship), kind, from, to };
+    let deep = |i: u64| if i == 0 { context.package } else { ordered(5000 + i) };
+    let mut routes = vec![
+        edge(50, RouteKind::Import, context.package, ordered(2)),
+        edge(51, RouteKind::Import, context.package, ordered(3)),
+        edge(52, RouteKind::Import, ordered(3), ordered(2)),
+    ];
+    routes.extend((0..300).map(|i| edge(9000 + i, RouteKind::Merge, deep(i), deep(i + 1))));
+    let provenance = Provenance { contributions, routes, carriers: Vec::new() };
+    let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
+    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
+    Ok(EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings })
+}
+
+/// The cached context with a worker that answers [`paged_result`], its jobs run when the test runs
+/// them.
+fn paged_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid) {
+    let (mut tc, _, sales) = cached_context();
+    let (worker, jobs, _) = manual_worker(|job, _| paged_result(job.context.clone()));
+    uml_mut(&mut tc).effective = worker;
+    (tc, jobs, sales)
+}
+
+/// The result request `n` published.
+fn published(tc: &TestContext, n: &serde_json::Value) -> archforge_uml::effective::EffectiveResult {
+    match uml(tc).effective.progress(n.as_u64().unwrap()) {
+        crate::effective::worker::Progress::Ready(published) => published.result.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An agent's pages of a ready request's members, findings and sources (398-K2) are 398-G's pages
+/// of the result it published, as agents read them: a page before it is ready is refused; a job
+/// finished is published by the page itself; the status's handles start the pages; next_cursor
+/// continues them; a member's handle pages its sources; a size outside 1 to 100 is refused; and
+/// reading them changes no revision or undo history.
+#[test]
+fn an_agents_pages_are_the_results_pages() {
+    use archforge_uml::effective::pages;
+    use archforge_uml::methods::{EFFECTIVE_FINDINGS, EFFECTIVE_MEMBERS, EFFECTIVE_SOURCES};
+    use serde_json::json;
+    let (mut tc, jobs, sales) = paged_context();
+    let egui = egui::Context::default();
+    let history = |tc: &TestContext| {
+        let s = tc.session.as_ref().unwrap();
+        (s.token(), s.undo_label().map(str::to_string), s.journal().count())
+    };
+    let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+    let refused = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap_err();
+    assert_eq!((refused.key.as_deref(), refused.reason), (Some("request"), None), "pending: {}", refused.message);
+    jobs.run_all();
+    let before = history(&tc);
+    let first = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    let result = published(&tc, &n);
+    let expected = pages::members(&result, n.as_u64().unwrap(), None, 100).unwrap();
+    assert_eq!(
+        (&first["request"], &first["total"], &first["offset"], &first["page_size"], &first["complete"]),
+        (&n, &json!(101), &json!(0), &json!(100), &json!(true))
+    );
+    let names = |page: &serde_json::Value| {
+        page["members"].as_array().unwrap().iter().map(|m| m["names"][0].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&first), expected.entries.iter().map(|r| r.names[0].to_string()).collect::<Vec<_>>(), "398-G's page");
+    assert_eq!(names(&first), (0..100).map(|i| format!("m{i}")).collect::<Vec<_>>(), "by owning path, then source");
+    assert_eq!(first["next_cursor"], json!(expected.next.unwrap().word()));
+    let m0 = &first["members"][0];
+    assert_eq!(
+        (&m0["metatype"], &m0["path"], &m0["origins"], &m0["sources"]),
+        (&json!("Property"), &json!("Shop::Order"), &json!(["local"]), &json!([ordered(1000).to_string()]))
+    );
+    let status = agent_status(&mut tc, &egui, &n).unwrap();
+    let handle = json!({ "request": n, "cursor": status["pages"]["members"], "page_size": 100 });
+    assert_eq!(agent(&mut tc, &egui, EFFECTIVE_MEMBERS, handle).unwrap(), first, "the status's handle starts the pages");
+    let second = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "cursor": first["next_cursor"], "page_size": 100 })).unwrap();
+    assert_eq!((&second["offset"], names(&second)), (&json!(100), vec!["m100".to_string()]));
+    assert!(second.get("next_cursor").is_none(), "the last page");
+    for size in [0, 101] {
+        let refused = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": size })).unwrap_err();
+        assert_eq!((refused.key.as_deref(), refused.reason), (Some("page_size"), None), "{size}: {}", refused.message);
+    }
+    let one = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 1 })).unwrap();
+    assert_eq!((names(&one), one["next_cursor"].is_string()), (vec!["m0".to_string()], true));
+    let findings = agent(&mut tc, &egui, EFFECTIVE_FINDINGS, json!({ "request": n, "cursor": status["pages"]["findings"], "page_size": 2 })).unwrap();
+    let expected = pages::findings(&result, n.as_u64().unwrap(), None, 2).unwrap();
+    assert_eq!(findings["findings"], json!(expected.entries.iter().map(|f| f.json()).collect::<Vec<_>>()), "398-G's page");
+    let paths = |page: &serde_json::Value| page["findings"].as_array().unwrap().iter().map(|f| f["paths"][0].clone()).collect::<Vec<_>>();
+    assert_eq!((&findings["total"], paths(&findings)), (&json!(3), vec![json!("A"), json!("A")]));
+    let rest = agent(&mut tc, &egui, EFFECTIVE_FINDINGS, json!({ "request": n, "cursor": findings["next_cursor"], "page_size": 2 })).unwrap();
+    assert_eq!((&rest["offset"], paths(&rest)), (&json!(2), vec![json!("B")]));
+    let sources = agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": m0["pages"]["sources"], "page_size": 1 })).unwrap();
+    let token = tc.session.as_ref().unwrap().token();
+    let route = |route: &[u64]| {
+        json!({
+            "source": ordered(1000).to_string(),
+            "package": ordered(2).to_string(),
+            "path": "Lib::Order::m0",
+            "inspected": { "history": token.history, "revision": token.revision },
+            "route": route.iter().map(|r| ordered(*r).to_string()).collect::<Vec<_>>(),
+        })
+    };
+    assert_eq!((&sources["sources"], &sources["total"], &sources["complete"]), (&json!([route(&[50])]), &json!(2), &json!(true)));
+    let rest = agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": sources["next_cursor"], "page_size": 1 })).unwrap();
+    assert_eq!((&rest["offset"], &rest["sources"]), (&json!(1), &json!([route(&[51, 52])])), "by Mid");
+    assert!(rest.get("next_cursor").is_none(), "the last route");
+    let m1 = json!({ "request": n, "cursor": first["members"][1]["pages"]["sources"], "page_size": 100 });
+    let m1 = agent(&mut tc, &egui, EFFECTIVE_SOURCES, m1).unwrap();
+    assert_eq!((&m1["sources"], &m1["complete"]), (&json!([]), &json!(false)), "300 merges deep, past the depth cap");
+    assert!(m1.get("next_cursor").is_none(), "no cursor that walks to the same cut again: {m1}");
+    assert_eq!(history(&tc), before, "nothing changed");
+}
+
+/// UML's resolver gives an agent's pages the model's own ids (398-K2): Sales holds Order with
+/// `total` and imports Shared, which holds Item with `sku`; each member's sources are the id its
+/// attribute was added with, never one made up, and `sku`'s one route enters by the import.
+#[test]
+fn an_agents_pages_give_the_models_own_ids() {
+    use archforge_uml::methods::{EFFECTIVE_MEMBERS, EFFECTIVE_SOURCES};
+    use serde_json::json;
+    let mut tc = context();
+    let mut id = |cmd: &str, p: serde_json::Value| run(&mut tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let sales = id("uml.package.add", json!({ "name": "Sales" }));
+    let shared = id("uml.package.add", json!({ "name": "Shared" }));
+    let order = id("uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let total = id("uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
+    let item = id("uml.class.add", json!({ "package": shared, "name": "Item" }));
+    let sku = id("uml.attribute.add", json!({ "class": item, "name": "sku", "type": "String" }));
+    let at = tc.session.as_ref().unwrap().token();
+    let import = json!({ "importing_package": sales, "imported_package": shared, "visibility": "public", "expected_revision": { "history": at.history, "revision": at.revision } });
+    let import = run(&mut tc, "uml.package-import.add", import).unwrap();
+    let jobs = std::sync::Arc::new(craft_host::ManualJobs::new());
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let resolve = |job: &crate::effective::worker::Job, cancel: &std::sync::atomic::AtomicBool| {
+        crate::effective::worker::resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+    };
+    uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
+    let egui = egui::Context::default();
+    let n = agent_request(&mut tc, &egui, Uuid::parse(&sales).unwrap())["request"].clone();
+    jobs.run_all();
+    let members = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    let read: Vec<_> = members["members"].as_array().unwrap().iter().map(|m| (&m["names"], &m["origins"], &m["sources"], &m["path"])).collect();
+    let (local, imported) = (json!(["local"]), json!(["imported"]));
+    let ([own, theirs], [order_path, item_path]) =
+        ([json!([total]), json!([sku])], [json!("Commerce platform::Sales::Order"), json!("Commerce platform::Shared::Item")]);
+    assert_eq!(read, [(&json!(["total"]), &local, &own, &order_path), (&json!(["sku"]), &imported, &theirs, &item_path)]);
+    let routes: Vec<serde_json::Value> = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let sources =
+                agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": m["pages"]["sources"], "page_size": 100 })).unwrap();
+            let routes = sources["sources"].as_array().unwrap().iter();
+            json!(routes.map(|s| json!([s["source"], s["package"], s["route"]])).collect::<Vec<_>>())
+        })
+        .collect();
+    assert_eq!(routes, [json!([[total, sales, []]]), json!([[sku, shared, [import["id"]]]])], "the own source, and the imported one by the import");
+}
+
+/// A page of a result the project no longer keeps for what it shows is refused as expiredResult,
+/// never answered from another result (398-K2): a request replaced by a later one; a cursor of
+/// another package's request, and an earlier request's for the same package, asked again from the
+/// cache; a request replaced whose result four more then evicted; a request resolved before an
+/// edit; one whose working revision an Undo and a Redo brought back, its result dropped; and one
+/// resolved for a version no longer shown. Asked again, the request pages.
+#[test]
+fn an_agents_page_of_a_result_the_project_no_longer_keeps_is_expired() {
+    use archforge_uml::methods::EFFECTIVE_MEMBERS;
+    use serde_json::{Value, json};
+    let (mut tc, jobs, sales) = paged_context();
+    let egui = egui::Context::default();
+    let add =
+        |tc: &mut TestContext, name: &str| Uuid::parse(run(tc, "uml.package.add", json!({ "name": name })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let others: Vec<Uuid> = ["P1", "P2", "P3", "P4", "P5"].into_iter().map(|name| add(&mut tc, name)).collect();
+    let ready = |tc: &mut TestContext, package: Uuid| {
+        let n = agent_request(tc, &egui, package)["request"].clone();
+        jobs.run_all();
+        assert_eq!(agent_status(tc, &egui, &n).unwrap()["state"], "ready");
+        n
+    };
+    let members = |tc: &mut TestContext, n: &Value, cursor: &Value| {
+        agent(tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "cursor": cursor, "page_size": 100 }))
+    };
+    let expired = |answer: Result<Value, archforge_engine::CommandError>, why: &str| {
+        let refused = answer.unwrap_err();
+        assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult), "{why}: {}", refused.message);
+        assert!(refused.message.starts_with("expiredResult: "), "{why}: {}", refused.message);
+    };
+    let first = ready(&mut tc, sales);
+    let next = members(&mut tc, &first, &Value::Null).unwrap()["next_cursor"].clone();
+    let (project, inspected) = tc.cx(|cx| crate::effective::shown(&cx.cx_ref())).unwrap();
+    let key = crate::effective::cache::Key::new(
+        archforge_uml::effective::ResultContext { project, inspected, package: sales },
+        tc.session.as_ref().unwrap().doc(),
+    );
+    let later = ready(&mut tc, others[0]);
+    expired(members(&mut tc, &first, &Value::Null), "replaced");
+    expired(members(&mut tc, &later, &next), "a cursor of another package's request");
+    let again = ready(&mut tc, sales);
+    assert!(uml(&tc).effective.cache().holds(&key), "asked again, from the cache");
+    expired(members(&mut tc, &again, &next), "an earlier request's cursor for the same package");
+    others[1..].iter().for_each(|p| _ = ready(&mut tc, *p));
+    assert!(!uml(&tc).effective.cache().holds(&key), "evicted");
+    expired(members(&mut tc, &again, &Value::Null), "replaced, its result evicted");
+    let n = ready(&mut tc, sales);
+    members(&mut tc, &n, &Value::Null).unwrap();
+    add(&mut tc, "Billing");
+    expired(members(&mut tc, &n, &Value::Null), "an edit since");
+    let n = ready(&mut tc, sales);
+    let resolved = tc.session.as_ref().unwrap().token();
+    tc.session.as_mut().unwrap().undo().unwrap();
+    tc.session.as_mut().unwrap().redo().unwrap();
+    assert_eq!(tc.session.as_ref().unwrap().token(), resolved, "the revision number it was resolved at");
+    expired(members(&mut tc, &n, &Value::Null), "an undo and a redo since");
+    let n = ready(&mut tc, sales);
+    assert_eq!(members(&mut tc, &n, &Value::Null).unwrap()["total"], 101, "asked again, it pages");
+    tc.shown_commit = Some("c0ffee".into());
+    let n = ready(&mut tc, sales);
+    members(&mut tc, &n, &Value::Null).unwrap();
+    tc.shown_commit = None;
+    expired(members(&mut tc, &n, &Value::Null), "the version no longer shown");
+}
+
+/// A page of a failed request is refused with its failure's reason; a cursor that does not read is
+/// refused as expiredResult, and one of another list naming the cursor, with no reason: a findings
+/// cursor given for members, a members cursor for findings and for sources.
+#[test]
+fn an_agents_page_of_a_failed_request_or_with_another_lists_cursor_is_refused() {
+    use archforge_uml::methods::{EFFECTIVE_CANCEL, EFFECTIVE_FINDINGS, EFFECTIVE_MEMBERS, EFFECTIVE_SOURCES};
+    use serde_json::json;
+    let (mut tc, jobs, sales) = paged_context();
+    let egui = egui::Context::default();
+    let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+    agent(&mut tc, &egui, EFFECTIVE_CANCEL, json!({ "request": n })).unwrap();
+    let refused = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap_err();
+    assert_eq!((refused.key.as_deref(), refused.reason), (Some("request"), Some(archforge_engine::Reason::Cancelled)), "{}", refused.message);
+    assert!(refused.message.starts_with("cancelled: "), "{}", refused.message);
+    let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+    jobs.run_all();
+    let pages = agent_status(&mut tc, &egui, &n).unwrap()["pages"].clone();
+    for method in [EFFECTIVE_MEMBERS, EFFECTIVE_FINDINGS, EFFECTIVE_SOURCES] {
+        let refused = agent(&mut tc, &egui, method, json!({ "request": n, "cursor": "c0ffee", "page_size": 100 })).unwrap_err();
+        assert_eq!((refused.key.as_deref(), refused.reason), (Some("cursor"), Some(archforge_engine::Reason::ExpiredResult)), "{method}");
+    }
+    for (method, cursor) in [(EFFECTIVE_MEMBERS, &pages["findings"]), (EFFECTIVE_FINDINGS, &pages["members"]), (EFFECTIVE_SOURCES, &pages["members"])]
+    {
+        let refused = agent(&mut tc, &egui, method, json!({ "request": n, "cursor": cursor, "page_size": 100 })).unwrap_err();
+        assert_eq!((refused.key.as_deref(), refused.reason), (Some("cursor"), None), "{method}: {}", refused.message);
+    }
+}

@@ -461,7 +461,7 @@ contents as dedicated read-only records, never model objects: `EffectiveResult` 
 `SourceRef` (authored UUID, originating package, `Inspected` revision, the import or merge it enters
 by, display path) and the `RouteEdge`s between packages, never an enumeration of paths. Every display
 path is a value worked out from the same snapshot, never an identity. `LocalKey` is the one
-structural key of a result: role, metatype, parent key and the sorted, unique UUIDs of its authored
+structural key of a result: role, metatype (`metatype()`), parent key and the sorted, unique UUIDs of its authored
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
@@ -546,10 +546,12 @@ So does an element import of the receiving package's element that its merges mak
 (AR-873): its route edge ends at the receiving package, so `sources` pages the import and then the merges.
 A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
 
-**Control methods** (ADR 0006, 398-K1). `methods::METHODS` lists, beside the command table, the control methods
+**Control methods** (ADR 0006, 398-K1, 398-K2). `methods::METHODS` lists, beside the command table, the control methods
 UML answers through the shell's agent hook: `uml.package.effective.request {package, request?}`, `.status {request}` and
-`.cancel {request}` (`methods::EFFECTIVE_REQUEST`, `EFFECTIVE_STATUS`, `EFFECTIVE_CANCEL`), each an `engine::MethodSpec`
-that only reads. The composition lists them on UML's part (`archforge_notations::Part::methods`), so the command-line tool
+`.cancel {request}` (`methods::EFFECTIVE_REQUEST`, `EFFECTIVE_STATUS`, `EFFECTIVE_CANCEL`), and the pages of a ready
+request's result, `.members` and `.findings {request, cursor?, page_size = 100}` and `.sources {request, cursor,
+page_size = 100}` (`EFFECTIVE_MEMBERS`, `EFFECTIVE_FINDINGS`, `EFFECTIVE_SOURCES`), a page's size 1 to 100, each an
+`engine::MethodSpec` that only reads. The composition lists them on UML's part (`archforge_notations::Part::methods`), so the command-line tool
 offers their MCP tools before Archforge runs; UML's screens answer them on the effective worker (`archforge-uml-ui`).
 
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work

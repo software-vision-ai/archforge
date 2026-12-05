@@ -553,6 +553,55 @@ mod tests {
         assert!(archforge_ui_egui::control::answer(&mut shell, "app.save", &serde_json::json!({ "path": "x" })).is_err(), "it takes no such key");
     }
 
+    /// An agent reads a package's effective contents through the MCP tools and the control channel
+    /// (398-K2): asked for, then ready on UML's worker; its members a page at a time, at the method
+    /// list's default size with no cursor, each giving the id its attribute was added with; a
+    /// member's sources by its handle; and a page past 100 refused before UML is asked.
+    #[test]
+    fn an_agent_pages_a_packages_effective_contents_through_the_tools() {
+        use serde_json::{Value, json};
+        let mut n: u128 = 0;
+        let ids = Box::new(move || {
+            n += 1;
+            archforge_mof::Uuid(n.to_le_bytes())
+        });
+        let session = archforge_notations::NOTATIONS.new_project_session("Shop", ids).unwrap();
+        let infos: Vec<Value> = session.registry().infos(&session.facts()).into_iter().map(|i| serde_json::to_value(i).unwrap()).collect();
+        let methods: Vec<Value> = archforge_notations::NOTATIONS.methods().map(|(_, m)| serde_json::to_value(m.info().unwrap()).unwrap()).collect();
+        let catalog = archforge_mcp::Catalog::new(&infos, false).methods(&methods);
+        let mut shell = Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
+        shell.session = Some(session);
+        let agent = Direct(std::cell::RefCell::new(shell));
+        let tool = |name: &str, args: Value| -> Result<Value, String> {
+            let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+            let reply = archforge_mcp::handle(call.to_string().as_bytes(), &agent, &catalog).unwrap();
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
+            if reply["result"]["isError"] == true { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()) }
+        };
+        // A command's tool answers its result, a method's tool its answer as it is.
+        let id = |v: Result<Value, String>| v.unwrap()["result"]["id"].as_str().unwrap().to_string();
+        let sales = id(tool("uml_package_add", json!({ "name": "Sales" })));
+        let order = id(tool("uml_class_add", json!({ "package": sales, "name": "Order" })));
+        let total = id(tool("uml_attribute_add", json!({ "class": order, "name": "total", "type": "Integer" })));
+        let mut status = tool("uml_package_effective_request", json!({ "package": sales })).unwrap();
+        let request = status["request"].clone();
+        for _ in 0..2000 {
+            if status["state"] != "pending" {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            status = tool("uml_package_effective_status", json!({ "request": request })).unwrap();
+        }
+        assert_eq!(status["state"], "ready", "{status}");
+        let page = tool("uml_package_effective_members", json!({ "request": request })).unwrap();
+        assert_eq!((&page["page_size"], &page["total"], &page["members"][0]["sources"]), (&json!(100), &json!(1), &json!([total])));
+        let handle = &page["members"][0]["pages"]["sources"];
+        let sources = tool("uml_package_effective_sources", json!({ "request": request, "cursor": handle })).unwrap();
+        assert_eq!((&sources["sources"][0]["source"], &sources["sources"][0]["package"]), (&json!(total), &json!(sales)));
+        let refused = tool("uml_package_effective_members", json!({ "request": request, "page_size": 101 })).unwrap_err();
+        assert!(refused.contains("page_size"), "{refused}");
+    }
+
     /// An agent reads a schema and its export skills as resources, to generate DDL from them.
     #[test]
     fn an_agent_reads_a_schema_and_its_export_skills_as_resources_to_generate_ddl() {
