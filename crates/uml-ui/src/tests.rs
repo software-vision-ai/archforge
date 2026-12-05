@@ -3751,9 +3751,9 @@ fn invalid_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uu
 /// 398-N (AR-676): while the session is an invalid stored model that still breaks its rules, a
 /// request for a package's effective contents, the view's through the narrow context and an
 /// agent's alike, fails at once as invalidStoredModel, naming what the model breaks, runs nothing
-/// and drops the request pending; its status says so, and it has no pages. Removing the merge
-/// back, the correction the model allows, lets the next request run, and an Undo of it refuses
-/// again.
+/// and drops the request pending; its status says so, and it has no pages. The model is checked
+/// once for each state shown. Removing the merge back, the correction the model allows, lets the
+/// next request run, and an Undo of it refuses again.
 #[test]
 fn an_invalid_stored_model_refuses_effective_requests_until_it_is_corrected() {
     use crate::effective::worker::{Failure, Progress};
@@ -3764,6 +3764,10 @@ fn an_invalid_stored_model_refuses_effective_requests_until_it_is_corrected() {
     let n = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
     let Progress::Failed(Failure::InvalidStoredModel(why)) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
     assert_eq!(why.total, 2, "the two merges of the cycle");
+    let (_, shown) = crate::effective::shown(&tc.cx_ref()).unwrap();
+    let other = archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap();
+    let again = uml_mut(&mut tc).effective.invalid_stored(&shown, other.doc()).map(|found| found.total);
+    assert_eq!(again, Some(2), "checked once for the state shown, not walked again");
     let asked = agent_request(&mut tc, &egui, sales);
     assert_eq!((&asked["state"], &asked["reason"]), (&json!("failed"), &json!("invalidStoredModel")), "{asked}");
     assert_eq!(agent_status(&mut tc, &egui, &asked["request"]).unwrap(), asked);

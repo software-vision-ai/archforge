@@ -13,7 +13,6 @@ use archforge_mof::Uuid;
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_uml::effective::{Inspected, ResultContext};
 use archforge_uml::limits::Limits;
-use archforge_uml::package_relationships::invalid_stored;
 
 use crate::uml_state::uml_mut;
 use worker::Failure;
@@ -34,15 +33,15 @@ pub fn shown(cx: &CtxRef<'_>) -> Option<(Uuid, Inspected)> {
 /// Asks UML's worker for the effective contents of `package` as the project shows them now,
 /// within the design's limits; gives the request's number, none without a project or without UML.
 /// While the session was opened on a model invalid as stored and the model still breaks those
-/// rules, the request fails at once as [`Failure::InvalidStoredModel`], naming what it breaks, and
-/// nothing runs (ADR 0006; design E14, "effective results unavailable"); once they are corrected,
-/// the next request runs.
+/// rules ([`worker::Worker::invalid_stored`], checked once for each state shown), the request fails
+/// at once as [`Failure::InvalidStoredModel`], naming what it breaks, and nothing runs (ADR 0006;
+/// design E14, "effective results unavailable"); once they are corrected, the next request runs.
 pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, package: Uuid) -> Option<u64> {
     let (project, inspected) = shown(&cx.cx_ref())?;
     let session = cx.session.as_ref()?;
     let store = session.doc();
-    let invalid = session.invalid().and_then(|_| invalid_stored(store));
     let worker = &mut uml_mut(cx.notation_states)?.effective;
+    let invalid = session.invalid().and_then(|_| worker.invalid_stored(&inspected, store));
     let context = ResultContext { project, inspected, package };
     Some(match invalid {
         Some(why) => worker.refuse(context, Failure::InvalidStoredModel(why)),

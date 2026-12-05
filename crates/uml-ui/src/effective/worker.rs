@@ -37,6 +37,7 @@ use archforge_mof::{Frozen, Store, Uuid};
 use archforge_notations::{Notations, SnapshotError, freeze_within};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
 use archforge_uml::limits::{Budget, LimitReached, Limits, Stopped};
+use archforge_uml::package_relationships::invalid_stored;
 use craft_host::queue::{JobQueue, Priority, QueueCounts, QueueOptions, QueueOrder};
 use craft_host::{Jobs, Wake};
 
@@ -162,6 +163,9 @@ pub struct Worker {
     answered: Option<(u64, ResultContext, Result<Arc<Published>, Failure>)>,
     /// The results published for the project.
     cache: Cache,
+    /// What the model the project showed breaks as stored, by what it showed, as last checked
+    /// ([`Worker::invalid_stored`]).
+    stored: Option<(Inspected, Option<Box<InvalidStoredModel>>)>,
 }
 
 impl Default for Worker {
@@ -190,7 +194,17 @@ impl Worker {
     /// A worker whose lane runs on `jobs`, which sets `refused` when it cannot start one: a test's
     /// order of runs (craft-host's `ManualJobs`) or its refusal.
     pub fn on(resolve: impl Fn(&Job, &AtomicBool) -> Answer + Send + Sync + 'static, jobs: Arc<dyn Jobs>, refused: Arc<AtomicBool>) -> Worker {
-        Worker { resolve: Arc::new(resolve), jobs, refused, queue: None, last: 0, wanted: None, answered: None, cache: Cache::default() }
+        Worker {
+            resolve: Arc::new(resolve),
+            jobs,
+            refused,
+            queue: None,
+            last: 0,
+            wanted: None,
+            answered: None,
+            cache: Cache::default(),
+            stored: None,
+        }
     }
 
     /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
@@ -233,6 +247,18 @@ impl Worker {
             self.fail(Failure::Unavailable("no thread could start".into()));
         }
         request
+    }
+
+    /// What `store`, the model as the project shows it at `inspected`, breaks of the rules no edit
+    /// can break, by UML's check ([`invalid_stored`]); none when it keeps them. Checked once for
+    /// each state shown, a working revision or a version being one model, so a request asked again
+    /// of the same state does not walk the model again, as the invalid-model banner asks once a
+    /// revision.
+    pub fn invalid_stored(&mut self, inspected: &Inspected, store: &Store) -> Option<Box<InvalidStoredModel>> {
+        if self.stored.as_ref().is_none_or(|(at, _)| at != inspected) {
+            self.stored = Some((inspected.clone(), invalid_stored(store)));
+        }
+        self.stored.as_ref().and_then(|(_, found)| found.clone())
     }
 
     /// Fails a request for `context` at once as `failure`, with no copy and no job, as the project
@@ -351,11 +377,12 @@ impl Worker {
     }
 
     /// A new session generation of the project: the request pending is called off, and every
-    /// request answered and result kept is dropped.
+    /// request answered, result kept and check of the model as stored is dropped.
     pub fn clear(&mut self) {
         self.call_off();
         self.answered = None;
         self.cache.clear();
+        self.stored = None;
     }
 
     /// The jobs waiting, running and finished but not yet taken.
