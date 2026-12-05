@@ -947,8 +947,10 @@ fn a_finding_two_packages_merges_make_is_the_results_once() {
 
 /// R merges P (30) and element-imports P's Solo (40) as Alias: the merge's copy of Solo and the
 /// imported Solo share Solo's key, so they are one record, as are their attributes value, of P's
-/// Amount. The record is the merge's result, whatever order the two arrive in, so value has the
-/// merge's type, R's Amount result, never the authored P::Amount.
+/// Amount, and next, of Solo. The record is the merge's result, whatever order the two arrive in,
+/// so value has the merge's type, R's Amount result, never the authored P::Amount, and next has
+/// Solo's result, the record. The result's account is the same without next's type: the merge's
+/// key it points to is the one the merge's contributions to Solo hold, counted once.
 #[test]
 fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     let mut st = typed(&[]);
@@ -956,6 +958,8 @@ fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     let solo = class_in(&mut st, 26, "Solo", p, &[]);
     let value = element(&mut st, PROPERTY, 27, "value", Some((solo, class::OWNED_ATTRIBUTE)));
     st.set(value, typed_element::TYPE, Value::Ref(amount)).unwrap();
+    let next = element(&mut st, PROPERTY, 28, "next", Some((solo, class::OWNED_ATTRIBUTE)));
+    st.set(next, typed_element::TYPE, Value::Ref(solo)).unwrap();
     element_import(&mut st, 40, r, solo);
     let Value::Ref(alias) = st.list(r, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
     st.set(alias, element_import::ALIAS, Value::str("Alias")).unwrap();
@@ -964,4 +968,8 @@ fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     assert_eq!(solo.origins, origins(false, true, true));
     let key = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
     assert_eq!(type_of(&result, &[27]), Some(ResultType::Resolved(Target::Result(key))));
+    assert_eq!(type_of(&result, &[28]), Some(ResultType::Resolved(Target::Result(Arc::clone(&solo.key)))));
+    let mut bare = result.clone();
+    bare.members.iter_mut().filter(|m| m.key.sources() == [id(28)]).for_each(|m| m.ty = None);
+    assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
 }
