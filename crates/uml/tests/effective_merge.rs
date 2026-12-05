@@ -22,7 +22,9 @@
 //! dangling type failing the result, merged or not, never absent or Not fully verified, while a
 //! package holding a merging package as one record holds none of its results; a record no merge
 //! makes typed as authored, or where T4 points it among the merges' results; an importer typed and
-//! checked as the merging package's results are.
+//! checked as the merging package's results are; a record the merges make and an import share
+//! having the merges' type and key, whichever came first, and an alias of a receiving package's own
+//! element its merges' type (AR-873).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -40,9 +42,9 @@ use archforge_uml::merge::transformations::Target;
 use archforge_uml::merge::types::ResultType;
 use archforge_uml::merge::{Checking, Evaluation, check};
 use archforge_uml::{
-    CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INSTANCE_VALUE, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE,
-    PROPERTY, VisibilityKind, class, classifier, dependency, element_import, generalization, interface, named_element, namespace, package,
-    package_import, package_merge, packageable_element, typed_element,
+    ASSOCIATION, CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INSTANCE_VALUE, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT,
+    PACKAGE_MERGE, PROPERTY, VisibilityKind, association, class, classifier, dependency, element_import, generalization, interface, named_element,
+    namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -1005,4 +1007,57 @@ fn a_record_a_receiving_packages_own_result_joins_has_the_merges_type() {
         assert_eq!((own.names.len(), own.origins), (2, origins(false, true, false)), "R first: {r_first}");
         assert_eq!(type_of(&q, &[17]), Some(amount.clone()), "R first: {r_first}");
     }
+}
+
+/// Q imports R (50) and element-imports R's Own as Mine (51), which R's merges make a result of
+/// alone: the alias enters by R's merges (AR-873), so Mine is R's result and value has R's Amount
+/// result, never the authored P::Amount.
+#[test]
+fn an_alias_of_a_receiving_packages_own_element_has_the_merges_type() {
+    let mut st = typed(&[]);
+    let (r, p_amount) = (obj(&st, 1), obj(&st, 25));
+    let own = class_in(&mut st, 16, "Own", r, &[]);
+    let value = element(&mut st, PROPERTY, 17, "value", Some((own, class::OWNED_ATTRIBUTE)));
+    st.set(value, typed_element::TYPE, Value::Ref(p_amount)).unwrap();
+    let q = element(&mut st, PACKAGE, 4, "Q", None);
+    element_import(&mut st, 51, q, own);
+    let Value::Ref(mine) = st.list(q, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+    st.set(mine, element_import::ALIAS, Value::str("Mine")).unwrap();
+    import(&mut st, 50, q, r);
+    let q = of(&st, 4);
+    assert!(names(&q.elements).contains(&"Mine".to_string()));
+    let amount = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&q, &[17]), Some(ResultType::Resolved(Target::Result(amount))));
+}
+
+/// An association the result reads with an end whose type is no element fails it as the integrity
+/// error about that end, never read as an end with no type (398-F): Lib's own link, between Money
+/// and Gone, and Y's tie, which touches Lib's Money. Lib's loose, whose other end has no type,
+/// relates nothing to draw and fails nothing.
+#[test]
+fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
+    let with = |holder: (u8, &str), (n, name): (u8, &str), other: Option<u8>| {
+        let mut st = typed(&[]);
+        let money = obj(&st, 31);
+        let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+        let package = if holder.0 == 3 { obj(&st, 3) } else { element(&mut st, PACKAGE, holder.0, holder.1, None) };
+        let link = element(&mut st, ASSOCIATION, n, name, Some((package, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(n + 1, "money", Some(money)), (n + 2, "other", other.map(|_| gone))] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            if let Some(ty) = ty {
+                st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            }
+        }
+        st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+        resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new())
+    };
+    let dangling = |n: u8, path: &str| {
+        let (subjects, paths) = (Box::new([id(n)]), Box::new([path.into()]));
+        let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(3).inspected };
+        Err(ResolveError::DanglingType(Box::new([found])))
+    };
+    assert_eq!(with((3, "Lib"), (60, "link"), Some(57)), dangling(62, "Lib::link::other"));
+    assert_eq!(with((6, "Y"), (63, "tie"), Some(57)), dangling(65, "Y::tie::other"));
+    let loose = with((3, "Lib"), (66, "loose"), None).unwrap();
+    assert_eq!((loose.header.status, loose.findings), (Status::NoViolations, vec![]));
 }

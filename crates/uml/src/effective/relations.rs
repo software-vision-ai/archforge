@@ -19,7 +19,9 @@
 //! not a member twice. Any other with an end outside: a [`Relationship`] with that [`End::Outside`],
 //! not drawn, so it is listed on the records it touches and counted, and no card is made for what is
 //! outside. One whose ends cannot all be read (an end with no type, a kind whose ends are not read
-//! here) relates nothing to draw: the package's own is a generic member, any other is left out.
+//! here) relates nothing to draw: the package's own is a generic member, any other is left out. An
+//! association with an end whose type is no element fails the result, the integrity error
+//! `merge.integrity.dangling-type` (398-E2), never read as an end with no type.
 //!
 //! Each source contributes as it enters the result. A merges' result's sources contribute as the
 //! contribution graph has them, a merged one by each merge it enters by. Any other enters as what
@@ -37,6 +39,7 @@ use std::sync::Arc;
 
 use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 
+use super::merge::dangling;
 use super::resolve::{ResolveError, name, package_path};
 use super::{Contribution, EffectiveResult, End, Inspected, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
 use crate::limits::Budget;
@@ -120,6 +123,9 @@ pub(super) fn relationships(
     let mut members = Vec::new();
     for made in made {
         let Some(r) = store.by_uuid(made.first) else { continue };
+        if conforms(store, made.key.metatype(), ASSOCIATION) {
+            dangling_ends(store, r, &result.header.context.inspected, budget)?;
+        }
         let ends = ends(store, r, made.key.metatype())?.map(|ends| {
             let at = |end: Uuid| records.get(&end).filter(|keys| keys.len() == 1).and_then(|keys| keys.first());
             ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>()
@@ -206,6 +212,19 @@ fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, Reso
     };
     let ends = ends.filter(|ends| ends.iter().all(|&end| store.is_alive(end)));
     Ok(ends.map(|ends| ends.into_iter().map(|end| store.uuid(end)).collect()).transpose()?)
+}
+
+/// Fails when an end of the association `r`, one the result reads, has a type that is no element:
+/// the integrity error about that end, at its display path read on `budget`, at `inspected`, as a
+/// record's own dangling type is (398-E2), never an end with no type, which relates nothing to draw.
+fn dangling_ends(store: &Store, r: Obj, inspected: &Inspected, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
+    let mut found = Vec::new();
+    for end in store.list(r, association::MEMBER_END)?.iter().filter_map(Value::as_ref) {
+        if store.get(end, typed_element::TYPE)?.as_ref().is_some_and(|ty| !store.is_alive(ty)) {
+            found.push(dangling(store.uuid(end)?, &package_path(store, end, budget)?, inspected));
+        }
+    }
+    if found.is_empty() { Ok(()) } else { Err(ResolveError::DanglingType(found.into())) }
 }
 
 /// The origins of `made` and each of its sources' contributions, as the module says, read at

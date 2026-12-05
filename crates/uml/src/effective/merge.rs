@@ -119,9 +119,7 @@ pub(super) fn authored(
     }
     let Some(ty) = store.get(element, typed_element::TYPE)?.as_ref() else { return Ok(Some(ResultType::Absent)) };
     if !store.is_alive(ty) {
-        let (subjects, paths) = (Box::new([uuid]), Box::new([path.into()]));
-        let found = Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() };
-        return Err(ResolveError::DanglingType(Box::new([found])));
+        return Err(ResolveError::DanglingType(Box::new([dangling(uuid, path, inspected)])));
     }
     let target = store.uuid(ty)?;
     Ok(Some(match within.map(|checked| checked.rewrites.get(&target)) {
@@ -129,6 +127,13 @@ pub(super) fn authored(
         Some(Some(rewrite)) => ResultType::Resolved(rewrite.clone()),
         Some(None) => ResultType::Unresolved(Box::new([(uuid, Some(target))])),
     }))
+}
+
+/// The integrity error about `uuid`, a typed element at the display path `path` whose type is no
+/// element, read at `inspected`.
+pub(super) fn dangling(uuid: Uuid, path: &str, inspected: &Inspected) -> Finding {
+    let (subjects, paths) = (Box::new([uuid]), Box::new([path.into()]));
+    Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() }
 }
 
 /// Gives `result` the findings of `checks` after its own, each once by its key, a unit of `budget`
