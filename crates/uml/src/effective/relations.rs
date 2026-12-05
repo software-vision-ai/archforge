@@ -19,7 +19,8 @@
 //! not a member twice. Any other with an end outside: a [`Relationship`] with that [`End::Outside`],
 //! not drawn, so it is listed on the records it touches and counted, and no card is made for what is
 //! outside. One whose ends cannot all be read (an end with no type, a kind whose ends are not read
-//! here) relates nothing to draw: the package's own is a generic member, any other is left out. An
+//! here) relates nothing to draw: the package's own is a generic member, any other is left out. A
+//! result of the package's merges is its own, whichever merged package owns its sources. An
 //! association with an end whose type is no element fails the result, the integrity error
 //! `merge.integrity.dangling-type` (398-E2), never read as an end with no type.
 //!

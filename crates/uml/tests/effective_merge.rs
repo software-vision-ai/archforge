@@ -25,8 +25,10 @@
 //! checked as the merging package's results are; a record the merges make and an import share
 //! having the merges' type and key, whichever came first, a member they copy too, and an alias of a
 //! receiving package's own element its merges' type (AR-873); the findings of merges whose only
-//! result is an association, and their dangling type failing the result; a unit spent for each
-//! association end read; a type two packages' merges make pointing to its record's own key.
+//! result is an association, and their dangling type failing the result, the receiving package
+//! owning a merged association or not; a unit spent for each association end read; a type two
+//! packages' merges make pointing to its record's own key; two packages' copies of one element
+//! never joined in an importer.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1194,4 +1196,64 @@ fn a_type_two_packages_merges_make_points_to_the_records_own_key() {
     let mut bare = result.clone();
     bare.members.iter_mut().filter(|m| m.key.sources() == [id(42)]).for_each(|m| m.ty = None);
     assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
+}
+
+/// R (1) merges P (2) by 30 and owns nothing; P owns an association link from Lib's Money. The
+/// merges' result of link is R's own, a generic member of R though no end touches a record of it,
+/// so its ends are read: to Plug it is R's member, and to Gone, which is gone, it fails R as the
+/// integrity error about P's end.
+#[test]
+fn a_merged_association_the_receiving_package_does_not_own_is_its_own_and_read() {
+    let with = |gone: bool| {
+        let mut st = store();
+        let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+        let money = class_in(&mut st, 31, "Money", lib, &[]);
+        let plug = element(&mut st, INTERFACE, 36, "Plug", Some((lib, package::PACKAGED_ELEMENT)));
+        let ghost = st.create_with_uuid(CLASS, id(57)).unwrap();
+        let link = element(&mut st, ASSOCIATION, 70, "link", Some((p, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(71, "money", money), (72, "other", if gone { ghost } else { plug })] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+        merge(&mut st, 30, r, p);
+        st.apply_delta(&Delta(vec![Op::Destroy { obj: ghost, class: CLASS, uuid: id(57) }])).unwrap();
+        resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new())
+    };
+    let result = with(false).unwrap();
+    assert_eq!(records(&result.elements), [("link".into(), "R", origins(false, false, true), vec![id(70)])]);
+    let (subjects, paths) = (Box::new([id(72)]), Box::new(["P::link::other".into()]));
+    let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(1).inspected };
+    assert_eq!(with(true), Err(ResolveError::DanglingType(Box::new([found]))));
+}
+
+/// R (1) and S (5) each merge P (2), whose Owner (41) holds value, of P's B (26), which R matches
+/// with its own B (16) and S with its own (17): R's and S's copies of Owner share one key, but value
+/// has a different type in each. Q imports R (50) and S (52) and cannot tell R's Owner from S's, nor
+/// R's B from S's, so it excludes all four, each a finding: no record of Owner or value is made of
+/// both packages' merges.
+#[test]
+fn two_packages_copies_of_one_element_never_join_in_an_importer() {
+    let mut st = store();
+    let [r, p, s, q] = [(1, "R"), (2, "P"), (5, "S"), (4, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let b = class_in(&mut st, 26, "B", p, &[]);
+    class_in(&mut st, 16, "B", r, &[]);
+    class_in(&mut st, 17, "B", s, &[]);
+    let owner = class_in(&mut st, 41, "Owner", p, &[]);
+    let value = element(&mut st, PROPERTY, 42, "value", Some((owner, class::OWNED_ATTRIBUTE)));
+    st.set(value, typed_element::TYPE, Value::Ref(b)).unwrap();
+    merge(&mut st, 30, r, p);
+    merge(&mut st, 53, s, p);
+    import(&mut st, 50, q, r);
+    import(&mut st, 52, q, s);
+    let result = of(&st, 4);
+    assert_eq!((names(&result.elements), names(&result.members)), (Vec::<String>::new(), Vec::<String>::new()));
+    let found: Vec<_> = result.findings.iter().map(|f| (f.rule, f.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>())).collect();
+    let excluded = |paths: &[&str]| ("ns.members-distinguishable", paths.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+    let expected = [
+        excluded(&["Q", "R::B", "S::B", "Q → R"]),
+        excluded(&["Q", "S::B", "R::B", "Q → S"]),
+        excluded(&["Q", "P::Owner", "R", "S", "Q → R"]),
+        excluded(&["Q", "P::Owner", "S", "R", "Q → S"]),
+    ];
+    assert_eq!(found, expected);
 }
