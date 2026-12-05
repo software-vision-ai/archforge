@@ -23,8 +23,9 @@
 //! package holding a merging package as one record holds none of its results; a record no merge
 //! makes typed as authored, or where T4 points it among the merges' results; an importer typed and
 //! checked as the merging package's results are; a record the merges make and an import share
-//! having the merges' type and key, whichever came first, and an alias of a receiving package's own
-//! element its merges' type (AR-873).
+//! having the merges' type and key, whichever came first, a member they copy too, and an alias of a
+//! receiving package's own element its merges' type (AR-873); the findings of merges whose only
+//! result is an association; a unit spent for each association end read.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1060,4 +1061,82 @@ fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
     assert_eq!(with((6, "Y"), (63, "tie"), Some(57)), dangling(65, "Y::tie::other"));
     let loose = with((3, "Lib"), (66, "loose"), None).unwrap();
     assert_eq!((loose.header.status, loose.findings), (Status::NoViolations, vec![]));
+}
+
+/// P's interface Gate, which R's merge (30) makes a result of, holds total, of P's Amount, which
+/// the merge copies with no match of its own. Q imports R (50) and S (52), which element-imports
+/// Gate as Door (51): Q meets Gate as R's result and as the authored element, one record, and
+/// total under both, one record too. It is held in R's result, so total has R's Amount result, where
+/// T4 points it, in either order of the imports, never the authored P::Amount.
+#[test]
+fn a_copied_member_the_merge_and_an_import_share_has_the_merges_type() {
+    let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
+    for r_first in [true, false] {
+        let mut st = typed(&[]);
+        let (r, p, p_amount) = (obj(&st, 1), obj(&st, 2), obj(&st, 25));
+        let gate = element(&mut st, INTERFACE, 40, "Gate", Some((p, package::PACKAGED_ELEMENT)));
+        let total = element(&mut st, PROPERTY, 43, "total", Some((gate, interface::OWNED_ATTRIBUTE)));
+        st.set(total, typed_element::TYPE, Value::Ref(p_amount)).unwrap();
+        let [q, s] = [(4, "Q"), (5, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+        let door = element_import(&mut st, 51, s, gate);
+        st.set(door, element_import::ALIAS, Value::str("Door")).unwrap();
+        let imports = if r_first { [(50, r), (52, s)] } else { [(52, s), (50, r)] };
+        for (n, imported) in imports {
+            import(&mut st, n, q, imported);
+        }
+        assert_eq!(type_of(&of(&st, 1), &[43]), Some(amount.clone()), "R's own result");
+        let q = of(&st, 4);
+        let gate = q.elements.iter().find(|e| e.key.sources() == [id(40)]).unwrap();
+        assert_eq!(gate.origins, origins(false, true, true), "R first: {r_first}");
+        assert_eq!(type_of(&q, &[43]), Some(amount.clone()), "R first: {r_first}");
+    }
+}
+
+/// R (1) merges P (2) by 30 and each owns only an association link between Lib's Money and an
+/// interface, R's of Port and P's of Plug: the merges' one result is that association, a generic
+/// member of R, so the findings of R's merges (T1 and C5 unresolved) are R's, and R is Not fully
+/// verified.
+#[test]
+fn a_merge_whose_only_result_is_an_association_gives_its_findings() {
+    let mut st = store();
+    let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let port = element(&mut st, INTERFACE, 35, "Port", Some((lib, package::PACKAGED_ELEMENT)));
+    let plug = element(&mut st, INTERFACE, 36, "Plug", Some((lib, package::PACKAGED_ELEMENT)));
+    for (n, package, other) in [(60, r, port), (70, p, plug)] {
+        let link = element(&mut st, ASSOCIATION, n, "link", Some((package, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(n + 1, "money", money), (n + 2, "other", other)] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+    }
+    merge(&mut st, 30, r, p);
+    let mut checked = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::StoredModel, at(1).inspected, &mut checked);
+    check(&st, r, &mut evaluation).unwrap();
+    let expected = evaluation.finish().unwrap().findings;
+    let rules: Vec<_> = expected.iter().map(|f| (f.rule, f.status)).collect();
+    assert_eq!(rules, [("merge.association.T1", FindingStatus::Unresolved), ("merge.general.C5", FindingStatus::Unresolved)]);
+    let result = of(&st, 1);
+    assert_eq!(records(&result.elements), [("link".into(), "R", origins(true, false, true), vec![id(60), id(70)])]);
+    assert_eq!((result.findings, result.header.status), (expected, Status::NotFullyVerified));
+}
+
+/// Reading an association's ends for a dangling type spends a unit of the request's budget for
+/// each end, typed or not: Lib's own n-ary association of four untyped ends spends two more than
+/// one of two.
+#[test]
+fn an_associations_ends_spend_from_the_request_each() {
+    let spent = |ends: u8| {
+        let mut st = typed(&[]);
+        let lib = obj(&st, 3);
+        let link = element(&mut st, ASSOCIATION, 60, "link", Some((lib, package::PACKAGED_ELEMENT)));
+        for k in 0..ends {
+            element(&mut st, PROPERTY, 61 + k, &format!("end{k}"), Some((link, association::OWNED_END)));
+        }
+        let mut budget = Budget::new();
+        resolve(&st, &at(3), &Limits::DESIGN, &mut budget).unwrap();
+        budget.spent()
+    };
+    assert_eq!(spent(4) - spent(2), 2);
 }

@@ -72,14 +72,15 @@ struct Entries {
 }
 
 /// Adds the relationships that touch `result`, resolved over `store` for `package`, which receives
-/// the merges `merges`, as the module says, each step spending from `budget`.
+/// the merges `merges`, as the module says, each step spending from `budget`; whether it holds one
+/// of their results.
 pub(super) fn relationships(
     store: &Store,
     package: Obj,
     merges: Option<&Contributions>,
     result: &mut EffectiveResult,
     budget: &mut Budget<'_>,
-) -> Result<(), ResolveError> {
+) -> Result<bool, ResolveError> {
     let own = store.uuid(package)?;
     let mut records: BTreeMap<Uuid, Vec<Arc<LocalKey>>> = BTreeMap::new();
     for key in result.elements.iter().map(|e| &e.key) {
@@ -120,7 +121,7 @@ pub(super) fn relationships(
         made.push(Made { key: Arc::new(LocalKey::new(Role::Relationship, class, None, [uuid])), first: uuid, names, owned, merged: None });
     }
     made.sort_by(|a, b| a.key.cmp(&b.key));
-    let mut members = Vec::new();
+    let (mut members, mut held) = (Vec::new(), false);
     for made in made {
         let Some(r) = store.by_uuid(made.first) else { continue };
         if conforms(store, made.key.metatype(), ASSOCIATION) {
@@ -136,6 +137,7 @@ pub(super) fn relationships(
         if !drawn && !member && !touches {
             continue;
         }
+        held |= made.merged.is_some();
         let (origins, sources) = contribute(store, (own, &result.header.context.inspected), &made, &entries, merges, budget)?;
         result.provenance.contributions.extend(sources.into_iter().map(|source| Contribution { result: Arc::clone(&made.key), source }));
         // A merged source enters by the merges' edges, which its sources page.
@@ -153,7 +155,7 @@ pub(super) fn relationships(
         }
     }
     result.elements.extend(members);
-    Ok(())
+    Ok(held)
 }
 
 /// The relationships that touch `element`, as the module says: those with an end at it, through an
@@ -215,11 +217,13 @@ fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, Reso
 }
 
 /// Fails when an end of the association `r`, one the result reads, has a type that is no element:
-/// the integrity error about that end, at its display path read on `budget`, at `inspected`, as a
+/// the integrity error about that end, at its display path read on `budget`, a unit each end read,
+/// at `inspected`, as a
 /// record's own dangling type is (398-E2), never an end with no type, which relates nothing to draw.
 fn dangling_ends(store: &Store, r: Obj, inspected: &Inspected, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
     let mut found = Vec::new();
     for end in store.list(r, association::MEMBER_END)?.iter().filter_map(Value::as_ref) {
+        budget.tick(1)?;
         if store.get(end, typed_element::TYPE)?.as_ref().is_some_and(|ty| !store.is_alive(ty)) {
             found.push(dangling(store.uuid(end)?, &package_path(store, end, budget)?, inspected));
         }

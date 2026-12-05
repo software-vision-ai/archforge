@@ -226,12 +226,14 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     build.import(package, budget)?;
     build.drain(budget)?;
     build.rest(budget)?;
-    conclude(&mut build.result, build.merges.iter().filter(|m| !m.done.is_empty()).map(|m| &m.checked), budget)?;
     let carriers = std::mem::take(&mut build.carriers).into_iter();
     let carriers = carriers.map(|(result, (imports, merges))| Carriers { result, imports: imports.into_iter().collect(), merges: merges.into() });
     build.result.provenance.carriers = carriers.collect();
-    let merges = build.of_package.get(&ctx.package).copied().flatten().and_then(|m| build.merges.get(m)).map(|m| &m.graph);
-    super::relations::relationships(store, package, merges, &mut build.result, budget)?;
+    let own = build.of_package.get(&ctx.package).copied().flatten();
+    let merges = own.and_then(|m| build.merges.get(m)).map(|m| &m.graph);
+    let related = super::relations::relationships(store, package, merges, &mut build.result, budget)?;
+    let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
+    conclude(&mut build.result, held.map(|(_, merges)| &merges.checked), budget)?;
     Ok(build.result)
 }
 
@@ -252,7 +254,8 @@ impl Build<'_> {
     /// source of, when its package's merges have one ([`Build::merged`]), or else its own, with its
     /// authored type ([`authored`]) and one contribution for each import its holder's records enter
     /// by and end of its routes, one with no route for the package's own, a unit of `budget` each,
-    /// entered when it is a namespace.
+    /// entered when it is a namespace. Held in a result of merges, as a member they copy is, it is
+    /// part of that result.
     fn add(
         &mut self,
         holder: &Holder,
@@ -271,7 +274,7 @@ impl Build<'_> {
         let (own, path): (Box<str>, Box<str>) = (format!("{}::{shown}", holder.path).into(), format!("{}::{shown}", holder.from).into());
         let entry = &holder.entry;
         let within = entry.merges.as_ref().and_then(|&(m, _)| self.merges.get(m)).map(|merges| &merges.checked);
-        let ty = authored(store, (uuid, element, class), (&path, &self.ctx.inspected), within)?;
+        let (ty, inside) = (authored(store, (uuid, element, class), (&path, &self.ctx.inspected), within)?, within.is_some());
         for &(route, package) in entry.sources.iter() {
             budget.tick(1)?;
             let source = SourceRef { source: uuid, package, inspected: self.ctx.inspected.clone(), route, path: path.clone() };
@@ -280,7 +283,7 @@ impl Build<'_> {
         if holder.key.is_none() && !entry.carrying.is_empty() {
             self.carry(&key, &entry.carrying, None, budget)?;
         }
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, false);
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, inside);
         if role != Role::Member {
             self.enter(holder, Holder { element, class, key: Some(key), path: own, from: path, level: 0, entry: Arc::clone(entry) })?;
         }
@@ -300,7 +303,8 @@ impl Build<'_> {
         Ok(Some(next))
     }
 
-    /// Adds `record` as a member or an element by `role`, `made` when it is a result of merges, or,
+    /// Adds `record` as a member or an element by `role`, `made` when it is part of a result of
+    /// merges (made or copied by them), or,
     /// when the result holds a record under its key already, as an element both imported and merged
     /// does, joins its origins to that one. A joined record one of them is a result of merges is that
     /// result, even one of the receiving package's own element alone, so it has the merges' type and
