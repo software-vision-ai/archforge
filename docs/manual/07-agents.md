@@ -979,10 +979,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **A package's effective contents**: what a package holds once its imports are taken in, its own
   elements and members, the imported ones, and the sources each comes from, is worked out in the
   background, as the window does it, so it is asked for, followed and cancelled rather than read
-  at once. These are control-channel methods of UML's, `uml.package.effective.request`,
-  `uml.package.effective.status` and `uml.package.effective.cancel`, each an MCP tool of the same
-  name (`uml_package_effective_request`, `uml_package_effective_status`,
-  `uml_package_effective_cancel`) and reachable with `call_app` and `archforge-cli app`. None of
+  at once, and then read a page at a time. These are control-channel methods of UML's,
+  `uml.package.effective.request`, `.status`, `.cancel`, `.members`, `.findings` and `.sources`,
+  each an MCP tool of the same name (`uml_package_effective_request`,
+  `uml_package_effective_status`, `uml_package_effective_cancel`,
+  `uml_package_effective_members`, `uml_package_effective_findings`,
+  `uml_package_effective_sources`) and reachable with `call_app` and `archforge-cli app`. None of
   them changes anything, so a read-only session, a Chat conversation without Allow changes and a
   version in view may call them. `uml_package_effective_request` takes the package's id as
   `package` and answers at once with the request's number as `request`, its `context` (the
@@ -992,8 +994,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   holds the result; or `failed`. Ask `uml_package_effective_status` with that `request` until it is
   `ready` or `failed`. Ready, it gives the receiving package's `path`, the result's `status`
   (`notChecked` for now), its `counts` (`elements`, `members`, `relationships`, `findings`,
-  `sources`) and `pages`, the handles of the first pages of its `members` and `findings`, which the
-  pages, not offered yet, will take. Failed, it gives a `reason`, one word in every language, and a `message`:
+  `sources`) and `pages`, the handles of the first pages of its `members` and `findings`. Failed,
+  it gives a `reason`, one word in every language, and a `message`:
   `resourceLimit` (the work would pass one of its caps, and asking again unchanged reaches it
   again), `deadlineExceeded` (it was unfinished after 10 seconds; asking again may finish),
   `cancelled`, `unresolvedNamespaceResolution` (the imports the package reaches give some of its
@@ -1011,6 +1013,32 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   shows it now, and refuses it as `expiredResult` otherwise. A `package` that is no package of the
   model shown is refused under `package`, and a parameter it does not take is refused naming those
   it takes.
+
+  A ready request is read in pages of 1 to 100 entries (`page_size`, 100 when left out; any other
+  size is refused). `uml_package_effective_members` gives the members of its elements (their
+  attributes, operations and literals, own, imported and merged), by the path of what owns them,
+  then by their sources' ids: each with its `names`, its `metatype` (`Property`, `Operation`,
+  `EnumerationLiteral`), that owning `path`, its `origins` (`local`, `imported`, `merged`, any of
+  them), `sources`, the ids of the model's elements it comes from, never one made up for it, and
+  `pages.sources`, the handle of the first page of where those come from.
+  `uml_package_effective_findings` gives its findings, each with its `rule`, `status`, `subjects`,
+  `paths` and the revision it was read at. `uml_package_effective_sources`, given a member's
+  `pages.sources` as `cursor`, gives each route by which one of its sources reaches the package:
+  the source's id as `source`, its `package`'s id, its `path`, the revision it was read at and
+  `route`, the ids of the imports and merges from the package asked for to the source's package,
+  in order, empty for the package's own. Each takes the ready request as `request` and a `cursor`,
+  the handle `status` gave, or the `next_cursor` of the page before, passed back as it was given;
+  without a cursor, members and findings start at the first page. A page gives the `request`, the
+  `total`, the `offset`, the `page_size`, its entries under `members`, `findings` or `sources`, and
+  `next_cursor` while more follow. `complete` is false only when the work's cap cut a page of
+  sources short: more routes may follow than `total` counts, and `next_cursor` goes on. Pages are
+  bound to what the result was worked out for: once the project no longer holds the request
+  (replaced by a later one), shows another revision or version (an edit, an undo or a redo
+  included), or no longer keeps its result, a page, and any cursor of it, is refused as
+  `expiredResult`, never answered from newer work; ask again with
+  `uml_package_effective_request`. A cursor of another request is refused the same way, and one of
+  another list, a findings cursor given for members, is refused naming the cursor. A request
+  still pending has no pages yet, and one failed has none, refused with its failure's reason.
 - **Converting a relationship, previewed**: `uml_relationship_convert_preview` says what
   converting the ordinary dependency, package import or package merge `relationship` to
   `target_kind`, `dependency`, `package_import` or `package_merge`, would do, and changes nothing:
