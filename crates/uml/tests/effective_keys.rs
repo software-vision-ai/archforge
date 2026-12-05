@@ -46,8 +46,13 @@ fn working(history: u64, revision: u64) -> ResultContext {
 /// A result holding these elements, each named "Order" and owned at the given display path.
 fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
     let origins = Origins { local: true, ..Origins::default() };
-    let element =
-        |(key, path): &(&Arc<LocalKey>, &str)| Record { key: Arc::clone(key), names: ["Order".into()].into(), path: (*path).into(), origins };
+    let element = |(key, path): &(&Arc<LocalKey>, &str)| Record {
+        key: Arc::clone(key),
+        names: ["Order".into()].into(),
+        path: (*path).into(),
+        origins,
+        ty: None,
+    };
     EffectiveResult {
         header: Header { context: working(1, 1), completeness: Completeness::Whole, status: Status::NotChecked, path: "Sales".into() },
         elements: elements.iter().map(element).collect(),

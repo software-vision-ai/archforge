@@ -24,7 +24,7 @@
 //! stable answer fails the request ([`ResolveError::UnresolvedNamespaceResolution`]), never giving
 //! part of a result. A private import passes nothing on, as the imports decide.
 //!
-//! A package that receives merges holds their results (398-E1, [`received`]): each result of
+//! A package that receives merges holds their results (398-E1, [`checked`]): each result of
 //! the contribution graph one record under its structural key, whose sources are every element it
 //! is made of, Merged when one of them comes by a merge, with a contribution for each of the
 //! graph's, by its merge and from the merged package its routes end at, at its own display path; a
@@ -39,6 +39,14 @@
 //! carried by the import edges it comes by and the edges of the merges that make it, one list of
 //! those shared by every result of one package's merges, so its pages and its members' follow just
 //! those. A result met twice, imported and merged, is one record with both origins.
+//!
+//! Each package whose merges the walk reads has every merge rule checked over them (398-E2,
+//! [`super::merge`]). Each record that is a typed element has its type: a merged result's as the
+//! check gives it, any other's its authored type. A type reference to no element in what the
+//! result holds, or one any package's merges it holds a result of found, fails the request
+//! ([`ResolveError::DanglingType`]), and the result's status is that of all its findings, the
+//! imports' and those of each package's merges it holds a result of. Equal keys made apart, by two
+//! packages' merges or by an import and a merge, are one allocation in the result.
 //!
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
@@ -56,24 +64,30 @@ use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
+use super::merge::{Checked, authored, checked, conclude};
 use super::{
-    Carriers, Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge, SourceRef,
-    Status,
+    Carriers, Completeness, Contribution, EffectiveResult, End, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
+    SourceRef, Status,
 };
+use crate::findings::Finding;
 use crate::import_findings::of_members;
 use crate::imports::{CandidatesError, Unresolved, members_reached};
 use crate::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 use crate::merge::classifiers::{conforms, role};
-use crate::merge::contributions::{Contributions, received};
+use crate::merge::contributions::Contributions;
 use crate::merge::matching::MatchingError;
+use crate::merge::transformations::Target;
+use crate::merge::types::ResultType;
 use crate::{CLASS, NAMESPACE, PACKAGE, RELATIONSHIP, association, named_element, namespace, package};
 
 /// Why a package's scope could not be resolved: the context names no package of the store, the
 /// request stopped (a limit reached, or cancelled), the store could not be read as its metamodel
 /// says, or the import cycles the package reaches give its members no one stable answer (the
 /// design's unresolvedNamespaceResolution), with each candidate they leave unsettled, the packages
-/// of those cycles and the imports it may enter by, or the merges read an element the store does
-/// not hold. None of them gives a result, not even part of one.
+/// of those cycles and the imports it may enter by, the merges read an element the store does not
+/// hold, or what the result would hold has a type reference to no element, the integrity error
+/// `merge.integrity.dangling-type`, each as its finding. None of them gives a result, not even
+/// part of one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolveError {
     NoPackage(Uuid),
@@ -81,6 +95,7 @@ pub enum ResolveError {
     Store(Invalid),
     UnresolvedNamespaceResolution(Box<[Unresolved]>),
     Unknown(Uuid),
+    DanglingType(Box<[Finding]>),
 }
 
 impl From<Stopped> for ResolveError {
@@ -151,12 +166,13 @@ struct Holder {
     entry: Arc<Entry>,
 }
 
-/// The merges one package receives: their contribution graph, each authored source's result by its
-/// place in it, the places of their edges in the result's routes once a merged result needs them,
-/// one list its results' carriers share,
+/// The merges one package receives: their contribution graph, their rules checked, each authored
+/// source's result by its place in the graph, the places of their edges in the result's routes once
+/// a merged result needs them, one list its results' carriers share,
 /// the results recorded, and the holder of each recorded result whose members are the result's too.
 struct Merges {
     graph: Contributions,
+    checked: Checked,
     at: BTreeMap<Uuid, usize>,
     edges: Option<Arc<[usize]>>,
     done: BTreeSet<usize>,
@@ -177,14 +193,15 @@ struct Build<'a> {
     of_package: BTreeMap<Uuid, Option<usize>>,
     edges: BTreeMap<Uuid, usize>,
     carriers: BTreeMap<Arc<LocalKey>, (BTreeSet<usize>, Vec<Arc<[usize]>>)>,
-    records: BTreeMap<Arc<LocalKey>, usize>,
+    records: BTreeMap<Arc<LocalKey>, (usize, bool)>,
 }
 
 /// The package `ctx` names, resolved over `store` at `ctx`'s revision: its own elements, the
 /// imported members it admits and the results of the merges it receives, with their members, each
-/// a record, the relationships that touch them (398-F), and the imports' findings about the
-/// candidates it leaves out, under the depth limit of `limits`, every step spending from `budget`.
-/// A result is whole and not checked yet (398-E2).
+/// a record with its type when it is a typed element, the relationships that touch them (398-F),
+/// the imports' findings about the candidates it leaves out and the findings of the merges it holds
+/// results of, under the depth limit of `limits`, every step spending from `budget`. A result is
+/// whole, its status that of its findings.
 pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut Budget<'_>) -> Result<EffectiveResult, ResolveError> {
     let found = store.by_uuid(ctx.package).filter(|&p| store.class_of(p).is_ok_and(|class| conforms(store, class, PACKAGE)));
     let package = found.ok_or(ResolveError::NoPackage(ctx.package))?;
@@ -216,9 +233,69 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     let carriers = std::mem::take(&mut build.carriers).into_iter();
     let carriers = carriers.map(|(result, (imports, merges))| Carriers { result, imports: imports.into_iter().collect(), merges: merges.into() });
     build.result.provenance.carriers = carriers.collect();
-    let merges = build.of_package.get(&ctx.package).copied().flatten().and_then(|m| build.merges.get(m)).map(|m| &m.graph);
-    super::relations::relationships(store, package, merges, &mut build.result, budget)?;
+    let own = build.of_package.get(&ctx.package).copied().flatten();
+    let merges = own.and_then(|m| build.merges.get(m)).map(|m| &m.graph);
+    let related = super::relations::relationships(store, package, merges, &mut build.result, budget)?;
+    let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
+    let held = held.map(|(_, merges)| &merges.checked);
+    held.clone().try_for_each(Checked::dangling)?;
+    share_keys(&mut build.result, budget)?;
+    conclude(&mut build.result, held, budget)?;
     Ok(build.result)
+}
+
+/// Gives every key `result` holds, its records' first, then their relationships', ends',
+/// contributions', carriers' and types', the allocation of the first equal key met: equal keys made
+/// apart (by two packages' merges, or by an import and a merge) are one allocation, as the result's
+/// account counts them, their parents too. Each allocation is compared with the keys shared once,
+/// at its first reading, and given the same allocation at every later one. Each key read spends a
+/// unit of `budget`.
+fn share_keys(result: &mut EffectiveResult, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
+    let mut shared = BTreeSet::new();
+    // Each allocation read, by its address, held so no other takes that address, and its share.
+    let mut read: BTreeMap<usize, (Arc<LocalKey>, Arc<LocalKey>)> = BTreeMap::new();
+    let mut each = |key: &mut Arc<LocalKey>| -> Result<(), ResolveError> {
+        budget.tick(1)?;
+        let (_, to) = read.entry(Arc::as_ptr(key).addr()).or_insert_with(|| (Arc::clone(key), share(&mut shared, key)));
+        *key = Arc::clone(to);
+        Ok(())
+    };
+    for record in result.elements.iter_mut().chain(&mut result.members) {
+        each(&mut record.key)?;
+    }
+    for relationship in &mut result.relationships {
+        each(&mut relationship.key)?;
+        for end in relationship.ends.iter_mut() {
+            if let End::Result(key) = end {
+                each(key)?;
+            }
+        }
+    }
+    for key in result.provenance.contributions.iter_mut().map(|c| &mut c.result).chain(result.provenance.carriers.iter_mut().map(|c| &mut c.result)) {
+        each(key)?;
+    }
+    for record in result.elements.iter_mut().chain(&mut result.members) {
+        if let Some(ResultType::Resolved(Target::Result(key))) = &mut record.ty {
+            each(key)?;
+        }
+    }
+    Ok(())
+}
+
+/// The allocation of `key` in `shared`, the first equal key's, or `key` itself, given its parent's
+/// shared allocation and added.
+fn share(shared: &mut BTreeSet<Arc<LocalKey>>, key: &Arc<LocalKey>) -> Arc<LocalKey> {
+    if let Some(known) = shared.get(&**key) {
+        return Arc::clone(known);
+    }
+    let key = match key.parent().map(|was| (was, share(shared, was))) {
+        Some((was, parent)) if !Arc::ptr_eq(was, &parent) => {
+            Arc::new(LocalKey::new(key.role(), key.metatype(), Some(parent), key.sources().iter().copied()))
+        }
+        _ => Arc::clone(key),
+    };
+    shared.insert(Arc::clone(&key));
+    key
 }
 
 impl Build<'_> {
@@ -235,9 +312,11 @@ impl Build<'_> {
     }
 
     /// Adds the record of `element`, with `names`, under `holder`: the merged result it is a
-    /// source of, when its package's merges have one ([`Build::merged`]), or else its own, with one
-    /// contribution for each import its holder's records enter by and end of its routes, one with
-    /// no route for the package's own, a unit of `budget` each, entered when it is a namespace.
+    /// source of, when its package's merges have one ([`Build::merged`]), or else its own, with its
+    /// authored type ([`authored`]) and one contribution for each import its holder's records enter
+    /// by and end of its routes, one with no route for the package's own, a unit of `budget` each,
+    /// entered when it is a namespace. Held in a result of merges, as a member they copy is, it is
+    /// part of that result.
     fn add(
         &mut self,
         holder: &Holder,
@@ -255,6 +334,8 @@ impl Build<'_> {
         let shown = shown(store, element)?;
         let (own, path): (Box<str>, Box<str>) = (format!("{}::{shown}", holder.path).into(), format!("{}::{shown}", holder.from).into());
         let entry = &holder.entry;
+        let within = entry.merges.as_ref().and_then(|&(m, _)| self.merges.get(m)).map(|merges| &merges.checked);
+        let (ty, inside) = (authored(store, (uuid, element, class), (&path, &self.ctx.inspected), within)?, within.is_some());
         for &(route, package) in entry.sources.iter() {
             budget.tick(1)?;
             let source = SourceRef { source: uuid, package, inspected: self.ctx.inspected.clone(), route, path: path.clone() };
@@ -263,7 +344,7 @@ impl Build<'_> {
         if holder.key.is_none() && !entry.carrying.is_empty() {
             self.carry(&key, &entry.carrying, None, budget)?;
         }
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins });
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, inside);
         if role != Role::Member {
             self.enter(holder, Holder { element, class, key: Some(key), path: own, from: path, level: 0, entry: Arc::clone(entry) })?;
         }
@@ -283,35 +364,42 @@ impl Build<'_> {
         Ok(Some(next))
     }
 
-    /// Adds `record` as a member or an element by `role`, or, when the result holds a record under
-    /// its key already, as an element both imported and merged does, joins its origins to that one.
-    fn record(&mut self, role: Role, record: Record) {
+    /// Adds `record` as a member or an element by `role`, `made` when it is part of a result of
+    /// merges (made or copied by them), or,
+    /// when the result holds a record under its key already, as an element both imported and merged
+    /// does, joins its origins to that one. A joined record one of them is a result of merges is that
+    /// result, even one of the receiving package's own element alone, so it has the merges' type,
+    /// whichever came first.
+    fn record(&mut self, role: Role, record: Record, made: bool) {
         let list = if role == Role::Member { &mut self.result.members } else { &mut self.result.elements };
-        match self.records.get(&record.key).and_then(|&at| list.get_mut(at)) {
-            Some(held) => {
+        match self.records.get_mut(&record.key).and_then(|(at, by)| Some((list.get_mut(*at)?, by))) {
+            Some((held, by)) => {
+                if made && !*by {
+                    (held.ty, *by) = (record.ty, true);
+                }
                 let (to, from) = (&mut held.origins, record.origins);
                 (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);
             }
             None => {
-                self.records.insert(Arc::clone(&record.key), list.len());
+                self.records.insert(Arc::clone(&record.key), (list.len(), made));
                 list.push(record);
             }
         }
     }
 
-    /// The merges `package` receives, by their place in the build, read once on the request's
-    /// budget ([`received`]); none when it receives none.
+    /// The merges `package` receives, by their place in the build, read and checked once on the
+    /// request's budget ([`checked`]); none when it receives none.
     fn merges_of(&mut self, package: Obj, budget: &mut Budget<'_>) -> Result<Option<usize>, ResolveError> {
         let uuid = self.store.uuid(package)?;
         if let Some(&known) = self.of_package.get(&uuid) {
             return Ok(known);
         }
-        let found = received(self.store, package, &self.ctx.inspected, budget)?.map(|graph| {
+        let found = checked(self.store, package, &self.ctx.inspected, budget)?.map(|(graph, checked)| {
             let mut at = BTreeMap::new();
             for (index, (found, key)) in graph.matched.iter().zip(&graph.keys).enumerate() {
                 at.extend(key.iter().flat_map(|_| found.receiving.iter().chain(&found.merged)).map(|&source| (source, index)));
             }
-            self.merges.push(Merges { graph, at, edges: None, done: BTreeSet::new(), open: BTreeMap::new() });
+            self.merges.push(Merges { graph, checked, at, edges: None, done: BTreeSet::new(), open: BTreeMap::new() });
             self.merges.len().saturating_sub(1)
         });
         self.of_package.insert(uuid, found);
@@ -364,8 +452,9 @@ impl Build<'_> {
     /// enter, a unit of `budget` each, a merged one by its merge (after the holder's import) from
     /// the merged package its routes end at; Merged origin when one is merged, the holder's own or
     /// imported origin when one is the package's own. A root record is carried by the import edges
-    /// it comes by and, when merged, the merges' shared list of edges. An element is entered, its
-    /// members read from its first source, entering as that source does.
+    /// it comes by and, when merged, the merges' shared list of edges. Its type is the check's, and
+    /// the first record of merges whose check found a dangling type fails the request. An element
+    /// is entered, its members read from its first source, entering as that source does.
     fn merged(&mut self, (m, at): (usize, usize), holder: &Holder, names: Box<[Box<str>]>, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
         let store = self.store;
         let Some(merges) = self.merges.get_mut(m) else { return Ok(()) };
@@ -373,6 +462,8 @@ impl Build<'_> {
         if !merges.done.insert(at) {
             return Ok(());
         }
+        merges.checked.dangling()?;
+        let ty = merges.checked.type_at(store, (at, found), budget)?;
         let (key, class, first_own) = (Arc::clone(key), found.metatype, !found.receiving.is_empty());
         let first = found.receiving.iter().chain(&found.merged).next().copied();
         let all = &merges.graph.provenance.contributions;
@@ -405,7 +496,7 @@ impl Build<'_> {
         }
         let origins = Origins { local: entry.origins.local && own, imported: entry.origins.imported, merged };
         let role = role(store, holder.class, class);
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins });
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins, ty }, true);
         let Some(element) = first.and_then(|first| store.by_uuid(first)).filter(|_| role != Role::Member) else { return Ok(()) };
         let from = mine.iter().find(|s| Some(s.source) == first).map_or_else(|| holder.from.clone(), |s| s.path.clone());
         let origins = Origins { local: entry.origins.local && first_own, imported: entry.origins.imported, merged: !first_own };

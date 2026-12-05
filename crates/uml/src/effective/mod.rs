@@ -4,6 +4,7 @@
 //! never read one from another revision. Provenance is a graph of contributions and route edges.
 
 pub mod keys;
+mod merge;
 pub mod pages;
 mod relations;
 pub mod resolve;
@@ -13,6 +14,8 @@ use std::{collections::HashSet, iter::successors, sync::Arc};
 use archforge_mof::Uuid;
 
 use crate::findings::Finding;
+use crate::merge::transformations::Target;
+use crate::merge::types::ResultType;
 
 pub use keys::{Inspected, LocalKey, ResultContext, ResultKey, Role};
 pub use resolve::{ResolveError, resolve};
@@ -25,7 +28,8 @@ pub enum Completeness {
 }
 
 /// What the rule checks found for the result: not checked yet, no violations in the checked
-/// scope, not fully verified (a check could not be finished or evaluated), or violations.
+/// scope, not fully verified (a check could not be finished or evaluated), or violations. A
+/// resolved result's status is that of all its findings, the imports' and its merges' (398-E2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     NotChecked,
@@ -74,6 +78,10 @@ pub struct Record {
     pub names: Box<[Box<str>]>,
     pub path: Box<str>,
     pub origins: Origins,
+    /// Its type when it is a typed element, as an attribute is: absent, resolved, or unresolved
+    /// with each source's own ("Type unresolved"), never read as one another; none for a record
+    /// that is no typed element ([`merge`]).
+    pub ty: Option<ResultType>,
 }
 
 /// A relationship that touches the result (398-F), keyed by the authored relationships it is made
@@ -177,17 +185,21 @@ impl EffectiveResult {
     }
 
     /// The bytes the result holds, for its cache's and its cap's account: every record, finding,
-    /// string and nested collection, an inspected version's commit wherever it is named, and each key allocation
-    /// once by its address, however many record keys, ends, contribution results and parents share it,
-    /// as each list of merge edges the carriers share is.
+    /// string and nested collection, an unresolved type's alternatives among them, an inspected
+    /// version's commit wherever it is named, and each key allocation once by its address, however
+    /// many record keys, ends, contribution results, resolved types and parents share it, as each
+    /// list of merge edges the carriers share is.
     pub fn accounted_bytes(&self) -> usize {
         let commit = |i: &Inspected| match i {
             Inspected::Working { .. } => 0,
             Inspected::Version { commit } => commit.len(),
         };
-        let records = self.elements.iter().chain(&self.members);
-        let records = records
-            .map(|r| r.names.iter().map(|n| n.len()).fold(sum(&[size_of::<Record>(), size_of_val(&*r.names), r.path.len()]), usize::saturating_add));
+        // An unresolved type holds its alternatives; a resolved one's result key is walked below.
+        let alternatives = |ty: &Option<ResultType>| if let Some(ResultType::Unresolved(each)) = ty { size_of_val(&**each) } else { 0 };
+        let records = self.elements.iter().chain(&self.members).map(|r| {
+            let names = r.names.iter().map(|n| n.len());
+            names.fold(sum(&[size_of::<Record>(), size_of_val(&*r.names), r.path.len(), alternatives(&r.ty)]), usize::saturating_add)
+        });
         let relationships = self.relationships.iter().map(|r| sum(&[size_of::<Relationship>(), size_of_val(&*r.ends)]));
         let sources =
             self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
@@ -209,7 +221,11 @@ impl EffectiveResult {
         });
         let (mut seen, mut keys) = (HashSet::new(), 0usize);
         let carried = self.provenance.carriers.iter().map(|c| &c.result);
-        for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)).chain(carried) {
+        let types = self.elements.iter().chain(&self.members).filter_map(|r| match &r.ty {
+            Some(ResultType::Resolved(Target::Result(key))) => Some(key),
+            _ => None,
+        });
+        for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)).chain(carried).chain(types) {
             let fresh = successors(Some(key), |&k| k.parent()).take_while(|k| seen.insert(Arc::as_ptr(*k)));
             keys = fresh.fold(keys, |total, k| total.saturating_add(k.accounted_bytes()));
         }

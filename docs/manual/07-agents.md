@@ -996,7 +996,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `state`: `pending` while the work runs, never an empty result; `ready` when the project already
   holds the result; or `failed`. Ask `uml_package_effective_status` with that `request` until it is
   `ready` or `failed`. Ready, it gives the receiving package's `path`, the result's `status`
-  (`notChecked` for now), its `counts` (`elements`, `members`, `relationships`, `findings`,
+  (`noViolations`, `notFullyVerified` or `violations`, from its imports' and merges' findings, a
+  violation over anything unresolved), its `counts` (`elements`, `members`, `relationships`, `findings`,
   `sources`) and `pages`, the handles of the first pages of its `members` and `findings`. Failed,
   it gives a `reason`, one word in every language, and a `message`:
   `resourceLimit` (the work would pass one of its caps, and asking again unchanged reaches it
@@ -1005,8 +1006,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   members no one stable answer, so it has no effective contents), `invalidStoredModel` (the model
   shown is an invalid stored model, as `inspect_document` marks it, and still breaks the rules it
   names: the request fails at once and nothing runs, as the window's own request does; once those
-  merges are corrected, asking again runs) or `expiredResult` (the window came to show another
-  revision or version before it was ready; ask again). The 10 seconds count
+  merges are corrected, asking again runs; or an element it would hold refers to a type the model
+  does not hold, `merge.integrity.dangling-type`, never read as untyped) or `expiredResult` (the
+  window came to show another revision or version before it was ready; ask again). The 10 seconds count
   on, and the work stops at them, whether or not anything asks. `uml_package_effective_cancel`
   stops a request while it is pending, which then reads `failed` with `cancelled`; it changes no
   model, revision or undo history, and one already answered stays as it was. The project works on

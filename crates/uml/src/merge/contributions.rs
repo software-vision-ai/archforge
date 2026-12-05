@@ -30,7 +30,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use archforge_mof::{Obj, Store, Uuid};
+use archforge_mof::{Invalid, Obj, Store, Uuid};
 
 use super::classifiers::{conforms, role};
 use super::matching::{Found, Matched, MatchingError, matched, merges};
@@ -81,11 +81,16 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
 /// `inspected` on `budget`, whose cancel stops it: none for an element that is no package, or a
 /// package that merges nothing. The rules' findings are dropped here; the checks give the status.
 pub fn received(store: &Store, package: Obj, inspected: &Inspected, budget: &mut Budget<'_>) -> Result<Option<Contributions>, MatchingError> {
-    if !conforms(store, store.class_of(package)?, PACKAGE) || store.list(package, package::PACKAGE_MERGE)?.is_empty() {
+    if !receives(store, package)? {
         return Ok(None);
     }
     let mut evaluation = Evaluation::new(Checking::StoredModel, inspected.clone(), budget);
     Ok(Some(contributions(store, package, &mut evaluation)?))
+}
+
+/// Whether `package` is a package that holds a merge, whose merges have a contribution graph.
+pub fn receives(store: &Store, package: Obj) -> Result<bool, Invalid> {
+    Ok(conforms(store, store.class_of(package)?, PACKAGE) && !store.list(package, package::PACKAGE_MERGE)?.is_empty())
 }
 
 /// Adds `result` to `graph` with its key and a contribution for each of its sources, `found`, and

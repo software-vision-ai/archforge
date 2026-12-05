@@ -19,7 +19,13 @@
 //! not a member twice. Any other with an end outside: a [`Relationship`] with that [`End::Outside`],
 //! not drawn, so it is listed on the records it touches and counted, and no card is made for what is
 //! outside. One whose ends cannot all be read (an end with no type, a kind whose ends are not read
-//! here) relates nothing to draw: the package's own is a generic member, any other is left out.
+//! here) relates nothing to draw: the package's own is a generic member, any other is left out. A
+//! result of the package's merges is its own, whichever merged package owns its sources. An
+//! association with an end whose type is no element fails the result that keeps it, the integrity
+//! error `merge.integrity.dangling-type` (398-E2), never read as an end with no type: a merges'
+//! result with every one their check found in any of its sources, any other the result would keep
+//! were the type live (the package's own, an association class held as a record, or every end typed
+//! and a live one at one record) with its own; one left out fails nothing.
 //!
 //! Each source contributes as it enters the result. A merges' result's sources contribute as the
 //! contribution graph has them, a merged one by each merge it enters by. Any other enters as what
@@ -37,6 +43,7 @@ use std::sync::Arc;
 
 use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 
+use super::merge::dangling;
 use super::resolve::{ResolveError, name, package_path};
 use super::{Contribution, EffectiveResult, End, Inspected, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
 use crate::limits::Budget;
@@ -49,8 +56,10 @@ use crate::{
 };
 
 /// A relationship to resolve: its key; the authored relationship its ends are read from; its names;
-/// whether the receiving package owns it; and, for a result of its merges, the graph's key and its
-/// origins.
+/// whether the receiving package owns it, as its own or as its merges' result, whichever merged
+/// package owns its sources, so it is kept whatever its ends touch; and, for a result of its
+/// merges, the graph's key and its origins. One the package does not own was found touching a
+/// record.
 struct Made {
     key: Arc<LocalKey>,
     first: Uuid,
@@ -69,14 +78,15 @@ struct Entries {
 }
 
 /// Adds the relationships that touch `result`, resolved over `store` for `package`, which receives
-/// the merges `merges`, as the module says, each step spending from `budget`.
+/// the merges `merges`, as the module says, each step spending from `budget`; whether it holds one
+/// of their results.
 pub(super) fn relationships(
     store: &Store,
     package: Obj,
     merges: Option<&Contributions>,
     result: &mut EffectiveResult,
     budget: &mut Budget<'_>,
-) -> Result<(), ResolveError> {
+) -> Result<bool, ResolveError> {
     let own = store.uuid(package)?;
     let mut records: BTreeMap<Uuid, Vec<Arc<LocalKey>>> = BTreeMap::new();
     for key in result.elements.iter().map(|e| &e.key) {
@@ -105,6 +115,8 @@ pub(super) fn relationships(
     let mut found: Vec<(Obj, bool)> = owned.collect();
     for &source in records.keys() {
         let Some(element) = store.by_uuid(source) else { continue };
+        // An association class held as a record is kept whatever its ends touch.
+        found.extend(Some(element).filter(|&e| store.class_of(e).is_ok_and(|class| conforms(store, class, ASSOCIATION))).map(|e| (e, false)));
         found.extend(touching(store, element, budget)?.into_iter().map(|r| (r, false)));
     }
     for (r, owned) in found {
@@ -117,19 +129,23 @@ pub(super) fn relationships(
         made.push(Made { key: Arc::new(LocalKey::new(Role::Relationship, class, None, [uuid])), first: uuid, names, owned, merged: None });
     }
     made.sort_by(|a, b| a.key.cmp(&b.key));
-    let mut members = Vec::new();
+    let (mut members, mut held) = (Vec::new(), false);
+    let at = |end: Uuid| records.get(&end).filter(|keys| keys.len() == 1).and_then(|keys| keys.first());
     for made in made {
         let Some(r) = store.by_uuid(made.first) else { continue };
-        let ends = ends(store, r, made.key.metatype())?.map(|ends| {
-            let at = |end: Uuid| records.get(&end).filter(|keys| keys.len() == 1).and_then(|keys| keys.first());
-            ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>()
-        });
+        if made.merged.is_none() && conforms(store, made.key.metatype(), ASSOCIATION) {
+            let kept = made.owned || records.contains_key(&made.first);
+            dangling_ends(store, r, (kept, |end| at(end).is_some()), &result.header.context.inspected, budget)?;
+        }
+        let ends = ends(store, r, made.key.metatype())?
+            .map(|ends| ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>());
         let drawn = ends.as_ref().is_some_and(|ends| ends.iter().all(|end| matches!(end, End::Result(_))));
         let member = !drawn && made.owned && !conforms(store, made.key.metatype(), CLASS);
         let touches = ends.as_ref().is_some_and(|ends| ends.iter().any(|end| matches!(end, End::Result(_))));
         if !drawn && !member && !touches {
             continue;
         }
+        held |= made.merged.is_some();
         let (origins, sources) = contribute(store, (own, &result.header.context.inspected), &made, &entries, merges, budget)?;
         result.provenance.contributions.extend(sources.into_iter().map(|source| Contribution { result: Arc::clone(&made.key), source }));
         // A merged source enters by the merges' edges, which its sources page.
@@ -143,11 +159,11 @@ pub(super) fn relationships(
         }
         match ends {
             Some(ends) if !member => result.relationships.push(Relationship { key: made.key, ends, origins }),
-            _ => members.push(Record { key: made.key, names: made.names, path: result.header.path.clone(), origins }),
+            _ => members.push(Record { key: made.key, names: made.names, path: result.header.path.clone(), origins, ty: None }),
         }
     }
     result.elements.extend(members);
-    Ok(())
+    Ok(held)
 }
 
 /// The relationships that touch `element`, as the module says: those with an end at it, through an
@@ -206,6 +222,36 @@ fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, Reso
     };
     let ends = ends.filter(|ends| ends.iter().all(|&end| store.is_alive(end)));
     Ok(ends.map(|ends| ends.into_iter().map(|end| store.uuid(end)).collect()).transpose()?)
+}
+
+/// Fails when an end of the association `r` has a type that is no element and the result would keep
+/// `r` were that type live: it is `kept` whatever its ends touch, as the package's own or an
+/// association class held as a record, or every end has a type and `at` says a live one is at one
+/// record. The integrity error about each such end, at its display path read on
+/// `budget`, a unit each end read, at `inspected`, as a record's own dangling type is (398-E2).
+/// An end with no type is never dangling: it relates nothing to draw.
+fn dangling_ends(
+    store: &Store,
+    r: Obj,
+    (kept, at): (bool, impl Fn(Uuid) -> bool),
+    inspected: &Inspected,
+    budget: &mut Budget<'_>,
+) -> Result<(), ResolveError> {
+    let (mut gone, mut touches, mut untyped) = (Vec::new(), false, false);
+    for end in store.list(r, association::MEMBER_END)?.iter().filter_map(Value::as_ref) {
+        budget.tick(1)?;
+        match store.get(end, typed_element::TYPE)?.as_ref() {
+            Some(ty) if !store.is_alive(ty) => gone.push(end),
+            Some(ty) => touches |= at(store.uuid(ty)?),
+            None => untyped = true,
+        }
+    }
+    if gone.is_empty() || !(kept || (touches && !untyped)) {
+        return Ok(());
+    }
+    let found: Result<Vec<_>, ResolveError> =
+        gone.into_iter().map(|end| Ok(dangling(store.uuid(end)?, &package_path(store, end, budget)?, inspected))).collect();
+    Err(ResolveError::DanglingType(found?.into()))
 }
 
 /// The origins of `made` and each of its sources' contributions, as the module says, read at

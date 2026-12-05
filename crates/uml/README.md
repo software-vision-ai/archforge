@@ -456,7 +456,7 @@ bindings stay as they were, and none is added to the new owner's diagram.
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`
 (the `ResultContext`, `Completeness`, `Status` and the package's display path), element and member
-`Record`s (each with the display path of its owner), `Relationship`s whose ends are `End`s (a record's key, or an element outside the result), `Origins`
+`Record`s (each with the display path of its owner and, for a typed element, its type `ty`), `Relationship`s whose ends are `End`s (a record's key, or an element outside the result), `Origins`
 (local, imported, merged; not exclusive) and the `Provenance` graph: each `Contribution` of a
 `SourceRef` (authored UUID, originating package, `Inspected` revision, the import or merge it enters
 by, display path) and the `RouteEdge`s between packages, never an enumeration of paths. Every display
@@ -465,12 +465,13 @@ structural key of a result: role, metatype (`metatype()`), parent key and the so
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
-the resolver gives for the same model (3 since relationships, AR-655); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
+the resolver gives for the same model (5 since records' types and results' status, AR-653); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
-however many record keys, ends, contribution results and parents share it, and each finding's
-inspected commit. `findings` stays empty until import findings come into results (398-D2).
+however many record keys, ends, contribution results, resolved types and parents share it, an
+unresolved type's alternatives, and each finding's inspected commit. `findings` holds the imports'
+findings and those of the merges whose results the result holds.
 `effective::pages` (AR-657) pages a result's `members`, `findings` and the `sources` of one result,
 1 to 100 at a time (`pages::PAGE_MAX`), in the shape of a merge's findings pages: `offset`, `size`,
 `total`, `complete`, the entries and the `next` cursor. Members come by owning path, then their
@@ -565,6 +566,21 @@ there, a package none of whose records are in the result by no route and with no
 origins follow those routes. Each reference to a record's source, each relationship, each level
 walked up and each contribution spends a unit; the relationships come in the order of their keys.
 
+**Types, dangling types and status** (AR-653, design "Optional types and merge result precision").
+`resolve` checks every merge rule over the merges of each package it reads (`merge::check`, as a
+stored model, on the request's budget), which gives the contribution graph, each result's type and
+T4's rewrites. Each record that is a typed element has `Record::ty`, a `merge::types::ResultType`:
+`Absent` for an untyped element, `Resolved` to a `merge::transformations::Target` (a result's key, or
+an authored element outside the merges), or `Unresolved` with each source and its own type, shown
+as "Type unresolved", never absent, any type or an invented supertype. A merged result's type is
+C6's; one C6 finds a violation in is `Unresolved` too. A record no merge makes has its authored type,
+where T4 points it among a merge's results (unresolved where it points nowhere yet), else itself. A
+type reference to no element fails the request as `ResolveError::DanglingType` with its findings
+(`merge.integrity.dangling-type`): a record's own, or any of a merge check's once the result holds a
+result of those merges, never an absent type or Not fully verified. The findings of the merges whose
+results the result holds join the imports', each once by key, and the header's `status` is
+`merge::Outcome::of` all of them as a stored model: a known violation dominates unresolved findings.
+
 **Control methods** (ADR 0006, 398-K1, 398-K2). `methods::METHODS` lists, beside the command table, the control methods
 UML answers through the shell's agent hook: `uml.package.effective.request {package, request?}`, `.status {request}` and
 `.cancel {request}` (`methods::EFFECTIVE_REQUEST`, `EFFECTIVE_STATUS`, `EFFECTIVE_CANCEL`), and the pages of a ready
@@ -592,7 +608,8 @@ never an absent type. A check ends in an `Outcome`: none found in the checked sc
 verified, Refused for a proposed edit or invalid stored model for a stored one (`Checking`). A known
 violation dominates unresolved findings, and a diagnostic decides nothing. `Outcome::status` gives
 the effective result's `Status`: `NoViolations`, `NotFullyVerified`, and `Violations` for both
-Refused and invalid stored model; `NotChecked` is a result's status before its merges are checked.
+Refused and invalid stored model; `NotChecked` is a result's status before its merges are checked,
+which `effective::resolve` never answers.
 An `Evaluation` is made with the revision it reads (`Inspected`), which each of its findings
 carries, as every findings contributor's do. It spends each step's work from the request's
 `limits::Budget`; reaching the cap fails
@@ -622,6 +639,8 @@ one fixed order: the transformation (matching with the package rules and the ass
 mapping, and the dangling types), C4, T5–T13, C6, C7, C8, the property, operation, association,
 enumeration and constraint rules, and C5 last. A pair of constraints the property C3 found is not
 found again by the constraint C1 (owner, 2026-12-02). The merge commands run it before they answer.
+It gives the transformed merges and each result's type by C6, which an effective result's records
+take (AR-653).
 
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.
