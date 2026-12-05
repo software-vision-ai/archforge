@@ -25,7 +25,7 @@ use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
-    Added, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
+    Added, Agent, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
 
 fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
@@ -1594,6 +1594,12 @@ impl NotationUi for UmlUi {
             }
             Layer::Offers => {}
         }
+    }
+
+    /// UML's control methods: a package's effective contents asked for, how a request stands, and
+    /// its cancel; each frame, the request pending looked after (`effective::agent`).
+    fn agent(&self, cx: &mut Ctx, egui: &egui::Context, agent: Agent<'_>) -> Option<Result<serde_json::Value, archforge_engine::CommandError>> {
+        crate::effective::agent::answer(cx, egui, agent)
     }
 
     /// The conversion review opened from a relationship's Properties (402-N1).

@@ -219,6 +219,59 @@ pub struct ParamInfo {
     pub meaning: String,
 }
 
+impl From<&ParamDoc> for ParamInfo {
+    /// The parameter as its documentation reads.
+    fn from(d: &ParamDoc) -> ParamInfo {
+        ParamInfo {
+            key: d.key.clone(),
+            kind: d.kind_name(),
+            default: d.default.clone(),
+            optional: d.optional,
+            range: d.range,
+            choices: d.choices.clone(),
+            meaning: d.meaning.clone(),
+        }
+    }
+}
+
+/// One control method a notation answers through the shell's agent hook (ADR 0006): its name, a
+/// dotted lower-case identifier as a command's is; what it does, for an agent; its parameters,
+/// documented as a command's are ([`crate::parse_params`]); and whether it changes anything. A
+/// notation lists its methods beside its command table, so they are known before Archforge runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MethodSpec {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub params: &'static str,
+    pub changes: bool,
+}
+
+/// The serialisable view of a control method, in the shape of a command's ([`CommandInfo`]), so
+/// the MCP server makes its tool's schema the same way: `journal` is whether it changes anything,
+/// and a method is never undone.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MethodInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub params: Vec<ParamInfo>,
+    pub journal: bool,
+    pub undoable: bool,
+}
+
+impl MethodSpec {
+    /// The method's parameters, as their documentation reads; refused, naming the method, when it
+    /// does not parse.
+    pub fn docs(&self) -> Result<Vec<ParamDoc>, String> {
+        parse_params(self.params).map_err(|e| format!("{}: {e}", self.name))
+    }
+
+    /// The method as the MCP server's catalogue reads it.
+    pub fn info(&self) -> Result<MethodInfo, String> {
+        let params = self.docs()?.iter().map(ParamInfo::from).collect();
+        Ok(MethodInfo { id: self.name, label: self.label, params, journal: self.changes, undoable: false })
+    }
+}
+
 /// The serialisable view of a command, for menus, dialogs and the MCP server's schemas.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CommandInfo {
@@ -330,18 +383,7 @@ impl<D: Document, V: View<D>> Registry<D, V> {
                     label: s.label,
                     menu: s.menu.to_vec(),
                     shortcut: s.shortcut,
-                    params: docs
-                        .iter()
-                        .map(|d| ParamInfo {
-                            key: d.key.clone(),
-                            kind: d.kind_name(),
-                            default: d.default.clone(),
-                            optional: d.optional,
-                            range: d.range,
-                            choices: d.choices.clone(),
-                            meaning: d.meaning.clone(),
-                        })
-                        .collect(),
+                    params: docs.iter().map(ParamInfo::from).collect(),
                     enabled: enabled.is_ok(),
                     disabled_reason: enabled.err(),
                     journal: s.journal,

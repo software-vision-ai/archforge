@@ -1451,3 +1451,52 @@ fn without_a_commit_check_every_change_is_kept_as_before() {
     s.commit().unwrap();
     assert_eq!((names(&s), checks()), (vec!["a", "b", "c", "d", "e"], 0));
 }
+
+/// A notation's control method reads its parameters as a command's documentation does, refused
+/// naming the method when they do not parse, and is listed in a command's shape for the MCP server.
+#[test]
+fn a_control_method_lists_its_parameters_in_a_commands_shape() {
+    let method = archforge_engine::MethodSpec {
+        name: "sketch.job.status",
+        label: "How it stands",
+        params: "request: integer; the job's number",
+        changes: false,
+    };
+    let info = serde_json::to_value(method.info().unwrap()).unwrap();
+    assert_eq!((&info["id"], &info["journal"], &info["undoable"]), (&json!("sketch.job.status"), &json!(false), &json!(false)));
+    assert_eq!(info["params"][0]["key"], "request");
+    assert_eq!(info["params"][0]["kind"], "integer");
+    let broken = archforge_engine::MethodSpec { params: "request integer", ..method };
+    assert!(broken.info().unwrap_err().starts_with("sketch.job.status: "));
+}
+
+/// The reasons that end work started on a request carry the design's words, and no other does.
+#[test]
+fn the_reasons_that_end_a_request_carry_the_designs_words() {
+    let limit = Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "work", attempted: 2, cap: 1 }));
+    let invalid = Reason::InvalidStoredModel(Box::new(archforge_engine::InvalidStoredModel { violations: Box::new([]), total: 0 }));
+    let words: Vec<Option<&str>> = [
+        limit,
+        Reason::DeadlineExceeded,
+        Reason::Cancelled,
+        Reason::UnresolvedNamespaceResolution,
+        invalid,
+        Reason::ExpiredResult,
+        Reason::ReviewRequired,
+    ]
+    .iter()
+    .map(Reason::word)
+    .collect();
+    assert_eq!(
+        words,
+        [
+            Some("resourceLimit"),
+            Some("deadlineExceeded"),
+            Some("cancelled"),
+            Some("unresolvedNamespaceResolution"),
+            Some("invalidStoredModel"),
+            Some("expiredResult"),
+            None
+        ]
+    );
+}

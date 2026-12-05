@@ -3543,3 +3543,174 @@ fn parking_keeps_the_effective_cache_and_a_new_session_generation_clears_it() {
     uml_mut(&mut tc).history_replaced();
     assert_eq!((uml(&tc).effective.pending(), uml(&tc).effective.counts()), (None, craft_host::queue::QueueCounts::default()), "{pending}");
 }
+
+/// UML's control method `method` answered with `params` through UML's agent hook at `egui`.
+fn agent(
+    tc: &mut TestContext,
+    egui: &egui::Context,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, archforge_engine::CommandError> {
+    use archforge_shell_api::notation_ui::Agent;
+    tc.cx(|cx| UmlUi.agent(cx, egui, Agent::Call { method, params: &params })).expect("UML answers its own methods")
+}
+
+/// `package`'s effective contents asked for by an agent, as the project shows them.
+fn agent_request(tc: &mut TestContext, egui: &egui::Context, package: Uuid) -> serde_json::Value {
+    agent(tc, egui, archforge_uml::methods::EFFECTIVE_REQUEST, serde_json::json!({ "package": package.to_string() })).unwrap()
+}
+
+/// How request `n` stands, or its refusal.
+fn agent_status(tc: &mut TestContext, egui: &egui::Context, n: &serde_json::Value) -> Result<serde_json::Value, archforge_engine::CommandError> {
+    agent(tc, egui, archforge_uml::methods::EFFECTIVE_STATUS, serde_json::json!({ "request": n }))
+}
+
+/// An agent's request for a package's effective contents (398-K1) is pending, never an empty
+/// success, until its job is published; then ready, with what it was resolved from, the receiving
+/// package's path, its counts and the handles of its first pages. Asked again by its number it is
+/// answered as it stands with no new job; a number the worker does not hold is expiredResult. An
+/// id that is not a package's, a class's included, is refused under `package`.
+#[test]
+fn an_agents_effective_request_is_pending_until_it_is_ready() {
+    use archforge_uml::effective::pages::{List, ResultCursor};
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    let asked = agent_request(&mut tc, &egui, sales);
+    let token = tc.session.as_ref().unwrap().token();
+    assert_eq!(asked["state"], "pending");
+    assert!(["path", "counts", "pages", "status"].iter().all(|k| asked.get(k).is_none()), "nothing reads as a result: {asked}");
+    let context = &asked["context"];
+    assert_eq!(
+        (&context["package"], &context["history"], &context["revision"]),
+        (&serde_json::json!(sales.to_string()), &serde_json::json!(token.history), &serde_json::json!(token.revision))
+    );
+    let n = asked["request"].clone();
+    assert_eq!(agent_status(&mut tc, &egui, &n).unwrap()["state"], "pending");
+    jobs.run_all();
+    let ready = agent_status(&mut tc, &egui, &n).unwrap();
+    assert_eq!(
+        (&ready["state"], &ready["path"], &ready["status"]),
+        (&serde_json::json!("ready"), &serde_json::json!("Shop"), &serde_json::json!("notChecked"))
+    );
+    assert_eq!(ready["counts"], serde_json::json!({ "elements": 0, "members": 0, "relationships": 0, "findings": 0, "sources": 0 }));
+    let members = ResultCursor::read(ready["pages"]["members"].as_str().unwrap()).unwrap();
+    assert_eq!((members.request, members.list, members.offset), (n.as_u64().unwrap(), List::Members, 0));
+    assert_eq!(ResultCursor::read(ready["pages"]["findings"].as_str().unwrap()).unwrap().list, List::Findings);
+    let again = serde_json::json!({ "package": sales.to_string(), "request": n });
+    assert_eq!(agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, again).unwrap(), ready, "as it stands");
+    assert_eq!(jobs.run_all(), 0, "nothing started again");
+    let shop = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Shop" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let other = serde_json::json!({ "package": shop.to_string(), "request": n });
+    let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, other).unwrap_err();
+    assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult), "another package: {}", refused.message);
+    for unknown in
+        [serde_json::json!({ "package": sales.to_string(), "request": 99 }), serde_json::json!({ "package": sales.to_string(), "request": n })]
+    {
+        let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, unknown).unwrap_err();
+        assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult), "{}", refused.message);
+    }
+    let class = run(&mut tc, "uml.class.add", serde_json::json!({ "package": shop.to_string(), "name": "Order" })).unwrap()["id"].clone();
+    for not_a_package in [serde_json::json!({ "package": "nope" }), serde_json::json!({ "package": class })] {
+        let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, not_a_package).unwrap_err();
+        assert_eq!(refused.key.as_deref(), Some("package"), "{}", refused.message);
+    }
+    assert_eq!(jobs.run_all(), 0, "nothing started for them");
+}
+
+/// An agent's cancel stops a request pending and changes no model, revision or undo history: the
+/// request reads failed with cancelled, its job dropped, and a second cancel leaves it so.
+#[test]
+fn an_agents_cancel_changes_no_revision_or_undo_history() {
+    let (mut tc, _jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    let history = |tc: &TestContext| {
+        let s = tc.session.as_ref().unwrap();
+        (s.token(), s.undo_label().map(str::to_string), s.journal().count())
+    };
+    let before = history(&tc);
+    let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+    let cancel = serde_json::json!({ "request": n });
+    let cancelled = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_CANCEL, cancel.clone()).unwrap();
+    assert_eq!((&cancelled["state"], &cancelled["reason"]), (&serde_json::json!("failed"), &serde_json::json!("cancelled")));
+    assert_eq!(history(&tc), before, "nothing changed");
+    assert_eq!(uml(&tc).effective.counts(), craft_host::queue::QueueCounts::default(), "its job dropped");
+    assert_eq!(agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_CANCEL, cancel).unwrap(), cancelled);
+    assert_eq!(agent_status(&mut tc, &egui, &n).unwrap(), cancelled);
+}
+
+/// A status or a cancel of a request the project no longer holds, replaced by another or dropped
+/// with its session generation, is refused as expiredResult.
+#[test]
+fn an_agents_status_of_a_request_no_longer_held_is_expired() {
+    let (mut tc, _jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    let billing = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Billing" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let replaced = agent_request(&mut tc, &egui, sales)["request"].clone();
+    let dropped = agent_request(&mut tc, &egui, billing)["request"].clone();
+    archforge_shell_api::notation_ui::NotationState::history_replaced(uml_mut(&mut tc));
+    for n in [replaced, dropped] {
+        let refused = agent_status(&mut tc, &egui, &n).unwrap_err();
+        assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult), "{n}");
+        assert!(refused.message.starts_with("expiredResult: "), "{}", refused.message);
+        let refused = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_CANCEL, serde_json::json!({ "request": n })).unwrap_err();
+        assert_eq!(refused.reason, Some(archforge_engine::Reason::ExpiredResult));
+    }
+}
+
+/// While a version shows, an agent's request is answered about that version, by its commit; when
+/// current work shows again before it is ready, it reads failed with expiredResult.
+#[test]
+fn an_agents_request_while_a_version_shows_is_about_that_version() {
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    tc.shown_commit = Some("c0ffee".into());
+    let asked = agent_request(&mut tc, &egui, sales);
+    assert_eq!(asked["context"]["version"], "c0ffee");
+    assert!(asked["context"].get("revision").is_none(), "no working revision");
+    jobs.run_all();
+    assert_eq!(agent_status(&mut tc, &egui, &asked["request"]).unwrap()["context"]["version"], "c0ffee", "ready about the version");
+    let pending = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_REQUEST, serde_json::json!({ "package": sales.to_string() })).unwrap();
+    assert_eq!(pending["state"], "ready", "from the cache");
+    tc.shown_commit = Some("decade".into());
+    let other = agent_request(&mut tc, &egui, sales)["request"].clone();
+    tc.shown_commit = None;
+    let failed = agent_status(&mut tc, &egui, &other).unwrap();
+    assert_eq!((&failed["state"], &failed["reason"]), (&serde_json::json!("failed"), &serde_json::json!("expiredResult")));
+}
+
+/// A failed request reads with the design's word for why: a limit reached, an import cycle with no
+/// stable answer, a cancel the resolver read; and with no call, the frames UML's hook is handed
+/// fail one still pending at its deadline, by input time, as deadlineExceeded.
+#[test]
+fn an_agents_failed_request_reads_with_the_designs_word() {
+    use crate::effective::worker::Failure;
+    use archforge_shell_api::notation_ui::Agent;
+    use archforge_uml::effective::ResolveError;
+    use archforge_uml::limits::{LimitReached, Resource, Stopped};
+    let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Failure>::new()));
+    let (worker, jobs, _) = {
+        let failures = std::sync::Arc::clone(&failures);
+        manual_worker(move |_, _| Err(failures.lock().unwrap().remove(0)))
+    };
+    let (mut tc, _, sales) = cached_context();
+    uml_mut(&mut tc).effective = worker;
+    let egui = egui::Context::default();
+    for (failure, word) in [
+        (Failure::Limit(LimitReached { resource: Resource::Work, attempted: 9, cap: 8 }), "resourceLimit"),
+        (Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(Box::new([]))), "unresolvedNamespaceResolution"),
+        (Failure::Resolve(ResolveError::Stopped(Stopped::Cancelled)), "cancelled"),
+    ] {
+        failures.lock().unwrap().push(failure);
+        let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+        jobs.run_all();
+        let failed = agent_status(&mut tc, &egui, &n).unwrap();
+        assert_eq!((&failed["state"], &failed["reason"]), (&serde_json::json!("failed"), &serde_json::json!(word)), "{failed}");
+    }
+    let mut n = serde_json::Value::Null;
+    worker_frame(&egui, 100.0, |e| n = agent_request(&mut tc, e, sales)["request"].clone());
+    worker_frame(&egui, 105.0, |e| assert!(tc.cx(|cx| UmlUi.agent(cx, e, Agent::Frame)).is_none(), "a frame answers nothing"));
+    assert!(uml(&tc).effective.pending().is_some(), "five seconds in");
+    worker_frame(&egui, 110.5, |e| _ = tc.cx(|cx| UmlUi.agent(cx, e, Agent::Frame)));
+    assert!(uml(&tc).effective.pending().is_none(), "the frame failed it");
+    assert_eq!(agent_status(&mut tc, &egui, &n).unwrap()["reason"], "deadlineExceeded");
+}
