@@ -2,7 +2,7 @@
 //! insertion order; a cursor of another context, request, version commit, list or result, or one
 //! that does not read, refused; a 24-level merge diamond paged within the budget, its first and
 //! last page alike; routes through a cycle walked once each; a list the budget cut short never
-//! complete.
+//! complete; a merge edge in two carrier lists one edge (AR-873).
 
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -12,8 +12,8 @@ use archforge_engine::Reason;
 use archforge_mof::Uuid;
 use archforge_uml::effective::pages::{self, List, Page, Refusal, ResultCursor};
 use archforge_uml::effective::{
-    Completeness, Contribution, EffectiveResult, Header, Inspected, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge, RouteKind,
-    SourceRef, Status,
+    Carriers, Completeness, Contribution, EffectiveResult, Header, Inspected, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
+    RouteKind, SourceRef, Status,
 };
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::limits::{Budget, MAX_WORK};
@@ -345,4 +345,23 @@ fn no_route_passes_the_receiving_package_again() {
     assert_eq!(routes(&r), (vec![vec![sales_c]], 1, true));
     r.provenance.routes.push(RouteEdge { relationship: b_c, kind: RouteKind::Merge, from: b, to: c });
     assert_eq!(routes(&r), (vec![vec![sales_b, b_c], vec![sales_c]], 2, true));
+}
+
+/// A root carried by two lists of merge edges that share one, Sales's [Sales→P2, P2→P1] and P2's
+/// [P2→P1], as a record that two packages' merges make is (AR-873), pages each route once.
+#[test]
+fn a_merge_edge_in_two_carrier_lists_is_one_edge() {
+    let mut r = result(context(1));
+    let (sales, p2, p1) = (id(2), id(20), id(21));
+    for (relationship, from, to) in [(41, sales, p2), (30, p2, p1)] {
+        r.provenance.routes.push(RouteEdge { relationship: id(relationship), kind: RouteKind::Merge, from, to });
+    }
+    let a = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(9)]));
+    let source = SourceRef { source: id(9), package: p1, inspected: context(1).inspected, route: Some(id(41)), path: "Model::P1::A".into() };
+    r.provenance.contributions.push(Contribution { result: Arc::clone(&a), source });
+    r.provenance.carriers.push(Carriers { result: Arc::clone(&a), imports: [].into(), merges: [Arc::from([0, 1]), Arc::from([1])].into() });
+    r.elements.push(Record { key: Arc::clone(&a), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
+    let page = pages::sources(&r, 7, &a, None, 100, &mut Budget::new()).unwrap();
+    assert_eq!(page.entries.into_iter().map(|e| e.route).collect::<Vec<_>>(), [vec![id(41), id(30)]]);
+    assert_eq!((page.total, page.complete), (1, true));
 }

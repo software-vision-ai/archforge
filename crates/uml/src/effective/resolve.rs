@@ -34,10 +34,11 @@
 //! no result of, as an interface's, is read from the result's first source. The receiving package's
 //! ElementImports stay imports, their targets never merged. An imported element of a package that
 //! receives merges is that package's result, with its members, so an importer sees what the merges
-//! made of it, its merged sources by the import and then the merges. A root record is carried by
-//! the import edges it comes by and the edges of the merges that make it, one list of those shared
-//! by every result of one package's merges, so its pages and its members' follow just those. A
-//! result met twice, imported and merged, is one record with both origins.
+//! made of it, its merged sources by the import and then the merges; so is an element imported by
+//! itself, whose element import reaches that result at the package (398-E1b). A root record is
+//! carried by the import edges it comes by and the edges of the merges that make it, one list of
+//! those shared by every result of one package's merges, so its pages and its members' follow just
+//! those. A result met twice, imported and merged, is one record with both origins.
 //!
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
@@ -314,6 +315,13 @@ impl Build<'_> {
         Ok(found)
     }
 
+    /// The merges `package` receives, by their place in the build, and its UUID, when they make a
+    /// result of `identity`; none otherwise.
+    fn made(&mut self, package: Obj, identity: &Uuid, budget: &mut Budget<'_>) -> Result<Option<(usize, Uuid)>, ResolveError> {
+        let merges = self.merges_of(package, budget)?.filter(|&m| self.merges.get(m).is_some_and(|merges| merges.at.contains_key(identity)));
+        Ok(merges.map(|m| self.store.uuid(package).map(|uuid| (m, uuid))).transpose()?)
+    }
+
     /// The place of `edge` in the result's routes, each edge added once.
     fn route(&mut self, edge: RouteEdge) -> usize {
         let routes = &mut self.result.provenance.routes;
@@ -458,21 +466,29 @@ impl Build<'_> {
             if conforms(store, class, RELATIONSHIP) && !conforms(store, class, CLASS) {
                 continue;
             }
-            // Each edge is a route edge once; the element's records keep the places of those that
-            // carry it.
-            let carrying: Arc<[usize]> = reach.edges.iter().map(|route| self.route(route.edge())).collect();
             // A route ending at a package whose merges make a result of the element enters by those
-            // merges, at that package's path; any other, one ending at a package that merges but
-            // makes no result of it, or at the element itself, imported alone (a package included),
-            // as the element itself, at its real owner's.
-            let mut ends: BTreeMap<Option<(usize, Uuid)>, Vec<(Option<Uuid>, Uuid)>> = BTreeMap::new();
+            // merges, at that package's path; so does one ending at the element itself, by an element
+            // import, when the merges of the package that owns it make a result of it: the import
+            // reaches that result, at that package. Any other enters as the element itself, at its
+            // real owner's path.
+            let owner = store.container(element)?.map(|(owner, _)| owner);
+            let (mut ends, mut made_at): (BTreeMap<Option<(usize, Uuid)>, Vec<_>>, _) = (BTreeMap::new(), *identity);
             for &(route, end) in reach.ends.iter() {
-                let merges = store.by_uuid(end).map_or(Ok(None), |end| self.merges_of(end, budget))?;
-                let merges = merges.filter(|&m| self.merges.get(m).is_some_and(|merges| merges.at.contains_key(identity)));
-                ends.entry(merges.map(|m| (m, end))).or_default().push((Some(route), end));
+                let made = if end == *identity { owner } else { store.by_uuid(end) }.map_or(Ok(None), |at| self.made(at, identity, budget))?;
+                made_at = made.map_or(made_at, |(_, package)| package);
+                ends.entry(made).or_default().push((Some(route), end));
             }
+            // Each edge is a route edge once; an element import of the element ends at the package
+            // whose merges make its result, where a package import of that package ends too, so a
+            // route goes on from there by those merges. The element's records keep the places of
+            // the edges that carry it.
+            let carrying: Arc<[usize]> = reach
+                .edges
+                .iter()
+                .map(|route| self.route(RouteEdge { to: if route.to == *identity { made_at } else { route.to }, ..route.edge() }))
+                .collect();
             for (merges, sources) in ends {
-                let owner = merges.map_or(store.container(element)?.map(|(holder, _)| holder), |(_, end)| store.by_uuid(end));
+                let owner = merges.map_or(owner, |(_, end)| store.by_uuid(end));
                 let path = owner.map_or(Ok(Box::default()), |owner| package_path(store, owner, budget))?;
                 let sources: Arc<[_]> = sources.into();
                 let merges = merges.map(|(m, _)| (m, Arc::clone(&sources)));

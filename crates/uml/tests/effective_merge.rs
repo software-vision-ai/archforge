@@ -2,16 +2,19 @@
 //! P2 merges P1, P2's A holding a and b with their provenance, P1's A keeping a, an importer of P1
 //! seeing the original and an importer of P2 P2's result, what the merge alone brings included,
 //! admitted by the import rules (a collision excluded, a private copy not passed on, a result public
-//! when one of its sources is); what a package both merges and imports its own; R with S and T in
-//! every insertion order; the merge diamond's shared element one record with a contribution by each
-//! route, its sources paging those routes, and one contribution for an importer of the diamond; a
-//! merged interface's operation merged and a merged dependency left out; a receiving ElementImport
-//! kept, its target not merged; the paths those of the store resolved after a live rename; an
-//! element and a merged copy of it, and two packages' results of one first source, colliding; an
-//! unsettled merged result named by its package; an unmerged result of a merging package carried
-//! by its import; a merge of nothing bringing nothing; a merged nested package one record; an element
-//! import of a merging package importing the package; results sharing a source never mixing their
-//! routes; a cancel during the merge part stopping the request.
+//! when one of its sources is); an element import of P2's A seeing that result too, paging the
+//! import and then the merge, under its alias, passed on only when public, colliding as an authored
+//! A does, and one record with a package import's, while P2's rule, which its merges do not make,
+//! is imported as itself (AR-873); what a package both merges and imports its own; R with S and T
+//! in every insertion order; the merge diamond's shared element one record with a contribution by
+//! each route, its sources paging those routes, and one contribution for an importer of the
+//! diamond; a merged interface's operation merged and a merged dependency left out; a receiving
+//! ElementImport kept, its target not merged; the paths those of the store resolved after a live
+//! rename; an element and a merged copy of it, and two packages' results of one first source,
+//! colliding; an unsettled merged result named by its package; an unmerged result of a merging
+//! package carried by its import; a merge of nothing bringing nothing; a merged nested package one
+//! record; an element import of a merging package importing the package; results sharing a source
+//! never mixing their routes; a cancel during the merge part stopping the request.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -21,8 +24,8 @@ use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{EffectiveResult, Inspected, Origins, Record, ResolveError, ResultContext, RouteKind, pages, resolve};
 use archforge_uml::limits::{Budget, Limits, Stopped};
 use archforge_uml::{
-    CLASS, DEPENDENCY, ELEMENT_IMPORT, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, class, dependency,
-    element_import, interface, named_element, namespace, package, package_import, package_merge, packageable_element,
+    CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, class,
+    dependency, element_import, interface, named_element, namespace, package, package_import, package_merge, packageable_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -79,11 +82,12 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Obj) {
 }
 
 /// A public element import `[n; 16]` of `element` held by `ns`.
-fn element_import(st: &mut Store, n: u8, ns: Obj, element: Obj) {
+fn element_import(st: &mut Store, n: u8, ns: Obj, element: Obj) -> Obj {
     let i = st.create_with_uuid(ELEMENT_IMPORT, id(n)).unwrap();
     st.set(i, element_import::IMPORTED_ELEMENT, Value::Ref(element)).unwrap();
     st.set(i, element_import::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
     st.push(ns, namespace::ELEMENT_IMPORT, Value::Ref(i)).unwrap();
+    i
 }
 
 /// The context of the package `[n; 16]` in project 1 at revision 1 of history 1.
@@ -198,6 +202,99 @@ fn what_a_merge_brings_is_admitted_by_the_import_rules() {
     assert_eq!(names(&p5.elements), ["A"]);
     let found: Vec<_> = p5.findings.iter().map(|f| (f.rule, f.names(id(12)), f.names(id(60)))).collect();
     assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
+}
+
+/// R element-imports P2's A (40): it sees P2's result, as an importer of P2 does, one record of both
+/// A's with a and b, imported and merged, at P2's path, each source by the import and P1's then by
+/// the merge, and nothing else the merge brings (AR-873).
+#[test]
+fn an_element_import_of_p2s_a_sees_p2s_result() {
+    let mut st = p1_p2_p3();
+    let (r, a) = (element(&mut st, PACKAGE, 5, "R", None), obj(&st, 20));
+    element_import(&mut st, 40, r, a);
+    let result = of(&st, 5);
+    assert_eq!(records(&result.elements), [("A".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+    let a = &result.elements[0];
+    assert_eq!(sources(&result, a), [(id(10), id(1), Some(id(40)), "P1::A"), (id(20), id(2), Some(id(40)), "P2::A")]);
+    assert_eq!(routes(&result, a), [vec![id(40), id(30)], vec![id(40)]]);
+    let members: Vec<_> = result.members.iter().map(|m| (m.names.join("/"), m.origins, routes(&result, m))).collect();
+    assert_eq!(
+        members,
+        [("b".into(), origins(false, true, false), vec![vec![id(40)]]), ("a".into(), origins(false, true, true), vec![vec![id(40), id(30)]])]
+    );
+}
+
+/// R element-imports P2's A as Base (40), publicly, and X imports R (41): Base is P2's result under
+/// its alias for both, X's routes by its import and then R's element import. Y element-imports
+/// P2's A privately (42) and Z imports Y (43): Y sees it, Z nothing of it.
+#[test]
+fn an_element_import_of_p2s_a_keeps_its_alias_and_passes_on_only_when_public() {
+    let mut st = p1_p2_p3();
+    let [r, x, y, z] = [(5, "R"), (6, "X"), (7, "Y"), (8, "Z")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let a = obj(&st, 20);
+    let base = element_import(&mut st, 40, r, a);
+    st.set(base, element_import::ALIAS, Value::str("Base")).unwrap();
+    import(&mut st, 41, x, r);
+    let hidden = element_import(&mut st, 42, y, a);
+    st.set(hidden, element_import::VISIBILITY, Value::Enum(VisibilityKind::Private.index())).unwrap();
+    import(&mut st, 43, z, y);
+    for (n, by) in [(5, vec![id(40)]), (6, vec![id(41), id(40)])] {
+        let result = of(&st, n);
+        assert_eq!(records(&result.elements), [("Base".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+        assert_eq!(routes(&result, &result.elements[0]), [[by.as_slice(), &[id(30)]].concat(), by]);
+    }
+    assert_eq!(names(&of(&st, 7).elements), ["A"]);
+    assert_eq!(names(&of(&st, 8).elements), Vec::<String>::new());
+}
+
+/// R element-imports P2's A (40) and imports Q (41), which holds another A: the two cannot be told
+/// apart, so R excludes both, as it would two authored A's, a finding for each naming both.
+#[test]
+fn an_element_import_of_p2s_a_collides_as_an_authored_one_does() {
+    let mut st = p1_p2_p3();
+    let [r, q] = [(5, "R"), (6, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 60, "A", q, &[]);
+    let a = obj(&st, 20);
+    element_import(&mut st, 40, r, a);
+    import(&mut st, 41, r, q);
+    let result = of(&st, 5);
+    assert_eq!((names(&result.elements), names(&result.members)), (Vec::<String>::new(), Vec::<String>::new()));
+    let found: Vec<_> = result.findings.iter().map(|f| (f.rule, f.names(id(20)), f.names(id(60)))).collect();
+    assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
+}
+
+/// R imports H (41), which element-imports P2's A (40), and P4 (42), which imports P2 (32): A
+/// reaches R by an element import and by a package import, and is one record of P2's result, each
+/// source by each of R's imports, paging each true route, then the merge for P1's A.
+#[test]
+fn an_element_import_and_a_package_import_of_p2s_a_are_one_record() {
+    let mut st = p1_p2_p3();
+    let [r, h] = [(5, "R"), (6, "H")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let (a, p4) = (obj(&st, 20), obj(&st, 4));
+    element_import(&mut st, 40, h, a);
+    import(&mut st, 41, r, h);
+    import(&mut st, 42, r, p4);
+    let result = of(&st, 5);
+    let found: Vec<_> = records(&result.elements).into_iter().filter(|(name, ..)| name == "A").collect();
+    assert_eq!(found, [("A".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+    let a = result.elements.iter().find(|e| e.names.as_ref() == ["A".into()]).unwrap();
+    let through = |by: [u8; 2]| by.map(id).to_vec();
+    let merged = |by: [u8; 2]| [through(by), vec![id(30)]].concat();
+    assert_eq!(routes(&result, a), [merged([41, 40]), merged([42, 32]), through([41, 40]), through([42, 32])]);
+}
+
+/// R element-imports P2's constraint Rule (40), which P2 owns as a rule, not a packaged element,
+/// so P2's merges make no result of it: R imports Rule itself, at P2's path, by the import alone.
+#[test]
+fn an_element_import_of_what_a_merging_package_does_not_merge_imports_it_itself() {
+    let mut st = p1_p2_p3();
+    let (r, p2) = (element(&mut st, PACKAGE, 5, "R", None), obj(&st, 2));
+    let rule = element(&mut st, CONSTRAINT, 25, "Rule", Some((p2, namespace::OWNED_RULE)));
+    element_import(&mut st, 40, r, rule);
+    let result = of(&st, 5);
+    assert_eq!(records(&result.elements), [("Rule".into(), "P2", origins(false, true, false), vec![id(25)])]);
+    assert_eq!(sources(&result, &result.elements[0]), [(id(25), id(25), Some(id(40)), "P2::Rule")]);
+    assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
 }
 
 /// The object `[n; 16]`.

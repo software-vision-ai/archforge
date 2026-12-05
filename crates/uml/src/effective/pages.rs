@@ -242,6 +242,8 @@ pub fn sources<'a>(
         None => result.provenance.routes.iter().collect(),
     };
     graph.sort_by_key(|edge| edge.relationship);
+    // Two lists of merge edges can share one, as a package's and that of a package it merges do.
+    graph.dedup_by_key(|edge| edge.relationship);
     let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
     for &edge in &graph {
         out.entry(edge.from).or_default().push(edge);
