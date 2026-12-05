@@ -486,6 +486,13 @@ no package twice. Routes are counted where no cycle is reached, so a page costs 
 and its own routes, never the routes before it; through a cycle they are walked. Every edge spends
 from the request's `Budget`, and a list the budget or the depth cap cut short is answered with what
 was found, `complete` false, and a cursor where it stopped.
+`effective::render(store, result, said)` (AR-672) makes a result's shared `Card`s and `Line`s through
+the card formatter, so identical authored and effective values give identical rows: a record's names
+and type its own, what it does not hold read from its first contribution's source. Its `RenderMap`
+names each card's, row's and line's `ResultKey` and every `SourceRef` of it, by place. A metatype
+with no card, and a relationship the package owns with an end outside, is a generic read-only card
+(its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
+`render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none.
 
 **A package's own scope** (AR-647, Decision 14). `effective::resolve(store, ctx, limits, budget)`
 resolves the package `ctx` names over a snapshot store, reading no diagram or appearance: every
