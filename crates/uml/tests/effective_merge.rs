@@ -5,16 +5,17 @@
 //! when one of its sources is); an element import of P2's A seeing that result too, paging the
 //! import and then the merge, under its alias, passed on only when public, colliding as an authored
 //! A does, and one record with a package import's, while P2's rule, which its merges do not make,
-//! is imported as itself (AR-873); what a package both merges and imports its own; R with S and T
-//! in every insertion order; the merge diamond's shared element one record with a contribution by
-//! each route, its sources paging those routes, and one contribution for an importer of the
-//! diamond; a merged interface's operation merged and a merged dependency left out; a receiving
-//! ElementImport kept, its target not merged; the paths those of the store resolved after a live
-//! rename; an element and a merged copy of it, and two packages' results of one first source,
-//! colliding; an unsettled merged result named by its package; an unmerged result of a merging
-//! package carried by its import; a merge of nothing bringing nothing; a merged nested package one
-//! record; an element import of a merging package importing the package; results sharing a source
-//! never mixing their routes; a cancel during the merge part stopping the request.
+//! is imported as itself, and so is an A only another package's merges make (AR-873); what a
+//! package both merges and imports its own; R with S and T in every insertion order; the merge
+//! diamond's shared element one record with a contribution by each route, its sources paging those
+//! routes, and one contribution for an importer of the diamond; a merged interface's operation
+//! merged and a merged dependency left out; a receiving ElementImport kept, its target not merged;
+//! the paths those of the store resolved after a live rename; an element and a merged copy of it,
+//! and two packages' results of one first source, colliding; an unsettled merged result named by
+//! its package; an unmerged result of a merging package carried by its import; a merge of nothing
+//! bringing nothing; a merged nested package one record; an element import of a merging package
+//! importing the package; results sharing a source never mixing their routes; a cancel during the
+//! merge part stopping the request.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -295,6 +296,27 @@ fn an_element_import_of_what_a_merging_package_does_not_merge_imports_it_itself(
     assert_eq!(records(&result.elements), [("Rule".into(), "P2", origins(false, true, false), vec![id(25)])]);
     assert_eq!(sources(&result, &result.elements[0]), [(id(25), id(25), Some(id(40)), "P2::Rule")]);
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
+}
+
+/// R element-imports P2's A as Base (40), and P2 merges nothing; R also imports P3 (41), which
+/// merges P2 (30) into its own A. Base is P2's A itself, its edge ending at A, never at P3, and
+/// P3's A is another record, by the import and then the merge for P2's A.
+#[test]
+fn an_element_import_ends_at_the_element_when_another_packages_merges_make_it() {
+    let mut st = store();
+    let [r, p2, p3] = [(5, "R"), (2, "P2"), (3, "P3")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let a = class_in(&mut st, 20, "A", p2, &[(21, "b")]);
+    class_in(&mut st, 30, "A", p3, &[(31, "c")]);
+    merge(&mut st, 35, p3, p2);
+    let base = element_import(&mut st, 40, r, a);
+    st.set(base, element_import::ALIAS, Value::str("Base")).unwrap();
+    import(&mut st, 41, r, p3);
+    let result = of(&st, 5);
+    let (imported, both) = (origins(false, true, false), origins(false, true, true));
+    assert_eq!(records(&result.elements), [("Base".into(), "P2", imported, vec![id(20)]), ("A".into(), "P3", both, vec![id(20), id(30)])]);
+    assert_eq!(result.provenance.routes.iter().find(|edge| edge.relationship == id(40)).map(|edge| edge.to), Some(id(20)));
+    assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
+    assert_eq!(routes(&result, &result.elements[1]), [vec![id(41), id(35)], vec![id(41)]]);
 }
 
 /// The object `[n; 16]`.

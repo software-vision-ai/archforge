@@ -472,20 +472,20 @@ impl Build<'_> {
             // reaches that result, at that package. Any other enters as the element itself, at its
             // real owner's path.
             let owner = store.container(element)?.map(|(owner, _)| owner);
-            let (mut ends, mut made_at): (BTreeMap<Option<(usize, Uuid)>, Vec<_>>, _) = (BTreeMap::new(), *identity);
+            let (mut ends, mut imported_at): (BTreeMap<Option<(usize, Uuid)>, Vec<_>>, _) = (BTreeMap::new(), *identity);
             for &(route, end) in reach.ends.iter() {
                 let made = if end == *identity { owner } else { store.by_uuid(end) }.map_or(Ok(None), |at| self.made(at, identity, budget))?;
-                made_at = made.map_or(made_at, |(_, package)| package);
+                imported_at = made.filter(|_| end == *identity).map_or(imported_at, |(_, package)| package);
                 ends.entry(made).or_default().push((Some(route), end));
             }
-            // Each edge is a route edge once; an element import of the element ends at the package
-            // whose merges make its result, where a package import of that package ends too, so a
-            // route goes on from there by those merges. The element's records keep the places of
-            // the edges that carry it.
+            // Each edge is a route edge once; an element import of the element ends where its own
+            // end reaches it: at the package whose merges make its result, so a route goes on from
+            // there by those merges, or else at the element. The element's records keep the places
+            // of the edges that carry it.
             let carrying: Arc<[usize]> = reach
                 .edges
                 .iter()
-                .map(|route| self.route(RouteEdge { to: if route.to == *identity { made_at } else { route.to }, ..route.edge() }))
+                .map(|route| self.route(RouteEdge { to: if route.to == *identity { imported_at } else { route.to }, ..route.edge() }))
                 .collect();
             for (merges, sources) in ends {
                 let owner = merges.map_or(owner, |(_, end)| store.by_uuid(end));
