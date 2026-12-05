@@ -288,7 +288,8 @@ fn wide(count: u8) -> Store {
 }
 
 /// Resolving spends a unit for each level of the package's path, each element read and each
-/// contribution recorded, and the import pass one for each member it reads again as a candidate; a budget with exactly that much
+/// contribution recorded, the import pass one for each member it reads again as a candidate, and
+/// one for each key the result holds as its keys are shared; a budget with exactly that much
 /// succeeds, one unit less fails naming the work, the units attempted and the cap, and a cancelled
 /// request stops as cancelled, which is no limit.
 #[test]
@@ -296,15 +297,19 @@ fn the_budget_at_its_cap_and_a_cancel_are_reported() {
     let st = wide(255);
     let mut budget = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    assert_eq!(budget.spent(), 766, "the path's one level, 255 elements, their 255 contributions and 255 candidates");
+    let expected = 766 + 2 * 255;
+    assert_eq!(budget.spent(), expected, "the path's one level, 255 elements, their 255 contributions, 255 candidates and 510 keys");
     let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
-    let exact = Limits { work: 766, ..Limits::DESIGN };
+    let exact = Limits { work: expected, ..Limits::DESIGN };
     let mut budget = Budget::cancellable(&exact, &idle);
     assert!(resolve(&st, &at(1), &exact, &mut budget).is_ok());
-    assert_eq!(budget.spent(), 766);
-    let short = Limits { work: 765, ..Limits::DESIGN };
+    assert_eq!(budget.spent(), expected);
+    let short = Limits { work: expected - 1, ..Limits::DESIGN };
     let refused = resolve(&st, &at(1), &short, &mut Budget::cancellable(&short, &idle));
-    assert_eq!(refused, Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: 766, cap: 765 }))));
+    assert_eq!(
+        refused,
+        Err(ResolveError::Stopped(Stopped::Limit(LimitReached { resource: Resource::Work, attempted: expected, cap: expected - 1 })))
+    );
     let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
@@ -409,8 +414,9 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     // Sales's path; its import, Shared's two members and their two offers; each imported member's
     // one edge, the two members; Shared's path, Money's carrier edge and contribution, its attribute
     // read and the attribute's contribution; the one reference to Money, its attribute's, read for
-    // its relationships.
-    assert_eq!(budget.spent(), 16);
+    // its relationships; then the keys shared, of Money, its attribute, their two contributions and
+    // Money's carrier.
+    assert_eq!(budget.spent(), 16 + 5);
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(
@@ -483,10 +489,11 @@ fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     let st = sales_and_reports(false);
     let mut budget = Budget::new();
     let sales = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    // 23 units for the scope, the imports and the records with their carrier edges, then each
+    // 23 units for the scope, the imports and the records with their carrier edges, then six for
+    // the keys shared, of the two records, their contributions and their carriers, then each
     // finding a unit and each name in its paths one: Sales, A::Order, B::Order and the import
     // Sales → A, seven, for each Order.
-    assert_eq!(budget.spent(), 23 + 2 * 8);
+    assert_eq!(budget.spent(), 23 + 6 + 2 * 8);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
     let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
     let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));

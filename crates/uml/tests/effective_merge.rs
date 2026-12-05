@@ -404,13 +404,16 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
     // three references to A's sources, their attributes', read for its relationships, and checks
     // R's merges, every rule over the contribution graph: what the rules spend beyond the graph
-    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F).
+    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F), and
+    // then a unit for each key shared, of each record, contribution and carrier.
     let mut built = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
     let (mut graph, mut rules) = (Budget::new(), Budget::new());
     received(&st, r, &at(1).inspected, &mut graph).unwrap();
     check(&st, r, &mut Evaluation::new(Checking::StoredModel, at(1).inspected, &mut rules)).unwrap();
-    assert_eq!(built.spent(), 64 - graph.spent() + rules.spent());
+    let keys = [result.elements.len(), result.members.len(), result.provenance.contributions.len(), result.provenance.carriers.len()];
+    assert_eq!(keys, [1, 3, 8, 1]);
+    assert_eq!(built.spent(), 64 - graph.spent() + rules.spent() + 13);
     // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
     // (52, 53) and two walked.
     let mut budget = Budget::new();

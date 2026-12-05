@@ -239,7 +239,7 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
     let held = held.map(|(_, merges)| &merges.checked);
     held.clone().try_for_each(Checked::dangling)?;
-    share_keys(&mut build.result);
+    share_keys(&mut build.result, budget)?;
     conclude(&mut build.result, held, budget)?;
     Ok(build.result)
 }
@@ -247,8 +247,8 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
 /// Gives every key `result` holds, its records' first, then their relationships', ends',
 /// contributions', carriers' and types', the allocation of the first equal key met: equal keys made
 /// apart (by two packages' merges, or by an import and a merge) are one allocation, as the result's
-/// account counts them, their parents too. It spends nothing: each key was paid for when made.
-fn share_keys(result: &mut EffectiveResult) {
+/// account counts them, their parents too. Each key read spends a unit of `budget`.
+fn share_keys(result: &mut EffectiveResult, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
     let mut shared = BTreeSet::new();
     let records = result.elements.iter_mut().chain(&mut result.members);
     let (mut keys, mut types) = (Vec::new(), Vec::new());
@@ -265,8 +265,10 @@ fn share_keys(result: &mut EffectiveResult) {
     keys.extend(result.provenance.contributions.iter_mut().map(|c| &mut c.result));
     keys.extend(result.provenance.carriers.iter_mut().map(|c| &mut c.result));
     for key in keys.into_iter().chain(types) {
+        budget.tick(1)?;
         *key = share(&mut shared, key);
     }
+    Ok(())
 }
 
 /// The allocation of `key` in `shared`, the first equal key's, or `key` itself, given its parent's

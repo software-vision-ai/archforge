@@ -53,8 +53,10 @@ use crate::{
 };
 
 /// A relationship to resolve: its key; the authored relationship its ends are read from; its names;
-/// whether the receiving package owns it; and, for a result of its merges, the graph's key and its
-/// origins.
+/// whether the receiving package owns it, as its own or as its merges' result, whichever merged
+/// package owns its sources, so it is kept whatever its ends touch; and, for a result of its
+/// merges, the graph's key and its origins. One the package does not own was found touching a
+/// record.
 struct Made {
     key: Arc<LocalKey>,
     first: Uuid,
