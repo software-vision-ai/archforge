@@ -9,7 +9,12 @@
 //! `engine.undo`, `engine.redo`, `document.inspect`, `ui.inspect`, `app.save` (a version of the
 //! open project, as the Save button makes it; the answer, a ticket, comes before the host has
 //! finished) and `app.saved` (how the save with that ticket went, whichever tab is shown by then).
-//! Unknown methods and
+//! Beside them, the control methods the notations list beside their command tables (ADR 0006):
+//! the shell finds the notation of such a method by those lists, never by its name, checks its
+//! parameters against the list, and hands the call to that notation's agent hook
+//! ([`NotationUi::agent`](crate::notation_ui::NotationUi::agent)), which answers at once; each
+//! frame the hook also looks after the work its calls started ([`frame`]). They only read: the
+//! shell refuses a list that declares a change. Unknown methods and
 //! parameter keys are refused, naming the accepted ones (CS-3).
 //!
 //! A request may come with an origin, the label of who sent it (`archforge-cli mcp --origin`), set
@@ -37,8 +42,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
+use archforge_engine::MethodSpec;
+
 use crate::i18n::tr;
 use crate::{SaveState, Shell};
+use archforge_shell_api::notation_ui::Agent;
 
 /// One request from the control channel, where its answer goes, and whether it may still run: the
 /// one waiting for the answer gives up after a while, and a request given up is never run, so an
@@ -112,7 +120,7 @@ pub const ACCESS: [(&str, Access); 10] = [
 /// command, or a step without one, may change something. Without an open project nothing can be
 /// changed, so a command method reads (and fails there as it would).
 pub fn only_reads(shell: &Shell, method: &str, params: &Value) -> Result<bool, String> {
-    let Some((_, access)) = ACCESS.iter().find(|(m, _)| *m == method) else { return Ok(false) };
+    let Some((_, access)) = ACCESS.iter().find(|(m, _)| *m == method) else { return Ok(matches!(notation_method(shell, method), Ok(Some(_)))) };
     let query = |id: Option<&str>| match (shell.session.as_ref(), id) {
         (None, _) => true,
         (Some(s), Some(id)) => s.registry().is_query(id) == Some(true),
@@ -169,6 +177,73 @@ pub const METHODS: [(&str, &[&str]); 10] = [
 /// The methods that only read: they change neither the model, its history nor the view. Every
 /// other method of [`METHODS`] may change something.
 pub const READS: [&str; 5] = ["engine.commands", "engine.describe", "document.inspect", "ui.inspect", "app.saved"];
+
+/// The control methods the notations list (`listed`, each with the index of the metamodel whose
+/// part lists it), refused whole when one declares a change: the agent hook carries reads only,
+/// and changes go through engine commands, with undo (ADR 0006).
+pub fn notation_methods<'a>(listed: impl IntoIterator<Item = (u16, &'a MethodSpec)>) -> Result<Vec<(u16, &'a MethodSpec)>, String> {
+    let listed: Vec<_> = listed.into_iter().collect();
+    if let Some((_, changing)) = listed.iter().find(|(_, m)| m.changes) {
+        return Err(format!(
+            "no notation's method is offered: {} is listed as a change, and a notation's methods only read; changes go through engine.execute, with undo",
+            changing.name
+        ));
+    }
+    Ok(listed)
+}
+
+/// The notation method named `method` among the shell's notations' lists, with the index of the
+/// metamodel whose part lists it; none when none lists it, and the lists' refusal when they are
+/// refused ([`notation_methods`]).
+fn notation_method(shell: &Shell, method: &str) -> Result<Option<(u16, &'static MethodSpec)>, String> {
+    Ok(notation_methods(shell.notations.methods())?.into_iter().find(|(_, m)| m.name == method))
+}
+
+/// Hands each frame to the agent hook of every notation that lists a control method
+/// ([`Agent::Frame`]), so the work their calls started is looked after with no input and no call:
+/// a deadline falls due on its own. The hook asks for a repaint while work is pending.
+pub(crate) fn frame(shell: &mut Shell) {
+    let egui = shell.egui.clone();
+    for ui in shell.notation_uis {
+        if shell.notations.methods().any(|(index, _)| index == ui.metamodel()) {
+            let _ = shell.cx(|cx| ui.agent(cx, &egui, Agent::Frame));
+        }
+    }
+}
+
+/// Refuses a key of `given` that `method`, which takes `keys`, does not take, naming those it
+/// takes.
+fn known_keys(method: &str, keys: &[&str], given: &serde_json::Map<String, Value>) -> Result<(), String> {
+    match given.keys().find(|k| !keys.contains(&k.as_str())) {
+        None => Ok(()),
+        Some(key) if keys.is_empty() => Err(format!("{method} takes no parameters, not {key:?}")),
+        Some(key) => Err(format!("{method} has no parameter {key:?}; it takes {}", keys.join(", "))),
+    }
+}
+
+/// Answers a call of a notation's control method: refused when no notation lists `method`,
+/// naming every method, and when the lists are refused; its parameters checked against the list,
+/// then handed to the agent hook of the notation whose part lists it, which answers JSON or a
+/// typed refusal.
+fn notation_call(shell: &mut Shell, method: &str, params: &Value) -> Result<Value, String> {
+    let Some((index, spec)) = notation_method(shell, method)? else {
+        let all: Vec<&str> = METHODS.iter().map(|(m, _)| *m).chain(shell.notations.methods().map(|(_, m)| m.name)).collect();
+        return Err(format!("unknown method {method:?}; the methods are {}", all.join(", ")));
+    };
+    let Some(given) = params.as_object() else { return Err("params must be an object".into()) };
+    let docs = spec.docs()?;
+    let keys: Vec<&str> = docs.iter().map(|d| d.key.as_str()).collect();
+    known_keys(method, &keys, given)?;
+    let checked = archforge_engine::params::validate(&docs, params, false).map_err(|e| format!("{method}: {e}"))?.to_value();
+    let Some(ui) = shell.notation_uis.iter().find(|u| u.metamodel() == index) else {
+        return Err(format!("{method} is listed, but no screens of its notation are in this window to answer it"));
+    };
+    let egui = shell.egui.clone();
+    match shell.cx(|cx| ui.agent(cx, &egui, Agent::Call { method, params: &checked })) {
+        Some(answer) => answer.map_err(|e| e.to_string()),
+        None => Err(format!("{method} is listed, but its notation answers nothing to it")),
+    }
+}
 
 /// Answers the requests waiting on the channel, at most [`PER_FRAME`] of them.
 pub(crate) fn drain(shell: &mut Shell) {
@@ -257,18 +332,9 @@ pub fn answer(shell: &mut Shell, method: &str, params: &Value) -> Result<Value, 
 /// Answers one request sent on behalf of `origin`: the undo steps it makes carry the origin, and
 /// a save it asks for is recorded as an agent's when `agent` says the channel brought it.
 pub fn answer_from(shell: &mut Shell, method: &str, params: &Value, origin: Option<&str>, agent: bool) -> Result<Value, String> {
-    let Some((_, keys)) = METHODS.iter().find(|(m, _)| *m == method) else {
-        let all: Vec<&str> = METHODS.iter().map(|(m, _)| *m).collect();
-        return Err(format!("unknown method {method:?}; the methods are {}", all.join(", ")));
-    };
+    let Some((_, keys)) = METHODS.iter().find(|(m, _)| *m == method) else { return notation_call(shell, method, params) };
     let Some(given) = params.as_object() else { return Err("params must be an object".into()) };
-    if let Some(key) = given.keys().find(|k| !keys.contains(&k.as_str())) {
-        return Err(if keys.is_empty() {
-            format!("{method} takes no parameters, not {key:?}")
-        } else {
-            format!("{method} has no parameter {key:?}; it takes {}", keys.join(", "))
-        });
-    }
+    known_keys(method, keys, given)?;
     if let Some(why) = viewing_refusal(shell, method, params) {
         return Err(why);
     }
@@ -541,6 +607,22 @@ mod tests {
         let mut shell = Shell::new(crate::Services::default(), crate::tests::NOTATIONS, &crate::tests::SCREENS);
         shell.session = Some(crate::tests::NOTATIONS.new_project_session("Shop", ids).unwrap());
         shell
+    }
+
+    /// A method list that declares a change is refused whole, naming that method, so none of it is
+    /// offered and a listed method is not taken for a read; one that only reads is offered as it is.
+    #[test]
+    fn a_method_list_that_declares_a_change_is_refused() {
+        let reads = MethodSpec { name: "sketch.job.status", label: "How it stands", params: "", changes: false };
+        let changes = MethodSpec { name: "sketch.job.clear", label: "Clear it", params: "", changes: true };
+        assert_eq!(notation_methods([(1, &reads)]).unwrap(), [(1, &reads)]);
+        let refused = notation_methods([(1, &reads), (2, &changes)]).unwrap_err();
+        assert!(refused.contains("sketch.job.clear is listed as a change"), "{refused}");
+        // The shell's own notations list reads only, each a read for every check.
+        let shell = project();
+        assert_eq!(notation_method(&shell, "sketch.job.status").unwrap().map(|(_, m)| m.name), Some("sketch.job.status"));
+        assert!(only_reads(&shell, "sketch.job.status", &json!({ "request": 1 })).unwrap());
+        assert!(!only_reads(&shell, "sketch.job.stop", &json!({})).unwrap(), "a method no list has may change");
     }
 
     /// A request with `read_only` and a token whose liveness is `live`.

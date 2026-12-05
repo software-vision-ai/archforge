@@ -32,6 +32,7 @@ missing. An integer written as a float without a fraction (`3.0`) passes, as the
 | `handle` | `pub fn handle(line: &[u8], backend: &dyn Backend, catalog: &Catalog) -> Option<Value>` (none for a notification) |
 | `Catalog::new`, `Catalog::list` | the tools for the commands the engine's `CommandInfo`s describe, compact or not; `tools/list`'s answer |
 | `Catalog::read_only`, `READ_ONLY` | the catalogue offering only the reads; the error code of a refused tool |
+| `Catalog::methods` | a tool for each control method the notations list (`engine::MethodInfo`s as JSON, ADR 0006), named as a command's tool (`uml_package_effective_request`), calling its method with the arguments as given, listed in every mode and read-only; one that would change is left out, as the shell refuses it; `call_app`'s description names them |
 | `tool_name` | a command id as a tool name: `er.foreign-key.add` → `er_foreign_key_add` |
 | `Backend` | `fn call(&self, method: &str, params: Value) -> Result<Value, CallError>`; `archforge_control::Client` is one |
 | `tool_list`, `tool_methods`, `fixed_tools`, `VERSIONS` | the tools as `tools/list` gives them; the control methods they call; each fixed tool's method and read-only hint |

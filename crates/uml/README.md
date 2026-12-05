@@ -521,6 +521,12 @@ store's paths); an import cycle with no one stable answer fails the request as
 of a result. The import walk ticks the request's budget, so a cancel stops it too
 (`CandidatesError::Cancelled`).
 
+**Control methods** (ADR 0006, 398-K1). `methods::METHODS` lists, beside the command table, the control methods
+UML answers through the shell's agent hook: `uml.package.effective.request {package, request?}`, `.status {request}` and
+`.cancel {request}` (`methods::EFFECTIVE_REQUEST`, `EFFECTIVE_STATUS`, `EFFECTIVE_CANCEL`), each an `engine::MethodSpec`
+that only reads. The composition lists them on UML's part (`archforge_notations::Part::methods`), so the command-line tool
+offers their MCP tools before Archforge runs; UML's screens answer them on the effective worker (`archforge-uml-ui`).
+
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
 50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page

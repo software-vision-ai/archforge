@@ -990,6 +990,10 @@ pub struct Shell {
     /// Whether the person turned agent access on for this start. The queue above says nothing about
     /// it: the app attaches that on every start, for Chat's access too.
     pub(crate) own_agent_access: bool,
+    /// The window's egui context, as the last frame ran it: what a notation's agent hook reads the
+    /// input time from and asks repaints of ([`control::frame`]); a context of its own before the
+    /// first frame.
+    pub(crate) egui: egui::Context,
 }
 
 /// Whether `panels` and `canvas` hold text typed that the work doesn't have yet: a description
@@ -1079,6 +1083,7 @@ impl Shell {
             control: None,
             generation: control::SessionGeneration::default(),
             own_agent_access: false,
+            egui: egui::Context::default(),
         }
     }
 
@@ -2108,6 +2113,7 @@ impl Shell {
     /// Once per frame, before `ui`: the language, the fonts, the appearance and the exit.
     pub fn logic(&mut self, ctx: &egui::Context) {
         self.frames = self.frames.wrapping_add(1);
+        self.egui = ctx.clone();
         // First, so a row acts on the project it was chosen on: polling below can show another.
         menu_bar::keep_valid(self, ctx);
         settings::note_keyboard(ctx);
@@ -2145,6 +2151,8 @@ impl Shell {
         // Chat's conversations: the host's events.
         chat::frame(self, ctx);
         control::drain(self);
+        // The work the agents' calls started on a notation: a result to publish, a deadline due.
+        control::frame(self);
         // The Chat panels' conversations: the agent's events, the project's answers, undo's moves.
         chat_panel::frame(self);
         // Deleted conversations: the project's answers, the toast's time, the folders let go.

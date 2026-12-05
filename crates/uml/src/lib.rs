@@ -55,6 +55,7 @@ pub mod matches;
 pub mod members;
 pub mod merge;
 pub mod merge_findings;
+pub mod methods;
 pub mod modifiers;
 pub mod names;
 pub mod nary;

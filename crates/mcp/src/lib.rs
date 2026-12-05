@@ -7,6 +7,8 @@
 //! Tools: `list_commands`, `describe_command`, `execute_command`, `batch`, `inspect_document`,
 //! `undo`, `redo`, `save_project` and `call_app`, and one tool per command of the table (`er_entity_add` for
 //! `er.entity.add`), its schema generated from the command's parameter documentation (BP-CS-4).
+//! One tool per control method a notation lists beside its command table (ADR 0006), made the same
+//! way and calling that method, always listed; only those that read are offered.
 //! With `compact` the command tools are not listed and `search_tools` finds them, each to run
 //! through `execute_command` (CS-14). The model and its skills are read-only resources too
 //! (`resources`), in both modes. Only the reads say they are read-only (CS-13); unknown tools, methods and
@@ -201,6 +203,11 @@ const MAX_FOUND: usize = 20;
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     commands: Vec<CommandTool>,
+    /// One tool per notation's control method that reads, each calling its method.
+    methods: Vec<CommandTool>,
+    /// What `call_app` says it reaches when the notations list methods, naming them; empty
+    /// otherwise, when its own description says it.
+    call_app: String,
     compact: bool,
     read_only: bool,
 }
@@ -210,6 +217,7 @@ enum Kind<'a> {
     Fixed(&'a Tool),
     Search,
     Command(&'a CommandTool),
+    Method(&'a CommandTool),
 }
 
 /// One tool as the server knows it: the one place its name, description, schema and hints are
@@ -227,7 +235,7 @@ impl Entry<'_> {
         match &self.kind {
             Kind::Fixed(t) => t.name,
             Kind::Search => SEARCH,
-            Kind::Command(c) => &c.name,
+            Kind::Command(c) | Kind::Method(c) => &c.name,
         }
     }
 
@@ -235,7 +243,7 @@ impl Entry<'_> {
         match &self.kind {
             Kind::Fixed(t) => t.read_only,
             Kind::Search => true,
-            Kind::Command(c) => c.read_only,
+            Kind::Command(c) | Kind::Method(c) => c.read_only,
         }
     }
 
@@ -243,7 +251,7 @@ impl Entry<'_> {
         match &self.kind {
             Kind::Fixed(t) => t.destructive,
             Kind::Search => false,
-            Kind::Command(c) => c.destructive,
+            Kind::Command(c) | Kind::Method(c) => c.destructive,
         }
     }
 
@@ -251,7 +259,7 @@ impl Entry<'_> {
         match &self.kind {
             Kind::Fixed(t) => t.description,
             Kind::Search => SEARCH_DOC,
-            Kind::Command(c) => &c.description,
+            Kind::Command(c) | Kind::Method(c) => &c.description,
         }
     }
 
@@ -262,12 +270,8 @@ impl Entry<'_> {
                 json!({ "query": { "type": "string", "description": "Words of the command's name or label, such as \"add relationship\"" } }),
                 &["query"],
             ),
-            Kind::Command(c) => c.schema.clone(),
+            Kind::Command(c) | Kind::Method(c) => c.schema.clone(),
         }
-    }
-
-    fn listing(&self) -> Value {
-        listed(self.name(), self.description(), self.schema(), self.read_only(), self.destructive())
     }
 }
 
@@ -289,7 +293,28 @@ impl Catalog {
                 commands.push(tool);
             }
         }
-        Catalog { commands, compact, read_only: false }
+        Catalog { commands, methods: Vec::new(), call_app: String::new(), compact, read_only: false }
+    }
+
+    /// The catalogue with a tool for each control method the notations list (`infos`, each
+    /// `engine::MethodInfo` as JSON, in a command's shape), named after the method as a command's
+    /// tool is (`uml_package_effective_request`); one that would change anything is left out, as
+    /// the shell refuses it, and so is one whose name another tool has. `call_app` names them.
+    pub fn methods(self, infos: &[Value]) -> Catalog {
+        let mut methods: Vec<CommandTool> = Vec::new();
+        for tool in infos.iter().filter_map(command_tool).filter(|t| t.read_only) {
+            let taken =
+                TOOLS.iter().any(|t| t.name == tool.name) || tool.name == SEARCH || self.commands.iter().chain(&methods).any(|c| c.name == tool.name);
+            if !taken {
+                methods.push(tool);
+            }
+        }
+        let names: Vec<&str> = methods.iter().map(|m| m.id.as_str()).collect();
+        let call_app = match TOOLS.iter().find(|t| t.method.is_none()) {
+            Some(t) if !names.is_empty() => format!("{} It reaches the notations' methods too: {}.", t.description, names.join(", ")),
+            _ => String::new(),
+        };
+        Catalog { methods, call_app, ..self }
     }
 
     /// The catalogue offering only the tools that read, when `read_only`: the others are neither
@@ -313,8 +338,9 @@ impl Catalog {
     fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
         let fixed = TOOLS.iter().map(|t| Entry { kind: Kind::Fixed(t), listed: true });
         let search = self.compact.then_some(Entry { kind: Kind::Search, listed: true });
+        let methods = self.methods.iter().map(|c| Entry { kind: Kind::Method(c), listed: true });
         let commands = self.commands.iter().map(|c| Entry { kind: Kind::Command(c), listed: !self.compact || self.read_only });
-        fixed.chain(search).chain(commands)
+        fixed.chain(search).chain(methods).chain(commands)
     }
 
     /// Whether a tool with this hint is offered: every tool, or in a read-only session only those
@@ -323,9 +349,18 @@ impl Catalog {
         !self.read_only || read_only
     }
 
+    /// `entry` as `tools/list` gives it, `call_app` describing the methods it reaches.
+    fn listing(&self, entry: &Entry<'_>) -> Value {
+        let description = match entry.kind {
+            Kind::Fixed(t) if t.method.is_none() && !self.call_app.is_empty() => self.call_app.as_str(),
+            _ => entry.description(),
+        };
+        listed(entry.name(), description, entry.schema(), entry.read_only(), entry.destructive())
+    }
+
     /// The tools as `tools/list` gives them.
     pub fn list(&self) -> Value {
-        let tools: Vec<Value> = self.entries().filter(|e| e.listed && self.offers(e.read_only())).map(|e| e.listing()).collect();
+        let tools: Vec<Value> = self.entries().filter(|e| e.listed && self.offers(e.read_only())).map(|e| self.listing(&e)).collect();
         json!({ "tools": tools })
     }
 }
@@ -522,7 +557,7 @@ fn call(id: Value, params: &Value, backend: &dyn Backend, catalog: &Catalog) -> 
             },
         });
     }
-    let definition = entry.listing();
+    let definition = catalog.listing(&entry);
     let (method, request) = match entry.kind {
         Kind::Fixed(tool) => match tool.method {
             Some(m) => (m.to_string(), args.clone()),
@@ -532,6 +567,7 @@ fn call(id: Value, params: &Value, backend: &dyn Backend, catalog: &Catalog) -> 
             ),
         },
         Kind::Command(c) => ("engine.execute".to_string(), json!({ "command": c.id, "params": args })),
+        Kind::Method(c) => (c.id.clone(), args.clone()),
         Kind::Search => {
             return match given.get("query").and_then(Value::as_str) {
                 Some(q) => search(id, catalog, q),

@@ -195,6 +195,12 @@ fn infos() -> Result<Vec<Value>, String> {
     session.registry().infos(&session.facts()).into_iter().map(|i| serde_json::to_value(i).map_err(|e| e.to_string())).collect()
 }
 
+/// The control methods the notations list beside their command tables (ADR 0006), as the MCP
+/// server's catalogue reads them.
+fn method_infos() -> Result<Vec<Value>, String> {
+    archforge_notations::NOTATIONS.methods().map(|(_, m)| m.info().and_then(|i| serde_json::to_value(i).map_err(|e| e.to_string()))).collect()
+}
+
 fn run(args: &[String]) -> i32 {
     let verb = match parse(args) {
         Ok(v) => v,
@@ -207,9 +213,9 @@ fn run(args: &[String]) -> i32 {
         Verb::Mcp { port, token_file, compact, read_only, origin } => {
             // The tools come from the command table this build carries, so they are listed even
             // before Archforge runs.
-            let catalog = match infos() {
-                Ok(all) => archforge_mcp::Catalog::new(&all, compact).read_only(read_only),
-                Err(e) => return fail(&e, 1),
+            let catalog = match (infos(), method_infos()) {
+                (Ok(all), Ok(methods)) => archforge_mcp::Catalog::new(&all, compact).methods(&methods).read_only(read_only),
+                (Err(e), _) | (_, Err(e)) => return fail(&e, 1),
             };
             let bridge = Bridge { settings: archforge_control::settings_folder(), port, token_file, origin };
             let mut input = std::io::stdin().lock();
