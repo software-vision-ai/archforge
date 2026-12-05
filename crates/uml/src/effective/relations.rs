@@ -24,8 +24,8 @@
 //! association with an end whose type is no element fails the result that keeps it, the integrity
 //! error `merge.integrity.dangling-type` (398-E2), never read as an end with no type: a merges'
 //! result with every one their check found in any of its sources, any other the result would keep
-//! were the type live (the package's own, or every end typed and a live one at one record) with its
-//! own; one left out fails nothing.
+//! were the type live (the package's own, an association class held as a record, or every end typed
+//! and a live one at one record) with its own; one left out fails nothing.
 //!
 //! Each source contributes as it enters the result. A merges' result's sources contribute as the
 //! contribution graph has them, a merged one by each merge it enters by. Any other enters as what
@@ -115,6 +115,8 @@ pub(super) fn relationships(
     let mut found: Vec<(Obj, bool)> = owned.collect();
     for &source in records.keys() {
         let Some(element) = store.by_uuid(source) else { continue };
+        // An association class held as a record is kept whatever its ends touch.
+        found.extend(Some(element).filter(|&e| store.class_of(e).is_ok_and(|class| conforms(store, class, ASSOCIATION))).map(|e| (e, false)));
         found.extend(touching(store, element, budget)?.into_iter().map(|r| (r, false)));
     }
     for (r, owned) in found {
@@ -132,7 +134,8 @@ pub(super) fn relationships(
     for made in made {
         let Some(r) = store.by_uuid(made.first) else { continue };
         if made.merged.is_none() && conforms(store, made.key.metatype(), ASSOCIATION) {
-            dangling_ends(store, r, (made.owned, |end| at(end).is_some()), &result.header.context.inspected, budget)?;
+            let kept = made.owned || records.contains_key(&made.first);
+            dangling_ends(store, r, (kept, |end| at(end).is_some()), &result.header.context.inspected, budget)?;
         }
         let ends = ends(store, r, made.key.metatype())?
             .map(|ends| ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>());
@@ -222,14 +225,15 @@ fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, Reso
 }
 
 /// Fails when an end of the association `r` has a type that is no element and the result would keep
-/// `r` were that type live: the package `owns` it, or every end has a type and `at` says a live
-/// one is at one record. The integrity error about each such end, at its display path read on
+/// `r` were that type live: it is `kept` whatever its ends touch, as the package's own or an
+/// association class held as a record, or every end has a type and `at` says a live one is at one
+/// record. The integrity error about each such end, at its display path read on
 /// `budget`, a unit each end read, at `inspected`, as a record's own dangling type is (398-E2).
 /// An end with no type is never dangling: it relates nothing to draw.
 fn dangling_ends(
     store: &Store,
     r: Obj,
-    (owns, at): (bool, impl Fn(Uuid) -> bool),
+    (kept, at): (bool, impl Fn(Uuid) -> bool),
     inspected: &Inspected,
     budget: &mut Budget<'_>,
 ) -> Result<(), ResolveError> {
@@ -242,7 +246,7 @@ fn dangling_ends(
             None => untyped = true,
         }
     }
-    if gone.is_empty() || !(owns || (touches && !untyped)) {
+    if gone.is_empty() || !(kept || (touches && !untyped)) {
         return Ok(());
     }
     let found: Result<Vec<_>, ResolveError> =

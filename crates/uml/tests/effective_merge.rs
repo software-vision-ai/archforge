@@ -30,7 +30,8 @@
 //! packages' merges make pointing to its record's own key; two packages' copies of one element
 //! never joined in an importer; an imported class nesting an association with a dangling end type
 //! resolving, since the relationships read are never what a record nests, and one whose live end
-//! is at no one record, or with an end of no type, left out, failing nothing.
+//! is at no one record, or with an end of no type, left out, failing nothing; an imported
+//! association class with a dangling end type, held as an element whatever its ends, failing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -48,9 +49,9 @@ use archforge_uml::merge::transformations::Target;
 use archforge_uml::merge::types::ResultType;
 use archforge_uml::merge::{Checking, Evaluation, check};
 use archforge_uml::{
-    ASSOCIATION, CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INSTANCE_VALUE, INTERFACE, OPERATION, PACKAGE, PACKAGE_IMPORT,
-    PACKAGE_MERGE, PROPERTY, VisibilityKind, association, class, classifier, dependency, element_import, generalization, interface, named_element,
-    namespace, package, package_import, package_merge, packageable_element, typed_element,
+    ASSOCIATION, ASSOCIATION_CLASS, CLASS, CONSTRAINT, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INSTANCE_VALUE, INTERFACE, OPERATION, PACKAGE,
+    PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, association, class, classifier, dependency, element_import, generalization, interface,
+    named_element, namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -1389,4 +1390,32 @@ fn an_association_left_out_for_an_untyped_end_fails_nothing() {
         inspected: at(3).inspected,
     };
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
+}
+
+/// Lib (3) holds Money (31) and the association class Link (60), from Money to Gone (57), which is
+/// gone. Y (6) element-imports Link (95): Y holds Link as an element whatever its ends touch, and
+/// none touches a record of Y, so Y fails on its dangling type as Lib, which owns Link, does.
+#[test]
+fn an_imported_association_class_with_a_dangling_end_type_fails() {
+    let mut st = store();
+    let [lib, y] = [(3, "Lib"), (6, "Y")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+    let link = element(&mut st, ASSOCIATION_CLASS, 60, "Link", Some((lib, package::PACKAGED_ELEMENT)));
+    for (k, end, ty) in [(61, "money", money), (62, "gone", gone)] {
+        let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+        st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    }
+    element_import(&mut st, 95, y, link);
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+    for n in [3, 6] {
+        let found = Finding {
+            rule: "merge.integrity.dangling-type",
+            status: FindingStatus::Violation,
+            subjects: Box::new([id(62)]),
+            paths: Box::new(["Lib::Link::gone".into()]),
+            inspected: at(n).inspected,
+        };
+        assert_eq!(resolve(&st, &at(n), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))), "package {n}");
+    }
 }
