@@ -30,7 +30,7 @@
 //! packages' merges make pointing to its record's own key; two packages' copies of one element
 //! never joined in an importer; an imported class nesting an association with a dangling end type
 //! resolving, since the relationships read are never what a record nests, and one whose live end
-//! is at no one record left out, failing nothing.
+//! is at no one record, or with an end of no type, left out, failing nothing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1356,4 +1356,36 @@ fn an_association_at_no_one_record_fails_nothing() {
         inspected: at(7).inspected,
     };
     assert_eq!(resolve(&st, &at(7), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
+}
+
+/// Lib (3) holds Money (31) and tri, from Money to Gone (57), which is gone, with a third end of no
+/// type. Y (6) element-imports Money (95): tri touches Money but, with an end of no type, relates
+/// nothing to draw, so Y leaves it out, as it would were Gone live, and resolves. Lib owns tri, so it
+/// keeps it as a generic member and fails on its dangling type.
+#[test]
+fn an_association_left_out_for_an_untyped_end_fails_nothing() {
+    let mut st = store();
+    let [lib, y] = [(3, "Lib"), (6, "Y")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+    let tri = element(&mut st, ASSOCIATION, 60, "tri", Some((lib, package::PACKAGED_ELEMENT)));
+    for (k, end, ty) in [(61, "money", Some(money)), (62, "loose", None), (63, "gone", Some(gone))] {
+        let end = element(&mut st, PROPERTY, k, end, Some((tri, association::OWNED_END)));
+        if let Some(ty) = ty {
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+    }
+    element_import(&mut st, 95, y, money);
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+    let result = of(&st, 6);
+    assert_eq!(names(&result.elements), ["Money"]);
+    assert_eq!((result.header.status, result.relationships.len()), (Status::NoViolations, 0));
+    let found = Finding {
+        rule: "merge.integrity.dangling-type",
+        status: FindingStatus::Violation,
+        subjects: Box::new([id(63)]),
+        paths: Box::new(["Lib::tri::gone".into()]),
+        inspected: at(3).inspected,
+    };
+    assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }

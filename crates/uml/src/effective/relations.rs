@@ -23,8 +23,9 @@
 //! result of the package's merges is its own, whichever merged package owns its sources. An
 //! association with an end whose type is no element fails the result that keeps it, the integrity
 //! error `merge.integrity.dangling-type` (398-E2), never read as an end with no type: a merges'
-//! result with every one their check found in any of its sources, any other, the package's own or
-//! with a live end at one record, with its own; one left out fails nothing.
+//! result with every one their check found in any of its sources, any other the result would keep
+//! were the type live (the package's own, or every end typed and a live one at one record) with its
+//! own; one left out fails nothing.
 //!
 //! Each source contributes as it enters the result. A merges' result's sources contribute as the
 //! contribution graph has them, a merged one by each merge it enters by. Any other enters as what
@@ -220,10 +221,11 @@ fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, Reso
     Ok(ends.map(|ends| ends.into_iter().map(|end| store.uuid(end)).collect()).transpose()?)
 }
 
-/// Fails when an end of the association `r` has a type that is no element and the result keeps
-/// `r`: the package `owns` it, or `at` says a live end's type is at one record. The integrity error about each such end, at its display path read on `budget`, a unit each
-/// end read, at `inspected`, as a record's own dangling type is (398-E2), never an end with no
-/// type, which relates nothing to draw.
+/// Fails when an end of the association `r` has a type that is no element and the result would keep
+/// `r` were that type live: the package `owns` it, or every end has a type and `at` says a live
+/// one is at one record. The integrity error about each such end, at its display path read on
+/// `budget`, a unit each end read, at `inspected`, as a record's own dangling type is (398-E2).
+/// An end with no type is never dangling: it relates nothing to draw.
 fn dangling_ends(
     store: &Store,
     r: Obj,
@@ -231,16 +233,16 @@ fn dangling_ends(
     inspected: &Inspected,
     budget: &mut Budget<'_>,
 ) -> Result<(), ResolveError> {
-    let (mut gone, mut touches) = (Vec::new(), owns);
+    let (mut gone, mut touches, mut untyped) = (Vec::new(), false, false);
     for end in store.list(r, association::MEMBER_END)?.iter().filter_map(Value::as_ref) {
         budget.tick(1)?;
         match store.get(end, typed_element::TYPE)?.as_ref() {
             Some(ty) if !store.is_alive(ty) => gone.push(end),
             Some(ty) => touches |= at(store.uuid(ty)?),
-            None => {}
+            None => untyped = true,
         }
     }
-    if gone.is_empty() || !touches {
+    if gone.is_empty() || !(owns || (touches && !untyped)) {
         return Ok(());
     }
     let found: Result<Vec<_>, ResolveError> =
