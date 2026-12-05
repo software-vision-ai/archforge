@@ -302,10 +302,14 @@ impl Build<'_> {
 
     /// Adds `record` as a member or an element by `role`, or, when the result holds a record under
     /// its key already, as an element both imported and merged does, joins its origins to that one.
+    /// A joined record is the merge's result, so it has the merge's type, whichever came first.
     fn record(&mut self, role: Role, record: Record) {
         let list = if role == Role::Member { &mut self.result.members } else { &mut self.result.elements };
         match self.records.get(&record.key).and_then(|&at| list.get_mut(at)) {
             Some(held) => {
+                if record.origins.merged && !held.origins.merged {
+                    held.ty = record.ty;
+                }
                 let (to, from) = (&mut held.origins, record.origins);
                 (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);
             }

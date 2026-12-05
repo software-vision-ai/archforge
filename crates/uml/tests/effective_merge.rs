@@ -944,3 +944,24 @@ fn a_finding_two_packages_merges_make_is_the_results_once() {
     assert_eq!(rules, [("merge.package.C1", vec![id(10)]), c5(30), c5(32)]);
     assert_eq!(result.header.status, Status::Violations);
 }
+
+/// R merges P (30) and element-imports P's Solo (40) as Alias: the merge's copy of Solo and the
+/// imported Solo share Solo's key, so they are one record, as are their attributes value, of P's
+/// Amount. The record is the merge's result, whatever order the two arrive in, so value has the
+/// merge's type, R's Amount result, never the authored P::Amount.
+#[test]
+fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
+    let mut st = typed(&[]);
+    let (r, p, amount) = (obj(&st, 1), obj(&st, 2), obj(&st, 25));
+    let solo = class_in(&mut st, 26, "Solo", p, &[]);
+    let value = element(&mut st, PROPERTY, 27, "value", Some((solo, class::OWNED_ATTRIBUTE)));
+    st.set(value, typed_element::TYPE, Value::Ref(amount)).unwrap();
+    element_import(&mut st, 40, r, solo);
+    let Value::Ref(alias) = st.list(r, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+    st.set(alias, element_import::ALIAS, Value::str("Alias")).unwrap();
+    let result = of(&st, 1);
+    let solo = result.elements.iter().find(|e| e.key.sources() == [id(26)]).unwrap();
+    assert_eq!(solo.origins, origins(false, true, true));
+    let key = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+    assert_eq!(type_of(&result, &[27]), Some(ResultType::Resolved(Target::Result(key))));
+}
