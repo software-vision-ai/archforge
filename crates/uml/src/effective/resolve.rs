@@ -43,8 +43,10 @@
 //! Each package whose merges the walk reads has every merge rule checked over them (398-E2,
 //! [`super::merge`]). Each record that is a typed element has its type: a merged result's as the
 //! check gives it, any other's its authored type. A type reference to no element in what the
-//! result holds fails the request ([`ResolveError::DanglingType`]), and the result's status is that
-//! of all its findings, the imports' and those of each package's merges it holds a result of.
+//! result holds, or one any package's merges it holds a result of found, fails the request
+//! ([`ResolveError::DanglingType`]), and the result's status is that of all its findings, the
+//! imports' and those of each package's merges it holds a result of. Equal keys made apart, by two
+//! packages' merges or by an import and a merge, are one allocation in the result.
 //!
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
@@ -64,8 +66,8 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
 use super::merge::{Checked, authored, checked, conclude};
 use super::{
-    Carriers, Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge, SourceRef,
-    Status,
+    Carriers, Completeness, Contribution, EffectiveResult, End, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
+    SourceRef, Status,
 };
 use crate::findings::Finding;
 use crate::import_findings::of_members;
@@ -74,6 +76,8 @@ use crate::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::merge::contributions::Contributions;
 use crate::merge::matching::MatchingError;
+use crate::merge::transformations::Target;
+use crate::merge::types::ResultType;
 use crate::{CLASS, NAMESPACE, PACKAGE, RELATIONSHIP, association, named_element, namespace, package};
 
 /// Why a package's scope could not be resolved: the context names no package of the store, the
@@ -233,8 +237,52 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     let merges = own.and_then(|m| build.merges.get(m)).map(|m| &m.graph);
     let related = super::relations::relationships(store, package, merges, &mut build.result, budget)?;
     let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
-    conclude(&mut build.result, held.map(|(_, merges)| &merges.checked), budget)?;
+    let held = held.map(|(_, merges)| &merges.checked);
+    held.clone().try_for_each(Checked::dangling)?;
+    share_keys(&mut build.result);
+    conclude(&mut build.result, held, budget)?;
     Ok(build.result)
+}
+
+/// Gives every key `result` holds, its records' first, then their relationships', ends',
+/// contributions', carriers' and types', the allocation of the first equal key met: equal keys made
+/// apart (by two packages' merges, or by an import and a merge) are one allocation, as the result's
+/// account counts them, their parents too. It spends nothing: each key was paid for when made.
+fn share_keys(result: &mut EffectiveResult) {
+    let mut shared = BTreeSet::new();
+    let records = result.elements.iter_mut().chain(&mut result.members);
+    let (mut keys, mut types) = (Vec::new(), Vec::new());
+    for record in records {
+        keys.push(&mut record.key);
+        if let Some(ResultType::Resolved(Target::Result(key))) = &mut record.ty {
+            types.push(key);
+        }
+    }
+    for relationship in &mut result.relationships {
+        keys.push(&mut relationship.key);
+        keys.extend(relationship.ends.iter_mut().filter_map(|end| if let End::Result(key) = end { Some(key) } else { None }));
+    }
+    keys.extend(result.provenance.contributions.iter_mut().map(|c| &mut c.result));
+    keys.extend(result.provenance.carriers.iter_mut().map(|c| &mut c.result));
+    for key in keys.into_iter().chain(types) {
+        *key = share(&mut shared, key);
+    }
+}
+
+/// The allocation of `key` in `shared`, the first equal key's, or `key` itself, given its parent's
+/// shared allocation and added.
+fn share(shared: &mut BTreeSet<Arc<LocalKey>>, key: &Arc<LocalKey>) -> Arc<LocalKey> {
+    if let Some(known) = shared.get(&**key) {
+        return Arc::clone(known);
+    }
+    let key = match key.parent().map(|was| (was, share(shared, was))) {
+        Some((was, parent)) if !Arc::ptr_eq(was, &parent) => {
+            Arc::new(LocalKey::new(key.role(), key.metatype(), Some(parent), key.sources().iter().copied()))
+        }
+        _ => Arc::clone(key),
+    };
+    shared.insert(Arc::clone(&key));
+    key
 }
 
 impl Build<'_> {
@@ -307,15 +355,14 @@ impl Build<'_> {
     /// merges (made or copied by them), or,
     /// when the result holds a record under its key already, as an element both imported and merged
     /// does, joins its origins to that one. A joined record one of them is a result of merges is that
-    /// result, even one of the receiving package's own element alone, so it has the merges' type and
-    /// its key's allocation, the one their contributions and the types pointing to it share,
+    /// result, even one of the receiving package's own element alone, so it has the merges' type,
     /// whichever came first.
     fn record(&mut self, role: Role, record: Record, made: bool) {
         let list = if role == Role::Member { &mut self.result.members } else { &mut self.result.elements };
         match self.records.get_mut(&record.key).and_then(|(at, by)| Some((list.get_mut(*at)?, by))) {
             Some((held, by)) => {
                 if made && !*by {
-                    (held.key, held.ty, *by) = (record.key, record.ty, true);
+                    (held.ty, *by) = (record.ty, true);
                 }
                 let (to, from) = (&mut held.origins, record.origins);
                 (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);

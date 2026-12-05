@@ -25,7 +25,8 @@
 //! checked as the merging package's results are; a record the merges make and an import share
 //! having the merges' type and key, whichever came first, a member they copy too, and an alias of a
 //! receiving package's own element its merges' type (AR-873); the findings of merges whose only
-//! result is an association; a unit spent for each association end read.
+//! result is an association, and their dangling type failing the result; a unit spent for each
+//! association end read; a type two packages' merges make pointing to its record's own key.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1139,4 +1140,58 @@ fn an_associations_ends_spend_from_the_request_each() {
         budget.spent()
     };
     assert_eq!(spent(4) - spent(2), 2);
+}
+
+/// R (1) merges P (2) by 30 and each owns only an association link from Lib's Money, R's to Port
+/// and P's to Gone, which is gone: the merges' one result is that association, read from R's link,
+/// whose ends are typed, so the dangling type is on the merged source alone. R's merges found it,
+/// and R holds their result, so R fails as their integrity error, never giving a result.
+#[test]
+fn a_merge_whose_only_result_is_an_association_fails_on_its_dangling_type() {
+    let mut st = store();
+    let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let port = element(&mut st, INTERFACE, 35, "Port", Some((lib, package::PACKAGED_ELEMENT)));
+    let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+    for (n, package, other) in [(60, r, port), (70, p, gone)] {
+        let link = element(&mut st, ASSOCIATION, n, "link", Some((package, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(n + 1, "money", money), (n + 2, "other", other)] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+    }
+    merge(&mut st, 30, r, p);
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+    let mut checked = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::StoredModel, at(1).inspected, &mut checked);
+    check(&st, r, &mut evaluation).unwrap();
+    let all = evaluation.finish().unwrap().findings;
+    let expected: Box<[Finding]> = all.into_iter().filter(|f| f.rule == "merge.integrity.dangling-type").collect();
+    assert_eq!(expected.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![id(72)]]);
+    assert_eq!(resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(expected)));
+}
+
+/// R (1) and S (5) each merge P (2), whose B (26) nothing matches, so each makes a result of B alone
+/// under one key. R element-imports S's Owner (51), whose attribute b is typed by P's B: b has S's
+/// result of B, which is R's B record, by the very key that record holds, so the result's account
+/// is the same without b's type.
+#[test]
+fn a_type_two_packages_merges_make_points_to_the_records_own_key() {
+    let mut st = typed(&[]);
+    let (r, p) = (obj(&st, 1), obj(&st, 2));
+    let b = class_in(&mut st, 26, "B", p, &[]);
+    let s = element(&mut st, PACKAGE, 5, "S", None);
+    merge(&mut st, 53, s, p);
+    let owner = class_in(&mut st, 41, "Owner", s, &[]);
+    let attribute = element(&mut st, PROPERTY, 42, "b", Some((owner, class::OWNED_ATTRIBUTE)));
+    st.set(attribute, typed_element::TYPE, Value::Ref(b)).unwrap();
+    element_import(&mut st, 51, r, owner);
+    let result = of(&st, 1);
+    let b = result.elements.iter().find(|e| e.key.sources() == [id(26)]).unwrap();
+    let Some(ResultType::Resolved(Target::Result(of_b))) = type_of(&result, &[42]) else { panic!("b's type is a result") };
+    assert_eq!(of_b, b.key);
+    assert!(Arc::ptr_eq(&of_b, &b.key), "b's type points to the key B's record holds");
+    let mut bare = result.clone();
+    bare.members.iter_mut().filter(|m| m.key.sources() == [id(42)]).for_each(|m| m.ty = None);
+    assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
 }
