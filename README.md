@@ -84,8 +84,8 @@ same.
 
 ## Contributing
 
-Read [Contributing](CONTRIBUTING.md) for how to propose a change and [Contributor rules](AGENTS.md)
-for how we work. Everyone taking part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
+Read [Contributing](CONTRIBUTING.md) for how to propose a change. Everyone taking part
+agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
 Report security problems as [Security](SECURITY.md) describes, not in a public issue.
 
 <details>
@@ -119,9 +119,9 @@ cargo xtask ci
 ```
 
 runs every check the repository has, in order, and stops at the first failure: formatting, lints,
-tests, the asset attribution, the agent skills in `skills/` against the files they name, the crate
-layering, a build for `wasm32-unknown-unknown` and cargo-deny. It needs that target, which
-`rust-toolchain.toml` lists so rustup installs it with the version, and cargo-deny 0.20.2
+tests, the asset attribution, the crate layering, a build for `wasm32-unknown-unknown` and
+cargo-deny. It needs that target, which `rust-toolchain.toml` lists so rustup installs it with the
+version, and cargo-deny 0.20.2
 (`cargo install --locked cargo-deny@0.20.2`), which fetches the RustSec advisory database, so the
 gate needs the network. The project database's tests need dolt 2.6 or later within major version 2 on
 the PATH, or its absolute path in `ARCHFORGE_DOLT`. `cargo xtask shot` renders the window offscreen to
