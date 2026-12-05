@@ -26,7 +26,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::{Options, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{
-    EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
+    Carriers, EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
 };
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, LimitReached, Limits, MAX_DEPTH, Resource, Stopped};
@@ -405,9 +405,9 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     let mut budget = Budget::new();
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
     // Sales's path; its import, Shared's two members and their two offers; each imported member's
-    // one edge, the two members; Shared's path, Money's contribution, its attribute read and the
-    // attribute's contribution.
-    assert_eq!(budget.spent(), 14);
+    // one edge, the two members; Shared's path, Money's carrier edge and contribution, its attribute
+    // read and the attribute's contribution.
+    assert_eq!(budget.spent(), 15);
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(
@@ -480,9 +480,10 @@ fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     let st = sales_and_reports(false);
     let mut budget = Budget::new();
     let sales = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    // 21 units for the scope, the imports and the records, then each finding a unit and each name
-    // in its paths one: Sales, A::Order, B::Order and the import Sales → A, seven, for each Order.
-    assert_eq!(budget.spent(), 21 + 2 * 8);
+    // 23 units for the scope, the imports and the records with their carrier edges, then each
+    // finding a unit and each name in its paths one: Sales, A::Order, B::Order and the import
+    // Sales → A, seven, for each Order.
+    assert_eq!(budget.spent(), 23 + 2 * 8);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
     let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
     let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
@@ -658,7 +659,7 @@ fn a_source_pages_only_the_edges_that_carry_it() {
     assert_eq!(routes(&result.elements[1].key), [vec![id(20), id(21)], vec![id(20), id(22), id(23)]]);
     let mut bare = result.clone();
     bare.provenance.carriers.clear();
-    assert_eq!(result.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Box<[usize]>)>() + 6 * size_of::<usize>());
+    assert_eq!(result.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<Carriers>() + 6 * size_of::<usize>());
 }
 
 /// B imports A's X under a public alias P and a private alias Q, and C imports B: X reaches C only

@@ -19,8 +19,9 @@
 //! are read as the results so far, each followed by its parameters, and then the ends of binary
 //! associations, mapped by their types read the same way ([`associations`](super::associations)). Its
 //! [`Provenance`] has one [`Contribution`] for each of those elements and each merge of the
-//! receiving package it enters by (none for the receiving package's own), with its package, the
-//! revision read and its display path from the same snapshot, and one [`RouteEdge`] for each merge
+//! receiving package it enters by (none for the receiving package's own), with its package (for a
+//! merged one, the merged package its routes end at, however deep it holds it), the revision read
+//! and its display path from the same snapshot, and one [`RouteEdge`] for each merge
 //! on the way. The answer is the same in whatever order the merges and members are stored, added or
 //! walked: everything is read in UUID order and the provenance is sorted. Each merge read, each
 //! package walked and each contribution spends one unit of the evaluation's budget, and reaching
@@ -31,10 +32,12 @@ use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, Uuid};
 
-use super::classifiers::role;
+use super::classifiers::{conforms, role};
 use super::matching::{Found, Matched, MatchingError, matched, merges};
-use super::{Evaluation, associations, operations};
+use super::{Checking, Evaluation, associations, operations};
 use crate::effective::{Contribution, Inspected, LocalKey, Provenance, RouteEdge, RouteKind, SourceRef};
+use crate::limits::Budget;
+use crate::{PACKAGE, package};
 
 /// The contribution graph of one receiving package: its matching with every package it reaches
 /// through merges, the receiving package first and each holder before what it holds; each result's
@@ -74,6 +77,17 @@ pub fn contributions(store: &Store, receiving: Obj, evaluation: &mut Evaluation<
     Ok(graph)
 }
 
+/// The contribution graph of the merges `package` receives, as [`contributions`] gives it, read at
+/// `inspected` on `budget`, whose cancel stops it: none for an element that is no package, or a
+/// package that merges nothing. The rules' findings are dropped here; the checks give the status.
+pub fn received(store: &Store, package: Obj, inspected: &Inspected, budget: &mut Budget<'_>) -> Result<Option<Contributions>, MatchingError> {
+    if !conforms(store, store.class_of(package)?, PACKAGE) || store.list(package, package::PACKAGE_MERGE)?.is_empty() {
+        return Ok(None);
+    }
+    let mut evaluation = Evaluation::new(Checking::StoredModel, inspected.clone(), budget);
+    Ok(Some(contributions(store, package, &mut evaluation)?))
+}
+
 /// Adds `result` to `graph` with its key and a contribution for each of its sources, `found`, and
 /// each merge of the receiving package it enters by, as `reached` gives them, read at `inspected`.
 fn add(
@@ -97,7 +111,9 @@ fn add(
         };
         for route in by {
             evaluation.spend(1)?;
-            let source = SourceRef { source: found.source, package: found.package, inspected: inspected.clone(), route, path: found.path.clone() };
+            // A merged source's routes end at the merged package it was found in, however deep.
+            let package = found.top.unwrap_or(found.package);
+            let source = SourceRef { source: found.source, package, inspected: inspected.clone(), route, path: found.path.clone() };
             graph.provenance.contributions.push(Contribution { result: Arc::clone(key), source });
         }
     }

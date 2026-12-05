@@ -660,7 +660,8 @@ const DIAMOND_MERGES: [(u8, u8, u8); 4] = [(50, 1, 2), (51, 1, 3), (52, 2, 4), (
 
 /// The diamond: U's elements are one contribution each, entering R by both of its merges, and R's
 /// result A holds U's A once; S's and T's own A stay contributions of their own; each merge on the
-/// way is one route edge; a nested result is keyed under its holder's key.
+/// way is one route edge; a nested result is keyed under its holder's key, its source's package the
+/// merged package its routes end at.
 #[test]
 fn a_diamond_contribution_is_counted_once_with_both_routes() {
     let st = build(DIAMOND, &DIAMOND_MERGES, &[], false);
@@ -685,12 +686,12 @@ fn a_diamond_contribution_is_counted_once_with_both_routes() {
         by(&a, 40, 4, 51, "U::A"),
         by(&money, 41, 4, 50, "U::Money"),
         by(&money, 41, 4, 51, "U::Money"),
-        by(&tax, 23, 22, 50, "S::Billing::Tax"),
+        by(&tax, 23, 2, 50, "S::Billing::Tax"),
         by(&billing, 22, 2, 50, "S::Billing"),
         by(&billing, 42, 4, 50, "U::Billing"),
         by(&billing, 42, 4, 51, "U::Billing"),
-        by(&invoice, 43, 42, 50, "U::Billing::Invoice"),
-        by(&invoice, 43, 42, 51, "U::Billing::Invoice"),
+        by(&invoice, 43, 4, 50, "U::Billing::Invoice"),
+        by(&invoice, 43, 4, 51, "U::Billing::Invoice"),
     ];
     let mut sorted = contributions.clone();
     sorted.sort_by(|x, y| (&x.result, x.source.source, x.source.route).cmp(&(&y.result, y.source.source, y.source.route)));

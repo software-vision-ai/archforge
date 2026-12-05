@@ -465,7 +465,7 @@ structural key of a result: role, metatype, parent key and the sorted, unique UU
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
-the resolver gives for the same model; the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
+the resolver gives for the same model (2 since merged results, AR-651); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
@@ -508,7 +508,7 @@ it, or the identity itself by an element import), its real owner's display path,
 after it. Every import edge that carries an admitted identity, onward ones through other packages
 included (`imports::Reach`, followed in what each package passes on, budget-ticked), is one route
 edge, so `effective::pages::sources` pages the whole route, C→B→A, from a graph, never a list of
-paths. `Provenance::carriers` keeps, for each imported element, the places of the edges that carry
+paths. `Provenance::carriers` keeps, for each imported record, the places of the edges that carry
 it, and `sources` follows only those for it and its members, so it never lists a route through an
 edge that brought something else. Beyond the package's own imports only public ones carry a member
 onward, and a route back to the package is none of its, so no contribution names a route `sources`
@@ -520,6 +520,29 @@ store's paths); an import cycle with no one stable answer fails the request as
 `ResolveError::UnresolvedNamespaceResolution` with the candidates it leaves unsettled, never part
 of a result. The import walk ticks the request's budget, so a cancel stops it too
 (`CandidatesError::Cancelled`).
+
+**A package's merged results** (AR-651). For a package that merges others, `resolve` keys its own
+scope by the merge contribution graph (`merge::contributions`, read through `Evaluation` over the
+request's budget): a receiving element and the merged elements it matches are one record of Local and
+Merged origin under the `LocalKey` of all their sources, and what only the merges bring (a merged
+element with no match, its members, a copied nested package's contents) a record of Merged origin at
+the receiving package's paths, with a contribution for each merged source and route, its package the
+merged package the route ends at, at any depth. A merge diamond's shared element is one record with
+a contribution by each route. An element reached by an import and a merge is one record with both
+origins; what a package both merges and imports is its own, the import adding nothing. The
+receiving package's ElementImports stay imports (T2), their targets not merged, and a merge of
+nothing brings nothing. `Provenance::carriers` holds, for each root record by its key
+(`effective::Carriers`), the import edges it comes by and the edges of the merges that make it, one
+list for each package's merges, shared by its results, built once and charged, and counted once
+by `accounted_bytes`; a merged source and its members page just those, each carrier edge a unit. A merged relationship is left to the relationship step, as the package's own are. What a merge brings is owned by
+the receiving package for its importers: `imports` admits a merged result (`contributions::received`)
+as it admits an authored member, its collisions and visibility included (public when one of its
+sources is, T5). A result no element of the receiving package matches is an element of its own
+(`imports::Candidate::made_by`, the package that makes it): meeting the element it was made from,
+or another package's result of it, is a collision, whose finding names the source and the packages
+that make them. So an importer of the
+receiving package sees the receiving package's result, at its path, by the import and then the merge.
+A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
 
 **Control methods** (ADR 0006, 398-K1). `methods::METHODS` lists, beside the command table, the control methods
 UML answers through the shell's agent hook: `uml.package.effective.request {package, request?}`, `.status {request}` and
@@ -551,7 +574,7 @@ An `Evaluation` is made with the revision it reads (`Inspected`), which each of 
 carries, as every findings contributor's do. It spends each step's work from the request's
 `limits::Budget`; reaching the cap fails
 it (`Failed::Limit`), for good and whatever it found before, so a check that did not finish never
-passes as one with nothing found. The merge findings join UML's findings source in a later step.
+passes as one with nothing found, and a cancelled request's budget fails it as `Failed::Cancelled`. The merge findings join UML's findings source in a later step.
 
 **Merge matching** (AR-614). `merge::matching` pairs a receiving package's elements with those of
 every package it merges (§12.2.3.4): one `Matched` result for each name and exact metaclass (a
@@ -597,7 +620,7 @@ or import without its target brings nothing; the same answer, findings and work 
 order; the work and depth caps fail it. `tests/effective_keys.rs` (AR-642): the whole key tuple decides
 even when every hash collides, source order, repeats and display paths do not, `counterpart` finds
 one match or none, and accounted bytes count every string and each key allocation once, a
-contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/effective.rs` (AR-650, imports): an imported Money at its owner's path with its route and attribute; two aliases of one identity, two names of one record; a chain C→B→A paging its whole route, a diamond keeping each edge once; a source paging only the edges that carry it; a private import carrying nothing onward; no route back to the package resolved; two routes to one identity, one record with both; two distinct Orders both findings, never records; the reversed order the same, a private import passing nothing on; a converging cycle and one without a stable answer failing whole; a cancel in the import pass. `tests/defaults.rs` (AR-575): each
+contribution's result and its parents to the root included. `tests/limits.rs` (AR-643): each cap at one below, at and one past it, each resource reading its own cap, a cancel seen within 256 units and never a limit, a budget made as before never cancelled. `tests/effective_pages.rs` (AR-657): 99, 100 and 101 members; the same order for any insertion order; a cursor of another context, request, commit, list or result, or one that does not read, refused; a 24-level merge diamond's 2^24 routes paged within a few hundred units, first page and last; routes through a cycle once each; a list cut short never complete. `tests/effective.rs` (AR-650, imports): an imported Money at its owner's path with its route and attribute; two aliases of one identity, two names of one record; a chain C→B→A paging its whole route, a diamond keeping each edge once; a source paging only the edges that carry it; a private import carrying nothing onward; no route back to the package resolved; two routes to one identity, one record with both; two distinct Orders both findings, never records; the reversed order the same, a private import passing nothing on; a converging cycle and one without a stable answer failing whole; a cancel in the import pass. `tests/effective_merge.rs` (AR-651): P2 merging P1, its A one record of both A's with a and b and their provenance, what the merge alone brings merged, P1's A keeping a, an importer of P1 seeing the original and an importer of P2 P2's result by the import and then the merge, a private merged element not passed on; a merged element and another package's of one name both findings for their importer; a merged result public when one of its sources is; a package both merging and importing one element owning it; R with S and T the same for every insertion order; a merge diamond's shared element one record with both routes, paged at the shared list's cost, which resolving charges once, and one contribution for an importer of the diamond; a merged interface's operation merged and a merged dependency left out; a receiving ElementImport kept, its target not merged; paths from the store resolved after a live rename; an element and a merged copy of it two elements of one name, both excluded; two packages' results of one first source colliding, the finding naming the source and both packages; an unsettled merged result's finding naming its package; an unmerged result of a merging package carried by its import; a merge of nothing bringing nothing; a merged nested package one record, as an own one is; an element import of a merging package importing the package at its owner's path; two results sharing a source never both reaching one package by imports, and two records sharing one, told apart by an alias, each paging its own routes; a cancel during the merge part. `tests/defaults.rs` (AR-575): each
 state of a package's default built by hand under fixed ids: bound to a diagram that is not the first
 made, none yet, missing, duplicate, a wrong-kind and a foreign target, a dead target read from
 rows (a dangling id refused as they are read), a profile; a store's problems in id order, the same

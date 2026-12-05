@@ -209,8 +209,8 @@ pub struct SourceRoute<'a> {
 /// paths from the import or merge it enters by to its package that pass no package twice, each
 /// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
 /// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
-/// routes, however many routes come before; else the routes are walked. An imported result, or a
-/// member of one, reads and follows only the edges that carry its element
+/// routes, however many routes come before; else the routes are walked. An imported or merged
+/// result, or a member of one, reads and follows only the edges that carry its root result
 /// ([`super::Provenance::carriers`]), a unit of `budget` each, so no route it did not come by is
 /// listed. Each edge spends a unit of
 /// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
@@ -228,15 +228,14 @@ pub fn sources<'a>(
     let offset = listing.start(cursor, size)?;
     let mut sources: Vec<&SourceRef> = result.provenance.contributions.iter().filter(|c| *c.result == *of).map(|c| &c.source).collect();
     sources.sort_by(|a, b| (&a.path, a.source, a.route, a.package, &a.inspected).cmp(&(&b.path, b.source, b.route, b.package, &b.inspected)));
-    // An imported result, or a member of one, comes only by the edges that carry its element.
-    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last().map_or(&[][..], LocalKey::sources);
+    // An imported or merged result, or a member of one, comes only by the edges that carry its root:
+    // the imports that bring it and the edges of the merges that make it.
+    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last();
     let carriers = &result.provenance.carriers;
-    let carried = match root {
-        [element] => carriers.binary_search_by_key(element, |(e, _)| *e).ok().and_then(|at| carriers.get(at)).map(|(_, edges)| edges),
-        _ => None,
-    };
+    let entry = root.and_then(|root| carriers.binary_search_by(|c| (*c.result).cmp(root)).ok()).and_then(|at| carriers.get(at));
+    let carried: Option<Vec<usize>> = entry.map(|c| c.imports.iter().chain(c.merges.iter().flat_map(|edges| edges.iter())).copied().collect());
     // It reads just those edges, by their places, a unit each; any other result reads every edge.
-    let read = carried.map_or(Ok(()), |edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)));
+    let read = carried.as_ref().map_or(Ok(()), |edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)));
     let mut graph: Vec<&RouteEdge> = match carried {
         Some(_) if read.is_err() => Vec::new(),
         Some(edges) => edges.iter().filter_map(|&at| result.provenance.routes.get(at)).collect(),

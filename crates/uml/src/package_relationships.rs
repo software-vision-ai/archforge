@@ -419,6 +419,8 @@ pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) 
     let mut checked = match checked {
         Ok(checked) => checked,
         Err(MatchingError::Failed(Failed::Limit(limit))) => return Err(resource_limit(key, limit)),
+        // Its own budget is never cancelled.
+        Err(MatchingError::Failed(Failed::Cancelled)) => return Err(CommandError::new("the merge rules' check was cancelled")),
         Err(MatchingError::Store(invalid)) => return Err(fail(invalid)),
         Err(MatchingError::Unknown(uuid)) => return Err(CommandError::new(format!("the merge rules read {uuid}, which the model does not hold"))),
     };

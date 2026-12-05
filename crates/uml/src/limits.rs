@@ -242,7 +242,7 @@ impl Default for Budget<'static> {
 
 impl Budget<'static> {
     /// A budget with nothing spent, out of [`MAX_WORK`], that is never cancelled: it borrows no
-    /// flag, so it is a `Budget<'static>`, the only kind a merge check takes.
+    /// flag, so it is a `Budget<'static>`.
     pub fn new() -> Budget<'static> {
         Budget { spent: 0, cap: MAX_WORK, unread: 0, cancel: None }
     }

@@ -172,6 +172,9 @@ fn failed(failure: &Failure) -> (Option<Reason>, String) {
         ),
         Failure::Resolve(ResolveError::NoPackage(id)) => (None, format!("the model copied for the request has no package {id}")),
         Failure::Resolve(ResolveError::Store(why)) => (None, format!("the model copied for the request could not be read: {why}")),
+        Failure::Resolve(ResolveError::Unknown(id)) => {
+            (None, format!("the merges in the model copied for the request name an element {id} it does not hold"))
+        }
         Failure::DeadlineExceeded => (
             Some(Reason::DeadlineExceeded),
             format!(

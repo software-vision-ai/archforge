@@ -115,7 +115,7 @@ fn route(n: u8, from: u8, to: u8, public: bool) -> ImportRoute {
 
 /// The candidate `[n; 16]`.
 fn candidate(n: u8, origin: Origin, names: &[&str], public: bool, routes: &[ImportRoute]) -> Candidate {
-    Candidate { identity: id(n), origin, names: names.iter().map(|s| Box::from(*s)).collect(), public, routes: routes.into() }
+    Candidate { identity: id(n), made_by: None, origin, names: names.iter().map(|s| Box::from(*s)).collect(), public, routes: routes.into() }
 }
 
 /// The candidates of `ns` on a fresh budget.

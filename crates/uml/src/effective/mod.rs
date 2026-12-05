@@ -85,8 +85,8 @@ pub struct Relationship {
 
 /// An authored source: its UUID, package and revision, the import or merge it enters the receiving
 /// package by (none for the package's own), and its display path from the same snapshot. Its
-/// package is where its routes from that import end: a package that owns it, or, reached by an
-/// element import, the source itself.
+/// package is where its routes from that import or merge end: a package that owns it, reached by
+/// an element import the source itself, or, by merges, the merged package holding it at any depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
     pub source: Uuid,
@@ -119,15 +119,25 @@ pub struct RouteEdge {
     pub to: Uuid,
 }
 
-/// Why each result exists: what contributes to it, the edges the routes follow, each once, and,
-/// for each imported element by its UUID, the places in `routes` of the edges that carry it, which
-/// its members come by too, sorted; a source's routes follow only those. A result with no entry
-/// here, the package's own, follows every edge.
+/// Why each result exists: what contributes to it, the edges the routes follow, each once, and the
+/// [`Carriers`] of each root result an import or a merge brings, by its key; the sources of a
+/// result and its members follow only the edges of its root's. A result with none, the package's
+/// own, follows every edge.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Provenance {
     pub contributions: Vec<Contribution>,
     pub routes: Vec<RouteEdge>,
-    pub carriers: Vec<(Uuid, Box<[usize]>)>,
+    pub carriers: Vec<Carriers>,
+}
+
+/// The edges that carry one root result, as places in [`Provenance::routes`]: those of the imports
+/// that bring it, sorted, and the edges of each package's merges that make it, one list for each
+/// package, shared by every result of those merges.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carriers {
+    pub result: Arc<LocalKey>,
+    pub imports: Box<[usize]>,
+    pub merges: Box<[Arc<[usize]>]>,
 }
 
 /// One package's effective contents at one revision.
@@ -152,7 +162,8 @@ impl EffectiveResult {
 
     /// The bytes the result holds, for its cache's and its cap's account: every record, finding,
     /// string and nested collection, an inspected version's commit wherever it is named, and each key allocation
-    /// once by its address, however many record keys, ends, contribution results and parents share it.
+    /// once by its address, however many record keys, ends, contribution results and parents share it,
+    /// as each list of merge edges the carriers share is.
     pub fn accounted_bytes(&self) -> usize {
         let commit = |i: &Inspected| match i {
             Inspected::Working { .. } => 0,
@@ -166,14 +177,19 @@ impl EffectiveResult {
             self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
         let header = sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]);
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
-        let carriers = self.provenance.carriers.iter().map(|(_, edges)| sum(&[size_of::<(Uuid, Box<[usize]>)>(), size_of_val(&**edges)]));
+        let mut lists = HashSet::new();
+        let carriers = self.provenance.carriers.iter().map(|c| {
+            let shared = c.merges.iter().filter(|edges| lists.insert(Arc::as_ptr(edges))).map(|edges| size_of_val(&**edges));
+            shared.fold(sum(&[size_of::<Carriers>(), size_of_val(&*c.imports), size_of_val(&*c.merges)]), usize::saturating_add)
+        });
         let findings = self.findings.iter().map(|f| {
             let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
             sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths, commit(&f.inspected)])
         });
         // A walk up from a key stops at the first allocation already counted, whose parents are too.
         let (mut seen, mut keys, ends) = (HashSet::new(), 0usize, self.relationships.iter().flat_map(|r| &r.ends));
-        for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)) {
+        let carried = self.provenance.carriers.iter().map(|c| &c.result);
+        for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)).chain(carried) {
             let fresh = successors(Some(key), |&k| k.parent()).take_while(|k| seen.insert(Arc::as_ptr(*k)));
             keys = fresh.fold(keys, |total, k| total.saturating_add(k.accounted_bytes()));
         }
