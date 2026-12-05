@@ -57,7 +57,9 @@
 //! result is the same in whatever order the model stores them. An element entered past the depth
 //! limit fails the request, and each element read, each level of a path, each step of the imports,
 //! each imported member and each contribution spends a unit of the request's budget, which also
-//! stops it when it is cancelled. Nothing in the store is changed.
+//! stops it when it is cancelled. The whole result's records, edges and accounted bytes are then
+//! checked against their caps (398-H), a result past one failing with its exact count. Nothing in
+//! the store is changed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -241,7 +243,18 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     held.clone().try_for_each(Checked::dangling)?;
     share_keys(&mut build.result, budget)?;
     conclude(&mut build.result, held, budget)?;
+    within_caps(&build.result, limits)?;
     Ok(build.result)
+}
+
+/// Refuses `result` when its records, edges or accounted bytes pass their caps in `limits`, each
+/// counted over the whole result, its keys shared and its findings concluded, so the refusal names
+/// the exact count: a result past a cap is never given, not even part of it.
+fn within_caps(result: &EffectiveResult, limits: &Limits) -> Result<(), LimitReached> {
+    let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    limits.check(Resource::ResultRecords, count(result.records()))?;
+    limits.check(Resource::ResultEdges, count(result.edges()))?;
+    limits.check(Resource::ResultBytes, count(result.accounted_bytes()))
 }
 
 /// Gives every key `result` holds, its records' first, then their relationships', ends',
