@@ -949,8 +949,8 @@ fn a_finding_two_packages_merges_make_is_the_results_once() {
 /// imported Solo share Solo's key, so they are one record, as are their attributes value, of P's
 /// Amount, and next, of Solo. The record is the merge's result, whatever order the two arrive in,
 /// so value has the merge's type, R's Amount result, never the authored P::Amount, and next has
-/// Solo's result, the record. The result's account is the same without next's type: the merge's
-/// key it points to is the one the merge's contributions to Solo hold, counted once.
+/// Solo's result, the record, by the very key the record holds, the merge's. The result's account
+/// is the same without next's type: the key it points to is counted once.
 #[test]
 fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     let mut st = typed(&[]);
@@ -968,7 +968,9 @@ fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     assert_eq!(solo.origins, origins(false, true, true));
     let key = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
     assert_eq!(type_of(&result, &[27]), Some(ResultType::Resolved(Target::Result(key))));
-    assert_eq!(type_of(&result, &[28]), Some(ResultType::Resolved(Target::Result(Arc::clone(&solo.key)))));
+    let Some(ResultType::Resolved(Target::Result(of_next))) = type_of(&result, &[28]) else { panic!("next's type is a result") };
+    assert_eq!(of_next, solo.key);
+    assert!(Arc::ptr_eq(&of_next, &solo.key), "the record holds the merge's key, the one its type points to");
     let mut bare = result.clone();
     bare.members.iter_mut().filter(|m| m.key.sources() == [id(28)]).for_each(|m| m.ty = None);
     assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
