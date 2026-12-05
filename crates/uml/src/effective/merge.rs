@@ -40,12 +40,13 @@ use crate::{TYPED_ELEMENT, typed_element};
 
 /// The merge rules checked over the merges of one package: each result's type by its place in the
 /// contribution graph, none for a result that is no typed element or that C6 or a dangling type
-/// leaves without one; where T4 points each target met inside the merges, by its UUID; and the
-/// findings.
+/// leaves without one; where T4 points each target met inside the merges, by its UUID; the
+/// findings; and those of them about dangling types, picked out once.
 pub(super) struct Checked {
     types: Vec<Option<ResultType>>,
     rewrites: BTreeMap<Uuid, Target>,
     findings: Vec<Finding>,
+    dangling: Box<[Finding]>,
 }
 
 /// The contribution graph of the merges `package` receives, with every merge rule checked over
@@ -63,15 +64,15 @@ pub(super) fn checked(
     let mut evaluation = Evaluation::new(Checking::StoredModel, inspected.clone(), budget);
     let (transformed, types) = check(store, package, &mut evaluation)?;
     let findings = evaluation.finish().map_err(MatchingError::from)?.findings;
-    Ok(Some((transformed.contributions, Checked { types, rewrites: transformed.rewrites, findings })))
+    let dangling = findings.iter().filter(|f| f.rule == Rule::DanglingType.id()).cloned().collect();
+    Ok(Some((transformed.contributions, Checked { types, rewrites: transformed.rewrites, findings, dangling })))
 }
 
 impl Checked {
     /// Fails with the dangling types the check found, when it found any: they are in every result
     /// that holds a result of these merges.
     pub(super) fn dangling(&self) -> Result<(), ResolveError> {
-        let found: Box<[Finding]> = self.findings.iter().filter(|f| f.rule == Rule::DanglingType.id()).cloned().collect();
-        if found.is_empty() { Ok(()) } else { Err(ResolveError::DanglingType(found)) }
+        if self.dangling.is_empty() { Ok(()) } else { Err(ResolveError::DanglingType(self.dangling.clone())) }
     }
 
     /// The type of `result`, the merges' result at `at`, read once they hold no dangling type
@@ -103,8 +104,10 @@ impl Checked {
 /// The type of the record of `element`, `uuid` of the metaclass `class` at the display path `path`,
 /// which no merge makes: none when it is no typed element; absent when it is untyped; else its
 /// type, where the merges `within` point it when the record is among their results, unresolved
-/// when they point it nowhere yet. A type that is no element fails the result, its finding read
-/// at `inspected`.
+/// when they point it nowhere yet. T4 walks everything the merges' results hold, so it met this
+/// type: it points one outside the merges at itself, and nowhere only one held inside a result's
+/// element that is no result. A type that is no element fails the result, its finding read at
+/// `inspected`.
 pub(super) fn authored(
     store: &Store,
     (uuid, element, class): (Uuid, Obj, ClassId),

@@ -858,7 +858,8 @@ fn a_dangling_type_fails_the_result_that_holds_it() {
 /// A record no merge makes has its authored type: Lib's Money's attribute rate of Gold, as itself,
 /// and note untyped, absent, in a result with no violations. P's interface Gate, which R's merge
 /// copies, keeps its attributes under it: total, of P's Amount, has R's Amount result, where T4
-/// points it, and hook, of Hook nested in Gate, which T4 points nowhere yet, is unresolved.
+/// points it; price, of Lib's Money, outside the merges, has Money itself, where T4 points it too;
+/// and hook, of Hook nested in Gate, which T4 points nowhere yet, is unresolved.
 #[test]
 fn a_record_no_merge_makes_has_its_authored_type() {
     let mut st = typed(&[(41, 31, "rate", 32), (42, 31, "note", 0)]);
@@ -869,13 +870,14 @@ fn a_record_no_merge_makes_has_its_authored_type() {
     let p = obj(&st, 2);
     let gate = element(&mut st, INTERFACE, 40, "Gate", Some((p, package::PACKAGED_ELEMENT)));
     let hook = element(&mut st, CLASS, 44, "Hook", Some((gate, interface::NESTED_CLASSIFIER)));
-    for (n, name, ty) in [(43, "total", obj(&st, 25)), (45, "hook", hook)] {
+    for (n, name, ty) in [(43, "total", obj(&st, 25)), (45, "hook", hook), (46, "price", obj(&st, 31))] {
         let a = element(&mut st, PROPERTY, n, name, Some((gate, interface::OWNED_ATTRIBUTE)));
         st.set(a, typed_element::TYPE, Value::Ref(ty)).unwrap();
     }
     let r = of(&st, 1);
     let amount = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
     assert_eq!(type_of(&r, &[43]), Some(ResultType::Resolved(Target::Result(amount))));
+    assert_eq!(type_of(&r, &[46]), Some(ResultType::Resolved(Target::Authored(id(31)))));
     assert_eq!((type_of(&r, &[45]), r.header.status), (Some(unresolved(&[(45, 44)])), Status::NoViolations));
 }
 
