@@ -552,7 +552,7 @@ those the package owns, as its own or its merges' result, and those with an end 
 element record's source. The imports and merges its routes follow are provenance, not relationships.
 Each is a result keyed `Role::Relationship` by its metatype and the authored relationships it is made
 of: the merges' result of matching ones (two associations of one name) is one relationship with
-every source. Its ends, in its own order, are `End::Result` with the one element record their
+every source, its ends the receiving one's. Its ends, in its own order, are `End::Result` with the one element record their
 authored element is a source of, so an end at a merged element is the merge's result, or
 `End::Outside` with that element when no one record is. Every end a result: drawn. An end outside:
 the package's own is a generic read-only member, a `Record` among the elements under the same key

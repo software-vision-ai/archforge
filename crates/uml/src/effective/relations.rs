@@ -7,9 +7,10 @@
 //! classifier's generalizations and realizations, a nested package's imports and merges). The
 //! imports and merges the result's routes follow are its provenance, not relationships of it. The
 //! merges' result of matching relationships (by name and metatype) is one relationship made of them
-//! all, the receiving one first; any other is made of itself. Its ends are those of its first
-//! source, each the one element record its authored element is a source of, so an end at a merged
-//! element is the merge's result.
+//! all; any other is made of itself. Its ends are those of its first source, the receiving one
+//! (the lowest merged one when there is none), never the one whose UUID sorts first in its key, so
+//! a combined relationship keeps the receiving package's direction. Each end is the one element
+//! record its authored element is a source of, so an end at a merged element is the merge's result.
 //!
 //! Every end a record: a [`Relationship`], drawn. An end outside, and the receiving package owns
 //! it: a generic read-only member (design, "Semantic resolution and rule coverage"), a [`Record`]
@@ -47,10 +48,12 @@ use crate::{
     package, package_import, package_merge, property, typed_element,
 };
 
-/// A relationship to resolve: its key; its names; whether the receiving package owns it; and, for
-/// a result of its merges, the graph's key and its origins.
+/// A relationship to resolve: its key; the authored relationship its ends are read from; its names;
+/// whether the receiving package owns it; and, for a result of its merges, the graph's key and its
+/// origins.
 struct Made {
     key: Arc<LocalKey>,
+    first: Uuid,
     names: Box<[Box<str>]>,
     owned: bool,
     merged: Option<(Arc<LocalKey>, Origins)>,
@@ -90,12 +93,13 @@ pub(super) fn relationships(
     let (mut made, mut seen) = (Vec::new(), BTreeSet::new());
     for (found, key) in merges.iter().flat_map(|graph| graph.matched.iter().zip(&graph.keys)) {
         let Some(graph) = key.as_ref().filter(|_| found.parent == Some(0) && conforms(store, found.metatype, RELATIONSHIP)) else { continue };
+        let Some(&first) = found.receiving.first().or(found.merged.first()) else { continue };
         budget.tick(1)?;
         let sources = found.receiving.iter().chain(&found.merged).copied();
         seen.extend(sources.clone());
         let origins = Origins { local: !found.receiving.is_empty(), imported: false, merged: !found.merged.is_empty() };
         let (key, names) = (Arc::new(LocalKey::new(Role::Relationship, found.metatype, None, sources)), found.name.iter().cloned().collect());
-        made.push(Made { key, names, owned: true, merged: Some((Arc::clone(graph), origins)) });
+        made.push(Made { key, first, names, owned: true, merged: Some((Arc::clone(graph), origins)) });
     }
     let owned = store.list(package, package::PACKAGED_ELEMENT)?.into_iter().filter_map(|v| v.as_ref()).map(|r| (r, true));
     let mut found: Vec<(Obj, bool)> = owned.collect();
@@ -110,13 +114,12 @@ pub(super) fn relationships(
         }
         budget.tick(1)?;
         let names = [name(store, r)?].into_iter().filter(|n| !n.is_empty()).collect();
-        made.push(Made { key: Arc::new(LocalKey::new(Role::Relationship, class, None, [uuid])), names, owned, merged: None });
+        made.push(Made { key: Arc::new(LocalKey::new(Role::Relationship, class, None, [uuid])), first: uuid, names, owned, merged: None });
     }
     made.sort_by(|a, b| a.key.cmp(&b.key));
     let mut members = Vec::new();
     for made in made {
-        let first = made.key.sources().first().and_then(|&first| store.by_uuid(first));
-        let Some(r) = first else { continue };
+        let Some(r) = store.by_uuid(made.first) else { continue };
         let ends = ends(store, r, made.key.metatype())?.map(|ends| {
             let at = |end: Uuid| records.get(&end).filter(|keys| keys.len() == 1).and_then(|keys| keys.first());
             ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>()

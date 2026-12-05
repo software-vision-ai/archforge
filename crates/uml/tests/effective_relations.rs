@@ -1,10 +1,11 @@
 //! Relationships of an effective result (AR-655, 398-F): a relationship into a merged element ends
 //! at the merge's result; the merges' result of two matching associations is one relationship with
-//! both sources, and a merge that brings only a relationship pages its route; the package's own
-//! dependency to an outside class is a generic read-only member with its sources; a relationship the package does not own with an end outside is listed on the record
-//! it touches and counted, with no record made for the outside end; an imported generalization and
-//! an import between nested packages are drawn by their routes, the package's own import being a
-//! route and no relationship; the same result in whatever order the relationships are stored.
+//! both sources and the receiving one's ends, and a merge that brings only a relationship pages its
+//! route; the package's own dependency to an outside class is a generic read-only member with its
+//! sources; a relationship the package does not own with an end outside is listed on the record it
+//! touches and counted, with no record made for the outside end; an imported generalization and an
+//! import between nested packages are drawn by their routes, the package's own import being a route
+//! and no relationship; the same result in whatever order the relationships are stored.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -175,6 +176,25 @@ fn a_combined_relationship_lists_both_sources() {
     assert_eq!(sources(&result, &holds.key), both);
     let paged = pages::sources(&result, 7, &holds.key, None, 100, &mut Budget::new()).unwrap();
     assert_eq!(paged.entries.iter().map(|r| r.route.clone()).collect::<Vec<_>>(), [vec![id(30)], vec![]]);
+}
+
+/// R owns A and C and a dependency uses from C to A (30); P1 owns its own A and C and a dependency
+/// uses the other way, from A to C (12), whose UUID sorts first; R merges P1 (40). The two are one
+/// relationship, whose ends are the receiving one's: from C to A.
+#[test]
+fn a_combined_relationship_takes_the_receiving_ones_ends() {
+    let mut st = store();
+    let (r, p1) = (package_in(&mut st, 1, "R", None), package_in(&mut st, 2, "P1", None));
+    let (pa, pc) = (class_in(&mut st, 10, "A", p1), class_in(&mut st, 11, "C", p1));
+    dependency(&mut st, 12, "uses", p1, (pa, pc));
+    let (ra, rc) = (class_in(&mut st, 20, "A", r), class_in(&mut st, 21, "C", r));
+    dependency(&mut st, 30, "uses", r, (rc, ra));
+    merge(&mut st, 40, r, p1);
+    let result = of(&st, 1);
+    let [uses] = result.relationships.as_slice() else { panic!("one combined dependency: {:?}", result.relationships) };
+    assert_eq!(*uses.key, LocalKey::new(Role::Relationship, DEPENDENCY, None, [id(12), id(30)]));
+    let (a, c) = (element_key(&result, &[10, 20]), element_key(&result, &[11, 21]));
+    assert_eq!(&*uses.ends, &[End::Result(c), End::Result(a)][..], "from C to A, as R has it");
 }
 
 /// R owns A and B and merges P1 (30), which holds nothing but a dependency from R's A to R's B (14):
