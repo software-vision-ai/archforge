@@ -7,8 +7,6 @@ come one at a time. Small, focused changes are the easiest to review.
 
 - For anything larger than a fix, open an issue first and say what you want to change and why, so
   the work fits the design before you spend time on it.
-- Read `AGENTS.md`: it holds the rules every change follows, whether a person or a coding agent
-  writes it.
 - Taking part means agreeing to the code of conduct, `CODE_OF_CONDUCT.md`.
 
 ## Making a change
@@ -35,9 +33,8 @@ Pull requests get AI review in two tiers:
   pull request. Pull requests from forks get no PR-Agent review, neither when they open nor on a
   `/review` comment.
 - **CodeRabbit** reviews only pull requests labelled `deep-review`, once (`.coderabbit.yaml`).
-  `AGENTS.md` says which changes take the label. Later pushes are reviewed when someone comments
-  `@coderabbitai review`. That comment is also the way to start a review if adding the label to
-  an open pull request does not start one.
+  Later pushes are reviewed when someone comments `@coderabbitai review`. That comment is also the
+  way to start a review if adding the label to an open pull request does not start one.
 
 ## The Rust version
 

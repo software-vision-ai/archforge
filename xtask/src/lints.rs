@@ -1,6 +1,6 @@
 //! The lints check (AR-775): every workspace member takes the workspace's lints.
 //!
-//! The never-crash deny list (`AGENTS.md`) lives in `[workspace.lints.clippy]` of the root
+//! The never-crash deny list lives in `[workspace.lints.clippy]` of the root
 //! `Cargo.toml`, and reaches a crate only when its own manifest says so. Without it, clippy passes
 //! `unwrap()` in a member's production code, so the lint step runs this check before clippy.
 //!
@@ -64,8 +64,7 @@ fn line_at(text: &str, offset: usize) -> usize {
 
 /// The refusal for the manifest at `path` (relative to the workspace root).
 fn refusal(path: &Path, gap: &Gap) -> String {
-    let why =
-        "the workspace lints hold the never-crash deny list (AGENTS.md), and without them clippy passes `unwrap()` in a crate's production code";
+    let why = "the workspace lints hold the never-crash deny list, and without them clippy passes `unwrap()` in a crate's production code";
     match gap {
         Gap::Missing => format!("{}: takes none of the workspace's lints; add {WANTED}: {why}", path.display()),
         Gap::Other { line } => {

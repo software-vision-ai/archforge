@@ -19,7 +19,6 @@ mod resize;
 mod screens;
 mod shell_io;
 mod shot;
-mod skills;
 mod stats;
 mod util;
 mod version;
@@ -36,7 +35,6 @@ const USAGE: &str = "usage: cargo xtask <verb>
   layers             the layer check
   wasm               the portable-target check
   assets [--check]   the attribution check; regenerates ATTRIBUTION.md unless --check
-  skills             the skills check: the routing tables and every file, verb and skill they name
   generate [name] [--docs]  regenerate a metamodel crate's code from its XMI (all when no name)
   generated          the check that the generated code is what the XMI gives
   kinds              the check that a diagram kind is written out only as its crate's constant
@@ -77,7 +75,6 @@ fn steps() -> Vec<Step> {
         ),
         ("test", cargo_step(&["test", "--locked", "--workspace"])),
         ("assets", Box::new(|| assets::run(true))),
-        ("skills", Box::new(skills::run)),
         ("layers", Box::new(layers::run)),
         ("portable", Box::new(wasm::run)),
         ("generated", Box::new(generate::check)),
@@ -149,7 +146,6 @@ fn main() {
         Some("layers") => layers::run(),
         Some("wasm") => wasm::run(),
         Some("assets") => assets::run(check),
-        Some("skills") => skills::run(),
         Some("generate") => generate::run(rest),
         Some("generated") => generate::check(),
         Some("kinds") => kind_literals::run(),

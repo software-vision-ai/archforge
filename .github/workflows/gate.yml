@@ -1,7 +1,7 @@
 # Gate: `cargo xtask ci`, the repository's whole gate, on every pull request into main and on every
 # push to main, so a change merges on a green run GitHub made, not on a run on someone's machine.
 #
-# The run is the gate a contributor runs (CONTRIBUTING.md): format, lint, test, assets, skills,
+# The run is the gate a contributor runs (CONTRIBUTING.md): format, lint, test, assets,
 # layers, portable, generated and deny, all with the committed Cargo.lock (`--locked`), so a
 # manifest changed without its lock fails here as it does on a contributor's machine. Two of its
 # inputs come from outside the repository, as on a contributor's machine: the interface's fonts
