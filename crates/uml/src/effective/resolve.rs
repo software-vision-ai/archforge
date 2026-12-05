@@ -247,12 +247,17 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
 /// Gives every key `result` holds, its records' first, then their relationships', ends',
 /// contributions', carriers' and types', the allocation of the first equal key met: equal keys made
 /// apart (by two packages' merges, or by an import and a merge) are one allocation, as the result's
-/// account counts them, their parents too. Each key read spends a unit of `budget`.
+/// account counts them, their parents too. Each allocation is compared with the keys shared once,
+/// at its first reading, and given the same allocation at every later one. Each key read spends a
+/// unit of `budget`.
 fn share_keys(result: &mut EffectiveResult, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
     let mut shared = BTreeSet::new();
+    // Each allocation read, by its address, held so no other takes that address, and its share.
+    let mut read: BTreeMap<usize, (Arc<LocalKey>, Arc<LocalKey>)> = BTreeMap::new();
     let mut each = |key: &mut Arc<LocalKey>| -> Result<(), ResolveError> {
         budget.tick(1)?;
-        *key = share(&mut shared, key);
+        let (_, to) = read.entry(Arc::as_ptr(key).addr()).or_insert_with(|| (Arc::clone(key), share(&mut shared, key)));
+        *key = Arc::clone(to);
         Ok(())
     };
     for record in result.elements.iter_mut().chain(&mut result.members) {
