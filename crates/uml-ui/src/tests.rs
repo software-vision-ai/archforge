@@ -3679,7 +3679,7 @@ fn an_agents_request_while_a_version_shows_is_about_that_version() {
 }
 
 /// A failed request reads with the design's word for why: a limit reached, an import cycle with no
-/// stable answer, a cancel the resolver read; and with no call, the frames UML's hook is handed
+/// stable answer, a cancel the resolver read, a type reference to no element; and with no call, the frames UML's hook is handed
 /// fail one still pending at its deadline, by input time, as deadlineExceeded.
 #[test]
 fn an_agents_failed_request_reads_with_the_designs_word() {
@@ -3699,6 +3699,7 @@ fn an_agents_failed_request_reads_with_the_designs_word() {
         (Failure::Limit(LimitReached { resource: Resource::Work, attempted: 9, cap: 8 }), "resourceLimit"),
         (Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(Box::new([]))), "unresolvedNamespaceResolution"),
         (Failure::Resolve(ResolveError::Stopped(Stopped::Cancelled)), "cancelled"),
+        (Failure::Resolve(ResolveError::DanglingType(Box::new([]))), "invalidStoredModel"),
     ] {
         failures.lock().unwrap().push(failure);
         let n = agent_request(&mut tc, &egui, sales)["request"].clone();
@@ -3808,6 +3809,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
         names: [name.into()].into(),
         path: path.into(),
         origins: Origins { local: true, ..Origins::default() },
+        ty: None,
     };
     let order = Arc::new(LocalKey::new(Role::Element, archforge_uml::CLASS, None, [ordered(10)]));
     let member = |i: u64| Arc::new(LocalKey::new(Role::Member, archforge_uml::PROPERTY, Some(Arc::clone(&order)), [ordered(1000 + i)]));

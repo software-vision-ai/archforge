@@ -64,6 +64,7 @@ fn with_members(n: u64, mix: impl Fn(&mut Vec<u64>)) -> EffectiveResult {
             names: [format!("m{i}").into()].into(),
             path: path.into(),
             origins: Origins { local: true, ..Origins::default() },
+            ty: None,
         });
     }
     out
@@ -206,7 +207,13 @@ fn diamond(levels: u64) -> (EffectiveResult, Arc<LocalKey>) {
         let s = if route.is_some() { source(route, 9, level(levels), &u) } else { source(None, 10, id(100), "Model::Sales::Order::id") };
         r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source: s });
     }
-    r.members.push(Record { key: Arc::clone(&member), names: ["u".into()].into(), path: "Model::Sales::Order".into(), origins: Origins::default() });
+    r.members.push(Record {
+        key: Arc::clone(&member),
+        names: ["u".into()].into(),
+        path: "Model::Sales::Order".into(),
+        origins: Origins::default(),
+        ty: None,
+    });
     (r, member)
 }
 
@@ -272,7 +279,13 @@ fn routes_through_a_cycle_pass_no_package_twice() {
     let member = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(9)]));
     let source = SourceRef { source: id(9), package: t, inspected: context(1).inspected, route: Some(id(31)), path: "Model::T".into() };
     r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
-    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record {
+        key: Arc::clone(&member),
+        names: ["A".into()].into(),
+        path: "Model::Sales".into(),
+        origins: Origins::default(),
+        ty: None,
+    });
     let page = pages::sources(&r, 7, &member, None, 100, &mut Budget::new()).unwrap();
     let routes: Vec<Vec<Uuid>> = page.entries.into_iter().map(|e| e.route).collect();
     assert_eq!(routes, [vec![id(31), id(32), id(35)], vec![id(31), id(34)]]);
@@ -296,7 +309,13 @@ fn a_route_past_the_depth_cap_is_cut_short() {
     let source =
         SourceRef { source: id(9), package: package(300), inspected: context(1).inspected, route: Some(id(9000)), path: "Model::Deep".into() };
     r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
-    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record {
+        key: Arc::clone(&member),
+        names: ["A".into()].into(),
+        path: "Model::Sales".into(),
+        origins: Origins::default(),
+        ty: None,
+    });
     let mut budget = Budget::new();
     let page = pages::sources(&r, 7, &member, None, 100, &mut budget).unwrap();
     assert_eq!((page.entries.len(), page.complete, page.next.map(|c| c.offset)), (0, false, Some(0)));
@@ -335,7 +354,13 @@ fn no_route_passes_the_receiving_package_again() {
         let source = SourceRef { source: id(9), package: c, inspected: context(1).inspected, route: Some(route), path: "Model::C".into() };
         r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
     }
-    r.elements.push(Record { key: Arc::clone(&member), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record {
+        key: Arc::clone(&member),
+        names: ["A".into()].into(),
+        path: "Model::Sales".into(),
+        origins: Origins::default(),
+        ty: None,
+    });
     let routes = |r: &EffectiveResult| {
         let mut budget = Budget::new();
         let page = pages::sources(r, 7, &member, None, 100, &mut budget).unwrap();
@@ -360,7 +385,7 @@ fn a_merge_edge_in_two_carrier_lists_is_one_edge() {
     let source = SourceRef { source: id(9), package: p1, inspected: context(1).inspected, route: Some(id(41)), path: "Model::P1::A".into() };
     r.provenance.contributions.push(Contribution { result: Arc::clone(&a), source });
     r.provenance.carriers.push(Carriers { result: Arc::clone(&a), imports: [].into(), merges: [Arc::from([0, 1]), Arc::from([1])].into() });
-    r.elements.push(Record { key: Arc::clone(&a), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default() });
+    r.elements.push(Record { key: Arc::clone(&a), names: ["A".into()].into(), path: "Model::Sales".into(), origins: Origins::default(), ty: None });
     let page = pages::sources(&r, 7, &a, None, 100, &mut Budget::new()).unwrap();
     assert_eq!(page.entries.into_iter().map(|e| e.route).collect::<Vec<_>>(), [vec![id(41), id(30)]]);
     assert_eq!((page.total, page.complete), (1, true));

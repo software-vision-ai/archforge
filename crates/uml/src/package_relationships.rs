@@ -415,7 +415,7 @@ pub const MERGE_PAGE: usize = PAGE_MAX;
 pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) -> Result<Checked, CommandError> {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::StoredModel, at.into(), &mut budget);
-    let checked = crate::merge::check(store, receiving, &mut evaluation).and_then(|()| Ok(evaluation.finish()?));
+    let checked = crate::merge::check(store, receiving, &mut evaluation).and_then(|_| Ok(evaluation.finish()?));
     let mut checked = match checked {
         Ok(checked) => checked,
         Err(MatchingError::Failed(Failed::Limit(limit))) => return Err(resource_limit(key, limit)),

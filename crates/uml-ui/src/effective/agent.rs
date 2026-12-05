@@ -11,8 +11,9 @@
 //! session generation) is refused as `expiredResult`. A failure reads with the design's word for
 //! it: `resourceLimit`, `deadlineExceeded`, `cancelled`, `unresolvedNamespaceResolution`,
 //! `invalidStoredModel` (a request on a model invalid as stored, failed at once with nothing run,
-//! as the view's request is: [`super::request`]) or `expiredResult` (the project came to show
-//! another state than the request was made for).
+//! as the view's request is: [`super::request`]; or a type reference to no element in what the
+//! result would hold) or `expiredResult` (the project came to show another state than the request
+//! was made for).
 //!
 //! A ready request's members, findings and sources are read a page at a time (398-K2), with the
 //! cursors of `archforge_uml::effective::pages` (398-G), from its result as the project's cache
@@ -22,7 +23,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use archforge_engine::{CommandError, Reason, ResourceLimit};
+use archforge_engine::{CommandError, InvalidStoredModel, MergeViolation, Reason, ResourceLimit};
 use archforge_mof::{Store, TypeRef, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::notation_ui::Agent;
@@ -337,6 +338,15 @@ fn failed(failure: &Failure) -> (Option<Reason>, String) {
         Failure::Resolve(ResolveError::Store(why)) => (None, format!("the model copied for the request could not be read: {why}")),
         Failure::Resolve(ResolveError::Unknown(id)) => {
             (None, format!("the merges in the model copied for the request name an element {id} it does not hold"))
+        }
+        Failure::Resolve(ResolveError::DanglingType(found)) => {
+            let first = found.first().and_then(|f| f.paths.first()).map_or("", |path| &**path);
+            let said = format!(
+                "{} typed elements of the model copied for the request refer to a type it does not hold, the first {first} (merge.integrity.dangling-type), so it has no effective contents; give each a type that exists, or none",
+                found.len()
+            );
+            let violations = found.iter().take(InvalidStoredModel::KEPT).map(|f| MergeViolation { rule: f.rule, route: f.paths.clone(), omitted: 0 });
+            (Some(Reason::InvalidStoredModel(Box::new(InvalidStoredModel { violations: violations.collect(), total: found.len() }))), said)
         }
         Failure::DeadlineExceeded => (
             Some(Reason::DeadlineExceeded),

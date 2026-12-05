@@ -143,7 +143,7 @@ pub(super) fn relationships(
         }
         match ends {
             Some(ends) if !member => result.relationships.push(Relationship { key: made.key, ends, origins }),
-            _ => members.push(Record { key: made.key, names: made.names, path: result.header.path.clone(), origins }),
+            _ => members.push(Record { key: made.key, names: made.names, path: result.header.path.clone(), origins, ty: None }),
         }
     }
     result.elements.extend(members);
