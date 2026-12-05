@@ -28,7 +28,8 @@
 //! result is an association, and their dangling type failing the result, the receiving package
 //! owning a merged association or not; a unit spent for each association end read; a type two
 //! packages' merges make pointing to its record's own key; two packages' copies of one element
-//! never joined in an importer.
+//! never joined in an importer; an imported class nesting an association with a dangling end type
+//! resolving, since the relationships read are never what a record nests.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1291,4 +1292,35 @@ fn merged_associations_fail_with_every_dangling_type_their_check_found() {
     subjects.sort();
     assert_eq!(subjects, [id(62), id(82)]);
     assert_eq!(resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(expected)));
+}
+
+/// Lib (3) holds Money (31) and Holder (90), which nests the association nest (91) from Money to
+/// Gone (57), which is gone. Y (6) element-imports Holder (95): the relationships Y reads are those
+/// at Holder or held by it as a relationship, never what it nests, so Y holds Holder, reads no nest
+/// and resolves. Lib, whose Money nest's end is typed by, reads nest and fails on its dangling type.
+#[test]
+fn an_imported_class_nesting_an_association_with_a_dangling_end_type_resolves() {
+    let mut st = store();
+    let [lib, y] = [(3, "Lib"), (6, "Y")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let holder = class_in(&mut st, 90, "Holder", lib, &[]);
+    let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+    let nest = element(&mut st, ASSOCIATION, 91, "nest", Some((holder, class::NESTED_CLASSIFIER)));
+    for (k, end, ty) in [(92, "money", money), (93, "other", gone)] {
+        let end = element(&mut st, PROPERTY, k, end, Some((nest, association::OWNED_END)));
+        st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    }
+    element_import(&mut st, 95, y, holder);
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+    let result = of(&st, 6);
+    assert_eq!(names(&result.elements), ["Holder"]);
+    assert_eq!((result.header.status, result.relationships.len(), result.findings.len()), (Status::NoViolations, 0, 0));
+    let found = Finding {
+        rule: "merge.integrity.dangling-type",
+        status: FindingStatus::Violation,
+        subjects: Box::new([id(93)]),
+        paths: Box::new(["Lib::Holder::nest::other".into()]),
+        inspected: at(3).inspected,
+    };
+    assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }
