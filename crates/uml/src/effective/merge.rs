@@ -136,21 +136,28 @@ pub(super) fn dangling(uuid: Uuid, path: &str, inspected: &Inspected) -> Finding
     Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() }
 }
 
-/// Gives `result` the findings of `checks` after its own, each once by its key, a unit of `budget`
-/// each finding read, and the status all its findings make.
+/// Gives `result` the findings of `checks` after its own, each once by its key, and the status all
+/// its findings make, a unit of `budget` each finding read: its own and those of `checks` as they
+/// are gathered, then each again for the status.
 pub(super) fn conclude<'c>(
     result: &mut EffectiveResult,
     checks: impl Iterator<Item = &'c Checked>,
     budget: &mut Budget<'_>,
 ) -> Result<(), ResolveError> {
-    let mut seen: BTreeSet<_> = result.findings.iter().map(Finding::key).collect();
+    let mut seen = BTreeSet::new();
+    for own in &result.findings {
+        budget.tick(1)?;
+        seen.insert(own.key());
+    }
     for found in checks.flat_map(|checked| &checked.findings) {
         budget.tick(1)?;
         if seen.insert(found.key()) {
             result.findings.push(found.clone());
         }
     }
-    result.header.status = Outcome::of(Checking::StoredModel, &result.findings).status();
+    let status = Outcome::of(Checking::StoredModel, &result.findings).status();
+    budget.tick(u64::try_from(result.findings.len()).unwrap_or(u64::MAX))?;
+    result.header.status = status;
     Ok(())
 }
 

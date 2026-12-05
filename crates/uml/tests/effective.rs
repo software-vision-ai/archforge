@@ -12,7 +12,7 @@
 //! its attribute; two routes to one identity, one record with both; two distinct Orders both
 //! excluded, as findings; the same results in the reversed order, and a private import passing
 //! nothing on; a cycle that converges and one without a stable answer, which fails with no result;
-//! a cancel in the import pass; two aliases of one identity, both names of one record; a chain
+//! a cancel in the import pass, and one while the findings conclude; two aliases of one identity, both names of one record; a chain
 //! C→B→A whose sources page the whole route, and a diamond keeping each edge once; a source paging
 //! only the edges that carry it; a private import carrying nothing onward, a route back to the
 //! package resolved being none, and a budget unit for each contribution; an element import of a
@@ -29,7 +29,7 @@ use archforge_uml::effective::{
     Carriers, EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
 };
 use archforge_uml::findings::FindingStatus;
-use archforge_uml::limits::{Budget, LimitReached, Limits, MAX_DEPTH, Resource, Stopped};
+use archforge_uml::limits::{Budget, CANCEL_EVERY, LimitReached, Limits, MAX_DEPTH, Resource, Stopped};
 use archforge_uml::{
     ALONE, ASSOCIATION, ASSOCIATION_CLASS, CLASS, ELEMENT_IMPORT, INSTANCE_SPECIFICATION, PACKAGE, PACKAGE_IMPORT, PROPERTY, STRUCTURE_DIAGRAM,
     VisibilityKind, association, class, element_import, named_element, namespace, package, package_import, packageable_element, registry,
@@ -492,8 +492,9 @@ fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     // 23 units for the scope, the imports and the records with their carrier edges, then six for
     // the keys shared, of the two records, their contributions and their carriers, then each
     // finding a unit and each name in its paths one: Sales, A::Order, B::Order and the import
-    // Sales → A, seven, for each Order.
-    assert_eq!(budget.spent(), 23 + 6 + 2 * 8);
+    // Sales → A, seven, for each Order; concluding reads each finding twice, as the result's own
+    // and for its status, a unit each.
+    assert_eq!(budget.spent(), 23 + 6 + 2 * 8 + 2 * 2);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
     let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
     let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
@@ -553,6 +554,32 @@ fn a_cancel_in_the_import_pass_stops_the_request() {
     let mut budget = Budget::cancellable(&Limits::DESIGN, &idle);
     assert!(resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap().elements.is_empty());
     assert!(budget.spent() > 256, "the import pass reads past one cancel check: {}", budget.spent());
+    let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
+    assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
+}
+
+/// P imports Q1 (20) and Q2 (21), each owning twelve classes C0..C11: every one is excluded, 24
+/// findings of the imports and none of a merge. Every step before the findings conclude spends 255
+/// units, one short of a cancel check; concluding reads each finding twice, as the result's own and
+/// for its status, a unit each read, so a cancelled request stops there as cancelled.
+#[test]
+fn a_cancel_while_the_findings_conclude_stops_the_request() {
+    let mut st = store(10_000);
+    let (p, q1, q2) = (package_in(&mut st, 1, "P"), package_in(&mut st, 2, "Q1"), package_in(&mut st, 3, "Q2"));
+    for q in [q1, q2] {
+        for n in 0..12 {
+            element(&mut st, CLASS, None, &format!("C{n}"), q, package::PACKAGED_ELEMENT);
+        }
+    }
+    import(&mut st, 20, p, q1, true);
+    import(&mut st, 21, p, q2, true);
+    let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &idle);
+    let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
+    assert_eq!((result.elements.len(), result.findings.len()), (0, 24));
+    let concluding = 2 * 24;
+    assert_eq!(budget.spent(), 255 + concluding, "255 units before the findings conclude, then a unit for each finding read");
+    assert!(budget.spent() - concluding < CANCEL_EVERY);
     let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }

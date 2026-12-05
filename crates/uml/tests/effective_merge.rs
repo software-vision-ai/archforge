@@ -920,8 +920,9 @@ fn an_importer_holds_the_merges_types_and_their_findings() {
 }
 
 /// Resolving spends what the merges' check spends and a unit for each source an unresolved
-/// violation's type reads and each finding it takes: A's odd, of the unrelated Money and Gold, two
-/// sources and two findings, spends four more than odd of Money twice beyond what their checks do.
+/// violation's type reads and two for each finding it takes, one as it is taken and one for the
+/// status: A's odd, of the unrelated Money and Gold, two sources and two findings, spends six more
+/// than odd of Money twice beyond what their checks do.
 #[test]
 fn types_and_findings_spend_from_the_request() {
     let spent = |typed_as: &[(u8, u8, &str, u8)]| {
@@ -933,7 +934,7 @@ fn types_and_findings_spend_from_the_request() {
     };
     let (odd, odd_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 32)]);
     let (same, same_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 31)]);
-    assert_eq!(odd - same, odd_check - same_check + 2 + 2);
+    assert_eq!(odd - same, odd_check - same_check + 2 + 2 * 2);
 }
 
 /// R merges P (30) and imports S (31), which merges P too (32) and owns Extra; P holds a class with
