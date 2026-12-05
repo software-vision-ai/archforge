@@ -29,7 +29,8 @@
 //! owning a merged association or not; a unit spent for each association end read; a type two
 //! packages' merges make pointing to its record's own key; two packages' copies of one element
 //! never joined in an importer; an imported class nesting an association with a dangling end type
-//! resolving, since the relationships read are never what a record nests.
+//! resolving, since the relationships read are never what a record nests, and one whose live end
+//! is at no one record left out, failing nothing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1323,4 +1324,36 @@ fn an_imported_class_nesting_an_association_with_a_dangling_end_type_resolves() 
         inspected: at(3).inspected,
     };
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
+}
+
+/// Lib (6) holds tie, from P1's A to Gone (57), which is gone. R (5) element-imports P1's A as Base
+/// (40) and imports P2 (41), so A is a source of two records: tie's live end is at no one record,
+/// R leaves tie out, as it does one whose ends are all live, and resolves. Q (7) imports P2 (42)
+/// alone, so A is a source of P2's one A result: tie touches it, and Q fails on its dangling type.
+#[test]
+fn an_association_at_no_one_record_fails_nothing() {
+    let mut st = p1_p2_p3();
+    let (a, p2) = (obj(&st, 10), obj(&st, 2));
+    let [r, lib, q] = [(5, "R"), (6, "Lib"), (7, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let base = element_import(&mut st, 40, r, a);
+    st.set(base, element_import::ALIAS, Value::str("Base")).unwrap();
+    import(&mut st, 41, r, p2);
+    import(&mut st, 42, q, p2);
+    let gone = st.create_with_uuid(CLASS, id(57)).unwrap();
+    let tie = element(&mut st, ASSOCIATION, 60, "tie", Some((lib, package::PACKAGED_ELEMENT)));
+    for (k, end, ty) in [(61, "a", a), (62, "gone", gone)] {
+        let end = element(&mut st, PROPERTY, k, end, Some((tie, association::OWNED_END)));
+        st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    }
+    st.apply_delta(&Delta(vec![Op::Destroy { obj: gone, class: CLASS, uuid: id(57) }])).unwrap();
+    let result = of(&st, 5);
+    assert_eq!((result.header.status, result.relationships.len()), (Status::NoViolations, 0));
+    let found = Finding {
+        rule: "merge.integrity.dangling-type",
+        status: FindingStatus::Violation,
+        subjects: Box::new([id(62)]),
+        paths: Box::new(["Lib::tie::gone".into()]),
+        inspected: at(7).inspected,
+    };
+    assert_eq!(resolve(&st, &at(7), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }
