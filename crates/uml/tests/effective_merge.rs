@@ -6,9 +6,10 @@
 //! every insertion order; the merge diamond's shared element one record with a contribution by each
 //! route, its sources paging those routes, and one contribution for an importer of the diamond; a
 //! merged interface's operation merged and a merged dependency left out; a receiving ElementImport
-//! kept, its target not merged; the paths those of the store resolved after a live rename; a merged
-//! source paging only the routes it came by, never past a merge edge on an import, its page
-//! charged; a merge of nothing bringing nothing; a merged nested package one record; an element
+//! kept, its target not merged; the paths those of the store resolved after a live rename; an
+//! element and a merged copy of it, and two packages' results of one first source, colliding; an
+//! unsettled merged result named by its package; an unmerged result of a merging package carried
+//! by its import; a merge of nothing bringing nothing; a merged nested package one record; an element
 //! import of a merging package importing the package; results sharing a source never mixing their
 //! routes; a cancel during the merge part stopping the request.
 
@@ -259,11 +260,15 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(50)), "U::A::u"), (id(41), id(4), Some(id(51)), "U::A::u")]);
     assert_eq!(routes(&result, shared), [vec![id(50), id(52)], vec![id(51), id(53)]]);
     assert!(result.provenance.routes.iter().all(|edge| edge.kind == RouteKind::Merge));
-    // A's three merged sources each carried by the four merge edges: 12 read, then two counted
+    // Resolving charges the list of R's four merge edges once, with the rest of the work.
+    let mut built = Budget::new();
+    resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
+    assert_eq!(built.spent(), 61);
+    // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
     // (52, 53) and two walked.
     let mut budget = Budget::new();
     pages::sources(&result, 7, &shared.key, None, 100, &mut budget).unwrap();
-    assert_eq!(budget.spent(), 16);
+    assert_eq!(budget.spent(), 8);
 }
 
 /// R imports Q::X by an element import (60) and merges P (61), which holds Y: X stays an imported
@@ -299,12 +304,12 @@ fn the_paths_are_those_of_the_store_resolved_after_a_live_rename() {
     assert_eq!(of(&snapshot, 2), before);
 }
 
-/// R imports P2 (40) and H (41); P2 merges P1 (42) and H (43), which holds Z, so both merges carry
-/// P2's results; H imports P1 (44); P1 holds A. A reaches R by P2's merge of P1 and by H's import,
-/// one record: each source pages only the route it came by, never on from a merge edge through an
-/// import (P2→H→P1), which brings nothing a merge carries.
+/// R imports P2 (40) and H (41); P2 merges P1 (42) and H (43), which holds Z; H imports P1 (44);
+/// P1 holds A. A reaches R as P1's A by H and as P2's own copy of it by P2, and Z as H's and as
+/// P2's copy: two elements of one name each, so R excludes all four, each finding naming the
+/// source and, for P2's copy, P2.
 #[test]
-fn a_merged_source_pages_only_the_routes_it_came_by() {
+fn an_element_and_a_merged_copy_of_it_are_two_elements() {
     let mut st = store();
     let [r, p2, h, p1] = [(1, "R"), (2, "P2"), (3, "H"), (4, "P1")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
     class_in(&mut st, 10, "A", p1, &[]);
@@ -315,11 +320,32 @@ fn a_merged_source_pages_only_the_routes_it_came_by() {
     merge(&mut st, 43, p2, h);
     import(&mut st, 44, h, p1);
     let result = of(&st, 1);
-    assert_eq!(names(&result.elements), ["A", "Z"]);
-    let a = &result.elements[0];
-    assert_eq!(a.origins, origins(false, true, true));
-    assert_eq!(sources(&result, a), [(id(10), id(4), Some(id(41)), "P1::A"), (id(10), id(4), Some(id(40)), "P1::A")]);
-    assert_eq!(routes(&result, a), [vec![id(40), id(42)], vec![id(41), id(44)]]);
+    assert_eq!(names(&result.elements), Vec::<String>::new());
+    let found: Vec<_> = result.findings.iter().map(|f| (f.rule, f.names(id(10)), f.names(id(12)), f.names(id(2)))).collect();
+    let (a, z) = (("ns.members-distinguishable", true, false, true), ("ns.members-distinguishable", false, true, true));
+    assert_eq!(found, [a, a, z, z]);
+}
+
+/// R imports P2 (40) and P3 (41); P2 merges P1 (30), P3 merges P1 (31) and P5 (32), and neither
+/// owns an A: each makes an A of its own from P1's, two elements of one name, so R excludes both,
+/// each finding naming P1's A and both packages, and has no record of either.
+#[test]
+fn two_packages_results_of_one_first_source_collide() {
+    let mut st = store();
+    let [r, p1, p2, p3, p5] = [(1, "R"), (2, "P1"), (3, "P2"), (4, "P3"), (5, "P5")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 10, "A", p1, &[(11, "a")]);
+    class_in(&mut st, 50, "A", p5, &[(51, "e")]);
+    merge(&mut st, 30, p2, p1);
+    merge(&mut st, 31, p3, p1);
+    merge(&mut st, 32, p3, p5);
+    import(&mut st, 40, r, p2);
+    import(&mut st, 41, r, p3);
+    let result = of(&st, 1);
+    assert_eq!((names(&result.elements), names(&result.members)), (Vec::<String>::new(), Vec::<String>::new()));
+    let found: Vec<_> = result.findings.iter().map(|f| (f.rule, f.names(id(10)), f.names(id(3)), f.names(id(4)))).collect();
+    assert_eq!(found, [("ns.members-distinguishable", true, true, true); 2]);
+    // R, P1's A, P2 that makes this A, P3 that makes the other, and the import it enters by.
+    assert_eq!(*result.findings[0].subjects, [id(1), id(10), id(3), id(4), id(40)]);
 }
 
 /// R owns nothing and merges P (30), whose 25 classes named A it matches in the merge part, a unit
@@ -511,4 +537,41 @@ fn two_records_sharing_a_source_each_page_their_own_routes() {
     assert_eq!(base.key.sources(), [id(10)]);
     assert_eq!(routes(&result, base), [vec![id(40)]]);
     assert_eq!(routes(&result, merged), [vec![id(41), id(30)], vec![id(41)]]);
+}
+
+/// R imports P2 (40), which merges P1 (30) and owns B, which no merge matches: B is P2's own
+/// result, carried by the import alone, so its page reads that one edge, never every edge of the
+/// result.
+#[test]
+fn an_unmerged_result_of_a_merging_package_is_carried_by_its_import() {
+    let mut st = store();
+    let [r, p1, p2] = [(1, "R"), (2, "P1"), (3, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 10, "A", p1, &[]);
+    class_in(&mut st, 20, "B", p2, &[]);
+    merge(&mut st, 30, p2, p1);
+    import(&mut st, 40, r, p2);
+    let result = of(&st, 1);
+    let b = result.elements.iter().find(|e| e.key.sources() == [id(20)]).unwrap();
+    assert_eq!(routes(&result, b), [vec![id(40)]]);
+    let mut budget = Budget::new();
+    pages::sources(&result, 7, &b.key, None, 100, &mut budget).unwrap();
+    assert_eq!(budget.spent(), 1, "the import read; it ends at P2 at once");
+}
+
+/// A imports Shared (20), which holds an Order, and B (21); B imports A (22) and D (23), which
+/// merges E (30) and makes an Order of its own from E's: the cycle has no stable answer, so D's
+/// Order is unresolved in A, its finding naming E's Order and D, which makes it.
+#[test]
+fn an_unsettled_merged_result_names_the_package_that_makes_it() {
+    let mut st = store();
+    let [a, b, shared, d, e] = [(1, "A"), (2, "B"), (3, "Shared"), (4, "D"), (6, "E")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    class_in(&mut st, 10, "Order", shared, &[]);
+    class_in(&mut st, 11, "Order", e, &[]);
+    merge(&mut st, 30, d, e);
+    for (n, from, to) in [(20, a, shared), (21, a, b), (22, b, a), (23, b, d)] {
+        import(&mut st, n, from, to);
+    }
+    let found = archforge_uml::import_findings::findings(&st, &Inspected::Working { history: 1, revision: 1 });
+    let in_a: Vec<_> = found.iter().filter(|f| f.subjects.first() == Some(&id(1)) && f.names(id(11))).map(|f| (f.rule, f.names(id(4)))).collect();
+    assert_eq!(in_a, [("ns.unresolved", true)]);
 }

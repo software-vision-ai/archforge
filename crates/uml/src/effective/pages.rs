@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use archforge_engine::Reason;
 use archforge_mof::Uuid;
 
-use super::{EffectiveResult, Inspected, LocalKey, Record, ResultContext, RouteEdge, RouteKind, SourceRef};
+use super::{EffectiveResult, Inspected, LocalKey, Record, ResultContext, RouteEdge, SourceRef};
 use crate::findings::Finding;
 use crate::limits::{Budget, depth};
 use crate::pages::{PAGE_MAX, open, seal};
@@ -210,9 +210,8 @@ pub struct SourceRoute<'a> {
 /// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
 /// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
 /// routes, however many routes come before; else the routes are walked. An imported or merged
-/// result, or a member of one, reads and follows only the edges that carry its root's sources
-/// ([`super::Provenance::carriers`]), a unit of `budget` each, and a route past a merge edge only
-/// merge edges, since a merge never brings what a package imports: no route it did not come by is
+/// result, or a member of one, reads and follows only the edges that carry its root result
+/// ([`super::Provenance::carriers`]), a unit of `budget` each, so no route it did not come by is
 /// listed. Each edge spends a unit of
 /// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
 /// The budget is one never cancelled (what `Budget::new` makes): a page reads no cancel flag.
@@ -229,12 +228,12 @@ pub fn sources<'a>(
     let offset = listing.start(cursor, size)?;
     let mut sources: Vec<&SourceRef> = result.provenance.contributions.iter().filter(|c| *c.result == *of).map(|c| &c.source).collect();
     sources.sort_by(|a, b| (&a.path, a.source, a.route, a.package, &a.inspected).cmp(&(&b.path, b.source, b.route, b.package, &b.inspected)));
-    // An imported or merged result, or a member of one, comes only by the edges that carry its root's sources.
-    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last().map_or(&[][..], LocalKey::sources);
+    // An imported or merged result, or a member of one, comes only by the edges that carry its root:
+    // the imports that bring it and the edges of the merges that make it.
+    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last();
     let carriers = &result.provenance.carriers;
-    let entry = |element: &Uuid| carriers.binary_search_by_key(element, |(e, _)| *e).ok().and_then(|at| carriers.get(at));
-    let found: Vec<&[usize]> = root.iter().filter_map(|element| entry(element).map(|(_, edges)| &**edges)).collect();
-    let carried = (!found.is_empty()).then(|| found.concat());
+    let entry = root.and_then(|root| carriers.binary_search_by(|c| (*c.result).cmp(root)).ok()).and_then(|at| carriers.get(at));
+    let carried: Option<Vec<usize>> = entry.map(|c| c.imports.iter().chain(c.merges.iter().flat_map(|edges| edges.iter())).copied().collect());
     // It reads just those edges, by their places, a unit each; any other result reads every edge.
     let read = carried.as_ref().map_or(Ok(()), |edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)));
     let mut graph: Vec<&RouteEdge> = match carried {
@@ -243,17 +242,12 @@ pub fn sources<'a>(
         None => result.provenance.routes.iter().collect(),
     };
     graph.sort_by_key(|edge| edge.relationship);
-    graph.dedup_by_key(|edge| edge.relationship);
-    let (mut out, mut merges): (BTreeMap<Uuid, Vec<&RouteEdge>>, BTreeMap<Uuid, Vec<&RouteEdge>>) = (BTreeMap::new(), BTreeMap::new());
+    let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
     for &edge in &graph {
         out.entry(edge.from).or_default().push(edge);
-        if edge.kind == RouteKind::Merge {
-            merges.entry(edge.from).or_default().push(edge);
-        }
     }
-    out.values_mut().chain(merges.values_mut()).for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
-    let found = Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 };
-    let mut walk = Walk { out: &out, merges: &merges, counts: HashMap::new(), budget, found };
+    out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
+    let mut walk = Walk { out: &out, counts: HashMap::new(), budget, found: Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 } };
     let complete = read.is_ok() && sources.into_iter().try_for_each(|source| walk.source(source, &graph)).is_ok();
     let Progress { routes: entries, seen: total, .. } = walk.found;
     if complete && offset > 0 && offset >= total {
@@ -294,18 +288,16 @@ impl<'a> Progress<'a> {
     }
 }
 
-/// A walk of the route graph: the edges out of each package, its merge edges alone, which a route
-/// follows once it has passed a merge edge, the routes counted from a package to a target, past a
-/// merge edge or not, kept for every source after, the budget and the page so far.
+/// A walk of the route graph: the edges out of each package, the routes counted from a package to
+/// a target, kept for every source after, the budget and the page so far.
 struct Walk<'g, 'a> {
     out: &'g BTreeMap<Uuid, Vec<&'a RouteEdge>>,
-    merges: &'g BTreeMap<Uuid, Vec<&'a RouteEdge>>,
-    counts: HashMap<(Uuid, Uuid, bool), usize>,
+    counts: HashMap<(Uuid, Uuid), usize>,
     budget: &'g mut Budget<'static>,
     found: Progress<'a>,
 }
 
-impl<'g, 'a> Walk<'g, 'a> {
+impl<'a> Walk<'_, 'a> {
     /// Passes every route of `source`, which enters by one of `routes`, sorted by relationship, or
     /// is the package's own: counted, and walked only as far as the page needs, or, past a cycle,
     /// all walked.
@@ -318,27 +310,26 @@ impl<'g, 'a> Walk<'g, 'a> {
         let Some(&edge) = routes.binary_search_by_key(&first, |edge| edge.relationship).ok().and_then(|at| routes.get(at)) else { return Ok(()) };
         // The receiving package the route leaves is on its way from the start: no route returns to it.
         let start = || HashSet::from([edge.from]);
-        let (on, path, merged) = (&mut start(), &mut vec![first], edge.kind == RouteKind::Merge);
-        match self.count((edge.to, merged), source.package, 1, on) {
+        let (on, path) = (&mut start(), &mut vec![first]);
+        match self.count(edge.to, source.package, 1, on) {
             Ok(n) => {
                 let seen = self.found.seen.saturating_add(n);
-                self.walk((edge.to, merged), (source, true), path, on)?;
+                self.walk(edge.to, (source, true), path, on)?;
                 self.found.seen = seen;
                 Ok(())
             }
-            Err(Uncounted::Cycle) => self.walk((edge.to, merged), (source, false), path, &mut start()),
+            Err(Uncounted::Cycle) => self.walk(edge.to, (source, false), path, &mut start()),
             Err(Uncounted::Cut) => Err(Cut),
         }
     }
 
-    /// The routes from `at` to `target` that pass no package twice, merge edges alone when
-    /// `merged`, past a merge edge, `level` packages down, `on` the packages on the way; refused
-    /// when a package is met again on its own way.
-    fn count(&mut self, (at, merged): (Uuid, bool), target: Uuid, level: u64, on: &mut HashSet<Uuid>) -> Result<usize, Uncounted> {
+    /// The routes from `at` to `target` that pass no package twice, `level` packages down, `on`
+    /// the packages on the way; refused when a package is met again on its own way.
+    fn count(&mut self, at: Uuid, target: Uuid, level: u64, on: &mut HashSet<Uuid>) -> Result<usize, Uncounted> {
         if at == target {
             return Ok(1);
         }
-        if let Some(n) = self.counts.get(&(at, target, merged)) {
+        if let Some(n) = self.counts.get(&(at, target)) {
             return Ok(*n);
         }
         depth(level).map_err(|_| Uncounted::Cut)?;
@@ -346,32 +337,19 @@ impl<'g, 'a> Walk<'g, 'a> {
             return Err(Uncounted::Cycle);
         }
         let mut n = 0usize;
-        for edge in self.edges(merged).get(&at).into_iter().flatten() {
+        for edge in self.out.get(&at).into_iter().flatten() {
             self.budget.spend(1).map_err(|_| Uncounted::Cut)?;
-            let next = (edge.to, edge.kind == RouteKind::Merge);
-            n = n.saturating_add(self.count(next, target, level.saturating_add(1), on)?);
+            n = n.saturating_add(self.count(edge.to, target, level.saturating_add(1), on)?);
         }
         on.remove(&at);
-        self.counts.insert((at, target, merged), n);
+        self.counts.insert((at, target), n);
         Ok(n)
     }
 
-    /// The edges out of each package a route follows: merge edges alone once `merged`.
-    fn edges(&self, merged: bool) -> &'g BTreeMap<Uuid, Vec<&'a RouteEdge>> {
-        if merged { self.merges } else { self.out }
-    }
-
-    /// Walks the routes of `source` on from `at`, along `path`, merge edges alone when `merged`,
-    /// passing no package on `on` again. When `counted`, a branch the page skips is skipped by its
-    /// count and the walk ends with the page full; else every route is passed, so the walk counts
-    /// them.
-    fn walk(
-        &mut self,
-        (at, merged): (Uuid, bool),
-        (source, counted): (&'a SourceRef, bool),
-        path: &mut Vec<Uuid>,
-        on: &mut HashSet<Uuid>,
-    ) -> Result<(), Cut> {
+    /// Walks the routes of `source` on from `at`, along `path`, passing no package on `on` again.
+    /// When `counted`, a branch the page skips is skipped by its count and the walk ends with the
+    /// page full; else every route is passed, so the walk counts them.
+    fn walk(&mut self, at: Uuid, (source, counted): (&'a SourceRef, bool), path: &mut Vec<Uuid>, on: &mut HashSet<Uuid>) -> Result<(), Cut> {
         if at == source.package {
             self.found.pass(source, path);
             return Ok(());
@@ -380,20 +358,19 @@ impl<'g, 'a> Walk<'g, 'a> {
         if !on.insert(at) {
             return Ok(());
         }
-        let out = self.edges(merged);
+        let out = self.out;
         for edge in out.get(&at).into_iter().flatten() {
             if counted && self.found.routes.len() == self.found.want {
                 break;
             }
             self.budget.spend(1).map_err(|_| Cut)?;
-            let next = (edge.to, edge.kind == RouteKind::Merge);
-            let known = if edge.to == source.package { Some(1) } else { self.counts.get(&(edge.to, source.package, next.1)).copied() };
+            let known = if edge.to == source.package { Some(1) } else { self.counts.get(&(edge.to, source.package)).copied() };
             if counted && let Some(n) = known.filter(|n| *n <= self.found.skip) {
                 self.found.skip -= n;
                 continue;
             }
             path.push(edge.relationship);
-            self.walk(next, (source, counted), path, on)?;
+            self.walk(edge.to, (source, counted), path, on)?;
             path.pop();
         }
         on.remove(&at);

@@ -34,9 +34,10 @@
 //! no result of, as an interface's, is read from the result's first source. The receiving package's
 //! ElementImports stay imports, their targets never merged. An imported element of a package that
 //! receives merges is that package's result, with its members, so an importer sees what the merges
-//! made of it, its merged sources by the import and then the merges. A root result's merged sources
-//! are carried by the merge edges, and by the import edges its record comes by, so their pages
-//! follow just those. A result met twice, imported and merged, is one record with both origins.
+//! made of it, its merged sources by the import and then the merges. A root record is carried by
+//! the import edges it comes by and the edges of the merges that make it, one list of those shared
+//! by every result of one package's merges, so its pages and its members' follow just those. A
+//! result met twice, imported and merged, is one record with both origins.
 //!
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
@@ -55,7 +56,8 @@ use std::sync::Arc;
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
 use super::{
-    Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge, SourceRef, Status,
+    Carriers, Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge, SourceRef,
+    Status,
 };
 use crate::import_findings::of_members;
 use crate::imports::{CandidatesError, Unresolved, members_reached};
@@ -123,11 +125,13 @@ impl From<MatchingError> for ResolveError {
 
 /// How the records under a holder enter the receiving package: their origins; one contribution
 /// for each import they enter by and package its routes end at, the package's own records by none,
-/// contributing once with no route; and, when the package holding them receives merges, those merges, by their place in the build,
+/// contributing once with no route; the places in the routes of the import edges that carry them;
+/// and, when the package holding them receives merges, those merges, by their place in the build,
 /// with how that package's own records enter.
 struct Entry {
     origins: Origins,
     sources: Arc<[(Option<Uuid>, Uuid)]>,
+    carrying: Arc<[usize]>,
     merges: Option<(usize, Arc<[(Option<Uuid>, Uuid)]>)>,
 }
 
@@ -147,7 +151,8 @@ struct Holder {
 }
 
 /// The merges one package receives: their contribution graph, each authored source's result by its
-/// place in it, the places of their edges in the result's routes once a merged source needs them,
+/// place in it, the places of their edges in the result's routes once a merged result needs them,
+/// one list its results' carriers share,
 /// the results recorded, and the holder of each recorded result whose members are the result's too.
 struct Merges {
     graph: Contributions,
@@ -159,8 +164,8 @@ struct Merges {
 
 /// A result being resolved over `store` for `ctx` under `limits`: its records so far, the
 /// namespaces still to be entered, the merges of each package read (none for one that receives
-/// none), each route edge's place by its relationship, the carrying edges of each element and each
-/// record's place by its key.
+/// none), each route edge's place by its relationship, the carrying edges of each root record and
+/// each record's place by its key.
 struct Build<'a> {
     store: &'a Store,
     ctx: &'a ResultContext,
@@ -170,7 +175,7 @@ struct Build<'a> {
     merges: Vec<Merges>,
     of_package: BTreeMap<Uuid, Option<usize>>,
     edges: BTreeMap<Uuid, usize>,
-    carriers: BTreeMap<Uuid, BTreeSet<usize>>,
+    carriers: BTreeMap<Arc<LocalKey>, (BTreeSet<usize>, Vec<Arc<[usize]>>)>,
     records: BTreeMap<Arc<LocalKey>, usize>,
 }
 
@@ -196,7 +201,7 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     let mut build = Build { store, ctx, limits, result, work, merges, of_package, edges, carriers, records };
     let (own, merges): (Arc<[_]>, _) = ([(None, ctx.package)].into(), build.merges_of(package, budget)?);
     let local = Origins { local: true, ..Origins::default() };
-    let entry = Arc::new(Entry { origins: local, sources: Arc::clone(&own), merges: merges.map(|m| (m, own)) });
+    let entry = Arc::new(Entry { origins: local, sources: Arc::clone(&own), carrying: Arc::new([]), merges: merges.map(|m| (m, own)) });
     let root = Holder { element: package, class: PACKAGE, key: None, path: path.clone(), from: path, level: 0, entry };
     if let Some(merges) = merges.and_then(|m| build.merges.get_mut(m)) {
         merges.open.insert(0, root.clone());
@@ -206,7 +211,8 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     build.import(package, budget)?;
     build.drain(budget)?;
     build.rest(budget)?;
-    let carriers = std::mem::take(&mut build.carriers).into_iter().map(|(element, at)| (element, at.into_iter().collect()));
+    let carriers = std::mem::take(&mut build.carriers).into_iter();
+    let carriers = carriers.map(|(result, (imports, merges))| Carriers { result, imports: imports.into_iter().collect(), merges: merges.into() });
     build.result.provenance.carriers = carriers.collect();
     Ok(build.result)
 }
@@ -249,6 +255,9 @@ impl Build<'_> {
             budget.tick(1)?;
             let source = SourceRef { source: uuid, package, inspected: self.ctx.inspected.clone(), route, path: path.clone() };
             self.result.provenance.contributions.push(Contribution { result: Arc::clone(&key), source });
+        }
+        if holder.key.is_none() && !entry.carrying.is_empty() {
+            self.carry(&key, &entry.carrying, None, budget)?;
         }
         self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins });
         if role != Role::Member {
@@ -315,27 +324,37 @@ impl Build<'_> {
     }
 
     /// The places in the result's routes of the edges of the merges `m`, added the first time.
-    fn merge_edges(&mut self, m: usize) -> Arc<[usize]> {
-        let Some(merges) = self.merges.get(m) else { return Arc::new([]) };
+    fn merge_edges(&mut self, m: usize, budget: &mut Budget<'_>) -> Result<Arc<[usize]>, ResolveError> {
+        let Some(merges) = self.merges.get(m) else { return Ok(Arc::new([])) };
         if let Some(edges) = &merges.edges {
-            return Arc::clone(edges);
+            return Ok(Arc::clone(edges));
         }
         let routes = merges.graph.provenance.routes.clone();
+        budget.tick(u64::try_from(routes.len()).unwrap_or(u64::MAX))?;
         let edges: Arc<[usize]> = routes.into_iter().map(|edge| self.route(edge)).collect();
         if let Some(merges) = self.merges.get_mut(m) {
             merges.edges = Some(Arc::clone(&edges));
         }
-        edges
+        Ok(edges)
+    }
+
+    /// Adds to the carriers of the root record `key` the import edges at `imports`, a unit of
+    /// `budget` each, and the merges' shared list `merges`: a package's merges make a result once.
+    fn carry(&mut self, key: &Arc<LocalKey>, imports: &[usize], merges: Option<Arc<[usize]>>, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
+        budget.tick(u64::try_from(imports.len()).unwrap_or(u64::MAX))?;
+        let (carried, lists) = self.carriers.entry(Arc::clone(key)).or_default();
+        carried.extend(imports);
+        lists.extend(merges);
+        Ok(())
     }
 
     /// Adds the record of the result `at` of the merges `m` under `holder`, with `names`, once:
     /// one contribution for each of the graph's to it and way the merges' package's own records
     /// enter, a unit of `budget` each, a merged one by its merge (after the holder's import) from
     /// the merged package its routes end at; Merged origin when one is merged, the holder's own or
-    /// imported origin when one is the package's own. A root's merged sources are carried by the
-    /// merges' edges; the import edges that bring the result carry its first source, which
-    /// `pages::sources` reads with them. An element is entered, its members read from
-    /// its first source, entering as that source does.
+    /// imported origin when one is the package's own. A root record is carried by the import edges
+    /// it comes by and, when merged, the merges' shared list of edges. An element is entered, its
+    /// members read from its first source, entering as that source does.
     fn merged(&mut self, (m, at): (usize, usize), holder: &Holder, names: Box<[Box<str>]>, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
         let store = self.store;
         let Some(merges) = self.merges.get_mut(m) else { return Ok(()) };
@@ -354,10 +373,6 @@ impl Build<'_> {
         for source in &mine {
             let by = source.route.is_some();
             (own, merged) = (own || !by, merged || by);
-            if by && key.parent().is_none() {
-                let edges = self.merge_edges(m);
-                self.carriers.entry(source.source).or_default().extend(edges.iter());
-            }
             for &(route, _) in base.iter() {
                 let source = SourceRef { route: route.or(source.route), ..source.clone() };
                 // Through an import, the merges a source comes by are one route on from it.
@@ -373,13 +388,17 @@ impl Build<'_> {
         }
         let contributions = added.into_iter().map(|source| Contribution { result: Arc::clone(&key), source });
         self.result.provenance.contributions.extend(contributions);
+        if key.parent().is_none() && (merged || !entry.carrying.is_empty()) {
+            let merges = if merged { Some(self.merge_edges(m, budget)?) } else { None };
+            self.carry(&key, &entry.carrying, merges, budget)?;
+        }
         let origins = Origins { local: entry.origins.local && own, imported: entry.origins.imported, merged };
         let role = role(store, holder.class, class);
         self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins });
         let Some(element) = first.and_then(|first| store.by_uuid(first)).filter(|_| role != Role::Member) else { return Ok(()) };
         let from = mine.iter().find(|s| Some(s.source) == first).map_or_else(|| holder.from.clone(), |s| s.path.clone());
         let origins = Origins { local: entry.origins.local && first_own, imported: entry.origins.imported, merged: !first_own };
-        let entry = Entry { origins, sources: walked.into(), merges: entry.merges.clone() };
+        let entry = Entry { origins, sources: walked.into(), carrying: Arc::clone(&entry.carrying), merges: entry.merges.clone() };
         let path = format!("{}::{}", holder.path, shown(store, element)?).into();
         let next = Holder { element, class, key: Some(key), path, from, level: 0, entry: Arc::new(entry) };
         if let Some(next) = self.enter(holder, next)?
@@ -430,7 +449,8 @@ impl Build<'_> {
         }
         self.result.findings = of_members(store, &self.ctx.inspected, package, &found, budget)?;
         let imported = Origins { imported: true, ..Origins::default() };
-        for (identity, reach) in &reached {
+        for (key, reach) in &reached {
+            let identity = &key.0;
             budget.tick(1)?;
             // An admitted identity was read from this store in this request.
             let Some(element) = store.by_uuid(*identity) else { continue };
@@ -438,11 +458,9 @@ impl Build<'_> {
             if conforms(store, class, RELATIONSHIP) && !conforms(store, class, CLASS) {
                 continue;
             }
-            // Each edge is a route edge once; the element keeps the places of those that carry it.
-            for route in reach.edges.iter() {
-                let place = self.route(route.edge());
-                self.carriers.entry(*identity).or_default().insert(place);
-            }
+            // Each edge is a route edge once; the element's records keep the places of those that
+            // carry it.
+            let carrying: Arc<[usize]> = reach.edges.iter().map(|route| self.route(route.edge())).collect();
             // A route ending at a package whose merges make a result of the element enters by those
             // merges, at that package's path; any other, one ending at a package that merges but
             // makes no result of it, or at the element itself, imported alone (a package included),
@@ -458,10 +476,10 @@ impl Build<'_> {
                 let path = owner.map_or(Ok(Box::default()), |owner| package_path(store, owner, budget))?;
                 let sources: Arc<[_]> = sources.into();
                 let merges = merges.map(|(m, _)| (m, Arc::clone(&sources)));
-                let entry = Arc::new(Entry { origins: imported, sources, merges });
+                let entry = Arc::new(Entry { origins: imported, sources, carrying: Arc::clone(&carrying), merges });
                 // Held by the receiving package, at the path of the element's owner.
                 let holder = Holder { element: package, class: PACKAGE, key: None, path: path.clone(), from: path, level: 0, entry };
-                self.add(&holder, (*identity, element, class), found.names_of_member(*identity).into(), budget)?;
+                self.add(&holder, (*identity, element, class), found.names_of(*key).into(), budget)?;
             }
         }
         Ok(())

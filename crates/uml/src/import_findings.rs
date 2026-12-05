@@ -135,24 +135,28 @@ fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingSta
 const EXCLUSION_RULES: [&str; 2] = ["ns.members-distinguishable", "ns.shadowing"];
 
 /// The findings of a candidate the namespace `ns` excludes, a rule and the objects it is about for
-/// each reason that keeps it out: the namespace, the candidate, the identities that keep it out and
-/// the imports it enters by.
+/// each reason that keeps it out: the namespace, the candidate (and the package whose merges make
+/// it, for a merged result), the identities that keep it out (a merged result by that package)
+/// and the imports it enters by.
 fn excluded(store: &Store, ns: Obj, x: &Excluded) -> Vec<(&'static str, Vec<Obj>)> {
     let routes = x.candidate.routes.iter().map(|r| r.relationship);
     let objs = |by: &[Uuid]| -> Vec<Obj> {
-        let named = std::iter::once(x.candidate.identity).chain(by.iter().copied()).chain(routes.clone());
+        // Another package's result of the same first source names it once.
+        let by = by.iter().copied().filter(|&u| u != x.candidate.identity);
+        let named = std::iter::once(x.candidate.identity).chain(x.candidate.made_by).chain(by).chain(routes.clone());
         std::iter::once(ns).chain(named.filter_map(|u| store.by_uuid(u))).collect()
     };
     let reasons = [(EXCLUSION_RULES[0], &*x.colliding), (EXCLUSION_RULES[1], &*x.shadowing)];
     reasons.into_iter().filter(|(_, by)| !by.is_empty()).map(|(rule, by)| (rule, objs(by))).collect()
 }
 
-/// What an unsettled candidate of the namespace `ns` is about: the namespace, the candidate, the
+/// What an unsettled candidate of the namespace `ns` is about: the namespace, the candidate (and
+/// the package whose merges make it, for a merged result), the
 /// packages of the cycles that leave it unsettled and the imports it may enter by. The imports
 /// tell apart two namespaces of one cycle, whose findings would otherwise name the same sources.
 fn unsettled(store: &Store, ns: Obj, u: &Unresolved) -> Vec<Obj> {
     let routes = u.candidate.routes.iter().map(|r| r.relationship);
-    let named = std::iter::once(u.candidate.identity).chain(u.cycles.iter().copied()).chain(routes);
+    let named = std::iter::once(u.candidate.identity).chain(u.candidate.made_by).chain(u.cycles.iter().copied()).chain(routes);
     std::iter::once(ns).chain(named.filter_map(|id| store.by_uuid(id))).collect()
 }
 
