@@ -1260,3 +1260,35 @@ fn two_packages_copies_of_one_element_never_join_in_an_importer() {
     ];
     assert_eq!(found, expected);
 }
+
+/// R (1) merges P (2) by 30. R's link and P's link, from Lib's Money, are one result, R's end to a
+/// gone class and P's to Port; P's tie, from Money to another gone class, is another. R holds both
+/// results and fails with every dangling type its merges' check found, R's end and P's, never only
+/// those of the first association read.
+#[test]
+fn merged_associations_fail_with_every_dangling_type_their_check_found() {
+    let mut st = store();
+    let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let money = class_in(&mut st, 31, "Money", lib, &[]);
+    let port = element(&mut st, INTERFACE, 35, "Port", Some((lib, package::PACKAGED_ELEMENT)));
+    let [gone, lost] = [57, 58].map(|n| st.create_with_uuid(CLASS, id(n)).unwrap());
+    for (n, package, name, other) in [(60, r, "link", gone), (70, p, "link", port), (80, p, "tie", lost)] {
+        let link = element(&mut st, ASSOCIATION, n, name, Some((package, package::PACKAGED_ELEMENT)));
+        for (k, end, ty) in [(n + 1, "money", money), (n + 2, "other", other)] {
+            let end = element(&mut st, PROPERTY, k, end, Some((link, association::OWNED_END)));
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+    }
+    merge(&mut st, 30, r, p);
+    let destroy = [(gone, 57), (lost, 58)].map(|(obj, n)| Op::Destroy { obj, class: CLASS, uuid: id(n) });
+    st.apply_delta(&Delta(destroy.to_vec())).unwrap();
+    let mut checked = Budget::new();
+    let mut evaluation = Evaluation::new(Checking::StoredModel, at(1).inspected, &mut checked);
+    check(&st, r, &mut evaluation).unwrap();
+    let all = evaluation.finish().unwrap().findings;
+    let expected: Box<[Finding]> = all.into_iter().filter(|f| f.rule == "merge.integrity.dangling-type").collect();
+    let mut subjects: Vec<_> = expected.iter().flat_map(|f| f.subjects.to_vec()).collect();
+    subjects.sort();
+    assert_eq!(subjects, [id(62), id(82)]);
+    assert_eq!(resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(expected)));
+}

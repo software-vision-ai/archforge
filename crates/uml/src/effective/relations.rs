@@ -22,7 +22,8 @@
 //! here) relates nothing to draw: the package's own is a generic member, any other is left out. A
 //! result of the package's merges is its own, whichever merged package owns its sources. An
 //! association with an end whose type is no element fails the result, the integrity error
-//! `merge.integrity.dangling-type` (398-E2), never read as an end with no type.
+//! `merge.integrity.dangling-type` (398-E2), never read as an end with no type: a merges' result
+//! with every one their check found in any of its sources, any other with its own.
 //!
 //! Each source contributes as it enters the result. A merges' result's sources contribute as the
 //! contribution graph has them, a merged one by each merge it enters by. Any other enters as what
@@ -127,7 +128,7 @@ pub(super) fn relationships(
     let (mut members, mut held) = (Vec::new(), false);
     for made in made {
         let Some(r) = store.by_uuid(made.first) else { continue };
-        if conforms(store, made.key.metatype(), ASSOCIATION) {
+        if made.merged.is_none() && conforms(store, made.key.metatype(), ASSOCIATION) {
             dangling_ends(store, r, &result.header.context.inspected, budget)?;
         }
         let ends = ends(store, r, made.key.metatype())?.map(|ends| {
