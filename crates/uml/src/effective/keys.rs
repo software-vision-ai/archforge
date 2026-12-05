@@ -10,7 +10,7 @@ use archforge_mof::{ClassId, Uuid};
 /// The version of the effective resolver: raised with every change to what it gives for the same
 /// model, so a result kept from an earlier resolver is never read as this one's (the design's cache
 /// key, "including resolver/schema version").
-pub const RESOLVER_VERSION: u32 = 2;
+pub const RESOLVER_VERSION: u32 = 3;
 
 /// The revision a result was resolved from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

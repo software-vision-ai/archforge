@@ -86,7 +86,8 @@ pub struct Relationship {
 /// An authored source: its UUID, package and revision, the import or merge it enters the receiving
 /// package by (none for the package's own), and its display path from the same snapshot. Its
 /// package is where its routes from that import or merge end: a package that owns it, reached by
-/// an element import the source itself, or, by merges, the merged package holding it at any depth.
+/// an element import the source itself (or the package that owns it, when that package's merges
+/// make a result of it), or, by merges, the merged package holding it at any depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
     pub source: Uuid,
@@ -111,6 +112,8 @@ pub enum RouteKind {
 }
 
 /// An authored import or merge relationship, from the importing or receiving package to its target.
+/// An element import whose element the merges of the package that owns it make a result of reaches
+/// that result, so its edge ends at that package and a route goes on from there by those merges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteEdge {
     pub relationship: Uuid,
