@@ -189,7 +189,7 @@ struct Build<'a> {
     of_package: BTreeMap<Uuid, Option<usize>>,
     edges: BTreeMap<Uuid, usize>,
     carriers: BTreeMap<Arc<LocalKey>, (BTreeSet<usize>, Vec<Arc<[usize]>>)>,
-    records: BTreeMap<Arc<LocalKey>, usize>,
+    records: BTreeMap<Arc<LocalKey>, (usize, bool)>,
 }
 
 /// The package `ctx` names, resolved over `store` at `ctx`'s revision: its own elements, the
@@ -280,7 +280,7 @@ impl Build<'_> {
         if holder.key.is_none() && !entry.carrying.is_empty() {
             self.carry(&key, &entry.carrying, None, budget)?;
         }
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty });
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, false);
         if role != Role::Member {
             self.enter(holder, Holder { element, class, key: Some(key), path: own, from: path, level: 0, entry: Arc::clone(entry) })?;
         }
@@ -300,22 +300,24 @@ impl Build<'_> {
         Ok(Some(next))
     }
 
-    /// Adds `record` as a member or an element by `role`, or, when the result holds a record under
-    /// its key already, as an element both imported and merged does, joins its origins to that one.
-    /// A joined record is the merge's result, so it has the merge's type and its key's allocation,
-    /// the one the merge's contributions and the types pointing to it share, whichever came first.
-    fn record(&mut self, role: Role, record: Record) {
+    /// Adds `record` as a member or an element by `role`, `made` when it is a result of merges, or,
+    /// when the result holds a record under its key already, as an element both imported and merged
+    /// does, joins its origins to that one. A joined record one of them is a result of merges is that
+    /// result, even one of the receiving package's own element alone, so it has the merges' type and
+    /// its key's allocation, the one their contributions and the types pointing to it share,
+    /// whichever came first.
+    fn record(&mut self, role: Role, record: Record, made: bool) {
         let list = if role == Role::Member { &mut self.result.members } else { &mut self.result.elements };
-        match self.records.get(&record.key).and_then(|&at| list.get_mut(at)) {
-            Some(held) => {
-                if record.origins.merged && !held.origins.merged {
-                    (held.key, held.ty) = (record.key, record.ty);
+        match self.records.get_mut(&record.key).and_then(|(at, by)| Some((list.get_mut(*at)?, by))) {
+            Some((held, by)) => {
+                if made && !*by {
+                    (held.key, held.ty, *by) = (record.key, record.ty, true);
                 }
                 let (to, from) = (&mut held.origins, record.origins);
                 (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);
             }
             None => {
-                self.records.insert(Arc::clone(&record.key), list.len());
+                self.records.insert(Arc::clone(&record.key), (list.len(), made));
                 list.push(record);
             }
         }
@@ -430,7 +432,7 @@ impl Build<'_> {
         }
         let origins = Origins { local: entry.origins.local && own, imported: entry.origins.imported, merged };
         let role = role(store, holder.class, class);
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins, ty });
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins, ty }, true);
         let Some(element) = first.and_then(|first| store.by_uuid(first)).filter(|_| role != Role::Member) else { return Ok(()) };
         let from = mine.iter().find(|s| Some(s.source) == first).map_or_else(|| holder.from.clone(), |s| s.path.clone());
         let origins = Origins { local: entry.origins.local && first_own, imported: entry.origins.imported, merged: !first_own };

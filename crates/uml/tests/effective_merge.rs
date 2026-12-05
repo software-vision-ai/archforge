@@ -975,3 +975,34 @@ fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     bare.members.iter_mut().filter(|m| m.key.sources() == [id(28)]).for_each(|m| m.ty = None);
     assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
 }
+
+/// R merges P (30) and owns Own, which nothing matches, so R's merges make a result of Own alone,
+/// as they do of each of R's own elements, whose attribute value, of P's Amount, has R's Amount
+/// result. Q imports R (50) and S (52), which element-imports Own as Mine (51): Q meets Own as R's
+/// result and as the authored element, under one key, so one record, Mine and Own. It is R's
+/// result, though no source of it comes by a merge, so value has R's Amount result, in either
+/// order of the imports, never the authored P::Amount.
+#[test]
+fn a_record_a_receiving_packages_own_result_joins_has_the_merges_type() {
+    let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
+    for r_first in [true, false] {
+        let mut st = typed(&[]);
+        let (r, p_amount) = (obj(&st, 1), obj(&st, 25));
+        let own = class_in(&mut st, 16, "Own", r, &[]);
+        let value = element(&mut st, PROPERTY, 17, "value", Some((own, class::OWNED_ATTRIBUTE)));
+        st.set(value, typed_element::TYPE, Value::Ref(p_amount)).unwrap();
+        let [q, s] = [(4, "Q"), (5, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+        element_import(&mut st, 51, s, own);
+        let Value::Ref(mine) = st.list(s, namespace::ELEMENT_IMPORT).unwrap()[0].clone() else { panic!("an element import") };
+        st.set(mine, element_import::ALIAS, Value::str("Mine")).unwrap();
+        let imports = if r_first { [(50, r), (52, s)] } else { [(52, s), (50, r)] };
+        for (n, imported) in imports {
+            import(&mut st, n, q, imported);
+        }
+        assert_eq!(type_of(&of(&st, 1), &[17]), Some(amount.clone()), "R's own result");
+        let q = of(&st, 4);
+        let own = q.elements.iter().find(|e| e.key.sources() == [id(16)]).unwrap();
+        assert_eq!((own.names.len(), own.origins), (2, origins(false, true, false)), "R first: {r_first}");
+        assert_eq!(type_of(&q, &[17]), Some(amount.clone()), "R first: {r_first}");
+    }
+}
