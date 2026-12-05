@@ -74,6 +74,11 @@ impl LocalKey {
         LocalKey { role, metatype, parent, sources: sources.into_boxed_slice() }
     }
 
+    /// The result's metatype.
+    pub fn metatype(&self) -> ClassId {
+        self.metatype
+    }
+
     /// The key of the result that holds this one; none for an element of the receiving package.
     pub fn parent(&self) -> Option<&Arc<LocalKey>> {
         self.parent.as_ref()
