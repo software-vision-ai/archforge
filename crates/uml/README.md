@@ -456,7 +456,7 @@ bindings stay as they were, and none is added to the new owner's diagram.
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`
 (the `ResultContext`, `Completeness`, `Status` and the package's display path), element and member
-`Record`s (each with the display path of its owner), `Relationship`s whose ends are keys, `Origins`
+`Record`s (each with the display path of its owner), `Relationship`s whose ends are `End`s (a record's key, or an element outside the result), `Origins`
 (local, imported, merged; not exclusive) and the `Provenance` graph: each `Contribution` of a
 `SourceRef` (authored UUID, originating package, `Inspected` revision, the import or merge it enters
 by, display path) and the `RouteEdge`s between packages, never an enumeration of paths. Every display
@@ -465,7 +465,7 @@ structural key of a result: role, metatype (`metatype()`), parent key and the so
 sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
-the resolver gives for the same model (2 since merged results, AR-651); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
+the resolver gives for the same model (3 since relationships, AR-655); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a
 command that edits the model. `counterpart` finds the one result of a newer result with an old key,
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
@@ -492,7 +492,7 @@ element the package owns, placed or not, as a local element record, and each ele
 (attributes, operations, literals) as member records under its key, a nested classifier as an
 element under its holder. A nested package is one record, never entered; the names around the
 package are not its members; relationships and an association's own ends are left to the
-relationship step, an association class kept as a class. Each record has one local contribution
+relationship step (AR-655), an association class kept as a class. Each record has one local contribution
 with no route, and every display path (the package's, each record's owner's, each source's own)
 is read from the same store. The walk is an iterative worklist in UUID order, an element entered
 past the depth limit fails as `Stopped::Limit`, and each element read and each level of the
@@ -545,6 +545,25 @@ receiving package sees the receiving package's result, at its path, by the impor
 So does an element import of the receiving package's element that its merges make a result of
 (AR-873): its route edge ends at the receiving package, so `sources` pages the import and then the merges.
 A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
+
+**A package's relationships** (AR-655, 398-F). Last, `resolve` adds the associations,
+generalizations, dependencies (realizations among them), imports and merges that touch the result:
+those the package owns, as its own or its merges' result, and those with an end at, or held by, an
+element record's source. The imports and merges its routes follow are provenance, not relationships.
+Each is a result keyed `Role::Relationship` by its metatype and the authored relationships it is made
+of: the merges' result of matching ones (two associations of one name) is one relationship with
+every source, its ends the receiving one's. Its ends, in its own order, are `End::Result` with the one element record their
+authored element is a source of, so an end at a merged element is the merge's result, or
+`End::Outside` with that element when no one record is. Every end a result: drawn. An end outside:
+the package's own is a generic read-only member, a `Record` among the elements under the same key
+(`LocalKey::metatype` names its kind), never a line nor only a count; any other stays a
+`Relationship`, not drawn, listed on the records it touches and counted, no record made for the
+outside end. Each source contributes as it enters: a merges' result as its contribution graph
+says, any other as what holds it does (the element record its owner is a source of, or the
+receiving package with no route, or another package by the routes of the records whose routes end
+there, a package none of whose records are in the result by no route and with no origin), and its
+origins follow those routes. Each reference to a record's source, each relationship, each level
+walked up and each contribution spends a unit; the relationships come in the order of their keys.
 
 **Control methods** (ADR 0006, 398-K1, 398-K2). `methods::METHODS` lists, beside the command table, the control methods
 UML answers through the shell's agent hook: `uml.package.effective.request {package, request?}`, `.status {request}` and

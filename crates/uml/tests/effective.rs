@@ -4,8 +4,8 @@
 //! around Sales, do not widen it; a nested package stays one record; the paths stay those of the
 //! snapshot after Sales is renamed in the live model; the model, its revision and its history are
 //! unchanged. Over stores built directly: nested classifiers at the depth cap and one past it;
-//! the budget at its cap and one below it, and a cancel; relationships and an association's own
-//! ends left out, an association class kept; the same result in whatever order elements are
+//! the budget at its cap and one below it, and a cancel; an association's own end no member, an
+//! association class kept; the same result in whatever order elements are
 //! stored; unnamed elements by their UUIDs in paths; a context naming no package.
 //!
 //! Imports (AR-650): an imported Shared::Money with its owner's path, Imported origin, its route and
@@ -309,11 +309,12 @@ fn the_budget_at_its_cap_and_a_cancel_are_reported() {
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
 
-/// An association and a non-namespace element in the package: the association and its own end are
-/// left to the relationships, the instance is an element with no members; an association class is
-/// an element with its attribute as a member, its own end left out.
+/// An association and a non-namespace element in the package: the association's own end is no
+/// member, and the association, whose end has no type to draw it to, is the package's generic member
+/// (398-F), keyed as a relationship; the instance is an element with no members; an association
+/// class is an element with its attribute as a member, its own end left out, and not a member twice.
 #[test]
-fn relationships_and_their_ends_are_left_out() {
+fn an_associations_own_end_is_no_member() {
     let mut st = store(3000);
     let p = package_in(&mut st, 1, "P");
     let link = element(&mut st, ASSOCIATION, Some(2), "", p, package::PACKAGED_ELEMENT);
@@ -323,7 +324,8 @@ fn relationships_and_their_ends_are_left_out() {
     element(&mut st, PROPERTY, Some(6), "since", held, class::OWNED_ATTRIBUTE);
     element(&mut st, PROPERTY, Some(7), "holder", held, association::OWNED_END);
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()).unwrap();
-    assert_eq!(names(&result.elements), ["anOrder", "Holding"]);
+    assert_eq!(names(&result.elements), ["anOrder", "Holding", ""]);
+    assert_eq!(*result.elements[2].key, LocalKey::new(Role::Relationship, ASSOCIATION, None, [id(2)]));
     assert_eq!(names(&result.members), ["since"]);
     assert_eq!(result.members[0].key.parent(), Some(&result.elements[1].key));
 }
@@ -406,8 +408,9 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
     // Sales's path; its import, Shared's two members and their two offers; each imported member's
     // one edge, the two members; Shared's path, Money's carrier edge and contribution, its attribute
-    // read and the attribute's contribution.
-    assert_eq!(budget.spent(), 15);
+    // read and the attribute's contribution; the one reference to Money, its attribute's, read for
+    // its relationships.
+    assert_eq!(budget.spent(), 16);
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(

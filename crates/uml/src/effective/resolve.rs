@@ -182,8 +182,9 @@ struct Build<'a> {
 
 /// The package `ctx` names, resolved over `store` at `ctx`'s revision: its own elements, the
 /// imported members it admits and the results of the merges it receives, with their members, each
-/// a record, and the imports' findings about the candidates it leaves out, under the depth limit of
-/// `limits`, every step spending from `budget`. A result is whole and not checked yet (398-E2).
+/// a record, the relationships that touch them (398-F), and the imports' findings about the
+/// candidates it leaves out, under the depth limit of `limits`, every step spending from `budget`.
+/// A result is whole and not checked yet (398-E2).
 pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut Budget<'_>) -> Result<EffectiveResult, ResolveError> {
     let found = store.by_uuid(ctx.package).filter(|&p| store.class_of(p).is_ok_and(|class| conforms(store, class, PACKAGE)));
     let package = found.ok_or(ResolveError::NoPackage(ctx.package))?;
@@ -215,6 +216,8 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     let carriers = std::mem::take(&mut build.carriers).into_iter();
     let carriers = carriers.map(|(result, (imports, merges))| Carriers { result, imports: imports.into_iter().collect(), merges: merges.into() });
     build.result.provenance.carriers = carriers.collect();
+    let merges = build.of_package.get(&ctx.package).copied().flatten().and_then(|m| build.merges.get(m)).map(|m| &m.graph);
+    super::relations::relationships(store, package, merges, &mut build.result, budget)?;
     Ok(build.result)
 }
 
@@ -529,7 +532,7 @@ fn left_out(store: &Store, element: Obj, class: ClassId) -> Result<bool, Invalid
 /// The display path of `package`, or of any namespace: the names of the namespaces above it and
 /// its own, outermost first, joined by `::`, one unit a level. The walk up ends: the store refuses
 /// an element that contains itself.
-fn package_path(store: &Store, package: Obj, budget: &mut Budget<'_>) -> Result<Box<str>, ResolveError> {
+pub(super) fn package_path(store: &Store, package: Obj, budget: &mut Budget<'_>) -> Result<Box<str>, ResolveError> {
     let (mut names, mut at) = (Vec::new(), Some(package));
     while let Some(element) = at {
         budget.tick(1)?;
@@ -541,8 +544,12 @@ fn package_path(store: &Store, package: Obj, budget: &mut Budget<'_>) -> Result<
     Ok(names.join("::").into())
 }
 
-/// The name of `element`, empty when it has none.
-fn name(store: &Store, element: Obj) -> Result<Box<str>, Invalid> {
+/// The name of `element`, empty when it has none or is no named element (an import, a
+/// generalization).
+pub(super) fn name(store: &Store, element: Obj) -> Result<Box<str>, Invalid> {
+    if !store.universe().has(store.class_of(element)?, named_element::NAME) {
+        return Ok(Box::default());
+    }
     Ok(match store.get(element, named_element::NAME)? {
         Value::Str(name) => Box::from(&*name),
         _ => Box::default(),

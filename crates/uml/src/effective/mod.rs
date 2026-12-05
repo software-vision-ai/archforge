@@ -5,6 +5,7 @@
 
 pub mod keys;
 pub mod pages;
+mod relations;
 pub mod resolve;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
@@ -75,12 +76,24 @@ pub struct Record {
     pub origins: Origins,
 }
 
-/// A relationship between results, its ends given as their keys.
+/// A relationship that touches the result (398-F), keyed by the authored relationships it is made
+/// of, its ends in its own order (client or specific first, an association's as its member ends).
+/// It is drawn when every end is a result; one with an end outside is not drawn and makes no card
+/// for that end, so it is listed on the results it does touch, and counted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relationship {
     pub key: Arc<LocalKey>,
-    pub ends: Box<[Arc<LocalKey>]>,
+    pub ends: Box<[End]>,
     pub origins: Origins,
+}
+
+/// Where a relationship's end is: the one element record its authored element is a source of, a
+/// merged one at the merge's result (the result-reference rewrites, AR-617), or, when no one record
+/// is, that authored element, outside the result.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum End {
+    Result(Arc<LocalKey>),
+    Outside(Uuid),
 }
 
 /// An authored source: its UUID, package and revision, the import or merge it enters the receiving
@@ -190,7 +203,11 @@ impl EffectiveResult {
             sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths, commit(&f.inspected)])
         });
         // A walk up from a key stops at the first allocation already counted, whose parents are too.
-        let (mut seen, mut keys, ends) = (HashSet::new(), 0usize, self.relationships.iter().flat_map(|r| &r.ends));
+        let ends = self.relationships.iter().flat_map(|r| &r.ends).filter_map(|end| match end {
+            End::Result(key) => Some(key),
+            End::Outside(_) => None,
+        });
+        let (mut seen, mut keys) = (HashSet::new(), 0usize);
         let carried = self.provenance.carriers.iter().map(|c| &c.result);
         for key in self.keys().chain(ends).chain(self.provenance.contributions.iter().map(|c| &c.result)).chain(carried) {
             let fresh = successors(Some(key), |&k| k.parent()).take_while(|k| seen.insert(Arc::as_ptr(*k)));

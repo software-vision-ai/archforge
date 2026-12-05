@@ -379,10 +379,11 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(50)), "U::A::u"), (id(41), id(4), Some(id(51)), "U::A::u")]);
     assert_eq!(routes(&result, shared), [vec![id(50), id(52)], vec![id(51), id(53)]]);
     assert!(result.provenance.routes.iter().all(|edge| edge.kind == RouteKind::Merge));
-    // Resolving charges the list of R's four merge edges once, with the rest of the work.
+    // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
+    // three references to A's sources, their attributes', read for its relationships.
     let mut built = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
-    assert_eq!(built.spent(), 61);
+    assert_eq!(built.spent(), 64);
     // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
     // (52, 53) and two walked.
     let mut budget = Budget::new();
