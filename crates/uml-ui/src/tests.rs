@@ -3723,8 +3723,9 @@ fn ordered(n: u64) -> Uuid {
 }
 
 /// A result of `context` to page: Order with 101 attributes, `m0` to `m100`, held in reverse, the
-/// source of each `ordered(1000 + i)`; findings about `B`, `A` and `A`; and `m0`'s source in Lib
-/// (`ordered(2)`), entered by the import `ordered(50)`.
+/// source of each `ordered(1000 + i)`; findings about `B`, `A` and `A`; `m0`'s source in Lib
+/// (`ordered(2)`), reached by the import `ordered(50)` and by `ordered(51)` to Mid (`ordered(3)`),
+/// which imports Lib by `ordered(52)`; and `m1`'s at the end of 300 merges, past the depth cap.
 fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{
         Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, Role, RouteEdge, RouteKind, SourceRef, Status,
@@ -3747,18 +3748,27 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
         paths: [path.into()].into(),
         inspected: context.inspected.clone(),
     };
-    let source = SourceRef {
-        source: ordered(1000),
-        package: ordered(2),
+    let source = |source, package, route, path: &str| SourceRef {
+        source: ordered(source),
+        package: ordered(package),
         inspected: context.inspected.clone(),
-        route: Some(ordered(50)),
-        path: "Lib::Order::m0".into(),
+        route: Some(ordered(route)),
+        path: path.into(),
     };
-    let provenance = Provenance {
-        contributions: vec![Contribution { result: member(0), source }],
-        routes: vec![RouteEdge { relationship: ordered(50), kind: RouteKind::Import, from: context.package, to: ordered(2) }],
-        carriers: Vec::new(),
-    };
+    let contributions = vec![
+        Contribution { result: member(0), source: source(1000, 2, 50, "Lib::Order::m0") },
+        Contribution { result: member(0), source: source(1000, 2, 51, "Lib::Order::m0") },
+        Contribution { result: member(1), source: source(1001, 5300, 9000, "Deep::Order::m1") },
+    ];
+    let edge = |relationship, kind, from, to| RouteEdge { relationship: ordered(relationship), kind, from, to };
+    let deep = |i: u64| if i == 0 { context.package } else { ordered(5000 + i) };
+    let mut routes = vec![
+        edge(50, RouteKind::Import, context.package, ordered(2)),
+        edge(51, RouteKind::Import, context.package, ordered(3)),
+        edge(52, RouteKind::Import, ordered(3), ordered(2)),
+    ];
+    routes.extend((0..300).map(|i| edge(9000 + i, RouteKind::Merge, deep(i), deep(i + 1))));
+    let provenance = Provenance { contributions, routes, carriers: Vec::new() };
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
     Ok(EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings })
@@ -3839,19 +3849,25 @@ fn an_agents_pages_are_the_results_pages() {
     assert_eq!((&findings["total"], paths(&findings)), (&json!(3), vec![json!("A"), json!("A")]));
     let rest = agent(&mut tc, &egui, EFFECTIVE_FINDINGS, json!({ "request": n, "cursor": findings["next_cursor"], "page_size": 2 })).unwrap();
     assert_eq!((&rest["offset"], paths(&rest)), (&json!(2), vec![json!("B")]));
-    let sources = agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": m0["pages"]["sources"], "page_size": 100 })).unwrap();
+    let sources = agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": m0["pages"]["sources"], "page_size": 1 })).unwrap();
     let token = tc.session.as_ref().unwrap().token();
-    let route = json!({
-        "source": ordered(1000).to_string(),
-        "package": ordered(2).to_string(),
-        "path": "Lib::Order::m0",
-        "inspected": { "history": token.history, "revision": token.revision },
-        "route": [ordered(50).to_string()],
-    });
-    assert_eq!((&sources["sources"], &sources["total"], &sources["complete"]), (&json!([route]), &json!(1), &json!(true)));
+    let route = |route: &[u64]| {
+        json!({
+            "source": ordered(1000).to_string(),
+            "package": ordered(2).to_string(),
+            "path": "Lib::Order::m0",
+            "inspected": { "history": token.history, "revision": token.revision },
+            "route": route.iter().map(|r| ordered(*r).to_string()).collect::<Vec<_>>(),
+        })
+    };
+    assert_eq!((&sources["sources"], &sources["total"], &sources["complete"]), (&json!([route(&[50])]), &json!(2), &json!(true)));
+    let rest = agent(&mut tc, &egui, EFFECTIVE_SOURCES, json!({ "request": n, "cursor": sources["next_cursor"], "page_size": 1 })).unwrap();
+    assert_eq!((&rest["offset"], &rest["sources"]), (&json!(1), &json!([route(&[51, 52])])), "by Mid");
+    assert!(rest.get("next_cursor").is_none(), "the last route");
     let m1 = json!({ "request": n, "cursor": first["members"][1]["pages"]["sources"], "page_size": 100 });
     let m1 = agent(&mut tc, &egui, EFFECTIVE_SOURCES, m1).unwrap();
-    assert_eq!((&m1["sources"], &m1["total"]), (&json!([]), &json!(0)), "m1 has no source recorded");
+    assert_eq!((&m1["sources"], &m1["complete"]), (&json!([]), &json!(false)), "300 merges deep, past the depth cap");
+    assert!(m1.get("next_cursor").is_none(), "no cursor that walks to the same cut again: {m1}");
     assert_eq!(history(&tc), before, "nothing changed");
 }
 
@@ -3903,8 +3919,9 @@ fn an_agents_pages_give_the_models_own_ids() {
 }
 
 /// A page of a result the project no longer keeps for what it shows is refused as expiredResult,
-/// never answered from another result (398-K2): a request replaced by a later one, its result
-/// evicted once four more are kept; a cursor of another request; a request resolved before an
+/// never answered from another result (398-K2): a request replaced by a later one; a cursor of
+/// another package's request, and an earlier request's for the same package, asked again from the
+/// cache; a request replaced whose result four more then evicted; a request resolved before an
 /// edit; one whose working revision an Undo and a Redo brought back, its result dropped; and one
 /// resolved for a version no longer shown. Asked again, the request pages.
 #[test]
@@ -3915,7 +3932,7 @@ fn an_agents_page_of_a_result_the_project_no_longer_keeps_is_expired() {
     let egui = egui::Context::default();
     let add =
         |tc: &mut TestContext, name: &str| Uuid::parse(run(tc, "uml.package.add", json!({ "name": name })).unwrap()["id"].as_str().unwrap()).unwrap();
-    let others: Vec<Uuid> = ["P1", "P2", "P3", "P4"].into_iter().map(|name| add(&mut tc, name)).collect();
+    let others: Vec<Uuid> = ["P1", "P2", "P3", "P4", "P5"].into_iter().map(|name| add(&mut tc, name)).collect();
     let ready = |tc: &mut TestContext, package: Uuid| {
         let n = agent_request(tc, &egui, package)["request"].clone();
         jobs.run_all();
@@ -3939,10 +3956,13 @@ fn an_agents_page_of_a_result_the_project_no_longer_keeps_is_expired() {
     );
     let later = ready(&mut tc, others[0]);
     expired(members(&mut tc, &first, &Value::Null), "replaced");
-    expired(members(&mut tc, &later, &next), "another request's cursor");
+    expired(members(&mut tc, &later, &next), "a cursor of another package's request");
+    let again = ready(&mut tc, sales);
+    assert!(uml(&tc).effective.cache().holds(&key), "asked again, from the cache");
+    expired(members(&mut tc, &again, &next), "an earlier request's cursor for the same package");
     others[1..].iter().for_each(|p| _ = ready(&mut tc, *p));
     assert!(!uml(&tc).effective.cache().holds(&key), "evicted");
-    expired(members(&mut tc, &first, &next), "evicted");
+    expired(members(&mut tc, &again, &Value::Null), "replaced, its result evicted");
     let n = ready(&mut tc, sales);
     members(&mut tc, &n, &Value::Null).unwrap();
     add(&mut tc, "Billing");

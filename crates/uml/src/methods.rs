@@ -74,7 +74,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: EFFECTIVE_SOURCES,
-        label: "A page of the routes by which each source contributes to one member of a ready request: each with the source's id, its package's id, its path, the revision it was read at and its route, the ids of the imports and merges from the receiving package to the source's package, in order. With the total, complete (false when the work's cap cut the routes short, so more may follow than counted), the offset, the page size and next_cursor while routes follow or may follow",
+        label: "A page of the routes by which each source contributes to one member of a ready request: each with the source's id, its package's id, its path, the revision it was read at and its route, the ids of the imports and merges from the receiving package to the source's package, in order. With the total, complete (false when a cap of the work cut the routes short, so more may follow than counted), the offset, the page size and next_cursor while routes follow or may follow; not complete with no next_cursor, a cap stopped the routes there, and asking again stops at the same place",
         params: page_params!(
             "cursor: string; a member's pages.sources as uml.package.effective.members gave it, or the next_cursor of an earlier page of its sources, passed back as it was given; one of another request or revision is refused as expiredResult, one of another list refused"
         ),

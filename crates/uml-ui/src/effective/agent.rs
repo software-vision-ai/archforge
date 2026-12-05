@@ -102,7 +102,9 @@ fn cancel(cx: &mut Ctx<'_>, params: &Value) -> Answer {
 /// `uml.package.effective.members`, `.findings` and `.sources`: the page of `list` of the result
 /// of the request under `request` ([`kept`]) at `cursor`, or the first, of at most `page_size`
 /// entries, as `archforge_uml::effective::pages` gives it ([`page_json`]). The sources are those
-/// of the result a sources cursor is of, by its place among the result's keys.
+/// of the result a sources cursor is of, by its place among the result's keys, each page walked
+/// within the whole work budget: a page a cap cut short with no route found gives no next cursor,
+/// which would only walk to the same cut again.
 fn page(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value, list: List) -> Answer {
     let (n, published) = kept(cx, egui, params)?;
     let store = cx.session.as_ref().ok_or_else(no_project)?.doc();
@@ -119,7 +121,11 @@ fn page(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value, list: List) -> A
         List::Sources => {
             let of = cursor.and_then(ResultCursor::read).and_then(|c| result.keys().nth(usize::try_from(c.subject).ok()?));
             let page = pages::sources(result, n, of.ok_or_else(|| refused(Refusal::ExpiredResult))?, cursor, size, &mut Budget::new());
-            Ok(page_json(n, "sources", page.map_err(refused)?, |route| source_json(&route)))
+            let mut page = page.map_err(refused)?;
+            if !page.complete && page.entries.is_empty() {
+                page.next = None;
+            }
+            Ok(page_json(n, "sources", page, |route| source_json(&route)))
         }
     }
 }

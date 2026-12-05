@@ -1030,8 +1030,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the handle `status` gave, or the `next_cursor` of the page before, passed back as it was given;
   without a cursor, members and findings start at the first page. A page gives the `request`, the
   `total`, the `offset`, the `page_size`, its entries under `members`, `findings` or `sources`, and
-  `next_cursor` while more follow. `complete` is false only when the work's cap cut a page of
-  sources short: more routes may follow than `total` counts, and `next_cursor` goes on. Pages are
+  `next_cursor` while more follow. `complete` is false only when a cap of the work (its 2,000,000
+  units, or 256 packages deep) cut a page of sources short: more routes may follow than `total`
+  counts. With a `next_cursor` the routes go on from there; without one, the cap stopped them
+  where they stand, and asking again stops at the same place. Pages are
   bound to what the result was worked out for: once the project no longer holds the request
   (replaced by a later one), shows another revision or version (an edit, an undo or a redo
   included), or no longer keeps its result, a page, and any cursor of it, is refused as
