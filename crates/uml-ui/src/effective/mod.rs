@@ -2,8 +2,8 @@
 //! background, one per open project in UML's state ([`worker`]), the results it published kept for
 //! the project ([`cache`]), the requests made to it through the narrow context, keyed by what
 //! the project shows: its working revision, or the commit of the version shown
-//! (`Ctx::shown_commit`), and the agents' requests, status and cancel through the shell's agent
-//! hook ([`agent`]).
+//! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), and the
+//! agents' requests, status and cancel through the shell's agent hook ([`agent`]).
 
 pub mod agent;
 pub mod cache;
@@ -15,6 +15,7 @@ use archforge_uml::effective::{Inspected, ResultContext};
 use archforge_uml::limits::Limits;
 
 use crate::uml_state::uml_mut;
+use worker::Failure;
 
 /// What the project shows now: its model root's UUID, and the version shown, by its commit, or
 /// else the session's working revision; none without a project or a model root.
@@ -31,11 +32,21 @@ pub fn shown(cx: &CtxRef<'_>) -> Option<(Uuid, Inspected)> {
 
 /// Asks UML's worker for the effective contents of `package` as the project shows them now,
 /// within the design's limits; gives the request's number, none without a project or without UML.
+/// While the session was opened on a model invalid as stored and the model still breaks those
+/// rules ([`worker::Worker::invalid_stored`], checked once for each state shown), the request fails
+/// at once as [`Failure::InvalidStoredModel`], naming what it breaks, and nothing runs (ADR 0006;
+/// design E14, "effective results unavailable"); once they are corrected, the next request runs.
 pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, package: Uuid) -> Option<u64> {
     let (project, inspected) = shown(&cx.cx_ref())?;
-    let store = cx.session.as_ref()?.doc();
+    let session = cx.session.as_ref()?;
+    let store = session.doc();
     let worker = &mut uml_mut(cx.notation_states)?.effective;
-    Some(worker.request(egui, ResultContext { project, inspected, package }, store, Limits::DESIGN))
+    let invalid = session.invalid().and_then(|_| worker.invalid_stored(&inspected, store));
+    let context = ResultContext { project, inspected, package };
+    Some(match invalid {
+        Some(why) => worker.refuse(context, Failure::InvalidStoredModel(why)),
+        None => worker.request(egui, context, store, Limits::DESIGN),
+    })
 }
 
 /// Has UML's worker publish what has finished for what the project shows now, and check the

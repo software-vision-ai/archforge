@@ -820,6 +820,41 @@ fn a_stored_cycle_of_merges_shows_the_invalid_model_banner_until_a_merge_is_remo
     }
 }
 
+/// 398-N (AR-676): on a project whose stored merges close a cycle, an agent's request for a
+/// package's effective contents through the control channel reads failed with invalidStoredModel
+/// at once, as UML's worker refuses it; removing one merge of the cycle through the channel, the
+/// correction the model allows, lets the next request run to its result on UML's worker.
+#[test]
+fn a_stored_cycle_of_merges_refuses_effective_requests_until_a_merge_is_removed() {
+    use serde_json::{Value, json};
+    let ([cycle, _, _], merge) = merge_projects();
+    let (mut h, _) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(cycle), ..commerce() }), None);
+    h.run();
+    let call = |h: &mut Harness<'static, Shell>, method: &str, params: Value| {
+        archforge_ui_egui::control::answer(h.state_mut(), method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
+    };
+    let (sales, back) = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let id = |o: archforge_mof::Obj| st.uuid(o).unwrap().to_string();
+        let of = |class| st.alive().filter(move |o| st.class_of(*o).ok() == Some(class));
+        let sales = of(archforge_uml::PACKAGE).find(|p| archforge_core::name_of(st, *p) == "Sales").map(id).unwrap();
+        (sales, of(archforge_uml::PACKAGE_MERGE).map(id).find(|m| *m != merge).unwrap())
+    };
+    let refused = call(&mut h, "uml.package.effective.request", json!({ "package": sales }));
+    assert_eq!((&refused["state"], &refused["reason"]), (&json!("failed"), &json!("invalidStoredModel")), "{refused}");
+    call(&mut h, "engine.execute", json!({ "command": "element.remove", "params": { "ids": [back] } }));
+    let mut status = call(&mut h, "uml.package.effective.request", json!({ "package": sales }));
+    let request = status["request"].clone();
+    for _ in 0..2000 {
+        if status["state"] != "pending" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        status = call(&mut h, "uml.package.effective.status", json!({ "request": request }));
+    }
+    assert_eq!(status["state"], "ready", "{status}");
+}
+
 /// AR-635, in light and dark: a version whose stored merge names a merged package that is not in
 /// the project, loaded in the work's place, cannot be rebuilt safely, so the loading fails through
 /// the open-failure path, saying which reference points at nothing, and the project open before

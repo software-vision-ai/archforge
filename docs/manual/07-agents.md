@@ -618,10 +618,13 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   packages a route too long leaves out. Any other model gives null. The mark is set as the project
   opens, as a version is loaded in the work's place (a restore or a branch change), and as a
   version is looked at, for that version alone; it stays until the model is opened again, and the
-  work a version is looked at from keeps its own. Nothing is deleted, repaired or refused for it:
-  each such merge answers `violations` as its status, and edits run as they do on any model. A
-  merge that breaks only a rule about what its packages hold never marks the model: its status and
-  findings say so, as they do after an edit.
+  work a version is looked at from keeps its own. Nothing is deleted or repaired for it, and no
+  edit is refused for it: each such merge answers `violations` as its status, and edits run as
+  they do on any model. While the model still breaks such a rule, a package's effective contents
+  are unavailable (`invalidStoredModel`, under a package's effective contents below); once no
+  merge breaks one, a merge of each cycle removed and each merge between packages that hold each
+  other, they are available again. A merge that breaks only a rule about what its packages hold
+  never marks the model: its status and findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
@@ -999,8 +1002,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `resourceLimit` (the work would pass one of its caps, and asking again unchanged reaches it
   again), `deadlineExceeded` (it was unfinished after 10 seconds; asking again may finish),
   `cancelled`, `unresolvedNamespaceResolution` (the imports the package reaches give some of its
-  members no one stable answer, so it has no effective contents) or `expiredResult` (the window
-  came to show another revision or version before it was ready; ask again). The 10 seconds count
+  members no one stable answer, so it has no effective contents), `invalidStoredModel` (the model
+  shown is an invalid stored model, as `inspect_document` marks it, and still breaks the rules it
+  names: the request fails at once and nothing runs, as the window's own request does; once those
+  merges are corrected, asking again runs) or `expiredResult` (the window came to show another
+  revision or version before it was ready; ask again). The 10 seconds count
   on, and the work stops at them, whether or not anything asks. `uml_package_effective_cancel`
   stops a request while it is pending, which then reads `failed` with `cancelled`; it changes no
   model, revision or undo history, and one already answered stays as it was. The project works on
