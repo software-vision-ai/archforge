@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use archforge_mof::Uuid;
 use archforge_uml::effective::{
-    Completeness, Contribution, EffectiveResult, Header, Inspected, LocalKey, Origins, Provenance, Record, Relationship, ResultContext, ResultKey,
-    Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
+    Completeness, Contribution, EffectiveResult, End, Header, Inspected, LocalKey, Origins, Provenance, Record, Relationship, ResultContext,
+    ResultKey, Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
 };
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
@@ -114,7 +114,8 @@ fn a_counterpart_is_the_one_match_or_none() {
 }
 
 /// Every string, name, source, record, end, route edge and finding adds its bytes, and each key allocation once:
-/// a contribution's result and its parents to the root, and a fresh end, but not a shared one.
+/// a contribution's result and its parents to the root, and a fresh end, but not a shared one, nor
+/// an end outside, which holds no key.
 #[test]
 fn accounted_bytes_count_every_string_and_each_key_once() {
     let base = result(&[(&class(&[10]), "Sales")]);
@@ -129,7 +130,7 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let source = SourceRef { source: id(10), package: id(2), inspected: commit(), route: None, path: "Sales::Order".into() };
     let under = |parent, n| Arc::new(LocalKey::new(Role::Member, PROPERTY, Some(parent), [id(n)]));
     longer.provenance.contributions.push(Contribution { result: under(under(class(&[15]), 16), 17), source });
-    let ends = Box::new([Arc::clone(&base.elements[0].key), class(&[18])]);
+    let ends = Box::new([End::Result(Arc::clone(&base.elements[0].key)), End::Result(class(&[18])), End::Outside(id(19))]);
     longer.relationships.push(Relationship { key: class(&[13]), ends, origins: Origins::default() });
     longer.provenance.routes.push(RouteEdge { relationship: id(14), kind: RouteKind::Import, from: id(2), to: id(3) });
     let paths: Box<[Box<str>]> = Box::new(["Sales".into(), "Shared::Order".into()]);
@@ -145,5 +146,5 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let records = records + size_of::<Finding>() + 2 * size_of::<Box<str>>();
     // The second name, "Line", and two more names held: the element's two, the member's one.
     let records = records + 4 + 2 * size_of::<Box<str>>();
-    assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 2 * size_of::<Arc<LocalKey>>());
+    assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 3 * size_of::<End>());
 }

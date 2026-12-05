@@ -10,7 +10,7 @@ use archforge_mof::{ClassId, Uuid};
 /// The version of the effective resolver: raised with every change to what it gives for the same
 /// model, so a result kept from an earlier resolver is never read as this one's (the design's cache
 /// key, "including resolver/schema version").
-pub const RESOLVER_VERSION: u32 = 3;
+pub const RESOLVER_VERSION: u32 = 4;
 
 /// The revision a result was resolved from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -74,7 +74,12 @@ impl LocalKey {
         LocalKey { role, metatype, parent, sources: sources.into_boxed_slice() }
     }
 
-    /// The result's metatype.
+    /// Which occurrence the result is.
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// The metaclass of the result, which a generic read-only member is shown by.
     pub fn metatype(&self) -> ClassId {
         self.metatype
     }
