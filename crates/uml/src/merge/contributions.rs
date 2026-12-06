@@ -11,9 +11,9 @@
 //! (a merge cycle is `merge.general.C1`'s, found where merges are added), and a package met again
 //! is not walked again.
 //!
-//! Each result is keyed by the effective results' one structural key, [`LocalKey`]: an element's
-//! role, its metatype, its holder's key and the UUIDs of every authored element it is made of. A
-//! package's results and a classifier's nested classifiers are elements, a classifier's other
+//! Each result is keyed by the effective results' one structural key, [`LocalKey`], made in the
+//! evaluation's key table ([`Evaluation::keys`]): an element's role, its metatype, its holder's key
+//! and the UUIDs of every authored element it is made of. A package's results and a classifier's nested classifiers are elements, a classifier's other
 //! members members, each keyed under the result that holds it. Operations come after every other
 //! result, matched by their signatures ([`operations`](super::operations)), whose parameter types
 //! are read as the results so far, each followed by its parameters, and then the ends of binary
@@ -105,7 +105,7 @@ fn add(
     let key = result.parent.and_then(|parent| Some((parent, graph.matched.get(parent)?))).map(|(parent, holder): (usize, &Matched)| {
         let sources = result.receiving.iter().chain(&result.merged).copied();
         let role = role(store, holder.metatype, result.metatype);
-        Arc::new(LocalKey::new(role, result.metatype, graph.keys.get(parent).cloned().flatten(), sources))
+        evaluation.keys().key(role, result.metatype, graph.keys.get(parent).and_then(Option::as_ref), sources)
     });
     for (key, found) in key.iter().flat_map(|key| found.iter().map(move |found| (key, found))) {
         // A receiving element is the package's own; a merged one enters by each merge of the

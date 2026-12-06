@@ -607,7 +607,9 @@ cancel flag at least every 256 units, stopping as `Stopped::Cancelled`, which is
 The effective resolver checks a finished result against its caps (398-H): `EffectiveResult::records`
 (elements, members and relationships), `EffectiveResult::edges` (relationship ends, type references,
 contributions, route edges and carrier links) and `accounted_bytes`, paths included, each counted
-exactly once its keys are shared and its findings concluded. One past its cap fails the request with
+exactly once its findings are concluded. Every key a result holds is made in one `effective::Keys`
+table, the merges' keys among them (`merge::Evaluation::keys`), so equal keys are one allocation
+from the start and the account counts each once (AR-874). One past its cap fails the request with
 the exact count and gives no result.
 
 **Package merge rules** (AR-613). `merge` is a pure module, like `imports`, that holds the merge

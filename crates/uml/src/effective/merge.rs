@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
 
-use super::{EffectiveResult, Inspected, ResolveError};
+use super::{EffectiveResult, Inspected, Keys, ResolveError};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::Budget;
 use crate::merge::contributions::{Contributions, receives};
@@ -49,20 +49,23 @@ pub(super) struct Checked {
     dangling: Box<[Finding]>,
 }
 
-/// The contribution graph of the merges `package` receives, with every merge rule checked over
-/// them, read at `inspected` on `budget`: none for an element that is no package, or a package
-/// that merges nothing.
+/// The contribution graph of the merges `package` receives, its keys made in `keys`, with every
+/// merge rule checked over them, read at `inspected` on `budget`: none for an element that is no
+/// package, or a package that merges nothing.
 pub(super) fn checked(
     store: &Store,
     package: Obj,
-    inspected: &Inspected,
+    (inspected, keys): (&Inspected, &mut Keys),
     budget: &mut Budget<'_>,
 ) -> Result<Option<(Contributions, Checked)>, ResolveError> {
     if !receives(store, package)? {
         return Ok(None);
     }
     let mut evaluation = Evaluation::new(Checking::StoredModel, inspected.clone(), budget);
-    let (transformed, types) = check(store, package, &mut evaluation)?;
+    std::mem::swap(evaluation.keys(), keys);
+    let found = check(store, package, &mut evaluation);
+    std::mem::swap(evaluation.keys(), keys);
+    let (transformed, types) = found?;
     let findings = evaluation.finish().map_err(MatchingError::from)?.findings;
     let dangling = findings.iter().filter(|f| f.rule == Rule::DanglingType.id()).cloned().collect();
     Ok(Some((transformed.contributions, Checked { types, rewrites: transformed.rewrites, findings, dangling })))

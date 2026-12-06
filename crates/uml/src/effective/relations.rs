@@ -45,7 +45,7 @@ use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 
 use super::merge::dangling;
 use super::resolve::{ResolveError, name, package_path};
-use super::{Contribution, EffectiveResult, End, Inspected, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
+use super::{Contribution, EffectiveResult, End, Inspected, Keys, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
 use crate::limits::Budget;
 use crate::merge::classifiers::conforms;
 use crate::merge::contributions::Contributions;
@@ -78,12 +78,12 @@ struct Entries {
 }
 
 /// Adds the relationships that touch `result`, resolved over `store` for `package`, which receives
-/// the merges `merges`, as the module says, each step spending from `budget`; whether it holds one
-/// of their results.
+/// the merges `merges`, as the module says, their keys made in `keys`, each step spending from
+/// `budget`; whether it holds one of their results.
 pub(super) fn relationships(
     store: &Store,
     package: Obj,
-    merges: Option<&Contributions>,
+    (merges, keys): (Option<&Contributions>, &mut Keys),
     result: &mut EffectiveResult,
     budget: &mut Budget<'_>,
 ) -> Result<bool, ResolveError> {
@@ -108,7 +108,7 @@ pub(super) fn relationships(
         let sources = found.receiving.iter().chain(&found.merged).copied();
         seen.extend(sources.clone());
         let origins = Origins { local: !found.receiving.is_empty(), imported: false, merged: !found.merged.is_empty() };
-        let (key, names) = (Arc::new(LocalKey::new(Role::Relationship, found.metatype, None, sources)), found.name.iter().cloned().collect());
+        let (key, names) = (keys.key(Role::Relationship, found.metatype, None, sources), found.name.iter().cloned().collect());
         made.push(Made { key, first, names, owned: true, merged: Some((Arc::clone(graph), origins)) });
     }
     let owned = store.list(package, package::PACKAGED_ELEMENT)?.into_iter().filter_map(|v| v.as_ref()).map(|r| (r, true));
@@ -126,7 +126,7 @@ pub(super) fn relationships(
         }
         budget.tick(1)?;
         let names = [name(store, r)?].into_iter().filter(|n| !n.is_empty()).collect();
-        made.push(Made { key: Arc::new(LocalKey::new(Role::Relationship, class, None, [uuid])), first: uuid, names, owned, merged: None });
+        made.push(Made { key: keys.key(Role::Relationship, class, None, [uuid]), first: uuid, names, owned, merged: None });
     }
     made.sort_by(|a, b| a.key.cmp(&b.key));
     let (mut members, mut held) = (Vec::new(), false);

@@ -1,7 +1,10 @@
 //! The keys of effective results, built from authored source UUIDs, never from display names, an
 //! order or a bare hash. [`LocalKey`] is the one structural key within a result, which merge
 //! results reuse (AR-615); [`ResultKey`] adds the context. Neither converts to a `Uuid` or `Obj`.
+//! One result's keys are made through one [`Keys`] table, so equal keys are one allocation.
 
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use archforge_engine::Revision;
@@ -97,6 +100,54 @@ impl LocalKey {
     /// The bytes this key holds itself, its record and sources; its parent is a key of its own.
     pub fn accounted_bytes(&self) -> usize {
         size_of::<LocalKey>().saturating_add(self.sources.len().saturating_mul(size_of::<Uuid>()))
+    }
+}
+
+/// The keys of one result, each made once (AR-874): a key equal to one made before is that one's
+/// allocation from the start, whichever part of the resolver makes it, so the result never holds
+/// two allocations of one key. A key's parent is one of the table's own, so a key is found by its
+/// role, metatype, parent's allocation and sources, without reading the parent chain again.
+#[derive(Debug, Default)]
+pub struct Keys {
+    made: HashSet<Made>,
+}
+
+impl Keys {
+    /// The key of a result with `role`, `metatype`, `parent`, a key of this table, and `sources`,
+    /// as [`LocalKey::new`] makes it: the allocation made for an equal key before, or a new one.
+    pub fn key(&mut self, role: Role, metatype: ClassId, parent: Option<&Arc<LocalKey>>, sources: impl IntoIterator<Item = Uuid>) -> Arc<LocalKey> {
+        let key = Made(Arc::new(LocalKey::new(role, metatype, parent.cloned(), sources)));
+        if let Some(made) = self.made.get(&key) {
+            return Arc::clone(&made.0);
+        }
+        let made = Arc::clone(&key.0);
+        self.made.insert(key);
+        made
+    }
+}
+
+/// A key the table made, told apart by its role, metatype, parent's allocation and sources.
+#[derive(Debug)]
+struct Made(Arc<LocalKey>);
+
+impl Made {
+    fn shape(&self) -> (Role, ClassId, Option<*const LocalKey>, &[Uuid]) {
+        let key = &self.0;
+        (key.role, key.metatype, key.parent.as_ref().map(Arc::as_ptr), &key.sources)
+    }
+}
+
+impl PartialEq for Made {
+    fn eq(&self, other: &Self) -> bool {
+        self.shape() == other.shape()
+    }
+}
+
+impl Eq for Made {}
+
+impl Hash for Made {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.shape().hash(state);
     }
 }
 

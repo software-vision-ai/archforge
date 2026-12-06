@@ -1,7 +1,7 @@
 //! Effective result keys and records (AR-642): the whole tuple decides, even when every hash
 //! collides; source order, repeats and display paths do not; a counterpart is the one match or
 //! none; accounted bytes count every string and collection, findings' included (AR-599), and each
-//! key allocation once.
+//! key allocation once; a key table makes each key once (AR-874).
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use archforge_mof::Uuid;
 use archforge_uml::effective::{
-    Completeness, Contribution, EffectiveResult, End, Header, Inspected, LocalKey, Origins, Provenance, Record, Relationship, ResultContext,
+    Completeness, Contribution, EffectiveResult, End, Header, Inspected, Keys, LocalKey, Origins, Provenance, Record, Relationship, ResultContext,
     ResultKey, Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
 };
 use archforge_uml::findings::{Finding, FindingStatus};
@@ -152,4 +152,23 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     // The second name, "Line", and two more names held: the element's two, the member's one.
     let records = records + 4 + 2 * size_of::<Box<str>>();
     assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 3 * size_of::<End>());
+}
+
+/// A key table gives an equal key the allocation it made first, in any source order and with
+/// repeats, a member's too under that one parent; a key that differs anywhere, its parent among
+/// them, is a new one.
+#[test]
+fn a_key_table_makes_each_key_once() {
+    let mut keys = Keys::default();
+    let order = keys.key(Role::Element, CLASS, None, [id(2), id(1)]);
+    let again = keys.key(Role::Element, CLASS, None, [id(1), id(2), id(1)]);
+    assert!(Arc::ptr_eq(&order, &again));
+    let line = keys.key(Role::Member, PROPERTY, Some(&order), [id(3)]);
+    assert!(Arc::ptr_eq(&line, &keys.key(Role::Member, PROPERTY, Some(&again), [id(3)])));
+    let other = keys.key(Role::Element, CLASS, None, [id(1)]);
+    let elsewhere = keys.key(Role::Member, PROPERTY, Some(&other), [id(3)]);
+    assert!(!Arc::ptr_eq(&line, &elsewhere));
+    assert_ne!(*line, *elsewhere);
+    assert!(!Arc::ptr_eq(&order, &keys.key(Role::Relationship, CLASS, None, [id(1), id(2)])));
+    assert_eq!(*line, LocalKey::new(Role::Member, PROPERTY, Some(class(&[1, 2])), [id(3)]));
 }

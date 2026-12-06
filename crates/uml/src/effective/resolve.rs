@@ -45,8 +45,9 @@
 //! check gives it, any other's its authored type. A type reference to no element in what the
 //! result holds, or one any package's merges it holds a result of found, fails the request
 //! ([`ResolveError::DanglingType`]), and the result's status is that of all its findings, the
-//! imports' and those of each package's merges it holds a result of. Equal keys made apart, by two
-//! packages' merges or by an import and a merge, are one allocation in the result.
+//! imports' and those of each package's merges it holds a result of. Every key the result holds is
+//! made in one table ([`Keys`]), the merges' keys among them, so equal keys made apart, by two
+//! packages' merges or by an import and a merge, are one allocation from the start.
 //!
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
@@ -68,7 +69,7 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
 use super::merge::{Checked, authored, checked, conclude};
 use super::{
-    Carriers, Completeness, Contribution, EffectiveResult, End, Header, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
+    Carriers, Completeness, Contribution, EffectiveResult, Header, Keys, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
     SourceRef, Status,
 };
 use crate::findings::Finding;
@@ -78,8 +79,6 @@ use crate::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::merge::contributions::Contributions;
 use crate::merge::matching::MatchingError;
-use crate::merge::transformations::Target;
-use crate::merge::types::ResultType;
 use crate::{CLASS, NAMESPACE, PACKAGE, RELATIONSHIP, association, named_element, namespace, package};
 
 /// Why a package's scope could not be resolved: the context names no package of the store, the
@@ -181,8 +180,8 @@ struct Merges {
     open: BTreeMap<usize, Holder>,
 }
 
-/// A result being resolved over `store` for `ctx` under `limits`: its records so far, the
-/// namespaces still to be entered, the merges of each package read (none for one that receives
+/// A result being resolved over `store` for `ctx` under `limits`: its records so far, the table
+/// every key it holds is made in, the namespaces still to be entered, the merges of each package read (none for one that receives
 /// none), each route edge's place by its relationship, the carrying edges of each root record and
 /// each record's place by its key.
 struct Build<'a> {
@@ -190,6 +189,7 @@ struct Build<'a> {
     ctx: &'a ResultContext,
     limits: &'a Limits,
     result: EffectiveResult,
+    keys: Keys,
     work: VecDeque<Holder>,
     merges: Vec<Merges>,
     of_package: BTreeMap<Uuid, Option<usize>>,
@@ -219,7 +219,7 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     };
     let (work, merges) = (VecDeque::new(), Vec::new());
     let (of_package, edges, carriers, records) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
-    let mut build = Build { store, ctx, limits, result, work, merges, of_package, edges, carriers, records };
+    let mut build = Build { store, ctx, limits, result, keys: Keys::default(), work, merges, of_package, edges, carriers, records };
     let (own, merges): (Arc<[_]>, _) = ([(None, ctx.package)].into(), build.merges_of(package, budget)?);
     let local = Origins { local: true, ..Origins::default() };
     let entry = Arc::new(Entry { origins: local, sources: Arc::clone(&own), carrying: Arc::new([]), merges: merges.map(|m| (m, own)) });
@@ -237,78 +237,23 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
     build.result.provenance.carriers = carriers.collect();
     let own = build.of_package.get(&ctx.package).copied().flatten();
     let merges = own.and_then(|m| build.merges.get(m)).map(|m| &m.graph);
-    let related = super::relations::relationships(store, package, merges, &mut build.result, budget)?;
+    let related = super::relations::relationships(store, package, (merges, &mut build.keys), &mut build.result, budget)?;
     let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
     let held = held.map(|(_, merges)| &merges.checked);
     held.clone().try_for_each(Checked::dangling)?;
-    share_keys(&mut build.result, budget)?;
     conclude(&mut build.result, held, budget)?;
     within_caps(&build.result, limits)?;
     Ok(build.result)
 }
 
 /// Refuses `result` when its records, edges or accounted bytes pass their caps in `limits`, each
-/// counted over the whole result, its keys shared and its findings concluded, so the refusal names
+/// counted over the whole result, its findings concluded, so the refusal names
 /// the exact count: a result past a cap is never given, not even part of it.
 fn within_caps(result: &EffectiveResult, limits: &Limits) -> Result<(), LimitReached> {
     let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
     limits.check(Resource::ResultRecords, count(result.records()))?;
     limits.check(Resource::ResultEdges, count(result.edges()))?;
     limits.check(Resource::ResultBytes, count(result.accounted_bytes()))
-}
-
-/// Gives every key `result` holds, its records' first, then their relationships', ends',
-/// contributions', carriers' and types', the allocation of the first equal key met: equal keys made
-/// apart (by two packages' merges, or by an import and a merge) are one allocation, as the result's
-/// account counts them, their parents too. Each allocation is compared with the keys shared once,
-/// at its first reading, and given the same allocation at every later one. Each key read spends a
-/// unit of `budget`.
-fn share_keys(result: &mut EffectiveResult, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
-    let mut shared = BTreeSet::new();
-    // Each allocation read, by its address, held so no other takes that address, and its share.
-    let mut read: BTreeMap<usize, (Arc<LocalKey>, Arc<LocalKey>)> = BTreeMap::new();
-    let mut each = |key: &mut Arc<LocalKey>| -> Result<(), ResolveError> {
-        budget.tick(1)?;
-        let (_, to) = read.entry(Arc::as_ptr(key).addr()).or_insert_with(|| (Arc::clone(key), share(&mut shared, key)));
-        *key = Arc::clone(to);
-        Ok(())
-    };
-    for record in result.elements.iter_mut().chain(&mut result.members) {
-        each(&mut record.key)?;
-    }
-    for relationship in &mut result.relationships {
-        each(&mut relationship.key)?;
-        for end in relationship.ends.iter_mut() {
-            if let End::Result(key) = end {
-                each(key)?;
-            }
-        }
-    }
-    for key in result.provenance.contributions.iter_mut().map(|c| &mut c.result).chain(result.provenance.carriers.iter_mut().map(|c| &mut c.result)) {
-        each(key)?;
-    }
-    for record in result.elements.iter_mut().chain(&mut result.members) {
-        if let Some(ResultType::Resolved(Target::Result(key))) = &mut record.ty {
-            each(key)?;
-        }
-    }
-    Ok(())
-}
-
-/// The allocation of `key` in `shared`, the first equal key's, or `key` itself, given its parent's
-/// shared allocation and added.
-fn share(shared: &mut BTreeSet<Arc<LocalKey>>, key: &Arc<LocalKey>) -> Arc<LocalKey> {
-    if let Some(known) = shared.get(&**key) {
-        return Arc::clone(known);
-    }
-    let key = match key.parent().map(|was| (was, share(shared, was))) {
-        Some((was, parent)) if !Arc::ptr_eq(was, &parent) => {
-            Arc::new(LocalKey::new(key.role(), key.metatype(), Some(parent), key.sources().iter().copied()))
-        }
-        _ => Arc::clone(key),
-    };
-    shared.insert(Arc::clone(&key));
-    key
 }
 
 impl Build<'_> {
@@ -343,7 +288,7 @@ impl Build<'_> {
         }
         let store = self.store;
         let role = role(store, holder.class, class);
-        let key = Arc::new(LocalKey::new(role, class, holder.key.clone(), [uuid]));
+        let key = self.keys.key(role, class, holder.key.as_ref(), [uuid]);
         let shown = shown(store, element)?;
         let (own, path): (Box<str>, Box<str>) = (format!("{}::{shown}", holder.path).into(), format!("{}::{shown}", holder.from).into());
         let entry = &holder.entry;
@@ -407,7 +352,7 @@ impl Build<'_> {
         if let Some(&known) = self.of_package.get(&uuid) {
             return Ok(known);
         }
-        let found = checked(self.store, package, &self.ctx.inspected, budget)?.map(|(graph, checked)| {
+        let found = checked(self.store, package, (&self.ctx.inspected, &mut self.keys), budget)?.map(|(graph, checked)| {
             let mut at = BTreeMap::new();
             for (index, (found, key)) in graph.matched.iter().zip(&graph.keys).enumerate() {
                 at.extend(key.iter().flat_map(|_| found.receiving.iter().chain(&found.merged)).map(|&source| (source, index)));

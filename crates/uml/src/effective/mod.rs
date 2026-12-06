@@ -18,7 +18,7 @@ use crate::findings::Finding;
 use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 
-pub use keys::{Inspected, LocalKey, ResultContext, ResultKey, Role};
+pub use keys::{Inspected, Keys, LocalKey, ResultContext, ResultKey, Role};
 pub use resolve::{ResolveError, resolve};
 
 /// Whether the whole package was resolved; an incomplete result never passes for the whole.
