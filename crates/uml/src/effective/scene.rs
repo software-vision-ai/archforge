@@ -70,6 +70,8 @@ pub fn scene(
         return Ok(Scene::CanvasLimit { cards, lines });
     }
     let rendered = plan.render(budget)?;
+    // The arrangement's checkpoint: it is pure and the last step, about 30 ms at both caps, so it
+    // is spent for before it starts and not metered inside.
     budget.tick(units(cards.saturating_add(lines)))?;
     let at: HashMap<&LocalKey, usize> = rendered.map.cards.iter().enumerate().map(|(i, c)| (&*c.card.key.local, i)).collect();
     let relationships: HashMap<&LocalKey, &[End]> = result.relationships.iter().map(|r| (&*r.key, &*r.ends)).collect();

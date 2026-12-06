@@ -160,7 +160,9 @@ impl<'a> Plan<'a> {
         let mut drawn = Vec::new();
         for relationship in result.relationships.iter().filter(|r| r.ends.iter().all(|end| matches!(end, End::Result(_)))) {
             budget.tick(1)?;
-            drawn.push((relationship, renderer.source(&relationship.key).filter(|&r| draws_line(store, r))));
+            // A line joins two ends: one with more, as a dependency of two suppliers, is a card.
+            let source = renderer.source(&relationship.key).filter(|&r| relationship.ends.len() == 2 && draws_line(store, r));
+            drawn.push((relationship, source));
         }
         Ok(Plan { renderer, members, drawn })
     }
@@ -192,7 +194,8 @@ impl<'a> Plan<'a> {
                     out.lines.push(drawn);
                     out.map.lines.push(renderer.shown(&relationship.key));
                 }
-                // An n-ary association, whose diamond is no line.
+                // An n-ary association, whose diamond is no line, or a relationship of more than
+                // two ends, a generic card.
                 None => {
                     let name = renderer.source(&relationship.key).map(|r| archforge_core::name_of(store, r)).unwrap_or_default();
                     renderer.card(&relationship.key, (&name, &result.header.path), &[], budget, &mut out)?;

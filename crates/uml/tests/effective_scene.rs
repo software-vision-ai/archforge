@@ -234,6 +234,31 @@ fn a_scene_past_a_canvas_cap_is_counted_before_it_is_rendered() {
     }
 }
 
+/// A dependency from A to both B and C has three ends, which no one line joins: it is no line from
+/// A to C leaving B out, but a generic card with an `unsupportedRendering` finding, counted as one.
+#[test]
+fn a_relationship_with_more_than_two_ends_is_a_card_not_a_partial_line() {
+    let mut st = model(false);
+    let d = st.by_uuid(id(20)).unwrap();
+    let c = st.by_uuid(id(12)).unwrap();
+    st.push(d, dependency::SUPPLIER, Value::Ref(c)).unwrap();
+    let scene = arranged(&st);
+    let line = |n: u8| scene.rendered.map.lines.iter().any(|l| l.key.local.sources() == [id(n)]);
+    assert!(!line(20) && line(21), "only the two-ended dependency is a line");
+    let at = card(&scene, 20);
+    assert_eq!((scene.places.len(), scene.ends.len()), (5, 1), "five cards, one line");
+    assert!(scene.rendered.cards[at].compartments.iter().flatten().any(|r| r.text == "P"), "a generic card");
+    let unsupported: Vec<_> = scene.rendered.findings.iter().filter(|f| f.rule == "unsupportedRendering").map(|f| f.subjects.to_vec()).collect();
+    assert_eq!(unsupported, [vec![id(20)]]);
+    let tight = Limits { canvas_cards: 4, ..Limits::DESIGN };
+    assert_eq!(scene_of(&st, &tight), Ok(Scene::CanvasLimit { cards: 5, lines: 1 }), "counted as a card");
+}
+
+/// The scene of `st`'s P within `limits`.
+fn scene_of(st: &Store, limits: &Limits) -> Result<Scene, Stopped> {
+    scene(st, &of(st), limits, &mut Budget::new(), &said)
+}
+
 /// A scene's bytes count the strings its cards hold: a class named 10,000 bytes longer holds at
 /// least that many more, on its card, beside its result's.
 #[test]
