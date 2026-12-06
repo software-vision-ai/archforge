@@ -115,7 +115,9 @@ fn arranged(built: &mut Built<'_, '_, '_>, plan: Plan<'_>, result: &EffectiveRes
         let (width, height) = UmlNotation.default_size(if has_kind(key) { key.metatype() } else { CLASS });
         sizes.push((width, height.max(f64::from(card.height()))));
     }
-    // Arranging spends as it goes: a cancel or the work cap stops it where it is.
+    // Arranging spends as it goes, from a cancel read where it starts: a cancel or the work cap
+    // stops it where it is.
+    built.read().check()?;
     let mut stopped = Ok(());
     let places = arrange_until(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>(), |work| {
         stopped = built.read().spend(work);

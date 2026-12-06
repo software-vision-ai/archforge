@@ -68,6 +68,13 @@ pub fn clip(part: &str) -> String {
     part.chars().take(MAX_ROW.saturating_add(1)).collect()
 }
 
+/// The name of `o`, [`clip`]ped as it is read: the store's string is shared, never copied whole.
+fn clipped_name(store: &Store, o: Obj) -> String {
+    let Ok(class) = store.class_of(o) else { return String::new() };
+    let Some(prop) = store.universe().info(class).and_then(|i| i.name_prop) else { return String::new() };
+    store.get(o, prop).ok().and_then(|v| v.as_str().map(clip)).unwrap_or_default()
+}
+
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
@@ -282,16 +289,16 @@ impl OperationValues {
             Some(Value::Enum(i)) => ParameterDirectionKind::from_index(i),
             _ => None,
         };
-        let type_name = |p: Obj| type_name(store, p).map(|t| clip(&t));
+        let type_name = |p: Obj| one(store, p, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty());
         let inputs = params
             .iter()
             .filter(|p| direction(**p) != Some(ParameterDirectionKind::Return))
             .take(MAX_PARAMETERS.saturating_add(1))
-            .map(|p| (clip(&name(store, *p)), type_name(*p)))
+            .map(|p| (clipped_name(store, *p), type_name(*p)))
             .collect();
         let returns = params.iter().find(|p| direction(**p) == Some(ParameterDirectionKind::Return)).and_then(|p| type_name(*p));
         let (visibility, leaf) = (visibility_kind(store, op), crate::relations::is_leaf(store, op));
-        Self { visibility, name: clip(&name(store, op)), inputs, returns, leaf }
+        Self { visibility, name: clipped_name(store, op), inputs, returns, leaf }
     }
 
     /// The operation as a card's row writes it: `+ total(currency : Currency) : Money`, then

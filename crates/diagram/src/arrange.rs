@@ -24,9 +24,14 @@ pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)
 }
 
 /// [`arrange`], telling `stop` at each checkpoint the work done since the last, about a unit per
-/// box and line it visits; none when `stop` says to stop, as soon as it says so.
+/// box and line it visits; none when `stop` says to stop, as soon as it says so. The first
+/// checkpoint comes before anything is built, told a unit for each box and each line given, which
+/// the lists of each box's neighbours are built from.
 pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: impl FnMut(usize) -> bool) -> Option<Vec<(f64, f64)>> {
     let n = sizes.len();
+    if stop(n.saturating_add(lines.len())) {
+        return None;
+    }
     let size = |i: usize| {
         let (w, h) = sizes[i];
         (if w.is_finite() { w.max(0.0) } else { 0.0 }, if h.is_finite() { h.max(0.0) } else { 0.0 })
@@ -316,6 +321,7 @@ mod tests {
         });
         let sweeps = told.split_off(told.len() - SWEEPS);
         assert_eq!(sweeps, [k + k, 1 + k].repeat(SWEEPS / 2), "down: {k} boxes and a line each; up: one box and its {k} lines");
+        assert_eq!(told[0], (k + 1) + k, "first, before anything is built: every box and every line given");
     }
 
     /// Asked to stop at its k-th checkpoint it stops there, with no places; never asked, it gives
