@@ -9,7 +9,7 @@
 //! is rendered ([`Plan`]). Planning, rendering and placing read the store only through the request's
 //! [`Reader`] and spend its budget for each item they visit or build, and arranging as it visits
 //! each card and line, so a cancelled request stops within [`crate::limits::CANCEL_EVERY`] units of
-//! any of them.
+//! any of them, and one cancelled before the scene starts stops there ([`Budget::check`]).
 
 use std::collections::HashMap;
 
@@ -65,6 +65,7 @@ pub fn scene(
     said: &dyn Fn(&'static str) -> String,
 ) -> Result<Scene, Stopped> {
     let units = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    budget.check()?;
     let read = &mut Reader::new(store, budget);
     let plan = Plan::new(read, result, said)?;
     let (cards, lines) = (plan.cards(), plan.lines());

@@ -35,8 +35,27 @@ pub struct Counts {
     pub findings: usize,
     /// The sources' contributions.
     pub sources: usize,
-    /// Its accounted bytes and its scene's, which the cache's ceiling counts.
+    /// Its accounted bytes and its scene's, as the worker counted them, which the cache's ceiling
+    /// counts.
     pub bytes: usize,
+}
+
+/// A result and its scene as the worker answers them, with their accounted bytes, counted on the
+/// worker's thread ([`Resolved::new`]) so that publishing them on the interface thread walks
+/// neither (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`).
+#[derive(Debug, PartialEq)]
+pub struct Resolved {
+    pub result: EffectiveResult,
+    pub scene: Scene,
+    pub bytes: usize,
+}
+
+impl Resolved {
+    /// `result` and its `scene`, their bytes counted.
+    pub fn new(result: EffectiveResult, scene: Scene) -> Resolved {
+        let bytes = result.accounted_bytes().saturating_add(scene.accounted_bytes());
+        Resolved { result, scene, bytes }
+    }
 }
 
 /// A result as the worker publishes it and the cache keeps it: the result with its counts, and the
@@ -50,15 +69,17 @@ pub struct Published {
 }
 
 impl Published {
-    /// `result` with its counts, and its `scene` in `language`.
-    pub fn new(result: EffectiveResult, scene: Scene, language: &'static str) -> Published {
+    /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
+    /// `language`.
+    pub fn new(resolved: Resolved, language: &'static str) -> Published {
+        let Resolved { result, scene, bytes } = resolved;
         let counts = Counts {
             elements: result.elements.len(),
             members: result.members.len(),
             relationships: result.relationships.len(),
             findings: result.findings.len(),
             sources: result.provenance.contributions.len(),
-            bytes: result.accounted_bytes().saturating_add(scene.accounted_bytes()),
+            bytes,
         };
         Published { result, counts, scene, language }
     }

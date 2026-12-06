@@ -3093,7 +3093,7 @@ fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::eff
         provenance: Provenance::default(),
         findings: Vec::new(),
     };
-    Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
+    Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// A worker that answers `resolve`, its lane run only when the test runs it on the jobs given,
@@ -3230,15 +3230,26 @@ fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
     assert_eq!(*languages.lock().unwrap(), ["de"], "only the German job ran");
 }
 
-/// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's.
+/// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's,
+/// counted on the worker's thread as it answers: publishing on the interface thread takes the
+/// worker's count and walks neither, so an answer counted as 7 bytes is published and kept as 7.
 #[test]
-fn a_published_results_bytes_count_its_scene() {
+fn a_published_results_bytes_are_the_workers_count() {
+    use crate::effective::cache::Resolved;
+    use crate::effective::worker::Progress;
     use archforge_uml::effective::scene::Scene;
-    let (result, scene) = worker_result(worker_at(1, 1)).unwrap();
-    let both = result.accounted_bytes() + scene.accounted_bytes();
-    let published = crate::effective::cache::Published::new(result, scene, "en");
-    assert_eq!(published.counts.bytes, both);
+    use archforge_uml::limits::Limits;
+    let resolved = worker_result(worker_at(1, 1)).unwrap();
+    assert_eq!(resolved.bytes, resolved.result.accounted_bytes() + resolved.scene.accounted_bytes());
     assert!(Scene::Arranged(Default::default()).accounted_bytes() > 0);
+    let (mut w, jobs, session) = manual_worker(|job, _| Ok(Resolved { bytes: 7, ..worker_result(job.context.clone())? }));
+    let egui = egui::Context::default();
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    let Progress::Ready(published) = w.progress(n) else { panic!("{:?}", w.progress(n)) };
+    assert_eq!(published.counts.bytes, 7);
+    assert_eq!(w.cache().kept().1, 7, "the cache's account");
 }
 
 /// The deadline is measured from egui's input time, with no input events: while the request is
@@ -3487,9 +3498,11 @@ fn cache_key(package: u8) -> crate::effective::cache::Key {
 
 /// A result published for `key`, its receiving package's display path `path_bytes` long.
 fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
-    let (mut result, scene) = worker_result(key.context.clone()).unwrap();
+    let resolved = worker_result(key.context.clone()).unwrap();
+    let mut result = resolved.result;
     result.header.path = "p".repeat(path_bytes).into();
-    std::sync::Arc::new(crate::effective::cache::Published::new(result, scene, "en"))
+    let resolved = crate::effective::cache::Resolved::new(result, resolved.scene);
+    std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en"))
 }
 
 /// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result
@@ -3934,7 +3947,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
     let result = EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings };
-    Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
+    Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// The cached context with a worker that answers [`paged_result`], its jobs run when the test runs
@@ -4096,7 +4109,7 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
         let mut budget = Budget::cancellable(&limits, cancel);
         let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen, &limits, &mut budget)?;
         let result = archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?;
-        Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
+        Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
     };
     uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
     let egui = egui::Context::default();

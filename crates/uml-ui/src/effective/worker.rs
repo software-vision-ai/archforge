@@ -33,13 +33,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::cache::{Cache, Key, Published};
+use super::cache::{Cache, Key, Published, Resolved};
 use archforge_engine::InvalidStoredModel;
 use archforge_mof::{Frozen, Store, Uuid};
 use archforge_notations::{Notations, SnapshotError, freeze_within};
 use archforge_shell_api::i18n;
-use archforge_uml::effective::scene::{Scene, scene};
-use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
+use archforge_uml::effective::scene::scene;
+use archforge_uml::effective::{Inspected, ResolveError, ResultContext, resolve};
 use archforge_uml::limits::{Budget, LimitReached, Limits, Stopped};
 use archforge_uml::package_relationships::invalid_stored;
 use craft_host::queue::{JobQueue, Priority, QueueCounts, QueueOptions, QueueOrder};
@@ -105,22 +105,22 @@ impl From<ResolveError> for Failure {
     }
 }
 
-/// What a job answers: the result and its scene.
-pub type Answer = Result<(EffectiveResult, Scene), Failure>;
+/// What a job answers: the result and its scene, their bytes counted on the worker's thread.
+pub type Answer = Result<Resolved, Failure>;
 
 /// What resolves a job on the worker's thread, reading its cancel flag.
 type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 
 /// UML's resolver over the job's copy: the store rebuilt from it within the job's limits, then the
 /// package resolved, then the result's scene arranged from that store in the job's language, all
-/// spending one budget that the job's cancel flag stops.
+/// spending one budget that the job's cancel flag stops; their bytes are counted there too.
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
     let mut budget = Budget::cancellable(&job.limits, cancel);
     let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;
     let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
     i18n::set_language(job.language);
     let scene = scene(&store, &result, &job.limits, &mut budget, &|word| i18n::tr(word))?;
-    Ok((result, scene))
+    Ok(Resolved::new(result, scene))
 }
 
 /// Where a request stands.
@@ -314,9 +314,9 @@ impl Worker {
         let running = self.queue.as_ref().is_some_and(|q| q.contains(&asked.request));
         let (request, key, at, deadline, language) = (asked.request, asked.key.clone(), asked.at, asked.deadline, asked.language);
         for (number, answer) in self.drain() {
-            let same = answer.as_ref().map_or(true, |(result, _)| result.header.context == key.context);
+            let same = answer.as_ref().map_or(true, |resolved| resolved.result.header.context == key.context);
             if number == request && same {
-                let answer = answer.map(|(result, scene)| Arc::new(Published::new(result, scene, language)));
+                let answer = answer.map(|resolved| Arc::new(Published::new(resolved, language)));
                 if let Ok(published) = &answer {
                     self.cache.put(key.clone(), Arc::clone(published));
                 }

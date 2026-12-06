@@ -287,6 +287,15 @@ fn wide(count: u8) -> Store {
     st
 }
 
+/// A request cancelled before it is resolved stops at once, whatever the package holds: an empty
+/// one reaches no 256 units of work, and its result is still never given.
+#[test]
+fn a_request_cancelled_before_an_empty_package_is_resolved_stops_it() {
+    let cancelled = AtomicBool::new(true);
+    let stopped = resolve(&wide(0), &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
+    assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
+}
+
 /// Resolving spends a unit for each element a read reaches (the package by its UUID, its holder
 /// for its path, each element it holds, read again for the relationships, and each record's source
 /// by its UUID), each contribution recorded and the import pass one for each member it reads again

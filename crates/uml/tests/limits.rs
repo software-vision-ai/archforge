@@ -123,6 +123,20 @@ fn a_cancel_is_seen_within_256_units() {
     assert_eq!((budget.tick(1_000), budget.spent()), (Err(Stopped::Cancelled), 0));
 }
 
+/// A check reads the cancel flag at once, with nothing spent, and starts the units unread again; a
+/// budget never cancelled always passes it.
+#[test]
+fn a_check_reads_the_cancel_flag_at_once() {
+    let flag = AtomicBool::new(false);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &flag);
+    assert_eq!(budget.tick(200), Ok(()));
+    assert_eq!(budget.check(), Ok(()));
+    flag.store(true, Ordering::Relaxed);
+    assert_eq!(budget.tick(200), Ok(()), "200 units unread since the check");
+    assert_eq!((budget.check(), budget.spent()), (Err(Stopped::Cancelled), 400));
+    assert_eq!(Budget::new().check(), Ok(()));
+}
+
 /// Cancelled is not a limit reached: it names no resource, and a cancel due at the work cap
 /// stops as cancelled while one not yet due lets the cap be reached.
 #[test]

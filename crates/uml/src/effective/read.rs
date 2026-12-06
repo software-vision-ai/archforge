@@ -40,6 +40,11 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
         self.reads
     }
 
+    /// Reads the request's cancel flag now ([`Budget::check`]): where a request starts.
+    pub(super) fn check(&mut self) -> Result<(), Stopped> {
+        self.budget.check()
+    }
+
     /// Spends `units` for the elements a read reaches, before it reads them.
     fn reach(&mut self, units: usize) -> Result<(), Stopped> {
         let units = u64::try_from(units).unwrap_or(u64::MAX);

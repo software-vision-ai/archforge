@@ -200,6 +200,17 @@ fn a_cancelled_request_stops_its_scene() {
     assert!(matches!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Ok(Scene::Arranged(_))), "not cancelled");
 }
 
+/// A request cancelled before its scene starts stops there, whatever the scene holds: an empty
+/// package reaches no 256 units of work, and its scene is still never given.
+#[test]
+fn a_request_cancelled_before_an_empty_scene_stops_it() {
+    let st = many(0, 0, 0, false);
+    let result = of(&st);
+    let cancel = AtomicBool::new(true);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &cancel);
+    assert_eq!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Err(Stopped::Cancelled));
+}
+
 /// Arranging is the request's work too: it spends past what rendering does, so a budget that runs
 /// out while the cards are placed stops the scene there, and a cancel is read as it spends.
 #[test]

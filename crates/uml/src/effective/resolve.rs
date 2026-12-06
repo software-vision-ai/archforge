@@ -233,8 +233,10 @@ pub fn resolve(store: &Store, ctx: &ResultContext, limits: &Limits, budget: &mut
 }
 
 /// The package `ctx` names, resolved as [`resolve`] does, every read of the store through `read`,
-/// which spends from the request's budget before it reads ([`Reader`]).
+/// which spends from the request's budget before it reads ([`Reader`]); a request cancelled already
+/// stops before its first read.
 pub fn resolve_over(read: &mut Reader<'_, '_, '_>, ctx: &ResultContext, limits: &Limits) -> Result<EffectiveResult, ResolveError> {
+    read.check()?;
     let found = read.by_uuid(ctx.package)?.filter(|&p| read.class_of(p).is_ok_and(|class| read.conforms(class, PACKAGE)));
     let package = found.ok_or(ResolveError::NoPackage(ctx.package))?;
     let path = package_path(read, package)?;

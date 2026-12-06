@@ -5,7 +5,8 @@
 //! [`Limits`], and come back in a [`LimitReached`] with the resource, the value attempted and the
 //! cap; reaching one is a failure of the request, never a result that passes for complete. A
 //! request may also be cancelled ([`Stopped::Cancelled`]), which is no limit reached: a
-//! cancellable [`Budget`] reads its flag at least every [`CANCEL_EVERY`] units of work. A page of
+//! cancellable [`Budget`] reads its flag where a request starts ([`Budget::check`]) and at least every
+//! [`CANCEL_EVERY`] units of work. A page of
 //! a list holds at most [`crate::pages::PAGE_MAX`] entries, named there.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -268,6 +269,17 @@ impl<'c> Budget<'c> {
             return Err(LimitReached { resource: Resource::Work, attempted, cap: self.cap });
         }
         self.spent = attempted;
+        Ok(())
+    }
+
+    /// Reads the cancel flag now, whatever the units unread, and stops as cancelled when it is set:
+    /// where a request starts, so one cancelled already stops there even when it does less than
+    /// [`CANCEL_EVERY`] units of work. A budget that is never cancelled goes on.
+    pub fn check(&mut self) -> Result<(), Stopped> {
+        if self.cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(Stopped::Cancelled);
+        }
+        self.unread = 0;
         Ok(())
     }
 
