@@ -20,6 +20,12 @@ const SWEEPS: usize = 8;
 /// and lines `lines` between them (from, to); a line naming a box not there is left out. The
 /// arrangement starts at (0, 0).
 pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)> {
+    arrange_until(sizes, lines, |_| false).unwrap_or_default()
+}
+
+/// [`arrange`], telling `stop` at each checkpoint the work done since the last, about a unit per
+/// box and line it visits; none when `stop` says to stop, as soon as it says so.
+pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: impl FnMut(usize) -> bool) -> Option<Vec<(f64, f64)>> {
     let n = sizes.len();
     let size = |i: usize| {
         let (w, h) = sizes[i];
@@ -43,6 +49,9 @@ pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)
         let mut group = vec![start];
         let mut queue = VecDeque::from([start]);
         while let Some(i) = queue.pop_front() {
+            if stop(1 + near[i].len()) {
+                return None;
+            }
             for &j in &near[i] {
                 if !seen[j] {
                     seen[j] = true;
@@ -75,7 +84,7 @@ pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)
     // Groups in rows, left to right; each laid out in layers.
     let (mut x, mut y, mut row_height) = (0.0_f64, 0.0_f64, 0.0_f64);
     for (group, inner) in groups.iter().zip(&inner) {
-        let (places, width, height) = layered(group, inner, &size);
+        let (places, width, height) = layered(group, inner, &size, &mut stop)?;
         if x > 0.0 && x + width > ROW {
             (x, y, row_height) = (0.0, y + row_height + GAP_GROUP, 0.0);
         }
@@ -100,13 +109,19 @@ pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)
             lh = lh.max(h);
         }
     }
-    out.into_iter().map(|(x, y)| ((x / SNAP).round() * SNAP, (y / SNAP).round() * SNAP)).collect()
+    Some(out.into_iter().map(|(x, y)| ((x / SNAP).round() * SNAP, (y / SNAP).round() * SNAP)).collect())
 }
 
-/// One group in layers: places relative to its top-left, and its width and height.
-fn layered(group: &[usize], inner: &[(usize, usize)], size: &impl Fn(usize) -> (f64, f64)) -> (Vec<(usize, (f64, f64))>, f64, f64) {
+/// One group in layers: places relative to its top-left, and its width and height; none when
+/// `stop` says to stop.
+fn layered(
+    group: &[usize],
+    inner: &[(usize, usize)],
+    size: &impl Fn(usize) -> (f64, f64),
+    stop: &mut impl FnMut(usize) -> bool,
+) -> Option<(Vec<(usize, (f64, f64))>, f64, f64)> {
     // A line that closes a circle is read backwards, so the lines run one way.
-    let acyclic = break_cycles(group, inner);
+    let acyclic = break_cycles(group, inner, stop)?;
     let mut into: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut out_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (a, b) in &acyclic {
@@ -118,6 +133,9 @@ fn layered(group: &[usize], inner: &[(usize, usize)], size: &impl Fn(usize) -> (
     let mut waiting: BTreeMap<usize, usize> = group.iter().map(|i| (*i, into.get(i).map_or(0, Vec::len))).collect();
     let mut ready: VecDeque<usize> = group.iter().copied().filter(|i| waiting[i] == 0).collect();
     while let Some(i) = ready.pop_front() {
+        if stop(1 + into.get(&i).map_or(0, Vec::len)) {
+            return None;
+        }
         let here = into.get(&i).map_or(0, |from| from.iter().filter_map(|f| layer.get(f)).map(|l| l + 1).max().unwrap_or(0));
         layer.insert(i, here);
         for j in out_of.get(&i).into_iter().flatten() {
@@ -150,6 +168,9 @@ fn layered(group: &[usize], inner: &[(usize, usize)], size: &impl Fn(usize) -> (
         let down = sweep % 2 == 0;
         let order: Vec<usize> = if down { (1..depth).collect() } else { (0..depth.saturating_sub(1)).rev().collect() };
         for l in order {
+            if stop(layers[l].len()) {
+                return None;
+            }
             let mut keyed: Vec<(f64, usize)> = layers[l]
                 .iter()
                 .map(|i| {
@@ -183,12 +204,13 @@ fn layered(group: &[usize], inner: &[(usize, usize)], size: &impl Fn(usize) -> (
         }
         y += tallest + GAP_Y;
     }
-    (places, width, (y - GAP_Y).max(0.0))
+    Some((places, width, (y - GAP_Y).max(0.0)))
 }
 
 /// The lines with those that close a circle turned round: a depth-first walk from each box in
-/// turn, a line back to a box still being walked is the one that closes it.
-fn break_cycles(group: &[usize], lines: &[(usize, usize)]) -> Vec<(usize, usize)> {
+/// turn, a line back to a box still being walked is the one that closes it; none when `stop` says
+/// to stop.
+fn break_cycles(group: &[usize], lines: &[(usize, usize)], stop: &mut impl FnMut(usize) -> bool) -> Option<Vec<(usize, usize)>> {
     let mut out_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (a, b) in lines {
         out_of.entry(*a).or_default().push(*b);
@@ -204,6 +226,9 @@ fn break_cycles(group: &[usize], lines: &[(usize, usize)]) -> Vec<(usize, usize)
         let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
         state.insert(start, 1);
         while let Some((i, k)) = stack.pop() {
+            if stop(1) {
+                return None;
+            }
             let next = out_of.get(&i).and_then(|v| v.get(k)).copied();
             match next {
                 Some(j) => {
@@ -225,7 +250,7 @@ fn break_cycles(group: &[usize], lines: &[(usize, usize)]) -> Vec<(usize, usize)
             }
         }
     }
-    lines.iter().map(|&(a, b)| if back.contains(&(a, b)) { (b, a) } else { (a, b) }).collect()
+    Some(lines.iter().map(|&(a, b)| if back.contains(&(a, b)) { (b, a) } else { (a, b) }).collect())
 }
 
 #[cfg(test)]
@@ -274,5 +299,30 @@ mod tests {
         let at = arrange(&vec![(100.0, 50.0); 60_000], &pairs);
         assert_eq!(at.len(), 60_000);
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// Asked to stop at its k-th checkpoint it stops there, with no places; never asked, it gives
+    /// `arrange`'s places, having told the work it did, about a unit per box and line per pass.
+    #[test]
+    fn arranging_stops_at_the_checkpoint_it_is_told_to() {
+        let n = 2000;
+        let sizes: Vec<(f64, f64)> = (0..n).map(|i| (100.0 + (i % 7) as f64 * 20.0, 60.0 + (i % 5) as f64 * 40.0)).collect();
+        let lines: Vec<(usize, usize)> = (0..3 * n).map(|i| ((i * 7919) % n, (i * 104_729 + 13) % n)).collect();
+        let (mut calls, mut work) = (0_usize, 0_usize);
+        let whole = arrange_until(&sizes, &lines, |units| {
+            calls += 1;
+            work += units;
+            false
+        });
+        assert_eq!(whole.as_deref(), Some(&*arrange(&sizes, &lines)), "the places arrange gives");
+        assert!(calls > 100 && work >= n + lines.len(), "{calls} checkpoints for {work} units");
+        for k in [1, 2, calls / 3, calls / 2, calls - 1, calls] {
+            let mut seen = 0;
+            let stopped = arrange_until(&sizes, &lines, |_| {
+                seen += 1;
+                seen == k
+            });
+            assert_eq!((stopped, seen), (None, k), "stopped at checkpoint {k} of {calls}");
+        }
     }
 }

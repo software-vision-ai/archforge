@@ -199,6 +199,26 @@ fn a_cancelled_request_stops_its_scene() {
     assert!(matches!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Ok(Scene::Arranged(_))), "not cancelled");
 }
 
+/// Arranging is the request's work too: it spends past what rendering does, so a budget that runs
+/// out while the cards are placed stops the scene there, and a cancel is read as it spends.
+#[test]
+fn a_budget_that_runs_out_while_the_cards_are_arranged_stops_the_scene() {
+    let st = many(300, 0, 200, false);
+    let result = of(&st);
+    let mut rendering = Budget::new();
+    render(&st, &result, &mut rendering, &said).unwrap();
+    let mut whole = Budget::new();
+    assert!(matches!(scene(&st, &result, &Limits::DESIGN, &mut whole, &said), Ok(Scene::Arranged(_))));
+    let arranging = whole.spent() - rendering.spent();
+    assert!(arranging >= 1000, "arranging 300 cards and 200 lines spends {arranging} units");
+    let open = AtomicBool::new(false);
+    for work in [rendering.spent() + 1, rendering.spent() + arranging / 2, whole.spent() - 1] {
+        let capped = Limits { work, ..Limits::DESIGN };
+        let stopped = scene(&st, &result, &capped, &mut Budget::cancellable(&capped, &open), &said);
+        assert!(matches!(stopped, Err(Stopped::Limit(_))), "capped at {work}: {stopped:?}");
+    }
+}
+
 /// Rendering is the request's work: each relationship it reads and each card, member and line it
 /// builds spends a unit of the budget, so a cancelled request stops while its cards are built and a
 /// capped one refuses there.

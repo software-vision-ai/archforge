@@ -7,13 +7,13 @@
 //! [`Limits::canvas_lines`]) give no scene but their counts, [`Scene::CanvasLimit`]; the result
 //! itself stays whole, its members and findings paged; the cards and lines are counted before any
 //! is rendered ([`Plan`]). Rendering spends the request's budget as it builds each card, member and
-//! line, and arranging a unit for each card and line before it starts, so a cancelled request stops
-//! within [`crate::limits::CANCEL_EVERY`] units of either.
+//! line, and arranging as it visits each card and line, so a cancelled request stops within
+//! [`crate::limits::CANCEL_EVERY`] units of either.
 
 use std::collections::HashMap;
 
 use archforge_diagram::Notation;
-use archforge_diagram::arrange::arrange;
+use archforge_diagram::arrange::arrange_until;
 use archforge_diagram::figure::{Card, Line, Row, Text};
 use archforge_mof::Store;
 
@@ -70,9 +70,6 @@ pub fn scene(
         return Ok(Scene::CanvasLimit { cards, lines });
     }
     let rendered = plan.render(budget)?;
-    // The arrangement's checkpoint: it is pure and the last step, about 30 ms at both caps, so it
-    // is spent for before it starts and not metered inside.
-    budget.tick(units(cards.saturating_add(lines)))?;
     let at: HashMap<&LocalKey, usize> = rendered.map.cards.iter().enumerate().map(|(i, c)| (&*c.card.key.local, i)).collect();
     let relationships: HashMap<&LocalKey, &[End]> = result.relationships.iter().map(|r| (&*r.key, &*r.ends)).collect();
     let card = |end: Option<&End>| match end? {
@@ -95,7 +92,14 @@ pub fn scene(
             (width, height.max(f64::from(card.height())))
         })
         .collect();
-    let places = arrange(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>());
+    // Arranging spends as it goes: a cancel or the work cap stops it where it is.
+    let mut stopped = Ok(());
+    let places = arrange_until(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>(), |work| {
+        stopped = budget.tick(units(work));
+        stopped.is_err()
+    });
+    stopped?;
+    let places = places.unwrap_or_default();
     let places = places.into_iter().zip(&sizes).map(|((x, y), &(width, height))| Place { x, y, width, height }).collect();
     Ok(Scene::Arranged(Arranged { rendered, places, ends }))
 }
