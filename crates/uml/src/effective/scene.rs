@@ -138,8 +138,8 @@ fn arranged(built: &mut Built<'_, '_, '_>, plan: Plan<'_>, result: &EffectiveRes
     // stops it where it is.
     built.read().check()?;
     let mut stopped = Ok(());
-    let places = arrange_until(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>(), |work| {
-        stopped = built.read().spend(work);
+    let places = arrange_until(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>(), || {
+        stopped = built.read().spend(1);
         stopped.is_err()
     });
     stopped?;
