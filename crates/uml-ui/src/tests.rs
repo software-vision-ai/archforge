@@ -3991,6 +3991,31 @@ fn an_agents_pages_give_the_models_own_ids() {
     assert_eq!(routes, [json!([[total, sales, []]]), json!([[sku, shared, [import["id"]]]])], "the own source, and the imported one by the import");
 }
 
+/// A result past its byte cap is no result (398-H): UML's resolver under a cap of one accounted byte,
+/// standing in for 64 MiB, answers the agent's request failed as resourceLimit, naming the result's
+/// accounted bytes, never ready.
+#[test]
+fn an_agents_request_past_the_result_byte_cap_fails() {
+    use archforge_uml::limits::{Budget, Limits};
+    let mut tc = context();
+    let sales = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap()).unwrap();
+    let jobs = std::sync::Arc::new(craft_host::ManualJobs::new());
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let resolve = |job: &crate::effective::worker::Job, cancel: &std::sync::atomic::AtomicBool| {
+        let limits = Limits { result_bytes: 1, ..job.limits };
+        let mut budget = Budget::cancellable(&limits, cancel);
+        let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen, &limits, &mut budget)?;
+        Ok(archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?)
+    };
+    uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
+    let egui = egui::Context::default();
+    let n = agent_request(&mut tc, &egui, sales)["request"].clone();
+    jobs.run_all();
+    let failed = agent_status(&mut tc, &egui, &n).unwrap();
+    assert_eq!((&failed["state"], &failed["reason"]), (&serde_json::json!("failed"), &serde_json::json!("resourceLimit")), "{failed}");
+    assert!(failed.to_string().contains("accounted bytes of the effective result, past its cap of 1"), "{failed}");
+}
+
 /// A page of a result the project no longer keeps for what it shows is refused as expiredResult,
 /// never answered from another result (398-K2): a request replaced by a later one; a cursor of
 /// another package's request, and an earlier request's for the same package, asked again from the

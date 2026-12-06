@@ -597,6 +597,11 @@ smaller in tests; `Limits::check` refuses a count one past its cap as a `LimitRe
 `Resource`, the value attempted and the cap. `Budget::new` spends out of 2,000,000 units and is
 never cancelled; `Budget::cancellable` spends out of its limits' work and `tick` reads the request's
 cancel flag at least every 256 units, stopping as `Stopped::Cancelled`, which is no limit reached.
+The effective resolver checks a finished result against its caps (398-H): `EffectiveResult::records`
+(elements, members and relationships), `EffectiveResult::edges` (relationship ends, type references,
+contributions, route edges and carrier links) and `accounted_bytes`, paths included, each counted
+exactly once its keys are shared and its findings concluded. One past its cap fails the request with
+the exact count and gives no result.
 
 **Package merge rules** (AR-613). `merge` is a pure module, like `imports`, that holds the merge
 rules' catalogue: `Rule` has one id for each numbered constraint and transformation of UML 2.5.1's

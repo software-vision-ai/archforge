@@ -184,6 +184,27 @@ impl EffectiveResult {
         elements.chain(self.members.iter().map(|m| &m.key)).chain(self.relationships.iter().map(|r| &r.key))
     }
 
+    /// The effective records the result holds, for its cap's account: its elements, members and
+    /// relationships, each a result with its own key.
+    pub fn records(&self) -> usize {
+        sum(&[self.elements.len(), self.members.len(), self.relationships.len()])
+    }
+
+    /// The edges the result holds, for its cap's account: each relationship's ends (result edges),
+    /// each type a record names, as each source's of an unresolved one (reference edges), and each
+    /// contribution, route edge and carrier's import or list of merge edges (provenance edges).
+    pub fn edges(&self) -> usize {
+        let ends = self.relationships.iter().map(|r| r.ends.len());
+        let types = self.elements.iter().chain(&self.members).map(|r| match &r.ty {
+            Some(ResultType::Resolved(_)) => 1,
+            Some(ResultType::Unresolved(each)) => each.iter().filter(|(_, ty)| ty.is_some()).count(),
+            Some(ResultType::Absent) | None => 0,
+        });
+        let carriers = self.provenance.carriers.iter().map(|c| c.imports.len().saturating_add(c.merges.len()));
+        let provenance = sum(&[self.provenance.contributions.len(), self.provenance.routes.len()]);
+        ends.chain(types).chain(carriers).fold(provenance, usize::saturating_add)
+    }
+
     /// The bytes the result holds, for its cache's and its cap's account: every record, finding,
     /// string and nested collection, an unresolved type's alternatives among them, an inspected
     /// version's commit wherever it is named, and each key allocation once by its address, however
