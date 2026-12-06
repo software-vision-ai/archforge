@@ -101,9 +101,11 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
         })
         .collect();
     if out.len() > 1 {
-        out.sort_by_cached_key(|(s, i)| {
-            let rank = rank(store, *s);
-            (rank.is_none(), rank, *i)
+        store.with_places(|places| {
+            out.sort_by_cached_key(|(s, i)| {
+                let rank = rank(store, places, *s);
+                (rank.is_none(), rank, *i)
+            });
         });
     }
     out
@@ -113,10 +115,11 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
 /// packages around that to the model, not across the model: the place of each package from the
 /// top, each before the profiles it holds and those before the packages it holds, then the
 /// profile's and the stereotype's own places; none for one [`all_stereotypes`] does not list, which
-/// comes after every one it does. The places are the store's to find ([`crate::reads::Reads::place`]):
-/// an effective scene's reader walks each list once for the request.
-fn rank<S: crate::reads::Reads + ?Sized>(store: &S, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
-    let place = |holder: Obj, prop, o: Obj| store.place(holder, prop, o);
+/// comes after every one it does. Each list is walked once for `places`
+/// ([`crate::reads::Reads::with_places`]): once for the call on the store, once for the request on
+/// an effective scene's reader.
+fn rank<S: crate::reads::Reads + ?Sized>(store: &S, places: &mut crate::reads::Places, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
+    let mut place = |holder: Obj, prop, o: Obj| places.place(store, holder, prop, o);
     let held = |o: Obj, class| {
         let (holder, prop) = store.container(o).ok()??;
         (prop == crate::package::PACKAGED_ELEMENT && store.is_alive(holder) && store.class_of(holder).ok() == Some(class)).then_some(holder)

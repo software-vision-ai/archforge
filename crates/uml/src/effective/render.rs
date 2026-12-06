@@ -22,7 +22,7 @@ use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
 use super::read::{Metered, Reader};
-use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
+use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef, sum};
 use crate::figures::{
     MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
     row_text, shared_name, shared_stereotypes,
@@ -292,7 +292,9 @@ impl Renderer<'_> {
 
     /// The finding that `key`, at `path`, is shown generically, charged as it is built.
     fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &str, out: &mut Rendered) -> Result<(), Stopped> {
-        let (subjects, paths) = (key.sources().into(), Box::new([built.text(&[path])?.into()]));
+        // Its subjects and its path are copied only once the canvas has room for both.
+        built.room(sum(&[size_of_val(key.sources()), path.len()]))?;
+        let (subjects, paths) = (key.sources().into(), Box::new([path.into()]));
         let inspected = self.result.header.context.inspected.clone();
         let finding = Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected };
         built.finding(&finding)?;

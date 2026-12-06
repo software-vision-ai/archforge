@@ -4,6 +4,7 @@
 //! [`crate::applications::applied_to`]) read only through it, so the same code draws both, and
 //! what draws an effective result reads nothing it has not paid for.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Value};
@@ -28,9 +29,37 @@ pub trait Reads {
     fn container(&self, obj: Obj) -> Result<Option<(Obj, PropId)>, Invalid>;
     /// The elements that refer to `obj` through a stored non-composite property, with it.
     fn referrers(&self, obj: Obj) -> Vec<(Obj, PropId)>;
-    /// Where `holder` first lists `o` under `prop`; none when it does not.
-    fn place(&self, holder: Obj, prop: PropId, o: Obj) -> Option<usize> {
-        self.walk(holder, prop).position(|v| v.as_ref() == Some(o))
+    /// What `f` makes with the places found in the lists walked for one ([`Places`]), kept as long
+    /// as the reader keeps them: for the one call on the store, for the request on an effective
+    /// scene's reader.
+    fn with_places<T>(&self, f: impl FnOnce(&mut Places) -> T) -> T {
+        f(&mut Places::default())
+    }
+}
+
+/// The place of each element a holder lists by a property, by the holder and the property: each
+/// list walked once, however many places are found in it.
+#[derive(Debug, Default)]
+pub struct Places(HashMap<(Obj, PropId), HashMap<Obj, usize>>);
+
+impl Places {
+    /// Where `holder` first lists `o` under `prop`, as `store` reads it; none when it does not.
+    pub fn place<S: Reads + ?Sized>(&mut self, store: &S, holder: Obj, prop: PropId, o: Obj) -> Option<usize> {
+        let listed = self.0.entry((holder, prop)).or_insert_with(|| {
+            let mut at = HashMap::new();
+            for (k, v) in store.walk(holder, prop).enumerate() {
+                if let Some(listed) = v.as_ref() {
+                    at.entry(listed).or_insert(k);
+                }
+            }
+            at
+        });
+        listed.get(&o).copied()
+    }
+
+    /// Forgets every list walked.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
     }
 }
 

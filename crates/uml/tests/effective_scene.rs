@@ -15,7 +15,7 @@ use archforge_uml::effective::Reader;
 use archforge_uml::effective::built::Built;
 use archforge_uml::effective::render::{Plan, render};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
-use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
+use archforge_uml::effective::{EffectiveResult, Inspected, LocalKey, ResultContext, Role, resolve};
 use archforge_uml::figures::{self, OperationValues, PropertyValues};
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::{
@@ -310,6 +310,32 @@ fn a_relationship_with_more_than_two_ends_is_a_card_not_a_partial_line() {
     let tight = Limits { canvas_cards: 4, ..Limits::DESIGN };
     let refused = Scene::CanvasLimit { resource: Resource::CanvasCards, cards: 5, lines: 1, bytes: 0 };
     assert_eq!(scene_of(&st, &tight), Ok(refused), "counted as a card");
+}
+
+/// A generic card's finding has room for its subjects before they are copied: a result of 50,000
+/// or of 500,000 sources, past a 4 KiB canvas, stops at `CanvasBytes` having spent the same, none
+/// of it for copying them.
+#[test]
+fn a_generic_cards_subjects_are_held_before_they_are_copied() {
+    let st = model(false);
+    let stopped = |sources: u32| {
+        let mut result = of(&st);
+        let uuids = (0..sources).map(|i| {
+            let [a, b, c, d] = i.to_be_bytes();
+            Uuid([0xed, a, b, c, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        });
+        result.elements[0].key = std::sync::Arc::new(LocalKey::new(Role::Element, INSTANCE_SPECIFICATION, None, uuids));
+        let mut budget = Budget::new();
+        let tight = Limits { canvas_bytes: 4096, ..Limits::DESIGN };
+        let resource = match scene(&st, &result, &tight, &mut budget, &said) {
+            Ok(Scene::CanvasLimit { resource, .. }) => resource,
+            other => panic!("{sources}: {other:?}"),
+        };
+        (resource, budget.spent())
+    };
+    let (few, many) = (stopped(50_000), stopped(500_000));
+    assert_eq!(few.0, Resource::CanvasBytes);
+    assert_eq!(many, few, "the resource and the units spent");
 }
 
 /// The scene of `st`'s P within `limits`.
@@ -824,6 +850,54 @@ fn a_scenes_stereotypes_are_ranked_walking_each_list_once() {
     let all = [10, 11, 12, 13];
     let (near, far) = (spent(&ranked(0, &all)), spent(&ranked(20_000, &all)));
     assert_eq!(far - near, 20_000, "{near} then {far}");
+}
+
+/// The store as an authored diagram reads it, counting how many times each list is walked.
+struct Walks<'s> {
+    store: &'s Store,
+    walked: std::cell::RefCell<HashMap<(Obj, archforge_mof::PropId), usize>>,
+}
+
+impl archforge_uml::reads::Reads for Walks<'_> {
+    fn universe(&self) -> &std::sync::Arc<archforge_mof::Universe> {
+        self.store.universe()
+    }
+    fn class_of(&self, obj: Obj) -> Result<ClassId, archforge_mof::Invalid> {
+        self.store.class_of(obj)
+    }
+    fn is_alive(&self, obj: Obj) -> bool {
+        self.store.is_alive(obj)
+    }
+    fn get(&self, obj: Obj, prop: archforge_mof::PropId) -> Result<Value, archforge_mof::Invalid> {
+        self.store.get(obj, prop)
+    }
+    fn list(&self, obj: Obj, prop: archforge_mof::PropId) -> Result<Vec<Value>, archforge_mof::Invalid> {
+        self.store.list(obj, prop)
+    }
+    fn walk(&self, obj: Obj, prop: archforge_mof::PropId) -> impl Iterator<Item = Value> + '_ {
+        *self.walked.borrow_mut().entry((obj, prop)).or_default() += 1;
+        archforge_uml::reads::Reads::walk(self.store, obj, prop)
+    }
+    fn container(&self, obj: Obj) -> Result<Option<(Obj, archforge_mof::PropId)>, archforge_mof::Invalid> {
+        self.store.container(obj)
+    }
+    fn referrers(&self, obj: Obj) -> Vec<(Obj, archforge_mof::PropId)> {
+        self.store.referrers(obj)
+    }
+}
+
+/// Ordering an authored element's stereotypes walks each list it finds a place in once, as an
+/// effective scene's does: a hundred stereotypes of a profile listed after 20,000 classes walk the
+/// package's list and the profile's once each, not once for each stereotype.
+#[test]
+fn an_authored_elements_stereotypes_are_ranked_walking_each_list_once() {
+    let st = ranked(20_000, &[10]);
+    let walks = Walks { store: &st, walked: std::cell::RefCell::default() };
+    let listed = archforge_uml::applications::applied_to(&walks, st.by_uuid(id(10)).unwrap());
+    assert_eq!(listed.len(), 100);
+    assert_eq!(listed, archforge_uml::applications::applied_to(&st, st.by_uuid(id(10)).unwrap()), "the same order as the store's");
+    let walked = walks.walked.into_inner();
+    assert!(!walked.is_empty() && walked.values().all(|n| *n == 1), "{walked:?}");
 }
 
 /// A model with A's attribute `[30; 16]` an end of an association to B, the other end B's, the

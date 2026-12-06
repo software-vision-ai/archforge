@@ -17,7 +17,6 @@
 //! size ([`super::built::Built`]).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
@@ -27,7 +26,7 @@ use super::resolve::ResolveError;
 use crate::limits::{Budget, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::named_element;
-use crate::reads::Reads;
+use crate::reads::{Places, Reads};
 
 /// The store `store` read on `budget`, and the units its reads spent.
 #[derive(Debug)]
@@ -35,17 +34,14 @@ pub struct Reader<'s, 'b, 'c> {
     store: &'s Store,
     budget: &'b mut Budget<'c>,
     reads: u64,
-    /// The places found in each list walked for one ([`Reads::place`]), kept for the request.
+    /// The places found in each list walked for one ([`Reads::with_places`]), kept for the request.
     places: Places,
 }
-
-/// The place of each element a holder lists by a property, by the holder and the property.
-type Places = HashMap<(Obj, PropId), HashMap<Obj, usize>>;
 
 impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     /// Reads of `store` that spend from `budget`.
     pub fn new(store: &'s Store, budget: &'b mut Budget<'c>) -> Reader<'s, 'b, 'c> {
-        Reader { store, budget, reads: 0, places: Places::new() }
+        Reader { store, budget, reads: 0, places: Places::default() }
     }
 
     /// The units the reads made so far spent: one for each element they reached.
@@ -213,7 +209,7 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
 /// paid from its length before it is copied or, walked in place, for each value before it is
 /// taken, the referrers a unit each before each is taken, and a container a unit; a read that
 /// spends nothing still counts toward the next cancel check ([`Budget::look`]). A list walked for
-/// a place in it is walked once for the request ([`Reads::place`]). Once the budget
+/// a place in it is walked once for the request ([`Reads::with_places`]). Once the budget
 /// stops a read, every read after it reads as nothing, and what was read is dropped for the stop.
 pub struct Metered<'s, 'b, 'c> {
     store: &'s Store,
@@ -299,22 +295,14 @@ impl Reads for Metered<'_, '_, '_> {
         Ok(out)
     }
 
-    fn place(&self, holder: Obj, prop: PropId, o: Obj) -> Option<usize> {
-        if let Some(listed) = self.places.borrow().get(&(holder, prop)) {
-            return listed.get(&o).copied();
-        }
-        let mut at = HashMap::new();
-        for (k, v) in self.walk(holder, prop).enumerate() {
-            if let Some(listed) = v.as_ref() {
-                at.entry(listed).or_insert(k);
-            }
-        }
+    fn with_places<T>(&self, f: impl FnOnce(&mut Places) -> T) -> T {
+        let mut places = self.places.borrow_mut();
+        let made = f(&mut places);
         if self.stopped.get().is_some() {
-            return None;
+            // A list a stop cut short gives no places.
+            places.clear();
         }
-        let found = at.get(&o).copied();
-        self.places.borrow_mut().insert((holder, prop), at);
-        found
+        made
     }
 
     fn walk(&self, obj: Obj, prop: PropId) -> impl Iterator<Item = Value> + '_ {
