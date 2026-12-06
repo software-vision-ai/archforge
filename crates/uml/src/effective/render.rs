@@ -20,9 +20,10 @@ use std::sync::Arc;
 use archforge_diagram::figure::{Card, Line, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
-use super::{EffectiveResult, End, LocalKey, Record, ResultKey, Role, SourceRef};
-use crate::figures::{MAX_CARD_ROWS, OperationValues, PropertyValues, flag, is_static, kind_keywords, line, row_text, stereotypes};
+use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
+use crate::figures::{MAX_CARD_ROWS, OperationValues, PropertyValues, draws_line, flag, is_static, kind_keywords, line, row_text, stereotypes};
 use crate::findings::{Finding, FindingStatus};
+use crate::limits::{Budget, Stopped};
 use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 use crate::{
@@ -118,39 +119,88 @@ fn slot(class: ClassId) -> Slot {
     }
 }
 
-/// `result`'s cards and lines, resolved over `store`, the words the rows say looked up by `said`.
-pub fn render(store: &Store, result: &EffectiveResult, said: &dyn Fn(&'static str) -> String) -> Rendered {
-    let mut sources: HashMap<&LocalKey, Vec<&SourceRef>> = HashMap::new();
-    for c in &result.provenance.contributions {
-        sources.entry(&*c.result).or_default().push(&c.source);
-    }
-    let mut members: HashMap<&LocalKey, Vec<&Record>> = HashMap::new();
-    for m in &result.members {
-        if let Some(parent) = m.key.parent() {
-            members.entry(&**parent).or_default().push(m);
+/// `result`'s cards and lines, resolved over `store`, the words the rows say looked up by `said`,
+/// spending from `budget` as [`Plan`] and [`Plan::render`] do; stopped when the budget is.
+pub fn render(store: &Store, result: &EffectiveResult, budget: &mut Budget<'_>, said: &dyn Fn(&'static str) -> String) -> Result<Rendered, Stopped> {
+    Plan::new(store, result, budget, said)?.render(budget)
+}
+
+/// What `result` renders to, decided before any card or line is built: each drawn relationship a
+/// line, or a card, as an n-ary association's diamond is; so the cards and lines are counted, a
+/// unit of the request's budget spent for each relationship read, before they are rendered.
+pub struct Plan<'a> {
+    renderer: Renderer<'a>,
+    members: HashMap<&'a LocalKey, Vec<&'a Record>>,
+    /// Each relationship with every end a result, with the authored element its line is drawn
+    /// from; none for one drawn as a card.
+    drawn: Vec<(&'a Relationship, Option<Obj>)>,
+}
+
+impl<'a> Plan<'a> {
+    /// The plan of `result`, resolved over `store`, spending a unit of `budget` for each
+    /// relationship it reads whether a line draws.
+    pub fn new(
+        store: &'a Store,
+        result: &'a EffectiveResult,
+        budget: &mut Budget<'_>,
+        said: &'a dyn Fn(&'static str) -> String,
+    ) -> Result<Plan<'a>, Stopped> {
+        let mut sources: HashMap<&LocalKey, Vec<&SourceRef>> = HashMap::new();
+        for c in &result.provenance.contributions {
+            sources.entry(&*c.result).or_default().push(&c.source);
         }
-    }
-    let names = result.elements.iter().map(|e| (&*e.key, first_name(e))).collect();
-    let renderer = Renderer { store, result, said, sources, names };
-    let mut out = Rendered::default();
-    for element in &result.elements {
-        let held = members.get(&*element.key).map_or(&[][..], Vec::as_slice);
-        renderer.card(&element.key, (first_name(element), &element.path), held, &mut out);
-    }
-    for relationship in result.relationships.iter().filter(|r| r.ends.iter().all(|end| matches!(end, End::Result(_)))) {
-        match renderer.source(&relationship.key).and_then(|r| line(store, r)) {
-            Some(drawn) => {
-                out.lines.push(drawn);
-                out.map.lines.push(renderer.shown(&relationship.key));
-            }
-            // An n-ary association, whose diamond is no line.
-            None => {
-                let name = renderer.source(&relationship.key).map(|r| archforge_core::name_of(store, r)).unwrap_or_default();
-                renderer.card(&relationship.key, (&name, &result.header.path), &[], &mut out);
+        let mut members: HashMap<&LocalKey, Vec<&Record>> = HashMap::new();
+        for m in &result.members {
+            if let Some(parent) = m.key.parent() {
+                members.entry(&**parent).or_default().push(m);
             }
         }
+        let names = result.elements.iter().map(|e| (&*e.key, first_name(e))).collect();
+        let renderer = Renderer { store, result, said, sources, names };
+        let mut drawn = Vec::new();
+        for relationship in result.relationships.iter().filter(|r| r.ends.iter().all(|end| matches!(end, End::Result(_)))) {
+            budget.tick(1)?;
+            drawn.push((relationship, renderer.source(&relationship.key).filter(|&r| draws_line(store, r))));
+        }
+        Ok(Plan { renderer, members, drawn })
     }
-    out
+
+    /// The cards it renders: one for each element, and for each relationship no line draws.
+    pub fn cards(&self) -> usize {
+        let diamonds = self.drawn.iter().filter(|(_, line)| line.is_none()).count();
+        self.renderer.result.elements.len().saturating_add(diamonds)
+    }
+
+    /// The lines it renders.
+    pub fn lines(&self) -> usize {
+        self.drawn.iter().filter(|(_, line)| line.is_some()).count()
+    }
+
+    /// The cards and lines, a unit of `budget` spent for each card, member and line built.
+    pub fn render(self, budget: &mut Budget<'_>) -> Result<Rendered, Stopped> {
+        let Plan { renderer, members, drawn } = self;
+        let (store, result) = (renderer.store, renderer.result);
+        let mut out = Rendered::default();
+        for element in &result.elements {
+            let held = members.get(&*element.key).map_or(&[][..], Vec::as_slice);
+            renderer.card(&element.key, (first_name(element), &element.path), held, budget, &mut out)?;
+        }
+        for (relationship, source) in drawn {
+            match source.and_then(|r| line(store, r)) {
+                Some(drawn) => {
+                    budget.tick(1)?;
+                    out.lines.push(drawn);
+                    out.map.lines.push(renderer.shown(&relationship.key));
+                }
+                // An n-ary association, whose diamond is no line.
+                None => {
+                    let name = renderer.source(&relationship.key).map(|r| archforge_core::name_of(store, r)).unwrap_or_default();
+                    renderer.card(&relationship.key, (&name, &result.header.path), &[], budget, &mut out)?;
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// A record's first name, empty when it has none.
@@ -203,7 +253,15 @@ impl Renderer<'_> {
     /// compartments its kind lists, then one of the rest when there are any; past
     /// [`MAX_CARD_ROWS`] counted. A result with no kind here is a generic read-only card, its
     /// metatype, its name and a first compartment of its path, its members listed as any other's.
-    fn card(&self, key: &Arc<LocalKey>, (name, path): (&str, &str), members: &[&Record], out: &mut Rendered) {
+    fn card(
+        &self,
+        key: &Arc<LocalKey>,
+        (name, path): (&str, &str),
+        members: &[&Record],
+        budget: &mut Budget<'_>,
+        out: &mut Rendered,
+    ) -> Result<(), Stopped> {
+        budget.tick(1)?;
         let found = kind(key.metatype()).filter(|_| key.role() == Role::Element);
         let source = self.source(key);
         let generic = found.is_none();
@@ -221,6 +279,7 @@ impl Renderer<'_> {
         let mut lists: Vec<(Vec<Row>, Vec<Shown>)> = vec![Default::default(); kind.lists.len().saturating_add(1)];
         let (mut room, mut hidden) = (MAX_CARD_ROWS, 0usize);
         for member in members {
+            budget.tick(1)?;
             let slot = slot(member.key.metatype());
             if slot == Slot::Other {
                 self.unsupported(&member.key, &member.path, out);
@@ -255,6 +314,7 @@ impl Renderer<'_> {
             owner_path: Vec::new(),
         });
         out.map.cards.push(CardMap { card: self.shown(key), rows });
+        Ok(())
     }
 
     /// The row of the member record `member` in `slot`, its name and type its own.

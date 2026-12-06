@@ -9,11 +9,13 @@
 use std::collections::HashMap;
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_uml::effective::render::render;
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
 use archforge_uml::limits::{Budget, Limits, Stopped};
 use archforge_uml::{
-    CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, class, dependency, named_element, package, packageable_element,
+    ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, association, class, dependency, named_element, package,
+    packageable_element, typed_element,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -137,19 +139,57 @@ fn the_canvas_caps_hold_at_their_value_and_refuse_one_past() {
     assert_eq!((result.elements.len(), result.relationships.len()), (4, 2), "the result keeps every record");
 }
 
+/// P with `n` classes `C0`, `C1`, ... each with `attributes` attributes, a dependency from each of
+/// the first `uses` classes to the next, and, when `nary`, an association of the first three
+/// classes, drawn as a card, not a line.
+fn many(n: u16, attributes: u8, uses: u16, nary: bool) -> Store {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let uuid = |kind: u8, n: u16, k: u8| {
+        let [hi, lo] = n.to_be_bytes();
+        Uuid([kind, hi, lo, k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    };
+    let made = |st: &mut Store, kind: ClassId, at: Uuid, name: &str| {
+        let e = st.create_with_uuid(kind, at).unwrap();
+        st.set(e, named_element::NAME, Value::str(name)).unwrap();
+        if kind != PROPERTY {
+            st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+        }
+        e
+    };
+    let mut classes = Vec::new();
+    for i in 0..n {
+        let c = made(&mut st, CLASS, uuid(0xcc, i, 0), &format!("C{i}"));
+        st.push(p, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+        for k in 0..attributes {
+            let a = made(&mut st, PROPERTY, uuid(0xaa, i, k), &format!("a{k}"));
+            st.push(c, class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+        }
+        classes.push(c);
+    }
+    for i in 0..usize::from(uses) {
+        let d = made(&mut st, DEPENDENCY, uuid(0xdd, u16::try_from(i).unwrap(), 0), "uses");
+        st.push(p, package::PACKAGED_ELEMENT, Value::Ref(d)).unwrap();
+        st.push(d, dependency::CLIENT, Value::Ref(classes[i])).unwrap();
+        st.push(d, dependency::SUPPLIER, Value::Ref(classes[i + 1])).unwrap();
+    }
+    if nary {
+        let a = made(&mut st, ASSOCIATION, uuid(0xee, 0, 0), "meets");
+        st.push(p, package::PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+        for (k, &ty) in classes.iter().take(3).enumerate() {
+            let end = made(&mut st, PROPERTY, uuid(0xee, 0, u8::try_from(k + 1).unwrap()), &format!("e{k}"));
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            st.push(a, association::OWNED_END, Value::Ref(end)).unwrap();
+        }
+    }
+    st
+}
+
 /// A request cancelled before its scene is arranged stops: P with 300 classes is past the work the
 /// budget reads its cancel flag within, and a set flag stops the scene, never giving one.
 #[test]
 fn a_cancelled_request_stops_its_scene() {
-    let mut st = store();
-    let p = element(&mut st, PACKAGE, 1, "P", None);
-    for n in 0..300u16 {
-        let [hi, lo] = n.to_be_bytes();
-        let c = st.create_with_uuid(CLASS, Uuid([0xcc, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
-        st.set(c, named_element::NAME, Value::str(&format!("C{n}"))).unwrap();
-        st.set(c, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
-        st.push(p, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
-    }
+    let st = many(300, 0, 0, false);
     let result = of(&st);
     let cancel = AtomicBool::new(true);
     let mut budget = Budget::cancellable(&Limits::DESIGN, &cancel);
@@ -157,6 +197,41 @@ fn a_cancelled_request_stops_its_scene() {
     let open = AtomicBool::new(false);
     let mut budget = Budget::cancellable(&Limits::DESIGN, &open);
     assert!(matches!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Ok(Scene::Arranged(_))), "not cancelled");
+}
+
+/// Rendering is the request's work: each relationship it reads and each card, member and line it
+/// builds spends a unit of the budget, so a cancelled request stops while its cards are built and a
+/// capped one refuses there.
+#[test]
+fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
+    let st = many(300, 2, 10, false);
+    let result = of(&st);
+    let mut budget = Budget::new();
+    let rendered = render(&st, &result, &mut budget, &said).unwrap();
+    assert_eq!((rendered.cards.len(), rendered.lines.len()), (300, 10));
+    assert_eq!(budget.spent(), 10 + 300 + 600 + 10, "a unit per relationship read, card, member and line");
+    let cancel = AtomicBool::new(true);
+    assert_eq!(render(&st, &result, &mut Budget::cancellable(&Limits::DESIGN, &cancel), &said), Err(Stopped::Cancelled));
+    let (capped, open) = (Limits { work: 500, ..Limits::DESIGN }, AtomicBool::new(false));
+    let refused = render(&st, &result, &mut Budget::cancellable(&capped, &open), &said);
+    assert!(matches!(refused, Err(Stopped::Limit(_))), "the work cap: {refused:?}");
+}
+
+/// A result past a canvas cap is refused before any card is built: the counts are the cards and
+/// lines a full render gives, an n-ary association a card and each dependency a line, and the
+/// refusal spends a small part of what rendering them does.
+#[test]
+fn a_scene_past_a_canvas_cap_is_counted_before_it_is_rendered() {
+    let st = many(300, 8, 30, true);
+    let result = of(&st);
+    let mut full = Budget::new();
+    let rendered = render(&st, &result, &mut full, &said).unwrap();
+    assert_eq!((rendered.cards.len(), rendered.lines.len()), (301, 30), "the counts a full render gives");
+    for past in [Limits { canvas_cards: 300, ..Limits::DESIGN }, Limits { canvas_lines: 29, ..Limits::DESIGN }] {
+        let mut budget = Budget::new();
+        assert_eq!(scene(&st, &result, &past, &mut budget, &said), Ok(Scene::CanvasLimit { cards: 301, lines: 30 }), "{past:?}");
+        assert!(budget.spent() * 10 < full.spent(), "refused for {} units, rendered for {}", budget.spent(), full.spent());
+    }
 }
 
 /// A scene's bytes count the strings its cards hold: a class named 10,000 bytes longer holds at

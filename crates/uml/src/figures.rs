@@ -618,11 +618,10 @@ fn diamond_card(store: &Store, a: Obj) -> Card {
     }
 }
 
-/// The leg of an n-ary association's end `end` (AR-128): from the diamond, unmarked, to the end's
-/// class, an open arrow there when the association navigates to it, the end's role and its
+/// The leg of the n-ary association `a`'s end `end` (AR-128): from the diamond, unmarked, to the
+/// end's class, an open arrow there when the association navigates to it, the end's role and its
 /// multiplicity beside it.
-fn leg_line(store: &Store, end: Obj) -> Option<Line> {
-    let a = crate::nary::association_of_end(store, end)?;
+fn leg_line(store: &Store, a: Obj, end: Obj) -> Line {
     let values = PropertyValues::of(store, end);
     let (m, role) = (values.end_text(), values.end_role());
     let to = End {
@@ -633,7 +632,7 @@ fn leg_line(store: &Store, end: Obj) -> Option<Line> {
         qualifiers: Vec::new(),
     };
     // A leg is its end's: the end's stereotypes sit at its middle (AR-135).
-    Some(Line {
+    Line {
         ends: [End::marked(EndMark::None), to],
         styled: true,
         dashed: false,
@@ -642,7 +641,7 @@ fn leg_line(store: &Store, end: Obj) -> Option<Line> {
         badge: false,
         resolvable: false,
         keyword: crate::applications::keywords(store, end),
-    })
+    }
 }
 
 /// Whether the association navigates to its end `end`: a class or an interface owns the end, or the
@@ -715,14 +714,48 @@ fn package_keywords(store: &Store, r: Obj) -> String {
     kind_keywords(keyword, &stereotypes(store, r)).unwrap_or_else(|| keyword.to_string())
 }
 
+/// Which line an element draws, read without drawing it: an n-ary association's end its leg, with
+/// its association; an association with two member ends its own, with them.
+#[derive(Clone, Copy)]
+enum Shape {
+    Leg(Obj),
+    Binary([Obj; 2]),
+    Extension,
+    Generalization,
+    Dependency,
+    Realization,
+    Binding,
+    Package,
+}
+
+/// The line `element` draws, by its metatype; none for one that draws no line, as an n-ary
+/// association, whose diamond is a card, does not.
+fn shape(store: &Store, element: Obj) -> Option<Shape> {
+    Some(match store.class_of(element).ok()? {
+        c if c == crate::PROPERTY => Shape::Leg(crate::nary::association_of_end(store, element)?),
+        c if crate::is_association(c) => Shape::Binary(member_ends(store, element)?),
+        c if c == crate::EXTENSION => Shape::Extension,
+        c if c == GENERALIZATION => Shape::Generalization,
+        c if c == DEPENDENCY => Shape::Dependency,
+        c if c == INTERFACE_REALIZATION => Shape::Realization,
+        c if c == TEMPLATE_BINDING => Shape::Binding,
+        c if crate::PACKAGE_RELATIONSHIPS.contains(&c) => Shape::Package,
+        _ => return None,
+    })
+}
+
+/// Whether `element` draws a line, read without drawing it: [`line`] gives one exactly when it does.
+pub fn draws_line(store: &Store, element: Obj) -> bool {
+    shape(store, element).is_some()
+}
+
 /// The line of an association, an association class (an association's line: its card is drawn
 /// apart), a generalization, a dependency, an interface realization, a package import or a package
 /// merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
-    match store.class_of(element).ok()? {
-        c if c == crate::PROPERTY => leg_line(store, element),
-        c if crate::is_association(c) => {
-            let ends = member_ends(store, element)?;
+    Some(match shape(store, element)? {
+        Shape::Leg(a) => leg_line(store, a, element),
+        Shape::Binary(ends) => {
             let end = |i: usize| {
                 let (here, there) = (ends[i], ends[1 - i]);
                 // The diamond sits at the whole: the end opposite the part that aggregates.
@@ -747,7 +780,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                         .collect(),
                 }
             };
-            Some(Line {
+            Line {
                 ends: [end(0), end(1)],
                 styled: true,
                 dashed: false,
@@ -756,10 +789,10 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                 badge: false,
                 resolvable: false,
                 keyword: crate::applications::keywords(store, element),
-            })
+            }
         }
         // An extension: a solid line with a filled triangle at the metaclass (AR-134, F1).
-        c if c == crate::EXTENSION => Some(Line {
+        Shape::Extension => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::FilledTriangle)],
             styled: true,
             dashed: false,
@@ -768,8 +801,8 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: false,
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
-        }),
-        c if c == GENERALIZATION => Some(Line {
+        },
+        Shape::Generalization => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::Triangle)],
             styled: false,
             dashed: false,
@@ -778,8 +811,8 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: false,
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
-        }),
-        c if c == DEPENDENCY => Some(Line {
+        },
+        Shape::Dependency => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
             styled: true,
             dashed: true,
@@ -788,9 +821,9 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: false,
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
-        }),
+        },
         // Thin in the muted ink as a generalization is, but dashed: realizing is not specializing.
-        c if c == INTERFACE_REALIZATION => Some(Line {
+        Shape::Realization => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::Triangle)],
             styled: false,
             dashed: true,
@@ -799,10 +832,10 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: false,
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
-        }),
+        },
         // Dashed with an open arrow at the template, as a dependency's, and labelled «bind» with its
         // substitutions: a binding is neither a dependency nor a realization (AR-131).
-        c if c == TEMPLATE_BINDING => Some(Line {
+        Shape::Binding => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
             styled: true,
             dashed: true,
@@ -811,11 +844,11 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: false,
             resolvable: false,
             keyword: crate::applications::keywords(store, element),
-        }),
+        },
         // Dashed with an open arrow at the imported or the merged package, as a dependency's, and
         // labelled with its keyword first, `«import»` or `«access»` (AR-591), `«merge»` (AR-612):
         // neither is a dependency. The problems shown on it badge it (400-10b).
-        c if crate::PACKAGE_RELATIONSHIPS.contains(&c) => Some(Line {
+        Shape::Package => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
             styled: true,
             dashed: true,
@@ -824,9 +857,8 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             badge: true,
             resolvable: false,
             keyword: Some(package_keywords(store, element)),
-        }),
-        _ => None,
-    }
+        },
+    })
 }
 
 /// The text slots a label of an association or a dependency may show; an association class's line

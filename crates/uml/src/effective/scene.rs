@@ -5,9 +5,10 @@
 //! resolved over, which it only reads: no authored node, waypoint or revision changes, and no
 //! command runs. More cards or lines than one view draws ([`Limits::canvas_cards`],
 //! [`Limits::canvas_lines`]) give no scene but their counts, [`Scene::CanvasLimit`]; the result
-//! itself stays whole, its members and findings paged. The request's budget is spent a unit for
-//! each record before the cards are rendered and for each card and line before they are arranged,
-//! so a cancelled request stops there.
+//! itself stays whole, its members and findings paged; the cards and lines are counted before any
+//! is rendered ([`Plan`]). Rendering spends the request's budget as it builds each card, member and
+//! line, and arranging a unit for each card and line before it starts, so a cancelled request stops
+//! within [`crate::limits::CANCEL_EVERY`] units of either.
 
 use std::collections::HashMap;
 
@@ -16,7 +17,7 @@ use archforge_diagram::arrange::arrange;
 use archforge_diagram::figure::{Card, Line, Row, Text};
 use archforge_mof::Store;
 
-use super::render::{CardMap, Rendered, Shown, has_kind, render};
+use super::render::{CardMap, Plan, Rendered, Shown, has_kind};
 use super::{EffectiveResult, End, LocalKey, sum};
 use crate::findings::Finding;
 use crate::limits::{Budget, Limits, Resource, Stopped};
@@ -62,13 +63,13 @@ pub fn scene(
     said: &dyn Fn(&'static str) -> String,
 ) -> Result<Scene, Stopped> {
     let units = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    budget.tick(units(result.records()))?;
-    let rendered = render(store, result, said);
-    let (cards, lines) = (rendered.cards.len(), rendered.lines.len());
+    let plan = Plan::new(store, result, budget, said)?;
+    let (cards, lines) = (plan.cards(), plan.lines());
     let past = |resource, n: usize| limits.check(resource, units(n)).is_err();
     if past(Resource::CanvasCards, cards) || past(Resource::CanvasLines, lines) {
         return Ok(Scene::CanvasLimit { cards, lines });
     }
+    let rendered = plan.render(budget)?;
     budget.tick(units(cards.saturating_add(lines)))?;
     let at: HashMap<&LocalKey, usize> = rendered.map.cards.iter().enumerate().map(|(i, c)| (&*c.card.key.local, i)).collect();
     let relationships: HashMap<&LocalKey, &[End]> = result.relationships.iter().map(|r| (&*r.key, &*r.ends)).collect();
