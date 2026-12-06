@@ -15,12 +15,13 @@
 //! parameters are each paid for before any is read (`Reader::held`); what they build spends by its
 //! size ([`super::built::Built`]).
 
-use archforge_diagram::figure::Line;
+use std::sync::Arc;
+
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid, Value};
 
 use super::Role;
 use super::resolve::ResolveError;
-use crate::figures::{OperationValues, PropertyValues};
+use crate::figures::{LineWords, OperationValues, PropertyValues};
 use crate::limits::{Budget, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::named_element;
@@ -68,11 +69,27 @@ impl Reached for OperationValues {
     }
 }
 
-impl Reached for Option<Line> {
-    /// Each end that writes a role or a text, and each qualifier.
+impl Reached for Vec<Arc<str>> {
+    /// Each name, as the stereotypes applied to an element are each read.
     fn reached(&self) -> usize {
-        let ends = self.iter().flat_map(|l| &l.ends);
-        ends.map(|e| usize::from(e.text.is_some() || e.role.is_some()).saturating_add(e.qualifiers.len())).fold(0, usize::saturating_add)
+        self.len()
+    }
+}
+
+impl Reached for Option<Arc<str>> {
+    /// None: a name is the element's own.
+    fn reached(&self) -> usize {
+        0
+    }
+}
+
+impl Reached for Option<LineWords> {
+    /// Each end that writes a role or a text, each qualifier, and each stereotype applied.
+    fn reached(&self) -> usize {
+        let Some(words) = self else { return 0 };
+        let ends = words.line.ends.iter().zip(&words.roles);
+        let ends = ends.map(|(e, role)| usize::from(e.text.is_some() || role.is_some()).saturating_add(e.qualifiers.len()));
+        ends.fold(words.stereotypes.len(), usize::saturating_add)
     }
 }
 

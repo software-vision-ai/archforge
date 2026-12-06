@@ -241,7 +241,15 @@ pub fn default_text(store: &Store, p: Obj) -> String {
 /// literal's name or an expression's text; empty for any other. A default and a stereotype's
 /// value (AR-135) are read alike.
 pub fn spec_text(store: &Store, v: Obj) -> String {
+    spec_text_within(store, v, usize::MAX)
+}
+
+/// [`spec_text`] holding at most `chars` characters of a string the model holds, a String's text,
+/// a literal's name or an expression's text, read by reference: a row cut shorter reads no more of
+/// it.
+pub fn spec_text_within(store: &Store, v: Obj, chars: usize) -> String {
     let get = |prop| store.get(v, prop).ok();
+    let held = |s: &str| if chars == usize::MAX { s.to_string() } else { s.chars().take(chars).collect() };
     match store.class_of(v).ok() {
         Some(c) if c == LITERAL_INTEGER => match get(literal_integer::VALUE) {
             Some(Value::Int(n)) => n.to_string(),
@@ -257,10 +265,13 @@ pub fn spec_text(store: &Store, v: Obj) -> String {
             Some(Value::Unlimited(Some(n))) => n.to_string(),
             _ => String::new(),
         },
-        Some(c) if c == LITERAL_STRING => get(literal_string::VALUE).and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default(),
-        Some(c) if c == INSTANCE_VALUE => one(store, v, instance_value::INSTANCE).map(|l| name_of(store, l)).unwrap_or_default(),
+        Some(c) if c == LITERAL_STRING => get(literal_string::VALUE).and_then(|s| s.as_str().map(&held)).unwrap_or_default(),
+        Some(c) if c == INSTANCE_VALUE => {
+            let name = |l: Obj| crate::figures::shared_name(store, l).map(|n| held(&n));
+            one(store, v, instance_value::INSTANCE).and_then(name).unwrap_or_default()
+        }
         Some(c) if c == OPAQUE_EXPRESSION => {
-            store.list(v, opaque_expression::BODY).ok().and_then(|b| b.first().and_then(|s| s.as_str().map(str::to_string))).unwrap_or_default()
+            store.list(v, opaque_expression::BODY).ok().and_then(|b| b.first().and_then(|s| s.as_str().map(&held))).unwrap_or_default()
         }
         _ => String::new(),
     }
@@ -276,8 +287,15 @@ pub fn spec_shown(store: &Store, v: Obj) -> String {
 /// The default of `p` as a card writes it after `=`: a String's text in double quotes, any other
 /// as it is typed; none when it has none.
 pub fn default_shown(store: &Store, p: Obj) -> Option<String> {
+    default_within(store, p, usize::MAX)
+}
+
+/// [`default_shown`] holding at most `chars` characters of its text, in its quotes for a String:
+/// a row cut shorter reads no more of it ([`spec_text_within`]).
+pub fn default_within(store: &Store, p: Obj, chars: usize) -> Option<String> {
     let v = one(store, p, property::DEFAULT_VALUE)?;
-    (!spec_text(store, v).is_empty()).then(|| spec_shown(store, v))
+    let text = spec_text_within(store, v, chars);
+    (!text.is_empty()).then(|| if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text })
 }
 
 /// Gives `p` the default `value`, replacing the one it had; none takes it away.
@@ -374,6 +392,17 @@ pub fn redefines(store: &Store, p: Obj) -> Vec<Obj> {
 /// only always; ordered and nonunique only for a multi-valued property, where they say something;
 /// then each property it subsets and each it redefines, by name.
 pub fn braces(store: &Store, p: Obj) -> Vec<String> {
+    braces_within(store, p, usize::MAX)
+}
+
+/// [`braces`] as a row cut at `chars` characters shows them: each name held to `chars` characters,
+/// read by reference, and no more names read once the words held fill `chars`, which a row cut
+/// there writes the same as all of them.
+pub fn braces_within(store: &Store, p: Obj, chars: usize) -> Vec<String> {
+    let held = |t: Obj| {
+        let name = crate::figures::shared_name(store, t).unwrap_or_default();
+        if chars == usize::MAX { name.to_string() } else { name.chars().take(chars).collect() }
+    };
     let (_, read_only, ordered, unique) = flags(store, p);
     let multi = multi_valued(store, p);
     let mut out = Vec::new();
@@ -389,8 +418,17 @@ pub fn braces(store: &Store, p: Obj) -> Vec<String> {
     if multi && !unique {
         out.push("nonunique".into());
     }
-    out.extend(subsets(store, p).into_iter().map(|t| format!("subsets {}", name_of(store, t))));
-    out.extend(redefines(store, p).into_iter().map(|t| format!("redefines {}", name_of(store, t))));
+    let named = subsets(store, p).into_iter().map(|t| ("subsets", t)).chain(redefines(store, p).into_iter().map(|t| ("redefines", t)));
+    // The words held so far, with the `, ` after each.
+    let mut written = out.iter().map(|w| w.chars().count().saturating_add(2)).fold(0, usize::saturating_add);
+    for (word, t) in named {
+        if written > chars {
+            break;
+        }
+        let said = format!("{word} {}", held(t));
+        written = written.saturating_add(said.chars().count().saturating_add(2));
+        out.push(said);
+    }
     out
 }
 

@@ -255,9 +255,10 @@ fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
     // Planning: a unit per contribution, per relationship and each of its two ends, and per read of
     // a relationship's source and of whether it draws a line.
     let planning = records + 10 * 3 + 10 * 2;
-    // Rendering: a unit per member and element tabled; a card or a row built, its source found and
-    // read, three each; a line read and built, two.
-    let rendering = 600 + 300 + 300 * 3 + 600 * 3 + 10 * 2;
+    // Rendering: a unit per member and element tabled; a row built, its source found and read and
+    // its sources paid for before they are copied, four each; a card five, its name paid for too;
+    // a line read, its sources paid for and built, three.
+    let rendering = 600 + 300 + 300 * 5 + 600 * 4 + 10 * 3;
     assert_eq!(budget.spent(), u64::try_from(planning + rendering).unwrap());
     let cancel = AtomicBool::new(true);
     assert_eq!(render(&st, &result, &mut Budget::cancellable(&Limits::DESIGN, &cancel), &said), Err(Stopped::Cancelled));
@@ -530,9 +531,10 @@ fn a_generic_card_reads_none_of_the_stereotypes_it_does_not_show() {
     assert_eq!(stereotyped, plain, "the units spent, the card and the bytes held");
 }
 
-/// An attribute read for its row holds no more than the row shows: its stereotypes' 10,000-character
-/// names at most 201 characters each, writing the same row as the whole names do, and its own name
-/// and type, which the row takes from its record, not at all.
+/// An attribute read for its row holds no more than the row shows: of its stereotypes'
+/// 10,000-character names, 201 characters of the first, which fills the row, writing the same row
+/// as the whole names do, and its own name and type, which the row takes from its record, not at
+/// all.
 #[test]
 fn an_attributes_values_hold_no_more_than_its_row_shows() {
     let mut st = model(false);
@@ -540,10 +542,102 @@ fn an_attributes_values_hold_no_more_than_its_row_shows() {
     let a = st.by_uuid(id(30)).unwrap();
     st.set(a, named_element::NAME, Value::str(&"a".repeat(10_000))).unwrap();
     let marks = figures::clipped_stereotypes(&st, a);
-    assert_eq!(marks.iter().map(|m| m.chars().count()).collect::<Vec<_>>(), [201, 201]);
+    assert_eq!(marks.iter().map(|m| m.chars().count()).collect::<Vec<_>>(), [201], "the first fills the row: the second is not read");
     assert_eq!(figures::row_text(&marks, "+ a"), figures::row_text(&figures::stereotypes(&st, a), "+ a"), "the row the whole names write");
     let modifiers = PropertyValues::modifiers(&st, a);
     assert_eq!((modifiers.name.as_str(), modifiers.type_name.as_deref()), ("", None), "no name, no type");
     let whole = PropertyValues::of(&st, a);
     assert_eq!(PropertyValues { name: whole.name.clone(), type_name: whole.type_name.clone(), ..modifiers }, whole);
+}
+
+/// The time a request's scene is given is one more limit of it: drawing on a budget whose time has
+/// passed is `CanvasLimit` naming the deadline, where drawing starts, and the result it draws stays
+/// whole; with time left the scene is the one drawn with no time given.
+#[test]
+fn a_scene_past_its_time_is_a_canvas_limit_naming_the_deadline() {
+    use std::time::{Duration, Instant};
+    let st = model(false);
+    let result = of(&st);
+    let mut late = Budget::new();
+    late.until(Instant::now(), Duration::ZERO);
+    match scene(&st, &result, &Limits::DESIGN, &mut late, &said) {
+        Ok(Scene::CanvasLimit { resource: Resource::Deadline, cards: 0, lines: 0, bytes: 0 }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(result, of(&st), "the result stays whole");
+    let mut early = Budget::new();
+    early.until(Instant::now(), Duration::from_secs(600));
+    assert_eq!(scene(&st, &result, &Limits::DESIGN, &mut early, &said), scene(&st, &result, &Limits::DESIGN, &mut Budget::new(), &said));
+}
+
+/// Applies `count` stereotypes to the element `[n; 16]` of `st`, each named by its number and 65,530
+/// four-byte characters, the most a name holds: a quarter of a MiB each.
+fn huge_stereotypes(st: &mut Store, n: u8, count: u16) {
+    let element = st.by_uuid(id(n)).unwrap();
+    let at = |kind: u8, i: u16| {
+        let [hi, lo] = i.to_be_bytes();
+        Uuid([0xee, kind, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    };
+    for i in 0..count {
+        let stereotype = st.create_with_uuid(STEREOTYPE, at(1, i)).unwrap();
+        st.set(stereotype, named_element::NAME, Value::str(&format!("{i}{}", "𝔸".repeat(65_530)))).unwrap();
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(2, i)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, at(3, i)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+    }
+}
+
+/// A card's eyebrow and a line's keyword name every stereotype applied, whole, so they are paid for
+/// from the names' lengths before any is copied: a hundred names of a quarter of a MiB on class A,
+/// or on the dependency from A to B, with almost no canvas left, stop the scene at the canvas bytes,
+/// the bytes it would reach counting the 25 MiB they would write, having spent less than a unit for
+/// each KiB of them: they were refused, never copied and charged as built.
+#[test]
+fn a_huge_eyebrow_or_keyword_is_refused_from_its_names_lengths_before_it_is_copied() {
+    let written: u64 = 100 * 65_530 * 4;
+    for n in [10, 20] {
+        let mut st = model(false);
+        huge_stereotypes(&mut st, n, 100);
+        let mut budget = Budget::new();
+        let nearly_full = Limits { canvas_bytes: 4_096, ..Limits::DESIGN };
+        match scene(&st, &of(&st), &nearly_full, &mut budget, &said) {
+            Ok(Scene::CanvasLimit { resource: Resource::CanvasBytes, bytes, .. }) => assert!(bytes > written, "{n}: {bytes}"),
+            other => panic!("{n}: {other:?}"),
+        }
+        assert!(budget.spent() < written / 1024, "{n}: {} units before the stop", budget.spent());
+    }
+}
+
+/// An attribute's default and the names in its braces are read for its row only as far as the row
+/// shows them: a String default of 65,535 four-byte characters holds 201 of them in its quotes, and
+/// subsetting three hundred properties of 65,531-character names reads no more names than fill a
+/// row, each clipped; the row and the end's text they write are the ones the whole default and
+/// names write.
+#[test]
+fn an_attributes_default_and_braces_hold_no_more_than_its_row_shows() {
+    let mut st = model(false);
+    let a = st.by_uuid(id(30)).unwrap();
+    let default = st.create(archforge_uml::LITERAL_STRING).unwrap();
+    st.set(default, archforge_uml::literal_string::VALUE, Value::str(&"𝔸".repeat(65_535))).unwrap();
+    st.set(a, archforge_uml::property::DEFAULT_VALUE, Value::Ref(default)).unwrap();
+    let c = st.by_uuid(id(12)).unwrap();
+    for i in 0..300u16 {
+        let [hi, lo] = i.to_be_bytes();
+        let t = st.create_with_uuid(PROPERTY, Uuid([0xef, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(t, named_element::NAME, Value::str(&format!("{i}{}", "t".repeat(65_530)))).unwrap();
+        st.push(c, class::OWNED_ATTRIBUTE, Value::Ref(t)).unwrap();
+        st.push(a, archforge_uml::property::SUBSETTED_PROPERTY, Value::Ref(t)).unwrap();
+    }
+    let held = PropertyValues::modifiers(&st, a);
+    assert_eq!(held.default.as_deref().map(|d| d.chars().count()), Some(203), "201 characters and their quotes");
+    let lengths: Vec<usize> = held.braces.iter().map(|b| b.chars().count()).collect();
+    assert!(lengths.len() < 5 && lengths.iter().all(|n| *n <= 210), "{lengths:?}");
+    let whole =
+        PropertyValues { default: archforge_uml::modifiers::default_shown(&st, a), braces: archforge_uml::modifiers::braces(&st, a), ..held.clone() };
+    assert_eq!(whole.braces.len(), 300);
+    assert_eq!(held.attribute_text(), whole.attribute_text(), "the row the whole default and names write");
+    assert_eq!(held.end_text(), whole.end_text(), "and the end's text a line writes");
 }

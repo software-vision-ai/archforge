@@ -80,9 +80,10 @@ pub fn name_clash(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> O
 /// A qualifier as its box and Properties list it: `lineNo : Integer`, the multiplicity in
 /// brackets when it is not one, as an attribute's is.
 pub fn qualifier_text(store: &Store, q: Obj) -> String {
-    let mut out = name_of(store, q);
+    // Each name clipped as it is read: the text is cut to 200 characters.
+    let mut out = crate::figures::clipped_name(store, q);
     if let Some(t) = one(store, q, typed_element::TYPE) {
-        out.push_str(&format!(" : {}", name_of(store, t)));
+        out.push_str(&format!(" : {}", crate::figures::clipped_name(store, t)));
     }
     let m = crate::figures::multiplicity(store, q);
     if !m.is_empty() && m != "1" {

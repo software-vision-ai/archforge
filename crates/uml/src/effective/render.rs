@@ -24,8 +24,8 @@ use super::built::Built;
 use super::read::{Reached, Reader};
 use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
 use crate::figures::{
-    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, kind_keywords, line,
-    row_text, stereotypes,
+    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
+    row_text, shared_name, shared_stereotypes,
 };
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, Limits, Stopped};
@@ -214,13 +214,15 @@ impl<'a> Plan<'a> {
             renderer.card(built, &element.key, (first_name(element), &element.path), held, &mut out)?;
         }
         for (relationship, source) in drawn {
-            let line = match source {
-                Some(r) => built.read().values(r, line)?,
+            let words = match source {
+                Some(r) => built.read().values(r, line_words)?,
                 None => None,
             };
-            match line {
-                Some(line) => {
-                    let shown = renderer.shown(&relationship.key);
+            match words {
+                Some(words) => {
+                    // Its keyword and roles, which no cut bounds, are paid for before they are copied.
+                    let line = words.written(|parts| built.text(parts))?;
+                    let shown = renderer.shown(built, &relationship.key)?;
                     built.line(&line, &shown)?;
                     out.lines.push(line);
                     out.map.lines.push(shown);
@@ -229,7 +231,7 @@ impl<'a> Plan<'a> {
                 // two ends, a generic card.
                 None => {
                     let named = renderer.source(built.read(), &relationship.key)?;
-                    let name = values(built.read(), named, archforge_core::name_of)?;
+                    let name = values(built.read(), named, shared_name)?.unwrap_or_default();
                     renderer.card(built, &relationship.key, (&name, &result.header.path), &[], &mut out)?;
                 }
             }
@@ -258,7 +260,7 @@ fn first_name(record: &Record) -> &str {
     record.names.first().map_or("", |n| n)
 }
 
-/// A plain row of `text`.
+/// A plain row of `text`, whose copy was paid for, or is cut to a row's length.
 fn plain(text: String) -> Row {
     Row { mark: None, text, linked: false, slanted: false, underlined: false }
 }
@@ -273,10 +275,14 @@ struct Renderer<'a> {
 }
 
 impl Renderer<'_> {
-    /// The result `key` and every source of it.
-    fn shown(&self, key: &Arc<LocalKey>) -> Shown {
-        let sources = self.sources.get(&**key).map(|all| all.iter().map(|&s| s.clone()).collect()).unwrap_or_default();
-        Shown { key: ResultKey { context: self.result.header.context.clone(), local: Arc::clone(key) }, sources }
+    /// The result `key` and every source of it, their paths paid for before they are copied
+    /// ([`Built::room`]).
+    fn shown(&self, built: &mut Built<'_, '_, '_>, key: &Arc<LocalKey>) -> Result<Shown, Stopped> {
+        let all = self.sources.get(&**key).map_or(&[][..], Vec::as_slice);
+        let bytes = all.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.len())).fold(0, usize::saturating_add);
+        built.room(bytes)?;
+        let sources = all.iter().map(|&s| s.clone()).collect();
+        Ok(Shown { key: ResultKey { context: self.result.header.context.clone(), local: Arc::clone(key) }, sources })
     }
 
     /// The authored element the values `key`'s record does not hold are read from ([`source`]).
@@ -286,7 +292,7 @@ impl Renderer<'_> {
 
     /// The finding that `key`, at `path`, is shown generically, charged as it is built.
     fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &str, out: &mut Rendered) -> Result<(), Stopped> {
-        let (subjects, paths) = (key.sources().into(), Box::new([path.into()]));
+        let (subjects, paths) = (key.sources().into(), Box::new([built.text(&[path])?.into()]));
         let inspected = self.result.header.context.inspected.clone();
         let finding = Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected };
         built.finding(&finding)?;
@@ -310,13 +316,20 @@ impl Renderer<'_> {
         let source = self.source(built.read(), key)?;
         let a_class = key.metatype() == CLASS;
         let generic = found.is_none();
-        // A generic card's eyebrow is its metaclass: its stereotypes are not read for it.
+        // A generic card's eyebrow is its metaclass: its stereotypes are not read for it. A card's
+        // shows them whole: their names are held as the store holds them until they are paid for.
         let (marks, slanted) = values(built.read(), source, |store, s| {
-            let marks = if generic { Vec::new() } else { stereotypes(store, s) };
+            let marks = if generic { Vec::new() } else { shared_stereotypes(store, s) };
             (marks, a_class && flag(store, s, class::IS_ABSTRACT))
         })?;
         let (eyebrow, kind) = match found {
-            Some(kind) => (kind_keywords(kind.eyebrow, &marks).map_or_else(|| Text::said(kind.eyebrow), Text::Plain), kind),
+            Some(kind) => {
+                let eyebrow = match keyword_parts(kind.eyebrow, &marks) {
+                    Some(parts) => Text::Plain(built.text(&parts)?),
+                    None => Text::said(kind.eyebrow),
+                };
+                (eyebrow, kind)
+            }
             None => {
                 self.unsupported(built, key, path, out)?;
                 let members = ("+ {n} more member", "+ {n} more members");
@@ -338,7 +351,7 @@ impl Renderer<'_> {
             }
             room -= 1;
             let at = kind.lists.iter().position(|s| *s == slot).unwrap_or(kind.lists.len());
-            let (row, shown) = (self.row(built.read(), member, slot)?, self.shown(&member.key));
+            let (row, shown) = (self.row(built, member, slot)?, self.shown(built, &member.key)?);
             built.row(&row, &shown)?;
             lists[at].0.push(row);
             lists[at].1.push(shown);
@@ -347,14 +360,14 @@ impl Renderer<'_> {
             lists.pop();
         }
         if generic {
-            let (row, shown) = (plain(path.to_string()), self.shown(key));
+            let (row, shown) = (plain(built.text(&[path])?), self.shown(built, key)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
         }
         let (compartments, rows) = lists.into_iter().unzip();
         let card = Card {
             eyebrow,
-            name: name.to_string(),
+            name: built.text(&[name])?,
             compartments,
             more: kind.more,
             hidden,
@@ -365,7 +378,7 @@ impl Renderer<'_> {
             template: Vec::new(),
             owner_path: Vec::new(),
         };
-        let map = CardMap { card: self.shown(key), rows };
+        let map = CardMap { card: self.shown(built, key)?, rows };
         built.card(&card, &map)?;
         out.cards.push(card);
         out.map.cards.push(map);
@@ -373,12 +386,18 @@ impl Renderer<'_> {
     }
 
     /// The row of the member record `member` in `slot`, its name and type its own, each [`clip`]ped
-    /// where the row is cut, as its stereotypes' names are, so no name is copied whole into a row
-    /// that shows a part of it; its authored name and type, which the row does not show, are not
-    /// read.
-    fn row(&self, read: &mut Reader<'_, '_, '_>, member: &Record, slot: Slot) -> Result<Row, Stopped> {
-        let (source, name) = (self.source(read, &member.key)?, first_name(member));
-        let name = if slot == Slot::Other { name.to_string() } else { clip(name) };
+    /// where the row is cut, as its stereotypes' names, its default and the names in its braces
+    /// are, and no more of a list read than fills the row, so what a row reads is bounded by what
+    /// it shows; its authored name and type, which the row does not show, are not read. A generic
+    /// row, which is not cut, is paid for before it is copied ([`Built::text`]).
+    fn row(&self, built: &mut Built<'_, '_, '_>, member: &Record, slot: Slot) -> Result<Row, Stopped> {
+        let name = first_name(member);
+        if slot == Slot::Other {
+            let metaclass = built.read().metaclass_name(member.key.metatype());
+            return Ok(plain(built.text(&[&metaclass, " · ", name, " · ", &member.path])?));
+        }
+        let read = built.read();
+        let (source, name) = (self.source(read, &member.key)?, clip(name));
         Ok(match slot {
             Slot::Attribute => {
                 let type_name = self.type_name(read, member.ty.as_ref())?;
@@ -400,8 +419,8 @@ impl Renderer<'_> {
                 values.name = name;
                 Row { slanted, underlined, ..plain(row_text(&marks, &values.text())) }
             }
-            Slot::Literal => plain(row_text(&values(read, source, clipped_stereotypes)?, &name)),
-            Slot::Other => plain(format!("{} · {name} · {}", read.metaclass_name(member.key.metatype()), member.path)),
+            // A generic row was written above.
+            Slot::Literal | Slot::Other => plain(row_text(&values(read, source, clipped_stereotypes)?, &name)),
         })
     }
 

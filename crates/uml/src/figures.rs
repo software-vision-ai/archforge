@@ -21,6 +21,9 @@
 //! other figures (AR-570). The canvas draws these descriptions; rows, ends and keywords are written
 //! from plain values the cards fill from the model, as values from elsewhere can be (AR-669).
 
+use std::convert::Infallible;
+use std::sync::Arc;
+
 use archforge_diagram::figure::{Card, End, EndMark, Line, Row, Text, Tone};
 use archforge_mof::{Obj, Store, Value};
 
@@ -68,11 +71,18 @@ pub fn clip(part: &str) -> String {
     part.chars().take(MAX_ROW.saturating_add(1)).collect()
 }
 
+/// The name of `o` as the store holds it, shared, never copied: none when it has no name.
+pub fn shared_name(store: &Store, o: Obj) -> Option<Arc<str>> {
+    let prop = store.universe().info(store.class_of(o).ok()?).and_then(|i| i.name_prop)?;
+    match store.get(o, prop).ok()? {
+        Value::Str(name) => Some(name),
+        _ => None,
+    }
+}
+
 /// The name of `o`, [`clip`]ped as it is read: the store's string is shared, never copied whole.
 pub fn clipped_name(store: &Store, o: Obj) -> String {
-    let Ok(class) = store.class_of(o) else { return String::new() };
-    let Some(prop) = store.universe().info(class).and_then(|i| i.name_prop) else { return String::new() };
-    store.get(o, prop).ok().and_then(|v| v.as_str().map(clip)).unwrap_or_default()
+    shared_name(store, o).map(|n| clip(&n)).unwrap_or_default()
 }
 
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
@@ -192,14 +202,18 @@ impl PropertyValues {
         Self { name: name(store, p), type_name: type_name(store, p), ..Self::modifiers(store, p) }
     }
 
-    /// The values of property `p` but its name and its type, for a row that has both elsewhere.
+    /// The values of property `p` but its name and its type, for a row that has both elsewhere. Its
+    /// default and the names in its braces are read only as far as a row shows them, each
+    /// [`clip`]ped, and no more names once they fill a row, which writes the same row as all of
+    /// them whole.
     pub fn modifiers(store: &Store, p: Obj) -> Self {
+        let shown = MAX_ROW.saturating_add(1);
         Self {
             visibility: visibility_kind(store, p),
             derived: crate::modifiers::is_derived(store, p),
             bounds: bounds(store, p),
-            default: crate::modifiers::default_shown(store, p),
-            braces: crate::modifiers::braces(store, p),
+            default: crate::modifiers::default_within(store, p, shown),
+            braces: crate::modifiers::braces_within(store, p, shown),
             ..Self::default()
         }
     }
@@ -429,16 +443,57 @@ pub fn stereotypes(store: &Store, element: Obj) -> Vec<String> {
     crate::applications::applied_to(store, element).into_iter().map(|(s, _)| name(store, s)).collect()
 }
 
-/// The names of the stereotypes applied to `element`, each [`clip`]ped as it is read, for a row
-/// that is cut: it writes the same text as from the whole names.
+/// The names of the stereotypes applied to `element` that a row shows, each [`clip`]ped as it is
+/// read, and none read once those read fill a row: it writes the same text as from all the whole
+/// names.
 pub fn clipped_stereotypes(store: &Store, element: Obj) -> Vec<String> {
-    crate::applications::applied_to(store, element).into_iter().map(|(s, _)| clipped_name(store, s)).collect()
+    let mut written = 0usize;
+    let applied = crate::applications::applied_to(store, element).into_iter();
+    applied
+        .map_while(|(s, _)| {
+            (written <= MAX_ROW).then(|| {
+                let name = clipped_name(store, s);
+                written = written.saturating_add(name.chars().count()).saturating_add(2);
+                name
+            })
+        })
+        .collect()
+}
+
+/// The names of the stereotypes applied to `element`, as the store holds them, shared, never
+/// copied: for an eyebrow or a keyword, which shows them whole, written once they are paid for
+/// ([`keyword_parts`]).
+pub fn shared_stereotypes(store: &Store, element: Obj) -> Vec<Arc<str>> {
+    crate::applications::applied_to(store, element).into_iter().map(|(s, _)| shared_name(store, s).unwrap_or_default()).collect()
+}
+
+/// The parts the keywords of `stereotypes` are written from, in order, in place of the kind's word
+/// `kind`: `«`, the kind's own keyword first when it is written as a UML keyword (`interface` of
+/// `«interface»`), each name with `, ` between them, and `»`; none when there is no stereotype, so
+/// the kind's word stays. Written whole by [`kind_keywords`], or paid for by their lengths before
+/// they are copied.
+pub fn keyword_parts<'a, S: AsRef<str>>(kind: &'a str, stereotypes: &'a [S]) -> Option<Vec<&'a str>> {
+    if stereotypes.is_empty() {
+        return None;
+    }
+    let mut parts = vec!["«"];
+    if let Some(kind) = kind.strip_prefix('«').and_then(|k| k.strip_suffix('»')) {
+        parts.extend([kind, ", "]);
+    }
+    for (i, name) in stereotypes.iter().enumerate() {
+        if i > 0 {
+            parts.push(", ");
+        }
+        parts.push(name.as_ref());
+    }
+    parts.push("»");
+    Some(parts)
 }
 
 /// Stereotypes' names as an element shows them, `«Entity»` or `«Entity, Auditable»`; None for
 /// none. A stereotype's name is the model's, never translated.
 pub fn stereotype_keywords(stereotypes: &[String]) -> Option<String> {
-    (!stereotypes.is_empty()).then(|| format!("«{}»", stereotypes.join(", ")))
+    keyword_parts("", stereotypes).map(|parts| parts.concat())
 }
 
 /// A member's row from its stereotypes' names and its text: `«Id» + id : Integer`, the text alone
@@ -454,11 +509,7 @@ pub fn row_text(stereotypes: &[String], text: &str) -> String {
 /// word `kind` (`«Entity»` for `Class`), a kind written as a UML keyword kept first in the same
 /// guillemets (`«interface, Entity»`); None when it has no stereotype, so the kind's word stays.
 pub fn kind_keywords(kind: &str, stereotypes: &[String]) -> Option<String> {
-    let keywords = stereotype_keywords(stereotypes)?;
-    Some(match kind.strip_prefix('«').and_then(|k| k.strip_suffix('»')) {
-        Some(kind) => format!("«{kind}, {}", keywords.trim_start_matches('«')),
-        None => keywords,
-    })
+    keyword_parts(kind, stereotypes).map(|parts| parts.concat())
 }
 
 /// A classifier's eyebrow: its stereotypes in place of its kind's word, as [`kind_keywords`]
@@ -654,13 +705,12 @@ fn diamond_card(store: &Store, a: Obj) -> Card {
 /// end's class, an open arrow there when the association navigates to it, the end's role and its
 /// multiplicity beside it.
 fn leg_line(store: &Store, a: Obj, end: Obj) -> Line {
-    let values = PropertyValues::of(store, end);
-    let (m, role) = (values.end_text(), values.end_role());
+    let m = PropertyValues::modifiers(store, end).end_text();
     let to = End {
         mark: if navigable(store, a, end) { EndMark::OpenArrow } else { EndMark::None },
         text: (!m.is_empty()).then_some(m),
         slot: "to_end",
-        role: (!role.is_empty()).then_some(role),
+        role: None,
         qualifiers: Vec::new(),
     };
     // A leg is its end's: the end's stereotypes sit at its middle (AR-135).
@@ -672,7 +722,7 @@ fn leg_line(store: &Store, a: Obj, end: Obj) -> Line {
         note: None,
         badge: false,
         resolvable: false,
-        keyword: crate::applications::keywords(store, end),
+        keyword: None,
     }
 }
 
@@ -728,22 +778,21 @@ pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     }
 }
 
-/// What the line of the package relationship `r` writes at its middle: its keyword as UML writes it,
-/// then its stereotypes' in the same guillemets, as [`kind_keywords`] puts a kind's keyword first
-/// (`«import, Audited»`). A package import's (AR-591) is `«access»` when private, which keeps the
+/// The keyword the line of the package relationship `r` writes at its middle, as UML writes it,
+/// its stereotypes' following in the same guillemets ([`LineWords`]), as [`kind_keywords`] puts a
+/// kind's keyword first (`«import, Audited»`). A package import's (AR-591) is `«access»` when private, which keeps the
 /// imported members to the importing package, and `«import»` when public, which passes them on; a
 /// visibility no import takes, which only a project edited by hand holds, is no access either and
 /// says `«import»`. A package merge's is `«merge»` (AR-612). The keyword is generated, so never
 /// translated.
-fn package_keywords(store: &Store, r: Obj) -> String {
+fn package_keyword(store: &Store, r: Obj) -> &'static str {
     let private =
         || matches!(store.get(r, package_import::VISIBILITY), Ok(Value::Enum(v)) if VisibilityKind::from_index(v) == Some(VisibilityKind::Private));
-    let keyword = match store.class_of(r) {
+    match store.class_of(r) {
         Ok(c) if c == PACKAGE_MERGE => "«merge»",
         _ if private() => "«access»",
         _ => "«import»",
-    };
-    kind_keywords(keyword, &stereotypes(store, r)).unwrap_or_else(|| keyword.to_string())
+    }
 }
 
 /// Which line an element draws, read without drawing it: an n-ary association's end its leg, with
@@ -785,9 +834,87 @@ pub fn draws_line(store: &Store, element: Obj) -> bool {
 /// apart), a generalization, a dependency, an interface realization, a package import or a package
 /// merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
-    Some(match shape(store, element)? {
-        Shape::Leg(a) => leg_line(store, a, element),
+    line_words(store, element).map(LineWords::copied)
+}
+
+/// An end's role as its line writes it, the end's name held as the store holds it, shared: `/`
+/// before it when the end is derived, cut as a row is ([`PropertyValues::end_role`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Role {
+    pub derived: bool,
+    pub name: Arc<str>,
+}
+
+impl Role {
+    /// The role of `end`; none when it has neither a name nor the derived flag.
+    fn of(store: &Store, end: Obj) -> Option<Role> {
+        let role = Role { derived: crate::modifiers::is_derived(store, end), name: shared_name(store, end).unwrap_or_default() };
+        (role.derived || !role.name.is_empty()).then_some(role)
+    }
+
+    /// A derived role as it is written, cut, from no more of its name than it shows; none for one
+    /// written as its name whole.
+    pub fn cut(&self) -> Option<String> {
+        self.derived.then(|| cut(format!("/{}", clip(&self.name))))
+    }
+}
+
+/// A line as [`line`] draws it, but for the words no cut bounds, held as the store holds them,
+/// shared, for a caller that pays for them before it copies them ([`LineWords::written`]): the
+/// keyword it writes at its middle, a package relationship's own (`«import»`) and the names of the
+/// stereotypes applied to it, and each end's role.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineWords {
+    /// The line, with no keyword and no role.
+    pub line: Line,
+    pub kind: Option<&'static str>,
+    pub stereotypes: Vec<Arc<str>>,
+    pub roles: [Option<Role>; 2],
+}
+
+impl LineWords {
+    /// The line with its words written in by `copy`, each from the parts it is made of, which a
+    /// caller may refuse.
+    pub fn written<E>(self, mut copy: impl FnMut(&[&str]) -> Result<String, E>) -> Result<Line, E> {
+        let LineWords { mut line, kind, stereotypes, roles } = self;
+        line.keyword = match (keyword_parts(kind.unwrap_or(""), &stereotypes), kind) {
+            (Some(parts), _) => Some(copy(&parts)?),
+            (None, Some(kind)) => Some(copy(&[kind])?),
+            (None, None) => None,
+        };
+        for (end, role) in line.ends.iter_mut().zip(roles) {
+            end.role = match role {
+                Some(role) => Some(match role.cut() {
+                    Some(cut) => cut,
+                    None => copy(&[&role.name])?,
+                }),
+                None => None,
+            };
+        }
+        Ok(line)
+    }
+
+    /// The line with its words copied whole.
+    pub fn copied(self) -> Line {
+        match self.written(|parts| Ok::<_, Infallible>(parts.concat())) {
+            Ok(line) => line,
+            Err(never) => match never {},
+        }
+    }
+}
+
+/// The line `element` draws ([`line`]), its keyword and roles held apart ([`LineWords`]).
+pub fn line_words(store: &Store, element: Obj) -> Option<LineWords> {
+    let shape = shape(store, element)?;
+    let kind = matches!(shape, Shape::Package).then(|| package_keyword(store, element));
+    let mut roles = [None, None];
+    let line = match shape {
+        Shape::Leg(a) => {
+            roles[1] = Role::of(store, element);
+            leg_line(store, a, element)
+        }
         Shape::Binary(ends) => {
+            roles = [Role::of(store, ends[0]), Role::of(store, ends[1])];
             let end = |i: usize| {
                 let (here, there) = (ends[i], ends[1 - i]);
                 // The diamond sits at the whole: the end opposite the part that aggregates.
@@ -797,13 +924,12 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                     AggregationKind::NoneKind if navigable(store, element, here) => EndMark::OpenArrow,
                     AggregationKind::NoneKind => EndMark::None,
                 };
-                let values = PropertyValues::of(store, here);
-                let (m, role) = (values.end_text(), values.end_role());
+                let m = PropertyValues::modifiers(store, here).end_text();
                 End {
                     mark,
                     text: (!m.is_empty()).then_some(m),
                     slot: if i == 0 { "from_end" } else { "to_end" },
-                    role: (!role.is_empty()).then_some(role),
+                    role: None,
                     // The qualifier box at the qualified end, its rows in model order (AR-127).
                     qualifiers: crate::qualifiers::qualifiers(store, here)
                         .into_iter()
@@ -812,16 +938,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                         .collect(),
                 }
             };
-            Line {
-                ends: [end(0), end(1)],
-                styled: true,
-                dashed: false,
-                status: None,
-                note: None,
-                badge: false,
-                resolvable: false,
-                keyword: crate::applications::keywords(store, element),
-            }
+            Line { ends: [end(0), end(1)], styled: true, dashed: false, status: None, note: None, badge: false, resolvable: false, keyword: None }
         }
         // An extension: a solid line with a filled triangle at the metaclass (AR-134, F1).
         Shape::Extension => Line {
@@ -832,7 +949,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: false,
             resolvable: false,
-            keyword: crate::applications::keywords(store, element),
+            keyword: None,
         },
         Shape::Generalization => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::Triangle)],
@@ -842,7 +959,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: false,
             resolvable: false,
-            keyword: crate::applications::keywords(store, element),
+            keyword: None,
         },
         Shape::Dependency => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
@@ -852,7 +969,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: false,
             resolvable: false,
-            keyword: crate::applications::keywords(store, element),
+            keyword: None,
         },
         // Thin in the muted ink as a generalization is, but dashed: realizing is not specializing.
         Shape::Realization => Line {
@@ -863,7 +980,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: false,
             resolvable: false,
-            keyword: crate::applications::keywords(store, element),
+            keyword: None,
         },
         // Dashed with an open arrow at the template, as a dependency's, and labelled «bind» with its
         // substitutions: a binding is neither a dependency nor a realization (AR-131).
@@ -875,7 +992,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: false,
             resolvable: false,
-            keyword: crate::applications::keywords(store, element),
+            keyword: None,
         },
         // Dashed with an open arrow at the imported or the merged package, as a dependency's, and
         // labelled with its keyword first, `«import»` or `«access»` (AR-591), `«merge»` (AR-612):
@@ -888,9 +1005,10 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             note: None,
             badge: true,
             resolvable: false,
-            keyword: Some(package_keywords(store, element)),
+            keyword: None,
         },
-    })
+    };
+    Some(LineWords { line, kind, stereotypes: shared_stereotypes(store, element), roles })
 }
 
 /// The text slots a label of an association or a dependency may show; an association class's line

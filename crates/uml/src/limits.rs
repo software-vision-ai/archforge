@@ -10,7 +10,7 @@
 //! a list holds at most [`crate::pages::PAGE_MAX`] entries, named there.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The deepest ownership or nesting level a traversal enters.
 pub const MAX_DEPTH: u64 = 256;
@@ -40,7 +40,9 @@ pub const MAX_CANVAS_LINES: u64 = 10_000;
 pub const MAX_CANVAS_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The time an interactive request may take, after which it is stopped as past its deadline, which
-/// trying again may not reach (design, "Interactive work"); no resource of a [`LimitReached`].
+/// trying again may not reach (design, "Interactive work"). A request still pending at it fails
+/// with no [`LimitReached`]; drawing an effective result's scene stops before it, as
+/// [`Resource::Deadline`] ([`Budget::until`]), and the result is still given.
 pub const DEADLINE: Duration = Duration::from_secs(10);
 
 /// The most units of work a cancellable [`Budget`] spends before it reads its cancel flag again.
@@ -71,6 +73,9 @@ pub enum Resource {
     CanvasLines,
     /// A view's accounted bytes, [`MAX_CANVAS_BYTES`].
     CanvasBytes,
+    /// The time a request may take, [`DEADLINE`], in milliseconds: only drawing a scene reaches it as
+    /// a limit ([`Budget::until`]).
+    Deadline,
 }
 
 impl Resource {
@@ -90,6 +95,7 @@ impl Resource {
             Resource::CanvasCards => CANVAS_CARDS,
             Resource::CanvasLines => CANVAS_LINES,
             Resource::CanvasBytes => CANVAS_BYTES,
+            Resource::Deadline => DEADLINE_WORD,
         }
     }
 
@@ -108,6 +114,7 @@ impl Resource {
             Resource::CanvasCards => "cards in one view",
             Resource::CanvasLines => "lines in one view",
             Resource::CanvasBytes => "bytes in one view",
+            Resource::Deadline => "milliseconds of the request's time",
         }
     }
 }
@@ -134,6 +141,8 @@ pub const CANVAS_CARDS: &str = "canvasCards";
 pub const CANVAS_LINES: &str = "canvasLines";
 /// [`Resource::CanvasBytes`] as a refusal names it.
 pub const CANVAS_BYTES: &str = "canvasBytes";
+/// [`Resource::Deadline`] as a refusal names it.
+pub const DEADLINE_WORD: &str = "deadline";
 
 /// A limit reached: the resource, the value the request would have reached and the cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +224,7 @@ impl Limits {
             Resource::CanvasCards => self.canvas_cards,
             Resource::CanvasLines => self.canvas_lines,
             Resource::CanvasBytes => self.canvas_bytes,
+            Resource::Deadline => millis(self.deadline),
         }
     }
 
@@ -243,6 +253,8 @@ pub struct Budget<'c> {
     /// The units spent since the cancel flag was last read.
     unread: u64,
     cancel: Option<&'c AtomicBool>,
+    /// When the work started and the time it may take, once it is given one ([`Budget::until`]).
+    until: Option<(Instant, Duration)>,
 }
 
 impl Default for Budget<'static> {
@@ -256,7 +268,7 @@ impl Budget<'static> {
     /// A budget with nothing spent, out of [`MAX_WORK`], that is never cancelled: it borrows no
     /// flag, so it is a `Budget<'static>`.
     pub fn new() -> Budget<'static> {
-        Budget { spent: 0, cap: MAX_WORK, unread: 0, cancel: None }
+        Budget { spent: 0, cap: MAX_WORK, unread: 0, cancel: None, until: None }
     }
 }
 
@@ -264,7 +276,7 @@ impl<'c> Budget<'c> {
     /// A budget with nothing spent, out of `limits`' work, cancelled once `cancel` is set, as a
     /// job's cancel flag is.
     pub fn cancellable(limits: &Limits, cancel: &'c AtomicBool) -> Budget<'c> {
-        Budget { spent: 0, cap: limits.work, unread: 0, cancel: Some(cancel) }
+        Budget { spent: 0, cap: limits.work, unread: 0, cancel: Some(cancel), until: None }
     }
 
     /// The units spent so far.
@@ -290,21 +302,50 @@ impl<'c> Budget<'c> {
         if self.cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return Err(Stopped::Cancelled);
         }
+        self.in_time()?;
         self.unread = 0;
         Ok(())
     }
 
+    /// Gives the work from now on `allowed` from `started`: past it, [`Budget::check`] and
+    /// [`Budget::tick`] stop it as a limit reached on [`Resource::Deadline`], read where they read
+    /// the cancel flag, so within [`CANCEL_EVERY`] units of it. A scene's drawing is given the part
+    /// of its request's deadline that is left for it.
+    pub fn until(&mut self, started: Instant, allowed: Duration) {
+        self.until = Some((started, allowed));
+    }
+
+    /// Refuses the work once the time it was given has passed: the milliseconds taken, out of
+    /// those allowed.
+    fn in_time(&self) -> Result<(), LimitReached> {
+        let Some((started, allowed)) = self.until else { return Ok(()) };
+        let taken = started.elapsed();
+        if taken < allowed {
+            return Ok(());
+        }
+        Err(LimitReached { resource: Resource::Deadline, attempted: millis(taken).max(millis(allowed).saturating_add(1)), cap: millis(allowed) })
+    }
+
     /// Spends `units` as [`Budget::spend`] does, and stops as cancelled, with nothing spent, when
     /// they bring the units unread to [`CANCEL_EVERY`] and the cancel flag is set: a cancel is seen
-    /// within that much work. A budget that is never cancelled only spends.
+    /// within that much work. There too it stops once the time it was given has passed
+    /// ([`Budget::until`]). A budget that is never cancelled and given no time only spends.
     pub fn tick(&mut self, units: u64) -> Result<(), Stopped> {
         let unread = self.unread.saturating_add(units);
         let due = unread >= CANCEL_EVERY;
         if due && self.cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return Err(Stopped::Cancelled);
         }
+        if due {
+            self.in_time()?;
+        }
         self.spend(units)?;
         self.unread = if due { 0 } else { unread };
         Ok(())
     }
+}
+
+/// `time` in whole milliseconds, as a cap or a count of [`Resource::Deadline`] is.
+fn millis(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }

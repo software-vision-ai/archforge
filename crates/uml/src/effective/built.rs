@@ -1,8 +1,10 @@
 //! What the renderer and the scene build, metered by its size (398-M): every card, row, line, map
 //! entry, finding, place and line end goes through a [`Built`] as it is built, which spends a unit
 //! of the request's budget for it and one more for each whole KiB it holds, and adds its bytes to
-//! the scene's running total, refused past [`Limits::canvas_bytes`] as it grows. The bytes are
-//! counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
+//! the scene's running total, refused past [`Limits::canvas_bytes`] as it grows. A string a card or
+//! a line shows whole enters it only through [`Built::text`], which checks and pays for it from
+//! its parts' lengths before it copies them; what a row shows is cut, and is read only as far as it
+//! shows. The bytes are counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
 //! running total and the account cannot drift.
 
 use archforge_diagram::figure::{Card, Line, Row, Text};
@@ -52,6 +54,28 @@ impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
         }
         self.bytes = total;
         Ok(())
+    }
+
+    /// Checks that `bytes` about to be copied fit in what is left of the canvas bytes, refused as
+    /// [`Resource::CanvasBytes`] when the bytes built and they would pass the cap, then spends a
+    /// unit for copying them and one for each whole KiB: checked and paid before the copy. They
+    /// join the running total with what holds them, when it is built.
+    pub(super) fn room(&mut self, bytes: usize) -> Result<(), Stopped> {
+        let attempted = u64::try_from(self.bytes.saturating_add(bytes)).unwrap_or(u64::MAX);
+        if attempted > self.cap {
+            return Err(Stopped::Limit(LimitReached { resource: Resource::CanvasBytes, attempted, cap: self.cap }));
+        }
+        self.read.spend((bytes / KIB).saturating_add(1))
+    }
+
+    /// `parts` written as one string, paid for from their lengths before any is copied ([`room`]):
+    /// how a string of the model, or of the result, a card or a line shows whole enters it, so
+    /// none is copied before the canvas has room for it.
+    ///
+    /// [`room`]: Built::room
+    pub(super) fn text(&mut self, parts: &[&str]) -> Result<String, Stopped> {
+        self.room(parts.iter().map(|p| p.len()).fold(0, usize::saturating_add))?;
+        Ok(parts.concat())
     }
 
     /// A card's row and its map entry.

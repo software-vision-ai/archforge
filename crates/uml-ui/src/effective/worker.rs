@@ -12,7 +12,9 @@
 //! package as that request and as the project shows now. The deadline is measured on the
 //! interface thread from egui's input time, and while a request is pending a repaint is asked for
 //! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
-//! and the request fails as `DeadlineExceeded`, and asking again is a new request. Dropping the
+//! and the request fails as `DeadlineExceeded`, and asking again is a new request. A job stops
+//! drawing its scene a tenth of the deadline before it ([`drawing_time`]), so the records it
+//! resolved are published with a scene that names the deadline as its limit. Dropping the
 //! worker cancels its job and drops the one waiting; the lane's thread ends when the job has.
 //! A thread the system refuses (always on the web, which has none) fails the request.
 //!
@@ -114,15 +116,28 @@ type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 /// UML's resolver over the job's copy: the store rebuilt from it within the job's limits, then the
 /// package resolved, then the result's scene arranged from that store in the job's language, all
 /// spending one budget that the job's cancel flag stops; their bytes are counted there too. A cap
-/// the scene reaches, the work's among them, is the scene's own (`Scene::CanvasLimit`): the result
-/// resolved is still answered.
+/// the scene reaches, the work's and its time's among them, is the scene's own
+/// (`Scene::CanvasLimit`): the result resolved is still answered. The scene's time is
+/// [`drawing_time`] from when the job starts.
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
+    let started = super::clock::started();
     let mut budget = Budget::cancellable(&job.limits, cancel);
     let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;
     let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
+    if let Some(started) = started {
+        budget.until(started, drawing_time(job.limits.deadline));
+    }
     i18n::set_language(job.language);
     let scene = scene(&store, &result, &job.limits, &mut budget, &|word| i18n::tr(word))?;
     Ok(Resolved::new(result, scene))
+}
+
+/// The part of a request's `deadline` its job may take before it stops drawing the scene: nine
+/// tenths, measured from when the job starts, which is no earlier than the request. The tenth left,
+/// a second of the design's ten, is the margin for the job to answer and the next frame to publish
+/// the records resolved before the request's own deadline would fail it.
+fn drawing_time(deadline: Duration) -> Duration {
+    deadline.saturating_sub(deadline / 10)
 }
 
 /// Where a request stands.

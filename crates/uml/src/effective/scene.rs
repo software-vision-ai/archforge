@@ -49,8 +49,8 @@ pub struct Arranged {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scene {
     Arranged(Arranged),
-    /// More cards, lines or bytes than one view draws, or more work than the request has left to
-    /// draw it: the cap passed, how many cards and lines there are (none before they are counted),
+    /// More cards, lines or bytes than one view draws, or more work or time than the request has
+    /// left to draw it ([`Resource::Deadline`]): the cap passed, how many cards and lines there are (none before they are counted),
     /// and the bytes built when it was passed. The result stays whole and is still given.
     CanvasLimit {
         resource: Resource,
@@ -62,8 +62,8 @@ pub enum Scene {
 
 /// The scene of `result`, resolved over `store`, within `limits`' canvas caps, spending from the
 /// request's `budget`, the words its rows say looked up by `said`. A cap reached while it is drawn,
-/// the work's among them, is no scene but [`Scene::CanvasLimit`], so the result it draws is kept;
-/// only a cancel stops the request.
+/// the work's and the time the budget was given among them, is no scene but
+/// [`Scene::CanvasLimit`], so the result it draws is kept; only a cancel stops the request.
 pub fn scene(
     store: &Store,
     result: &EffectiveResult,
