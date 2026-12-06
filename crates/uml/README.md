@@ -499,8 +499,9 @@ each paid for before any is read (`Reader::held`, `figures::OperationValues::wit
 name to `figures::clip`, no more than its row shows), and builds only
 through `effective::built::Built`, which spends a unit per card, row, line, map entry and finding and
 one per whole KiB of it, and counts its bytes as `Scene::accounted_bytes` does. `effective::scene`
-refuses a view past 5,000 cards, 10,000 lines or 64 MiB (`canvasBytes`, checked as it grows) as
-`Scene::CanvasLimit { resource, cards, lines, bytes }`.
+refuses a view past 5,000 cards, 10,000 lines or 64 MiB (`canvasBytes`, checked as it grows), or
+one the request's work runs out drawing, as `Scene::CanvasLimit { resource, cards, lines, bytes }`,
+the result kept; only a cancel fails it.
 
 **A package's own scope** (AR-647, Decision 14). `effective::resolve(store, ctx, limits, budget)`
 resolves the package `ctx` names over a snapshot store, reading no diagram or appearance: every

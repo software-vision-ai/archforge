@@ -153,13 +153,13 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
         Ok(found)
     }
 
-    /// The live elements the multi-valued property `prop` of `obj` holds, a unit each, spent before
-    /// any of them is read; none when `obj` has no such property.
+    /// The live elements the stored multi-valued property `prop` of `obj` holds, a unit for each
+    /// value it holds, spent from its length before any is copied or read; none when `obj` has no
+    /// such property.
     pub(super) fn held(&mut self, obj: Obj, prop: PropId) -> Result<Vec<Obj>, Stopped> {
+        self.reach(self.store.list_len(obj, prop).unwrap_or(0))?;
         let held = self.store.list(obj, prop).unwrap_or_default();
-        let found: Vec<Obj> = held.iter().filter_map(Value::as_ref).filter(|o| self.store.is_alive(*o)).collect();
-        self.reach(found.len())?;
-        Ok(found)
+        Ok(held.iter().filter_map(Value::as_ref).filter(|o| self.store.is_alive(*o)).collect())
     }
 
     /// The element that holds `obj`, with the property it holds it by, a unit.

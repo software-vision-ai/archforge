@@ -23,7 +23,9 @@ use archforge_mof::{ClassId, Obj, Store};
 use super::built::Built;
 use super::read::{Reached, Reader};
 use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
-use crate::figures::{MAX_CARD_ROWS, OperationValues, PropertyValues, draws_line, flag, is_static, kind_keywords, line, row_text, stereotypes};
+use crate::figures::{
+    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, draws_line, flag, is_static, kind_keywords, line, row_text, stereotypes,
+};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, Limits, Stopped};
 use crate::merge::transformations::Target;
@@ -365,9 +367,11 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    /// The row of the member record `member` in `slot`, its name and type its own.
+    /// The row of the member record `member` in `slot`, its name and type its own, each [`clip`]ped
+    /// where the row is cut, so no name is copied whole into a row that shows a part of it.
     fn row(&self, read: &mut Reader<'_, '_, '_>, member: &Record, slot: Slot) -> Result<Row, Stopped> {
-        let (source, name) = (self.source(read, &member.key)?, first_name(member).to_string());
+        let (source, name) = (self.source(read, &member.key)?, first_name(member));
+        let name = if slot == Slot::Other { name.to_string() } else { clip(name) };
         Ok(match slot {
             Slot::Attribute => {
                 let type_name = self.type_name(read, member.ty.as_ref())?;
@@ -395,21 +399,22 @@ impl Renderer<'_> {
     }
 
     /// What a row writes for the type `ty`: none when it is absent, [`TYPE_UNRESOLVED`] in the
-    /// shell's words when no rule gives one, else its result's name or its authored element's.
+    /// shell's words when no rule gives one, else its result's name or its authored element's,
+    /// [`clip`]ped as it is read.
     fn type_name(&self, read: &mut Reader<'_, '_, '_>, ty: Option<&ResultType>) -> Result<Option<String>, Stopped> {
         let named = match ty {
             None | Some(ResultType::Absent) => return Ok(None),
             Some(ResultType::Unresolved(_)) => return Ok(Some((self.said)(TYPE_UNRESOLVED))),
             Some(ResultType::Resolved(Target::Result(key))) => match self.names.get(&**key) {
-                Some(name) => name.to_string(),
+                Some(name) => clip(name),
                 None => {
                     let authored = self.source(read, key)?;
-                    values(read, authored, archforge_core::name_of)?
+                    values(read, authored, clipped_name)?
                 }
             },
             Some(ResultType::Resolved(Target::Authored(uuid))) => {
                 let authored = read.by_uuid(*uuid)?;
-                values(read, authored, archforge_core::name_of)?
+                values(read, authored, clipped_name)?
             }
         };
         Ok((!named.is_empty()).then_some(named))

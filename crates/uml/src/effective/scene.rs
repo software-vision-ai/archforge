@@ -49,8 +49,9 @@ pub struct Arranged {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scene {
     Arranged(Arranged),
-    /// More cards, lines or bytes than one view draws: the cap passed, how many cards and lines
-    /// there are, and the bytes built when it was passed, none when the cards or the lines are.
+    /// More cards, lines or bytes than one view draws, or more work than the request has left to
+    /// draw it: the cap passed, how many cards and lines there are (none before they are counted),
+    /// and the bytes built when it was passed. The result stays whole and is still given.
     CanvasLimit {
         resource: Resource,
         cards: usize,
@@ -60,7 +61,9 @@ pub enum Scene {
 }
 
 /// The scene of `result`, resolved over `store`, within `limits`' canvas caps, spending from the
-/// request's `budget`, the words its rows say looked up by `said`; stopped when the budget is.
+/// request's `budget`, the words its rows say looked up by `said`. A cap reached while it is drawn,
+/// the work's among them, is no scene but [`Scene::CanvasLimit`], so the result it draws is kept;
+/// only a cancel stops the request.
 pub fn scene(
     store: &Store,
     result: &EffectiveResult,
@@ -69,18 +72,34 @@ pub fn scene(
     said: &dyn Fn(&'static str) -> String,
 ) -> Result<Scene, Stopped> {
     let built = &mut Built::new(Reader::new(store, budget), limits);
-    let plan = Plan::new(built, result, said)?;
-    let (cards, lines) = (plan.cards(), plan.lines());
-    let past = |resource, n: usize| limits.check(resource, u64::try_from(n).unwrap_or(u64::MAX)).err();
-    if let Some(limit) = past(Resource::CanvasCards, cards).or_else(|| past(Resource::CanvasLines, lines)) {
-        return Ok(Scene::CanvasLimit { resource: limit.resource, cards, lines, bytes: 0 });
-    }
-    match arranged(built, plan, result) {
-        Err(Stopped::Limit(limit)) if limit.resource == Resource::CanvasBytes => {
-            Ok(Scene::CanvasLimit { resource: limit.resource, cards, lines, bytes: limit.attempted })
+    let mut counted = (0, 0);
+    let drawn = drawn(built, result, limits, said, &mut counted);
+    match drawn {
+        Err(Stopped::Limit(limit)) => {
+            let ((cards, lines), bytes) = (counted, u64::try_from(built.bytes()).unwrap_or(u64::MAX));
+            let bytes = if limit.resource == Resource::CanvasBytes { limit.attempted } else { bytes };
+            Ok(Scene::CanvasLimit { resource: limit.resource, cards, lines, bytes })
         }
-        arranged => arranged.map(Scene::Arranged),
+        drawn => drawn,
     }
+}
+
+/// The scene of `result` built through `built`, its cards and lines put in `counted` once planned;
+/// a canvas count past its cap stops it there.
+fn drawn(
+    built: &mut Built<'_, '_, '_>,
+    result: &EffectiveResult,
+    limits: &Limits,
+    said: &dyn Fn(&'static str) -> String,
+    counted: &mut (usize, usize),
+) -> Result<Scene, Stopped> {
+    let plan = Plan::new(built, result, said)?;
+    *counted = (plan.cards(), plan.lines());
+    let (cards, lines) = *counted;
+    let past = |resource, n: usize| limits.check(resource, u64::try_from(n).unwrap_or(u64::MAX));
+    past(Resource::CanvasCards, cards)?;
+    past(Resource::CanvasLines, lines)?;
+    arranged(built, plan, result).map(Scene::Arranged)
 }
 
 /// `plan` rendered and arranged through `built`, each place, line end and the scene itself charged

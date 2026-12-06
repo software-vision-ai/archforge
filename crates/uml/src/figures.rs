@@ -69,7 +69,7 @@ pub fn clip(part: &str) -> String {
 }
 
 /// The name of `o`, [`clip`]ped as it is read: the store's string is shared, never copied whole.
-fn clipped_name(store: &Store, o: Obj) -> String {
+pub fn clipped_name(store: &Store, o: Obj) -> String {
     let Ok(class) = store.class_of(o) else { return String::new() };
     let Some(prop) = store.universe().info(class).and_then(|i| i.name_prop) else { return String::new() };
     store.get(o, prop).ok().and_then(|v| v.as_str().map(clip)).unwrap_or_default()
@@ -166,9 +166,10 @@ pub fn multiplicity_text(Bounds { lower, upper }: Bounds) -> String {
     }
 }
 
-/// The name of an element's type, when it has one.
+/// The name of an element's type, when it has one, [`clip`]ped as it is read: a type's name is
+/// only ever written within a row, which is cut.
 fn type_name(store: &Store, o: Obj) -> Option<String> {
-    one(store, o, typed_element::TYPE).map(|t| name(store, t)).filter(|n| !n.is_empty())
+    one(store, o, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty())
 }
 
 /// An attribute or an association end as plain values (AR-669), from the model by
@@ -289,7 +290,7 @@ impl OperationValues {
             Some(Value::Enum(i)) => ParameterDirectionKind::from_index(i),
             _ => None,
         };
-        let type_name = |p: Obj| one(store, p, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty());
+        let type_name = |p: Obj| type_name(store, p);
         let inputs = params
             .iter()
             .filter(|p| direction(**p) != Some(ParameterDirectionKind::Return))

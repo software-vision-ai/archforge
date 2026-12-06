@@ -218,7 +218,8 @@ fn a_request_cancelled_before_an_empty_scene_stops_it() {
 }
 
 /// Arranging is the request's work too: it spends past what rendering does, so a budget that runs
-/// out while the cards are placed stops the scene there, and a cancel is read as it spends.
+/// out while the cards are placed stops the scene there, giving the work cap with the counts and
+/// keeping the result, and a cancel is read as it spends.
 #[test]
 fn a_budget_that_runs_out_while_the_cards_are_arranged_stops_the_scene() {
     let st = many(300, 0, 200, false);
@@ -233,7 +234,8 @@ fn a_budget_that_runs_out_while_the_cards_are_arranged_stops_the_scene() {
     for work in [rendering.spent() + 1, rendering.spent() + arranging / 2, whole.spent() - 1] {
         let capped = Limits { work, ..Limits::DESIGN };
         let stopped = scene(&st, &result, &capped, &mut Budget::cancellable(&capped, &open), &said);
-        assert!(matches!(stopped, Err(Stopped::Limit(_))), "capped at {work}: {stopped:?}");
+        let past = matches!(stopped, Ok(Scene::CanvasLimit { resource: Resource::Work, cards: 300, lines: 200, .. }));
+        assert!(past, "capped at {work}: {stopped:?}");
     }
 }
 
@@ -328,22 +330,23 @@ fn a_scenes_bytes_count_its_cards_strings() {
 }
 
 /// Planning reads the whole result before the canvas caps are checked, and pays for it: a work cap
-/// that lands inside planning, on a result of many members past the card cap, stops the request at
-/// the work limit rather than giving the counts.
+/// that lands inside planning, on a result of many members past the card cap, stops the scene at
+/// the work limit, before any count is known, rather than at the card cap.
 #[test]
 fn a_work_cap_inside_planning_stops_the_scene_before_its_canvas_cap_is_checked() {
     let st = many(300, 8, 0, false);
     let result = of(&st);
     let (capped, open) = (Limits { canvas_cards: 1, work: 1000, ..Limits::DESIGN }, AtomicBool::new(false));
     match scene(&st, &result, &capped, &mut Budget::cancellable(&capped, &open), &said) {
-        Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+        Ok(Scene::CanvasLimit { resource: Resource::Work, cards: 0, lines: 0, bytes: 0 }) => {}
         other => panic!("planning 2,700 records within 1,000 units: {other:?}"),
     }
 }
 
 /// Every unit a scene or a render spends is metered as it goes: a budget of exactly what one spent
 /// gives it again, and one unit less stops at the work limit, whether the scene is arranged or
-/// refused at a canvas cap, its cards counted or its bytes built.
+/// refused at a canvas cap, its cards counted or its bytes built; a scene so stopped is refused at
+/// the work cap, a render fails.
 #[test]
 fn a_scene_runs_on_exactly_the_work_it_spends_and_one_unit_less_stops_it() {
     let refused = Limits { canvas_cards: 2, ..Limits::DESIGN };
@@ -361,7 +364,7 @@ fn a_scene_runs_on_exactly_the_work_it_spends_and_one_unit_less_stops_it() {
             assert_eq!(scene(&st, &result, &exact, &mut Budget::cancellable(&exact, &open), &said), whole, "within {spent}");
             let short = at(&limits, spent - 1);
             match scene(&st, &result, &short, &mut Budget::cancellable(&short, &open), &said) {
-                Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+                Ok(Scene::CanvasLimit { resource: Resource::Work, .. }) => {}
                 other => panic!("one unit short of {spent}: {other:?}"),
             }
         }

@@ -113,7 +113,9 @@ type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 
 /// UML's resolver over the job's copy: the store rebuilt from it within the job's limits, then the
 /// package resolved, then the result's scene arranged from that store in the job's language, all
-/// spending one budget that the job's cancel flag stops; their bytes are counted there too.
+/// spending one budget that the job's cancel flag stops; their bytes are counted there too. A cap
+/// the scene reaches, the work's among them, is the scene's own (`Scene::CanvasLimit`): the result
+/// resolved is still answered.
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
     let mut budget = Budget::cancellable(&job.limits, cancel);
     let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;

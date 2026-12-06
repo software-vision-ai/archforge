@@ -31,6 +31,11 @@ impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
         Built { read, bytes: 0, cap: limits.canvas_bytes }
     }
 
+    /// The bytes built so far.
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
     /// The reader the build reads the store through and spends from.
     pub(super) fn read(&mut self) -> &mut Reader<'s, 'b, 'c> {
         &mut self.read
