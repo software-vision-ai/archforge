@@ -101,12 +101,21 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
         })
         .collect();
     if out.len() > 1 {
-        store.with_places(|places| {
-            out.sort_by_cached_key(|(s, i)| {
-                let rank = rank(store, places, *s);
-                (rank.is_none(), rank, *i)
-            });
+        // Ranked until the reader stops, and sorted only once every rank was read: what a stopped
+        // reader reads is thrown away.
+        let ranks: Vec<_> = store.with_places(|places| {
+            let mut key = |s, i| {
+                let rank = rank(store, places, s);
+                (rank.is_none(), rank, i)
+            };
+            out.iter().map_while(|&(s, i)| (!store.stopped()).then(|| key(s, i))).collect()
         });
+        if store.stopped() {
+            return out;
+        }
+        let mut ranked: Vec<_> = ranks.into_iter().zip(out).collect();
+        ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        out = ranked.into_iter().map(|(_, a)| a).collect();
     }
     out
 }

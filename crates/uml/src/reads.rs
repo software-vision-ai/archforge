@@ -29,6 +29,10 @@ pub trait Reads {
     fn container(&self, obj: Obj) -> Result<Option<(Obj, PropId)>, Invalid>;
     /// The elements that refer to `obj` through a stored non-composite property, with it.
     fn referrers(&self, obj: Obj) -> Vec<(Obj, PropId)>;
+    /// Whether a read was stopped by the budget: what is read after it is thrown away.
+    fn stopped(&self) -> bool {
+        false
+    }
     /// What `f` makes with the places found in the lists walked for one ([`Places`]), kept as long
     /// as the reader keeps them: for the one call on the store, for the request on an effective
     /// scene's reader.

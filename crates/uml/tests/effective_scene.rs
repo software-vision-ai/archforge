@@ -852,10 +852,12 @@ fn a_scenes_stereotypes_are_ranked_walking_each_list_once() {
     assert_eq!(far - near, 20_000, "{near} then {far}");
 }
 
-/// The store as an authored diagram reads it, counting how many times each list is walked.
+/// The store as an authored diagram reads it, counting how many times each list is walked, and
+/// read as stopped when `stops`.
 struct Walks<'s> {
     store: &'s Store,
     walked: std::cell::RefCell<HashMap<(Obj, archforge_mof::PropId), usize>>,
+    stops: bool,
 }
 
 impl archforge_uml::reads::Reads for Walks<'_> {
@@ -884,6 +886,9 @@ impl archforge_uml::reads::Reads for Walks<'_> {
     fn referrers(&self, obj: Obj) -> Vec<(Obj, archforge_mof::PropId)> {
         self.store.referrers(obj)
     }
+    fn stopped(&self) -> bool {
+        self.stops
+    }
 }
 
 /// Ordering an authored element's stereotypes walks each list it finds a place in once, as an
@@ -892,12 +897,61 @@ impl archforge_uml::reads::Reads for Walks<'_> {
 #[test]
 fn an_authored_elements_stereotypes_are_ranked_walking_each_list_once() {
     let st = ranked(20_000, &[10]);
-    let walks = Walks { store: &st, walked: std::cell::RefCell::default() };
+    let walks = Walks { store: &st, walked: std::cell::RefCell::default(), stops: false };
     let listed = archforge_uml::applications::applied_to(&walks, st.by_uuid(id(10)).unwrap());
     assert_eq!(listed.len(), 100);
     assert_eq!(listed, archforge_uml::applications::applied_to(&st, st.by_uuid(id(10)).unwrap()), "the same order as the store's");
     let walked = walks.walked.into_inner();
     assert!(!walked.is_empty() && walked.values().all(|n| *n == 1), "{walked:?}");
+}
+
+/// A reader stopped already ranks none of an element's stereotypes and leaves them unsorted, as
+/// they were found: what it reads is thrown away. Two stereotypes, listed in their profile in the
+/// reverse of the order they were applied in, come back as applied, walking no list.
+#[test]
+fn a_stopped_reader_neither_ranks_nor_sorts_an_elements_stereotypes() {
+    let mut st = ranked(0, &[]);
+    let profile = st.by_uuid(Uuid([0xec, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+    let listed: Vec<Obj> = st.list(profile, package::PACKAGED_ELEMENT).unwrap().iter().filter_map(Value::as_ref).take(2).collect();
+    let element = st.by_uuid(id(10)).unwrap();
+    for (k, stereotype) in (0u8..).zip(listed.into_iter().rev()) {
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, Uuid([0xef, 1, k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, Uuid([0xef, 2, k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+    }
+    let sorted = archforge_uml::applications::applied_to(&st, element);
+    let walks = Walks { store: &st, walked: std::cell::RefCell::default(), stops: true };
+    let found = archforge_uml::applications::applied_to(&walks, element);
+    assert_eq!(found, sorted.iter().rev().copied().collect::<Vec<_>>(), "as applied, not in the profile's order");
+    assert!(walks.walked.into_inner().is_empty(), "no list walked to rank them");
+}
+
+/// A map entry's sources are summed and held a bounded batch at a time: a class with 50,000 or
+/// 500,000 sources on a canvas of 4 KiB is refused at the canvas bytes from its first batch, the
+/// same bytes attempted and the same work spent past a unit for each contribution planned.
+#[test]
+fn a_long_source_list_meets_the_canvas_bytes_cap_without_being_summed_whole() {
+    let st = model(false);
+    let refused = |sources: usize| {
+        let mut result = of(&st);
+        let key = std::sync::Arc::clone(&result.elements[0].key);
+        let first = result.provenance.contributions.iter().find(|c| c.result == key).unwrap().clone();
+        result.provenance.contributions.extend(std::iter::repeat_n(first, sources));
+        let mut budget = Budget::new();
+        let tight = Limits { canvas_bytes: 4096, ..Limits::DESIGN };
+        let refused = match scene(&st, &result, &tight, &mut budget, &said) {
+            Ok(Scene::CanvasLimit { resource, bytes, .. }) => (resource, bytes),
+            other => panic!("{sources}: {other:?}"),
+        };
+        (refused, budget.spent() - u64::try_from(sources).unwrap())
+    };
+    let (few, many) = (refused(50_000), refused(500_000));
+    assert_eq!(few.0.0, Resource::CanvasBytes);
+    assert!(few.0.1 < 1 << 20, "attempted {} bytes, not the whole list's", few.0.1);
+    assert_eq!(many, few, "the bytes attempted and the units spent");
 }
 
 /// A model with A's attribute `[30; 16]` an end of an association to B, the other end B's, the

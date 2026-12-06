@@ -254,7 +254,7 @@ impl Metered<'_, '_, '_> {
     }
 
     /// What a read stopped by the budget reads as.
-    fn stopped<T>(&self, obj: Obj) -> Result<T, Invalid> {
+    fn cut<T>(&self, obj: Obj) -> Result<T, Invalid> {
         Err(Invalid::NoSuchObject(obj))
     }
 }
@@ -274,12 +274,12 @@ impl Reads for Metered<'_, '_, '_> {
 
     fn get(&self, obj: Obj, prop: PropId) -> Result<Value, Invalid> {
         if self.stopped.get().is_some() {
-            return self.stopped(obj);
+            return self.cut(obj);
         }
         let value = self.store.get(obj, prop)?;
         let read = if matches!(value, Value::Ref(_)) { self.pay(1) } else { self.look() };
         if !read {
-            return self.stopped(obj);
+            return self.cut(obj);
         }
         Ok(value)
     }
@@ -288,17 +288,21 @@ impl Reads for Metered<'_, '_, '_> {
         let mut out = Vec::new();
         for v in self.store.listed(obj, prop)? {
             if !self.pay(1) {
-                return self.stopped(obj);
+                return self.cut(obj);
             }
             out.push(v.clone());
         }
         Ok(out)
     }
 
+    fn stopped(&self) -> bool {
+        self.stopped.get().is_some()
+    }
+
     fn with_places<T>(&self, f: impl FnOnce(&mut Places) -> T) -> T {
         let mut places = self.places.borrow_mut();
         let made = f(&mut places);
-        if self.stopped.get().is_some() {
+        if Reads::stopped(self) {
             // A list a stop cut short gives no places.
             places.clear();
         }
@@ -311,7 +315,7 @@ impl Reads for Metered<'_, '_, '_> {
 
     fn container(&self, obj: Obj) -> Result<Option<(Obj, PropId)>, Invalid> {
         if !self.pay(1) {
-            return self.stopped(obj);
+            return self.cut(obj);
         }
         self.store.container(obj)
     }

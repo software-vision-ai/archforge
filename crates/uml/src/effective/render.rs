@@ -42,6 +42,9 @@ pub const TYPE_UNRESOLVED: &str = "Type unresolved";
 /// The rule of the finding about a result shown generically, as agents read it.
 pub const UNSUPPORTED_RENDERING: &str = "unsupportedRendering";
 
+/// The most sources of one map entry summed before their bytes are held ([`Built::room`]).
+const SOURCES_HELD: usize = 256;
+
 /// The result a card, a row or a line shows, and every source that contributes to it, in
 /// provenance order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,11 +279,15 @@ struct Renderer<'a> {
 
 impl Renderer<'_> {
     /// The result `key` and every source of it, their paths paid for before they are copied
-    /// ([`Built::room`]).
+    /// ([`Built::room`]), [`SOURCES_HELD`] at a time, so a long list meets the cap as it is summed.
     fn shown(&self, built: &mut Built<'_, '_, '_>, key: &Arc<LocalKey>) -> Result<Shown, Stopped> {
         let all = self.sources.get(&**key).map_or(&[][..], Vec::as_slice);
-        let bytes = all.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.len())).fold(0, usize::saturating_add);
-        built.room(bytes)?;
+        let bytes = |held: &[&SourceRef]| held.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.len())).fold(0, usize::saturating_add);
+        let mut batches = all.chunks(SOURCES_HELD);
+        built.room(bytes(batches.next().unwrap_or_default()))?;
+        for batch in batches {
+            built.room(bytes(batch))?;
+        }
         let sources = all.iter().map(|&s| s.clone()).collect();
         Ok(Shown { key: ResultKey { context: self.result.header.context.clone(), local: Arc::clone(key) }, sources })
     }
