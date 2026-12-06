@@ -17,6 +17,7 @@
 //! size ([`super::built::Built`]).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
@@ -34,12 +35,17 @@ pub struct Reader<'s, 'b, 'c> {
     store: &'s Store,
     budget: &'b mut Budget<'c>,
     reads: u64,
+    /// The places found in each list walked for one ([`Reads::place`]), kept for the request.
+    places: Places,
 }
+
+/// The place of each element a holder lists by a property, by the holder and the property.
+type Places = HashMap<(Obj, PropId), HashMap<Obj, usize>>;
 
 impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     /// Reads of `store` that spend from `budget`.
     pub fn new(store: &'s Store, budget: &'b mut Budget<'c>) -> Reader<'s, 'b, 'c> {
-        Reader { store, budget, reads: 0 }
+        Reader { store, budget, reads: 0, places: Places::new() }
     }
 
     /// The units the reads made so far spent: one for each element they reached.
@@ -124,7 +130,13 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     /// lent: what draws an effective result reads nothing it has not paid for.
     pub(super) fn values<T>(&mut self, element: Obj, values: impl FnOnce(&Metered<'_, '_, 'c>, Obj) -> T) -> Result<T, Stopped> {
         self.reach(1)?;
-        let metered = Metered { store: self.store, budget: RefCell::new(&mut *self.budget), reads: Cell::new(0), stopped: Cell::new(None) };
+        let metered = Metered {
+            store: self.store,
+            budget: RefCell::new(&mut *self.budget),
+            places: RefCell::new(&mut self.places),
+            reads: Cell::new(0),
+            stopped: Cell::new(None),
+        };
         let made = values(&metered, element);
         self.reads = self.reads.saturating_add(metered.reads.get());
         match metered.stopped.get() {
@@ -199,11 +211,14 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
 /// values, its metaclass and whether it is alive are part of reaching it and spend nothing more; a
 /// reference read spends a unit for the element it names, a list a unit for each value it holds,
 /// paid from its length before it is copied or, walked in place, for each value before it is
-/// taken, the referrers a unit each before each is taken, and a container a unit. Once the budget
+/// taken, the referrers a unit each before each is taken, and a container a unit; a read that
+/// spends nothing still counts toward the next cancel check ([`Budget::look`]). A list walked for
+/// a place in it is walked once for the request ([`Reads::place`]). Once the budget
 /// stops a read, every read after it reads as nothing, and what was read is dropped for the stop.
 pub struct Metered<'s, 'b, 'c> {
     store: &'s Store,
     budget: RefCell<&'b mut Budget<'c>>,
+    places: RefCell<&'b mut Places>,
     reads: Cell<u64>,
     stopped: Cell<Option<Stopped>>,
 }
@@ -220,6 +235,21 @@ impl Metered<'_, '_, '_> {
                 self.reads.set(self.reads.get().saturating_add(units));
                 true
             }
+            Err(stopped) => {
+                self.stopped.set(Some(stopped));
+                false
+            }
+        }
+    }
+
+    /// Whether a read that spends nothing was counted toward the next cancel check
+    /// ([`Budget::look`]): none once a read was stopped.
+    fn look(&self) -> bool {
+        if self.stopped.get().is_some() {
+            return false;
+        }
+        match self.budget.borrow_mut().look() {
+            Ok(()) => true,
             Err(stopped) => {
                 self.stopped.set(Some(stopped));
                 false
@@ -251,18 +281,40 @@ impl Reads for Metered<'_, '_, '_> {
             return self.stopped(obj);
         }
         let value = self.store.get(obj, prop)?;
-        if matches!(value, Value::Ref(_)) && !self.pay(1) {
+        let read = if matches!(value, Value::Ref(_)) { self.pay(1) } else { self.look() };
+        if !read {
             return self.stopped(obj);
         }
         Ok(value)
     }
 
     fn list(&self, obj: Obj, prop: PropId) -> Result<Vec<Value>, Invalid> {
-        let held = self.store.listed(obj, prop)?;
-        if !self.pay(held.len()) {
-            return self.stopped(obj);
+        let mut out = Vec::new();
+        for v in self.store.listed(obj, prop)? {
+            if !self.pay(1) {
+                return self.stopped(obj);
+            }
+            out.push(v.clone());
         }
-        Ok(held.to_vec())
+        Ok(out)
+    }
+
+    fn place(&self, holder: Obj, prop: PropId, o: Obj) -> Option<usize> {
+        if let Some(listed) = self.places.borrow().get(&(holder, prop)) {
+            return listed.get(&o).copied();
+        }
+        let mut at = HashMap::new();
+        for (k, v) in self.walk(holder, prop).enumerate() {
+            if let Some(listed) = v.as_ref() {
+                at.entry(listed).or_insert(k);
+            }
+        }
+        if self.stopped.get().is_some() {
+            return None;
+        }
+        let found = at.get(&o).copied();
+        self.places.borrow_mut().insert((holder, prop), at);
+        found
     }
 
     fn walk(&self, obj: Obj, prop: PropId) -> impl Iterator<Item = Value> + '_ {

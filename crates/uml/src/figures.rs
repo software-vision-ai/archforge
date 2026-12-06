@@ -931,8 +931,10 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
                     slot: if i == 0 { "from_end" } else { "to_end" },
                     role: None,
                     // The qualifier box at the qualified end, its rows in model order (AR-127).
-                    qualifiers: crate::qualifiers::qualifiers(store, here)
-                        .into_iter()
+                    qualifiers: store
+                        .walk(here, property::QUALIFIER)
+                        .filter_map(|q| q.as_ref())
+                        .filter(|q| store.is_alive(*q))
                         .take(crate::qualifiers::MAX_QUALIFIERS)
                         .map(|q| crate::qualifiers::qualifier_text(store, q))
                         .collect(),

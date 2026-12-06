@@ -326,6 +326,17 @@ impl<'c> Budget<'c> {
         Err(LimitReached { resource: Resource::Deadline, attempted: millis(taken).max(millis(allowed).saturating_add(1)), cap: millis(allowed) })
     }
 
+    /// Counts a read that spends nothing, a value of an element already paid for, toward the
+    /// units unread: at [`CANCEL_EVERY`] of them the cancel flag and the time are read, as
+    /// [`Budget::tick`] reads them, so a loop of such reads hears a stop too.
+    pub fn look(&mut self) -> Result<(), Stopped> {
+        self.unread = self.unread.saturating_add(1);
+        if self.unread >= CANCEL_EVERY {
+            self.check()?;
+        }
+        Ok(())
+    }
+
     /// Spends `units` as [`Budget::spend`] does, and stops as cancelled, with nothing spent, when
     /// they bring the units unread to [`CANCEL_EVERY`] and the cancel flag is set: a cancel is seen
     /// within that much work. There too it stops once the time it was given has passed

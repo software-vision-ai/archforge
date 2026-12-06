@@ -168,3 +168,19 @@ fn a_budget_made_as_before_is_never_cancelled() {
         assert_eq!((budget.tick(1), budget.spend(1), budget.spent()), (Err(Stopped::Limit(reached)), Err(reached), MAX_WORK));
     }
 }
+
+/// A read that spends nothing still counts toward the next cancel check: a cancel set after the
+/// request started is seen at the `CANCEL_EVERY`th such read, with nothing spent, so a loop of
+/// them, as over an operation's parameters' directions, hears it.
+#[test]
+fn a_cancel_is_seen_within_256_reads_that_spend_nothing() {
+    let flag = AtomicBool::new(false);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &flag);
+    budget.check().unwrap();
+    flag.store(true, Ordering::Relaxed);
+    for _ in 1..CANCEL_EVERY {
+        assert_eq!(budget.look(), Ok(()));
+    }
+    assert_eq!(budget.look(), Err(Stopped::Cancelled));
+    assert_eq!(budget.spent(), 0);
+}

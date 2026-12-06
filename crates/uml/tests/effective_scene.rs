@@ -774,9 +774,9 @@ fn an_elements_stereotypes_are_listed_in_the_order_of_the_models_profiles() {
     assert_eq!(archforge_uml::applications::applied_to(&st, element), listed, "the rest after, by application");
 }
 
-/// P under a model, with class A's hundred stereotypes from one profile in another package Q
-/// that lists `filler` classes before the profile.
-fn ranked(filler: u16) -> Store {
+/// P under a model, with a hundred stereotypes from one profile in another package Q that lists
+/// `filler` classes before the profile, applied to each class `[n; 16]` of `on`.
+fn ranked(filler: u16, on: &[u8]) -> Store {
     let mut st = model(false);
     let at = |kind: u8, i: u16| {
         let [hi, lo] = i.to_be_bytes();
@@ -793,31 +793,78 @@ fn ranked(filler: u16) -> Store {
     }
     let profile = st.create_with_uuid(archforge_uml::PROFILE, at(0, 2)).unwrap();
     st.push(q, package::PACKAGED_ELEMENT, Value::Ref(profile)).unwrap();
-    let a = st.by_uuid(id(10)).unwrap();
     for i in 0..100 {
         let stereotype = st.create_with_uuid(STEREOTYPE, at(2, i)).unwrap();
         st.set(stereotype, named_element::NAME, Value::str(&format!("S{i}"))).unwrap();
         st.push(profile, package::PACKAGED_ELEMENT, Value::Ref(stereotype)).unwrap();
-        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(3, i)).unwrap();
-        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
-        let link = st.create_with_uuid(archforge_core::LINK, at(4, i)).unwrap();
-        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
-        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
-        st.set(link, archforge_core::link::TARGET, Value::Ref(a)).unwrap();
+        for (k, &n) in (0u8..).zip(on) {
+            let element = st.by_uuid(id(n)).unwrap();
+            let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(3 + 2 * k, i)).unwrap();
+            st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+            let link = st.create_with_uuid(archforge_core::LINK, at(4 + 2 * k, i)).unwrap();
+            st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+            st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+            st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+        }
     }
     st
 }
 
-/// Ordering an element's stereotypes walks each list it finds a place in once, for all of them:
-/// a hundred stereotypes of a profile listed after 20,000 classes spend 20,000 units more than
-/// with none before it, once, not once for each stereotype.
+/// Ordering the stereotypes of a scene's elements walks each list it finds a place in once for
+/// the whole scene: a hundred stereotypes of a profile listed after 20,000 classes, applied to
+/// each of A, B, C and D, spend 20,000 units more than with none before it, once, not once for
+/// each stereotype or each card.
 #[test]
-fn an_elements_stereotypes_are_ranked_walking_each_list_once() {
+fn a_scenes_stereotypes_are_ranked_walking_each_list_once() {
     let spent = |st: &Store| {
         let mut budget = Budget::new();
         render(st, &of(st), &mut budget, &said).unwrap();
         budget.spent()
     };
-    let (near, far) = (spent(&ranked(0)), spent(&ranked(20_000)));
+    let all = [10, 11, 12, 13];
+    let (near, far) = (spent(&ranked(0, &all)), spent(&ranked(20_000, &all)));
     assert_eq!(far - near, 20_000, "{near} then {far}");
+}
+
+/// A model with A's attribute `[30; 16]` an end of an association to B, the other end B's, the
+/// first end qualified by `count` qualifiers.
+fn qualified(count: u32) -> Store {
+    let mut st = model(false);
+    let (p, a, b) = (st.by_uuid(id(1)).unwrap(), st.by_uuid(id(10)).unwrap(), st.by_uuid(id(11)).unwrap());
+    let association = element(&mut st, ASSOCIATION, 40, "holds", Some((p, package::PACKAGED_ELEMENT)));
+    let here = st.by_uuid(id(30)).unwrap();
+    st.set(here, typed_element::TYPE, Value::Ref(b)).unwrap();
+    let there = element(&mut st, PROPERTY, 41, "owner", Some((association, association::OWNED_END)));
+    st.set(there, typed_element::TYPE, Value::Ref(a)).unwrap();
+    st.push(association, association::MEMBER_END, Value::Ref(here)).unwrap();
+    if !st.list(association, association::MEMBER_END).unwrap().contains(&Value::Ref(there)) {
+        st.push(association, association::MEMBER_END, Value::Ref(there)).unwrap();
+    }
+    for i in 0..count {
+        let [b0, b1, b2, b3] = i.to_be_bytes();
+        let q = st.create_with_uuid(PROPERTY, Uuid([0xeb, b0, b1, b2, b3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(q, named_element::NAME, Value::str(&format!("q{i}"))).unwrap();
+        st.push(here, archforge_uml::property::QUALIFIER, Value::Ref(q)).unwrap();
+    }
+    st
+}
+
+/// A line's qualifier box shows the first [`MAX_QUALIFIERS`] of an end's qualifiers, and reads
+/// no more: an end of a hundred thousand draws the line one of one more than those does, and
+/// spends a unit more for each qualifier past those only as one of the elements that refer to the
+/// end, walked for the stereotypes applied to its row.
+#[test]
+fn a_line_reads_only_the_qualifiers_it_shows() {
+    let drawn = |count| {
+        let st = qualified(count);
+        let mut budget = Budget::new();
+        let rendered = render(&st, &of(&st), &mut budget, &said).unwrap();
+        (budget.spent(), rendered.lines)
+    };
+    let shown = u32::try_from(archforge_uml::qualifiers::MAX_QUALIFIERS).unwrap();
+    let (few, many) = (drawn(shown + 1), drawn(100_000));
+    let boxed: Vec<usize> = few.1.iter().map(|l| l.ends[0].qualifiers.len().max(l.ends[1].qualifiers.len())).collect();
+    assert!(boxed.contains(&archforge_uml::qualifiers::MAX_QUALIFIERS), "{boxed:?}");
+    assert_eq!(many.1, few.1, "the lines drawn");
+    assert_eq!(many.0 - few.0, 100_000 - u64::from(shown + 1), "{} then {}", few.0, many.0);
 }

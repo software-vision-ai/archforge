@@ -28,6 +28,10 @@ pub trait Reads {
     fn container(&self, obj: Obj) -> Result<Option<(Obj, PropId)>, Invalid>;
     /// The elements that refer to `obj` through a stored non-composite property, with it.
     fn referrers(&self, obj: Obj) -> Vec<(Obj, PropId)>;
+    /// Where `holder` first lists `o` under `prop`; none when it does not.
+    fn place(&self, holder: Obj, prop: PropId, o: Obj) -> Option<usize> {
+        self.walk(holder, prop).position(|v| v.as_ref() == Some(o))
+    }
 }
 
 impl Reads for Store {
