@@ -145,8 +145,10 @@ pub struct Plan<'a> {
 
 impl<'a> Plan<'a> {
     /// The plan of `result`, read through `read`: a unit for each contribution, for each
-    /// relationship and each of its ends, and for each read of a relationship's source.
+    /// relationship and each of its ends, and for each read of a relationship's source; a request
+    /// cancelled already stops before any ([`Budget::check`]).
     pub fn new(read: &mut Reader<'_, '_, '_>, result: &'a EffectiveResult, said: &'a dyn Fn(&'static str) -> String) -> Result<Plan<'a>, Stopped> {
+        read.check()?;
         let mut sources: Sources<'a> = HashMap::new();
         for c in &result.provenance.contributions {
             read.spend(1)?;

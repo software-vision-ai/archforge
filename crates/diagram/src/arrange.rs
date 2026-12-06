@@ -167,14 +167,16 @@ fn layered(
     for sweep in 0..SWEEPS {
         let down = sweep % 2 == 0;
         let order: Vec<usize> = if down { (1..depth).collect() } else { (0..depth.saturating_sub(1)).rev().collect() };
+        let them = |i: &usize| if down { into.get(i) } else { out_of.get(i) };
         for l in order {
-            if stop(layers[l].len()) {
+            // A unit for each box of the layer and each line read from it.
+            if stop(layers[l].iter().map(|i| 1 + them(i).map_or(0, Vec::len)).sum()) {
                 return None;
             }
             let mut keyed: Vec<(f64, usize)> = layers[l]
                 .iter()
                 .map(|i| {
-                    let them = if down { into.get(i) } else { out_of.get(i) };
+                    let them = them(i);
                     let marks: Vec<f64> = them.into_iter().flatten().filter_map(|j| at.get(j).copied()).collect();
                     let key = if marks.is_empty() { at[i] } else { marks.iter().sum::<f64>() / marks.len() as f64 };
                     (key, *i)
@@ -299,6 +301,21 @@ mod tests {
         let at = arrange(&vec![(100.0, 50.0); 60_000], &pairs);
         assert_eq!(at.len(), 60_000);
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// Each ordering sweep tells the work of a layer as its boxes and the lines it reads from them:
+    /// a box with a thousand lines down is a thousand and one units going up, not one.
+    #[test]
+    fn an_ordering_sweep_tells_the_lines_it_reads() {
+        let k = 1000;
+        let lines: Vec<(usize, usize)> = (1..=k).map(|j| (0, j)).collect();
+        let mut told = Vec::new();
+        arrange_until(&vec![(100.0, 60.0); k + 1], &lines, |units| {
+            told.push(units);
+            false
+        });
+        let sweeps = told.split_off(told.len() - SWEEPS);
+        assert_eq!(sweeps, [k + k, 1 + k].repeat(SWEEPS / 2), "down: {k} boxes and a line each; up: one box and its {k} lines");
     }
 
     /// Asked to stop at its k-th checkpoint it stops there, with no places; never asked, it gives

@@ -209,6 +209,8 @@ fn a_request_cancelled_before_an_empty_scene_stops_it() {
     let cancel = AtomicBool::new(true);
     let mut budget = Budget::cancellable(&Limits::DESIGN, &cancel);
     assert_eq!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Err(Stopped::Cancelled));
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &cancel);
+    assert_eq!(render(&st, &result, &mut budget, &said), Err(Stopped::Cancelled), "nor its render");
 }
 
 /// Arranging is the request's work too: it spends past what rendering does, so a budget that runs
