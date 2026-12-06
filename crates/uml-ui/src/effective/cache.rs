@@ -19,6 +19,7 @@ use archforge_mof::Store;
 use archforge_uml::effective::keys::RESOLVER_VERSION;
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext};
+use archforge_uml::limits::Limits;
 
 /// The most results kept.
 pub const MAX_ENTRIES: usize = 4;
@@ -59,19 +60,21 @@ impl Resolved {
 }
 
 /// A result as the worker publishes it and the cache keeps it: the result with its counts, and the
-/// temporary scene the worker arranged (398-M), its words in the language named by its code.
+/// temporary scene the worker arranged (398-M), its words in the language named by its code, and
+/// the limits both were built under, which a request under other limits does not reuse.
 #[derive(Debug, PartialEq)]
 pub struct Published {
     pub result: EffectiveResult,
     pub counts: Counts,
     pub scene: Scene,
     pub language: &'static str,
+    pub limits: Limits,
 }
 
 impl Published {
     /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
-    /// `language`.
-    pub fn new(resolved: Resolved, language: &'static str) -> Published {
+    /// `language`, both built under `limits`.
+    pub fn new(resolved: Resolved, language: &'static str, limits: Limits) -> Published {
         let Resolved { result, scene, bytes } = resolved;
         let counts = Counts {
             elements: result.elements.len(),
@@ -81,7 +84,7 @@ impl Published {
             sources: result.provenance.contributions.len(),
             bytes,
         };
-        Published { result, counts, scene, language }
+        Published { result, counts, scene, language, limits }
     }
 }
 

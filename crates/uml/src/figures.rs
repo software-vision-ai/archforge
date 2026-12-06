@@ -189,14 +189,18 @@ pub struct PropertyValues {
 impl PropertyValues {
     /// The values property `p` has in the model.
     pub fn of(store: &Store, p: Obj) -> Self {
+        Self { name: name(store, p), type_name: type_name(store, p), ..Self::modifiers(store, p) }
+    }
+
+    /// The values of property `p` but its name and its type, for a row that has both elsewhere.
+    pub fn modifiers(store: &Store, p: Obj) -> Self {
         Self {
             visibility: visibility_kind(store, p),
             derived: crate::modifiers::is_derived(store, p),
-            name: name(store, p),
-            type_name: type_name(store, p),
             bounds: bounds(store, p),
             default: crate::modifiers::default_shown(store, p),
             braces: crate::modifiers::braces(store, p),
+            ..Self::default()
         }
     }
 
@@ -423,6 +427,12 @@ pub fn member_text(store: &Store, m: Obj) -> String {
 /// The names of the stereotypes applied to `element`, in the order its keywords list them.
 pub fn stereotypes(store: &Store, element: Obj) -> Vec<String> {
     crate::applications::applied_to(store, element).into_iter().map(|(s, _)| name(store, s)).collect()
+}
+
+/// The names of the stereotypes applied to `element`, each [`clip`]ped as it is read, for a row
+/// that is cut: it writes the same text as from the whole names.
+pub fn clipped_stereotypes(store: &Store, element: Obj) -> Vec<String> {
+    crate::applications::applied_to(store, element).into_iter().map(|(s, _)| clipped_name(store, s)).collect()
 }
 
 /// Stereotypes' names as an element shows them, `«Entity»` or `«Entity, Auditable»`; None for

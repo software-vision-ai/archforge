@@ -24,7 +24,8 @@ use super::built::Built;
 use super::read::{Reached, Reader};
 use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
 use crate::figures::{
-    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, draws_line, flag, is_static, kind_keywords, line, row_text, stereotypes,
+    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, kind_keywords, line,
+    row_text, stereotypes,
 };
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, Limits, Stopped};
@@ -308,8 +309,12 @@ impl Renderer<'_> {
         let found = kind(key.metatype()).filter(|_| key.role() == Role::Element);
         let source = self.source(built.read(), key)?;
         let a_class = key.metatype() == CLASS;
-        let (marks, slanted) = values(built.read(), source, |store, s| (stereotypes(store, s), a_class && flag(store, s, class::IS_ABSTRACT)))?;
         let generic = found.is_none();
+        // A generic card's eyebrow is its metaclass: its stereotypes are not read for it.
+        let (marks, slanted) = values(built.read(), source, |store, s| {
+            let marks = if generic { Vec::new() } else { stereotypes(store, s) };
+            (marks, a_class && flag(store, s, class::IS_ABSTRACT))
+        })?;
         let (eyebrow, kind) = match found {
             Some(kind) => (kind_keywords(kind.eyebrow, &marks).map_or_else(|| Text::said(kind.eyebrow), Text::Plain), kind),
             None => {
@@ -368,7 +373,9 @@ impl Renderer<'_> {
     }
 
     /// The row of the member record `member` in `slot`, its name and type its own, each [`clip`]ped
-    /// where the row is cut, so no name is copied whole into a row that shows a part of it.
+    /// where the row is cut, as its stereotypes' names are, so no name is copied whole into a row
+    /// that shows a part of it; its authored name and type, which the row does not show, are not
+    /// read.
     fn row(&self, read: &mut Reader<'_, '_, '_>, member: &Record, slot: Slot) -> Result<Row, Stopped> {
         let (source, name) = (self.source(read, &member.key)?, first_name(member));
         let name = if slot == Slot::Other { name.to_string() } else { clip(name) };
@@ -376,7 +383,7 @@ impl Renderer<'_> {
             Slot::Attribute => {
                 let type_name = self.type_name(read, member.ty.as_ref())?;
                 let (marks, underlined, mut values) =
-                    values(read, source, |store, s| (stereotypes(store, s), is_static(store, s), PropertyValues::of(store, s)))?;
+                    values(read, source, |store, s| (clipped_stereotypes(store, s), is_static(store, s), PropertyValues::modifiers(store, s)))?;
                 (values.name, values.type_name) = (name, type_name);
                 Row { underlined, ..plain(row_text(&marks, &values.attribute_text())) }
             }
@@ -388,12 +395,12 @@ impl Renderer<'_> {
                 };
                 let (marks, underlined, slanted, mut values) = values(read, source, |store, s| {
                     let values = OperationValues::with(store, s, &params);
-                    (stereotypes(store, s), is_static(store, s), flag(store, s, behavioral_feature::IS_ABSTRACT), values)
+                    (clipped_stereotypes(store, s), is_static(store, s), flag(store, s, behavioral_feature::IS_ABSTRACT), values)
                 })?;
                 values.name = name;
                 Row { slanted, underlined, ..plain(row_text(&marks, &values.text())) }
             }
-            Slot::Literal => plain(row_text(&values(read, source, stereotypes)?, &name)),
+            Slot::Literal => plain(row_text(&values(read, source, clipped_stereotypes)?, &name)),
             Slot::Other => plain(format!("{} · {name} · {}", read.metaclass_name(member.key.metatype()), member.path)),
         })
     }

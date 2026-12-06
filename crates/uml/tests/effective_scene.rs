@@ -9,17 +9,18 @@
 
 use std::collections::HashMap;
 
+use archforge_diagram::figure::Text;
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::Reader;
 use archforge_uml::effective::built::Built;
 use archforge_uml::effective::render::{Plan, render};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
-use archforge_uml::figures::OperationValues;
+use archforge_uml::figures::{self, OperationValues, PropertyValues};
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::{
-    ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, OPERATION, PACKAGE, PARAMETER, PROPERTY, VisibilityKind, association, class, dependency,
-    named_element, operation, package, packageable_element, typed_element,
+    ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, INSTANCE_SPECIFICATION, OPERATION, PACKAGE, PARAMETER, PROPERTY, STEREOTYPE, VisibilityKind,
+    association, class, dependency, instance_specification, named_element, operation, package, packageable_element, profiles, typed_element,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -490,4 +491,59 @@ fn an_operations_values_hold_no_more_of_a_long_type_name_than_its_row_shows() {
     assert!(read.inputs.iter().all(|(_, ty)| ty.as_ref().is_some_and(|ty| ty.chars().count() == 201)), "{:?}", read.inputs);
     let inputs = (0..9).map(|i| (format!("p{i}"), Some(long.clone()))).collect();
     assert_eq!(read.text(), OperationValues { inputs, ..read.clone() }.text(), "the row the whole names write");
+}
+
+/// Applies `count` stereotypes `[100 + i; 16]`, each named by `name` repeated 10,000 times, to the
+/// element `[n; 16]` of `st`.
+fn stereotyped(st: &mut Store, n: u8, count: u8, name: &str) {
+    let element = st.by_uuid(id(n)).unwrap();
+    for i in 0..count {
+        let stereotype = st.create_with_uuid(STEREOTYPE, id(100 + i)).unwrap();
+        st.set(stereotype, named_element::NAME, Value::str(&format!("{i}{}", name.repeat(10_000)))).unwrap();
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, id(140 + i)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, id(180 + i)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+    }
+}
+
+/// A generic card's eyebrow is its metaclass, which shows no stereotype: thirty stereotypes of
+/// 10,000-character names on the three-ended dependency are never read for its card, so its scene
+/// spends not one unit more for them, and holds the same card in the same bytes.
+#[test]
+fn a_generic_card_reads_none_of_the_stereotypes_it_does_not_show() {
+    let drawn = |count: u8| {
+        let mut st = model(false);
+        let d = st.by_uuid(id(20)).unwrap();
+        let c = st.by_uuid(id(12)).unwrap();
+        st.push(d, dependency::SUPPLIER, Value::Ref(c)).unwrap();
+        stereotyped(&mut st, 20, count, "S");
+        assert_eq!(archforge_uml::applications::applied_to(&st, d).len(), usize::from(count));
+        let mut budget = Budget::new();
+        let Ok(Scene::Arranged(scene)) = scene(&st, &of(&st), &Limits::DESIGN, &mut budget, &said) else { panic!("arranged") };
+        (budget.spent(), scene.rendered.cards[card(&scene, 20)].clone(), Scene::Arranged(scene).accounted_bytes())
+    };
+    let (plain, stereotyped) = (drawn(0), drawn(30));
+    assert_eq!(stereotyped.1.eyebrow, Text::Plain("Dependency".into()), "its metaclass");
+    assert_eq!(stereotyped, plain, "the units spent, the card and the bytes held");
+}
+
+/// An attribute read for its row holds no more than the row shows: its stereotypes' 10,000-character
+/// names at most 201 characters each, writing the same row as the whole names do, and its own name
+/// and type, which the row takes from its record, not at all.
+#[test]
+fn an_attributes_values_hold_no_more_than_its_row_shows() {
+    let mut st = model(false);
+    stereotyped(&mut st, 30, 2, "S");
+    let a = st.by_uuid(id(30)).unwrap();
+    st.set(a, named_element::NAME, Value::str(&"a".repeat(10_000))).unwrap();
+    let marks = figures::clipped_stereotypes(&st, a);
+    assert_eq!(marks.iter().map(|m| m.chars().count()).collect::<Vec<_>>(), [201, 201]);
+    assert_eq!(figures::row_text(&marks, "+ a"), figures::row_text(&figures::stereotypes(&st, a), "+ a"), "the row the whole names write");
+    let modifiers = PropertyValues::modifiers(&st, a);
+    assert_eq!((modifiers.name.as_str(), modifiers.type_name.as_deref()), ("", None), "no name, no type");
+    let whole = PropertyValues::of(&st, a);
+    assert_eq!(PropertyValues { name: whole.name.clone(), type_name: whole.type_name.clone(), ..modifiers }, whole);
 }

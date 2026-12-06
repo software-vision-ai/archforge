@@ -3230,6 +3230,33 @@ fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
     assert_eq!(*languages.lock().unwrap(), ["de"], "only the German job ran");
 }
 
+/// The same context asked under other limits is a new request, never the one pending nor the
+/// result kept: a scene refused under a one-card cap is arranged again when the cap is raised.
+#[test]
+fn an_effective_request_under_other_limits_is_neither_the_pending_nor_the_kept() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    use std::sync::{Arc, Mutex};
+    let caps = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&caps);
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        seen.lock().unwrap().push(job.limits.canvas_cards);
+        worker_result(job.context.clone())
+    });
+    let egui = egui::Context::default();
+    let one = Limits { canvas_cards: 1, ..Limits::DESIGN };
+    let first = w.request(&egui, worker_at(1, 1), session.doc(), one);
+    let raised = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert_ne!(raised, first, "not the request pending under one card");
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    assert!(matches!(w.progress(raised), Progress::Ready(_)), "{:?}", w.progress(raised));
+    let capped = w.request(&egui, worker_at(1, 1), session.doc(), one);
+    assert_eq!(w.progress(capped), Progress::Pending, "not the result kept under the design's caps");
+    jobs.run_all();
+    assert_eq!(*caps.lock().unwrap(), [Limits::DESIGN.canvas_cards, 1], "each job ran under its own caps");
+}
+
 /// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's,
 /// counted on the worker's thread as it answers: publishing on the interface thread takes the
 /// worker's count and walks neither, so an answer counted as 7 bytes is published and kept as 7.
@@ -3502,7 +3529,7 @@ fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sy
     let mut result = resolved.result;
     result.header.path = "p".repeat(path_bytes).into();
     let resolved = crate::effective::cache::Resolved::new(result, resolved.scene);
-    std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en"))
+    std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en", archforge_uml::limits::Limits::DESIGN))
 }
 
 /// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result

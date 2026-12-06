@@ -24,7 +24,7 @@
 //! What resolves a job is given to the worker, so tests give their own; [`resolve_frozen`] is
 //! UML's resolver over the rebuilt copy, which also arranges the result's temporary scene there, in
 //! the words of the language the request was made in (398-M): a result kept in another language's
-//! words is resolved again, not read from the cache. The view and the agents' requests reach the
+//! words, or under other limits, is resolved again, not read from the cache. The view and the agents' requests reach the
 //! same worker, and a request the project cannot be asked for as it is (a model invalid as stored)
 //! fails there at once, with no job ([`Worker::refuse`]).
 
@@ -136,12 +136,12 @@ pub enum Progress<'a> {
 }
 
 /// The request still wanted: its number, the key its result is kept by (its context among it), the
-/// input time it was made at, its deadline and its language.
+/// input time it was made at, the limits it runs under, its deadline among them, and its language.
 struct Asked {
     request: u64,
     key: Key,
     at: f64,
-    deadline: Duration,
+    limits: Limits,
     language: &'static str,
 }
 
@@ -220,14 +220,15 @@ impl Worker {
     }
 
     /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
-    /// input time; gives the request's number. The same context in the same language while it is
-    /// pending gives the request pending. Any other request pending is dropped, its job cancelled. A result the cache
-    /// holds in this thread's language answers the request at once and starts no job
+    /// input time; gives the request's number. The same context in the same language under the same
+    /// limits while it is pending gives the request pending. Any other request pending is dropped,
+    /// its job cancelled. A result the cache holds in this thread's language, built under the same
+    /// limits, answers the request at once and starts no job
     /// ([`Cache::observe`] first drops the working results of another working state). A model past
     /// the snapshot records, or a thread refused, fails the request at once.
     pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
         let language = i18n::language();
-        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context && a.language == language) {
+        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context && a.language == language && a.limits == limits) {
             return asked.request;
         }
         self.call_off();
@@ -235,7 +236,7 @@ impl Worker {
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
         let key = Key::new(context.clone(), store);
-        if let Some(kept) = self.cache.get(&key).filter(|kept| kept.language == language) {
+        if let Some(kept) = self.cache.get(&key).filter(|kept| kept.language == language && kept.limits == limits) {
             self.answered = Some((request, context, Ok(kept)));
             return request;
         }
@@ -255,7 +256,7 @@ impl Worker {
         let resolve = Arc::clone(&self.resolve);
         let job = Job { context, request, frozen, limits, language };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
-        self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), deadline: limits.deadline, language });
+        self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), limits, language });
         if self.refused.swap(false, Ordering::Relaxed) {
             self.fail(Failure::Unavailable("no thread could start".into()));
         }
@@ -314,11 +315,12 @@ impl Worker {
         // Read before the answers: a job's answer is filed as it leaves the queue, so a job gone
         // here has filed whatever it answered.
         let running = self.queue.as_ref().is_some_and(|q| q.contains(&asked.request));
-        let (request, key, at, deadline, language) = (asked.request, asked.key.clone(), asked.at, asked.deadline, asked.language);
+        let (request, key, at, limits, language) = (asked.request, asked.key.clone(), asked.at, asked.limits, asked.language);
+        let deadline = limits.deadline;
         for (number, answer) in self.drain() {
             let same = answer.as_ref().map_or(true, |resolved| resolved.result.header.context == key.context);
             if number == request && same {
-                let answer = answer.map(|resolved| Arc::new(Published::new(resolved, language)));
+                let answer = answer.map(|resolved| Arc::new(Published::new(resolved, language, limits)));
                 if let Ok(published) = &answer {
                     self.cache.put(key.clone(), Arc::clone(published));
                 }
