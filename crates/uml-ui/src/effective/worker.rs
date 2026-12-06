@@ -245,6 +245,8 @@ impl Worker {
     /// ([`Cache::observe`] first drops the working results of another working state). A model past
     /// the snapshot records, or a thread refused, fails the request at once.
     pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
+        // Read first, before the model is copied, as the deadline's input time was.
+        let asked = super::clock::started();
         let language = i18n::language();
         if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context && a.language == language && a.limits == limits) {
             return asked.request;
@@ -275,7 +277,7 @@ impl Worker {
             JobQueue::new(Arc::clone(jobs), Wake::new(move || egui.request_repaint()), options)
         });
         let resolve = Arc::clone(&self.resolve);
-        let job = Job { context, request, frozen, limits, language, asked: super::clock::started() };
+        let job = Job { context, request, frozen, limits, language, asked };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
         self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), limits, language });
         if self.refused.swap(false, Ordering::Relaxed) {

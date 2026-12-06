@@ -396,8 +396,8 @@ pub fn braces(store: &Store, p: Obj) -> Vec<String> {
 }
 
 /// [`braces`] as a row cut at `chars` characters shows them: each name held to `chars` characters,
-/// read by reference, and no more names read once the words held fill `chars`, which a row cut
-/// there writes the same as all of them.
+/// read by reference, and no more properties read once the words held fill `chars`, which a row
+/// cut there writes the same as all of them.
 pub fn braces_within(store: &Store, p: Obj, chars: usize) -> Vec<String> {
     let held = |t: Obj| {
         let name = crate::figures::shared_name(store, t).unwrap_or_default();
@@ -418,7 +418,10 @@ pub fn braces_within(store: &Store, p: Obj, chars: usize) -> Vec<String> {
     if multi && !unique {
         out.push("nonunique".into());
     }
-    let named = subsets(store, p).into_iter().map(|t| ("subsets", t)).chain(redefines(store, p).into_iter().map(|t| ("redefines", t)));
+    // The properties it subsets, then those it redefines, walked in place, one by one, as far as
+    // the row needs them: neither list is copied.
+    let live = |prop| store.listed(p, prop).unwrap_or(&[]).iter().filter_map(Value::as_ref).filter(|t| store.is_alive(*t));
+    let named = live(property::SUBSETTED_PROPERTY).map(|t| ("subsets", t)).chain(live(property::REDEFINED_PROPERTY).map(|t| ("redefines", t)));
     // The words held so far, with the `, ` after each.
     let mut written = out.iter().map(|w| w.chars().count().saturating_add(2)).fold(0, usize::saturating_add);
     for (word, t) in named {

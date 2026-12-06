@@ -631,6 +631,12 @@ impl Store {
         Ok(self.reflect(obj)?.list(prop).unwrap_or(&[]))
     }
 
+    /// The values the stored list of `prop` on a live `obj` holds, borrowed, for a reader that
+    /// walks them one by one and may stop early: none is copied; empty when there is no such list.
+    pub fn listed(&self, obj: Obj, prop: PropId) -> R<&[Value]> {
+        self.slice(obj, prop)
+    }
+
     /// How many values the stored list of `prop` on a live `obj` holds, read without copying
     /// them; none when there is no such list.
     pub fn list_len(&self, obj: Obj, prop: PropId) -> R<usize> {
