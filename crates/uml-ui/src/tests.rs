@@ -4278,3 +4278,117 @@ fn an_agents_page_of_a_failed_request_or_with_another_lists_cursor_is_refused() 
         assert_eq!((refused.key.as_deref(), refused.reason), (Some("cursor"), None), "{method}: {}", refused.message);
     }
 }
+
+/// Effective resolution end to end (AR-678): an agent's request (the MCP and control path) and the
+/// in-process query agree. Sales imports Billing, which imports Sales back, and merges Core; the
+/// agent's request is resolved by UML's own worker over its copy, and the context the agent is told
+/// it is about, queried in process over the live model, gives the same result, counts and pages of
+/// members. Neither changes the model, the revision or the undo history.
+#[test]
+fn an_agents_result_is_the_in_process_query_of_the_context_it_names() {
+    use archforge_uml::effective::{Inspected, ResultContext, pages, resolve};
+    use archforge_uml::limits::{Budget, Limits};
+    use archforge_uml::methods::EFFECTIVE_MEMBERS;
+    use serde_json::json;
+    let mut tc = context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let [sales, billing, core] = ["Sales", "Billing", "Core"].map(|name| id(&mut tc, "uml.package.add", json!({ "name": name })));
+    for (package, class, attribute) in [(&sales, "Order", "id"), (&core, "Order", "core"), (&billing, "Invoice", "total")] {
+        let class = id(&mut tc, "uml.class.add", json!({ "package": package, "name": class }));
+        id(&mut tc, "uml.attribute.add", json!({ "class": class, "name": attribute }));
+    }
+    let token = |tc: &TestContext| {
+        let at = tc.session.as_ref().unwrap().token();
+        json!({ "history": at.history, "revision": at.revision })
+    };
+    for (from, to) in [(&sales, &billing), (&billing, &sales)] {
+        let p = json!({ "importing_package": from, "imported_package": to, "visibility": "public", "expected_revision": token(&tc) });
+        id(&mut tc, "uml.package-import.add", p);
+    }
+    let p = json!({ "receiving_package": sales, "merged_package": core, "expected_revision": token(&tc) });
+    id(&mut tc, "uml.package-merge.add", p);
+    let jobs = std::sync::Arc::new(craft_host::ManualJobs::new());
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let resolve_frozen = |job: &crate::effective::worker::Job, cancel: &std::sync::atomic::AtomicBool| {
+        crate::effective::worker::resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+    };
+    uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve_frozen, jobs.clone(), refused);
+    let history = |tc: &TestContext| {
+        let s = tc.session.as_ref().unwrap();
+        (s.doc().len(), s.token(), s.undo_label().map(str::to_string), s.journal().count())
+    };
+    let before = history(&tc);
+    let egui = egui::Context::default();
+    let n = agent_request(&mut tc, &egui, Uuid::parse(&sales).unwrap())["request"].clone();
+    assert_eq!(jobs.run_all(), 1);
+    let ready = agent_status(&mut tc, &egui, &n).unwrap();
+    assert_eq!(ready["state"], "ready", "{ready}");
+    let named = &ready["context"];
+    let uuid = |v: &serde_json::Value| Uuid::parse(v.as_str().unwrap()).unwrap();
+    let inspected = Inspected::Working { history: named["history"].as_u64().unwrap(), revision: named["revision"].as_u64().unwrap() };
+    let asked = ResultContext { project: uuid(&named["project"]), inspected, package: uuid(&named["package"]) };
+    let local = resolve(tc.session.as_ref().unwrap().doc(), &asked, &Limits::DESIGN, &mut Budget::new()).unwrap();
+    assert_eq!(published(&tc, &n), local, "the agent's result is the in-process query's");
+    assert_eq!(local.elements.len(), 2, "Order, merged, and Invoice, imported: {:?}", local.elements);
+    let counts = json!({
+        "elements": local.elements.len(), "members": local.members.len(), "relationships": local.relationships.len(),
+        "findings": local.findings.len(), "sources": local.provenance.contributions.len(),
+    });
+    assert_eq!(ready["counts"], counts);
+    let page = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    let read: Vec<_> = page["members"].as_array().unwrap().iter().map(|m| (m["names"][0].clone(), m["path"].clone())).collect();
+    let expected = pages::members(&local, n.as_u64().unwrap(), None, 100).unwrap();
+    let expected: Vec<_> = expected.entries.iter().map(|r| (json!(&*r.names[0]), json!(&*r.path))).collect();
+    assert_eq!((read.len(), read), (3, expected), "the same members in the same order");
+    assert_eq!(history(&tc), before, "nothing authored changed");
+}
+
+/// A version's result is never served for current work (AR-678): with a version's result kept and
+/// current work at the revision it was at, a request for current work, from the view or an agent,
+/// is pending until its own job answers, and what is published is about the working revision.
+#[test]
+fn a_versions_result_is_never_served_for_current_work() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::effective::Inspected;
+    let (mut tc, jobs, sales) = cached_context();
+    let egui = egui::Context::default();
+    tc.shown_commit = Some("c0ffee".into());
+    assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "the version resolves");
+    assert!(ask_cached(&mut tc, &jobs, &egui, sales), "and is kept");
+    tc.shown_commit = None;
+    let asked = agent_request(&mut tc, &egui, sales);
+    assert_eq!((&asked["state"], asked["context"].get("version")), (&serde_json::json!("pending"), None), "{asked}");
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
+    assert_eq!(uml(&tc).effective.progress(n), Progress::Pending, "not the version's result");
+    assert_eq!(jobs.run_all(), 1, "a job of its own");
+    tc.cx(|cx| crate::effective::poll(cx, &egui));
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    assert_eq!(published.result.header.context.inspected, Inspected::from(tc.session.as_ref().unwrap().token()));
+}
+
+/// A request cancelled, or failed at its deadline, asked again is retried (AR-678): a new request
+/// whose own job resolves it, published for its context.
+#[test]
+fn a_request_cancelled_or_past_its_deadline_asked_again_resolves() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::limits::Limits;
+    let (mut w, jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let egui = egui::Context::default();
+    let inspected = worker_at(1, 1).inspected;
+    let settled = (0..10).map(|i| worker_frame(&egui, f64::from(i), |_| {})).any(|d| d == std::time::Duration::MAX);
+    assert!(settled, "the context settles");
+    let cancelled = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert!(w.cancel(cancelled));
+    assert_eq!(w.progress(cancelled), Progress::Failed(&Failure::Cancelled));
+    let mut late = 0;
+    worker_frame(&egui, 100.0, |e| late = w.request(e, worker_at(1, 1), session.doc(), Limits::DESIGN));
+    worker_frame(&egui, 110.0, |e| w.poll(e, WORKER_PROJECT, &inspected));
+    assert_eq!(w.progress(late), Progress::Failed(&Failure::DeadlineExceeded));
+    let mut retried = 0;
+    worker_frame(&egui, 120.0, |e| retried = w.request(e, worker_at(1, 1), session.doc(), Limits::DESIGN));
+    assert!(retried != cancelled && retried != late, "a new request");
+    assert_eq!(jobs.run_all(), 1, "only the retry's job runs");
+    worker_frame(&egui, 121.0, |e| w.poll(e, WORKER_PROJECT, &inspected));
+    let Progress::Ready(published) = w.progress(retried) else { panic!("{:?}", w.progress(retried)) };
+    assert_eq!(published.result.header.context, worker_at(1, 1));
+}
