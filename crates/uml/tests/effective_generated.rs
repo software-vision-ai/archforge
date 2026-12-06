@@ -7,7 +7,10 @@
 //! 2. no record mixes the types of two merge contexts: when the package's merges alone and each of
 //!    its imports alone give one record two different types of merge results, each where the record
 //!    enters the whole result as it entered that variant, the record is unresolved, never the type
-//!    of whichever came first.
+//!    of whichever came first;
+//! 3. the budget spent covers the store reads made: resolved through a [`Reader`] that counts them,
+//!    the units the reads spent are at most those the request spent, and a budget of exactly that
+//!    much resolves the package again while one unit less stops it at the work limit.
 //!
 //! A model that breaks one is shrunk, an item at a time, to a smallest model that still breaks it,
 //! and the failure prints that model. The gate runs 4000 seeds in about two seconds; `SEEDS=n`
@@ -18,11 +21,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock};
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, PropId, Store, Universe, Uuid, Value};
-use archforge_uml::effective::{EffectiveResult, End, Inspected, LocalKey, ResultContext, resolve};
-use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::effective::{EffectiveResult, End, Inspected, LocalKey, Reader, ResolveError, ResultContext, resolve, resolve_over};
+use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::merge::transformations::Target;
 use archforge_uml::merge::types::ResultType;
 use archforge_uml::{
@@ -246,10 +250,43 @@ fn build(spec: &Spec, keep: &dyn Fn(Rel) -> bool) -> Store {
     st
 }
 
+/// The context of the package `p`.
+fn context(p: usize) -> ResultContext {
+    ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: package_id(p) }
+}
+
 /// The result of the package `p` of `st`, when it resolves.
 fn resolved(st: &Store, p: usize) -> Option<EffectiveResult> {
-    let ctx = ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: package_id(p) };
-    resolve(st, &ctx, &Limits::DESIGN, &mut Budget::new()).ok()
+    resolve(st, &context(p), &Limits::DESIGN, &mut Budget::new()).ok()
+}
+
+/// The result of the package `p` of `st`, when it resolves, read through a [`Reader`], with the
+/// units its reads spent and the units the request spent.
+fn metered(st: &Store, p: usize) -> Option<(EffectiveResult, u64, u64)> {
+    let mut budget = Budget::new();
+    let mut read = Reader::new(st, &mut budget);
+    let result = resolve_over(&mut read, &context(p), &Limits::DESIGN).ok()?;
+    let reads = read.reads();
+    Some((result, reads, budget.spent()))
+}
+
+/// Invariant 3 for the package `p` of `st`, whose reads spent `reads` of the `spent` units its
+/// request spent: no more than that, and a budget of exactly `spent` resolves it while one unit
+/// less stops at the work limit.
+fn within_its_spend(st: &Store, p: usize, (reads, spent): (u64, u64)) -> Option<String> {
+    if reads > spent {
+        return Some(format!("its reads spent {reads} units, the request {spent}"));
+    }
+    let idle = AtomicBool::new(false);
+    let exact = Limits { work: spent, ..Limits::DESIGN };
+    if let Err(error) = resolve(st, &context(p), &exact, &mut Budget::cancellable(&exact, &idle)) {
+        return Some(format!("a budget of the {spent} units it spent fails: {error:?}"));
+    }
+    let short = Limits { work: spent.saturating_sub(1), ..Limits::DESIGN };
+    match resolve(st, &context(p), &short, &mut Budget::cancellable(&short, &idle)) {
+        Err(ResolveError::Stopped(Stopped::Limit(limit))) if limit.resource == Resource::Work => None,
+        other => Some(format!("a budget one unit short of {spent} gives {other:?}")),
+    }
 }
 
 /// A broken invariant: its number and what breaks it.
@@ -331,12 +368,15 @@ fn no_mixed_types(spec: &Spec, p: usize, full: &EffectiveResult) -> Option<Strin
 fn broken(spec: &Spec) -> Option<Broken> {
     let st = build(spec, &|_| true);
     for p in 0..spec.packages {
-        let Some(full) = resolved(&st, p) else { continue };
+        let Some((full, reads, spent)) = metered(&st, p) else { continue };
         if let Some(what) = one_allocation_each(&full) {
             return Some(Broken { invariant: 1, package: p, what });
         }
         if let Some(what) = no_mixed_types(spec, p, &full) {
             return Some(Broken { invariant: 2, package: p, what });
+        }
+        if let Some(what) = within_its_spend(&st, p, (reads, spent)) {
+            return Some(Broken { invariant: 3, package: p, what });
         }
     }
     None

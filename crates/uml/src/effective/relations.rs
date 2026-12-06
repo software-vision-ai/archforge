@@ -35,19 +35,18 @@
 //! follow the routes: none is local, an import's imported, a merge's merged.
 //!
 //! The answer does not depend on the order the store holds things in: each relationship is read
-//! once and the records are sorted by key. Each relationship and each reference read, each level
-//! walked up and each contribution spends a unit of the request's budget.
+//! once and the records are sorted by key. Every read spends from the request's budget as the
+//! [`Reader`] charges it, and each contribution and route edge recorded a unit.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
+use archforge_mof::{ClassId, Obj, PropId, Uuid};
 
 use super::merge::dangling;
-use super::resolve::{ResolveError, name, package_path};
+use super::read::Reader;
+use super::resolve::{ResolveError, package_path};
 use super::{Contribution, EffectiveResult, End, Inspected, Keys, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
-use crate::limits::Budget;
-use crate::merge::classifiers::conforms;
 use crate::merge::contributions::Contributions;
 use crate::{
     ASSOCIATION, CLASS, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INTERFACE_REALIZATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY,
@@ -77,17 +76,16 @@ struct Entries {
     kinds: BTreeMap<Uuid, RouteKind>,
 }
 
-/// Adds the relationships that touch `result`, resolved over `store` for `package`, which receives
-/// the merges `merges`, as the module says, their keys made in `keys`, each step spending from
-/// `budget`; whether it holds one of their results.
+/// Adds the relationships that touch `result`, resolved for `package`, which receives the merges
+/// `merges`, as the module says, their keys made in `keys`, every read through `read`; whether it
+/// holds one of their results.
 pub(super) fn relationships(
-    store: &Store,
+    read: &mut Reader<'_, '_, '_>,
     package: Obj,
     (merges, keys): (Option<&Contributions>, &mut Keys),
     result: &mut EffectiveResult,
-    budget: &mut Budget<'_>,
 ) -> Result<bool, ResolveError> {
-    let own = store.uuid(package)?;
+    let own = read.uuid(package)?;
     let mut records: BTreeMap<Uuid, Vec<Arc<LocalKey>>> = BTreeMap::new();
     for key in result.elements.iter().map(|e| &e.key) {
         key.sources().iter().for_each(|&source| records.entry(source).or_default().push(Arc::clone(key)));
@@ -102,57 +100,55 @@ pub(super) fn relationships(
     entries.kinds = result.provenance.routes.iter().map(|edge| (edge.relationship, edge.kind)).collect();
     let (mut made, mut seen) = (Vec::new(), BTreeSet::new());
     for (found, key) in merges.iter().flat_map(|graph| graph.matched.iter().zip(&graph.keys)) {
-        let Some(graph) = key.as_ref().filter(|_| found.parent == Some(0) && conforms(store, found.metatype, RELATIONSHIP)) else { continue };
+        let Some(graph) = key.as_ref().filter(|_| found.parent == Some(0) && read.conforms(found.metatype, RELATIONSHIP)) else { continue };
         let Some(&first) = found.receiving.first().or(found.merged.first()) else { continue };
-        budget.tick(1)?;
         let sources = found.receiving.iter().chain(&found.merged).copied();
         seen.extend(sources.clone());
         let origins = Origins { local: !found.receiving.is_empty(), imported: false, merged: !found.merged.is_empty() };
         let (key, names) = (keys.key(Role::Relationship, found.metatype, None, sources), found.name.iter().cloned().collect());
         made.push(Made { key, first, names, owned: true, merged: Some((Arc::clone(graph), origins)) });
     }
-    let owned = store.list(package, package::PACKAGED_ELEMENT)?.into_iter().filter_map(|v| v.as_ref()).map(|r| (r, true));
-    let mut found: Vec<(Obj, bool)> = owned.collect();
+    let mut found: Vec<(Obj, bool)> = read.list(package, package::PACKAGED_ELEMENT)?.into_iter().map(|r| (r, true)).collect();
     for &source in records.keys() {
-        let Some(element) = store.by_uuid(source) else { continue };
+        let Some(element) = read.by_uuid(source)? else { continue };
         // An association class held as a record is kept whatever its ends touch.
-        found.extend(Some(element).filter(|&e| store.class_of(e).is_ok_and(|class| conforms(store, class, ASSOCIATION))).map(|e| (e, false)));
-        found.extend(touching(store, element, budget)?.into_iter().map(|r| (r, false)));
+        found.extend(Some(element).filter(|&e| read.class_of(e).is_ok_and(|class| read.conforms(class, ASSOCIATION))).map(|e| (e, false)));
+        found.extend(touching(read, element)?.into_iter().map(|r| (r, false)));
     }
     for (r, owned) in found {
-        let (uuid, class) = (store.uuid(r)?, store.class_of(r)?);
-        if !conforms(store, class, RELATIONSHIP) || entries.kinds.contains_key(&uuid) || !seen.insert(uuid) {
+        let (uuid, class) = (read.uuid(r)?, read.class_of(r)?);
+        if !read.conforms(class, RELATIONSHIP) || entries.kinds.contains_key(&uuid) || !seen.insert(uuid) {
             continue;
         }
-        budget.tick(1)?;
-        let names = [name(store, r)?].into_iter().filter(|n| !n.is_empty()).collect();
+        let names = [read.name(r)?].into_iter().filter(|n| !n.is_empty()).collect();
         made.push(Made { key: keys.key(Role::Relationship, class, None, [uuid]), first: uuid, names, owned, merged: None });
     }
     made.sort_by(|a, b| a.key.cmp(&b.key));
     let (mut members, mut held) = (Vec::new(), false);
     let at = |end: Uuid| records.get(&end).filter(|keys| keys.len() == 1).and_then(|keys| keys.first());
     for made in made {
-        let Some(r) = store.by_uuid(made.first) else { continue };
-        if made.merged.is_none() && conforms(store, made.key.metatype(), ASSOCIATION) {
+        let Some(r) = read.by_uuid(made.first)? else { continue };
+        if made.merged.is_none() && read.conforms(made.key.metatype(), ASSOCIATION) {
             let kept = made.owned || records.contains_key(&made.first);
-            dangling_ends(store, r, (kept, |end| at(end).is_some()), &result.header.context.inspected, budget)?;
+            dangling_ends(read, r, (kept, |end| at(end).is_some()), &result.header.context.inspected)?;
         }
-        let ends = ends(store, r, made.key.metatype())?
+        let ends = ends(read, r, made.key.metatype())?
             .map(|ends| ends.into_iter().map(|end| at(end).map_or(End::Outside(end), |key| End::Result(Arc::clone(key)))).collect::<Box<[End]>>());
         let drawn = ends.as_ref().is_some_and(|ends| ends.iter().all(|end| matches!(end, End::Result(_))));
-        let member = !drawn && made.owned && !conforms(store, made.key.metatype(), CLASS);
+        let member = !drawn && made.owned && !read.conforms(made.key.metatype(), CLASS);
         let touches = ends.as_ref().is_some_and(|ends| ends.iter().any(|end| matches!(end, End::Result(_))));
         if !drawn && !member && !touches {
             continue;
         }
         held |= made.merged.is_some();
-        let (origins, sources) = contribute(store, (own, &result.header.context.inspected), &made, &entries, merges, budget)?;
+        let (origins, sources) = contribute(read, (own, &result.header.context.inspected), &made, &entries, merges)?;
+        read.spend(sources.len())?;
         result.provenance.contributions.extend(sources.into_iter().map(|source| Contribution { result: Arc::clone(&made.key), source }));
         // A merged source enters by the merges' edges, which its sources page.
         if made.merged.as_ref().is_some_and(|(_, origins)| origins.merged) {
             for &edge in merges.iter().flat_map(|graph| &graph.provenance.routes) {
                 if entries.kinds.insert(edge.relationship, edge.kind).is_none() {
-                    budget.tick(1)?;
+                    read.spend(1)?;
                     result.provenance.routes.push(edge);
                 }
             }
@@ -167,118 +163,112 @@ pub(super) fn relationships(
 }
 
 /// The relationships that touch `element`, as the module says: those with an end at it, through an
-/// association's end typed by it included, and those it holds. Each reference to it and each
-/// relationship it holds spends a unit of `budget`.
-fn touching(store: &Store, element: Obj, budget: &mut Budget<'_>) -> Result<Vec<Obj>, ResolveError> {
-    let referrers = store.referrers(element);
-    budget.tick(u64::try_from(referrers.len()).unwrap_or(u64::MAX))?;
+/// association's end typed by it included, and those it holds.
+fn touching(read: &mut Reader<'_, '_, '_>, element: Obj) -> Result<Vec<Obj>, ResolveError> {
     let mut found = Vec::new();
-    for (by, prop) in referrers {
-        let class = store.class_of(by)?;
-        if conforms(store, class, RELATIONSHIP) {
+    for (by, prop) in read.referrers(element)? {
+        let class = read.class_of(by)?;
+        if read.conforms(class, RELATIONSHIP) {
             found.push(by);
-        } else if prop == typed_element::TYPE && conforms(store, class, PROPERTY) {
-            let owner = store.container(by)?.filter(|&(_, held)| held == association::OWNED_END).map(|(owner, _)| owner);
-            found.extend(store.get(by, property::ASSOCIATION)?.as_ref().or(owner));
+        } else if prop == typed_element::TYPE && read.conforms(class, PROPERTY) {
+            let association = read.reference(by, property::ASSOCIATION)?;
+            found.extend(if association.is_some() { association } else { read.reference(by, property::OWNING_ASSOCIATION)? });
         }
     }
-    let class = store.class_of(element)?;
+    let class = read.class_of(element)?;
     let held = [classifier::GENERALIZATION, behaviored_classifier::INTERFACE_REALIZATION, namespace::PACKAGE_IMPORT, namespace::ELEMENT_IMPORT];
-    for prop in held.into_iter().chain([package::PACKAGE_MERGE]).filter(|&prop| store.universe().has(class, prop)) {
-        let list = store.list(element, prop)?;
-        budget.tick(u64::try_from(list.len()).unwrap_or(u64::MAX))?;
-        found.extend(list.iter().filter_map(Value::as_ref));
+    for prop in held.into_iter().chain([package::PACKAGE_MERGE]) {
+        if read.has(class, prop) {
+            found.extend(read.list(element, prop)?);
+        }
     }
-    found.retain(|&r| store.is_alive(r));
+    found.retain(|&r| read.is_alive(r));
     Ok(found)
 }
 
 /// The UUIDs of the elements at the ends of the relationship `r` of the metaclass `class`, in its
 /// own order; none when they cannot all be read.
-fn ends(store: &Store, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, ResolveError> {
-    let one = |prop| -> Result<Option<Obj>, ResolveError> { Ok(store.get(r, prop)?.as_ref()) };
-    let all = |prop| -> Result<Vec<Obj>, ResolveError> { Ok(store.list(r, prop)?.iter().filter_map(Value::as_ref).collect()) };
-    let holder = store.container(r)?.map(|(holder, _)| holder);
-    let ends = if conforms(store, class, ASSOCIATION) {
-        let types: Result<Vec<Option<Obj>>, ResolveError> =
-            all(association::MEMBER_END)?.into_iter().map(|end| Ok(store.get(end, typed_element::TYPE)?.as_ref())).collect();
-        types?.into_iter().collect::<Option<Vec<Obj>>>().filter(|types| types.len() >= 2)
+fn ends(read: &mut Reader<'_, '_, '_>, r: Obj, class: ClassId) -> Result<Option<Vec<Uuid>>, ResolveError> {
+    let ends = if read.conforms(class, ASSOCIATION) {
+        let mut types = Vec::new();
+        for end in read.list(r, association::MEMBER_END)? {
+            types.push(read.reference(end, typed_element::TYPE)?);
+        }
+        types.into_iter().collect::<Option<Vec<Obj>>>().filter(|types| types.len() >= 2)
     } else if class == GENERALIZATION {
-        holder.zip(one(generalization::GENERAL)?).map(|(specific, general)| vec![specific, general])
+        let holder = read.container(r)?.map(|(holder, _)| holder);
+        holder.zip(read.reference(r, generalization::GENERAL)?).map(|(specific, general)| vec![specific, general])
     } else if class == INTERFACE_REALIZATION {
-        let ends = one(interface_realization::IMPLEMENTING_CLASSIFIER)?.zip(one(interface_realization::CONTRACT)?);
+        let ends = read.reference(r, interface_realization::IMPLEMENTING_CLASSIFIER)?.zip(read.reference(r, interface_realization::CONTRACT)?);
         ends.map(|(implementing, contract)| vec![implementing, contract])
-    } else if conforms(store, class, DEPENDENCY) {
-        let (clients, suppliers) = (all(dependency::CLIENT)?, all(dependency::SUPPLIER)?);
+    } else if read.conforms(class, DEPENDENCY) {
+        let (clients, suppliers) = (read.list(r, dependency::CLIENT)?, read.list(r, dependency::SUPPLIER)?);
         Some([clients.as_slice(), &suppliers].concat()).filter(|_| !clients.is_empty() && !suppliers.is_empty())
     } else {
-        let target = match class {
+        let target: PropId = match class {
             c if c == PACKAGE_IMPORT => package_import::IMPORTED_PACKAGE,
             c if c == ELEMENT_IMPORT => element_import::IMPORTED_ELEMENT,
             c if c == PACKAGE_MERGE => package_merge::MERGED_PACKAGE,
             _ => return Ok(None),
         };
-        holder.zip(one(target)?).map(|(from, to)| vec![from, to])
+        let holder = read.container(r)?.map(|(holder, _)| holder);
+        holder.zip(read.reference(r, target)?).map(|(from, to)| vec![from, to])
     };
-    let ends = ends.filter(|ends| ends.iter().all(|&end| store.is_alive(end)));
-    Ok(ends.map(|ends| ends.into_iter().map(|end| store.uuid(end)).collect()).transpose()?)
+    let ends = ends.filter(|ends| ends.iter().all(|&end| read.is_alive(end)));
+    Ok(ends.map(|ends| ends.into_iter().map(|end| read.uuid(end)).collect()).transpose()?)
 }
 
 /// Fails when an end of the association `r` has a type that is no element and the result would keep
 /// `r` were that type live: it is `kept` whatever its ends touch, as the package's own or an
 /// association class held as a record, or every end has a type and `at` says a live one is at one
-/// record. The integrity error about each such end, at its display path read on
-/// `budget`, a unit each end read, at `inspected`, as a record's own dangling type is (398-E2).
-/// An end with no type is never dangling: it relates nothing to draw.
+/// record. The integrity error about each such end, at its display path, at `inspected`, as a
+/// record's own dangling type is (398-E2). An end with no type is never dangling: it relates
+/// nothing to draw.
 fn dangling_ends(
-    store: &Store,
+    read: &mut Reader<'_, '_, '_>,
     r: Obj,
     (kept, at): (bool, impl Fn(Uuid) -> bool),
     inspected: &Inspected,
-    budget: &mut Budget<'_>,
 ) -> Result<(), ResolveError> {
     let (mut gone, mut touches, mut untyped) = (Vec::new(), false, false);
-    for end in store.list(r, association::MEMBER_END)?.iter().filter_map(Value::as_ref) {
-        budget.tick(1)?;
-        match store.get(end, typed_element::TYPE)?.as_ref() {
-            Some(ty) if !store.is_alive(ty) => gone.push(end),
-            Some(ty) => touches |= at(store.uuid(ty)?),
+    for end in read.list(r, association::MEMBER_END)? {
+        match read.reference(end, typed_element::TYPE)? {
+            Some(ty) if !read.is_alive(ty) => gone.push(end),
+            Some(ty) => touches |= at(read.uuid(ty)?),
             None => untyped = true,
         }
     }
     if gone.is_empty() || !(kept || (touches && !untyped)) {
         return Ok(());
     }
-    let found: Result<Vec<_>, ResolveError> =
-        gone.into_iter().map(|end| Ok(dangling(store.uuid(end)?, &package_path(store, end, budget)?, inspected))).collect();
-    Err(ResolveError::DanglingType(found?.into()))
+    let mut found = Vec::new();
+    for end in gone {
+        found.push(dangling(read.uuid(end)?, &package_path(read, end)?, inspected));
+    }
+    Err(ResolveError::DanglingType(found.into()))
 }
 
 /// The origins of `made` and each of its sources' contributions, as the module says, read at
 /// `inspected` for the receiving package `own`: a merges' result's from the graph `merges`, any
-/// other's as what holds it enters by `entries`. Each contribution spends a unit of `budget`.
+/// other's as what holds it enters by `entries`.
 fn contribute(
-    store: &Store,
+    read: &mut Reader<'_, '_, '_>,
     (own, inspected): (Uuid, &Inspected),
     made: &Made,
     entries: &Entries,
     merges: Option<&Contributions>,
-    budget: &mut Budget<'_>,
 ) -> Result<(Origins, Vec<SourceRef>), ResolveError> {
     if let (Some((key, origins)), Some(graph)) = (&made.merged, merges) {
         let all = &graph.provenance.contributions;
         let mine = all.get(all.partition_point(|c| c.result < *key)..).unwrap_or_default().iter().take_while(|c| c.result == *key);
-        let sources: Vec<SourceRef> = mine.map(|c| c.source.clone()).collect();
-        budget.tick(u64::try_from(sources.len()).unwrap_or(u64::MAX))?;
-        return Ok((*origins, sources));
+        return Ok((*origins, mine.map(|c| c.source.clone()).collect()));
     }
     let (mut origins, mut sources) = (Origins::default(), Vec::new());
     for &source in made.key.sources() {
-        let Some(r) = store.by_uuid(source) else { continue };
-        let path = package_path(store, r, budget)?;
-        let (routes, known) = entering(store, r, own, entries, budget)?;
+        let Some(r) = read.by_uuid(source)? else { continue };
+        let path = package_path(read, r)?;
+        let (routes, known) = entering(read, r, own, entries)?;
         for (route, package) in routes {
-            budget.tick(1)?;
             match route.map(|route| entries.kinds.get(&route)) {
                 None => origins.local |= known,
                 Some(Some(RouteKind::Import)) => origins.imported = true,
@@ -293,24 +283,22 @@ fn contribute(
 
 /// The routes by which the authored relationship `r` enters, each with the package it ends at, as
 /// what holds it does (the module says how), and whether that holder is known to the result: false
-/// for a package none of whose records enter it, which holds `r` by no route. Each level walked up
-/// spends a unit of `budget`.
-fn entering(store: &Store, r: Obj, own: Uuid, entries: &Entries, budget: &mut Budget<'_>) -> Result<(Vec<(Option<Uuid>, Uuid)>, bool), ResolveError> {
-    let (mut at, mut last) = (store.container(r)?.map(|(holder, _)| holder), store.uuid(r)?);
+/// for a package none of whose records enter it, which holds `r` by no route.
+fn entering(read: &mut Reader<'_, '_, '_>, r: Obj, own: Uuid, entries: &Entries) -> Result<(Vec<(Option<Uuid>, Uuid)>, bool), ResolveError> {
+    let (mut at, mut last) = (read.container(r)?.map(|(holder, _)| holder), read.uuid(r)?);
     while let Some(holder) = at {
-        budget.tick(1)?;
-        last = store.uuid(holder)?;
+        last = read.uuid(holder)?;
         if last == own {
             return Ok((vec![(None, own)], true));
         }
         if let Some(routes) = entries.by_source.get(&last) {
             return Ok((routes.iter().copied().collect(), true));
         }
-        if conforms(store, store.class_of(holder)?, PACKAGE) {
+        if read.conforms(read.class_of(holder)?, PACKAGE) {
             let routes = entries.by_package.get(&last);
             return Ok(routes.map_or_else(|| (vec![(None, last)], false), |routes| (routes.iter().map(|&route| (route, last)).collect(), true)));
         }
-        at = store.container(holder)?.map(|(holder, _)| holder);
+        at = read.container(holder)?.map(|(holder, _)| holder);
     }
     Ok((vec![(None, last)], false))
 }

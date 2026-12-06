@@ -411,14 +411,16 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
     // three references to A's sources, their attributes', read for its relationships, and checks
     // R's merges, every rule over the contribution graph: what the rules spend beyond the graph
-    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F). The
-    // keys, made once each, spend nothing more.
+    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F), and
+    // the nine elements it reads by their UUIDs, a unit each: R, A's first source to enter it, the
+    // first source of each of the merges' four results the walk reaches last, and A's three
+    // sources for its relationships. The keys, made once each, spend nothing more.
     let mut built = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
     let (mut graph, mut rules) = (Budget::new(), Budget::new());
     received(&st, r, &at(1).inspected, &mut graph).unwrap();
     check(&st, r, &mut Evaluation::new(Checking::StoredModel, at(1).inspected, &mut rules)).unwrap();
-    assert_eq!(built.spent(), 64 - graph.spent() + rules.spent());
+    assert_eq!(built.spent(), 64 + 9 - graph.spent() + rules.spent());
     // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
     // (52, 53) and two walked.
     let mut budget = Budget::new();
@@ -922,10 +924,10 @@ fn an_importer_holds_the_merges_types_and_their_findings() {
     assert_eq!(q.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Option<Uuid>)>() + amount.accounted_bytes());
 }
 
-/// Resolving spends what the merges' check spends and a unit for each source an unresolved
-/// violation's type reads and two for each finding it takes, one as it is taken and one for the
-/// status: A's odd, of the unrelated Money and Gold, two sources and two findings, spends six more
-/// than odd of Money twice beyond what their checks do.
+/// Resolving spends what the merges' check spends and two units for each source an unresolved
+/// violation's type reads, the source and its type, and two for each finding it takes, one as it
+/// is taken and one for the status: A's odd, of the unrelated Money and Gold, two sources and two
+/// findings, spends eight more than odd of Money twice beyond what their checks do.
 #[test]
 fn types_and_findings_spend_from_the_request() {
     let spent = |typed_as: &[(u8, u8, &str, u8)]| {
@@ -937,7 +939,7 @@ fn types_and_findings_spend_from_the_request() {
     };
     let (odd, odd_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 32)]);
     let (same, same_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 31)]);
-    assert_eq!(odd - same, odd_check - same_check + 2 + 2 * 2);
+    assert_eq!(odd - same, odd_check - same_check + 2 * 2 + 2 * 2);
 }
 
 /// R merges P (30) and imports S (31), which merges P too (32) and owns Extra; P holds a class with
@@ -1134,9 +1136,9 @@ fn a_merge_whose_only_result_is_an_association_gives_its_findings() {
     assert_eq!((result.findings, result.header.status), (expected, Status::NotFullyVerified));
 }
 
-/// Reading an association's ends for a dangling type spends a unit of the request's budget for
-/// each end, typed or not: Lib's own n-ary association of four untyped ends spends two more than
-/// one of two.
+/// Reading an association's ends spends a unit of the request's budget for each end, typed or
+/// not, each time they are read: for a dangling type and for the ends the relationship joins. Lib's
+/// own n-ary association of four untyped ends spends four more than one of two.
 #[test]
 fn an_associations_ends_spend_from_the_request_each() {
     let spent = |ends: u8| {
@@ -1150,7 +1152,7 @@ fn an_associations_ends_spend_from_the_request_each() {
         resolve(&st, &at(3), &Limits::DESIGN, &mut budget).unwrap();
         budget.spent()
     };
-    assert_eq!(spent(4) - spent(2), 2);
+    assert_eq!(spent(4) - spent(2), 2 * 2);
 }
 
 /// R (1) merges P (2) by 30 and each owns only an association link from Lib's Money, R's to Port

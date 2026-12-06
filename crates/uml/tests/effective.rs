@@ -287,17 +287,23 @@ fn wide(count: u8) -> Store {
     st
 }
 
-/// Resolving spends a unit for each level of the package's path, each element read and each
-/// contribution recorded and the import pass one for each member it reads again as a candidate;
-/// the keys, made once each, spend nothing more; a budget with exactly that much succeeds, one unit less fails naming the work, the units attempted and the cap, and a cancelled
+/// Resolving spends a unit for each element a read reaches (the package by its UUID, its holder
+/// for its path, each element it holds, read again for the relationships, and each record's source
+/// by its UUID), each contribution recorded and the import pass one for each member it reads again
+/// as a candidate; the keys, made once each, spend nothing more; a budget with exactly that much
+/// succeeds, one unit less fails naming the work, the units attempted and the cap, and a cancelled
 /// request stops as cancelled, which is no limit.
 #[test]
 fn the_budget_at_its_cap_and_a_cancel_are_reported() {
     let st = wide(255);
     let mut budget = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    let expected = 766;
-    assert_eq!(budget.spent(), expected, "the path's one level, 255 elements, their 255 contributions and 255 candidates");
+    let expected = 1 + 1 + 255 + 255 + 255 + 255 + 255;
+    assert_eq!(
+        budget.spent(),
+        expected,
+        "the package, its path's one level, 255 elements read twice, their 255 contributions, 255 candidates and 255 sources"
+    );
     let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
     let exact = Limits { work: expected, ..Limits::DESIGN };
     let mut budget = Budget::cancellable(&exact, &idle);
@@ -410,11 +416,12 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     import(&mut st, 20, sales, shared, true);
     let mut budget = Budget::new();
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    // Sales's path; its import, Shared's two members and their two offers; each imported member's
-    // one edge, the two members; Shared's path, Money's carrier edge and contribution, its attribute
-    // read and the attribute's contribution; the one reference to Money, its attribute's, read for
-    // its relationships.
-    assert_eq!(budget.spent(), 16);
+    // Sales by its UUID and its path; its import, Shared's two members and their two offers; each
+    // imported member's one edge, the two members by their UUIDs; Money's owner and the route's end,
+    // Shared, by its UUID; Shared's path, Money's carrier edge and contribution, its attribute read
+    // and the attribute's contribution; Money by its UUID and the one reference to it, its
+    // attribute's, read for its relationships.
+    assert_eq!(budget.spent(), 20);
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(
@@ -487,11 +494,13 @@ fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     let st = sales_and_reports(false);
     let mut budget = Budget::new();
     let sales = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    // 23 units for the scope, the imports and the records with their carrier edges, then each
+    // 30 units for the scope, the imports and the records with their carrier edges: Sales by its
+    // UUID, and for each of Money and Total its owner, the route's end by its UUID and, for the
+    // relationships, the element by its UUID, beside the 23 before reads were metered; then each
     // finding a unit and each name in its paths one: Sales, A::Order, B::Order and the import
     // Sales → A, seven, for each Order; concluding reads each finding twice, as the result's own
     // and for its status, a unit each.
-    assert_eq!(budget.spent(), 23 + 2 * 8 + 2 * 2);
+    assert_eq!(budget.spent(), 30 + 2 * 8 + 2 * 2);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
     let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
     let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
@@ -555,16 +564,17 @@ fn a_cancel_in_the_import_pass_stops_the_request() {
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
 
-/// P imports Q1 (20) and Q2 (21), each owning twelve classes C0..C11: every one is excluded, 24
-/// findings of the imports and none of a merge. Every step before the findings conclude spends 255
-/// units, one short of a cancel check; concluding reads each finding twice, as the result's own and
-/// for its status, a unit each read, so a cancelled request stops there as cancelled.
+/// P imports Q1 (20), owning eleven classes C0..C10, and Q2 (21), owning thirteen C0..C12: the
+/// eleven names both give are excluded, 22 findings of the imports and none of a merge, and Q2's
+/// C11 and C12 admitted. Every step before the findings conclude spends 255 units, one short of a
+/// cancel check; concluding reads each finding twice, as the result's own and for its status, a
+/// unit each read, so a cancelled request stops there as cancelled.
 #[test]
 fn a_cancel_while_the_findings_conclude_stops_the_request() {
     let mut st = store(10_000);
     let (p, q1, q2) = (package_in(&mut st, 1, "P"), package_in(&mut st, 2, "Q1"), package_in(&mut st, 3, "Q2"));
-    for q in [q1, q2] {
-        for n in 0..12 {
+    for (q, count) in [(q1, 11), (q2, 13)] {
+        for n in 0..count {
             element(&mut st, CLASS, None, &format!("C{n}"), q, package::PACKAGED_ELEMENT);
         }
     }
@@ -573,8 +583,8 @@ fn a_cancel_while_the_findings_conclude_stops_the_request() {
     let (idle, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
     let mut budget = Budget::cancellable(&Limits::DESIGN, &idle);
     let result = resolve(&st, &at(1), &Limits::DESIGN, &mut budget).unwrap();
-    assert_eq!((result.elements.len(), result.findings.len()), (0, 24));
-    let concluding = 2 * 24;
+    assert_eq!((names(&result.elements).join(" "), result.findings.len()), ("C11 C12".into(), 22));
+    let concluding = 2 * 22;
     assert_eq!(budget.spent(), 255 + concluding, "255 units before the findings conclude, then a unit for each finding read");
     assert!(budget.spent() - concluding < CANCEL_EVERY);
     let stopped = resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::cancellable(&Limits::DESIGN, &cancelled));
