@@ -3519,7 +3519,9 @@ fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it
 
 /// The request's deadline is one more limit of its scene (398-M): a request whose deadline passes
 /// while UML's worker draws its scene still publishes the records it resolved, ready, its members
-/// paged, and its scene is `CanvasLimit` naming the deadline, never a request failed for it.
+/// paged, and its scene is `CanvasLimit` naming the deadline, never a request failed for it. Asked
+/// again, the scene is drawn again rather than read from the cache, its time having run out on the
+/// machine's load, while the first request's records stay paged.
 #[test]
 fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_limit() {
     use crate::effective::worker::{Progress, resolve_frozen};
@@ -3539,7 +3541,7 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     // stands still without frames.
     let late = Limits { deadline: std::time::Duration::from_nanos(1), ..Limits::DESIGN };
     let doc = tc.session.as_ref().unwrap().doc();
-    let n = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, context, doc, late);
+    let n = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, context.clone(), doc, late);
     assert_eq!(jobs.run_all(), 1);
     let ready = agent_status(&mut tc, &egui, &json!(n)).unwrap();
     assert_eq!((&ready["state"], &ready["counts"]["members"]), (&json!("ready"), &json!(1)), "{ready}");
@@ -3547,6 +3549,12 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
     let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
     assert!(matches!(published.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. }), "{:?}", published.scene);
+    // Asked again, its scene is drawn again, not read from the cache, while its records stay paged.
+    let doc = tc.session.as_ref().unwrap().doc();
+    let again = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, context, doc, late);
+    assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "a job, not the cache");
+    let page = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
 }
 
 /// The cache key of package `package` at working revision 1 of the worker tests' project.

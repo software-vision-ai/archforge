@@ -14,7 +14,9 @@
 //! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
 //! and the request fails as `DeadlineExceeded`, and asking again is a new request. A job stops
 //! drawing its scene a tenth of the deadline before it ([`drawing_time`]), so the records it
-//! resolved are published with a scene that names the deadline as its limit. Dropping the
+//! resolved are published with a scene that names the deadline as its limit; such a scene is drawn
+//! again when it is asked for again, not read from the cache, as its time ran out on the machine's
+//! load, not on the model. Dropping the
 //! worker cancels its job and drops the one waiting; the lane's thread ends when the job has.
 //! A thread the system refuses (always on the web, which has none) fails the request.
 //!
@@ -33,7 +35,7 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::cache::{Cache, Key, Published, Resolved};
 use archforge_engine::InvalidStoredModel;
@@ -48,13 +50,15 @@ use craft_host::queue::{JobQueue, Priority, QueueCounts, QueueOptions, QueueOrde
 use craft_host::{Jobs, Wake};
 
 /// What a job resolves: the context and number of its request, the model copied for it, the
-/// limits it runs under and the language its scene's words are in, by its code.
+/// limits it runs under, the language its scene's words are in, by its code, and when the request
+/// was made, by the clock, which its deadline counts from (none on the web, which reads none).
 pub struct Job {
     pub context: ResultContext,
     pub request: u64,
     pub frozen: Frozen,
     pub limits: Limits,
     pub language: &'static str,
+    pub asked: Option<Instant>,
 }
 
 /// Why a request gave no result.
@@ -118,13 +122,12 @@ type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 /// spending one budget that the job's cancel flag stops; their bytes are counted there too. A cap
 /// the scene reaches, the work's and its time's among them, is the scene's own
 /// (`Scene::CanvasLimit`): the result resolved is still answered. The scene's time is
-/// [`drawing_time`] from when the job starts.
+/// [`drawing_time`] from when the request was made (`Job::asked`).
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
-    let started = super::clock::started();
     let mut budget = Budget::cancellable(&job.limits, cancel);
     let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;
     let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
-    if let Some(started) = started {
+    if let Some(started) = job.asked {
         budget.until(started, drawing_time(job.limits.deadline));
     }
     i18n::set_language(job.language);
@@ -133,7 +136,7 @@ pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> 
 }
 
 /// The part of a request's `deadline` its job may take before it stops drawing the scene: nine
-/// tenths, measured from when the job starts, which is no earlier than the request. The tenth left,
+/// tenths, measured from when the request was made, as the deadline is. The tenth left,
 /// a second of the design's ten, is the margin for the job to answer and the next frame to publish
 /// the records resolved before the request's own deadline would fail it.
 fn drawing_time(deadline: Duration) -> Duration {
@@ -251,7 +254,10 @@ impl Worker {
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
         let key = Key::new(context.clone(), store);
-        if let Some(kept) = self.cache.get(&key).filter(|kept| kept.language == language && kept.limits == limits) {
+        // A scene stopped at its deadline is drawn again: the time it ran out of was the machine's
+        // then, not the model's. Its records stay kept for the pages of the request it answered.
+        let reused = |kept: &Published| kept.language == language && kept.limits == limits && !kept.out_of_time();
+        if let Some(kept) = self.cache.get(&key).filter(|kept| reused(kept)) {
             self.answered = Some((request, context, Ok(kept)));
             return request;
         }
@@ -269,7 +275,7 @@ impl Worker {
             JobQueue::new(Arc::clone(jobs), Wake::new(move || egui.request_repaint()), options)
         });
         let resolve = Arc::clone(&self.resolve);
-        let job = Job { context, request, frozen, limits, language };
+        let job = Job { context, request, frozen, limits, language, asked: super::clock::started() };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
         self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), limits, language });
         if self.refused.swap(false, Ordering::Relaxed) {

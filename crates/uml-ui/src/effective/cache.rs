@@ -19,7 +19,7 @@ use archforge_mof::Store;
 use archforge_uml::effective::keys::RESOLVER_VERSION;
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext};
-use archforge_uml::limits::Limits;
+use archforge_uml::limits::{Limits, Resource};
 
 /// The most results kept.
 pub const MAX_ENTRIES: usize = 4;
@@ -72,6 +72,12 @@ pub struct Published {
 }
 
 impl Published {
+    /// Whether its scene stopped at the request's deadline (`Resource::Deadline`), which asking
+    /// again may not reach.
+    pub fn out_of_time(&self) -> bool {
+        matches!(self.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. })
+    }
+
     /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
     /// `language`, both built under `limits`.
     pub fn new(resolved: Resolved, language: &'static str, limits: Limits) -> Published {
