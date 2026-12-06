@@ -21,7 +21,7 @@ use archforge_diagram::figure::{Card, Line, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
-use super::read::{Reached, Reader};
+use super::read::{Metered, Reader};
 use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
 use crate::figures::{
     MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
@@ -170,7 +170,7 @@ impl<'a> Plan<'a> {
             // A line joins two ends: one with more, as a dependency of two suppliers, is a card.
             let source = if relationship.ends.len() == 2 { source(read, &sources, &relationship.key)? } else { None };
             let line = match source {
-                Some(r) if read.values(r, draws_line)? => Some(r),
+                Some(r) if read.values(r, |m, s| draws_line(m, s))? => Some(r),
                 _ => None,
             };
             drawn.push((relationship, line));
@@ -215,7 +215,7 @@ impl<'a> Plan<'a> {
         }
         for (relationship, source) in drawn {
             let words = match source {
-                Some(r) => built.read().values(r, line_words)?,
+                Some(r) => built.read().values(r, |m, s| line_words(m, s))?,
                 None => None,
             };
             match words {
@@ -231,7 +231,7 @@ impl<'a> Plan<'a> {
                 // two ends, a generic card.
                 None => {
                     let named = renderer.source(built.read(), &relationship.key)?;
-                    let name = values(built.read(), named, shared_name)?.unwrap_or_default();
+                    let name = values(built.read(), named, |m, s| shared_name(m, s))?.unwrap_or_default();
                     renderer.card(built, &relationship.key, (&name, &result.header.path), &[], &mut out)?;
                 }
             }
@@ -251,7 +251,7 @@ fn source(read: &mut Reader<'_, '_, '_>, sources: &Sources<'_>, key: &LocalKey) 
 }
 
 /// What `of` reads of `source`, a unit; its default, for nothing, when there is no source.
-fn values<T: Default + Reached>(read: &mut Reader<'_, '_, '_>, source: Option<Obj>, of: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
+fn values<'c, T: Default>(read: &mut Reader<'_, '_, 'c>, source: Option<Obj>, of: impl FnOnce(&Metered<'_, '_, 'c>, Obj) -> T) -> Result<T, Stopped> {
     source.map_or_else(|| Ok(T::default()), |s| read.values(s, of))
 }
 
@@ -318,9 +318,9 @@ impl Renderer<'_> {
         let generic = found.is_none();
         // A generic card's eyebrow is its metaclass: its stereotypes are not read for it. A card's
         // shows them whole: their names are held as the store holds them until they are paid for.
-        let (marks, slanted) = values(built.read(), source, |store, s| {
-            let marks = if generic { Vec::new() } else { shared_stereotypes(store, s) };
-            (marks, a_class && flag(store, s, class::IS_ABSTRACT))
+        let (marks, slanted) = values(built.read(), source, |m, s| {
+            let marks = if generic { Vec::new() } else { shared_stereotypes(m, s) };
+            (marks, a_class && flag(m, s, class::IS_ABSTRACT))
         })?;
         let (eyebrow, kind) = match found {
             Some(kind) => {
@@ -402,7 +402,7 @@ impl Renderer<'_> {
             Slot::Attribute => {
                 let type_name = self.type_name(read, member.ty.as_ref())?;
                 let (marks, underlined, mut values) =
-                    values(read, source, |store, s| (clipped_stereotypes(store, s), is_static(store, s), PropertyValues::modifiers(store, s)))?;
+                    values(read, source, |m, s| (clipped_stereotypes(m, s), is_static(m, s), PropertyValues::modifiers(m, s)))?;
                 (values.name, values.type_name) = (name, type_name);
                 Row { underlined, ..plain(row_text(&marks, &values.attribute_text())) }
             }
@@ -412,15 +412,15 @@ impl Renderer<'_> {
                     Some(s) => read.held(s, operation::OWNED_PARAMETER)?,
                     None => Vec::new(),
                 };
-                let (marks, underlined, slanted, mut values) = values(read, source, |store, s| {
-                    let values = OperationValues::with(store, s, &params);
-                    (clipped_stereotypes(store, s), is_static(store, s), flag(store, s, behavioral_feature::IS_ABSTRACT), values)
+                let (marks, underlined, slanted, mut values) = values(read, source, |m, s| {
+                    let values = OperationValues::with(m, s, &params);
+                    (clipped_stereotypes(m, s), is_static(m, s), flag(m, s, behavioral_feature::IS_ABSTRACT), values)
                 })?;
                 values.name = name;
                 Row { slanted, underlined, ..plain(row_text(&marks, &values.text())) }
             }
             // A generic row was written above.
-            Slot::Literal | Slot::Other => plain(row_text(&values(read, source, clipped_stereotypes)?, &name)),
+            Slot::Literal | Slot::Other => plain(row_text(&values(read, source, |m, s| clipped_stereotypes(m, s))?, &name)),
         })
     }
 
@@ -435,12 +435,12 @@ impl Renderer<'_> {
                 Some(name) => clip(name),
                 None => {
                     let authored = self.source(read, key)?;
-                    values(read, authored, clipped_name)?
+                    values(read, authored, |m, s| clipped_name(m, s))?
                 }
             },
             Some(ResultType::Resolved(Target::Authored(uuid))) => {
                 let authored = read.by_uuid(*uuid)?;
-                values(read, authored, clipped_name)?
+                values(read, authored, |m, s| clipped_name(m, s))?
             }
         };
         Ok((!named.is_empty()).then_some(named))

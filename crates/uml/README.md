@@ -493,8 +493,10 @@ names each card's, row's and line's `ResultKey` and every `SourceRef` of it, by 
 with no card, and a relationship the package owns with an end outside, is a generic read-only card
 (its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
 `render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none. It reads the store only through
-the request's `effective::Reader`, a unit per source read and one per element the read names beyond it
-(`read::Reached`: each stereotype, brace word, line end and qualifier), an operation's parameters
+the request's `effective::Reader`, a unit per source read, and the figure helpers read that source
+through `read::Metered`, the metered side of `reads::Reads` (the store is the other, for authored
+cards): each element a reference, a list entry, a referrer or a container reaches is paid for before
+it is read, so no helper reads or copies what it has not paid for; an operation's parameters
 each paid for before any is read (`Reader::held`, `figures::OperationValues::with`, which keeps each
 name to `figures::clip`, no more than its row shows), and builds only
 through `effective::built::Built`, which spends a unit per card, row, line, map entry and finding and

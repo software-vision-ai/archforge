@@ -97,7 +97,7 @@ fn refs(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-fn is(store: &Store, o: Obj, class: ClassId) -> bool {
+fn is<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, class: ClassId) -> bool {
     store.is_alive(o) && store.class_of(o).ok() == Some(class)
 }
 
@@ -107,7 +107,7 @@ pub fn is_profile(store: &Store, o: Obj) -> bool {
 }
 
 /// Whether `o` is a stereotype.
-pub fn is_stereotype(store: &Store, o: Obj) -> bool {
+pub fn is_stereotype<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     is(store, o, STEREOTYPE)
 }
 

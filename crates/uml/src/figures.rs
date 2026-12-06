@@ -72,7 +72,7 @@ pub fn clip(part: &str) -> String {
 }
 
 /// The name of `o` as the store holds it, shared, never copied: none when it has no name.
-pub fn shared_name(store: &Store, o: Obj) -> Option<Arc<str>> {
+pub fn shared_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<Arc<str>> {
     let prop = store.universe().info(store.class_of(o).ok()?).and_then(|i| i.name_prop)?;
     match store.get(o, prop).ok()? {
         Value::Str(name) => Some(name),
@@ -81,26 +81,26 @@ pub fn shared_name(store: &Store, o: Obj) -> Option<Arc<str>> {
 }
 
 /// The name of `o`, [`clip`]ped as it is read: the store's string is shared, never copied whole.
-pub fn clipped_name(store: &Store, o: Obj) -> String {
+pub fn clipped_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> String {
     shared_name(store, o).map(|n| clip(&n)).unwrap_or_default()
 }
 
-fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
+fn list<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
 /// Whether the boolean `prop` of `o` is set.
-pub(crate) fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId) -> bool {
+pub(crate) fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 /// Whether a feature (an attribute or an operation) is static, a feature of its classifier rather
 /// than of each instance: its card's row is underlined (AR-136).
-pub fn is_static(store: &Store, feature: Obj) -> bool {
+pub fn is_static<S: crate::reads::Reads + ?Sized>(store: &S, feature: Obj) -> bool {
     flag(store, feature, crate::feature::IS_STATIC)
 }
 
@@ -115,7 +115,7 @@ pub fn visibility_mark(v: VisibilityKind) -> &'static str {
 }
 
 /// An element's visibility, when it has one the model knows.
-fn visibility_kind(store: &Store, o: Obj) -> Option<VisibilityKind> {
+fn visibility_kind<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<VisibilityKind> {
     match store.get(o, named_element::VISIBILITY).ok()? {
         Value::Enum(i) => VisibilityKind::from_index(i),
         _ => None,
@@ -137,12 +137,12 @@ pub struct Bounds {
 
 /// A multiplicity's bounds as written: `1`, `0..1`, `*` (none to many), `1..*`; empty when the
 /// element names none.
-pub fn multiplicity(store: &Store, o: Obj) -> String {
+pub fn multiplicity<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> String {
     multiplicity_text(bounds(store, o))
 }
 
 /// The bounds of element `o`'s multiplicity, as the model holds them.
-pub fn bounds(store: &Store, o: Obj) -> Bounds {
+pub fn bounds<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Bounds {
     let lower = one(store, o, multiplicity_element::LOWER_VALUE).and_then(|v| match store.get(v, literal_integer::VALUE).ok()? {
         Value::Int(n) => Some(n),
         _ => None,
@@ -178,7 +178,7 @@ pub fn multiplicity_text(Bounds { lower, upper }: Bounds) -> String {
 
 /// The name of an element's type, when it has one, [`clip`]ped as it is read: a type's name is
 /// only ever written within a row, which is cut.
-fn type_name(store: &Store, o: Obj) -> Option<String> {
+fn type_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<String> {
     one(store, o, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty())
 }
 
@@ -206,7 +206,7 @@ impl PropertyValues {
     /// default and the names in its braces are read only as far as a row shows them, each
     /// [`clip`]ped, and no more names once they fill a row, which writes the same row as all of
     /// them whole.
-    pub fn modifiers(store: &Store, p: Obj) -> Self {
+    pub fn modifiers<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> Self {
         let shown = MAX_ROW.saturating_add(1);
         Self {
             visibility: visibility_kind(store, p),
@@ -303,7 +303,7 @@ impl OperationValues {
     /// The values operation `op` has in the model, its parameters `params` as a caller read them,
     /// paying for each before any is read. Each name and type is kept to [`clip`], so however long
     /// the names it reads, it holds no more than its row shows.
-    pub fn with(store: &Store, op: Obj, params: &[Obj]) -> Self {
+    pub fn with<S: crate::reads::Reads + ?Sized>(store: &S, op: Obj, params: &[Obj]) -> Self {
         let direction = |p: Obj| match store.get(p, parameter::DIRECTION).ok() {
             Some(Value::Enum(i)) => ParameterDirectionKind::from_index(i),
             _ => None,
@@ -446,7 +446,7 @@ pub fn stereotypes(store: &Store, element: Obj) -> Vec<String> {
 /// The names of the stereotypes applied to `element` that a row shows, each [`clip`]ped as it is
 /// read, and none read once those read fill a row: it writes the same text as from all the whole
 /// names.
-pub fn clipped_stereotypes(store: &Store, element: Obj) -> Vec<String> {
+pub fn clipped_stereotypes<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Vec<String> {
     let mut written = 0usize;
     let applied = crate::applications::applied_to(store, element).into_iter();
     applied
@@ -463,7 +463,7 @@ pub fn clipped_stereotypes(store: &Store, element: Obj) -> Vec<String> {
 /// The names of the stereotypes applied to `element`, as the store holds them, shared, never
 /// copied: for an eyebrow or a keyword, which shows them whole, written once they are paid for
 /// ([`keyword_parts`]).
-pub fn shared_stereotypes(store: &Store, element: Obj) -> Vec<Arc<str>> {
+pub fn shared_stereotypes<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Vec<Arc<str>> {
     crate::applications::applied_to(store, element).into_iter().map(|(s, _)| shared_name(store, s).unwrap_or_default()).collect()
 }
 
@@ -676,7 +676,7 @@ fn enumeration_card(store: &Store, e: Obj, diagram: Obj) -> Card {
 
 /// A binary association's two ends, in its member order; None for an n-ary one, whose ends
 /// [`crate::nary::ends`] gives (AR-128).
-pub fn member_ends(store: &Store, a: Obj) -> Option<[Obj; 2]> {
+pub fn member_ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> Option<[Obj; 2]> {
     match list(store, a, association::MEMBER_END).as_slice() {
         [first, second] => Some([*first, *second]),
         _ => None,
@@ -704,7 +704,7 @@ fn diamond_card(store: &Store, a: Obj) -> Card {
 /// The leg of the n-ary association `a`'s end `end` (AR-128): from the diamond, unmarked, to the
 /// end's class, an open arrow there when the association navigates to it, the end's role and its
 /// multiplicity beside it.
-fn leg_line(store: &Store, a: Obj, end: Obj) -> Line {
+fn leg_line<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, end: Obj) -> Line {
     let m = PropertyValues::modifiers(store, end).end_text();
     let to = End {
         mark: if navigable(store, a, end) { EndMark::OpenArrow } else { EndMark::None },
@@ -729,7 +729,7 @@ fn leg_line(store: &Store, a: Obj, end: Obj) -> Line {
 /// Whether the association navigates to its end `end`: a class or an interface owns the end, or the
 /// association lists it as navigable. An association class is a class too, but the ends it owns as
 /// an association are not its attributes: only an end in another list of a classifier's counts.
-pub fn navigable(store: &Store, a: Obj, end: Obj) -> bool {
+pub fn navigable<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, end: Obj) -> bool {
     let owned_by_class = store
         .container(end)
         .ok()
@@ -738,7 +738,7 @@ pub fn navigable(store: &Store, a: Obj, end: Obj) -> bool {
     owned_by_class || list(store, a, association::NAVIGABLE_OWNED_END).contains(&end)
 }
 
-fn aggregation(store: &Store, end: Obj) -> AggregationKind {
+fn aggregation<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> AggregationKind {
     match store.get(end, property::AGGREGATION).ok() {
         Some(Value::Enum(i)) => AggregationKind::from_index(i).unwrap_or(AggregationKind::NoneKind),
         _ => AggregationKind::NoneKind,
@@ -785,7 +785,7 @@ pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
 /// visibility no import takes, which only a project edited by hand holds, is no access either and
 /// says `«import»`. A package merge's is `«merge»` (AR-612). The keyword is generated, so never
 /// translated.
-fn package_keyword(store: &Store, r: Obj) -> &'static str {
+fn package_keyword<S: crate::reads::Reads + ?Sized>(store: &S, r: Obj) -> &'static str {
     let private =
         || matches!(store.get(r, package_import::VISIBILITY), Ok(Value::Enum(v)) if VisibilityKind::from_index(v) == Some(VisibilityKind::Private));
     match store.class_of(r) {
@@ -811,7 +811,7 @@ enum Shape {
 
 /// The line `element` draws, by its metatype; none for one that draws no line, as an n-ary
 /// association, whose diamond is a card, does not.
-fn shape(store: &Store, element: Obj) -> Option<Shape> {
+fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Shape> {
     Some(match store.class_of(element).ok()? {
         c if c == crate::PROPERTY => Shape::Leg(crate::nary::association_of_end(store, element)?),
         c if crate::is_association(c) => Shape::Binary(member_ends(store, element)?),
@@ -826,7 +826,7 @@ fn shape(store: &Store, element: Obj) -> Option<Shape> {
 }
 
 /// Whether `element` draws a line, read without drawing it: [`line`] gives one exactly when it does.
-pub fn draws_line(store: &Store, element: Obj) -> bool {
+pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> bool {
     shape(store, element).is_some()
 }
 
@@ -847,7 +847,7 @@ pub struct Role {
 
 impl Role {
     /// The role of `end`; none when it has neither a name nor the derived flag.
-    fn of(store: &Store, end: Obj) -> Option<Role> {
+    fn of<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Option<Role> {
         let role = Role { derived: crate::modifiers::is_derived(store, end), name: shared_name(store, end).unwrap_or_default() };
         (role.derived || !role.name.is_empty()).then_some(role)
     }
@@ -904,7 +904,7 @@ impl LineWords {
 }
 
 /// The line `element` draws ([`line`]), its keyword and roles held apart ([`LineWords`]).
-pub fn line_words(store: &Store, element: Obj) -> Option<LineWords> {
+pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
     let kind = matches!(shape, Shape::Package).then(|| package_keyword(store, element));
     let mut roles = [None, None];

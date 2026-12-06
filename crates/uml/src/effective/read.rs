@@ -9,113 +9,24 @@
 //! part of reaching that element and spends nothing more. Work that is no read, each contribution,
 //! route edge, carrier edge and finding the result records, spends a unit each (`Reader::spend`).
 //! The import and merge passes the resolver calls read the store and spend from the same budget by
-//! their own rules (`Reader::lend`). The renderer and the scene read through it too (398-M): what a
-//! card, a row or a line reads of its authored source spends a unit for the source and one for each
-//! element the values read name beyond it ([`Reached`], `Reader::values`); an operation's
-//! parameters are each paid for before any is read (`Reader::held`); what they build spends by its
+//! their own rules (`Reader::lend`). The renderer and the scene read through it too (398-M): a
+//! card, a row or a line reads its authored source through a [`Metered`] view, a unit for the
+//! source and one for each element its reads reach beyond it, each paid before it is read
+//! (`Reader::values`); an operation's parameters are each paid for before any is read
+//! (`Reader::held`); what they build spends by its
 //! size ([`super::built::Built`]).
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Uuid, Value};
 
 use super::Role;
 use super::resolve::ResolveError;
-use crate::figures::{LineWords, OperationValues, PropertyValues};
 use crate::limits::{Budget, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::named_element;
-
-/// What a value read of one element tells of the other elements it was read from: each it names
-/// beyond that one, which [`Reader::values`] spends a unit for.
-pub trait Reached {
-    /// The elements read beyond the one the value is of.
-    fn reached(&self) -> usize;
-}
-
-impl Reached for bool {
-    /// None: a flag or a kind is the element's own.
-    fn reached(&self) -> usize {
-        0
-    }
-}
-
-impl Reached for String {
-    /// None: a name is the element's own.
-    fn reached(&self) -> usize {
-        0
-    }
-}
-
-impl Reached for Vec<String> {
-    /// Each name, as the stereotypes applied to an element are each read.
-    fn reached(&self) -> usize {
-        self.len()
-    }
-}
-
-impl Reached for PropertyValues {
-    /// Its type, its default and each word in its braces.
-    fn reached(&self) -> usize {
-        let one = |b: bool| usize::from(b);
-        one(self.type_name.is_some()).saturating_add(one(self.default.is_some())).saturating_add(self.braces.len())
-    }
-}
-
-impl Reached for OperationValues {
-    /// None more: its parameters are paid for before it is read ([`Reader::held`]).
-    fn reached(&self) -> usize {
-        0
-    }
-}
-
-impl Reached for Vec<Arc<str>> {
-    /// Each name, as the stereotypes applied to an element are each read.
-    fn reached(&self) -> usize {
-        self.len()
-    }
-}
-
-impl Reached for Option<Arc<str>> {
-    /// None: a name is the element's own.
-    fn reached(&self) -> usize {
-        0
-    }
-}
-
-impl Reached for Option<LineWords> {
-    /// Each end that writes a role or a text, each qualifier, and each stereotype applied.
-    fn reached(&self) -> usize {
-        let Some(words) = self else { return 0 };
-        let ends = words.line.ends.iter().zip(&words.roles);
-        let ends = ends.map(|(e, role)| usize::from(e.text.is_some() || role.is_some()).saturating_add(e.qualifiers.len()));
-        ends.fold(words.stereotypes.len(), usize::saturating_add)
-    }
-}
-
-impl<A: Reached, B: Reached> Reached for (A, B) {
-    fn reached(&self) -> usize {
-        self.0.reached().saturating_add(self.1.reached())
-    }
-}
-
-impl<A: Reached, B: Reached, C: Reached> Reached for (A, B, C) {
-    fn reached(&self) -> usize {
-        self.0.reached().saturating_add(self.1.reached()).saturating_add(self.2.reached())
-    }
-}
-
-impl<A: Reached, B: Reached, C: Reached, D: Reached> Reached for (A, B, C, D) {
-    fn reached(&self) -> usize {
-        (&self.0, &self.1, &self.2).reached().saturating_add(self.3.reached())
-    }
-}
-
-impl<T: Reached> Reached for &T {
-    fn reached(&self) -> usize {
-        (**self).reached()
-    }
-}
+use crate::reads::Reads;
 
 /// The store `store` read on `budget`, and the units its reads spent.
 #[derive(Debug)]
@@ -201,13 +112,18 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
 
     /// What `values` makes of `element`'s own values and the elements they name (its type, its
     /// ends, its parameters, the stereotypes applied to it): how a card, a row or a line reads its
-    /// source. A unit before it reads, for `element`, and one after for each element the values
-    /// name beyond it ([`Reached`]).
-    pub(super) fn values<T: Reached>(&mut self, element: Obj, values: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
+    /// source. A unit before it reads, for `element`; what `values` reads beyond it is read through
+    /// a [`Metered`] view, which pays for each element as it reaches it. The store itself is never
+    /// lent: what draws an effective result reads nothing it has not paid for.
+    pub(super) fn values<T>(&mut self, element: Obj, values: impl FnOnce(&Metered<'_, '_, 'c>, Obj) -> T) -> Result<T, Stopped> {
         self.reach(1)?;
-        let made = values(self.store, element);
-        self.reach(made.reached())?;
-        Ok(made)
+        let metered = Metered { store: self.store, budget: RefCell::new(&mut *self.budget), reads: Cell::new(0), stopped: Cell::new(None) };
+        let made = values(&metered, element);
+        self.reads = self.reads.saturating_add(metered.reads.get());
+        match metered.stopped.get() {
+            Some(stopped) => Err(stopped),
+            None => Ok(made),
+        }
     }
 
     /// The name of the metaclass `class`, as UML names it.
@@ -268,5 +184,92 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     /// its own rules: the imports' ([`crate::imports`]) and the merge rules' ([`crate::merge`]).
     pub(super) fn lend(&mut self) -> (&'s Store, &mut Budget<'c>) {
         (self.store, self.budget)
+    }
+}
+
+/// The store as a card, a row or a line of an effective result reads it ([`Reader::values`]): each
+/// read pays from the request's budget before it is made, as the resolver's do. An element's own
+/// values, its metaclass and whether it is alive are part of reaching it and spend nothing more; a
+/// reference read spends a unit for the element it names, a list a unit for each value it holds,
+/// paid from its length before it is copied or, walked in place, for each value before it is
+/// taken, the referrers a unit each before each is taken, and a container a unit. Once the budget
+/// stops a read, every read after it reads as nothing, and what was read is dropped for the stop.
+pub struct Metered<'s, 'b, 'c> {
+    store: &'s Store,
+    budget: RefCell<&'b mut Budget<'c>>,
+    reads: Cell<u64>,
+    stopped: Cell<Option<Stopped>>,
+}
+
+impl Metered<'_, '_, '_> {
+    /// Whether `units` were paid for: none once a read was stopped.
+    fn pay(&self, units: usize) -> bool {
+        if self.stopped.get().is_some() {
+            return false;
+        }
+        let units = u64::try_from(units).unwrap_or(u64::MAX);
+        match self.budget.borrow_mut().tick(units) {
+            Ok(()) => {
+                self.reads.set(self.reads.get().saturating_add(units));
+                true
+            }
+            Err(stopped) => {
+                self.stopped.set(Some(stopped));
+                false
+            }
+        }
+    }
+
+    /// What a read stopped by the budget reads as.
+    fn stopped<T>(&self, obj: Obj) -> Result<T, Invalid> {
+        Err(Invalid::NoSuchObject(obj))
+    }
+}
+
+impl Reads for Metered<'_, '_, '_> {
+    fn universe(&self) -> &Arc<Universe> {
+        self.store.universe()
+    }
+
+    fn class_of(&self, obj: Obj) -> Result<ClassId, Invalid> {
+        self.store.class_of(obj)
+    }
+
+    fn is_alive(&self, obj: Obj) -> bool {
+        self.store.is_alive(obj)
+    }
+
+    fn get(&self, obj: Obj, prop: PropId) -> Result<Value, Invalid> {
+        if self.stopped.get().is_some() {
+            return self.stopped(obj);
+        }
+        let value = self.store.get(obj, prop)?;
+        if matches!(value, Value::Ref(_)) && !self.pay(1) {
+            return self.stopped(obj);
+        }
+        Ok(value)
+    }
+
+    fn list(&self, obj: Obj, prop: PropId) -> Result<Vec<Value>, Invalid> {
+        let held = self.store.listed(obj, prop)?;
+        if !self.pay(held.len()) {
+            return self.stopped(obj);
+        }
+        Ok(held.to_vec())
+    }
+
+    fn walk(&self, obj: Obj, prop: PropId) -> impl Iterator<Item = Value> + '_ {
+        self.store.listed(obj, prop).unwrap_or(&[]).iter().map_while(|v| self.pay(1).then(|| v.clone()))
+    }
+
+    fn container(&self, obj: Obj) -> Result<Option<(Obj, PropId)>, Invalid> {
+        if !self.pay(1) {
+            return self.stopped(obj);
+        }
+        self.store.container(obj)
+    }
+
+    fn referrers(&self, obj: Obj) -> Vec<(Obj, PropId)> {
+        self.store.referring(obj).map_while(|r| self.pay(1).then_some(r)).collect()
     }
 }

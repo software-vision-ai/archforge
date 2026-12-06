@@ -675,7 +675,13 @@ impl Store {
 
     /// Who refers to `obj` through a stored non-composite property: (source, property).
     pub fn referrers(&self, obj: Obj) -> Vec<(Obj, PropId)> {
-        self.refs.range((obj, Obj(0), PropId(0))..=(obj, Obj(u32::MAX), PropId(u32::MAX))).map(|(_, s, p)| (*s, *p)).collect()
+        self.referring(obj).collect()
+    }
+
+    /// [`Store::referrers`] walked in place, one by one, for a reader that pays for each before it
+    /// takes it and may stop early: none is copied.
+    pub fn referring(&self, obj: Obj) -> impl Iterator<Item = (Obj, PropId)> + '_ {
+        self.refs.range((obj, Obj(0), PropId(0))..=(obj, Obj(u32::MAX), PropId(u32::MAX))).map(|(_, s, p)| (*s, *p))
     }
 
     /// The live objects whose name property `prop` is `name`, ignoring case, in handle order.

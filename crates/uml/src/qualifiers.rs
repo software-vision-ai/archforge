@@ -36,12 +36,12 @@ fn has_associations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static st
     if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_association)) { Ok(()) } else { Err(NO_ASSOCIATIONS) }
 }
 
-fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
 /// The qualifiers of association end `end`, in its order.
-pub fn qualifiers(store: &Store, end: Obj) -> Vec<Obj> {
+pub fn qualifiers<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Vec<Obj> {
     store.list(end, property::QUALIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|q| store.is_alive(*q)).collect()
 }
 
@@ -79,7 +79,7 @@ pub fn name_clash(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> O
 
 /// A qualifier as its box and Properties list it: `lineNo : Integer`, the multiplicity in
 /// brackets when it is not one, as an attribute's is.
-pub fn qualifier_text(store: &Store, q: Obj) -> String {
+pub fn qualifier_text<S: crate::reads::Reads + ?Sized>(store: &S, q: Obj) -> String {
     // Each name clipped as it is read: the text is cut to 200 characters.
     let mut out = crate::figures::clipped_name(store, q);
     if let Some(t) = one(store, q, typed_element::TYPE) {

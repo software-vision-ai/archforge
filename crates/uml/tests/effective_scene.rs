@@ -257,8 +257,10 @@ fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
     let planning = records + 10 * 3 + 10 * 2;
     // Rendering: a unit per member and element tabled; a row built, its source found and read and
     // its sources paid for before they are copied, four each; a card five, its name paid for too;
-    // a line read, its sources paid for and built, three.
-    let rendering = 600 + 300 + 300 * 5 + 600 * 4 + 10 * 3;
+    // a line read, its sources paid for and built, three; and each element that refers to a card's
+    // class, walked for the stereotypes applied to it: its two attributes, and each dependency's
+    // client and supplier.
+    let rendering = 600 + 300 + 300 * 5 + 600 * 4 + 10 * 3 + 300 * 2 + 10 * 2;
     assert_eq!(budget.spent(), u64::try_from(planning + rendering).unwrap());
     let cancel = AtomicBool::new(true);
     assert_eq!(render(&st, &result, &mut Budget::cancellable(&Limits::DESIGN, &cancel), &said), Err(Stopped::Cancelled));
@@ -450,8 +452,9 @@ fn parameters(n: u16) -> Store {
     st
 }
 
-/// An operation's row spends for every parameter read to write it, though it names nine at most:
-/// a thousand more parameters spend a thousand more units, and a work cap that one parameter's
+/// An operation's row spends for every parameter read to write it, though it names nine at most,
+/// and for each, which refers to the operation, walked for the stereotypes applied to it: a
+/// thousand more parameters spend two thousand more units, and a work cap that one parameter's
 /// operation is well within stops the thousand's inside the read, at the work limit.
 #[test]
 fn an_operation_spends_for_each_of_its_parameters() {
@@ -462,7 +465,7 @@ fn an_operation_spends_for_each_of_its_parameters() {
     };
     let (one, many) = (parameters(1), parameters(1_001));
     let (few, more) = (spent(&one), spent(&many));
-    assert_eq!(more - few, 1_000, "{few} then {more}");
+    assert_eq!(more - few, 2_000, "{few} then {more}");
     let capped = Limits { work: few + 500, ..Limits::DESIGN };
     let open = AtomicBool::new(false);
     let run = |st: &Store| render(st, &of(st), &mut Budget::cancellable(&capped, &open), &said);
@@ -640,4 +643,133 @@ fn an_attributes_default_and_braces_hold_no_more_than_its_row_shows() {
     assert_eq!(whole.braces.len(), 300);
     assert_eq!(held.attribute_text(), whole.attribute_text(), "the row the whole default and names write");
     assert_eq!(held.end_text(), whole.end_text(), "and the end's text a line writes");
+}
+
+/// Applies `count` stereotypes, each named by its number, to the element `[n; 16]` of `st`, as
+/// applied stereotypes are: an instance the stereotype classifies, and a link from it to the element.
+fn applied(st: &mut Store, n: u8, count: u16) {
+    let element = st.by_uuid(id(n)).unwrap();
+    let at = |kind: u8, i: u16| {
+        let [hi, lo] = i.to_be_bytes();
+        Uuid([0xed, kind, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    };
+    for i in 0..count {
+        let stereotype = st.create_with_uuid(STEREOTYPE, at(1, i)).unwrap();
+        st.set(stereotype, named_element::NAME, Value::str(&format!("S{i}"))).unwrap();
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(2, i)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, at(3, i)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+    }
+}
+
+/// The stereotypes applied to a card's element are paid for as they are walked to: each of five
+/// thousand on class A spends a unit for the link that refers to A, for its instance, for the
+/// stereotype that classifies it and for the profile it is read up to (it sits in none), four each,
+/// and its eyebrow, which names them all, spends by its size;
+/// with a hundred units left after what the plain model spends, the scene stops at the work cap a
+/// hundred units into the walk, never walking the rest.
+#[test]
+fn a_class_with_many_stereotypes_and_little_budget_left_stops_before_walking_them() {
+    let plain = model(false);
+    let mut stereotyped = model(false);
+    applied(&mut stereotyped, 10, 5_000);
+    let spent = |st: &Store| {
+        let mut budget = Budget::new();
+        render(st, &of(st), &mut budget, &said).unwrap();
+        budget.spent()
+    };
+    let (few, all) = (spent(&plain), spent(&stereotyped));
+    assert!(all - few >= 4 * 5_000, "{few} then {all}");
+    let (capped, open) = (Limits { work: few + 100, ..Limits::DESIGN }, AtomicBool::new(false));
+    let result = of(&stereotyped);
+    match render(&stereotyped, &result, &mut Budget::cancellable(&capped, &open), &said) {
+        Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+        other => panic!("{other:?}"),
+    }
+    let mut budget = Budget::cancellable(&capped, &open);
+    match scene(&stereotyped, &result, &capped, &mut budget, &said) {
+        Ok(Scene::CanvasLimit { resource: Resource::Work, .. }) => assert!(budget.spent() <= few + 100, "{}", budget.spent()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An opaque expression's text is its first body: an attribute's default of a hundred thousand
+/// bodies reads only that one, so its scene spends what a default of one body does and draws the
+/// same cards.
+#[test]
+fn an_opaque_default_reads_only_its_first_body() {
+    let drawn = |bodies: u32| {
+        let mut st = model(false);
+        let a = st.by_uuid(id(30)).unwrap();
+        let expression = st.create(archforge_uml::OPAQUE_EXPRESSION).unwrap();
+        for i in 0..bodies {
+            st.push(expression, archforge_uml::opaque_expression::BODY, Value::str(&format!("b{i}"))).unwrap();
+        }
+        st.set(a, archforge_uml::property::DEFAULT_VALUE, Value::Ref(expression)).unwrap();
+        let mut budget = Budget::new();
+        let rendered = render(&st, &of(&st), &mut budget, &said).unwrap();
+        (budget.spent(), rendered.cards)
+    };
+    let (one, many) = (drawn(1), drawn(100_000));
+    assert!(one.1.iter().flat_map(|c| c.compartments.iter().flatten()).any(|r| r.text.ends_with("= b0")), "{:?}", one.1);
+    assert_eq!(many, one, "the units spent and the cards drawn");
+}
+
+/// An element's stereotypes are listed in the order of the model's profiles and their stereotypes,
+/// read up from each stereotype to the model, not across it: a package's profiles before the
+/// packages it holds, whatever their places in it, and a stereotype in no profile the model lists
+/// (one at the top, one in a profile in a profile, one in none) after every one it does, by its
+/// application.
+#[test]
+fn an_elements_stereotypes_are_listed_in_the_order_of_the_models_profiles() {
+    let mut st = store();
+    let mut made = 0u16;
+    let mut make = |st: &mut Store, kind: ClassId, owner: Obj, prop: archforge_mof::PropId| {
+        made += 1;
+        let [hi, lo] = made.to_be_bytes();
+        let e = st.create_with_uuid(kind, Uuid([0xe1, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(e, named_element::NAME, Value::str(&format!("e{made}"))).unwrap();
+        st.push(owner, prop, Value::Ref(e)).unwrap();
+        e
+    };
+    let at = |kind: u8, i: usize| Uuid([0xe2, kind, u8::try_from(i).unwrap(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let model = st.create_with_uuid(archforge_core::MODEL, at(0, 0)).unwrap();
+    let member = archforge_core::model::MEMBER;
+    let (t1, t2) = (make(&mut st, PACKAGE, model, member), make(&mut st, PACKAGE, model, member));
+    let held = package::PACKAGED_ELEMENT;
+    let s1 = make(&mut st, PACKAGE, t1, held);
+    let p1 = make(&mut st, archforge_uml::PROFILE, t1, held);
+    let p2 = make(&mut st, archforge_uml::PROFILE, t1, held);
+    let p3 = make(&mut st, archforge_uml::PROFILE, s1, held);
+    let p4 = make(&mut st, archforge_uml::PROFILE, t2, held);
+    let top = make(&mut st, archforge_uml::PROFILE, model, member);
+    let inner = make(&mut st, archforge_uml::PROFILE, p1, held);
+    make(&mut st, CLASS, p1, held);
+    let mut stereotypes = Vec::new();
+    for p in [p4, inner, p3, top, p2, p1] {
+        stereotypes.push(make(&mut st, STEREOTYPE, p, held));
+        stereotypes.push(make(&mut st, STEREOTYPE, p, held));
+    }
+    let stray = st.create_with_uuid(STEREOTYPE, at(0, 1)).unwrap();
+    stereotypes.extend([stray, stray]);
+    let element = make(&mut st, CLASS, t1, held);
+    for (i, s) in stereotypes.into_iter().enumerate() {
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(1, i)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(s)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, at(2, i)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(element)).unwrap();
+    }
+    let order = archforge_uml::applications::all_stereotypes(&st);
+    assert_eq!(order.len(), 8, "the stereotypes of p1, p2, p3 and p4");
+    let mut listed = archforge_uml::applications::applied_to(&st, element);
+    assert_eq!(listed.len(), 14);
+    let ranked: Vec<Obj> = listed.iter().map(|(s, _)| *s).take(8).collect();
+    assert_eq!(ranked, order, "the model's order: t1's profiles, then s1's, then t2's");
+    listed.sort_by_key(|(s, i)| (order.iter().position(|x| x == s).unwrap_or(usize::MAX), *i));
+    assert_eq!(archforge_uml::applications::applied_to(&st, element), listed, "the rest after, by application");
 }

@@ -116,7 +116,7 @@ pub fn is_final(store: &Store, c: Obj) -> bool {
 
 /// Whether nothing may redefine the classifier, property or operation `o`: UML's `isLeaf`
 /// (AR-138), apart from a classifier's `isFinalSpecialization`.
-pub fn is_leaf(store: &Store, o: Obj) -> bool {
+pub fn is_leaf<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     store.get(o, crate::redefinable_element::IS_LEAF).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 

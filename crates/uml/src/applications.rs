@@ -59,18 +59,18 @@ pub const VALUES_TAG: &str = "archforge.stereotypeValues";
 /// Why a command is not available.
 pub const NO_APPLICATIONS: &str = "No stereotype is applied yet.";
 
-fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-fn refs(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
+fn refs<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
 // Applications.
 
 /// The stereotype that classifies `instance`, when it is a stereotype application.
-pub fn stereotype_of(store: &Store, instance: Obj) -> Option<Obj> {
+pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> Option<Obj> {
     if store.class_of(instance).ok() != Some(INSTANCE_SPECIFICATION) {
         return None;
     }
@@ -90,7 +90,7 @@ pub fn all_stereotypes(store: &Store) -> Vec<Obj> {
 
 /// The stereotypes applied to `element`, each with its application, in the order of the profiles
 /// and their stereotypes.
-pub fn applied_to(store: &Store, element: Obj) -> Vec<(Obj, Obj)> {
+pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Vec<(Obj, Obj)> {
     let mut out: Vec<(Obj, Obj)> = store
         .referrers(element)
         .into_iter()
@@ -101,10 +101,46 @@ pub fn applied_to(store: &Store, element: Obj) -> Vec<(Obj, Obj)> {
         })
         .collect();
     if out.len() > 1 {
-        let order = all_stereotypes(store);
-        out.sort_by_key(|(s, i)| (order.iter().position(|x| x == s).unwrap_or(usize::MAX), *i));
+        out.sort_by_cached_key(|(s, i)| {
+            let rank = rank(store, *s);
+            (rank.is_none(), rank, *i)
+        });
     }
     out
+}
+
+/// Where `stereotype` stands in [`all_stereotypes`], read up from it through its profile and the
+/// packages around that to the model, not across the model: the place of each package from the
+/// top, each before the profiles it holds and those before the packages it holds, then the
+/// profile's and the stereotype's own places; none for one [`all_stereotypes`] does not list, which
+/// comes after every one it does.
+fn rank<S: crate::reads::Reads + ?Sized>(store: &S, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
+    let place = |holder: Obj, prop, o: Obj| store.walk(holder, prop).position(|v| v.as_ref() == Some(o));
+    let held = |o: Obj, class| {
+        let (holder, prop) = store.container(o).ok()??;
+        (prop == crate::package::PACKAGED_ELEMENT && store.is_alive(holder) && store.class_of(holder).ok() == Some(class)).then_some(holder)
+    };
+    let profile = held(stereotype, crate::PROFILE)?;
+    let mut rank = vec![(0, place(profile, crate::package::PACKAGED_ELEMENT, stereotype)?)];
+    let mut package = held(profile, crate::PACKAGE)?;
+    rank.push((0, place(package, crate::package::PACKAGED_ELEMENT, profile)?));
+    loop {
+        match held(package, crate::PACKAGE) {
+            Some(outer) => {
+                rank.push((1, place(outer, crate::package::PACKAGED_ELEMENT, package)?));
+                package = outer;
+            }
+            None => {
+                let (model, prop) = store.container(package).ok()??;
+                if prop != archforge_core::model::MEMBER || store.class_of(model).ok() != Some(archforge_core::MODEL) {
+                    return None;
+                }
+                rank.push((1, place(model, archforge_core::model::MEMBER, package)?));
+                rank.reverse();
+                return Some(rank);
+            }
+        }
+    }
 }
 
 /// The application of `stereotype` to `element`, when it is applied.
