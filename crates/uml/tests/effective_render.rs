@@ -15,9 +15,9 @@ use archforge_uml::figures::member_text;
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
-    CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE,
-    PROPERTY, RECEPTION, SIGNAL, VisibilityKind, class, dependency, feature, literal_integer, literal_unlimited_natural, multiplicity_element,
-    named_element, package, package_merge, packageable_element, signal, typed_element,
+    ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
+    PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, VisibilityKind, association, class, dependency, feature, literal_integer, literal_unlimited_natural,
+    multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -169,6 +169,49 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     assert_eq!(rendered.map.cards[at].rows[2][0].key.local.sources(), [id(21)], "the generic row is mapped to the reception");
     let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
     assert_eq!(found, [("unsupportedRendering", vec![id(10)]), ("unsupportedRendering", vec![id(21)])]);
+}
+
+/// P's classes A, B and C, a binary association of A and B with an end A owns and an end the
+/// association owns, and an n-ary association of all three with ends it owns; P2 merges P. In P's
+/// result and in P2's every member record is a row of a card, mapped to it, none held by a
+/// relationship, and every association is a line or a card: none of their ends is lost.
+#[test]
+fn every_member_record_is_a_mapped_row() {
+    let mut st = store();
+    let [p, p2] = [(1, "P"), (2, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let [a, b, c] = [(10, "A"), (11, "B"), (12, "C")].map(|(n, name)| element(&mut st, CLASS, n, name, Some((p, package::PACKAGED_ELEMENT))));
+    let end = |st: &mut Store, n: u8, name: &str, ty: Obj| {
+        let e = element(st, PROPERTY, n, name, None);
+        st.set(e, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        e
+    };
+    let binary = element(&mut st, ASSOCIATION, 20, "has", Some((p, package::PACKAGED_ELEMENT)));
+    let held = end(&mut st, 21, "b", b);
+    st.push(a, class::OWNED_ATTRIBUTE, Value::Ref(held)).unwrap();
+    st.push(binary, association::MEMBER_END, Value::Ref(held)).unwrap();
+    let own = end(&mut st, 22, "a", a);
+    st.push(binary, association::OWNED_END, Value::Ref(own)).unwrap();
+    let nary = element(&mut st, ASSOCIATION, 30, "meets", Some((p, package::PACKAGED_ELEMENT)));
+    for (n, name, ty) in [(31, "x", a), (32, "y", b), (33, "z", c)] {
+        let e = end(&mut st, n, name, ty);
+        st.push(nary, association::OWNED_END, Value::Ref(e)).unwrap();
+    }
+    merge(&mut st, 40, p2, p);
+    for package in [1, 2] {
+        let result = of(&st, package);
+        let rendered = render(&st, &result, &said);
+        let rows: Vec<_> = rendered.map.cards.iter().flat_map(|c| c.rows.iter().flatten()).map(|r| &r.key.local).collect();
+        for member in &result.members {
+            assert!(rows.contains(&&member.key), "P{package}: {:?} is a row", member.key.sources());
+            assert!(result.elements.iter().any(|e| Some(&e.key) == member.key.parent()), "P{package}: an element holds it");
+        }
+        assert!(!result.members.is_empty(), "P{package}: A's end b is a member");
+        let shown: Vec<_> = rendered.map.lines.iter().chain(rendered.map.cards.iter().map(|c| &c.card)).map(|s| &s.key.local).collect();
+        for relationship in &result.relationships {
+            assert!(shown.contains(&&relationship.key), "P{package}: {:?} is shown", relationship.key.sources());
+        }
+        assert_eq!(result.relationships.len(), 2, "P{package}: both associations");
+    }
 }
 
 /// R merges P and each has A: `odd` typed Money in one and Gold in the other has no type a rule
