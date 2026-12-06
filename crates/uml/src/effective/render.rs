@@ -166,8 +166,14 @@ impl<'a> Plan<'a> {
         }
         let mut drawn = Vec::new();
         for relationship in &result.relationships {
-            read.spend(relationship.ends.len().saturating_add(1))?;
-            if !relationship.ends.iter().all(|end| matches!(end, End::Result(_))) {
+            // A unit for it, then one for each end as it is looked at.
+            read.spend(1)?;
+            let mut whole = true;
+            for end in &*relationship.ends {
+                read.spend(1)?;
+                whole &= matches!(end, End::Result(_));
+            }
+            if !whole {
                 continue;
             }
             // A line joins two ends: one with more, as a dependency of two suppliers, is a card.
