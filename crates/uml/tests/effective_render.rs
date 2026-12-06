@@ -16,8 +16,8 @@ use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
     CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE,
-    PROPERTY, VisibilityKind, class, dependency, feature, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, package,
-    package_merge, packageable_element, typed_element,
+    PROPERTY, RECEPTION, SIGNAL, VisibilityKind, class, dependency, feature, literal_integer, literal_unlimited_natural, multiplicity_element,
+    named_element, package, package_merge, packageable_element, signal, typed_element,
 };
 
 /// A UUID whose bytes are all `n`.
@@ -43,7 +43,7 @@ fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj,
     if let Some((owner, prop)) = owner {
         st.push(owner, prop, Value::Ref(e)).unwrap();
     }
-    if kind != PROPERTY && kind != OPERATION {
+    if ![PROPERTY, OPERATION, RECEPTION].contains(&kind) {
         st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
     }
     e
@@ -145,6 +145,30 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     assert_eq!(found, [about(10), about(12)]);
     assert!(rendered.lines.is_empty() && rendered.map.lines.is_empty(), "a relationship with an end outside is not drawn");
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
+}
+
+/// P's signal S, a kind with no card, keeps its attribute `x` as a row under its path, written as an
+/// attribute is; P's class A keeps its reception `ping`, a member with no row of its own, as a
+/// generic row of its metatype, name and path. Each row is mapped to its member, and each generic
+/// one is found: nothing a generic card holds disappears.
+#[test]
+fn a_generic_card_and_a_generic_row_keep_their_members() {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let s = element(&mut st, SIGNAL, 10, "S", Some((p, package::PACKAGED_ELEMENT)));
+    let x = element(&mut st, PROPERTY, 11, "x", Some((s, signal::OWNED_ATTRIBUTE)));
+    let a = element(&mut st, CLASS, 20, "A", Some((p, package::PACKAGED_ELEMENT)));
+    element(&mut st, RECEPTION, 21, "ping", Some((a, class::OWNED_RECEPTION)));
+    let result = of(&st, 1);
+    let rendered = render(&st, &result, &said);
+    let (at, generic) = card(&rendered, &[10]);
+    assert_eq!(generic.compartments, vec![vec![row("P".into(), false)], vec![row(member_text(&st, x), false)]]);
+    assert_eq!(rendered.map.cards[at].rows[1][0].key.local.sources(), [id(11)], "the attribute's row is mapped to it");
+    let (at, a) = card(&rendered, &[20]);
+    assert_eq!(a.compartments, vec![vec![], vec![], vec![row("Reception · ping · P::A".into(), false)]]);
+    assert_eq!(rendered.map.cards[at].rows[2][0].key.local.sources(), [id(21)], "the generic row is mapped to the reception");
+    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
+    assert_eq!(found, [("unsupportedRendering", vec![id(10)]), ("unsupportedRendering", vec![id(21)])]);
 }
 
 /// R merges P and each has A: `odd` typed Money in one and Gold in the other has no type a rule

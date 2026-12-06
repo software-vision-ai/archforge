@@ -8,8 +8,9 @@
 //! A [`RenderMap`] beside the descriptions names the result each card, row and line shows and
 //! every source of it, never by text or [`Row::linked`]. A metatype with no card here, and a
 //! relationship the package owns with an end outside (a generic member, 398-F), is a generic
-//! read-only card of its metatype, name and path, a member with no row a generic row, each with an
-//! [`UNSUPPORTED_RENDERING`] finding: nothing disappears. A relationship with an end outside that
+//! read-only card of its metatype, name and path, listing its members as any card does, and a
+//! member with no row a generic row, each with an [`UNSUPPORTED_RENDERING`] finding: nothing
+//! disappears. A relationship with an end outside that
 //! the package does not own is listed on the records it touches, not drawn. An unresolved type
 //! reads [`TYPE_UNRESOLVED`] in the shell's words, never as no type; an absent one shows none.
 
@@ -128,7 +129,8 @@ pub fn render(store: &Store, result: &EffectiveResult, said: &dyn Fn(&'static st
     let renderer = Renderer { store, result, said, sources, names };
     let mut out = Rendered::default();
     for element in &result.elements {
-        renderer.card(element, members.get(&*element.key).map_or(&[][..], Vec::as_slice), &mut out);
+        let held = members.get(&*element.key).map_or(&[][..], Vec::as_slice);
+        renderer.card(&element.key, (first_name(element), &element.path), held, &mut out);
     }
     for relationship in result.relationships.iter().filter(|r| r.ends.iter().all(|end| matches!(end, End::Result(_)))) {
         match renderer.source(&relationship.key).and_then(|r| line(store, r)) {
@@ -139,7 +141,7 @@ pub fn render(store: &Store, result: &EffectiveResult, said: &dyn Fn(&'static st
             // An n-ary association, whose diamond is no line.
             None => {
                 let name = renderer.source(&relationship.key).map(|r| archforge_core::name_of(store, r)).unwrap_or_default();
-                renderer.generic(&relationship.key, &name, &result.header.path, &mut out);
+                renderer.card(&relationship.key, (&name, &result.header.path), &[], &mut out);
             }
         }
     }
@@ -192,33 +194,25 @@ impl Renderer<'_> {
         out.findings.push(Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected });
     }
 
-    /// A generic read-only card of `key`: its metatype, its name and its path.
-    fn generic(&self, key: &Arc<LocalKey>, name: &str, path: &str, out: &mut Rendered) {
-        self.unsupported(key, path, out);
-        out.cards.push(Card {
-            eyebrow: Text::Plain(self.metatype(key)),
-            name: name.to_string(),
-            compartments: vec![vec![plain(path.to_string())]],
-            more: ("+ {n} more member", "+ {n} more members"),
-            hidden: 0,
-            elsewhere: false,
-            tone: Tone::Plain,
-            slanted: false,
-            braces: None,
-            template: Vec::new(),
-            owner_path: Vec::new(),
-        });
-        out.map.cards.push(CardMap { card: self.shown(key), rows: vec![vec![self.shown(key)]] });
-    }
-
-    /// The card of the element record `element` with its `members`' rows, in the compartments its
-    /// kind lists, then one of the rest when there are any; past [`MAX_CARD_ROWS`] counted.
-    fn card(&self, element: &Record, members: &[&Record], out: &mut Rendered) {
-        let Some(kind) = kind(element.key.metatype()).filter(|_| element.key.role() == Role::Element) else {
-            return self.generic(&element.key, first_name(element), &element.path, out);
+    /// The card of the result `key`, named `name` at `path`, with its `members`' rows: in the
+    /// compartments its kind lists, then one of the rest when there are any; past
+    /// [`MAX_CARD_ROWS`] counted. A result with no kind here is a generic read-only card, its
+    /// metatype, its name and a first compartment of its path, its members listed as any other's.
+    fn card(&self, key: &Arc<LocalKey>, (name, path): (&str, &str), members: &[&Record], out: &mut Rendered) {
+        let found = kind(key.metatype()).filter(|_| key.role() == Role::Element);
+        let source = self.source(key);
+        let generic = found.is_none();
+        let (eyebrow, kind) = match found {
+            Some(kind) => {
+                let keywords = kind_keywords(kind.eyebrow, &source.map(|s| stereotypes(self.store, s)).unwrap_or_default());
+                (keywords.map_or_else(|| Text::said(kind.eyebrow), Text::Plain), kind)
+            }
+            None => {
+                self.unsupported(key, path, out);
+                let members = ("+ {n} more member", "+ {n} more members");
+                (Text::Plain(self.metatype(key)), Kind { eyebrow: "", tone: Tone::Plain, more: members, lists: &[] })
+            }
         };
-        let source = self.source(&element.key);
-        let eyebrow = kind_keywords(kind.eyebrow, &source.map(|s| stereotypes(self.store, s)).unwrap_or_default());
         let mut lists: Vec<(Vec<Row>, Vec<Shown>)> = vec![Default::default(); kind.lists.len().saturating_add(1)];
         let (mut room, mut hidden) = (MAX_CARD_ROWS, 0usize);
         for member in members {
@@ -238,21 +232,24 @@ impl Renderer<'_> {
         if lists.last().is_some_and(|(rows, _)| rows.is_empty()) {
             lists.pop();
         }
+        if generic {
+            lists.insert(0, (vec![plain(path.to_string())], vec![self.shown(key)]));
+        }
         let (compartments, rows) = lists.into_iter().unzip();
         out.cards.push(Card {
-            eyebrow: eyebrow.map_or_else(|| Text::said(kind.eyebrow), Text::Plain),
-            name: first_name(element).to_string(),
+            eyebrow,
+            name: name.to_string(),
             compartments,
             more: kind.more,
             hidden,
             elsewhere: false,
             tone: kind.tone,
-            slanted: element.key.metatype() == CLASS && source.is_some_and(|s| flag(self.store, s, class::IS_ABSTRACT)),
+            slanted: key.metatype() == CLASS && source.is_some_and(|s| flag(self.store, s, class::IS_ABSTRACT)),
             braces: None,
             template: Vec::new(),
             owner_path: Vec::new(),
         });
-        out.map.cards.push(CardMap { card: self.shown(&element.key), rows });
+        out.map.cards.push(CardMap { card: self.shown(key), rows });
     }
 
     /// The row of the member record `member` in `slot`, its name and type its own.
