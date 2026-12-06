@@ -1,7 +1,8 @@
 //! An effective result's temporary scene (398-M): its cards sized as authored nodes of their kind
 //! are, grown to their rows, and placed by the pure arrangement, the same places whatever order the
 //! model was built in; each line between the cards of its ends. More cards or lines than one view
-//! draws give the counts, `CanvasLimit`; at the caps exactly it is a scene still.
+//! draws give the counts, `CanvasLimit`; at the caps exactly it is a scene still. A cancelled
+//! request stops it, and its bytes count what it holds.
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -10,10 +11,11 @@ use std::collections::HashMap;
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
-use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::limits::{Budget, Limits, Stopped};
 use archforge_uml::{
     CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, class, dependency, named_element, package, packageable_element,
 };
+use std::sync::atomic::AtomicBool;
 
 /// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
@@ -83,8 +85,8 @@ fn said(word: &'static str) -> String {
 
 /// The arranged scene of `st`'s P within the design's limits.
 fn arranged(st: &Store) -> Arranged {
-    match scene(st, &of(st), &Limits::DESIGN, &said) {
-        Scene::Arranged(arranged) => arranged,
+    match scene(st, &of(st), &Limits::DESIGN, &mut Budget::new(), &said) {
+        Ok(Scene::Arranged(arranged)) => arranged,
         other => panic!("{other:?}"),
     }
 }
@@ -128,9 +130,46 @@ fn the_canvas_caps_hold_at_their_value_and_refuse_one_past() {
     let st = model(false);
     let result = of(&st);
     let at = Limits { canvas_cards: 4, canvas_lines: 2, ..Limits::DESIGN };
-    assert!(matches!(scene(&st, &result, &at, &said), Scene::Arranged(_)), "at both caps");
+    assert!(matches!(scene(&st, &result, &at, &mut Budget::new(), &said), Ok(Scene::Arranged(_))), "at both caps");
     for past in [Limits { canvas_cards: 3, ..at }, Limits { canvas_lines: 1, ..at }] {
-        assert_eq!(scene(&st, &result, &past, &said), Scene::CanvasLimit { cards: 4, lines: 2 }, "{past:?}");
+        assert_eq!(scene(&st, &result, &past, &mut Budget::new(), &said), Ok(Scene::CanvasLimit { cards: 4, lines: 2 }), "{past:?}");
     }
     assert_eq!((result.elements.len(), result.relationships.len()), (4, 2), "the result keeps every record");
+}
+
+/// A request cancelled before its scene is arranged stops: P with 300 classes is past the work the
+/// budget reads its cancel flag within, and a set flag stops the scene, never giving one.
+#[test]
+fn a_cancelled_request_stops_its_scene() {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    for n in 0..300u16 {
+        let [hi, lo] = n.to_be_bytes();
+        let c = st.create_with_uuid(CLASS, Uuid([0xcc, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(c, named_element::NAME, Value::str(&format!("C{n}"))).unwrap();
+        st.set(c, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+        st.push(p, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+    }
+    let result = of(&st);
+    let cancel = AtomicBool::new(true);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &cancel);
+    assert_eq!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Err(Stopped::Cancelled));
+    let open = AtomicBool::new(false);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &open);
+    assert!(matches!(scene(&st, &result, &Limits::DESIGN, &mut budget, &said), Ok(Scene::Arranged(_))), "not cancelled");
+}
+
+/// A scene's bytes count the strings its cards hold: a class named 10,000 bytes longer holds at
+/// least that many more, on its card, beside its result's.
+#[test]
+fn a_scenes_bytes_count_its_cards_strings() {
+    let bytes = |name: &str| {
+        let mut st = model(false);
+        let a = st.by_uuid(id(10)).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        scene(&st, &of(&st), &Limits::DESIGN, &mut Budget::new(), &said).unwrap().accounted_bytes()
+    };
+    let (short, long) = (bytes("A"), bytes(&"A".repeat(10_001)));
+    assert!(long >= short + 10_000, "{short} then {long}");
+    assert!(Scene::CanvasLimit { cards: 1, lines: 0 }.accounted_bytes() < short, "no cards, no bytes for them");
 }

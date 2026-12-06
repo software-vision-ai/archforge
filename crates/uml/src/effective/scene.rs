@@ -5,19 +5,21 @@
 //! resolved over, which it only reads: no authored node, waypoint or revision changes, and no
 //! command runs. More cards or lines than one view draws ([`Limits::canvas_cards`],
 //! [`Limits::canvas_lines`]) give no scene but their counts, [`Scene::CanvasLimit`]; the result
-//! itself stays whole, its members and findings paged.
+//! itself stays whole, its members and findings paged. The request's budget is spent a unit for
+//! each record before the cards are rendered and for each card and line before they are arranged,
+//! so a cancelled request stops there.
 
 use std::collections::HashMap;
 
 use archforge_diagram::Notation;
 use archforge_diagram::arrange::arrange;
-#[cfg(doc)]
-use archforge_diagram::figure::Card;
+use archforge_diagram::figure::{Card, Line, Row, Text};
 use archforge_mof::Store;
 
-use super::render::{Rendered, has_kind, render};
-use super::{EffectiveResult, End, LocalKey};
-use crate::limits::{Limits, Resource};
+use super::render::{CardMap, Rendered, Shown, has_kind, render};
+use super::{EffectiveResult, End, LocalKey, sum};
+use crate::findings::Finding;
+use crate::limits::{Budget, Limits, Resource, Stopped};
 use crate::{CLASS, UmlNotation};
 
 /// A card's top-left and size, in diagram units.
@@ -50,15 +52,24 @@ pub enum Scene {
     },
 }
 
-/// The scene of `result`, resolved over `store`, within `limits`' canvas caps, the words its rows
-/// say looked up by `said`.
-pub fn scene(store: &Store, result: &EffectiveResult, limits: &Limits, said: &dyn Fn(&'static str) -> String) -> Scene {
+/// The scene of `result`, resolved over `store`, within `limits`' canvas caps, spending from the
+/// request's `budget`, the words its rows say looked up by `said`; stopped when the budget is.
+pub fn scene(
+    store: &Store,
+    result: &EffectiveResult,
+    limits: &Limits,
+    budget: &mut Budget<'_>,
+    said: &dyn Fn(&'static str) -> String,
+) -> Result<Scene, Stopped> {
+    let units = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    budget.tick(units(result.records()))?;
     let rendered = render(store, result, said);
     let (cards, lines) = (rendered.cards.len(), rendered.lines.len());
-    let past = |resource, n: usize| limits.check(resource, u64::try_from(n).unwrap_or(u64::MAX)).is_err();
+    let past = |resource, n: usize| limits.check(resource, units(n)).is_err();
     if past(Resource::CanvasCards, cards) || past(Resource::CanvasLines, lines) {
-        return Scene::CanvasLimit { cards, lines };
+        return Ok(Scene::CanvasLimit { cards, lines });
     }
+    budget.tick(units(cards.saturating_add(lines)))?;
     let at: HashMap<&LocalKey, usize> = rendered.map.cards.iter().enumerate().map(|(i, c)| (&*c.card.key.local, i)).collect();
     let relationships: HashMap<&LocalKey, &[End]> = result.relationships.iter().map(|r| (&*r.key, &*r.ends)).collect();
     let card = |end: Option<&End>| match end? {
@@ -83,5 +94,60 @@ pub fn scene(store: &Store, result: &EffectiveResult, limits: &Limits, said: &dy
         .collect();
     let places = arrange(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>());
     let places = places.into_iter().zip(&sizes).map(|((x, y), &(width, height))| Place { x, y, width, height }).collect();
-    Scene::Arranged(Arranged { rendered, places, ends })
+    Ok(Scene::Arranged(Arranged { rendered, places, ends }))
+}
+
+impl Scene {
+    /// The bytes the scene holds, for its cache's account: every card, row, line, entry of its map,
+    /// finding, place and end, with their strings and the sources each entry names. The keys and
+    /// commits it shares with its result are counted with the result.
+    pub fn accounted_bytes(&self) -> usize {
+        let Scene::Arranged(scene) = self else { return size_of::<Scene>() };
+        let Rendered { cards, lines, map, findings } = &scene.rendered;
+        let cards = cards.iter().map(|c| {
+            let rows = c.compartments.iter().flatten().map(|r| sum(&[size_of::<Row>(), r.text.len()]));
+            let compartments = c.compartments.len().saturating_mul(size_of::<Vec<Row>>());
+            let braces = c.braces.as_ref().map_or(0, String::len);
+            let parts = [size_of::<Card>(), text(&c.eyebrow), c.name.len(), compartments, braces, strings(&c.template), strings(&c.owner_path)];
+            rows.fold(sum(&parts), usize::saturating_add)
+        });
+        let lines = lines.iter().map(|l| {
+            let ends = l.ends.iter().map(|e| sum(&[optional(&e.text), optional(&e.role), strings(&e.qualifiers)]));
+            let note = l.note.iter().flatten().map(|t| sum(&[size_of::<Text>(), text(t)]));
+            ends.chain(note).fold(sum(&[size_of::<Line>(), optional(&l.keyword)]), usize::saturating_add)
+        });
+        // What a map entry holds beyond itself: its sources and their paths.
+        let sources = |s: &Shown| s.sources.iter().map(|r| r.path.len()).fold(size_of_val(&*s.sources), usize::saturating_add);
+        let shown = |s: &Shown| sum(&[size_of::<Shown>(), sources(s)]);
+        let card_maps = map.cards.iter().map(|c: &CardMap| {
+            let rows = c.rows.iter().flatten().map(shown);
+            let lists = c.rows.len().saturating_mul(size_of::<Vec<Shown>>());
+            rows.fold(sum(&[size_of::<CardMap>(), sources(&c.card), lists]), usize::saturating_add)
+        });
+        let line_maps = map.lines.iter().map(shown);
+        let findings = findings.iter().map(|f| {
+            let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
+            sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths])
+        });
+        let geometry = sum(&[size_of::<Scene>(), size_of_val(&*scene.places), size_of_val(&*scene.ends)]);
+        cards.chain(lines).chain(card_maps).chain(line_maps).chain(findings).fold(geometry, usize::saturating_add)
+    }
+}
+
+/// The bytes of a text's own strings.
+fn text(text: &Text) -> usize {
+    match text {
+        Text::Plain(s) => s.len(),
+        Text::Said(_, args) => args.iter().map(|(_, v)| sum(&[size_of::<(&str, String)>(), v.len()])).fold(0, usize::saturating_add),
+    }
+}
+
+/// The bytes of a list of strings.
+fn strings(all: &[String]) -> usize {
+    all.iter().map(|s| sum(&[size_of::<String>(), s.len()])).fold(0, usize::saturating_add)
+}
+
+/// The bytes of a string there may be none of.
+fn optional(s: &Option<String>) -> usize {
+    s.as_ref().map_or(0, String::len)
 }

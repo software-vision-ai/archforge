@@ -22,7 +22,8 @@ use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext};
 
 /// The most results kept.
 pub const MAX_ENTRIES: usize = 4;
-/// The most accounted bytes the results kept may hold together (`EffectiveResult::accounted_bytes`).
+/// The most accounted bytes the results kept may hold together, with their scenes
+/// (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`).
 pub const MAX_BYTES: usize = 64 << 20;
 
 /// What a published result holds, counted once as it is published.
@@ -34,7 +35,7 @@ pub struct Counts {
     pub findings: usize,
     /// The sources' contributions.
     pub sources: usize,
-    /// Its accounted bytes, which the cache's ceiling counts.
+    /// Its accounted bytes and its scene's, which the cache's ceiling counts.
     pub bytes: usize,
 }
 
@@ -57,7 +58,7 @@ impl Published {
             relationships: result.relationships.len(),
             findings: result.findings.len(),
             sources: result.provenance.contributions.len(),
-            bytes: result.accounted_bytes(),
+            bytes: result.accounted_bytes().saturating_add(scene.accounted_bytes()),
         };
         Published { result, counts, scene, language }
     }

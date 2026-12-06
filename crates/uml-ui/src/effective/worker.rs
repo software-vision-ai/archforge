@@ -112,14 +112,14 @@ pub type Answer = Result<(EffectiveResult, Scene), Failure>;
 type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 
 /// UML's resolver over the job's copy: the store rebuilt from it within the job's limits, then the
-/// package resolved, both spending one budget that the job's cancel flag stops; then the result's
-/// scene arranged from that store, in the job's language.
+/// package resolved, then the result's scene arranged from that store in the job's language, all
+/// spending one budget that the job's cancel flag stops.
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
     let mut budget = Budget::cancellable(&job.limits, cancel);
     let store = notations.store_from_frozen(&job.frozen, &job.limits, &mut budget)?;
     let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
     i18n::set_language(job.language);
-    let scene = scene(&store, &result, &job.limits, &|word| i18n::tr(word));
+    let scene = scene(&store, &result, &job.limits, &mut budget, &|word| i18n::tr(word))?;
     Ok((result, scene))
 }
 
@@ -218,13 +218,14 @@ impl Worker {
     }
 
     /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
-    /// input time; gives the request's number. The same context while it is pending gives the
-    /// request pending. Any other request pending is dropped, its job cancelled. A result the cache
+    /// input time; gives the request's number. The same context in the same language while it is
+    /// pending gives the request pending. Any other request pending is dropped, its job cancelled. A result the cache
     /// holds in this thread's language answers the request at once and starts no job
     /// ([`Cache::observe`] first drops the working results of another working state). A model past
     /// the snapshot records, or a thread refused, fails the request at once.
     pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
-        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context) {
+        let language = i18n::language();
+        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context && a.language == language) {
             return asked.request;
         }
         self.call_off();
@@ -232,7 +233,6 @@ impl Worker {
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
         let key = Key::new(context.clone(), store);
-        let language = i18n::language();
         if let Some(kept) = self.cache.get(&key).filter(|kept| kept.language == language) {
             self.answered = Some((request, context, Ok(kept)));
             return request;

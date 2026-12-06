@@ -3206,6 +3206,41 @@ fn an_effective_request_pending_is_replaced_never_queued() {
     }
 }
 
+/// The context still pending, asked again in another language, is a new request whose job is in
+/// that language (398-M), not the one pending, whose scene would say the words of the other.
+#[test]
+fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    use std::sync::{Arc, Mutex};
+    let languages = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&languages);
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        seen.lock().unwrap().push(job.language);
+        worker_result(job.context.clone())
+    });
+    let egui = egui::Context::default();
+    let first = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert!(set_language("de"));
+    let again = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    set_language("en");
+    assert_ne!(again, first, "a new request");
+    assert_eq!(w.progress(first), Progress::Unknown, "the one pending in English is dropped");
+    jobs.run_all();
+    assert_eq!(*languages.lock().unwrap(), ["de"], "only the German job ran");
+}
+
+/// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's.
+#[test]
+fn a_published_results_bytes_count_its_scene() {
+    use archforge_uml::effective::scene::Scene;
+    let (result, scene) = worker_result(worker_at(1, 1)).unwrap();
+    let both = result.accounted_bytes() + scene.accounted_bytes();
+    let published = crate::effective::cache::Published::new(result, scene, "en");
+    assert_eq!(published.counts.bytes, both);
+    assert!(Scene::Arranged(Default::default()).accounted_bytes() > 0);
+}
+
 /// The deadline is measured from egui's input time, with no input events: while the request is
 /// pending each frame asks to be repainted by the time it falls due, and at the deadline the
 /// request fails as `DeadlineExceeded`. Asking again is a new request, and retries keep at most one
