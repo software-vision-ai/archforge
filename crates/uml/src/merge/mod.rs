@@ -213,6 +213,9 @@ rules! {
     /// A typed element's type is absent or exists: a reference to a missing type is an integrity error
     /// (the design's rule over TypedElement::type), never an absent type.
     DanglingType => "merge.integrity.dangling-type", "UML 2.5.1 §7.8.22.5";
+    /// One element's results of two packages' merges, met in one effective result as one record,
+    /// point its type at different results: no rule settles which, so its type is unresolved.
+    ConflictingResults => "merge.integrity.conflicting-results", "UML 2.5.1 §12.2.3.3 T4";
 }
 
 /// Checks every merge rule over the merges of `receiving`, its findings going into `evaluation`, in

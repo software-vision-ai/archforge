@@ -581,7 +581,13 @@ T4's rewrites. Each record that is a typed element has `Record::ty`, a `merge::t
 an authored element outside the merges), or `Unresolved` with each source and its own type, shown
 as "Type unresolved", never absent, any type or an invented supertype. A merged result's type is
 C6's; one C6 finds a violation in is `Unresolved` too. A record no merge makes has its authored type,
-where T4 points it among a merge's results (unresolved where it points nowhere yet), else itself. A
+where T4 points it among a merge's results (unresolved where it points nowhere yet), else itself.
+Each record knows the merge contexts that made it (AR-874): the package whose merges made it, or
+none for an authored element as stored. Records of one key join, their names and origins with them,
+and their contexts settle the type whatever order they came in: the merges' contexts settle a record
+an authored one joins; two merges' contexts that give it different types (an alias admitting one
+element's results of two packages' merges under two names) leave it `Unresolved` with each source's
+own type and the finding `merge.integrity.conflicting-results`, never whichever came first. A
 type reference to no element fails the request as `ResolveError::DanglingType` with its findings
 (`merge.integrity.dangling-type`): a record's own, or any of a merge check's once the result holds a
 result of those merges, never an absent type or Not fully verified. The findings of the merges whose
@@ -618,7 +624,9 @@ clauses on package merge (`merge.general.C1`–`C8` and `T1`–`T13`, `merge.pac
 `merge.property`, `merge.association`, `merge.operation`, `merge.enumeration`, `merge.constraint`),
 each with the clause and item it comes from (`Rule::clause`, `UML 2.5.1 §12.2.3.3 C1`), and the
 design's `merge.integrity.dangling-type` (§7.8.22.5): a reference to a type that does not exist,
-never an absent type. A check ends in an `Outcome`: none found in the checked scope, Not fully
+never an absent type, and `merge.integrity.conflicting-results` (§12.2.3.3 T4), which only the
+effective resolver finds: one element's results of two packages' merges, met in one result, typed
+differently. A check ends in an `Outcome`: none found in the checked scope, Not fully
 verified, Refused for a proposed edit or invalid stored model for a stored one (`Checking`). A known
 violation dominates unresolved findings, and a diagnostic decides nothing. `Outcome::status` gives
 the effective result's `Status`: `NoViolations`, `NotFullyVerified`, and `Violations` for both

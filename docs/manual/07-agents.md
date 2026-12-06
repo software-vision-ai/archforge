@@ -997,7 +997,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   holds the result; or `failed`. Ask `uml_package_effective_status` with that `request` until it is
   `ready` or `failed`. Ready, it gives the receiving package's `path`, the result's `status`
   (`noViolations`, `notFullyVerified` or `violations`, from its imports' and merges' findings, a
-  violation over anything unresolved), its `counts` (`elements`, `members`, `relationships`, `findings`,
+  violation over anything unresolved; an element two packages' merges both make, met in one result
+  under two names and given two different types there, has its type unresolved, with the finding
+  `merge.integrity.conflicting-results`), its `counts` (`elements`, `members`, `relationships`, `findings`,
   `sources`) and `pages`, the handles of the first pages of its `members` and `findings`. Failed,
   it gives a `reason`, one word in every language, and a `message`:
   `resourceLimit` (the work would pass one of its caps, and asking again unchanged reaches it

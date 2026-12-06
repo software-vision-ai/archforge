@@ -10,14 +10,17 @@
 //!    of whichever came first.
 //!
 //! A model that breaks one is shrunk, an item at a time, to a smallest model that still breaks it,
-//! and the failure prints that model.
+//! and the failure prints that model. The gate runs 4000 seeds in about two seconds; `SEEDS=n`
+//! runs n. Before each record knew its merge contexts, seed 2160 broke invariant 2:
+//! `an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved` in `effective_merge.rs` is
+//! its shrunk model.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, PropId, Store, Uuid, Value};
+use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, PropId, Store, Universe, Uuid, Value};
 use archforge_uml::effective::{EffectiveResult, End, Inspected, LocalKey, ResultContext, resolve};
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::merge::transformations::Target;
@@ -156,9 +159,13 @@ fn class_id(c: usize) -> Uuid {
     id(10 + c)
 }
 
+/// The universe of the core, the diagrams and UML, made once for every model.
+static UNIVERSE: LazyLock<Arc<Universe>> =
+    LazyLock::new(|| archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap());
+
 /// An empty store of the core, the diagrams and UML.
 fn store() -> Store {
-    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let universe = Arc::clone(&UNIVERSE);
     let slabs = CompositeSlabs::new()
         .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
         .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
@@ -411,7 +418,7 @@ fn shrink(spec: Spec, broke: &Broken) -> (Spec, Broken) {
 /// The models of the seeds the gate runs, each resolved at every package, keep every invariant.
 #[test]
 fn generated_models_keep_the_invariants() {
-    let seeds: u64 = std::env::var("SEEDS").map_or(1500, |s| s.parse().unwrap());
+    let seeds: u64 = std::env::var("SEEDS").map_or(4000, |s| s.parse().unwrap());
     for seed in 0..seeds {
         let spec = generate(seed);
         if let Some(broke) = broken(&spec) {

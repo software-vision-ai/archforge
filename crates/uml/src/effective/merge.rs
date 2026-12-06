@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
 
+use super::resolve::package_path;
 use super::{EffectiveResult, Inspected, Keys, ResolveError};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::Budget;
@@ -94,14 +95,40 @@ impl Checked {
         if !typed(store, result.metatype) {
             return Ok(None);
         }
-        let mut alternatives = Vec::new();
-        for &source in result.receiving.iter().chain(&result.merged) {
-            budget.tick(1)?;
-            let element = store.by_uuid(source).ok_or(ResolveError::Unknown(source))?;
-            alternatives.push((source, store.get(element, typed_element::TYPE)?.as_ref().map(|ty| store.uuid(ty)).transpose()?));
-        }
-        Ok(Some(ResultType::Unresolved(alternatives.into())))
+        unsettled(store, result.receiving.iter().chain(&result.merged).copied(), budget).map(Some)
     }
+}
+
+/// The type no rule settles of a result of `sources`: unresolved with each source and its own
+/// type, a unit of `budget` each source read.
+pub(super) fn unsettled(store: &Store, sources: impl Iterator<Item = Uuid>, budget: &mut Budget<'_>) -> Result<ResultType, ResolveError> {
+    let mut alternatives = Vec::new();
+    for source in sources {
+        budget.tick(1)?;
+        let element = store.by_uuid(source).ok_or(ResolveError::Unknown(source))?;
+        alternatives.push((source, store.get(element, typed_element::TYPE)?.as_ref().map(|ty| store.uuid(ty)).transpose()?));
+    }
+    Ok(ResultType::Unresolved(alternatives.into()))
+}
+
+/// The finding `merge.integrity.conflicting-results` about a record of `sources` that the merges
+/// of `packages` give different types (AR-874): its sources, then those packages, each at its
+/// display path read on `budget`, at `inspected`. No rule settles the record's type, so it is
+/// unresolved.
+pub(super) fn conflicting(
+    store: &Store,
+    (sources, packages): (&[Uuid], &[Uuid]),
+    inspected: &Inspected,
+    budget: &mut Budget<'_>,
+) -> Result<Finding, ResolveError> {
+    let subjects: Box<[Uuid]> = sources.iter().chain(packages).copied().collect();
+    let mut paths = Vec::new();
+    for &subject in &subjects {
+        let element = store.by_uuid(subject).ok_or(ResolveError::Unknown(subject))?;
+        paths.push(package_path(store, element, budget)?);
+    }
+    let status = FindingStatus::Unresolved;
+    Ok(Finding { rule: Rule::ConflictingResults.id(), status, subjects, paths: paths.into(), inspected: inspected.clone() })
 }
 
 /// The type of the record of `element`, `uuid` of the metaclass `class` at the display path `path`,

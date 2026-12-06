@@ -32,6 +32,10 @@
 //! resolving, since the relationships read are never what a record nests, and one whose live end
 //! is at no one record, or with an end of no type, left out, failing nothing; an imported
 //! association class with a dangling end type, held as an element whatever its ends, failing.
+//!
+//! Merge contexts (AR-874): one element's results of two packages' merges that an alias admits in
+//! one result, one record under both names whose conflicting type is unresolved with a finding, in
+//! either order, the generator's shrunk model among them.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -1415,5 +1419,77 @@ fn an_imported_association_class_with_a_dangling_end_type_fails() {
             inspected: at(n).inspected,
         };
         assert_eq!(resolve(&st, &at(n), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))), "package {n}");
+    }
+}
+
+/// The generator's model (AR-874, seed 2160, shrunk): R (1) merges P (2) by 30 and owns B (10),
+/// whose attribute next (12) is of R's Owner (11). S (5) merges R by 53, owns an Owner (18) of its
+/// own, and element-imports R's B as Other (51). S holds B as its own merges' copy, whose next is
+/// of S's Owner result, and as R's result, whose next is of R's Owner: one key, two merge contexts.
+/// S holds one record of B under both names, and next is unresolved with its own type and a
+/// finding naming it and both packages, never the type of whichever context came first.
+#[test]
+fn an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved() {
+    let mut st = store();
+    let [r, s] = [(1, "R"), (5, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let p = element(&mut st, PACKAGE, 2, "P", None);
+    let b = class_in(&mut st, 10, "B", r, &[]);
+    let owner = class_in(&mut st, 11, "Owner", r, &[]);
+    class_in(&mut st, 18, "Owner", s, &[]);
+    let next = element(&mut st, PROPERTY, 12, "next", Some((b, class::OWNED_ATTRIBUTE)));
+    st.set(next, typed_element::TYPE, Value::Ref(owner)).unwrap();
+    merge(&mut st, 30, r, p);
+    merge(&mut st, 53, s, r);
+    let other = element_import(&mut st, 51, s, b);
+    st.set(other, element_import::ALIAS, Value::str("Other")).unwrap();
+    let in_r = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(11)]));
+    assert_eq!(type_of(&of(&st, 1), &[12]), Some(ResultType::Resolved(Target::Result(in_r))), "R's own result");
+    let result = of(&st, 5);
+    let bs: Vec<_> = result.elements.iter().filter(|e| e.key.sources() == [id(10)]).map(|e| e.names.join("/")).collect();
+    assert_eq!(bs, ["B/Other"]);
+    assert_eq!(type_of(&result, &[12]), Some(unresolved(&[(12, 11)])));
+    let conflict = result.findings.iter().find(|f| f.rule == "merge.integrity.conflicting-results").expect("a conflict finding");
+    assert_eq!((&*conflict.subjects, conflict.status), (&[id(12), id(1), id(5)][..], FindingStatus::Unresolved));
+    assert_eq!(&*conflict.paths, &["R::B::next".into(), "R".into(), "S".into()][..]);
+    assert_eq!(result.header.status, Status::NotFullyVerified);
+}
+
+/// The reviewer's model (AR-874, "Alias Coalescing"): R (1) merges P (2) by 30 and owns Owner (41),
+/// whose attribute value (42) is of R's Amount. S (5) merges R by 53 and owns an Amount (18) of its
+/// own, so S's merges make Owner a result whose value is of S's Amount result. Q (4) imports S (52)
+/// and element-imports R's Owner as Other (51): the two names tell the two copies apart, so Q
+/// admits both, and both have Owner's key. Q holds them as one record under both names, and value,
+/// whose two copies have different types, is unresolved with its source's type, in either order of
+/// Q's imports, never whichever copy came first.
+#[test]
+fn two_merges_copies_an_alias_admits_join_with_their_conflicting_type_unresolved() {
+    for alias_first in [true, false] {
+        let mut st = typed(&[]);
+        let (r, r_amount) = (obj(&st, 1), obj(&st, 15));
+        let owner = class_in(&mut st, 41, "Owner", r, &[]);
+        let value = element(&mut st, PROPERTY, 42, "value", Some((owner, class::OWNED_ATTRIBUTE)));
+        st.set(value, typed_element::TYPE, Value::Ref(r_amount)).unwrap();
+        let [q, s] = [(4, "Q"), (5, "S")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+        class_in(&mut st, 18, "Amount", s, &[]);
+        merge(&mut st, 53, s, r);
+        let (first, second) = if alias_first { (51, 52) } else { (52, 51) };
+        for n in [first, second] {
+            if n == 51 {
+                let other = element_import(&mut st, 51, q, owner);
+                st.set(other, element_import::ALIAS, Value::str("Other")).unwrap();
+            } else {
+                import(&mut st, 52, q, s);
+            }
+        }
+        let in_r = Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]));
+        assert_eq!(type_of(&of(&st, 1), &[42]), Some(ResultType::Resolved(Target::Result(in_r))), "R's own result");
+        let Some(ResultType::Resolved(Target::Result(in_s))) = type_of(&of(&st, 5), &[42]) else { panic!("value has S's Amount result") };
+        assert!(in_s.sources().contains(&id(18)), "S's Amount result: {in_s:?}");
+        let q = of(&st, 4);
+        let owners: Vec<_> = q.elements.iter().filter(|e| e.key.sources() == [id(41)]).map(|e| e.names.join("/")).collect();
+        assert_eq!(owners, ["Other/Owner"]);
+        assert_eq!(type_of(&q, &[42]), Some(unresolved(&[(42, 15)])), "alias first: {alias_first}");
+        let conflicts: Vec<_> = q.findings.iter().filter(|f| f.rule == "merge.integrity.conflicting-results").map(|f| f.subjects.to_vec()).collect();
+        assert_eq!(conflicts, [vec![id(42), id(1), id(5)]]);
     }
 }

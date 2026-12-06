@@ -38,7 +38,13 @@
 //! itself, whose element import reaches that result at the package (398-E1b). A root record is
 //! carried by the import edges it comes by and the edges of the merges that make it, one list of
 //! those shared by every result of one package's merges, so its pages and its members' follow just
-//! those. A result met twice, imported and merged, is one record with both origins.
+//! those. A result met twice, imported and merged, is one record with both origins and names.
+//!
+//! Each record knows its merge contexts (AR-874), the packages whose merges made it, or none for an
+//! authored element as stored, and they settle its type and path whatever order they came in: the
+//! merges' contexts settle a record an authored element's joins; two of them that type it
+//! differently, an alias admitting one element's results of two packages' merges, leave it
+//! unresolved, with the finding `merge.integrity.conflicting-results`.
 //!
 //! Each package whose merges the walk reads has every merge rule checked over them (398-E2,
 //! [`super::merge`]). Each record that is a typed element has its type: a merged result's as the
@@ -67,7 +73,7 @@ use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
-use super::merge::{Checked, authored, checked, conclude};
+use super::merge::{Checked, authored, checked, conclude, conflicting, unsettled};
 use super::{
     Carriers, Completeness, Contribution, EffectiveResult, Header, Keys, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
     SourceRef, Status,
@@ -79,6 +85,7 @@ use crate::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::merge::contributions::Contributions;
 use crate::merge::matching::MatchingError;
+use crate::merge::types::ResultType;
 use crate::{CLASS, NAMESPACE, PACKAGE, RELATIONSHIP, association, named_element, namespace, package};
 
 /// Why a package's scope could not be resolved: the context names no package of the store, the
@@ -167,11 +174,12 @@ struct Holder {
     entry: Arc<Entry>,
 }
 
-/// The merges one package receives: their contribution graph, their rules checked, each authored
-/// source's result by its place in the graph, the places of their edges in the result's routes once
-/// a merged result needs them, one list its results' carriers share,
-/// the results recorded, and the holder of each recorded result whose members are the result's too.
+/// The merges one package receives: that package's UUID, their contribution graph, their rules
+/// checked, each authored source's result by its place in the graph, the places of their edges in
+/// the result's routes once a merged result needs them, one list its results' carriers share, the
+/// results recorded, and the holder of each recorded result whose members are the result's too.
 struct Merges {
+    package: Uuid,
     graph: Contributions,
     checked: Checked,
     at: BTreeMap<Uuid, usize>,
@@ -181,9 +189,9 @@ struct Merges {
 }
 
 /// A result being resolved over `store` for `ctx` under `limits`: its records so far, the table
-/// every key it holds is made in, the namespaces still to be entered, the merges of each package read (none for one that receives
-/// none), each route edge's place by its relationship, the carrying edges of each root record and
-/// each record's place by its key.
+/// every key it holds is made in, the namespaces still to be entered, the merges of each package
+/// read (none for one that receives none), each route edge's place by its relationship, the
+/// carrying edges of each root record and each record by its key, with its merge contexts.
 struct Build<'a> {
     store: &'a Store,
     ctx: &'a ResultContext,
@@ -195,7 +203,23 @@ struct Build<'a> {
     of_package: BTreeMap<Uuid, Option<usize>>,
     edges: BTreeMap<Uuid, usize>,
     carriers: BTreeMap<Arc<LocalKey>, (BTreeSet<usize>, Vec<Arc<[usize]>>)>,
-    records: BTreeMap<Arc<LocalKey>, (usize, bool)>,
+    records: BTreeMap<Arc<LocalKey>, Joined>,
+}
+
+/// The merges that made a record, its merge context (AR-874): none, for an authored element as the
+/// store holds it, or those of one package, by its UUID. Two contexts can make records of one key:
+/// the results of one element by two packages' merges, or a result of merges and the element itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Context {
+    Authored,
+    Merges(Uuid),
+}
+
+/// A record of the result: its place in its list, and the type and display path each merge context
+/// that made a record of its key gives it, which settle its own ([`Build::record`]).
+struct Joined {
+    at: usize,
+    contexts: BTreeMap<Context, (Option<ResultType>, Box<str>)>,
 }
 
 /// The package `ctx` names, resolved over `store` at `ctx`'s revision: its own elements, the
@@ -274,7 +298,7 @@ impl Build<'_> {
     /// authored type ([`authored`]) and one contribution for each import its holder's records enter
     /// by and end of its routes, one with no route for the package's own, a unit of `budget` each,
     /// entered when it is a namespace. Held in a result of merges, as a member they copy is, it is
-    /// part of that result.
+    /// part of that result, made in their context.
     fn add(
         &mut self,
         holder: &Holder,
@@ -292,8 +316,9 @@ impl Build<'_> {
         let shown = shown(store, element)?;
         let (own, path): (Box<str>, Box<str>) = (format!("{}::{shown}", holder.path).into(), format!("{}::{shown}", holder.from).into());
         let entry = &holder.entry;
-        let within = entry.merges.as_ref().and_then(|&(m, _)| self.merges.get(m)).map(|merges| &merges.checked);
-        let (ty, inside) = (authored(store, (uuid, element, class), (&path, &self.ctx.inspected), within)?, within.is_some());
+        let within = entry.merges.as_ref().and_then(|&(m, _)| self.merges.get(m));
+        let ty = authored(store, (uuid, element, class), (&path, &self.ctx.inspected), within.map(|merges| &merges.checked))?;
+        let context = within.map_or(Context::Authored, |merges| Context::Merges(merges.package));
         for &(route, package) in entry.sources.iter() {
             budget.tick(1)?;
             let source = SourceRef { source: uuid, package, inspected: self.ctx.inspected.clone(), route, path: path.clone() };
@@ -302,7 +327,7 @@ impl Build<'_> {
         if holder.key.is_none() && !entry.carrying.is_empty() {
             self.carry(&key, &entry.carrying, None, budget)?;
         }
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, inside);
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins: entry.origins, ty }, context, budget)?;
         if role != Role::Member {
             self.enter(holder, Holder { element, class, key: Some(key), path: own, from: path, level: 0, entry: Arc::clone(entry) })?;
         }
@@ -322,27 +347,42 @@ impl Build<'_> {
         Ok(Some(next))
     }
 
-    /// Adds `record` as a member or an element by `role`, `made` when it is part of a result of
-    /// merges (made or copied by them), or,
-    /// when the result holds a record under its key already, as an element both imported and merged
-    /// does, joins its origins to that one. A joined record one of them is a result of merges is that
-    /// result, even one of the receiving package's own element alone, so it has the merges' type,
-    /// whichever came first.
-    fn record(&mut self, role: Role, record: Record, made: bool) {
+    /// Adds `record`, made in `context`, as a member or an element by `role`, or, when the result
+    /// holds a record under its key already, as an element both imported and merged does, joins it
+    /// to that one: their names and origins join, and the contexts that made them settle its type
+    /// and path ([`settled`]), whatever order they came in. Merges make a result of the authored
+    /// elements they read, so their contexts settle a record an authored one joins. Two of them
+    /// that give it different types conflict: no rule settles its type, which is unresolved with
+    /// each source's own ([`unsettled`]), and the finding `merge.integrity.conflicting-results`
+    /// names its sources and those packages, read on `budget`.
+    fn record(&mut self, role: Role, record: Record, context: Context, budget: &mut Budget<'_>) -> Result<(), ResolveError> {
         let list = if role == Role::Member { &mut self.result.members } else { &mut self.result.elements };
-        match self.records.get_mut(&record.key).and_then(|(at, by)| Some((list.get_mut(*at)?, by))) {
-            Some((held, by)) => {
-                if made && !*by {
-                    (held.ty, *by) = (record.ty, true);
-                }
-                let (to, from) = (&mut held.origins, record.origins);
-                (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);
-            }
-            None => {
-                self.records.insert(Arc::clone(&record.key), (list.len(), made));
-                list.push(record);
-            }
+        let Some(joined) = self.records.get_mut(&record.key) else {
+            let contexts = BTreeMap::from([(context, (record.ty.clone(), record.path.clone()))]);
+            self.records.insert(Arc::clone(&record.key), Joined { at: list.len(), contexts });
+            list.push(record);
+            return Ok(());
+        };
+        let Some(held) = list.get_mut(joined.at) else { return Ok(()) };
+        let conflicted = settled(&joined.contexts).0.len() > 1;
+        joined.contexts.entry(context).or_insert((record.ty, record.path));
+        let names: BTreeSet<Box<str>> = held.names.iter().chain(&record.names).cloned().collect();
+        held.names = names.into_iter().collect();
+        let (to, from) = (&mut held.origins, record.origins);
+        (to.local, to.imported, to.merged) = (to.local || from.local, to.imported || from.imported, to.merged || from.merged);
+        let (types, path) = settled(&joined.contexts);
+        held.path = path;
+        if let [ty] = types.as_slice() {
+            held.ty = (*ty).clone();
+        } else if !conflicted {
+            let packages = joined.contexts.keys().filter_map(|c| if let Context::Merges(p) = c { Some(*p) } else { None });
+            let packages: Vec<Uuid> = packages.collect();
+            let sources = record.key.sources();
+            held.ty = Some(unsettled(self.store, sources.iter().copied(), budget)?);
+            let finding = conflicting(self.store, (sources, &packages), &self.ctx.inspected, budget)?;
+            self.result.findings.push(finding);
         }
+        Ok(())
     }
 
     /// The merges `package` receives, by their place in the build, read and checked once on the
@@ -357,7 +397,7 @@ impl Build<'_> {
             for (index, (found, key)) in graph.matched.iter().zip(&graph.keys).enumerate() {
                 at.extend(key.iter().flat_map(|_| found.receiving.iter().chain(&found.merged)).map(|&source| (source, index)));
             }
-            self.merges.push(Merges { graph, checked, at, edges: None, done: BTreeSet::new(), open: BTreeMap::new() });
+            self.merges.push(Merges { package: uuid, graph, checked, at, edges: None, done: BTreeSet::new(), open: BTreeMap::new() });
             self.merges.len().saturating_sub(1)
         });
         self.of_package.insert(uuid, found);
@@ -454,7 +494,8 @@ impl Build<'_> {
         }
         let origins = Origins { local: entry.origins.local && own, imported: entry.origins.imported, merged };
         let role = role(store, holder.class, class);
-        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins, ty }, true);
+        let context = self.merges.get(m).map_or(Context::Authored, |merges| Context::Merges(merges.package));
+        self.record(role, Record { key: Arc::clone(&key), names, path: holder.path.clone(), origins, ty }, context, budget)?;
         let Some(element) = first.and_then(|first| store.by_uuid(first)).filter(|_| role != Role::Member) else { return Ok(()) };
         let from = mine.iter().find(|s| Some(s.source) == first).map_or_else(|| holder.from.clone(), |s| s.path.clone());
         let origins = Origins { local: entry.origins.local && first_own, imported: entry.origins.imported, merged: !first_own };
@@ -507,7 +548,7 @@ impl Build<'_> {
         if !found.unresolved.is_empty() {
             return Err(ResolveError::UnresolvedNamespaceResolution(found.unresolved));
         }
-        self.result.findings = of_members(store, &self.ctx.inspected, package, &found, budget)?;
+        self.result.findings.extend(of_members(store, &self.ctx.inspected, package, &found, budget)?);
         let imported = Origins { imported: true, ..Origins::default() };
         for (key, reach) in &reached {
             let identity = &key.0;
@@ -552,6 +593,22 @@ impl Build<'_> {
         }
         Ok(())
     }
+}
+
+/// The types and display path the merge contexts `contexts` of one record settle: those of its
+/// contexts of merges, each type once, or, when merges made none of them, of its authored one; and
+/// the path of the lowest of those contexts.
+fn settled(contexts: &BTreeMap<Context, (Option<ResultType>, Box<str>)>) -> (Vec<&Option<ResultType>>, Box<str>) {
+    let merged: Vec<_> = contexts.iter().filter(|(c, _)| **c != Context::Authored).map(|(_, made)| made).collect();
+    let settling = if merged.is_empty() { contexts.values().collect() } else { merged };
+    let path = settling.first().map_or_else(Box::default, |(_, path)| path.clone());
+    let mut types: Vec<&Option<ResultType>> = Vec::new();
+    for (ty, _) in settling {
+        if !types.contains(&ty) {
+            types.push(ty);
+        }
+    }
+    (types, path)
 }
 
 /// The elements `holder` owns, with their UUIDs and metaclasses, in UUID order, one unit each read:
