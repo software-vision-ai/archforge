@@ -6,9 +6,10 @@
 //! command runs. More cards or lines than one view draws ([`Limits::canvas_cards`],
 //! [`Limits::canvas_lines`]) give no scene but their counts, [`Scene::CanvasLimit`]; the result
 //! itself stays whole, its members and findings paged; the cards and lines are counted before any
-//! is rendered ([`Plan`]). Rendering spends the request's budget as it builds each card, member and
-//! line, and arranging as it visits each card and line, so a cancelled request stops within
-//! [`crate::limits::CANCEL_EVERY`] units of either.
+//! is rendered ([`Plan`]). Planning, rendering and placing read the store only through the request's
+//! [`Reader`] and spend its budget for each item they visit or build, and arranging as it visits
+//! each card and line, so a cancelled request stops within [`crate::limits::CANCEL_EVERY`] units of
+//! any of them.
 
 use std::collections::HashMap;
 
@@ -17,6 +18,7 @@ use archforge_diagram::arrange::arrange_until;
 use archforge_diagram::figure::{Card, Line, Row, Text};
 use archforge_mof::Store;
 
+use super::read::Reader;
 use super::render::{CardMap, Plan, Rendered, Shown, has_kind};
 use super::{EffectiveResult, End, LocalKey, sum};
 use crate::findings::Finding;
@@ -63,39 +65,45 @@ pub fn scene(
     said: &dyn Fn(&'static str) -> String,
 ) -> Result<Scene, Stopped> {
     let units = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    let plan = Plan::new(store, result, budget, said)?;
+    let read = &mut Reader::new(store, budget);
+    let plan = Plan::new(read, result, said)?;
     let (cards, lines) = (plan.cards(), plan.lines());
     let past = |resource, n: usize| limits.check(resource, units(n)).is_err();
     if past(Resource::CanvasCards, cards) || past(Resource::CanvasLines, lines) {
         return Ok(Scene::CanvasLimit { cards, lines });
     }
-    let rendered = plan.render(budget)?;
-    let at: HashMap<&LocalKey, usize> = rendered.map.cards.iter().enumerate().map(|(i, c)| (&*c.card.key.local, i)).collect();
-    let relationships: HashMap<&LocalKey, &[End]> = result.relationships.iter().map(|r| (&*r.key, &*r.ends)).collect();
+    let rendered = plan.render(read)?;
+    // Each table entry, line end and size below spends a unit, as the render's own do.
+    let mut at: HashMap<&LocalKey, usize> = HashMap::new();
+    for (i, c) in rendered.map.cards.iter().enumerate() {
+        read.spend(1)?;
+        at.insert(&*c.card.key.local, i);
+    }
+    let mut relationships: HashMap<&LocalKey, &[End]> = HashMap::new();
+    for r in &result.relationships {
+        read.spend(1)?;
+        relationships.insert(&*r.key, &*r.ends);
+    }
     let card = |end: Option<&End>| match end? {
         End::Result(key) => at.get(&**key).copied(),
         End::Outside(_) => None,
     };
-    let ends: Vec<Option<(usize, usize)>> = rendered
-        .map
-        .lines
-        .iter()
-        .map(|line| relationships.get(&*line.key.local).and_then(|ends| card(ends.first()).zip(card(ends.last()))))
-        .collect();
-    let sizes: Vec<(f64, f64)> = rendered
-        .cards
-        .iter()
-        .zip(&rendered.map.cards)
-        .map(|(card, map)| {
-            let key = &map.card.key.local;
-            let (width, height) = UmlNotation.default_size(if has_kind(key) { key.metatype() } else { CLASS });
-            (width, height.max(f64::from(card.height())))
-        })
-        .collect();
+    let mut ends: Vec<Option<(usize, usize)>> = Vec::with_capacity(rendered.map.lines.len());
+    for line in &rendered.map.lines {
+        read.spend(1)?;
+        ends.push(relationships.get(&*line.key.local).and_then(|ends| card(ends.first()).zip(card(ends.last()))));
+    }
+    let mut sizes: Vec<(f64, f64)> = Vec::with_capacity(rendered.cards.len());
+    for (card, map) in rendered.cards.iter().zip(&rendered.map.cards) {
+        read.spend(1)?;
+        let key = &map.card.key.local;
+        let (width, height) = UmlNotation.default_size(if has_kind(key) { key.metatype() } else { CLASS });
+        sizes.push((width, height.max(f64::from(card.height()))));
+    }
     // Arranging spends as it goes: a cancel or the work cap stops it where it is.
     let mut stopped = Ok(());
     let places = arrange_until(&sizes, &ends.iter().flatten().copied().collect::<Vec<_>>(), |work| {
-        stopped = budget.tick(units(work));
+        stopped = read.spend(work);
         stopped.is_err()
     });
     stopped?;

@@ -9,7 +9,9 @@
 //! part of reaching that element and spends nothing more. Work that is no read, each contribution,
 //! route edge, carrier edge and finding the result records, spends a unit each (`Reader::spend`).
 //! The import and merge passes the resolver calls read the store and spend from the same budget by
-//! their own rules (`Reader::lend`).
+//! their own rules (`Reader::lend`). The renderer and the scene read through it too (398-M): what a
+//! card, a row or a line reads of its authored source spends a unit (`Reader::values`), and each
+//! entry, card, row and line they build a unit more.
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid, Value};
 
@@ -74,7 +76,7 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     }
 
     /// The element `uuid` names, a unit.
-    pub(super) fn by_uuid(&mut self, uuid: Uuid) -> Result<Option<Obj>, ResolveError> {
+    pub(super) fn by_uuid(&mut self, uuid: Uuid) -> Result<Option<Obj>, Stopped> {
         self.reach(1)?;
         Ok(self.store.by_uuid(uuid))
     }
@@ -85,6 +87,18 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
         let found = self.store.get(obj, prop)?.as_ref();
         self.reach(usize::from(found.is_some()))?;
         Ok(found)
+    }
+
+    /// What `values` makes of `element`'s own values and the elements they name (its type, its
+    /// ends, the stereotypes applied to it), a unit: how a card, a row or a line reads its source.
+    pub(super) fn values<T>(&mut self, element: Obj, values: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
+        self.reach(1)?;
+        Ok(values(self.store, element))
+    }
+
+    /// The name of the metaclass `class`, as UML names it.
+    pub(super) fn metaclass_name(&self, class: ClassId) -> String {
+        self.store.universe().class(class).map(|c| c.name.to_string()).unwrap_or_default()
     }
 
     /// The metaclass of `obj`.

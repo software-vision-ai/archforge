@@ -9,10 +9,11 @@
 use std::collections::HashMap;
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::effective::render::render;
+use archforge_uml::effective::Reader;
+use archforge_uml::effective::render::{Plan, render};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
-use archforge_uml::limits::{Budget, Limits, Stopped};
+use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::{
     ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, association, class, dependency, named_element, package,
     packageable_element, typed_element,
@@ -219,9 +220,9 @@ fn a_budget_that_runs_out_while_the_cards_are_arranged_stops_the_scene() {
     }
 }
 
-/// Rendering is the request's work: each relationship it reads and each card, member and line it
-/// builds spends a unit of the budget, so a cancelled request stops while its cards are built and a
-/// capped one refuses there.
+/// Rendering is the request's work: each entry of the tables it builds, each relationship and end
+/// it considers, each card, member and line it builds and each source it reads spends a unit of the
+/// budget, so a cancelled request stops while its cards are built and a capped one refuses there.
 #[test]
 fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
     let st = many(300, 2, 10, false);
@@ -229,7 +230,15 @@ fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
     let mut budget = Budget::new();
     let rendered = render(&st, &result, &mut budget, &said).unwrap();
     assert_eq!((rendered.cards.len(), rendered.lines.len()), (300, 10));
-    assert_eq!(budget.spent(), 10 + 300 + 600 + 10, "a unit per relationship read, card, member and line");
+    let records = 300 + 600 + 10;
+    assert_eq!(result.provenance.contributions.len(), records, "a contribution per record");
+    // Planning: a unit per contribution, per relationship and each of its two ends, and per read of
+    // a relationship's source and of whether it draws a line.
+    let planning = records + 10 * 3 + 10 * 2;
+    // Rendering: a unit per member and element tabled; a card or a row built, its source found and
+    // read, three each; a line read and built, two.
+    let rendering = 600 + 300 + 300 * 3 + 600 * 3 + 10 * 2;
+    assert_eq!(budget.spent(), u64::try_from(planning + rendering).unwrap());
     let cancel = AtomicBool::new(true);
     assert_eq!(render(&st, &result, &mut Budget::cancellable(&Limits::DESIGN, &cancel), &said), Err(Stopped::Cancelled));
     let (capped, open) = (Limits { work: 500, ..Limits::DESIGN }, AtomicBool::new(false));
@@ -239,7 +248,7 @@ fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
 
 /// A result past a canvas cap is refused before any card is built: the counts are the cards and
 /// lines a full render gives, an n-ary association a card and each dependency a line, and the
-/// refusal spends a small part of what rendering them does.
+/// refusal spends what planning does, no more, a small part of what rendering them does.
 #[test]
 fn a_scene_past_a_canvas_cap_is_counted_before_it_is_rendered() {
     let st = many(300, 8, 30, true);
@@ -247,10 +256,13 @@ fn a_scene_past_a_canvas_cap_is_counted_before_it_is_rendered() {
     let mut full = Budget::new();
     let rendered = render(&st, &result, &mut full, &said).unwrap();
     assert_eq!((rendered.cards.len(), rendered.lines.len()), (301, 30), "the counts a full render gives");
+    let mut planning = Budget::new();
+    Plan::new(&mut Reader::new(&st, &mut planning), &result, &said).unwrap();
+    assert!(planning.spent() * 4 < full.spent(), "planned for {} units, rendered for {}", planning.spent(), full.spent());
     for past in [Limits { canvas_cards: 300, ..Limits::DESIGN }, Limits { canvas_lines: 29, ..Limits::DESIGN }] {
         let mut budget = Budget::new();
         assert_eq!(scene(&st, &result, &past, &mut budget, &said), Ok(Scene::CanvasLimit { cards: 301, lines: 30 }), "{past:?}");
-        assert!(budget.spent() * 10 < full.spent(), "refused for {} units, rendered for {}", budget.spent(), full.spent());
+        assert_eq!(budget.spent(), planning.spent(), "refused for what planning spends");
     }
 }
 
@@ -292,4 +304,49 @@ fn a_scenes_bytes_count_its_cards_strings() {
     let (short, long) = (bytes("A"), bytes(&"A".repeat(10_001)));
     assert!(long >= short + 10_000, "{short} then {long}");
     assert!(Scene::CanvasLimit { cards: 1, lines: 0 }.accounted_bytes() < short, "no cards, no bytes for them");
+}
+
+/// Planning reads the whole result before the canvas caps are checked, and pays for it: a work cap
+/// that lands inside planning, on a result of many members past the card cap, stops the request at
+/// the work limit rather than giving the counts.
+#[test]
+fn a_work_cap_inside_planning_stops_the_scene_before_its_canvas_cap_is_checked() {
+    let st = many(300, 8, 0, false);
+    let result = of(&st);
+    let (capped, open) = (Limits { canvas_cards: 1, work: 1000, ..Limits::DESIGN }, AtomicBool::new(false));
+    match scene(&st, &result, &capped, &mut Budget::cancellable(&capped, &open), &said) {
+        Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+        other => panic!("planning 2,700 records within 1,000 units: {other:?}"),
+    }
+}
+
+/// Every unit a scene or a render spends is metered as it goes: a budget of exactly what one spent
+/// gives it again, and one unit less stops at the work limit, whether the scene is arranged or
+/// refused at a canvas cap.
+#[test]
+fn a_scene_runs_on_exactly_the_work_it_spends_and_one_unit_less_stops_it() {
+    let refused = Limits { canvas_cards: 2, ..Limits::DESIGN };
+    let open = AtomicBool::new(false);
+    let at = |limits: &Limits, work: u64| Limits { work, ..*limits };
+    for st in [model(false), many(40, 3, 12, true)] {
+        let result = of(&st);
+        for limits in [Limits::DESIGN, refused] {
+            let mut spending = Budget::new();
+            let whole = scene(&st, &result, &limits, &mut spending, &said);
+            let spent = spending.spent();
+            let exact = at(&limits, spent);
+            assert_eq!(scene(&st, &result, &exact, &mut Budget::cancellable(&exact, &open), &said), whole, "within {spent}");
+            let short = at(&limits, spent - 1);
+            match scene(&st, &result, &short, &mut Budget::cancellable(&short, &open), &said) {
+                Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+                other => panic!("one unit short of {spent}: {other:?}"),
+            }
+        }
+        let mut spending = Budget::new();
+        let whole = render(&st, &result, &mut spending, &said);
+        let spent = spending.spent();
+        let (exact, short) = (at(&Limits::DESIGN, spent), at(&Limits::DESIGN, spent - 1));
+        assert_eq!(render(&st, &result, &mut Budget::cancellable(&exact, &open), &said), whole, "rendered within {spent}");
+        assert!(matches!(render(&st, &result, &mut Budget::cancellable(&short, &open), &said), Err(Stopped::Limit(_))), "{spent} - 1");
+    }
 }
