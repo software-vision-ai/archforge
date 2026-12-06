@@ -26,11 +26,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
+use archforge_mof::{ClassId, Obj, Uuid};
 
-use super::{EffectiveResult, Inspected, ResolveError};
+use super::read::Reader;
+use super::resolve::package_path;
+use super::{EffectiveResult, Inspected, Keys, ResolveError};
 use crate::findings::{Finding, FindingStatus};
-use crate::limits::Budget;
 use crate::merge::contributions::{Contributions, receives};
 use crate::merge::matching::{Matched, MatchingError};
 use crate::merge::transformations::Target;
@@ -49,20 +50,24 @@ pub(super) struct Checked {
     dangling: Box<[Finding]>,
 }
 
-/// The contribution graph of the merges `package` receives, with every merge rule checked over
-/// them, read at `inspected` on `budget`: none for an element that is no package, or a package
+/// The contribution graph of the merges `package` receives, its keys made in `keys`, with every
+/// merge rule checked over them, read at `inspected` on the request's budget, which the check
+/// spends by its own rules (`Reader::lend`): none for an element that is no package, or a package
 /// that merges nothing.
 pub(super) fn checked(
-    store: &Store,
+    read: &mut Reader<'_, '_, '_>,
     package: Obj,
-    inspected: &Inspected,
-    budget: &mut Budget<'_>,
+    (inspected, keys): (&Inspected, &mut Keys),
 ) -> Result<Option<(Contributions, Checked)>, ResolveError> {
+    let (store, budget) = read.lend();
     if !receives(store, package)? {
         return Ok(None);
     }
     let mut evaluation = Evaluation::new(Checking::StoredModel, inspected.clone(), budget);
-    let (transformed, types) = check(store, package, &mut evaluation)?;
+    std::mem::swap(evaluation.keys(), keys);
+    let found = check(store, package, &mut evaluation);
+    std::mem::swap(evaluation.keys(), keys);
+    let (transformed, types) = found?;
     let findings = evaluation.finish().map_err(MatchingError::from)?.findings;
     let dangling = findings.iter().filter(|f| f.rule == Rule::DanglingType.id()).cloned().collect();
     Ok(Some((transformed.contributions, Checked { types, rewrites: transformed.rewrites, findings, dangling })))
@@ -77,28 +82,45 @@ impl Checked {
 
     /// The type of `result`, the merges' result at `at`, read once they hold no dangling type
     /// ([`Checked::dangling`]): C6's, or for a typed result C6 gives none, unresolved with each
-    /// source, receiving first, and its type, a unit of `budget` each source read. None for a
-    /// result that is no typed element.
-    pub(super) fn type_at(
-        &self,
-        store: &Store,
-        (at, result): (usize, &Matched),
-        budget: &mut Budget<'_>,
-    ) -> Result<Option<ResultType>, ResolveError> {
+    /// source, receiving first, and its type. None for a result that is no typed element.
+    pub(super) fn type_at(&self, read: &mut Reader<'_, '_, '_>, (at, result): (usize, &Matched)) -> Result<Option<ResultType>, ResolveError> {
         if let Some(ty) = self.types.get(at).cloned().flatten() {
             return Ok(Some(ty));
         }
-        if !typed(store, result.metatype) {
+        if !read.conforms(result.metatype, TYPED_ELEMENT) {
             return Ok(None);
         }
-        let mut alternatives = Vec::new();
-        for &source in result.receiving.iter().chain(&result.merged) {
-            budget.tick(1)?;
-            let element = store.by_uuid(source).ok_or(ResolveError::Unknown(source))?;
-            alternatives.push((source, store.get(element, typed_element::TYPE)?.as_ref().map(|ty| store.uuid(ty)).transpose()?));
-        }
-        Ok(Some(ResultType::Unresolved(alternatives.into())))
+        unsettled(read, result.receiving.iter().chain(&result.merged).copied()).map(Some)
     }
+}
+
+/// The type no rule settles of a result of `sources`: unresolved with each source and its own
+/// type.
+pub(super) fn unsettled(read: &mut Reader<'_, '_, '_>, sources: impl Iterator<Item = Uuid>) -> Result<ResultType, ResolveError> {
+    let mut alternatives = Vec::new();
+    for source in sources {
+        let element = read.by_uuid(source)?.ok_or(ResolveError::Unknown(source))?;
+        alternatives.push((source, read.reference(element, typed_element::TYPE)?.map(|ty| read.uuid(ty)).transpose()?));
+    }
+    Ok(ResultType::Unresolved(alternatives.into()))
+}
+
+/// The finding `merge.integrity.conflicting-results` about a record of `sources` that the merges
+/// of `packages` give different types (AR-874): its sources, then those packages, each at its
+/// display path, at `inspected`. No rule settles the record's type, so it is unresolved.
+pub(super) fn conflicting(
+    read: &mut Reader<'_, '_, '_>,
+    (sources, packages): (&[Uuid], &[Uuid]),
+    inspected: &Inspected,
+) -> Result<Finding, ResolveError> {
+    let subjects: Box<[Uuid]> = sources.iter().chain(packages).copied().collect();
+    let mut paths = Vec::new();
+    for &subject in &subjects {
+        let element = read.by_uuid(subject)?.ok_or(ResolveError::Unknown(subject))?;
+        paths.push(package_path(read, element)?);
+    }
+    let status = FindingStatus::Unresolved;
+    Ok(Finding { rule: Rule::ConflictingResults.id(), status, subjects, paths: paths.into(), inspected: inspected.clone() })
 }
 
 /// The type of the record of `element`, `uuid` of the metaclass `class` at the display path `path`,
@@ -109,19 +131,19 @@ impl Checked {
 /// element that is no result. A type that is no element fails the result, its finding read at
 /// `inspected`.
 pub(super) fn authored(
-    store: &Store,
+    read: &mut Reader<'_, '_, '_>,
     (uuid, element, class): (Uuid, Obj, ClassId),
     (path, inspected): (&str, &Inspected),
     within: Option<&Checked>,
 ) -> Result<Option<ResultType>, ResolveError> {
-    if !typed(store, class) {
+    if !read.conforms(class, TYPED_ELEMENT) {
         return Ok(None);
     }
-    let Some(ty) = store.get(element, typed_element::TYPE)?.as_ref() else { return Ok(Some(ResultType::Absent)) };
-    if !store.is_alive(ty) {
+    let Some(ty) = read.reference(element, typed_element::TYPE)? else { return Ok(Some(ResultType::Absent)) };
+    if !read.is_alive(ty) {
         return Err(ResolveError::DanglingType(Box::new([dangling(uuid, path, inspected)])));
     }
-    let target = store.uuid(ty)?;
+    let target = read.uuid(ty)?;
     Ok(Some(match within.map(|checked| checked.rewrites.get(&target)) {
         None => ResultType::Resolved(Target::Authored(target)),
         Some(Some(rewrite)) => ResultType::Resolved(rewrite.clone()),
@@ -137,31 +159,24 @@ pub(super) fn dangling(uuid: Uuid, path: &str, inspected: &Inspected) -> Finding
 }
 
 /// Gives `result` the findings of `checks` after its own, each once by its key, and the status all
-/// its findings make, a unit of `budget` each finding read: its own and those of `checks` as they
-/// are gathered, then each again for the status.
+/// its findings make, a unit each finding read: its own and those of `checks` as they are
+/// gathered, then each again for the status.
 pub(super) fn conclude<'c>(
     result: &mut EffectiveResult,
     checks: impl Iterator<Item = &'c Checked>,
-    budget: &mut Budget<'_>,
+    read: &mut Reader<'_, '_, '_>,
 ) -> Result<(), ResolveError> {
     let mut seen = BTreeSet::new();
-    for own in &result.findings {
-        budget.tick(1)?;
-        seen.insert(own.key());
-    }
+    read.spend(result.findings.len())?;
+    seen.extend(result.findings.iter().map(Finding::key));
     for found in checks.flat_map(|checked| &checked.findings) {
-        budget.tick(1)?;
+        read.spend(1)?;
         if seen.insert(found.key()) {
             result.findings.push(found.clone());
         }
     }
     let status = Outcome::of(Checking::StoredModel, &result.findings).status();
-    budget.tick(u64::try_from(result.findings.len()).unwrap_or(u64::MAX))?;
+    read.spend(result.findings.len())?;
     result.header.status = status;
     Ok(())
-}
-
-/// Whether an element of the metaclass `class` is a typed element.
-fn typed(store: &Store, class: ClassId) -> bool {
-    store.universe().conforms(class, TypeRef::Class(TYPED_ELEMENT))
 }

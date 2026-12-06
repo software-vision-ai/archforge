@@ -69,7 +69,7 @@ pub mod types;
 
 use archforge_mof::{Obj, Store, Uuid};
 
-use crate::effective::{Inspected, Status};
+use crate::effective::{Inspected, Keys, Status};
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, LimitReached, Stopped, depth};
 use matching::MatchingError;
@@ -213,6 +213,9 @@ rules! {
     /// A typed element's type is absent or exists: a reference to a missing type is an integrity error
     /// (the design's rule over TypedElement::type), never an absent type.
     DanglingType => "merge.integrity.dangling-type", "UML 2.5.1 §7.8.22.5";
+    /// One element's results of two packages' merges, met in one effective result as one record,
+    /// point its type at different results: no rule settles which, so its type is unresolved.
+    ConflictingResults => "merge.integrity.conflicting-results", "UML 2.5.1 §12.2.3.3 T4";
 }
 
 /// Checks every merge rule over the merges of `receiving`, its findings going into `evaluation`, in
@@ -330,7 +333,8 @@ pub struct Checked {
 }
 
 /// One check of merge rules under way: what it is about, the revision it reads, the findings so
-/// far and the request's budget it spends from. Once a step fails, the evaluation stays failed.
+/// far, the request's budget it spends from and the table its results' keys are made in. Once a
+/// step fails, the evaluation stays failed.
 #[derive(Debug)]
 pub struct Evaluation<'b> {
     checking: Checking,
@@ -340,6 +344,7 @@ pub struct Evaluation<'b> {
     budget: &'b mut dyn Tick,
     findings: Vec<Finding>,
     failed: Option<Failed>,
+    keys: Keys,
 }
 
 impl<'b> Evaluation<'b> {
@@ -347,7 +352,13 @@ impl<'b> Evaluation<'b> {
     /// findings carries, as every findings contributor's do, nothing found yet, spending from
     /// `budget`, which a cancel of stops.
     pub fn new(checking: Checking, inspected: Inspected, budget: &'b mut Budget<'_>) -> Evaluation<'b> {
-        Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None }
+        Evaluation { checking, inspected, budget, findings: Vec::new(), failed: None, keys: Keys::default() }
+    }
+
+    /// The table the results' keys are made in: an empty one of its own, unless the effective
+    /// resolver lends its result's table, so the merges' keys are that result's (AR-874).
+    pub fn keys(&mut self) -> &mut Keys {
+        &mut self.keys
     }
 
     /// The revision the evaluation reads, which its findings and everything it reads carry.

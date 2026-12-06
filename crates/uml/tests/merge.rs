@@ -161,7 +161,8 @@ fn finding(status: FindingStatus) -> Finding {
     Finding { rule: Rule::GeneralC6.id(), status, subjects: Box::new([Uuid([1; 16])]), paths: Box::new(["Sales".into()]), inspected: HERE }
 }
 
-/// The catalogue is every numbered item of the merge clauses, in order, each id with its clause.
+/// The catalogue is every numbered item of the merge clauses, in order, each id with its clause,
+/// then the two integrity rules: a dangling type, and two merges' conflicting results (AR-874).
 #[test]
 fn every_rule_has_the_clause_and_item_it_comes_from() {
     // The clauses of UML 2.5.1 on package merge, with their numbered constraints and transformations.
@@ -181,9 +182,10 @@ fn every_rule_has_the_clause_and_item_it_comes_from() {
         expected.extend(items.map(|item| (format!("merge.{group}.{item}"), format!("UML 2.5.1 §{section} {item}"))));
     }
     expected.push(("merge.integrity.dangling-type".into(), "UML 2.5.1 §7.8.22.5".into()));
+    expected.push(("merge.integrity.conflicting-results".into(), "UML 2.5.1 §12.2.3.3 T4".into()));
     let catalogue: Vec<(String, String)> = Rule::ALL.iter().map(|r| (r.id().into(), r.clause().into())).collect();
     assert_eq!(catalogue, expected);
-    assert_eq!(Rule::ALL.len(), 52);
+    assert_eq!(Rule::ALL.len(), 53);
     assert_eq!((Rule::GeneralT13.id(), Rule::DanglingType.clause()), ("merge.general.T13", "UML 2.5.1 §7.8.22.5"));
 }
 

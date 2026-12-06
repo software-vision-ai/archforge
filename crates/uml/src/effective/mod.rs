@@ -6,6 +6,7 @@
 pub mod keys;
 mod merge;
 pub mod pages;
+pub mod read;
 mod relations;
 pub mod render;
 pub mod resolve;
@@ -18,8 +19,9 @@ use crate::findings::Finding;
 use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 
-pub use keys::{Inspected, LocalKey, ResultContext, ResultKey, Role};
-pub use resolve::{ResolveError, resolve};
+pub use keys::{Inspected, Keys, LocalKey, ResultContext, ResultKey, Role};
+pub use read::Reader;
+pub use resolve::{ResolveError, resolve, resolve_over};
 
 /// Whether the whole package was resolved; an incomplete result never passes for the whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
