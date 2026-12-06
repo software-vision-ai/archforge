@@ -10,16 +10,94 @@
 //! route edge, carrier edge and finding the result records, spends a unit each (`Reader::spend`).
 //! The import and merge passes the resolver calls read the store and spend from the same budget by
 //! their own rules (`Reader::lend`). The renderer and the scene read through it too (398-M): what a
-//! card, a row or a line reads of its authored source spends a unit (`Reader::values`), and each
-//! entry, card, row and line they build a unit more.
+//! card, a row or a line reads of its authored source spends a unit for the source and one for each
+//! element the values read name beyond it ([`Reached`], `Reader::values`), so an operation spends
+//! for each of its parameters; what they build spends by its size ([`super::built::Built`]).
 
+use archforge_diagram::figure::Line;
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid, Value};
 
 use super::Role;
 use super::resolve::ResolveError;
+use crate::figures::{OperationValues, PropertyValues};
 use crate::limits::{Budget, Stopped};
 use crate::merge::classifiers::{conforms, role};
 use crate::named_element;
+
+/// What a value read of one element tells of the other elements it was read from: each it names
+/// beyond that one, which [`Reader::values`] spends a unit for.
+pub trait Reached {
+    /// The elements read beyond the one the value is of.
+    fn reached(&self) -> usize;
+}
+
+impl Reached for bool {
+    /// None: a flag or a kind is the element's own.
+    fn reached(&self) -> usize {
+        0
+    }
+}
+
+impl Reached for String {
+    /// None: a name is the element's own.
+    fn reached(&self) -> usize {
+        0
+    }
+}
+
+impl Reached for Vec<String> {
+    /// Each name, as the stereotypes applied to an element are each read.
+    fn reached(&self) -> usize {
+        self.len()
+    }
+}
+
+impl Reached for PropertyValues {
+    /// Its type, its default and each word in its braces.
+    fn reached(&self) -> usize {
+        let one = |b: bool| usize::from(b);
+        one(self.type_name.is_some()).saturating_add(one(self.default.is_some())).saturating_add(self.braces.len())
+    }
+}
+
+impl Reached for OperationValues {
+    /// Every parameter read, however few its row names.
+    fn reached(&self) -> usize {
+        self.parameters
+    }
+}
+
+impl Reached for Option<Line> {
+    /// Each end that writes a role or a text, and each qualifier.
+    fn reached(&self) -> usize {
+        let ends = self.iter().flat_map(|l| &l.ends);
+        ends.map(|e| usize::from(e.text.is_some() || e.role.is_some()).saturating_add(e.qualifiers.len())).fold(0, usize::saturating_add)
+    }
+}
+
+impl<A: Reached, B: Reached> Reached for (A, B) {
+    fn reached(&self) -> usize {
+        self.0.reached().saturating_add(self.1.reached())
+    }
+}
+
+impl<A: Reached, B: Reached, C: Reached> Reached for (A, B, C) {
+    fn reached(&self) -> usize {
+        self.0.reached().saturating_add(self.1.reached()).saturating_add(self.2.reached())
+    }
+}
+
+impl<A: Reached, B: Reached, C: Reached, D: Reached> Reached for (A, B, C, D) {
+    fn reached(&self) -> usize {
+        (&self.0, &self.1, &self.2).reached().saturating_add(self.3.reached())
+    }
+}
+
+impl<T: Reached> Reached for &T {
+    fn reached(&self) -> usize {
+        (**self).reached()
+    }
+}
 
 /// The store `store` read on `budget`, and the units its reads spent.
 #[derive(Debug)]
@@ -95,10 +173,14 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     }
 
     /// What `values` makes of `element`'s own values and the elements they name (its type, its
-    /// ends, the stereotypes applied to it), a unit: how a card, a row or a line reads its source.
-    pub(super) fn values<T>(&mut self, element: Obj, values: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
+    /// ends, its parameters, the stereotypes applied to it): how a card, a row or a line reads its
+    /// source. A unit before it reads, for `element`, and one after for each element the values
+    /// name beyond it ([`Reached`]), so an operation of a thousand parameters spends a thousand.
+    pub(super) fn values<T: Reached>(&mut self, element: Obj, values: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
         self.reach(1)?;
-        Ok(values(self.store, element))
+        let made = values(self.store, element);
+        self.reach(made.reached())?;
+        Ok(made)
     }
 
     /// The name of the metaclass `class`, as UML names it.

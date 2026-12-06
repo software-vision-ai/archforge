@@ -36,6 +36,8 @@ pub const MAX_RESULT_EDGES: u64 = 100_000;
 pub const MAX_CANVAS_CARDS: u64 = 5_000;
 /// The lines one view of a result draws.
 pub const MAX_CANVAS_LINES: u64 = 10_000;
+/// The accounted bytes of one view of a result, 64 MiB, as the result's own.
+pub const MAX_CANVAS_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The time an interactive request may take, after which it is stopped as past its deadline, which
 /// trying again may not reach (design, "Interactive work"); no resource of a [`LimitReached`].
@@ -67,12 +69,14 @@ pub enum Resource {
     CanvasCards,
     /// A view's lines, [`MAX_CANVAS_LINES`].
     CanvasLines,
+    /// A view's accounted bytes, [`MAX_CANVAS_BYTES`].
+    CanvasBytes,
 }
 
 impl Resource {
     /// The resource as a refusal names it ([`archforge_engine::ResourceLimit`]): `depth`, `work`,
     /// `snapshotBytes`, `snapshotRecords`, `snapshotReferences`, `resultBytes`, `resultRecords`,
-    /// `resultEdges`, `canvasCards` or `canvasLines`.
+    /// `resultEdges`, `canvasCards`, `canvasLines` or `canvasBytes`.
     pub fn word(self) -> &'static str {
         match self {
             Resource::Depth => DEPTH,
@@ -85,6 +89,7 @@ impl Resource {
             Resource::ResultEdges => RESULT_EDGES,
             Resource::CanvasCards => CANVAS_CARDS,
             Resource::CanvasLines => CANVAS_LINES,
+            Resource::CanvasBytes => CANVAS_BYTES,
         }
     }
 
@@ -102,6 +107,7 @@ impl Resource {
             Resource::ResultEdges => "edges of the effective result",
             Resource::CanvasCards => "cards in one view",
             Resource::CanvasLines => "lines in one view",
+            Resource::CanvasBytes => "bytes in one view",
         }
     }
 }
@@ -126,6 +132,8 @@ pub const RESULT_EDGES: &str = "resultEdges";
 pub const CANVAS_CARDS: &str = "canvasCards";
 /// [`Resource::CanvasLines`] as a refusal names it.
 pub const CANVAS_LINES: &str = "canvasLines";
+/// [`Resource::CanvasBytes`] as a refusal names it.
+pub const CANVAS_BYTES: &str = "canvasBytes";
 
 /// A limit reached: the resource, the value the request would have reached and the cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +173,7 @@ pub struct Limits {
     pub result_edges: u64,
     pub canvas_cards: u64,
     pub canvas_lines: u64,
+    pub canvas_bytes: u64,
     pub deadline: Duration,
 }
 
@@ -188,6 +197,7 @@ impl Limits {
         result_edges: MAX_RESULT_EDGES,
         canvas_cards: MAX_CANVAS_CARDS,
         canvas_lines: MAX_CANVAS_LINES,
+        canvas_bytes: MAX_CANVAS_BYTES,
         deadline: DEADLINE,
     };
 
@@ -204,6 +214,7 @@ impl Limits {
             Resource::ResultEdges => self.result_edges,
             Resource::CanvasCards => self.canvas_cards,
             Resource::CanvasLines => self.canvas_lines,
+            Resource::CanvasBytes => self.canvas_bytes,
         }
     }
 

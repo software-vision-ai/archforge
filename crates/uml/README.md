@@ -493,7 +493,12 @@ names each card's, row's and line's `ResultKey` and every `SourceRef` of it, by 
 with no card, and a relationship the package owns with an end outside, is a generic read-only card
 (its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
 `render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none. It reads the store only through
-the request's `effective::Reader`, a unit per source read and per entry, card, row and line built.
+the request's `effective::Reader`, a unit per source read and one per element the read names beyond it
+(`read::Reached`: each parameter, stereotype, brace word, line end and qualifier), and builds only
+through `effective::built::Built`, which spends a unit per card, row, line, map entry and finding and
+one per whole KiB of it, and counts its bytes as `Scene::accounted_bytes` does. `effective::scene`
+refuses a view past 5,000 cards, 10,000 lines or 64 MiB (`canvasBytes`, checked as it grows) as
+`Scene::CanvasLimit { resource, cards, lines, bytes }`.
 
 **A package's own scope** (AR-647, Decision 14). `effective::resolve(store, ctx, limits, budget)`
 resolves the package `ctx` names over a snapshot store, reading no diagram or appearance: every
@@ -611,7 +616,7 @@ offers their MCP tools before Archforge runs; UML's screens answer them on the e
 
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
-50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page
+50,000 records and 100,000 edges; a view's 5,000 cards, 10,000 lines and 64 MiB; the 10 s `DEADLINE`. A page
 holds at most `pages::PAGE_MAX`. `Limits` holds them, the design's by default (`Limits::DESIGN`),
 smaller in tests; `Limits::check` refuses a count one past its cap as a `LimitReached` with the
 `Resource`, the value attempted and the cap. `Budget::new` spends out of 2,000,000 units and is

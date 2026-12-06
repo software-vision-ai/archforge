@@ -90,6 +90,7 @@ fn an_operation_writes_its_parameters_its_return_and_leaf() {
         inputs: vec![("currency".into(), Some("Currency".into())), ("rounded".into(), None)],
         returns: Some("Money".into()),
         leaf: true,
+        parameters: 2,
     };
     assert_eq!(op.text(), "# total(currency : Currency, rounded) : Money {leaf}");
     assert_eq!(OperationValues { name: "run".into(), ..Default::default() }.text(), "run()");

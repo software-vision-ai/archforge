@@ -20,11 +20,12 @@ use std::sync::Arc;
 use archforge_diagram::figure::{Card, Line, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
-use super::read::Reader;
+use super::built::Built;
+use super::read::{Reached, Reader};
 use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef};
 use crate::figures::{MAX_CARD_ROWS, OperationValues, PropertyValues, draws_line, flag, is_static, kind_keywords, line, row_text, stereotypes};
 use crate::findings::{Finding, FindingStatus};
-use crate::limits::{Budget, Stopped};
+use crate::limits::{Budget, Limits, Stopped};
 use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 use crate::{
@@ -121,10 +122,11 @@ fn slot(class: ClassId) -> Slot {
 }
 
 /// `result`'s cards and lines, resolved over `store`, the words the rows say looked up by `said`,
-/// spending from `budget` as [`Plan`] and [`Plan::render`] do; stopped when the budget is.
+/// spending from `budget` as [`Plan`] and [`Plan::render`] do, within the design's canvas bytes;
+/// stopped when the budget is or they are passed.
 pub fn render(store: &Store, result: &EffectiveResult, budget: &mut Budget<'_>, said: &dyn Fn(&'static str) -> String) -> Result<Rendered, Stopped> {
-    let read = &mut Reader::new(store, budget);
-    Plan::new(read, result, said)?.render(read)
+    let built = &mut Built::new(Reader::new(store, budget), &Limits::DESIGN);
+    Plan::new(built, result, said)?.render(built)
 }
 
 /// Each result's sources, in provenance order.
@@ -132,8 +134,9 @@ type Sources<'a> = HashMap<&'a LocalKey, Vec<&'a SourceRef>>;
 
 /// What `result` renders to, decided before any card or line is built: each drawn relationship a
 /// line, or a card, as an n-ary association's diamond is; so the cards and lines are counted before
-/// they are rendered. Planning and rendering read the store only through a [`Reader`] and spend a
-/// unit for each entry, relationship, card, row and line they make, so every pass is metered.
+/// they are rendered. Planning and rendering read the store only through a [`Reader`], spending a
+/// unit for each entry and relationship they visit, and build only through a [`Built`], which
+/// spends for each card, row, line, map entry and finding by its size, so every pass is metered.
 pub struct Plan<'a> {
     result: &'a EffectiveResult,
     said: &'a dyn Fn(&'static str) -> String,
@@ -147,7 +150,8 @@ impl<'a> Plan<'a> {
     /// The plan of `result`, read through `read`: a unit for each contribution, for each
     /// relationship and each of its ends, and for each read of a relationship's source; a request
     /// cancelled already stops before any ([`Budget::check`]).
-    pub fn new(read: &mut Reader<'_, '_, '_>, result: &'a EffectiveResult, said: &'a dyn Fn(&'static str) -> String) -> Result<Plan<'a>, Stopped> {
+    pub fn new(built: &mut Built<'_, '_, '_>, result: &'a EffectiveResult, said: &'a dyn Fn(&'static str) -> String) -> Result<Plan<'a>, Stopped> {
+        let read = built.read();
         read.check()?;
         let mut sources: Sources<'a> = HashMap::new();
         for c in &result.provenance.contributions {
@@ -182,10 +186,12 @@ impl<'a> Plan<'a> {
         self.drawn.iter().filter(|(_, line)| line.is_some()).count()
     }
 
-    /// The cards and lines, read through `read`: a unit for each member and element entered in the
-    /// tables only a render needs, for each card, row and line built, and for each source read.
-    pub fn render(self, read: &mut Reader<'_, '_, '_>) -> Result<Rendered, Stopped> {
+    /// The cards and lines, built through `built`: a unit for each member and element entered in the
+    /// tables only a render needs and for each source read, and each card, row, line and finding
+    /// charged as it is built.
+    pub fn render(self, built: &mut Built<'_, '_, '_>) -> Result<Rendered, Stopped> {
         let Plan { result, said, sources, drawn } = self;
+        let read = built.read();
         let mut members: HashMap<&LocalKey, Vec<&Record>> = HashMap::new();
         for m in &result.members {
             read.spend(1)?;
@@ -202,25 +208,26 @@ impl<'a> Plan<'a> {
         let mut out = Rendered::default();
         for element in &result.elements {
             let held = members.get(&*element.key).map_or(&[][..], Vec::as_slice);
-            renderer.card(read, &element.key, (first_name(element), &element.path), held, &mut out)?;
+            renderer.card(built, &element.key, (first_name(element), &element.path), held, &mut out)?;
         }
         for (relationship, source) in drawn {
             let line = match source {
-                Some(r) => read.values(r, line)?,
+                Some(r) => built.read().values(r, line)?,
                 None => None,
             };
             match line {
                 Some(line) => {
-                    read.spend(1)?;
+                    let shown = renderer.shown(&relationship.key);
+                    built.line(&line, &shown)?;
                     out.lines.push(line);
-                    out.map.lines.push(renderer.shown(&relationship.key));
+                    out.map.lines.push(shown);
                 }
                 // An n-ary association, whose diamond is no line, or a relationship of more than
                 // two ends, a generic card.
                 None => {
-                    let named = renderer.source(read, &relationship.key)?;
-                    let name = values(read, named, archforge_core::name_of)?;
-                    renderer.card(read, &relationship.key, (&name, &result.header.path), &[], &mut out)?;
+                    let named = renderer.source(built.read(), &relationship.key)?;
+                    let name = values(built.read(), named, archforge_core::name_of)?;
+                    renderer.card(built, &relationship.key, (&name, &result.header.path), &[], &mut out)?;
                 }
             }
         }
@@ -239,7 +246,7 @@ fn source(read: &mut Reader<'_, '_, '_>, sources: &Sources<'_>, key: &LocalKey) 
 }
 
 /// What `of` reads of `source`, a unit; its default, for nothing, when there is no source.
-fn values<T: Default>(read: &mut Reader<'_, '_, '_>, source: Option<Obj>, of: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
+fn values<T: Default + Reached>(read: &mut Reader<'_, '_, '_>, source: Option<Obj>, of: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
     source.map_or_else(|| Ok(T::default()), |s| read.values(s, of))
 }
 
@@ -274,11 +281,14 @@ impl Renderer<'_> {
         source(read, &self.sources, key)
     }
 
-    /// The finding that `key`, at `path`, is shown generically.
-    fn unsupported(&self, key: &LocalKey, path: &str, out: &mut Rendered) {
+    /// The finding that `key`, at `path`, is shown generically, charged as it is built.
+    fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &str, out: &mut Rendered) -> Result<(), Stopped> {
         let (subjects, paths) = (key.sources().into(), Box::new([path.into()]));
         let inspected = self.result.header.context.inspected.clone();
-        out.findings.push(Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected });
+        let finding = Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected };
+        built.finding(&finding)?;
+        out.findings.push(finding);
+        Ok(())
     }
 
     /// The card of the result `key`, named `name` at `path`, with its `members`' rows: in the
@@ -287,51 +297,55 @@ impl Renderer<'_> {
     /// metatype, its name and a first compartment of its path, its members listed as any other's.
     fn card(
         &self,
-        read: &mut Reader<'_, '_, '_>,
+        built: &mut Built<'_, '_, '_>,
         key: &Arc<LocalKey>,
         (name, path): (&str, &str),
         members: &[&Record],
         out: &mut Rendered,
     ) -> Result<(), Stopped> {
-        read.spend(1)?;
         let found = kind(key.metatype()).filter(|_| key.role() == Role::Element);
-        let source = self.source(read, key)?;
+        let source = self.source(built.read(), key)?;
         let a_class = key.metatype() == CLASS;
-        let (marks, slanted) = values(read, source, |store, s| (stereotypes(store, s), a_class && flag(store, s, class::IS_ABSTRACT)))?;
+        let (marks, slanted) = values(built.read(), source, |store, s| (stereotypes(store, s), a_class && flag(store, s, class::IS_ABSTRACT)))?;
         let generic = found.is_none();
         let (eyebrow, kind) = match found {
             Some(kind) => (kind_keywords(kind.eyebrow, &marks).map_or_else(|| Text::said(kind.eyebrow), Text::Plain), kind),
             None => {
-                self.unsupported(key, path, out);
+                self.unsupported(built, key, path, out)?;
                 let members = ("+ {n} more member", "+ {n} more members");
-                (Text::Plain(read.metaclass_name(key.metatype())), Kind { eyebrow: "", tone: Tone::Plain, more: members, lists: &[] })
+                (Text::Plain(built.read().metaclass_name(key.metatype())), Kind { eyebrow: "", tone: Tone::Plain, more: members, lists: &[] })
             }
         };
         let mut lists: Vec<(Vec<Row>, Vec<Shown>)> = vec![Default::default(); kind.lists.len().saturating_add(1)];
         let (mut room, mut hidden) = (MAX_CARD_ROWS, 0usize);
         for member in members {
-            read.spend(1)?;
             let slot = slot(member.key.metatype());
             if slot == Slot::Other {
-                self.unsupported(&member.key, &member.path, out);
+                self.unsupported(built, &member.key, &member.path, out)?;
             }
             if room == 0 {
+                // Counted, not built: its unit is for visiting it.
+                built.read().spend(1)?;
                 hidden = hidden.saturating_add(1);
                 continue;
             }
             room -= 1;
             let at = kind.lists.iter().position(|s| *s == slot).unwrap_or(kind.lists.len());
-            lists[at].0.push(self.row(read, member, slot)?);
-            lists[at].1.push(self.shown(&member.key));
+            let (row, shown) = (self.row(built.read(), member, slot)?, self.shown(&member.key));
+            built.row(&row, &shown)?;
+            lists[at].0.push(row);
+            lists[at].1.push(shown);
         }
         if lists.last().is_some_and(|(rows, _)| rows.is_empty()) {
             lists.pop();
         }
         if generic {
-            lists.insert(0, (vec![plain(path.to_string())], vec![self.shown(key)]));
+            let (row, shown) = (plain(path.to_string()), self.shown(key));
+            built.row(&row, &shown)?;
+            lists.insert(0, (vec![row], vec![shown]));
         }
         let (compartments, rows) = lists.into_iter().unzip();
-        out.cards.push(Card {
+        let card = Card {
             eyebrow,
             name: name.to_string(),
             compartments,
@@ -343,8 +357,11 @@ impl Renderer<'_> {
             braces: None,
             template: Vec::new(),
             owner_path: Vec::new(),
-        });
-        out.map.cards.push(CardMap { card: self.shown(key), rows });
+        };
+        let map = CardMap { card: self.shown(key), rows };
+        built.card(&card, &map)?;
+        out.cards.push(card);
+        out.map.cards.push(map);
         Ok(())
     }
 

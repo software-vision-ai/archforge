@@ -10,7 +10,7 @@ use std::time::Duration;
 use archforge_uml::limits::{Budget, CANCEL_EVERY, LimitReached, Limits, MAX_WORK, Resource, Stopped};
 
 /// Every resource but depth and work, with its word and the design's cap.
-const NEW: [(Resource, &str, u64); 8] = [
+const NEW: [(Resource, &str, u64); 9] = [
     (Resource::SnapshotBytes, "snapshotBytes", 64 * 1024 * 1024),
     (Resource::SnapshotRecords, "snapshotRecords", 100_000),
     (Resource::SnapshotReferences, "snapshotReferences", 200_000),
@@ -19,6 +19,7 @@ const NEW: [(Resource, &str, u64); 8] = [
     (Resource::ResultEdges, "resultEdges", 100_000),
     (Resource::CanvasCards, "canvasCards", 5_000),
     (Resource::CanvasLines, "canvasLines", 10_000),
+    (Resource::CanvasBytes, "canvasBytes", 64 * 1024 * 1024),
 ];
 
 /// Caps that differ from each other and from the design's, so each resource reads its own.
@@ -33,11 +34,12 @@ const SMALL: Limits = Limits {
     result_edges: 23,
     canvas_cards: 29,
     canvas_lines: 31,
+    canvas_bytes: 37,
     deadline: Duration::from_millis(50),
 };
 
 /// Every resource with its cap in [`SMALL`].
-const SMALL_CAPS: [(Resource, u64); 10] = [
+const SMALL_CAPS: [(Resource, u64); 11] = [
     (Resource::Depth, 3),
     (Resource::Work, 5),
     (Resource::SnapshotBytes, 7),
@@ -48,6 +50,7 @@ const SMALL_CAPS: [(Resource, u64); 10] = [
     (Resource::ResultEdges, 23),
     (Resource::CanvasCards, 29),
     (Resource::CanvasLines, 31),
+    (Resource::CanvasBytes, 37),
 ];
 
 /// Each new cap of the design passes one below it and at it, and refuses one past it, naming the

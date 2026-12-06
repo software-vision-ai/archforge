@@ -1,8 +1,9 @@
 //! An effective result's temporary scene (398-M): its cards sized as authored nodes of their kind
 //! are, grown to their rows, and placed by the pure arrangement, the same places whatever order the
 //! model was built in; each line between the cards of its ends. More cards or lines than one view
-//! draws give the counts, `CanvasLimit`; at the caps exactly it is a scene still. A cancelled
-//! request stops it, and its bytes count what it holds.
+//! draws give the counts, `CanvasLimit`, and so do more bytes, as soon as what is built passes
+//! them; at the caps exactly it is a scene still. A cancelled request stops it, it spends for what
+//! it reads and builds by its size, and its bytes count what it holds, as it counted them building.
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -10,13 +11,14 @@ use std::collections::HashMap;
 
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::Reader;
+use archforge_uml::effective::built::Built;
 use archforge_uml::effective::render::{Plan, render};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::{
-    ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, association, class, dependency, named_element, package,
-    packageable_element, typed_element,
+    ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, OPERATION, PACKAGE, PARAMETER, PROPERTY, VisibilityKind, association, class, dependency,
+    named_element, operation, package, packageable_element, typed_element,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -134,8 +136,9 @@ fn the_canvas_caps_hold_at_their_value_and_refuse_one_past() {
     let result = of(&st);
     let at = Limits { canvas_cards: 4, canvas_lines: 2, ..Limits::DESIGN };
     assert!(matches!(scene(&st, &result, &at, &mut Budget::new(), &said), Ok(Scene::Arranged(_))), "at both caps");
-    for past in [Limits { canvas_cards: 3, ..at }, Limits { canvas_lines: 1, ..at }] {
-        assert_eq!(scene(&st, &result, &past, &mut Budget::new(), &said), Ok(Scene::CanvasLimit { cards: 4, lines: 2 }), "{past:?}");
+    for (past, resource) in [(Limits { canvas_cards: 3, ..at }, Resource::CanvasCards), (Limits { canvas_lines: 1, ..at }, Resource::CanvasLines)] {
+        let refused = Scene::CanvasLimit { resource, cards: 4, lines: 2, bytes: 0 };
+        assert_eq!(scene(&st, &result, &past, &mut Budget::new(), &said), Ok(refused), "{past:?}");
     }
     assert_eq!((result.elements.len(), result.relationships.len()), (4, 2), "the result keeps every record");
 }
@@ -270,11 +273,13 @@ fn a_scene_past_a_canvas_cap_is_counted_before_it_is_rendered() {
     let rendered = render(&st, &result, &mut full, &said).unwrap();
     assert_eq!((rendered.cards.len(), rendered.lines.len()), (301, 30), "the counts a full render gives");
     let mut planning = Budget::new();
-    Plan::new(&mut Reader::new(&st, &mut planning), &result, &said).unwrap();
+    Plan::new(&mut Built::new(Reader::new(&st, &mut planning), &Limits::DESIGN), &result, &said).unwrap();
     assert!(planning.spent() * 4 < full.spent(), "planned for {} units, rendered for {}", planning.spent(), full.spent());
-    for past in [Limits { canvas_cards: 300, ..Limits::DESIGN }, Limits { canvas_lines: 29, ..Limits::DESIGN }] {
+    let (cards, lines) = (Limits { canvas_cards: 300, ..Limits::DESIGN }, Limits { canvas_lines: 29, ..Limits::DESIGN });
+    for (past, resource) in [(cards, Resource::CanvasCards), (lines, Resource::CanvasLines)] {
         let mut budget = Budget::new();
-        assert_eq!(scene(&st, &result, &past, &mut budget, &said), Ok(Scene::CanvasLimit { cards: 301, lines: 30 }), "{past:?}");
+        let refused = Scene::CanvasLimit { resource, cards: 301, lines: 30, bytes: 0 };
+        assert_eq!(scene(&st, &result, &past, &mut budget, &said), Ok(refused), "{past:?}");
         assert_eq!(budget.spent(), planning.spent(), "refused for what planning spends");
     }
 }
@@ -296,7 +301,8 @@ fn a_relationship_with_more_than_two_ends_is_a_card_not_a_partial_line() {
     let unsupported: Vec<_> = scene.rendered.findings.iter().filter(|f| f.rule == "unsupportedRendering").map(|f| f.subjects.to_vec()).collect();
     assert_eq!(unsupported, [vec![id(20)]]);
     let tight = Limits { canvas_cards: 4, ..Limits::DESIGN };
-    assert_eq!(scene_of(&st, &tight), Ok(Scene::CanvasLimit { cards: 5, lines: 1 }), "counted as a card");
+    let refused = Scene::CanvasLimit { resource: Resource::CanvasCards, cards: 5, lines: 1, bytes: 0 };
+    assert_eq!(scene_of(&st, &tight), Ok(refused), "counted as a card");
 }
 
 /// The scene of `st`'s P within `limits`.
@@ -316,7 +322,8 @@ fn a_scenes_bytes_count_its_cards_strings() {
     };
     let (short, long) = (bytes("A"), bytes(&"A".repeat(10_001)));
     assert!(long >= short + 10_000, "{short} then {long}");
-    assert!(Scene::CanvasLimit { cards: 1, lines: 0 }.accounted_bytes() < short, "no cards, no bytes for them");
+    let refused = Scene::CanvasLimit { resource: Resource::CanvasCards, cards: 1, lines: 0, bytes: 0 };
+    assert!(refused.accounted_bytes() < short, "no cards, no bytes for them");
 }
 
 /// Planning reads the whole result before the canvas caps are checked, and pays for it: a work cap
@@ -335,15 +342,17 @@ fn a_work_cap_inside_planning_stops_the_scene_before_its_canvas_cap_is_checked()
 
 /// Every unit a scene or a render spends is metered as it goes: a budget of exactly what one spent
 /// gives it again, and one unit less stops at the work limit, whether the scene is arranged or
-/// refused at a canvas cap.
+/// refused at a canvas cap, its cards counted or its bytes built.
 #[test]
 fn a_scene_runs_on_exactly_the_work_it_spends_and_one_unit_less_stops_it() {
     let refused = Limits { canvas_cards: 2, ..Limits::DESIGN };
+    let built_past = Limits { canvas_bytes: 3_000, ..Limits::DESIGN };
     let open = AtomicBool::new(false);
     let at = |limits: &Limits, work: u64| Limits { work, ..*limits };
     for st in [model(false), many(40, 3, 12, true)] {
         let result = of(&st);
-        for limits in [Limits::DESIGN, refused] {
+        assert!(matches!(scene(&st, &result, &built_past, &mut Budget::new(), &said), Ok(Scene::CanvasLimit { bytes: 3_001.., .. })));
+        for limits in [Limits::DESIGN, refused, built_past] {
             let mut spending = Budget::new();
             let whole = scene(&st, &result, &limits, &mut spending, &said);
             let spent = spending.spent();
@@ -361,5 +370,99 @@ fn a_scene_runs_on_exactly_the_work_it_spends_and_one_unit_less_stops_it() {
         let (exact, short) = (at(&Limits::DESIGN, spent), at(&Limits::DESIGN, spent - 1));
         assert_eq!(render(&st, &result, &mut Budget::cancellable(&exact, &open), &said), whole, "rendered within {spent}");
         assert!(matches!(render(&st, &result, &mut Budget::cancellable(&short, &open), &said), Err(Stopped::Limit(_))), "{spent} - 1");
+    }
+}
+
+/// P's class `T` named `name`, and its class `C` with `rows` attributes, each typed by `T`.
+fn typed_rows(name: &str, rows: u16) -> Store {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let t = element(&mut st, CLASS, 2, name, Some((p, package::PACKAGED_ELEMENT)));
+    let c = element(&mut st, CLASS, 3, "C", Some((p, package::PACKAGED_ELEMENT)));
+    for i in 0..rows {
+        let [hi, lo] = i.to_be_bytes();
+        let a = st.create_with_uuid(PROPERTY, Uuid([0xaa, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(a, named_element::NAME, Value::str(&format!("a{i}"))).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(t)).unwrap();
+        st.push(c, class::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    }
+    st
+}
+
+/// One long type name over many rows passes the canvas bytes long before any count does: within
+/// the bytes the short name's scene takes, the long one's two cards and no line are under both
+/// count caps, and it is `CanvasLimit` naming `canvasBytes`, with the bytes built when it passed.
+#[test]
+fn a_long_type_name_over_many_rows_passes_the_canvas_bytes_under_the_count_caps() {
+    let bytes = |st: &Store| scene_of(st, &Limits::DESIGN).unwrap().accounted_bytes();
+    let (short, long) = (typed_rows("T", 400), typed_rows(&"T".repeat(10_000), 400));
+    let (short_bytes, long_bytes) = (bytes(&short), bytes(&long));
+    assert!(long_bytes > short_bytes + 400 * 150, "each row writes the long name, cut: {short_bytes} then {long_bytes}");
+    let cap = Limits { canvas_bytes: u64::try_from(short_bytes).unwrap(), ..Limits::DESIGN };
+    assert!(matches!(scene_of(&short, &cap), Ok(Scene::Arranged(_))), "the short name's scene at the cap exactly");
+    match scene_of(&long, &cap) {
+        Ok(Scene::CanvasLimit { resource: Resource::CanvasBytes, cards: 2, lines: 0, bytes }) => {
+            assert!(bytes > cap.canvas_bytes && bytes < u64::try_from(long_bytes).unwrap(), "stopped at {bytes} as it grew past the cap");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The bytes a scene counts as it is built are the bytes it holds: on a scene with generic cards,
+/// findings and lines, a cap one byte short of its account is passed by exactly that account, at
+/// the last item built, and a cap at it gives the same scene.
+#[test]
+fn the_bytes_a_scene_counts_building_are_its_accounted_bytes() {
+    let mut st = many(40, 3, 12, true);
+    let d = st.by_uuid(Uuid([0xdd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+    let third = st.by_uuid(Uuid([0xcc, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+    st.push(d, dependency::SUPPLIER, Value::Ref(third)).unwrap();
+    let whole = scene_of(&st, &Limits::DESIGN).unwrap();
+    let Scene::Arranged(arranged) = &whole else { panic!("{whole:?}") };
+    assert!(!arranged.rendered.findings.is_empty() && !arranged.rendered.lines.is_empty(), "generic cards and lines");
+    let account = u64::try_from(whole.accounted_bytes()).unwrap();
+    let short = Limits { canvas_bytes: account - 1, ..Limits::DESIGN };
+    let (cards, lines) = (arranged.rendered.cards.len(), arranged.rendered.lines.len());
+    assert_eq!(scene_of(&st, &short), Ok(Scene::CanvasLimit { resource: Resource::CanvasBytes, cards, lines, bytes: account }));
+    assert_eq!(scene_of(&st, &Limits { canvas_bytes: account, ..Limits::DESIGN }), Ok(whole));
+}
+
+/// P's class `C` with an operation `f` of `n` parameters.
+fn parameters(n: u16) -> Store {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let c = element(&mut st, CLASS, 3, "C", Some((p, package::PACKAGED_ELEMENT)));
+    let f = st.create_with_uuid(OPERATION, id(4)).unwrap();
+    st.set(f, named_element::NAME, Value::str("f")).unwrap();
+    st.push(c, class::OWNED_OPERATION, Value::Ref(f)).unwrap();
+    for i in 0..n {
+        let [hi, lo] = i.to_be_bytes();
+        let q = st.create_with_uuid(PARAMETER, Uuid([0xbb, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
+        st.set(q, named_element::NAME, Value::str(&format!("p{i}"))).unwrap();
+        st.push(f, operation::OWNED_PARAMETER, Value::Ref(q)).unwrap();
+    }
+    st
+}
+
+/// An operation's row spends for every parameter read to write it, though it names nine at most:
+/// a thousand more parameters spend a thousand more units, and a work cap that one parameter's
+/// operation is well within stops the thousand's inside the read, at the work limit.
+#[test]
+fn an_operation_spends_for_each_of_its_parameters() {
+    let spent = |st: &Store| {
+        let mut budget = Budget::new();
+        render(st, &of(st), &mut budget, &said).unwrap();
+        budget.spent()
+    };
+    let (one, many) = (parameters(1), parameters(1_001));
+    let (few, more) = (spent(&one), spent(&many));
+    assert_eq!(more - few, 1_000, "{few} then {more}");
+    let capped = Limits { work: few + 500, ..Limits::DESIGN };
+    let open = AtomicBool::new(false);
+    let run = |st: &Store| render(st, &of(st), &mut Budget::cancellable(&capped, &open), &said);
+    assert!(run(&one).is_ok());
+    match run(&many) {
+        Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
+        other => panic!("{other:?}"),
     }
 }

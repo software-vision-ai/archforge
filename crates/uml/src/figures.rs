@@ -251,7 +251,8 @@ pub fn end_text(store: &Store, end: Obj) -> String {
 
 /// An operation as plain values (AR-669), from the model by [`OperationValues::of`] or from a
 /// caller: `inputs` its parameters but the return one, name and type, past [`MAX_PARAMETERS`]
-/// written `…`; `returns` its return type; `leaf` when nothing may redefine it.
+/// written `…`; `returns` its return type; `leaf` when nothing may redefine it; `parameters` how
+/// many parameters were read to find them, the return one included, however few `inputs` keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OperationValues {
     pub visibility: Option<VisibilityKind>,
@@ -259,6 +260,7 @@ pub struct OperationValues {
     pub inputs: Vec<(String, Option<String>)>,
     pub returns: Option<String>,
     pub leaf: bool,
+    pub parameters: usize,
 }
 
 impl OperationValues {
@@ -277,7 +279,8 @@ impl OperationValues {
             .map(|p| (name(store, *p), type_name(store, *p)))
             .collect();
         let returns = params.iter().find(|p| direction(**p) == Some(ParameterDirectionKind::Return)).and_then(|p| type_name(store, *p));
-        Self { visibility: visibility_kind(store, op), name: name(store, op), inputs, returns, leaf: crate::relations::is_leaf(store, op) }
+        let (visibility, leaf) = (visibility_kind(store, op), crate::relations::is_leaf(store, op));
+        Self { visibility, name: name(store, op), inputs, returns, leaf, parameters: params.len() }
     }
 
     /// The operation as a card's row writes it: `+ total(currency : Currency) : Money`, then
