@@ -1,0 +1,237 @@
+//! Effective results rendered as the shared cards and lines (398-L2): identical authored and
+//! effective values give identical rows, a merged copy's included; a kind with no renderer, and a
+//! relationship of the package's own with an end outside, a generic read-only card with an
+//! `unsupportedRendering` finding; an unresolved type read "Type unresolved" through the shell's
+//! words, an absent one left absent; and every card, row and line mapped to its result's key and
+//! every source of it.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::figure::{Card, Row, Text};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_uml::effective::render::{Rendered, TYPE_UNRESOLVED, render};
+use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
+use archforge_uml::figures::member_text;
+use archforge_uml::findings::FindingStatus;
+use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::{
+    ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
+    PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, VisibilityKind, association, class, dependency, feature, literal_integer, literal_unlimited_natural,
+    multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element,
+};
+
+/// A UUID whose bytes are all `n`.
+fn id(n: u8) -> Uuid {
+    Uuid([n; 16])
+}
+
+/// An empty store of the core, the diagrams and UML.
+fn store() -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = CompositeSlabs::new()
+        .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+        .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
+        .and_then(archforge_diagram::with_slabs)
+        .unwrap();
+    Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
+}
+
+/// An element `[n; 16]` of `kind` named `name`, held by `owner` under `prop` when given.
+fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj, archforge_mof::PropId)>) -> Obj {
+    let e = st.create_with_uuid(kind, id(n)).unwrap();
+    st.set(e, named_element::NAME, Value::str(name)).unwrap();
+    if let Some((owner, prop)) = owner {
+        st.push(owner, prop, Value::Ref(e)).unwrap();
+    }
+    if ![PROPERTY, OPERATION, RECEPTION].contains(&kind) {
+        st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+    }
+    e
+}
+
+/// A merge `[n; 16]` of `merged` received by `receiving`.
+fn merge(st: &mut Store, n: u8, receiving: Obj, merged: Obj) {
+    let m = st.create_with_uuid(PACKAGE_MERGE, id(n)).unwrap();
+    st.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).unwrap();
+    st.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
+}
+
+/// The result of the package `[n; 16]` of `st`, at revision 1 of history 1 of project 1.
+fn of(st: &Store, n: u8) -> EffectiveResult {
+    let ctx = ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: id(n) };
+    resolve(st, &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap()
+}
+
+/// The shell's words as a test says them: in angle brackets, so a row shows it went through them.
+fn said(word: &'static str) -> String {
+    format!("<{word}>")
+}
+
+/// The card of `rendered` whose result is made of the sources `sources`, with its place.
+fn card<'a>(rendered: &'a Rendered, sources: &[u8]) -> (usize, &'a Card) {
+    let sources: Vec<Uuid> = sources.iter().map(|&n| id(n)).collect();
+    let at = rendered.map.cards.iter().position(|c| c.card.key.local.sources() == sources).unwrap_or_else(|| panic!("a card of {sources:?}"));
+    (at, &rendered.cards[at])
+}
+
+/// A plain row of `text`.
+fn row(text: String, underlined: bool) -> Row {
+    Row { mark: None, text, linked: false, slanted: false, underlined }
+}
+
+/// P1's Order has `+ total : Money [0..*]`, static, and `pay()`, and Money is a primitive type
+/// beside it; P2 merges P1, so P2's result holds a copy of each. The authored card's rows and the
+/// effective card's are the same, in P1's result and in P2's merged copy, whose type is the
+/// merges' result Money, each row mapped to its member and the contribution that makes it.
+#[test]
+fn identical_authored_and_effective_values_give_identical_rows() {
+    let mut st = store();
+    let [p1, p2] = [(1, "P1"), (2, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let order = element(&mut st, CLASS, 10, "Order", Some((p1, package::PACKAGED_ELEMENT)));
+    let money = element(&mut st, PRIMITIVE_TYPE, 11, "Money", Some((p1, package::PACKAGED_ELEMENT)));
+    let total = element(&mut st, PROPERTY, 12, "total", Some((order, class::OWNED_ATTRIBUTE)));
+    st.set(total, typed_element::TYPE, Value::Ref(money)).unwrap();
+    st.set(total, named_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+    st.set(total, feature::IS_STATIC, Value::Bool(true)).unwrap();
+    let lower = st.create_with_uuid(LITERAL_INTEGER, id(14)).unwrap();
+    st.set(lower, literal_integer::VALUE, Value::Int(0)).unwrap();
+    st.set(total, multiplicity_element::LOWER_VALUE, Value::Ref(lower)).unwrap();
+    let upper = st.create_with_uuid(LITERAL_UNLIMITED_NATURAL, id(15)).unwrap();
+    st.set(upper, literal_unlimited_natural::VALUE, Value::Unlimited(None)).unwrap();
+    st.set(total, multiplicity_element::UPPER_VALUE, Value::Ref(upper)).unwrap();
+    let pay = element(&mut st, OPERATION, 13, "pay", Some((order, class::OWNED_OPERATION)));
+    merge(&mut st, 30, p2, p1);
+    let authored = [vec![row(member_text(&st, total), true)], vec![row(member_text(&st, pay), false)]];
+    assert_eq!(authored[0][0].text, "+ total : Money [*]", "the authored row the effective one is held to");
+    for package in [1, 2] {
+        let result = of(&st, package);
+        let rendered = render(&st, &result, &said);
+        let (at, order) = card(&rendered, &[10]);
+        assert_eq!((&order.eyebrow, order.name.as_str()), (&Text::said("Class"), "Order"), "P{package}");
+        assert_eq!(order.compartments, authored, "P{package}: the rows the authored card lists");
+        let rows = &rendered.map.cards[at].rows;
+        let member = |n: u8| result.members.iter().find(|m| m.key.sources() == [id(n)]).unwrap();
+        assert_eq!((&rows[0][0].key.local, &rows[1][0].key.local), (&member(12).key, &member(13).key), "P{package}: each row's result");
+        let made = |n: u8| result.provenance.contributions.iter().filter(move |c| c.result.sources() == [id(n)]).map(|c| c.source.clone());
+        assert_eq!(rows[0][0].sources.to_vec(), made(12).collect::<Vec<_>>(), "P{package}: every source of the row");
+        assert_eq!(rows[0][0].key.context, result.header.context);
+        assert!(rendered.findings.is_empty(), "P{package}: every kind has its card");
+    }
+}
+
+/// P's instance specification `i`, a kind with no card, and P's own dependency from its class A to
+/// Q's B, an end outside, are each a generic read-only card, their metatype, name and path, with an
+/// `unsupportedRendering` diagnostic about their sources, and no line.
+#[test]
+fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
+    let mut st = store();
+    let [p, q] = [(1, "P"), (2, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    element(&mut st, INSTANCE_SPECIFICATION, 10, "i", Some((p, package::PACKAGED_ELEMENT)));
+    let a = element(&mut st, CLASS, 11, "A", Some((p, package::PACKAGED_ELEMENT)));
+    let b = element(&mut st, CLASS, 20, "B", Some((q, package::PACKAGED_ELEMENT)));
+    let uses = element(&mut st, DEPENDENCY, 12, "uses", Some((p, package::PACKAGED_ELEMENT)));
+    st.push(uses, dependency::CLIENT, Value::Ref(a)).unwrap();
+    st.push(uses, dependency::SUPPLIER, Value::Ref(b)).unwrap();
+    let result = of(&st, 1);
+    let rendered = render(&st, &result, &said);
+    for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses")] {
+        let (at, generic) = card(&rendered, &[n]);
+        assert_eq!((&generic.eyebrow, generic.name.as_str()), (&Text::Plain(metatype.into()), name), "{name}");
+        assert_eq!(generic.compartments, vec![vec![row("P".into(), false)]], "{name}: its path");
+        assert_eq!(rendered.map.cards[at].card.sources.iter().map(|s| s.source).collect::<Vec<_>>(), [id(n)], "{name}");
+    }
+    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.to_vec())).collect();
+    let about = |n: u8| ("unsupportedRendering", FindingStatus::Diagnostic, vec![id(n)], vec!["P".into()]);
+    assert_eq!(found, [about(10), about(12)]);
+    assert!(rendered.lines.is_empty() && rendered.map.lines.is_empty(), "a relationship with an end outside is not drawn");
+    assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
+}
+
+/// P's signal S, a kind with no card, keeps its attribute `x` as a row under its path, written as an
+/// attribute is; P's class A keeps its reception `ping`, a member with no row of its own, as a
+/// generic row of its metatype, name and path. Each row is mapped to its member, and each generic
+/// one is found: nothing a generic card holds disappears.
+#[test]
+fn a_generic_card_and_a_generic_row_keep_their_members() {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let s = element(&mut st, SIGNAL, 10, "S", Some((p, package::PACKAGED_ELEMENT)));
+    let x = element(&mut st, PROPERTY, 11, "x", Some((s, signal::OWNED_ATTRIBUTE)));
+    let a = element(&mut st, CLASS, 20, "A", Some((p, package::PACKAGED_ELEMENT)));
+    element(&mut st, RECEPTION, 21, "ping", Some((a, class::OWNED_RECEPTION)));
+    let result = of(&st, 1);
+    let rendered = render(&st, &result, &said);
+    let (at, generic) = card(&rendered, &[10]);
+    assert_eq!(generic.compartments, vec![vec![row("P".into(), false)], vec![row(member_text(&st, x), false)]]);
+    assert_eq!(rendered.map.cards[at].rows[1][0].key.local.sources(), [id(11)], "the attribute's row is mapped to it");
+    let (at, a) = card(&rendered, &[20]);
+    assert_eq!(a.compartments, vec![vec![], vec![], vec![row("Reception · ping · P::A".into(), false)]]);
+    assert_eq!(rendered.map.cards[at].rows[2][0].key.local.sources(), [id(21)], "the generic row is mapped to the reception");
+    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
+    assert_eq!(found, [("unsupportedRendering", vec![id(10)]), ("unsupportedRendering", vec![id(21)])]);
+}
+
+/// P's classes A, B and C, a binary association of A and B with an end A owns and an end the
+/// association owns, and an n-ary association of all three with ends it owns; P2 merges P. In P's
+/// result and in P2's every member record is a row of a card, mapped to it, none held by a
+/// relationship, and every association is a line or a card: none of their ends is lost.
+#[test]
+fn every_member_record_is_a_mapped_row() {
+    let mut st = store();
+    let [p, p2] = [(1, "P"), (2, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let [a, b, c] = [(10, "A"), (11, "B"), (12, "C")].map(|(n, name)| element(&mut st, CLASS, n, name, Some((p, package::PACKAGED_ELEMENT))));
+    let end = |st: &mut Store, n: u8, name: &str, ty: Obj| {
+        let e = element(st, PROPERTY, n, name, None);
+        st.set(e, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        e
+    };
+    let binary = element(&mut st, ASSOCIATION, 20, "has", Some((p, package::PACKAGED_ELEMENT)));
+    let held = end(&mut st, 21, "b", b);
+    st.push(a, class::OWNED_ATTRIBUTE, Value::Ref(held)).unwrap();
+    st.push(binary, association::MEMBER_END, Value::Ref(held)).unwrap();
+    let own = end(&mut st, 22, "a", a);
+    st.push(binary, association::OWNED_END, Value::Ref(own)).unwrap();
+    let nary = element(&mut st, ASSOCIATION, 30, "meets", Some((p, package::PACKAGED_ELEMENT)));
+    for (n, name, ty) in [(31, "x", a), (32, "y", b), (33, "z", c)] {
+        let e = end(&mut st, n, name, ty);
+        st.push(nary, association::OWNED_END, Value::Ref(e)).unwrap();
+    }
+    merge(&mut st, 40, p2, p);
+    for package in [1, 2] {
+        let result = of(&st, package);
+        let rendered = render(&st, &result, &said);
+        let rows: Vec<_> = rendered.map.cards.iter().flat_map(|c| c.rows.iter().flatten()).map(|r| &r.key.local).collect();
+        for member in &result.members {
+            assert!(rows.contains(&&member.key), "P{package}: {:?} is a row", member.key.sources());
+            assert!(result.elements.iter().any(|e| Some(&e.key) == member.key.parent()), "P{package}: an element holds it");
+        }
+        assert!(!result.members.is_empty(), "P{package}: A's end b is a member");
+        let shown: Vec<_> = rendered.map.lines.iter().chain(rendered.map.cards.iter().map(|c| &c.card)).map(|s| &s.key.local).collect();
+        for relationship in &result.relationships {
+            assert!(shown.contains(&&relationship.key), "P{package}: {:?} is shown", relationship.key.sources());
+        }
+        assert_eq!(result.relationships.len(), 2, "P{package}: both associations");
+    }
+}
+
+/// R merges P and each has A: `odd` typed Money in one and Gold in the other has no type a rule
+/// gives, read "Type unresolved" in the shell's words, never as no type; `bare`, untyped in both, is
+/// absent and shows no type.
+#[test]
+fn an_unresolved_type_reads_type_unresolved_and_an_absent_one_stays_absent() {
+    let mut st = store();
+    let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    let [ra, pa] = [(10, r), (20, p)].map(|(n, owner)| element(&mut st, CLASS, n, "A", Some((owner, package::PACKAGED_ELEMENT))));
+    let [money, gold] = [(31, "Money"), (32, "Gold")].map(|(n, name)| element(&mut st, CLASS, n, name, Some((lib, package::PACKAGED_ELEMENT))));
+    for (n, owner, name, ty) in [(11, ra, "odd", Some(money)), (21, pa, "odd", Some(gold)), (12, ra, "bare", None), (22, pa, "bare", None)] {
+        let attribute = element(&mut st, PROPERTY, n, name, Some((owner, class::OWNED_ATTRIBUTE)));
+        if let Some(ty) = ty {
+            st.set(attribute, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        }
+    }
+    merge(&mut st, 30, r, p);
+    let rendered = render(&st, &of(&st, 1), &said);
+    let texts: Vec<&str> = card(&rendered, &[10, 20]).1.compartments[0].iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, [&format!("+ odd : <{TYPE_UNRESOLVED}>"), "+ bare"]);
+    assert_eq!(TYPE_UNRESOLVED, "Type unresolved");
+}

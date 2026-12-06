@@ -129,6 +129,7 @@ str		«dataType»	«dataType»
 str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
 str		{keywords} · {package}	{keywords} · {package}
+str		Type unresolved	型が未解決
 str		«primitive»	«primitive»
 str		Classifier	分類子
 str		Class	クラス

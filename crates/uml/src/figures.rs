@@ -70,7 +70,8 @@ fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId) -> bool {
+/// Whether the boolean `prop` of `o` is set.
+pub(crate) fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 

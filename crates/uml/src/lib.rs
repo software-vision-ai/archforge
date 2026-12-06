@@ -425,6 +425,7 @@ pub const WORDS: &[&str] = &[
     "«metaclass»",
     "N-ary association",
     "{keywords} · {package}",
+    effective::render::TYPE_UNRESOLVED,
 ];
 pub const PLURALS: &[&str] = &["+ {n} more member", "+ {n} more literal", "+ {n} more element", "+ {n} more line"];
 

@@ -129,6 +129,7 @@ str		«dataType»	«dataType»
 str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
 str		{keywords} · {package}	{keywords} · {package}
+str		Type unresolved	Type non résolu
 str		«primitive»	«primitive»
 str		Classifier	Classificateur
 str		Class	Classe

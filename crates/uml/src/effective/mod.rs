@@ -7,6 +7,7 @@ pub mod keys;
 mod merge;
 pub mod pages;
 mod relations;
+pub mod render;
 pub mod resolve;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
