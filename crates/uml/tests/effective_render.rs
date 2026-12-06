@@ -105,7 +105,7 @@ fn identical_authored_and_effective_values_give_identical_rows() {
     assert_eq!(authored[0][0].text, "+ total : Money [*]", "the authored row the effective one is held to");
     for package in [1, 2] {
         let result = of(&st, package);
-        let rendered = render(&st, &result, &said);
+        let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
         let (at, order) = card(&rendered, &[10]);
         assert_eq!((&order.eyebrow, order.name.as_str()), (&Text::said("Class"), "Order"), "P{package}");
         assert_eq!(order.compartments, authored, "P{package}: the rows the authored card lists");
@@ -133,7 +133,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     st.push(uses, dependency::CLIENT, Value::Ref(a)).unwrap();
     st.push(uses, dependency::SUPPLIER, Value::Ref(b)).unwrap();
     let result = of(&st, 1);
-    let rendered = render(&st, &result, &said);
+    let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
     for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses")] {
         let (at, generic) = card(&rendered, &[n]);
         assert_eq!((&generic.eyebrow, generic.name.as_str()), (&Text::Plain(metatype.into()), name), "{name}");
@@ -160,7 +160,7 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     let a = element(&mut st, CLASS, 20, "A", Some((p, package::PACKAGED_ELEMENT)));
     element(&mut st, RECEPTION, 21, "ping", Some((a, class::OWNED_RECEPTION)));
     let result = of(&st, 1);
-    let rendered = render(&st, &result, &said);
+    let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
     let (at, generic) = card(&rendered, &[10]);
     assert_eq!(generic.compartments, vec![vec![row("P".into(), false)], vec![row(member_text(&st, x), false)]]);
     assert_eq!(rendered.map.cards[at].rows[1][0].key.local.sources(), [id(11)], "the attribute's row is mapped to it");
@@ -199,7 +199,7 @@ fn every_member_record_is_a_mapped_row() {
     merge(&mut st, 40, p2, p);
     for package in [1, 2] {
         let result = of(&st, package);
-        let rendered = render(&st, &result, &said);
+        let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
         let rows: Vec<_> = rendered.map.cards.iter().flat_map(|c| c.rows.iter().flatten()).map(|r| &r.key.local).collect();
         for member in &result.members {
             assert!(rows.contains(&&member.key), "P{package}: {:?} is a row", member.key.sources());
@@ -230,7 +230,7 @@ fn an_unresolved_type_reads_type_unresolved_and_an_absent_one_stays_absent() {
         }
     }
     merge(&mut st, 30, r, p);
-    let rendered = render(&st, &of(&st, 1), &said);
+    let rendered = render(&st, &of(&st, 1), &mut Budget::new(), &said).unwrap();
     let texts: Vec<&str> = card(&rendered, &[10, 20]).1.compartments[0].iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, [&format!("+ odd : <{TYPE_UNRESOLVED}>"), "+ bare"]);
     assert_eq!(TYPE_UNRESOLVED, "Type unresolved");

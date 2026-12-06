@@ -486,13 +486,29 @@ no package twice. Routes are counted where no cycle is reached, so a page costs 
 and its own routes, never the routes before it; through a cycle they are walked. Every edge spends
 from the request's `Budget`, and a list the budget or the depth cap cut short is answered with what
 was found, `complete` false, and a cursor where it stopped.
-`effective::render(store, result, said)` (AR-672) makes a result's shared `Card`s and `Line`s through
+`effective::render(store, result, budget, said)` (AR-672) makes a result's shared `Card`s and `Line`s through
 the card formatter, so identical authored and effective values give identical rows: a record's names
 and type its own, what it does not hold read from its first contribution's source. Its `RenderMap`
 names each card's, row's and line's `ResultKey` and every `SourceRef` of it, by place. A metatype
 with no card, and a relationship the package owns with an end outside, is a generic read-only card
 (its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
-`render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none.
+`render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none. It reads the store only through
+the request's `effective::Reader`, a unit per source read, and the figure helpers read that source
+through `read::Metered`, the metered side of `reads::Reads` (the store is the other, for authored
+cards): each element a reference, a list entry, a referrer or a container reaches is paid for before
+it is read, so no helper reads or copies what it has not paid for; an operation's parameters
+each paid for before any is read (`Reader::held`, `figures::OperationValues::with`, which keeps each
+name to `figures::clip`, no more than its row shows), and builds only
+through `effective::built::Built`, which spends a unit per card, row, line, map entry and finding and
+one per whole KiB of it, and counts its bytes as `Scene::accounted_bytes` does. A string a card or a
+line shows whole (an eyebrow's or a keyword's stereotype names, a name, a path, a role, a source's
+path) enters it only through `Built::text`, checked against the canvas bytes and paid for from its
+parts' lengths before it is copied; a row reads its default, its braces and its stereotypes only as
+far as it shows them (`modifiers::default_within`, `modifiers::braces_within`,
+`figures::clipped_stereotypes`). `effective::scene` refuses a view past 5,000 cards, 10,000 lines or
+64 MiB (`canvasBytes`, checked as it grows), or one the request's work or time runs out drawing
+(`Budget::until`, `deadline`), as `Scene::CanvasLimit { resource, cards, lines, bytes }`, the result
+kept; only a cancel fails it.
 
 **A package's own scope** (AR-647, Decision 14). `effective::resolve(store, ctx, limits, budget)`
 resolves the package `ctx` names over a snapshot store, reading no diagram or appearance: every
@@ -610,12 +626,13 @@ offers their MCP tools before Archforge runs; UML's screens answer them on the e
 
 **Limits** (400-7, AR-643). `limits` names every cap of one request once: depth 256 and work
 2,000,000; an input snapshot's 64 MiB, 100,000 records and 200,000 references; a result's 64 MiB,
-50,000 records and 100,000 edges; a view's 5,000 cards and 10,000 lines; the 10 s `DEADLINE`. A page
+50,000 records and 100,000 edges; a view's 5,000 cards, 10,000 lines and 64 MiB; the 10 s `DEADLINE`. A page
 holds at most `pages::PAGE_MAX`. `Limits` holds them, the design's by default (`Limits::DESIGN`),
 smaller in tests; `Limits::check` refuses a count one past its cap as a `LimitReached` with the
 `Resource`, the value attempted and the cap. `Budget::new` spends out of 2,000,000 units and is
 never cancelled; `Budget::cancellable` spends out of its limits' work and `tick` reads the request's
-cancel flag at least every 256 units, stopping as `Stopped::Cancelled`, which is no limit reached.
+cancel flag at least every 256 units, stopping as `Stopped::Cancelled`, which is no limit reached;
+`Budget::until` gives it a time, past which `check` and `tick` stop it as `Resource::Deadline`.
 The effective resolver checks a finished result against its caps (398-H): `EffectiveResult::records`
 (elements, members and relationships), `EffectiveResult::edges` (relationship ends, type references,
 contributions, route edges and carrier links) and `accounted_bytes`, paths included, each counted

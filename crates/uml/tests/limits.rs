@@ -10,7 +10,7 @@ use std::time::Duration;
 use archforge_uml::limits::{Budget, CANCEL_EVERY, LimitReached, Limits, MAX_WORK, Resource, Stopped};
 
 /// Every resource but depth and work, with its word and the design's cap.
-const NEW: [(Resource, &str, u64); 8] = [
+const NEW: [(Resource, &str, u64); 9] = [
     (Resource::SnapshotBytes, "snapshotBytes", 64 * 1024 * 1024),
     (Resource::SnapshotRecords, "snapshotRecords", 100_000),
     (Resource::SnapshotReferences, "snapshotReferences", 200_000),
@@ -19,6 +19,7 @@ const NEW: [(Resource, &str, u64); 8] = [
     (Resource::ResultEdges, "resultEdges", 100_000),
     (Resource::CanvasCards, "canvasCards", 5_000),
     (Resource::CanvasLines, "canvasLines", 10_000),
+    (Resource::CanvasBytes, "canvasBytes", 64 * 1024 * 1024),
 ];
 
 /// Caps that differ from each other and from the design's, so each resource reads its own.
@@ -33,11 +34,12 @@ const SMALL: Limits = Limits {
     result_edges: 23,
     canvas_cards: 29,
     canvas_lines: 31,
+    canvas_bytes: 37,
     deadline: Duration::from_millis(50),
 };
 
 /// Every resource with its cap in [`SMALL`].
-const SMALL_CAPS: [(Resource, u64); 10] = [
+const SMALL_CAPS: [(Resource, u64); 11] = [
     (Resource::Depth, 3),
     (Resource::Work, 5),
     (Resource::SnapshotBytes, 7),
@@ -48,6 +50,7 @@ const SMALL_CAPS: [(Resource, u64); 10] = [
     (Resource::ResultEdges, 23),
     (Resource::CanvasCards, 29),
     (Resource::CanvasLines, 31),
+    (Resource::CanvasBytes, 37),
 ];
 
 /// Each new cap of the design passes one below it and at it, and refuses one past it, naming the
@@ -123,6 +126,20 @@ fn a_cancel_is_seen_within_256_units() {
     assert_eq!((budget.tick(1_000), budget.spent()), (Err(Stopped::Cancelled), 0));
 }
 
+/// A check reads the cancel flag at once, with nothing spent, and starts the units unread again; a
+/// budget never cancelled always passes it.
+#[test]
+fn a_check_reads_the_cancel_flag_at_once() {
+    let flag = AtomicBool::new(false);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &flag);
+    assert_eq!(budget.tick(200), Ok(()));
+    assert_eq!(budget.check(), Ok(()));
+    flag.store(true, Ordering::Relaxed);
+    assert_eq!(budget.tick(200), Ok(()), "200 units unread since the check");
+    assert_eq!((budget.check(), budget.spent()), (Err(Stopped::Cancelled), 400));
+    assert_eq!(Budget::new().check(), Ok(()));
+}
+
 /// Cancelled is not a limit reached: it names no resource, and a cancel due at the work cap
 /// stops as cancelled while one not yet due lets the cap be reached.
 #[test]
@@ -150,4 +167,20 @@ fn a_budget_made_as_before_is_never_cancelled() {
         let reached = LimitReached { resource: Resource::Work, attempted: MAX_WORK + 1, cap: MAX_WORK };
         assert_eq!((budget.tick(1), budget.spend(1), budget.spent()), (Err(Stopped::Limit(reached)), Err(reached), MAX_WORK));
     }
+}
+
+/// A read that spends nothing still counts toward the next cancel check: a cancel set after the
+/// request started is seen at the `CANCEL_EVERY`th such read, with nothing spent, so a loop of
+/// them, as over an operation's parameters' directions, hears it.
+#[test]
+fn a_cancel_is_seen_within_256_reads_that_spend_nothing() {
+    let flag = AtomicBool::new(false);
+    let mut budget = Budget::cancellable(&Limits::DESIGN, &flag);
+    budget.check().unwrap();
+    flag.store(true, Ordering::Relaxed);
+    for _ in 1..CANCEL_EVERY {
+        assert_eq!(budget.look(), Ok(()));
+    }
+    assert_eq!(budget.look(), Err(Stopped::Cancelled));
+    assert_eq!(budget.spent(), 0);
 }

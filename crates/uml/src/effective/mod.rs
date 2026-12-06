@@ -3,6 +3,7 @@
 //! Display paths are values from the same snapshot, never identities, so the interface and agents
 //! never read one from another revision. Provenance is a graph of contributions and route edges.
 
+pub mod built;
 pub mod keys;
 mod merge;
 pub mod pages;
@@ -10,6 +11,7 @@ pub mod read;
 mod relations;
 pub mod render;
 pub mod resolve;
+pub mod scene;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
 

@@ -3081,18 +3081,19 @@ fn worker_at(package: u8, revision: u64) -> archforge_uml::effective::ResultCont
     ResultContext { project: WORKER_PROJECT, inspected: Inspected::Working { history: 1, revision }, package: Uuid([package; 16]) }
 }
 
-/// An empty result of `context`, as a resolver given a test's job answers.
+/// An empty result of `context` and its empty scene, as a resolver given a test's job answers.
 fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{Completeness, EffectiveResult, Header, Provenance, Status};
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
-    Ok(EffectiveResult {
+    let result = EffectiveResult {
         header,
         elements: Vec::new(),
         members: Vec::new(),
         relationships: Vec::new(),
         provenance: Provenance::default(),
         findings: Vec::new(),
-    })
+    };
+    Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// A worker that answers `resolve`, its lane run only when the test runs it on the jobs given,
@@ -3203,6 +3204,79 @@ fn an_effective_request_pending_is_replaced_never_queued() {
     for n in &asked[..3] {
         assert_eq!(w.progress(*n), Progress::Unknown);
     }
+}
+
+/// The context still pending, asked again in another language, is a new request whose job is in
+/// that language (398-M), not the one pending, whose scene would say the words of the other.
+#[test]
+fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    use std::sync::{Arc, Mutex};
+    let languages = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&languages);
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        seen.lock().unwrap().push(job.language);
+        worker_result(job.context.clone())
+    });
+    let egui = egui::Context::default();
+    let first = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert!(set_language("de"));
+    let again = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    set_language("en");
+    assert_ne!(again, first, "a new request");
+    assert_eq!(w.progress(first), Progress::Unknown, "the one pending in English is dropped");
+    jobs.run_all();
+    assert_eq!(*languages.lock().unwrap(), ["de"], "only the German job ran");
+}
+
+/// The same context asked under other limits is a new request, never the one pending nor the
+/// result kept: a scene refused under a one-card cap is arranged again when the cap is raised.
+#[test]
+fn an_effective_request_under_other_limits_is_neither_the_pending_nor_the_kept() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    use std::sync::{Arc, Mutex};
+    let caps = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&caps);
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        seen.lock().unwrap().push(job.limits.canvas_cards);
+        worker_result(job.context.clone())
+    });
+    let egui = egui::Context::default();
+    let one = Limits { canvas_cards: 1, ..Limits::DESIGN };
+    let first = w.request(&egui, worker_at(1, 1), session.doc(), one);
+    let raised = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    assert_ne!(raised, first, "not the request pending under one card");
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    assert!(matches!(w.progress(raised), Progress::Ready(_)), "{:?}", w.progress(raised));
+    let capped = w.request(&egui, worker_at(1, 1), session.doc(), one);
+    assert_eq!(w.progress(capped), Progress::Pending, "not the result kept under the design's caps");
+    jobs.run_all();
+    assert_eq!(*caps.lock().unwrap(), [Limits::DESIGN.canvas_cards, 1], "each job ran under its own caps");
+}
+
+/// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's,
+/// counted on the worker's thread as it answers: publishing on the interface thread takes the
+/// worker's count and walks neither, so an answer counted as 7 bytes is published and kept as 7.
+#[test]
+fn a_published_results_bytes_are_the_workers_count() {
+    use crate::effective::cache::Resolved;
+    use crate::effective::worker::Progress;
+    use archforge_uml::effective::scene::Scene;
+    use archforge_uml::limits::Limits;
+    let resolved = worker_result(worker_at(1, 1)).unwrap();
+    assert_eq!(resolved.bytes, resolved.result.accounted_bytes() + resolved.scene.accounted_bytes());
+    assert!(Scene::Arranged(Default::default()).accounted_bytes() > 0);
+    let (mut w, jobs, session) = manual_worker(|job, _| Ok(Resolved { bytes: 7, ..worker_result(job.context.clone())? }));
+    let egui = egui::Context::default();
+    let n = w.request(&egui, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    let Progress::Ready(published) = w.progress(n) else { panic!("{:?}", w.progress(n)) };
+    assert_eq!(published.counts.bytes, 7);
+    assert_eq!(w.cache().kept().1, 7, "the cache's account");
 }
 
 /// The deadline is measured from egui's input time, with no input events: while the request is
@@ -3390,6 +3464,99 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
     assert_eq!(uml(&tc).effective.progress(shown), Progress::Failed(&Failure::Expired));
 }
 
+/// UML's worker arranges the temporary scene with the result (398-M): Sales's classes Order and
+/// Invoice are published as two placed cards and the association as a line between them, while the
+/// authored diagram's nodes, its line's waypoints and the revision stay as they were. Asked again
+/// in another language, the result is arranged again, in that language's words, not read from the
+/// cache.
+#[test]
+fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it_was() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::effective::Inspected;
+    use archforge_uml::effective::scene::Scene;
+    use serde_json::json;
+    use std::sync::Arc;
+    let mut tc = context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let sales = id(&mut tc, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(&mut tc, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let invoice = id(&mut tc, "uml.class.add", json!({ "package": sales, "name": "Invoice" }));
+    let association = id(&mut tc, "uml.association.add", json!({ "from": order, "to": invoice }));
+    let d = id(&mut tc, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let from = id(&mut tc, "diagram.place", json!({ "diagram": d, "element": order, "x": 0, "y": 300 }));
+    let to = id(&mut tc, "diagram.place", json!({ "diagram": d, "element": invoice, "x": 500, "y": 300 }));
+    let route = id(&mut tc, "diagram.connect", json!({ "diagram": d, "element": association, "source": from, "target": to }));
+    run(&mut tc, "diagram.route", json!({ "edge": route, "points": [{ "x": 250, "y": 280 }, { "x": 250, "y": 460 }] })).unwrap();
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let authored = |tc: &TestContext| {
+        let session = tc.session.as_ref().unwrap();
+        (format!("{:?}", archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).unwrap()), Inspected::from(session.token()))
+    };
+    let before = authored(&tc);
+    let signal = Arc::new(craft_testkit::deadline::Signal::new());
+    let egui = egui::Context::default();
+    let raised = Arc::clone(&signal);
+    egui.set_request_repaint_callback(move |_| raised.raise());
+    let package = Uuid::parse(&sales).unwrap();
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, package)).unwrap();
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the result", &signal, || {
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        uml(&tc).effective.progress(n) != Progress::Pending
+    });
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    let Scene::Arranged(scene) = &published.scene else { panic!("{:?}", published.scene) };
+    let names: Vec<&str> = scene.rendered.cards.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!((names.len(), scene.places.len()), (2, 2), "{names:?}");
+    assert!(names.contains(&"Order") && names.contains(&"Invoice"), "{names:?}");
+    assert_eq!(scene.ends.len(), 1, "the association's line");
+    assert!(matches!(scene.ends[0], Some((a, b)) if a != b), "{:?}", scene.ends);
+    assert_eq!(authored(&tc), before, "the authored nodes, waypoints and revision");
+    assert!(set_language("de"));
+    let again = tc.cx(|cx| crate::effective::request(cx, &egui, package)).unwrap();
+    set_language("en");
+    assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "asked in German, the result is arranged again");
+}
+
+/// The request's deadline is one more limit of its scene (398-M): a request whose deadline passes
+/// while UML's worker draws its scene still publishes the records it resolved, ready, its members
+/// paged, and its scene is `CanvasLimit` naming the deadline, never a request failed for it. Asked
+/// again, the scene is drawn again rather than read from the cache, its time having run out on the
+/// machine's load, while the first request's records stay paged.
+#[test]
+fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_limit() {
+    use crate::effective::worker::{Progress, resolve_frozen};
+    use archforge_uml::effective::scene::Scene;
+    use archforge_uml::effective::{Inspected, ResultContext};
+    use archforge_uml::limits::{Limits, Resource};
+    use serde_json::json;
+    let (mut tc, _, sales) = cached_context();
+    let order = run(&mut tc, "uml.class.add", json!({ "package": sales.to_string(), "name": "Order" })).unwrap()["id"].clone();
+    run(&mut tc, "uml.attribute.add", json!({ "class": order, "name": "total" })).unwrap();
+    let (worker, jobs, _) = manual_worker(|job, cancel| resolve_frozen(&archforge_notations::NOTATIONS, job, cancel));
+    uml_mut(&mut tc).effective = worker;
+    let egui = egui::Context::default();
+    let project = Uuid::parse(agent_request(&mut tc, &egui, sales)["context"]["project"].as_str().unwrap()).unwrap();
+    let context = ResultContext { project, inspected: Inspected::from(tc.session.as_ref().unwrap().token()), package: sales };
+    // A nanosecond: past before the job's drawing starts, and still ahead at the input time, which
+    // stands still without frames.
+    let late = Limits { deadline: std::time::Duration::from_nanos(1), ..Limits::DESIGN };
+    let doc = tc.session.as_ref().unwrap().doc();
+    let n = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, context.clone(), doc, late);
+    assert_eq!(jobs.run_all(), 1);
+    let ready = agent_status(&mut tc, &egui, &json!(n)).unwrap();
+    assert_eq!((&ready["state"], &ready["counts"]["members"]), (&json!("ready"), &json!(1)), "{ready}");
+    let page = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    assert!(matches!(published.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. }), "{:?}", published.scene);
+    // Asked again, its scene is drawn again, not read from the cache, while its records stay paged.
+    let doc = tc.session.as_ref().unwrap().doc();
+    let again = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, context, doc, late);
+    assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "a job, not the cache");
+    let page = agent(&mut tc, &egui, archforge_uml::methods::EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
+    assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
+}
+
 /// The cache key of package `package` at working revision 1 of the worker tests' project.
 fn cache_key(package: u8) -> crate::effective::cache::Key {
     use archforge_uml::effective::keys::RESOLVER_VERSION;
@@ -3398,9 +3565,11 @@ fn cache_key(package: u8) -> crate::effective::cache::Key {
 
 /// A result published for `key`, its receiving package's display path `path_bytes` long.
 fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
-    let mut result = worker_result(key.context.clone()).unwrap();
+    let resolved = worker_result(key.context.clone()).unwrap();
+    let mut result = resolved.result;
     result.header.path = "p".repeat(path_bytes).into();
-    std::sync::Arc::new(crate::effective::cache::Published::new(result))
+    let resolved = crate::effective::cache::Resolved::new(result, resolved.scene);
+    std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en", archforge_uml::limits::Limits::DESIGN))
 }
 
 /// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result
@@ -3844,7 +4013,8 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     let provenance = Provenance { contributions, routes, carriers: Vec::new() };
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
-    Ok(EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings })
+    let result = EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings };
+    Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// The cached context with a worker that answers [`paged_result`], its jobs run when the test runs
@@ -4005,7 +4175,8 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
         let limits = Limits { result_bytes: 1, ..job.limits };
         let mut budget = Budget::cancellable(&limits, cancel);
         let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen, &limits, &mut budget)?;
-        Ok(archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?)
+        let result = archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?;
+        Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
     };
     uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
     let egui = egui::Context::default();

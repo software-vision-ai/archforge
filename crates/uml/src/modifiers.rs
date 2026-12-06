@@ -41,7 +41,7 @@ pub const MAX_TARGETS: usize = 32;
 const LISTED: usize = 12;
 
 /// The live element `o` names under the single reference `prop`, when it names one.
-fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
@@ -51,7 +51,7 @@ fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
 }
 
 /// The boolean `prop` of `o`, `otherwise` when it is unset.
-fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId, otherwise: bool) -> bool {
+fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId, otherwise: bool) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(otherwise)
 }
 
@@ -241,7 +241,15 @@ pub fn default_text(store: &Store, p: Obj) -> String {
 /// literal's name or an expression's text; empty for any other. A default and a stereotype's
 /// value (AR-135) are read alike.
 pub fn spec_text(store: &Store, v: Obj) -> String {
+    spec_text_within(store, v, usize::MAX)
+}
+
+/// [`spec_text`] holding at most `chars` characters of a string the model holds, a String's text,
+/// a literal's name or an expression's text, read by reference: a row cut shorter reads no more of
+/// it.
+pub fn spec_text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: usize) -> String {
     let get = |prop| store.get(v, prop).ok();
+    let held = |s: &str| if chars == usize::MAX { s.to_string() } else { s.chars().take(chars).collect() };
     match store.class_of(v).ok() {
         Some(c) if c == LITERAL_INTEGER => match get(literal_integer::VALUE) {
             Some(Value::Int(n)) => n.to_string(),
@@ -257,10 +265,14 @@ pub fn spec_text(store: &Store, v: Obj) -> String {
             Some(Value::Unlimited(Some(n))) => n.to_string(),
             _ => String::new(),
         },
-        Some(c) if c == LITERAL_STRING => get(literal_string::VALUE).and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default(),
-        Some(c) if c == INSTANCE_VALUE => one(store, v, instance_value::INSTANCE).map(|l| name_of(store, l)).unwrap_or_default(),
+        Some(c) if c == LITERAL_STRING => get(literal_string::VALUE).and_then(|s| s.as_str().map(&held)).unwrap_or_default(),
+        Some(c) if c == INSTANCE_VALUE => {
+            let name = |l: Obj| crate::figures::shared_name(store, l).map(|n| held(&n));
+            one(store, v, instance_value::INSTANCE).and_then(name).unwrap_or_default()
+        }
         Some(c) if c == OPAQUE_EXPRESSION => {
-            store.list(v, opaque_expression::BODY).ok().and_then(|b| b.first().and_then(|s| s.as_str().map(str::to_string))).unwrap_or_default()
+            // Its first body, walked to: the rest are never read.
+            store.walk(v, opaque_expression::BODY).next().and_then(|s| s.as_str().map(&held)).unwrap_or_default()
         }
         _ => String::new(),
     }
@@ -276,8 +288,15 @@ pub fn spec_shown(store: &Store, v: Obj) -> String {
 /// The default of `p` as a card writes it after `=`: a String's text in double quotes, any other
 /// as it is typed; none when it has none.
 pub fn default_shown(store: &Store, p: Obj) -> Option<String> {
+    default_within(store, p, usize::MAX)
+}
+
+/// [`default_shown`] holding at most `chars` characters of its text, in its quotes for a String:
+/// a row cut shorter reads no more of it ([`spec_text_within`]).
+pub fn default_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: usize) -> Option<String> {
     let v = one(store, p, property::DEFAULT_VALUE)?;
-    (!spec_text(store, v).is_empty()).then(|| spec_shown(store, v))
+    let text = spec_text_within(store, v, chars);
+    (!text.is_empty()).then(|| if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text })
 }
 
 /// Gives `p` the default `value`, replacing the one it had; none takes it away.
@@ -327,7 +346,7 @@ pub fn literal_defaults(store: &Store) -> Vec<(Obj, Obj)> {
 
 /// A property's bounds: its lower one, and its upper one (none: many); one each when it names
 /// none, as UML has it.
-pub fn bounds(store: &Store, p: Obj) -> (u64, Option<u64>) {
+pub fn bounds<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (u64, Option<u64>) {
     let lower = match one(store, p, multiplicity_element::LOWER_VALUE).map(|v| store.get(v, literal_integer::VALUE)) {
         Some(Ok(Value::Int(n))) => u64::try_from(n).unwrap_or(0),
         _ => 1,
@@ -341,7 +360,7 @@ pub fn bounds(store: &Store, p: Obj) -> (u64, Option<u64>) {
 
 /// Whether `p` holds more than one value: its upper bound is above 1 or many. Ordered and unique
 /// say something only then.
-pub fn multi_valued(store: &Store, p: Obj) -> bool {
+pub fn multi_valued<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> bool {
     bounds(store, p).1.is_none_or(|u| u > 1)
 }
 
@@ -351,7 +370,7 @@ pub fn is_composite(store: &Store, p: Obj) -> bool {
 }
 
 /// The modifier flags of `p`: derived, read only, ordered and unique.
-pub fn flags(store: &Store, p: Obj) -> (bool, bool, bool, bool) {
+pub fn flags<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (bool, bool, bool, bool) {
     (
         flag(store, p, property::IS_DERIVED, false),
         flag(store, p, structural_feature::IS_READ_ONLY, false),
@@ -374,6 +393,17 @@ pub fn redefines(store: &Store, p: Obj) -> Vec<Obj> {
 /// only always; ordered and nonunique only for a multi-valued property, where they say something;
 /// then each property it subsets and each it redefines, by name.
 pub fn braces(store: &Store, p: Obj) -> Vec<String> {
+    braces_within(store, p, usize::MAX)
+}
+
+/// [`braces`] as a row cut at `chars` characters shows them: each name held to `chars` characters,
+/// read by reference, and no more properties read once the words held fill `chars`, which a row
+/// cut there writes the same as all of them.
+pub fn braces_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: usize) -> Vec<String> {
+    let held = |t: Obj| {
+        let name = crate::figures::shared_name(store, t).unwrap_or_default();
+        if chars == usize::MAX { name.to_string() } else { name.chars().take(chars).collect() }
+    };
     let (_, read_only, ordered, unique) = flags(store, p);
     let multi = multi_valued(store, p);
     let mut out = Vec::new();
@@ -389,8 +419,20 @@ pub fn braces(store: &Store, p: Obj) -> Vec<String> {
     if multi && !unique {
         out.push("nonunique".into());
     }
-    out.extend(subsets(store, p).into_iter().map(|t| format!("subsets {}", name_of(store, t))));
-    out.extend(redefines(store, p).into_iter().map(|t| format!("redefines {}", name_of(store, t))));
+    // The properties it subsets, then those it redefines, walked in place, one by one, as far as
+    // the row needs them: neither list is copied.
+    let live = |prop| store.walk(p, prop).filter_map(|v| v.as_ref()).filter(|t| store.is_alive(*t));
+    let named = live(property::SUBSETTED_PROPERTY).map(|t| ("subsets", t)).chain(live(property::REDEFINED_PROPERTY).map(|t| ("redefines", t)));
+    // The words held so far, with the `, ` after each.
+    let mut written = out.iter().map(|w| w.chars().count().saturating_add(2)).fold(0, usize::saturating_add);
+    for (word, t) in named {
+        if written > chars {
+            break;
+        }
+        let said = format!("{word} {}", held(t));
+        written = written.saturating_add(said.chars().count().saturating_add(2));
+        out.push(said);
+    }
     out
 }
 
@@ -401,7 +443,7 @@ pub fn suffix(store: &Store, p: Obj) -> String {
 }
 
 /// Whether `p` is derived: a card writes `/` before its name.
-pub fn is_derived(store: &Store, p: Obj) -> bool {
+pub fn is_derived<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> bool {
     flag(store, p, property::IS_DERIVED, false)
 }
 

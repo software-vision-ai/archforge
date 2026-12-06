@@ -39,26 +39,26 @@ pub const DIAMOND_SIZE: (f64, f64) = (44.0, 28.0);
 /// The multiplicity a new end starts at: none to many, until it is changed.
 pub const NEW_MULTIPLICITY: &str = "*";
 
-fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
+fn list<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
 /// Every end of association `a`, in its member order, however many it has.
-pub fn ends(store: &Store, a: Obj) -> Vec<Obj> {
+pub fn ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> Vec<Obj> {
     list(store, a, association::MEMBER_END)
 }
 
 /// Whether `a` is an n-ary association: a plain association with [`MIN_ENDS`] ends or more.
-pub fn is_nary(store: &Store, a: Obj) -> bool {
+pub fn is_nary<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> bool {
     store.class_of(a).ok() == Some(ASSOCIATION) && ends(store, a).len() >= MIN_ENDS
 }
 
 /// The n-ary association whose end `end` is, when it is one's.
-pub fn association_of_end(store: &Store, end: Obj) -> Option<Obj> {
+pub fn association_of_end<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Option<Obj> {
     if store.class_of(end).ok() != Some(PROPERTY) {
         return None;
     }

@@ -17,11 +17,14 @@ use std::sync::Arc;
 
 use archforge_mof::Store;
 use archforge_uml::effective::keys::RESOLVER_VERSION;
+use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext};
+use archforge_uml::limits::{Limits, Resource};
 
 /// The most results kept.
 pub const MAX_ENTRIES: usize = 4;
-/// The most accounted bytes the results kept may hold together (`EffectiveResult::accounted_bytes`).
+/// The most accounted bytes the results kept may hold together, with their scenes
+/// (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`).
 pub const MAX_BYTES: usize = 64 << 20;
 
 /// What a published result holds, counted once as it is published.
@@ -33,30 +36,61 @@ pub struct Counts {
     pub findings: usize,
     /// The sources' contributions.
     pub sources: usize,
-    /// Its accounted bytes, which the cache's ceiling counts.
+    /// Its accounted bytes and its scene's, as the worker counted them, which the cache's ceiling
+    /// counts.
     pub bytes: usize,
 }
 
-/// A result as the worker publishes it and the cache keeps it: the result with its counts. The
-/// temporary scene arranged in the worker joins them here (398-M).
+/// A result and its scene as the worker answers them, with their accounted bytes, counted on the
+/// worker's thread ([`Resolved::new`]) so that publishing them on the interface thread walks
+/// neither (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`).
+#[derive(Debug, PartialEq)]
+pub struct Resolved {
+    pub result: EffectiveResult,
+    pub scene: Scene,
+    pub bytes: usize,
+}
+
+impl Resolved {
+    /// `result` and its `scene`, their bytes counted.
+    pub fn new(result: EffectiveResult, scene: Scene) -> Resolved {
+        let bytes = result.accounted_bytes().saturating_add(scene.accounted_bytes());
+        Resolved { result, scene, bytes }
+    }
+}
+
+/// A result as the worker publishes it and the cache keeps it: the result with its counts, and the
+/// temporary scene the worker arranged (398-M), its words in the language named by its code, and
+/// the limits both were built under, which a request under other limits does not reuse.
 #[derive(Debug, PartialEq)]
 pub struct Published {
     pub result: EffectiveResult,
     pub counts: Counts,
+    pub scene: Scene,
+    pub language: &'static str,
+    pub limits: Limits,
 }
 
 impl Published {
-    /// `result` with its counts.
-    pub fn new(result: EffectiveResult) -> Published {
+    /// Whether its scene stopped at the request's deadline (`Resource::Deadline`), which asking
+    /// again may not reach.
+    pub fn out_of_time(&self) -> bool {
+        matches!(self.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. })
+    }
+
+    /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
+    /// `language`, both built under `limits`.
+    pub fn new(resolved: Resolved, language: &'static str, limits: Limits) -> Published {
+        let Resolved { result, scene, bytes } = resolved;
         let counts = Counts {
             elements: result.elements.len(),
             members: result.members.len(),
             relationships: result.relationships.len(),
             findings: result.findings.len(),
             sources: result.provenance.contributions.len(),
-            bytes: result.accounted_bytes(),
+            bytes,
         };
-        Published { result, counts }
+        Published { result, counts, scene, language, limits }
     }
 }
 

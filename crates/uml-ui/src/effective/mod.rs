@@ -7,6 +7,7 @@
 
 pub mod agent;
 pub mod cache;
+mod clock;
 pub mod worker;
 
 use archforge_mof::Uuid;

@@ -64,6 +64,7 @@ pub mod package_relationships;
 pub mod pages;
 pub mod profiles;
 pub mod qualifiers;
+pub mod reads;
 pub mod relations;
 pub mod revalidation;
 pub mod templates;
