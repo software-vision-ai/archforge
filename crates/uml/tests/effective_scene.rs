@@ -15,6 +15,7 @@ use archforge_uml::effective::built::Built;
 use archforge_uml::effective::render::{Plan, render};
 use archforge_uml::effective::scene::{Arranged, Scene, scene};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
+use archforge_uml::figures::OperationValues;
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
 use archforge_uml::{
     ASSOCIATION, CLASS, CLASS_SIZE, DEPENDENCY, OPERATION, PACKAGE, PARAMETER, PROPERTY, VisibilityKind, association, class, dependency,
@@ -465,4 +466,25 @@ fn an_operation_spends_for_each_of_its_parameters() {
         Err(Stopped::Limit(limit)) => assert_eq!(limit.resource, Resource::Work),
         other => panic!("{other:?}"),
     }
+}
+
+/// An operation read for its row holds no more of a name than the row shows: nine parameters typed
+/// by one type of a 10,000-character name keep at most 201 characters of it each, and write the
+/// same row as the whole names do.
+#[test]
+fn an_operations_values_hold_no_more_of_a_long_type_name_than_its_row_shows() {
+    let mut st = parameters(9);
+    let p = st.by_uuid(id(1)).unwrap();
+    let long = "T".repeat(10_000);
+    let t = element(&mut st, CLASS, 2, &long, Some((p, package::PACKAGED_ELEMENT)));
+    let f = st.by_uuid(id(4)).unwrap();
+    let params: Vec<Obj> = st.list(f, operation::OWNED_PARAMETER).unwrap().iter().filter_map(Value::as_ref).collect();
+    for q in params {
+        st.set(q, typed_element::TYPE, Value::Ref(t)).unwrap();
+    }
+    let read = OperationValues::of(&st, f);
+    assert_eq!(read.inputs.len(), 9);
+    assert!(read.inputs.iter().all(|(_, ty)| ty.as_ref().is_some_and(|ty| ty.chars().count() == 201)), "{:?}", read.inputs);
+    let inputs = (0..9).map(|i| (format!("p{i}"), Some(long.clone()))).collect();
+    assert_eq!(read.text(), OperationValues { inputs, ..read.clone() }.text(), "the row the whole names write");
 }

@@ -62,6 +62,12 @@ fn cut(text: String) -> String {
     if text.chars().count() <= MAX_ROW { text } else { text.chars().take(MAX_ROW - 1).chain(['…']).collect() }
 }
 
+/// A part of a row as it is read: at most one character more than a row shows, so a row [`cut`]
+/// from it writes the same text as from the whole, and a read never holds more of it than that.
+pub fn clip(part: &str) -> String {
+    part.chars().take(MAX_ROW.saturating_add(1)).collect()
+}
+
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
@@ -251,8 +257,7 @@ pub fn end_text(store: &Store, end: Obj) -> String {
 
 /// An operation as plain values (AR-669), from the model by [`OperationValues::of`] or from a
 /// caller: `inputs` its parameters but the return one, name and type, past [`MAX_PARAMETERS`]
-/// written `…`; `returns` its return type; `leaf` when nothing may redefine it; `parameters` how
-/// many parameters were read to find them, the return one included, however few `inputs` keeps.
+/// written `…`; `returns` its return type; `leaf` when nothing may redefine it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OperationValues {
     pub visibility: Option<VisibilityKind>,
@@ -260,27 +265,33 @@ pub struct OperationValues {
     pub inputs: Vec<(String, Option<String>)>,
     pub returns: Option<String>,
     pub leaf: bool,
-    pub parameters: usize,
 }
 
 impl OperationValues {
     /// The values operation `op` has in the model; of its inputs, one more than
     /// [`MAX_PARAMETERS`] at most, which is enough to say there are more.
     pub fn of(store: &Store, op: Obj) -> Self {
+        Self::with(store, op, &list(store, op, operation::OWNED_PARAMETER))
+    }
+
+    /// The values operation `op` has in the model, its parameters `params` as a caller read them,
+    /// paying for each before any is read. Each name and type is kept to [`clip`], so however long
+    /// the names it reads, it holds no more than its row shows.
+    pub fn with(store: &Store, op: Obj, params: &[Obj]) -> Self {
         let direction = |p: Obj| match store.get(p, parameter::DIRECTION).ok() {
             Some(Value::Enum(i)) => ParameterDirectionKind::from_index(i),
             _ => None,
         };
-        let params = list(store, op, operation::OWNED_PARAMETER);
+        let type_name = |p: Obj| type_name(store, p).map(|t| clip(&t));
         let inputs = params
             .iter()
             .filter(|p| direction(**p) != Some(ParameterDirectionKind::Return))
             .take(MAX_PARAMETERS.saturating_add(1))
-            .map(|p| (name(store, *p), type_name(store, *p)))
+            .map(|p| (clip(&name(store, *p)), type_name(*p)))
             .collect();
-        let returns = params.iter().find(|p| direction(**p) == Some(ParameterDirectionKind::Return)).and_then(|p| type_name(store, *p));
+        let returns = params.iter().find(|p| direction(**p) == Some(ParameterDirectionKind::Return)).and_then(|p| type_name(*p));
         let (visibility, leaf) = (visibility_kind(store, op), crate::relations::is_leaf(store, op));
-        Self { visibility, name: name(store, op), inputs, returns, leaf, parameters: params.len() }
+        Self { visibility, name: clip(&name(store, op)), inputs, returns, leaf }
     }
 
     /// The operation as a card's row writes it: `+ total(currency : Currency) : Money`, then

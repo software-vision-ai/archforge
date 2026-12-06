@@ -11,8 +11,9 @@
 //! The import and merge passes the resolver calls read the store and spend from the same budget by
 //! their own rules (`Reader::lend`). The renderer and the scene read through it too (398-M): what a
 //! card, a row or a line reads of its authored source spends a unit for the source and one for each
-//! element the values read name beyond it ([`Reached`], `Reader::values`), so an operation spends
-//! for each of its parameters; what they build spends by its size ([`super::built::Built`]).
+//! element the values read name beyond it ([`Reached`], `Reader::values`); an operation's
+//! parameters are each paid for before any is read (`Reader::held`); what they build spends by its
+//! size ([`super::built::Built`]).
 
 use archforge_diagram::figure::Line;
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid, Value};
@@ -61,9 +62,9 @@ impl Reached for PropertyValues {
 }
 
 impl Reached for OperationValues {
-    /// Every parameter read, however few its row names.
+    /// None more: its parameters are paid for before it is read ([`Reader::held`]).
     fn reached(&self) -> usize {
-        self.parameters
+        0
     }
 }
 
@@ -152,6 +153,15 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
         Ok(found)
     }
 
+    /// The live elements the multi-valued property `prop` of `obj` holds, a unit each, spent before
+    /// any of them is read; none when `obj` has no such property.
+    pub(super) fn held(&mut self, obj: Obj, prop: PropId) -> Result<Vec<Obj>, Stopped> {
+        let held = self.store.list(obj, prop).unwrap_or_default();
+        let found: Vec<Obj> = held.iter().filter_map(Value::as_ref).filter(|o| self.store.is_alive(*o)).collect();
+        self.reach(found.len())?;
+        Ok(found)
+    }
+
     /// The element that holds `obj`, with the property it holds it by, a unit.
     pub(super) fn container(&mut self, obj: Obj) -> Result<Option<(Obj, PropId)>, ResolveError> {
         self.reach(1)?;
@@ -175,7 +185,7 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     /// What `values` makes of `element`'s own values and the elements they name (its type, its
     /// ends, its parameters, the stereotypes applied to it): how a card, a row or a line reads its
     /// source. A unit before it reads, for `element`, and one after for each element the values
-    /// name beyond it ([`Reached`]), so an operation of a thousand parameters spends a thousand.
+    /// name beyond it ([`Reached`]).
     pub(super) fn values<T: Reached>(&mut self, element: Obj, values: impl FnOnce(&Store, Obj) -> T) -> Result<T, Stopped> {
         self.reach(1)?;
         let made = values(self.store, element);

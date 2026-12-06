@@ -494,7 +494,9 @@ with no card, and a relationship the package owns with an end outside, is a gene
 (its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
 `render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none. It reads the store only through
 the request's `effective::Reader`, a unit per source read and one per element the read names beyond it
-(`read::Reached`: each parameter, stereotype, brace word, line end and qualifier), and builds only
+(`read::Reached`: each stereotype, brace word, line end and qualifier), an operation's parameters
+each paid for before any is read (`Reader::held`, `figures::OperationValues::with`, which keeps each
+name to `figures::clip`, no more than its row shows), and builds only
 through `effective::built::Built`, which spends a unit per card, row, line, map entry and finding and
 one per whole KiB of it, and counts its bytes as `Scene::accounted_bytes` does. `effective::scene`
 refuses a view past 5,000 cards, 10,000 lines or 64 MiB (`canvasBytes`, checked as it grows) as

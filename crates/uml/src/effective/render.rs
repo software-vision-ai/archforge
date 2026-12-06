@@ -30,7 +30,7 @@ use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 use crate::{
     ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PRIMITIVE_TYPE, PROPERTY,
-    behavioral_feature, class,
+    behavioral_feature, class, operation,
 };
 
 /// What a row says for a type no rule gives (398-E2), looked up in the shell's words.
@@ -377,8 +377,14 @@ impl Renderer<'_> {
                 Row { underlined, ..plain(row_text(&marks, &values.attribute_text())) }
             }
             Slot::Operation => {
+                // Its parameters are paid for, a unit each, before any is read.
+                let params = match source {
+                    Some(s) => read.held(s, operation::OWNED_PARAMETER)?,
+                    None => Vec::new(),
+                };
                 let (marks, underlined, slanted, mut values) = values(read, source, |store, s| {
-                    (stereotypes(store, s), is_static(store, s), flag(store, s, behavioral_feature::IS_ABSTRACT), OperationValues::of(store, s))
+                    let values = OperationValues::with(store, s, &params);
+                    (stereotypes(store, s), is_static(store, s), flag(store, s, behavioral_feature::IS_ABSTRACT), values)
                 })?;
                 values.name = name;
                 Row { slanted, underlined, ..plain(row_text(&marks, &values.text())) }
