@@ -1,0 +1,136 @@
+//! An effective result's temporary scene (398-M): its cards sized as authored nodes of their kind
+//! are, grown to their rows, and placed by the pure arrangement, the same places whatever order the
+//! model was built in; each line between the cards of its ends. More cards or lines than one view
+//! draws give the counts, `CanvasLimit`; at the caps exactly it is a scene still.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use std::collections::HashMap;
+
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_uml::effective::scene::{Arranged, Scene, scene};
+use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
+use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::{
+    CLASS, CLASS_SIZE, DEPENDENCY, PACKAGE, PROPERTY, VisibilityKind, class, dependency, named_element, package, packageable_element,
+};
+
+/// A UUID whose bytes are all `n`.
+fn id(n: u8) -> Uuid {
+    Uuid([n; 16])
+}
+
+/// An empty store of the core, the diagrams and UML.
+fn store() -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = CompositeSlabs::new()
+        .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+        .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
+        .and_then(archforge_diagram::with_slabs)
+        .unwrap();
+    Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
+}
+
+/// An element `[n; 16]` of `kind` named `name`, held by `owner` under `prop` when given.
+fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj, archforge_mof::PropId)>) -> Obj {
+    let e = st.create_with_uuid(kind, id(n)).unwrap();
+    st.set(e, named_element::NAME, Value::str(name)).unwrap();
+    if let Some((owner, prop)) = owner {
+        st.push(owner, prop, Value::Ref(e)).unwrap();
+    }
+    if kind != PROPERTY {
+        st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
+    }
+    e
+}
+
+/// P's classes A, B, C and D, A with eight attributes; P's dependencies `[20]` from A to B and
+/// `[21]` from B to C; D on its own. Built in that order, or the reverse.
+fn model(reversed: bool) -> Store {
+    let mut st = store();
+    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let mut classes = [(10, "A"), (11, "B"), (12, "C"), (13, "D")];
+    let mut uses = [(20, 10, 11), (21, 11, 12)];
+    if reversed {
+        classes.reverse();
+        uses.reverse();
+    }
+    let mut made = HashMap::new();
+    for (n, name) in classes {
+        made.insert(n, element(&mut st, CLASS, n, name, Some((p, package::PACKAGED_ELEMENT))));
+    }
+    for n in 0..8 {
+        element(&mut st, PROPERTY, 30 + n, &format!("a{n}"), Some((made[&10], class::OWNED_ATTRIBUTE)));
+    }
+    for (n, client, supplier) in uses {
+        let d = element(&mut st, DEPENDENCY, n, "uses", Some((p, package::PACKAGED_ELEMENT)));
+        st.push(d, dependency::CLIENT, Value::Ref(made[&client])).unwrap();
+        st.push(d, dependency::SUPPLIER, Value::Ref(made[&supplier])).unwrap();
+    }
+    st
+}
+
+/// The result of the package `[1; 16]` of `st`, at revision 1 of history 1 of project 1.
+fn of(st: &Store) -> EffectiveResult {
+    let ctx = ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: id(1) };
+    resolve(st, &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap()
+}
+
+/// The shell's words as a test says them.
+fn said(word: &'static str) -> String {
+    word.to_string()
+}
+
+/// The arranged scene of `st`'s P within the design's limits.
+fn arranged(st: &Store) -> Arranged {
+    match scene(st, &of(st), &Limits::DESIGN, &said) {
+        Scene::Arranged(arranged) => arranged,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The place of the card made of the source `[n; 16]`.
+fn card(arranged: &Arranged, n: u8) -> usize {
+    arranged.rendered.map.cards.iter().position(|c| c.card.key.local.sources() == [id(n)]).unwrap_or_else(|| panic!("a card of {n}"))
+}
+
+/// The same model built in either order gives the same scene: each card a class's width and the
+/// taller of a class's height and its rows', each line between its client's card and its
+/// supplier's, a line's client above its supplier, and no two cards overlapping.
+#[test]
+fn the_scene_is_the_same_whatever_order_the_model_was_built_in() {
+    let (st, reversed) = (model(false), model(true));
+    let scene = arranged(&st);
+    assert_eq!(scene, arranged(&reversed), "the same places, cards and lines");
+    assert_eq!(scene, arranged(&st), "asked again");
+    let [a, b, c] = [10, 11, 12].map(|n| card(&scene, n));
+    assert_eq!(scene.places.len(), 4);
+    for (at, place) in scene.places.iter().enumerate() {
+        let rows = f64::from(scene.rendered.cards[at].height());
+        assert_eq!((place.width, place.height), (CLASS_SIZE.0, CLASS_SIZE.1.max(rows)), "card {at}");
+    }
+    assert!(scene.places[a].height > CLASS_SIZE.1, "A grows to its eight rows");
+    let line = |n: u8| scene.rendered.map.lines.iter().position(|l| l.key.local.sources() == [id(n)]).unwrap();
+    assert_eq!((scene.ends[line(20)], scene.ends[line(21)]), (Some((a, b)), Some((b, c))));
+    assert!(scene.places[a].y < scene.places[b].y && scene.places[b].y < scene.places[c].y, "{:?}", scene.places);
+    for (i, p) in scene.places.iter().enumerate() {
+        for q in &scene.places[i + 1..] {
+            let apart = p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y;
+            assert!(apart, "{p:?} and {q:?}");
+        }
+    }
+}
+
+/// P draws four cards and two lines: at the caps exactly it is a scene; a card or a line past
+/// either is `CanvasLimit` with the counts, and the result itself keeps every record.
+#[test]
+fn the_canvas_caps_hold_at_their_value_and_refuse_one_past() {
+    let st = model(false);
+    let result = of(&st);
+    let at = Limits { canvas_cards: 4, canvas_lines: 2, ..Limits::DESIGN };
+    assert!(matches!(scene(&st, &result, &at, &said), Scene::Arranged(_)), "at both caps");
+    for past in [Limits { canvas_cards: 3, ..at }, Limits { canvas_lines: 1, ..at }] {
+        assert_eq!(scene(&st, &result, &past, &said), Scene::CanvasLimit { cards: 4, lines: 2 }, "{past:?}");
+    }
+    assert_eq!((result.elements.len(), result.relationships.len()), (4, 2), "the result keeps every record");
+}

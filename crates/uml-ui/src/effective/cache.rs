@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use archforge_mof::Store;
 use archforge_uml::effective::keys::RESOLVER_VERSION;
+use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext};
 
 /// The most results kept.
@@ -37,17 +38,19 @@ pub struct Counts {
     pub bytes: usize,
 }
 
-/// A result as the worker publishes it and the cache keeps it: the result with its counts. The
-/// temporary scene arranged in the worker joins them here (398-M).
+/// A result as the worker publishes it and the cache keeps it: the result with its counts, and the
+/// temporary scene the worker arranged (398-M), its words in the language named by its code.
 #[derive(Debug, PartialEq)]
 pub struct Published {
     pub result: EffectiveResult,
     pub counts: Counts,
+    pub scene: Scene,
+    pub language: &'static str,
 }
 
 impl Published {
-    /// `result` with its counts.
-    pub fn new(result: EffectiveResult) -> Published {
+    /// `result` with its counts, and its `scene` in `language`.
+    pub fn new(result: EffectiveResult, scene: Scene, language: &'static str) -> Published {
         let counts = Counts {
             elements: result.elements.len(),
             members: result.members.len(),
@@ -56,7 +59,7 @@ impl Published {
             sources: result.provenance.contributions.len(),
             bytes: result.accounted_bytes(),
         };
-        Published { result, counts }
+        Published { result, counts, scene, language }
     }
 }
 

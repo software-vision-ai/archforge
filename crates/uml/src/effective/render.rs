@@ -103,6 +103,11 @@ fn kind(class: ClassId) -> Option<Kind> {
     Some(Kind { eyebrow, tone, more, lists })
 }
 
+/// Whether the result `key` is drawn as the card of its kind, not a generic one.
+pub(super) fn has_kind(key: &LocalKey) -> bool {
+    key.role() == Role::Element && kind(key.metatype()).is_some()
+}
+
 /// The slot of a member of the metatype `class`.
 fn slot(class: ClassId) -> Slot {
     match class {

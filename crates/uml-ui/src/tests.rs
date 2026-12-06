@@ -3081,18 +3081,19 @@ fn worker_at(package: u8, revision: u64) -> archforge_uml::effective::ResultCont
     ResultContext { project: WORKER_PROJECT, inspected: Inspected::Working { history: 1, revision }, package: Uuid([package; 16]) }
 }
 
-/// An empty result of `context`, as a resolver given a test's job answers.
+/// An empty result of `context` and its empty scene, as a resolver given a test's job answers.
 fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{Completeness, EffectiveResult, Header, Provenance, Status};
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
-    Ok(EffectiveResult {
+    let result = EffectiveResult {
         header,
         elements: Vec::new(),
         members: Vec::new(),
         relationships: Vec::new(),
         provenance: Provenance::default(),
         findings: Vec::new(),
-    })
+    };
+    Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// A worker that answers `resolve`, its lane run only when the test runs it on the jobs given,
@@ -3390,6 +3391,59 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
     assert_eq!(uml(&tc).effective.progress(shown), Progress::Failed(&Failure::Expired));
 }
 
+/// UML's worker arranges the temporary scene with the result (398-M): Sales's classes Order and
+/// Invoice are published as two placed cards and the association as a line between them, while the
+/// authored diagram's nodes, its line's waypoints and the revision stay as they were. Asked again
+/// in another language, the result is arranged again, in that language's words, not read from the
+/// cache.
+#[test]
+fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it_was() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::effective::Inspected;
+    use archforge_uml::effective::scene::Scene;
+    use serde_json::json;
+    use std::sync::Arc;
+    let mut tc = context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let sales = id(&mut tc, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(&mut tc, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let invoice = id(&mut tc, "uml.class.add", json!({ "package": sales, "name": "Invoice" }));
+    let association = id(&mut tc, "uml.association.add", json!({ "from": order, "to": invoice }));
+    let d = id(&mut tc, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let from = id(&mut tc, "diagram.place", json!({ "diagram": d, "element": order, "x": 0, "y": 300 }));
+    let to = id(&mut tc, "diagram.place", json!({ "diagram": d, "element": invoice, "x": 500, "y": 300 }));
+    let route = id(&mut tc, "diagram.connect", json!({ "diagram": d, "element": association, "source": from, "target": to }));
+    run(&mut tc, "diagram.route", json!({ "edge": route, "points": [{ "x": 250, "y": 280 }, { "x": 250, "y": 460 }] })).unwrap();
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let authored = |tc: &TestContext| {
+        let session = tc.session.as_ref().unwrap();
+        (format!("{:?}", archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).unwrap()), Inspected::from(session.token()))
+    };
+    let before = authored(&tc);
+    let signal = Arc::new(craft_testkit::deadline::Signal::new());
+    let egui = egui::Context::default();
+    let raised = Arc::clone(&signal);
+    egui.set_request_repaint_callback(move |_| raised.raise());
+    let package = Uuid::parse(&sales).unwrap();
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, package)).unwrap();
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the result", &signal, || {
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        uml(&tc).effective.progress(n) != Progress::Pending
+    });
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    let Scene::Arranged(scene) = &published.scene else { panic!("{:?}", published.scene) };
+    let names: Vec<&str> = scene.rendered.cards.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!((names.len(), scene.places.len()), (2, 2), "{names:?}");
+    assert!(names.contains(&"Order") && names.contains(&"Invoice"), "{names:?}");
+    assert_eq!(scene.ends.len(), 1, "the association's line");
+    assert!(matches!(scene.ends[0], Some((a, b)) if a != b), "{:?}", scene.ends);
+    assert_eq!(authored(&tc), before, "the authored nodes, waypoints and revision");
+    assert!(set_language("de"));
+    let again = tc.cx(|cx| crate::effective::request(cx, &egui, package)).unwrap();
+    set_language("en");
+    assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "asked in German, the result is arranged again");
+}
+
 /// The cache key of package `package` at working revision 1 of the worker tests' project.
 fn cache_key(package: u8) -> crate::effective::cache::Key {
     use archforge_uml::effective::keys::RESOLVER_VERSION;
@@ -3398,9 +3452,9 @@ fn cache_key(package: u8) -> crate::effective::cache::Key {
 
 /// A result published for `key`, its receiving package's display path `path_bytes` long.
 fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
-    let mut result = worker_result(key.context.clone()).unwrap();
+    let (mut result, scene) = worker_result(key.context.clone()).unwrap();
     result.header.path = "p".repeat(path_bytes).into();
-    std::sync::Arc::new(crate::effective::cache::Published::new(result))
+    std::sync::Arc::new(crate::effective::cache::Published::new(result, scene, "en"))
 }
 
 /// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result
@@ -3844,7 +3898,8 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     let provenance = Provenance { contributions, routes, carriers: Vec::new() };
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
-    Ok(EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings })
+    let result = EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings };
+    Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
 /// The cached context with a worker that answers [`paged_result`], its jobs run when the test runs
@@ -4005,7 +4060,8 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
         let limits = Limits { result_bytes: 1, ..job.limits };
         let mut budget = Budget::cancellable(&limits, cancel);
         let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen, &limits, &mut budget)?;
-        Ok(archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?)
+        let result = archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?;
+        Ok((result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
     };
     uml_mut(&mut tc).effective = crate::effective::worker::Worker::on(resolve, jobs.clone(), refused);
     let egui = egui::Context::default();

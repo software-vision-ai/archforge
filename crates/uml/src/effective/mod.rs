@@ -10,6 +10,7 @@ pub mod read;
 mod relations;
 pub mod render;
 pub mod resolve;
+pub mod scene;
 
 use std::{collections::HashSet, iter::successors, sync::Arc};
 
