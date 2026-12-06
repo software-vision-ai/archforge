@@ -24,13 +24,15 @@ pub const KIB: usize = 1024;
 pub struct Built<'s, 'b, 'c> {
     read: Reader<'s, 'b, 'c>,
     bytes: usize,
+    /// The bytes copied since the last item was charged, held against the cap for the next one.
+    held: usize,
     cap: u64,
 }
 
 impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
     /// Nothing built yet over `read`, out of `limits`' canvas bytes.
     pub fn new(read: Reader<'s, 'b, 'c>, limits: &Limits) -> Built<'s, 'b, 'c> {
-        Built { read, bytes: 0, cap: limits.canvas_bytes }
+        Built { read, bytes: 0, held: 0, cap: limits.canvas_bytes }
     }
 
     /// The bytes built so far.
@@ -44,7 +46,8 @@ impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
     }
 
     /// Spends a unit for an item of `bytes`, and one for each whole KiB of them, then adds them to
-    /// the running total: refused as [`Resource::CanvasBytes`] when that would pass its cap.
+    /// the running total: refused as [`Resource::CanvasBytes`] when that would pass its cap. The
+    /// copies held for it ([`Built::room`]) are among its bytes, so their hold ends.
     fn item(&mut self, bytes: usize) -> Result<(), Stopped> {
         self.read.spend((bytes / KIB).saturating_add(1))?;
         let total = self.bytes.saturating_add(bytes);
@@ -52,19 +55,22 @@ impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
         if attempted > self.cap {
             return Err(Stopped::Limit(LimitReached { resource: Resource::CanvasBytes, attempted, cap: self.cap }));
         }
-        self.bytes = total;
+        (self.bytes, self.held) = (total, 0);
         Ok(())
     }
 
     /// Checks that `bytes` about to be copied fit in what is left of the canvas bytes, refused as
-    /// [`Resource::CanvasBytes`] when the bytes built and they would pass the cap, then spends a
-    /// unit for copying them and one for each whole KiB: checked and paid before the copy. They
-    /// join the running total with what holds them, when it is built.
+    /// [`Resource::CanvasBytes`] when the bytes built, those copied for the next item already and
+    /// they would pass the cap, then holds them and spends a unit for copying them and one for
+    /// each whole KiB: checked, held and paid before the copy. What is copied is the next item's,
+    /// built before anything else is: they join the running total with it.
     pub(super) fn room(&mut self, bytes: usize) -> Result<(), Stopped> {
-        let attempted = u64::try_from(self.bytes.saturating_add(bytes)).unwrap_or(u64::MAX);
+        let held = self.held.saturating_add(bytes);
+        let attempted = u64::try_from(self.bytes.saturating_add(held)).unwrap_or(u64::MAX);
         if attempted > self.cap {
             return Err(Stopped::Limit(LimitReached { resource: Resource::CanvasBytes, attempted, cap: self.cap }));
         }
+        self.held = held;
         self.read.spend((bytes / KIB).saturating_add(1))
     }
 
@@ -160,4 +166,38 @@ fn strings(all: &[String]) -> usize {
 /// The bytes of a string there may be none of.
 fn optional(s: &Option<String>) -> usize {
     s.as_ref().map_or(0, String::len)
+}
+
+#[cfg(test)]
+mod tests {
+    use archforge_mof::{CompositeSlabs, Store, Uuid};
+
+    use super::*;
+    use crate::limits::Budget;
+
+    fn store() -> Store {
+        let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), crate::metamodel().unwrap()]).unwrap();
+        let slabs = CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .and_then(|s| s.with(crate::INDEX, Box::new(crate::UmlSlabs::default())))
+            .and_then(archforge_diagram::with_slabs)
+            .unwrap();
+        Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
+    }
+
+    /// Two strings copied for one item, as a line's two roles are, are held against the canvas
+    /// bytes together: each fits alone, but the second is refused before it is copied when both
+    /// would pass the cap; once an item is charged, what was held for it is its own.
+    #[test]
+    fn the_copies_for_one_item_are_held_against_the_cap_together() {
+        let (st, mut budget) = (store(), Budget::new());
+        let mut built = Built::new(Reader::new(&st, &mut budget), &Limits { canvas_bytes: 150, ..Limits::DESIGN });
+        assert_eq!(built.room(100), Ok(()));
+        match built.room(100) {
+            Err(Stopped::Limit(limit)) => assert_eq!((limit.resource, limit.attempted, limit.cap), (Resource::CanvasBytes, 200, 150)),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(built.geometry(40), Ok(()));
+        assert_eq!((built.bytes(), built.room(100)), (40, Ok(())), "the item took its copies: 40 built and 100 held fit");
+    }
 }

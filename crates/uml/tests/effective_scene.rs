@@ -773,3 +773,51 @@ fn an_elements_stereotypes_are_listed_in_the_order_of_the_models_profiles() {
     listed.sort_by_key(|(s, i)| (order.iter().position(|x| x == s).unwrap_or(usize::MAX), *i));
     assert_eq!(archforge_uml::applications::applied_to(&st, element), listed, "the rest after, by application");
 }
+
+/// P under a model, with class A's hundred stereotypes from one profile in another package Q
+/// that lists `filler` classes before the profile.
+fn ranked(filler: u16) -> Store {
+    let mut st = model(false);
+    let at = |kind: u8, i: u16| {
+        let [hi, lo] = i.to_be_bytes();
+        Uuid([0xec, kind, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    };
+    let root = st.create_with_uuid(archforge_core::MODEL, at(0, 0)).unwrap();
+    let p = st.by_uuid(id(1)).unwrap();
+    st.push(root, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    let q = st.create_with_uuid(PACKAGE, at(0, 1)).unwrap();
+    st.push(root, archforge_core::model::MEMBER, Value::Ref(q)).unwrap();
+    for i in 0..filler {
+        let c = st.create_with_uuid(CLASS, at(1, i)).unwrap();
+        st.push(q, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+    }
+    let profile = st.create_with_uuid(archforge_uml::PROFILE, at(0, 2)).unwrap();
+    st.push(q, package::PACKAGED_ELEMENT, Value::Ref(profile)).unwrap();
+    let a = st.by_uuid(id(10)).unwrap();
+    for i in 0..100 {
+        let stereotype = st.create_with_uuid(STEREOTYPE, at(2, i)).unwrap();
+        st.set(stereotype, named_element::NAME, Value::str(&format!("S{i}"))).unwrap();
+        st.push(profile, package::PACKAGED_ELEMENT, Value::Ref(stereotype)).unwrap();
+        let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(3, i)).unwrap();
+        st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        let link = st.create_with_uuid(archforge_core::LINK, at(4, i)).unwrap();
+        st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
+        st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(a)).unwrap();
+    }
+    st
+}
+
+/// Ordering an element's stereotypes walks each list it finds a place in once, for all of them:
+/// a hundred stereotypes of a profile listed after 20,000 classes spend 20,000 units more than
+/// with none before it, once, not once for each stereotype.
+#[test]
+fn an_elements_stereotypes_are_ranked_walking_each_list_once() {
+    let spent = |st: &Store| {
+        let mut budget = Budget::new();
+        render(st, &of(st), &mut budget, &said).unwrap();
+        budget.spent()
+    };
+    let (near, far) = (spent(&ranked(0)), spent(&ranked(20_000)));
+    assert_eq!(far - near, 20_000, "{near} then {far}");
+}

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Universe, Value};
 
-/// The reads a figure makes of a model: an element's own values, the lists it holds, its container
-/// and the elements that refer to it.
+/// The reads a figure makes of a model: an element's own values, the stored lists it holds, its
+/// container and the elements that refer to it.
 pub trait Reads {
     /// The metamodel the model is read by.
     fn universe(&self) -> &Arc<Universe>;

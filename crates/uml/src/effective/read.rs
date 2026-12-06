@@ -74,20 +74,27 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     }
 
     /// The elements that refer to `obj` through a stored non-composite property, with it, a unit
-    /// each.
+    /// each, paid as each is taken.
     pub(super) fn referrers(&mut self, obj: Obj) -> Result<Vec<(Obj, PropId)>, ResolveError> {
-        let found = self.store.referrers(obj);
-        self.reach(found.len())?;
+        let store = self.store;
+        let mut found = Vec::new();
+        for r in store.referring(obj) {
+            self.reach(1)?;
+            found.push(r);
+        }
         Ok(found)
     }
 
     /// The live elements the stored multi-valued property `prop` of `obj` holds, a unit for each
-    /// value it holds, spent from its length before any is copied or read; none when `obj` has no
-    /// such property.
+    /// value it holds, paid as each is taken; none when `obj` has no such property.
     pub(super) fn held(&mut self, obj: Obj, prop: PropId) -> Result<Vec<Obj>, Stopped> {
-        self.reach(self.store.list_len(obj, prop).unwrap_or(0))?;
-        let held = self.store.list(obj, prop).unwrap_or_default();
-        Ok(held.iter().filter_map(Value::as_ref).filter(|o| self.store.is_alive(*o)).collect())
+        let store = self.store;
+        let mut held = Vec::new();
+        for v in store.listed(obj, prop).unwrap_or(&[]) {
+            self.reach(1)?;
+            held.extend(v.as_ref().filter(|o| store.is_alive(*o)));
+        }
+        Ok(held)
     }
 
     /// The element that holds `obj`, with the property it holds it by, a unit.

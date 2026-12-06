@@ -322,18 +322,15 @@ impl Renderer<'_> {
             let marks = if generic { Vec::new() } else { shared_stereotypes(m, s) };
             (marks, a_class && flag(m, s, class::IS_ABSTRACT))
         })?;
+        // A kind's eyebrow that names stereotypes is copied with the card's name, after its rows,
+        // so what it holds of the canvas is held for the card ([`Built::room`]).
         let (eyebrow, kind) = match found {
-            Some(kind) => {
-                let eyebrow = match keyword_parts(kind.eyebrow, &marks) {
-                    Some(parts) => Text::Plain(built.text(&parts)?),
-                    None => Text::said(kind.eyebrow),
-                };
-                (eyebrow, kind)
-            }
+            Some(kind) => (None, kind),
             None => {
                 self.unsupported(built, key, path, out)?;
                 let members = ("+ {n} more member", "+ {n} more members");
-                (Text::Plain(built.read().metaclass_name(key.metatype())), Kind { eyebrow: "", tone: Tone::Plain, more: members, lists: &[] })
+                let eyebrow = Text::Plain(built.read().metaclass_name(key.metatype()));
+                (Some(eyebrow), Kind { eyebrow: "", tone: Tone::Plain, more: members, lists: &[] })
             }
         };
         let mut lists: Vec<(Vec<Row>, Vec<Shown>)> = vec![Default::default(); kind.lists.len().saturating_add(1)];
@@ -365,6 +362,11 @@ impl Renderer<'_> {
             lists.insert(0, (vec![row], vec![shown]));
         }
         let (compartments, rows) = lists.into_iter().unzip();
+        let eyebrow = match (eyebrow, keyword_parts(kind.eyebrow, &marks)) {
+            (Some(eyebrow), _) => eyebrow,
+            (None, Some(parts)) => Text::Plain(built.text(&parts)?),
+            (None, None) => Text::said(kind.eyebrow),
+        };
         let card = Card {
             eyebrow,
             name: built.text(&[name])?,

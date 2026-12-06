@@ -31,6 +31,8 @@
 //! values; turning the last one off takes the tag away. A diagram removed leaves the list as the
 //! core leaves any tag; the tag, left on nothing, is the one the next diagram turned on reuses.
 
+use std::collections::HashMap;
+
 use archforge_diagram::ProjectView;
 use archforge_engine::{
     Accepted, AppliedTo, CommandError, CommandSpec, Ctx, Facts, LiteralValued, NoProperty, Params, Reason, Unextended, ValueMisfit, Values, always,
@@ -101,21 +103,37 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
         })
         .collect();
     if out.len() > 1 {
+        let mut places = Places::new();
         out.sort_by_cached_key(|(s, i)| {
-            let rank = rank(store, *s);
+            let rank = rank(store, &mut places, *s);
             (rank.is_none(), rank, *i)
         });
     }
     out
 }
 
+/// The place of each element a holder lists by a property, by the holder and the property.
+type Places = HashMap<(Obj, archforge_mof::PropId), HashMap<Obj, usize>>;
+
 /// Where `stereotype` stands in [`all_stereotypes`], read up from it through its profile and the
 /// packages around that to the model, not across the model: the place of each package from the
 /// top, each before the profiles it holds and those before the packages it holds, then the
 /// profile's and the stereotype's own places; none for one [`all_stereotypes`] does not list, which
-/// comes after every one it does.
-fn rank<S: crate::reads::Reads + ?Sized>(store: &S, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
-    let place = |holder: Obj, prop, o: Obj| store.walk(holder, prop).position(|v| v.as_ref() == Some(o));
+/// comes after every one it does. Each list it reads a place in is walked once for all the
+/// stereotypes ranked with `places`.
+fn rank<S: crate::reads::Reads + ?Sized>(store: &S, places: &mut Places, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
+    let mut place = |holder: Obj, prop, o: Obj| {
+        let listed = places.entry((holder, prop)).or_insert_with(|| {
+            let mut at = HashMap::new();
+            for (k, v) in store.walk(holder, prop).enumerate() {
+                if let Some(listed) = v.as_ref() {
+                    at.entry(listed).or_insert(k);
+                }
+            }
+            at
+        });
+        listed.get(&o).copied()
+    };
     let held = |o: Obj, class| {
         let (holder, prop) = store.container(o).ok()??;
         (prop == crate::package::PACKAGED_ELEMENT && store.is_alive(holder) && store.class_of(holder).ok() == Some(class)).then_some(holder)
