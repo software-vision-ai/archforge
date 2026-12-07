@@ -1,0 +1,69 @@
+//! Effective contents on a diagram's tab (Decision 7, "Effective-mode interaction contract"), which
+//! name no notation: what a diagram kind answers about the effective contents its diagrams show
+//! ([`EffectiveContents`], asked through [`crate::kinds::DiagramKind::effective`]), how a request
+//! for them stands ([`Reading`]), and what the canvas keeps for each tab that has shown them
+//! ([`EffectiveView`], in [`crate::canvas::State::effective`], so it is parked and set aside with
+//! the tabs). The shell draws the toggle and the band from these (`archforge_ui_egui::effective_view`);
+//! the results, the worker that resolves them and their words stay the notation's.
+
+use archforge_mof::{Obj, Store, Uuid};
+use egui::Vec2;
+
+use crate::cx::Ctx;
+
+/// What a diagram kind answers about the effective contents its diagrams show: the context a
+/// diagram shows them for, and its requests for them, which only read.
+pub trait EffectiveContents: Sync {
+    /// The context whose effective contents the diagram `d` shows, by its element's id (a UML
+    /// structure diagram's owning package); none: `d` shows none, and the canvas offers no toggle.
+    fn context(&self, store: &Store, d: Obj) -> Option<Uuid>;
+    /// Asks for the effective contents of `context` as the project shows them now, its working
+    /// revision or the version shown; gives the request's number, none without a project. The same
+    /// context asked again while it is pending gives the same request.
+    fn request(&self, cx: &mut Ctx, egui: &egui::Context, context: Uuid) -> Option<u64>;
+    /// Where `request` stands, once what finished is published.
+    fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
+    /// Cancels `request` while it is pending; nothing for one answered or not held.
+    fn cancel(&self, cx: &mut Ctx, request: u64);
+}
+
+/// Where a request for effective contents stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reading {
+    /// Still being worked out.
+    Updating,
+    /// Published: the context's path as the result read it, never as the live model has it now.
+    Published { path: String },
+    /// It gave no result.
+    Failed,
+    /// No longer held: replaced by another request, or answered and followed by another.
+    Gone,
+}
+
+/// What a diagram's tab keeps once it has shown Effective contents: the view showing, with the
+/// other kept for the way back, and the context and path of the last result published to it, which
+/// the band shows while a newer one is updating.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectiveView {
+    pub showing: Showing,
+    pub published: Option<(Uuid, String)>,
+}
+
+/// Which of a tab's views shows. The canvas's pan and zoom are always the one showing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Showing {
+    /// The authored diagram, with the effective pan and zoom as last left, for the next entry.
+    Authored { effective: (Vec2, f32) },
+    /// The effective contents of `context`, asked for by `request` (none while the notation gave
+    /// no number), with the authored view set aside.
+    Effective { context: Uuid, request: Option<u64>, authored: Aside },
+}
+
+/// The authored view set aside while a tab shows Effective contents: its pan, zoom and selection,
+/// the selection by ids, so what an edit made meanwhile removed is left out on the way back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aside {
+    pub pan: Vec2,
+    pub zoom: f32,
+    pub selection: Vec<Uuid>,
+}

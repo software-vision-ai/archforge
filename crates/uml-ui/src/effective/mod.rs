@@ -2,21 +2,24 @@
 //! background, one per open project in UML's state ([`worker`]), the results it published kept for
 //! the project ([`cache`]), the requests made to it through the narrow context, keyed by what
 //! the project shows: its working revision, or the commit of the version shown
-//! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), and the
-//! agents' requests, status and cancel through the shell's agent hook ([`agent`]).
+//! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), the
+//! agents' requests, status and cancel through the shell's agent hook ([`agent`]), and what a UML
+//! structure diagram's tab shows as Effective contents through the canvas's toggle and band
+//! ([`View`], 399-A).
 
 pub mod agent;
 pub mod cache;
 mod clock;
 pub mod worker;
 
-use archforge_mof::Uuid;
+use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
+use archforge_shell_api::effective::{EffectiveContents, Reading};
 use archforge_uml::effective::{Inspected, ResultContext};
 use archforge_uml::limits::Limits;
 
-use crate::uml_state::uml_mut;
-use worker::Failure;
+use crate::uml_state::{uml, uml_mut};
+use worker::{Failure, Progress};
 
 /// What the project shows now: its model root's UUID, and the version shown, by its commit, or
 /// else the session's working revision; none without a project or a model root.
@@ -56,5 +59,43 @@ pub fn poll(cx: &mut Ctx<'_>, egui: &egui::Context) {
     let Some((project, inspected)) = shown(&cx.cx_ref()) else { return };
     if let Some(state) = uml_mut(cx.notation_states) {
         state.effective.poll(egui, project, &inspected);
+    }
+}
+
+/// A UML structure diagram's Effective contents (399-A): a diagram a package owns shows that
+/// package's, asked of the worker as the project shows it ([`request`]) and read as it stands.
+pub struct View;
+
+/// The one [`View`], which UML's diagram kind gives the canvas.
+pub static VIEW: View = View;
+
+impl EffectiveContents for View {
+    /// The package that owns `d`, when `d` is a UML structure diagram of one.
+    fn context(&self, store: &Store, d: Obj) -> Option<Uuid> {
+        crate::uml_package_nav::package_of_diagram(store, d).and_then(|package| store.uuid(package).ok())
+    }
+
+    /// The package's effective contents asked of the worker ([`request`]).
+    fn request(&self, cx: &mut Ctx<'_>, egui: &egui::Context, context: Uuid) -> Option<u64> {
+        request(cx, egui, context)
+    }
+
+    /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
+    /// receiving package's path as the result read it, never as the model has it now.
+    fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
+        poll(cx, egui);
+        match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
+            Some(Progress::Pending) => Reading::Updating,
+            Some(Progress::Ready(published)) => Reading::Published { path: published.result.header.path.to_string() },
+            Some(Progress::Failed(_)) => Reading::Failed,
+            Some(Progress::Unknown) | None => Reading::Gone,
+        }
+    }
+
+    /// The worker's job for `request` cancelled while it is pending.
+    fn cancel(&self, cx: &mut Ctx<'_>, request: u64) {
+        if let Some(state) = uml_mut(cx.notation_states) {
+            state.effective.cancel(request);
+        }
     }
 }

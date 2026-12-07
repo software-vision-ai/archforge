@@ -612,6 +612,11 @@ str		Note	Note
 str		Link note	Lier une note
 str		Grid	Grille
 str		Arrange diagram	Organiser le diagramme
+str		Effective contents	Contenu effectif
+str		Show the whole package's effective contents, read only	Afficher le contenu effectif de tout le paquetage, en lecture seule
+str		Back to the authored diagram	Revenir au diagramme créé
+str		Effective contents · Whole package · Read only	Contenu effectif · Paquetage entier · Lecture seule
+str		Includes available elements not placed on {diagram}	Inclut les éléments disponibles qui ne sont pas placés sur {diagram}
 str		Move cardinality	Déplacer la cardinalité
 str		Settings	Réglages
 str		Settings…	Réglages…

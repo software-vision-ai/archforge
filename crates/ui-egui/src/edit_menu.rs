@@ -186,7 +186,8 @@ pub(crate) fn paste(shell: &mut Shell) {
 
 /// The diagram Select all takes: the one the canvas shows, while the canvas has the keyboard and
 /// nothing covers it or holds its keys, the window is free, no gesture runs and the project is not
-/// held. Viewing a version may select, as a click there does.
+/// held. Viewing a version may select, as a click there does; Effective contents shown in the
+/// diagram's place hide what it would select.
 fn canvas_diagram(shell: &Shell) -> Option<archforge_mof::Obj> {
     // A popover's menu the keys walk (a menu of kinds of element) walks its rows while the canvas
     // keeps the focus.
@@ -194,7 +195,8 @@ fn canvas_diagram(shell: &Shell) -> Option<archforge_mof::Obj> {
     let shows =
         shell.canvas.focused && !shell.explorer.focused && !crate::model_menu::covered(shell) && !crate::editing::canvas_busy(shell) && !walked;
     let ready = window_free(shell) && shows && shell.canvas.gesture.is_none() && !shell.is_held();
-    crate::canvas::active_diagram(shell).filter(|_| ready)
+    let effective = shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab));
+    crate::canvas::active_diagram(shell).filter(|_| ready && !effective)
 }
 
 /// Whether Select all can act now.

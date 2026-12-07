@@ -1,0 +1,211 @@
+//! Effective contents on a diagram's tab (399-A, Decision 7): the toggle at the canvas's top right
+//! that enters and leaves them, and the band at its top left that says what shows: Effective
+//! contents · Whole package · Read only, the owning path as the last result published for the tab
+//! read it, and the scope sentence. The diagram's kind answers what a diagram shows them for and
+//! resolves them ([`EffectiveContents`]); the shell keeps each tab's views ([`State::effective`]).
+//!
+//! Entering is refused while an edit is open, which must be finished or cancelled first: a name
+//! typed in place stays open through the toggle's press, with its text and its keyboard, and is
+//! never applied by it. Entering sets the authored pan, zoom and selection aside and asks for the
+//! context's contents. Leaving puts the authored pan and zoom back, with what of the selection the
+//! model still has. Only the active tab asks, and a tab that leaves or closes cancels its request
+//! only when no other tab shows the same context. Neither makes an undo step or changes the
+//! revision: the selection moves by `view.select`.
+//!
+//! [`State::effective`]: archforge_shell_api::canvas::State::effective
+
+use archforge_mof::{Obj, Uuid};
+use archforge_shell_api::effective::{Aside, EffectiveContents, EffectiveView, Reading, Showing};
+use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
+
+use crate::canvas::Tool;
+use crate::home::control;
+use crate::i18n::{fmt, tr};
+use crate::ux::{self, Palette, icons, types};
+use crate::{Shell, widgets};
+
+/// The band's widest and the margin of the band and the toggle from the canvas's edges.
+const BAND_MAX: f32 = 520.0;
+const EDGE: Vec2 = vec2(16.0, 14.0);
+
+/// What diagram `d` shows Effective contents of, by its context's id, with what its kind answers
+/// about them; none for a diagram that shows none.
+fn contents(shell: &Shell, d: Obj) -> Option<(&'static dyn EffectiveContents, Uuid)> {
+    let store = shell.session.as_ref()?.doc();
+    let effective = crate::kinds::kind_of(shell, store, d)?.effective()?;
+    Some((effective, effective.context(store, d)?))
+}
+
+/// Whether the tab `tab` shows Effective contents.
+pub(crate) fn showing(shell: &Shell, tab: Uuid) -> bool {
+    shell.canvas.effective.get(&tab).is_some_and(|v| matches!(v.showing, Showing::Effective { .. }))
+}
+
+/// The canvas `r` of the active tab, diagram `d`'s, while it shows Effective contents: the grid,
+/// the band, the toggle, the toast and the toolbar, whose tools that change the model are off.
+/// Gives how much room the band takes at the canvas's top.
+pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
+    let Some(tab) = shell.canvas.active else { return 0.0 };
+    let Some((effective, _)) = contents(shell, d) else {
+        leave(shell, tab, d);
+        return 0.0;
+    };
+    let path = read(shell, ui.ctx(), tab, effective);
+    if shell.canvas.grid {
+        let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+        crate::canvas::grid_dots(&ui.painter().with_clip_rect(r), p, r, &view);
+    }
+    let toggle_left = toggle(shell, ui, p, r, d);
+    let below = band(shell, ui, p, r, d, path.as_deref(), toggle_left);
+    crate::canvas::toast(shell, ui, p, r);
+    crate::canvas::toolbar(shell, ui, p, r);
+    below
+}
+
+/// The toggle at the canvas `r`'s top right on diagram `d`, where `d` shows Effective contents:
+/// pressed while they show; a press enters or leaves them. Gives its left edge, the canvas's right
+/// without it.
+pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
+    let (Some(tab), Some(_)) = (shell.canvas.active, contents(shell, d)) else { return r.right() };
+    let on = showing(shell, tab);
+    let (label, ink) = (tr("Effective contents"), if on { p.accent } else { p.text_secondary });
+    let paint = ui.painter().with_clip_rect(r);
+    let g = ux::galley(&paint, &label, types::UI, ink, None);
+    let b = Rect::from_min_size(pos2(r.right() - EDGE.x - g.size().x - 40.0, r.top() + EDGE.y), vec2(g.size().x + 40.0, 30.0));
+    let hint = if on { tr("Back to the authored diagram") } else { tr("Show the whole package's effective contents, read only") };
+    let id = "workspace.canvas.effective.toggle";
+    // A name typed in place stays open through the press, so entering finds it and refuses.
+    crate::menu_bar::refuses_edits_at(shell, b);
+    let resp = control(shell, ui, id, "toggle", b, true).accessible_name(&label).on_hover_text(hint);
+    ui.ctx().accesskit_node_builder(widgets::egui_id(id), |node| {
+        node.set_toggled(if on { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False });
+    });
+    paint.rect_filled(b, 8.0, if on { p.accent_tint } else { p.surface });
+    paint.rect_stroke(b, 8.0, Stroke::new(1.0, if on { p.accent } else { p.border }), StrokeKind::Inside);
+    if resp.has_focus() {
+        paint.rect_stroke(b, 8.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
+    }
+    ux::icon_in(&paint, Rect::from_center_size(pos2(b.left() + 18.0, b.center().y), Vec2::splat(14.0)), &icons::VIEW, ink);
+    paint.galley(pos2(b.left() + 31.0, b.center().y - g.size().y / 2.0), g, ink.into());
+    if resp.clicked() {
+        if on { leave(shell, tab, d) } else { enter(shell, ui.ctx(), tab, d) }
+    }
+    b.left()
+}
+
+/// Enters Effective contents on `tab`, diagram `d`'s, and asks for them; refused while an inline
+/// edit is open, which must be finished or cancelled first. The authored pan, zoom and selection
+/// are set aside, the effective pan and zoom last left take their place, nothing is selected and
+/// Select is the tool.
+fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
+    let Some((effective, context)) = contents(shell, d) else { return };
+    if shell.editing() {
+        shell.canvas.say_refused_step(Some(tr("Finish or cancel your edit first.")));
+        return;
+    }
+    let selection = shell.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default();
+    let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection };
+    let view =
+        shell.canvas.effective.entry(tab).or_insert(EffectiveView { showing: Showing::Authored { effective: (Vec2::ZERO, 1.0) }, published: None });
+    if let Showing::Authored { effective: (pan, zoom) } = view.showing {
+        (shell.canvas.pan, shell.canvas.zoom) = (pan, zoom);
+    }
+    view.showing = Showing::Effective { context, request: None, authored };
+    (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
+    crate::editing::select(shell, Vec::new());
+    read(shell, egui, tab, effective);
+}
+
+/// Leaves Effective contents on `tab`, diagram `d`'s: the effective pan and zoom are kept for the
+/// next entry, the authored pan and zoom come back, and of the selection set aside what the model
+/// still has ([`release`] for the request).
+fn leave(shell: &mut Shell, tab: Uuid, d: Obj) {
+    let effective = (shell.canvas.pan, shell.canvas.zoom);
+    let Some(view) = shell.canvas.effective.get_mut(&tab) else { return };
+    let Showing::Effective { context, request, authored } = view.showing.clone() else { return };
+    view.showing = Showing::Authored { effective };
+    (shell.canvas.pan, shell.canvas.zoom) = (authored.pan, authored.zoom);
+    let alive = |id: &Uuid| shell.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some_and(|o| s.doc().is_alive(o)));
+    let selection = authored.selection.into_iter().filter(alive).collect();
+    crate::editing::select(shell, selection);
+    release(shell, d, tab, context, request);
+}
+
+/// A tab closed: what it kept of Effective contents goes, and its request with it ([`release`]).
+pub(crate) fn tab_closed(shell: &mut Shell, tab: Uuid) {
+    let Some(EffectiveView { showing: Showing::Effective { context, request, .. }, .. }) = shell.canvas.effective.remove(&tab) else { return };
+    if let Some(d) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(tab)) {
+        release(shell, d, tab, context, request);
+    }
+}
+
+/// Cancels `request`, which `tab`, diagram `d`'s, asked for `context`, unless another tab still
+/// shows `context`: their request is the same while it is pending.
+fn release(shell: &mut Shell, d: Obj, tab: Uuid, context: Uuid, request: Option<u64>) {
+    let wanted = shell.canvas.effective.iter().any(|(t, v)| *t != tab && matches!(v.showing, Showing::Effective { context: c, .. } if c == context));
+    if let (false, Some(request), Some((effective, _))) = (wanted, request, contents(shell, d)) {
+        shell.cx(|cx| effective.cancel(cx, request));
+    }
+}
+
+/// Reads the request of `tab`, which shows Effective contents, as it stands, the path of a result
+/// published into what the tab keeps, and gives the path the band shows: the last published for
+/// the tab's context, or none. Asks for the context's contents when the tab holds no request, or
+/// holds one no longer held and has nothing published for the context: one answered and since
+/// followed by another, another tab's or an agent's, is still shown, never asked for again.
+fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid, effective: &'static dyn EffectiveContents) -> Option<String> {
+    let Some(EffectiveView { showing: Showing::Effective { context, request, .. }, published }) = shell.canvas.effective.get(&tab) else {
+        return None;
+    };
+    let (context, held, had) = (*context, *request, published.as_ref().is_some_and(|(c, _)| *c == *context));
+    let reading = held.map(|n| shell.cx(|cx| effective.read(cx, egui, n)));
+    let held = match reading {
+        None => shell.cx(|cx| effective.request(cx, egui, context)),
+        Some(Reading::Gone) if !had => shell.cx(|cx| effective.request(cx, egui, context)),
+        _ => held,
+    };
+    let view = shell.canvas.effective.get_mut(&tab)?;
+    if let Showing::Effective { request, .. } = &mut view.showing {
+        *request = held;
+    }
+    if let Some(Reading::Published { path }) = reading {
+        view.published = Some((context, path));
+    }
+    view.published.as_ref().filter(|(c, _)| *c == context).map(|(_, path)| path.clone())
+}
+
+/// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
+/// contents: what shows, over the owning `path` when a result published it, as one status; then
+/// the scope sentence, `d` named in it. Gives how much room it takes at the canvas's top.
+fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, path: Option<&str>, right: f32) -> f32 {
+    let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
+    if width <= 24.0 {
+        return 0.0;
+    }
+    let name = shell.session.as_ref().map(|s| crate::diagrams::diagram_name(s.doc(), d)).unwrap_or_default();
+    let heading = tr("Effective contents · Whole package · Read only");
+    let scope = fmt(&tr("Includes available elements not placed on {diagram}"), &[("diagram", &name)]);
+    let paint = ui.painter().with_clip_rect(r);
+    let room = Some(width - 24.0);
+    let heading_g = ux::galley(&paint, &heading, types::UI_STRONG, p.text, room);
+    let path_g = path.map(|path| ux::galley(&paint, path, types::UI, p.text_secondary, room));
+    let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
+    let status_h = heading_g.size().y + path_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let at = r.min + EDGE;
+    let band = Rect::from_min_size(at, vec2(width, 10.0 + status_h + 6.0 + scope_g.size().y + 10.0));
+    ux::shadow(&paint, band, 8.0, p.shadow);
+    paint.rect_filled(band, 8.0, p.surface);
+    paint.rect_stroke(band, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    let status = Rect::from_min_size(at + vec2(12.0, 10.0), vec2(width - 24.0, status_h));
+    let scope_at = pos2(status.left(), status.bottom() + 6.0);
+    let said = path.map_or_else(|| heading.clone(), |path| format!("{heading} · {path}"));
+    widgets::announce(ui, &mut shell.registry, "workspace.canvas.effective.status", status, &said);
+    widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.effective.scope", "text", Rect::from_min_size(scope_at, scope_g.size()));
+    let heading_h = heading_g.size().y;
+    paint.galley(status.min, heading_g, p.text.into());
+    if let Some(g) = path_g {
+        paint.galley(status.min + vec2(0.0, heading_h + 2.0), g, p.text_secondary.into());
+    }
+    paint.galley(scope_at, scope_g, p.text_secondary.into());
+    band.bottom() - r.top()
+}

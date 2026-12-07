@@ -95,7 +95,7 @@ impl TestContext {
             notation_states: &mut self.notation_states,
             problems: &self.problems,
             frames: self.frames,
-            menu_bar: menu_bar::Hold { open: None, chosen: None, back: None, rect: None, held: &mut self.menu_held },
+            menu_bar: menu_bar::Hold { open: None, chosen: None, back: None, rect: None, refusing: None, held: &mut self.menu_held },
             looking_only: self.looking_only,
             shown_commit: self.shown_commit.as_deref(),
             requests: Vec::new(),

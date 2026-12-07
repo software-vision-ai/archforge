@@ -612,6 +612,11 @@ str		Note	Notiz
 str		Link note	Notiz verbinden
 str		Grid	Raster
 str		Arrange diagram	Diagramm anordnen
+str		Effective contents	Effektiver Inhalt
+str		Show the whole package's effective contents, read only	Den effektiven Inhalt des ganzen Pakets anzeigen, schreibgeschützt
+str		Back to the authored diagram	Zurück zum erstellten Diagramm
+str		Effective contents · Whole package · Read only	Effektiver Inhalt · Ganzes Paket · Schreibgeschützt
+str		Includes available elements not placed on {diagram}	Enthält verfügbare Elemente, die nicht auf {diagram} platziert sind
 str		Move cardinality	Kardinalität verschieben
 str		Settings	Einstellungen
 str		Settings…	Einstellungen…

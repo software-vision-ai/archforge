@@ -1189,6 +1189,7 @@ workspace-class-diagram	button	workspace.tools.classifier-kinds
 workspace-class-diagram	button	workspace.tools.relationship-kinds
 workspace-class-diagram	toggle	workspace.tools.grid
 workspace-class-diagram	button	workspace.tools.arrange
+workspace-class-diagram	toggle	workspace.canvas.effective.toggle
 workspace-class-diagram	button	workspace.panel.collapse
 workspace-class-diagram	field	workspace.properties.name
 workspace-class-diagram	select	workspace.properties.schema
@@ -1263,6 +1264,7 @@ workspace-class-diagram-read	button	workspace.tools.classifier-kinds
 workspace-class-diagram-read	button	workspace.tools.relationship-kinds
 workspace-class-diagram-read	toggle	workspace.tools.grid
 workspace-class-diagram-read	button	workspace.tools.arrange
+workspace-class-diagram-read	toggle	workspace.canvas.effective.toggle
 workspace-class-diagram-read	button	workspace.panel.collapse
 workspace-class-diagram-read	field	workspace.properties.name
 workspace-class-diagram-read	select	workspace.properties.schema
@@ -1480,6 +1482,7 @@ workspace-packages	button	workspace.tools.classifier-kinds
 workspace-packages	button	workspace.tools.relationship-kinds
 workspace-packages	toggle	workspace.tools.grid
 workspace-packages	button	workspace.tools.arrange
+workspace-packages	toggle	workspace.canvas.effective.toggle
 workspace-packages	button	workspace.panel.collapse
 workspace-packages	field	workspace.properties.description
 workspace-packages	field	workspace.properties.name
@@ -1543,6 +1546,7 @@ workspace-inside-package	button	workspace.tools.classifier-kinds
 workspace-inside-package	button	workspace.tools.relationship-kinds
 workspace-inside-package	toggle	workspace.tools.grid
 workspace-inside-package	button	workspace.tools.arrange
+workspace-inside-package	toggle	workspace.canvas.effective.toggle
 workspace-inside-package	button	workspace.panel.collapse
 workspace-inside-package	field	workspace.properties.name
 workspace-inside-package	select	workspace.properties.schema
@@ -1552,6 +1556,51 @@ workspace-inside-package	tab	workspace.panels.appearance
 workspace-inside-package	tab	workspace.panels.properties
 workspace-inside-package	tab	workspace.panels.skills
 workspace-inside-package	button	workspace.status.agent
+workspace-effective	tab	workspace.header.home
+workspace-effective	tab	workspace.header.project.0
+workspace-effective	button	workspace.header.project.0.close
+workspace-effective	button	workspace.header.account
+workspace-effective	button	workspace.header.help
+workspace-effective	button	workspace.header.version
+workspace-effective	field	workspace.header.search
+workspace-effective	tab	strip.home
+workspace-effective	button	strip.open-project
+workspace-effective	button	strip.theme
+workspace-effective	tab	workspace.explorers.diagrams
+workspace-effective	tab	workspace.explorers.models
+workspace-effective	tab	workspace.explorers.source-control
+workspace-effective	button	workspace.explorer.add
+workspace-effective	button	workspace.explorer.fold-all
+workspace-effective	field	workspace.explorer.filter
+workspace-effective	row	workspace.explorer.row.019a2bc3-2280-7000-8000-000000000002
+workspace-effective	divider	workspace.explorer.resize
+workspace-effective	button	workspace.tabs.add
+workspace-effective	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000000000b
+workspace-effective	button	workspace.tabs.019a2bc3-2280-7000-8000-00000000000b.close
+workspace-effective	canvas	workspace.canvas
+workspace-effective	toggle	workspace.canvas.effective.toggle
+workspace-effective	status	workspace.canvas.effective.status
+workspace-effective	text	workspace.canvas.effective.scope
+workspace-effective	button	workspace.tools.select
+workspace-effective	button	workspace.tools.pan
+workspace-effective	button	workspace.tools.note
+workspace-effective	button	workspace.tools.link
+workspace-effective	button	workspace.tools.classifier
+workspace-effective	button	workspace.tools.package
+workspace-effective	button	workspace.tools.relationship
+workspace-effective	button	workspace.tools.classifier-kinds
+workspace-effective	button	workspace.tools.relationship-kinds
+workspace-effective	toggle	workspace.tools.grid
+workspace-effective	button	workspace.tools.arrange
+workspace-effective	button	workspace.panel.collapse
+workspace-effective	field	workspace.properties.name
+workspace-effective	select	workspace.properties.schema
+workspace-effective	divider	workspace.panel.resize
+workspace-effective	tab	workspace.panels.agent
+workspace-effective	tab	workspace.panels.appearance
+workspace-effective	tab	workspace.panels.properties
+workspace-effective	tab	workspace.panels.skills
+workspace-effective	button	workspace.status.agent
 workspace-package-parent	tab	workspace.header.home
 workspace-package-parent	tab	workspace.header.project.0
 workspace-package-parent	button	workspace.header.project.0.close
@@ -1607,6 +1656,7 @@ workspace-package-parent	button	workspace.tools.classifier-kinds
 workspace-package-parent	button	workspace.tools.relationship-kinds
 workspace-package-parent	toggle	workspace.tools.grid
 workspace-package-parent	button	workspace.tools.arrange
+workspace-package-parent	toggle	workspace.canvas.effective.toggle
 workspace-package-parent	button	workspace.panel.collapse
 workspace-package-parent	field	workspace.properties.description
 workspace-package-parent	field	workspace.properties.name
@@ -1678,6 +1728,7 @@ workspace-package-default	button	workspace.tools.classifier-kinds
 workspace-package-default	button	workspace.tools.relationship-kinds
 workspace-package-default	toggle	workspace.tools.grid
 workspace-package-default	button	workspace.tools.arrange
+workspace-package-default	toggle	workspace.canvas.effective.toggle
 workspace-package-default	button	workspace.panel.collapse
 workspace-package-default	field	workspace.properties.description
 workspace-package-default	field	workspace.properties.name
@@ -1744,6 +1795,7 @@ workspace-package-top	button	workspace.tools.classifier-kinds
 workspace-package-top	button	workspace.tools.relationship-kinds
 workspace-package-top	toggle	workspace.tools.grid
 workspace-package-top	button	workspace.tools.arrange
+workspace-package-top	toggle	workspace.canvas.effective.toggle
 workspace-package-top	status	workspace.canvas.notice
 workspace-package-top	button	workspace.panel.collapse
 workspace-package-top	field	workspace.properties.description
@@ -1808,6 +1860,7 @@ workspace-package-returned	button	workspace.tools.classifier-kinds
 workspace-package-returned	button	workspace.tools.relationship-kinds
 workspace-package-returned	toggle	workspace.tools.grid
 workspace-package-returned	button	workspace.tools.arrange
+workspace-package-returned	toggle	workspace.canvas.effective.toggle
 workspace-package-returned	status	workspace.canvas.notice
 workspace-package-returned	button	workspace.panel.collapse
 workspace-package-returned	field	workspace.properties.name
@@ -1876,6 +1929,7 @@ workspace-package-paths	button	workspace.tools.classifier-kinds
 workspace-package-paths	button	workspace.tools.relationship-kinds
 workspace-package-paths	toggle	workspace.tools.grid
 workspace-package-paths	button	workspace.tools.arrange
+workspace-package-paths	toggle	workspace.canvas.effective.toggle
 workspace-package-paths	button	workspace.panel.collapse
 workspace-package-paths	button	workspace.properties.name
 workspace-package-paths	divider	workspace.panel.resize
@@ -1938,6 +1992,7 @@ workspace-package-overlap	button	workspace.tools.classifier-kinds
 workspace-package-overlap	button	workspace.tools.relationship-kinds
 workspace-package-overlap	toggle	workspace.tools.grid
 workspace-package-overlap	button	workspace.tools.arrange
+workspace-package-overlap	toggle	workspace.canvas.effective.toggle
 workspace-package-overlap	button	workspace.panel.collapse
 workspace-package-overlap	button	workspace.properties.name
 workspace-package-overlap	divider	workspace.panel.resize
@@ -2010,6 +2065,7 @@ workspace-package-defaults	button	workspace.tools.classifier-kinds
 workspace-package-defaults	button	workspace.tools.relationship-kinds
 workspace-package-defaults	toggle	workspace.tools.grid
 workspace-package-defaults	button	workspace.tools.arrange
+workspace-package-defaults	toggle	workspace.canvas.effective.toggle
 workspace-package-defaults	button	workspace.panel.collapse
 workspace-package-defaults	field	workspace.properties.name
 workspace-package-defaults	select	workspace.properties.schema
@@ -2093,6 +2149,7 @@ workspace-package-default-fix	button	workspace.tools.classifier-kinds
 workspace-package-default-fix	button	workspace.tools.relationship-kinds
 workspace-package-default-fix	toggle	workspace.tools.grid
 workspace-package-default-fix	button	workspace.tools.arrange
+workspace-package-default-fix	toggle	workspace.canvas.effective.toggle
 workspace-package-default-fix	button	workspace.panel.collapse
 workspace-package-default-fix	field	workspace.properties.description
 workspace-package-default-fix	field	workspace.properties.name
@@ -2156,6 +2213,7 @@ workspace-invalid-model	button	workspace.tools.classifier-kinds
 workspace-invalid-model	button	workspace.tools.relationship-kinds
 workspace-invalid-model	toggle	workspace.tools.grid
 workspace-invalid-model	button	workspace.tools.arrange
+workspace-invalid-model	toggle	workspace.canvas.effective.toggle
 workspace-invalid-model	button	workspace.panel.collapse
 workspace-invalid-model	field	workspace.properties.name
 workspace-invalid-model	select	workspace.properties.schema
@@ -2215,6 +2273,7 @@ workspace-diagrams	button	workspace.tools.classifier-kinds
 workspace-diagrams	button	workspace.tools.relationship-kinds
 workspace-diagrams	toggle	workspace.tools.grid
 workspace-diagrams	button	workspace.tools.arrange
+workspace-diagrams	toggle	workspace.canvas.effective.toggle
 workspace-diagrams	button	workspace.panel.collapse
 workspace-diagrams	field	workspace.properties.name
 workspace-diagrams	select	workspace.properties.schema
@@ -2275,6 +2334,7 @@ workspace-diagram-delete-default	button	workspace.tools.classifier-kinds
 workspace-diagram-delete-default	button	workspace.tools.relationship-kinds
 workspace-diagram-delete-default	toggle	workspace.tools.grid
 workspace-diagram-delete-default	button	workspace.tools.arrange
+workspace-diagram-delete-default	toggle	workspace.canvas.effective.toggle
 workspace-diagram-delete-default	button	workspace.panel.collapse
 workspace-diagram-delete-default	field	workspace.properties.name
 workspace-diagram-delete-default	select	workspace.properties.schema
@@ -2355,6 +2415,7 @@ workspace-chat	button	workspace.tools.classifier-kinds
 workspace-chat	button	workspace.tools.relationship-kinds
 workspace-chat	toggle	workspace.tools.grid
 workspace-chat	button	workspace.tools.arrange
+workspace-chat	toggle	workspace.canvas.effective.toggle
 workspace-chat	button	workspace.panel.collapse
 workspace-chat	button	workspace.chat.history
 workspace-chat	button	workspace.chat.new
@@ -2439,6 +2500,7 @@ workspace-chat-empty	button	workspace.tools.classifier-kinds
 workspace-chat-empty	button	workspace.tools.relationship-kinds
 workspace-chat-empty	toggle	workspace.tools.grid
 workspace-chat-empty	button	workspace.tools.arrange
+workspace-chat-empty	toggle	workspace.canvas.effective.toggle
 workspace-chat-empty	button	workspace.panel.collapse
 workspace-chat-empty	button	workspace.chat.history
 workspace-chat-empty	button	workspace.chat.configure
@@ -2515,6 +2577,7 @@ workspace-chat-streaming	button	workspace.tools.classifier-kinds
 workspace-chat-streaming	button	workspace.tools.relationship-kinds
 workspace-chat-streaming	toggle	workspace.tools.grid
 workspace-chat-streaming	button	workspace.tools.arrange
+workspace-chat-streaming	toggle	workspace.canvas.effective.toggle
 workspace-chat-streaming	button	workspace.panel.collapse
 workspace-chat-streaming	button	workspace.chat.history
 workspace-chat-streaming	button	workspace.chat.new
@@ -2599,6 +2662,7 @@ workspace-chat-changes	button	workspace.tools.classifier-kinds
 workspace-chat-changes	button	workspace.tools.relationship-kinds
 workspace-chat-changes	toggle	workspace.tools.grid
 workspace-chat-changes	button	workspace.tools.arrange
+workspace-chat-changes	toggle	workspace.canvas.effective.toggle
 workspace-chat-changes	button	workspace.panel.collapse
 workspace-chat-changes	button	workspace.chat.history
 workspace-chat-changes	button	workspace.chat.new
@@ -2684,6 +2748,7 @@ workspace-chat-stopped	button	workspace.tools.classifier-kinds
 workspace-chat-stopped	button	workspace.tools.relationship-kinds
 workspace-chat-stopped	toggle	workspace.tools.grid
 workspace-chat-stopped	button	workspace.tools.arrange
+workspace-chat-stopped	toggle	workspace.canvas.effective.toggle
 workspace-chat-stopped	button	workspace.panel.collapse
 workspace-chat-stopped	button	workspace.chat.history
 workspace-chat-stopped	button	workspace.chat.new
@@ -2768,6 +2833,7 @@ workspace-chat-rate-limited	button	workspace.tools.classifier-kinds
 workspace-chat-rate-limited	button	workspace.tools.relationship-kinds
 workspace-chat-rate-limited	toggle	workspace.tools.grid
 workspace-chat-rate-limited	button	workspace.tools.arrange
+workspace-chat-rate-limited	toggle	workspace.canvas.effective.toggle
 workspace-chat-rate-limited	button	workspace.panel.collapse
 workspace-chat-rate-limited	button	workspace.chat.history
 workspace-chat-rate-limited	button	workspace.chat.new
@@ -2853,6 +2919,7 @@ workspace-chat-network-lost	button	workspace.tools.classifier-kinds
 workspace-chat-network-lost	button	workspace.tools.relationship-kinds
 workspace-chat-network-lost	toggle	workspace.tools.grid
 workspace-chat-network-lost	button	workspace.tools.arrange
+workspace-chat-network-lost	toggle	workspace.canvas.effective.toggle
 workspace-chat-network-lost	button	workspace.panel.collapse
 workspace-chat-network-lost	button	workspace.chat.history
 workspace-chat-network-lost	button	workspace.chat.new
@@ -2938,6 +3005,7 @@ workspace-chat-model-unavailable	button	workspace.tools.classifier-kinds
 workspace-chat-model-unavailable	button	workspace.tools.relationship-kinds
 workspace-chat-model-unavailable	toggle	workspace.tools.grid
 workspace-chat-model-unavailable	button	workspace.tools.arrange
+workspace-chat-model-unavailable	toggle	workspace.canvas.effective.toggle
 workspace-chat-model-unavailable	button	workspace.panel.collapse
 workspace-chat-model-unavailable	button	workspace.chat.history
 workspace-chat-model-unavailable	button	workspace.chat.new
@@ -3023,6 +3091,7 @@ workspace-chat-history	button	workspace.tools.classifier-kinds
 workspace-chat-history	button	workspace.tools.relationship-kinds
 workspace-chat-history	toggle	workspace.tools.grid
 workspace-chat-history	button	workspace.tools.arrange
+workspace-chat-history	toggle	workspace.canvas.effective.toggle
 workspace-chat-history	button	workspace.panel.collapse
 workspace-chat-history	button	workspace.chat.history
 workspace-chat-history	button	workspace.chat.new
@@ -3104,6 +3173,7 @@ workspace-chat-delete-menu	button	workspace.tools.classifier-kinds
 workspace-chat-delete-menu	button	workspace.tools.relationship-kinds
 workspace-chat-delete-menu	toggle	workspace.tools.grid
 workspace-chat-delete-menu	button	workspace.tools.arrange
+workspace-chat-delete-menu	toggle	workspace.canvas.effective.toggle
 workspace-chat-delete-menu	button	workspace.panel.collapse
 workspace-chat-delete-menu	button	workspace.chat.history
 workspace-chat-delete-menu	button	workspace.chat.new
@@ -3188,6 +3258,7 @@ workspace-chat-delete-confirm	button	workspace.tools.classifier-kinds
 workspace-chat-delete-confirm	button	workspace.tools.relationship-kinds
 workspace-chat-delete-confirm	toggle	workspace.tools.grid
 workspace-chat-delete-confirm	button	workspace.tools.arrange
+workspace-chat-delete-confirm	toggle	workspace.canvas.effective.toggle
 workspace-chat-delete-confirm	button	workspace.panel.collapse
 workspace-chat-delete-confirm	button	workspace.chat.history
 workspace-chat-delete-confirm	button	workspace.chat.new
@@ -3272,6 +3343,7 @@ workspace-chat-deleted	button	workspace.tools.classifier-kinds
 workspace-chat-deleted	button	workspace.tools.relationship-kinds
 workspace-chat-deleted	toggle	workspace.tools.grid
 workspace-chat-deleted	button	workspace.tools.arrange
+workspace-chat-deleted	toggle	workspace.canvas.effective.toggle
 workspace-chat-deleted	toast	workspace.chat.toast
 workspace-chat-deleted	button	workspace.chat.toast.undo
 workspace-chat-deleted	button	workspace.panel.collapse
@@ -3338,6 +3410,7 @@ workspace-class-sizing	button	workspace.tools.classifier-kinds
 workspace-class-sizing	button	workspace.tools.relationship-kinds
 workspace-class-sizing	toggle	workspace.tools.grid
 workspace-class-sizing	button	workspace.tools.arrange
+workspace-class-sizing	toggle	workspace.canvas.effective.toggle
 workspace-class-sizing	button	workspace.panel.collapse
 workspace-class-sizing	field	workspace.properties.name
 workspace-class-sizing	select	workspace.properties.schema
@@ -3414,6 +3487,7 @@ workspace-class-members	button	workspace.tools.classifier-kinds
 workspace-class-members	button	workspace.tools.relationship-kinds
 workspace-class-members	toggle	workspace.tools.grid
 workspace-class-members	button	workspace.tools.arrange
+workspace-class-members	toggle	workspace.canvas.effective.toggle
 workspace-class-members	button	workspace.panel.collapse
 workspace-class-members	field	workspace.properties.description
 workspace-class-members	field	workspace.properties.name
@@ -3502,6 +3576,7 @@ workspace-member-editor	button	workspace.tools.classifier-kinds
 workspace-member-editor	button	workspace.tools.relationship-kinds
 workspace-member-editor	toggle	workspace.tools.grid
 workspace-member-editor	button	workspace.tools.arrange
+workspace-member-editor	toggle	workspace.canvas.effective.toggle
 workspace-member-editor	button	workspace.panel.collapse
 workspace-member-editor	field	workspace.properties.description
 workspace-member-editor	button	workspace.properties.class.templateParameters.add
@@ -3591,6 +3666,7 @@ workspace-inline-member	button	workspace.tools.classifier-kinds
 workspace-inline-member	button	workspace.tools.relationship-kinds
 workspace-inline-member	toggle	workspace.tools.grid
 workspace-inline-member	button	workspace.tools.arrange
+workspace-inline-member	toggle	workspace.canvas.effective.toggle
 workspace-inline-member	button	workspace.panel.collapse
 workspace-inline-member	field	workspace.properties.description
 workspace-inline-member	field	workspace.properties.name
@@ -3678,6 +3754,7 @@ workspace-association	button	workspace.tools.classifier-kinds
 workspace-association	button	workspace.tools.relationship-kinds
 workspace-association	toggle	workspace.tools.grid
 workspace-association	button	workspace.tools.arrange
+workspace-association	toggle	workspace.canvas.effective.toggle
 workspace-association	button	workspace.panel.collapse
 workspace-association	field	workspace.properties.description
 workspace-association	field	workspace.properties.name
@@ -3767,6 +3844,7 @@ workspace-multiplicity-presets	button	workspace.tools.classifier-kinds
 workspace-multiplicity-presets	button	workspace.tools.relationship-kinds
 workspace-multiplicity-presets	toggle	workspace.tools.grid
 workspace-multiplicity-presets	button	workspace.tools.arrange
+workspace-multiplicity-presets	toggle	workspace.canvas.effective.toggle
 workspace-multiplicity-presets	button	workspace.panel.collapse
 workspace-multiplicity-presets	field	workspace.properties.description
 workspace-multiplicity-presets	field	workspace.properties.name
@@ -3861,6 +3939,7 @@ workspace-multiplicity-refused	button	workspace.tools.classifier-kinds
 workspace-multiplicity-refused	button	workspace.tools.relationship-kinds
 workspace-multiplicity-refused	toggle	workspace.tools.grid
 workspace-multiplicity-refused	button	workspace.tools.arrange
+workspace-multiplicity-refused	toggle	workspace.canvas.effective.toggle
 workspace-multiplicity-refused	button	workspace.panel.collapse
 workspace-multiplicity-refused	field	workspace.properties.description
 workspace-multiplicity-refused	field	workspace.properties.name
@@ -3960,6 +4039,7 @@ workspace-relate-kinds	menu-item	workspace.relate.template-binding
 workspace-relate-kinds	menu-item	workspace.relate.package-import
 workspace-relate-kinds	menu-item	workspace.relate.package-access
 workspace-relate-kinds	menu-item	workspace.relate.package-merge
+workspace-relate-kinds	toggle	workspace.canvas.effective.toggle
 workspace-relate-kinds	button	workspace.panel.collapse
 workspace-relate-kinds	field	workspace.properties.name
 workspace-relate-kinds	select	workspace.properties.schema
@@ -4025,6 +4105,7 @@ workspace-interface	button	workspace.tools.classifier-kinds
 workspace-interface	button	workspace.tools.relationship-kinds
 workspace-interface	toggle	workspace.tools.grid
 workspace-interface	button	workspace.tools.arrange
+workspace-interface	toggle	workspace.canvas.effective.toggle
 workspace-interface	button	workspace.panel.collapse
 workspace-interface	field	workspace.properties.description
 workspace-interface	field	workspace.properties.name
@@ -4103,6 +4184,7 @@ workspace-enumeration	button	workspace.tools.classifier-kinds
 workspace-enumeration	button	workspace.tools.relationship-kinds
 workspace-enumeration	toggle	workspace.tools.grid
 workspace-enumeration	button	workspace.tools.arrange
+workspace-enumeration	toggle	workspace.canvas.effective.toggle
 workspace-enumeration	button	workspace.panel.collapse
 workspace-enumeration	field	workspace.properties.description
 workspace-enumeration	field	workspace.properties.name
@@ -4184,6 +4266,7 @@ workspace-data-type	button	workspace.tools.classifier-kinds
 workspace-data-type	button	workspace.tools.relationship-kinds
 workspace-data-type	toggle	workspace.tools.grid
 workspace-data-type	button	workspace.tools.arrange
+workspace-data-type	toggle	workspace.canvas.effective.toggle
 workspace-data-type	button	workspace.panel.collapse
 workspace-data-type	field	workspace.properties.description
 workspace-data-type	field	workspace.properties.name
@@ -4259,6 +4342,7 @@ workspace-primitive-type	button	workspace.tools.classifier-kinds
 workspace-primitive-type	button	workspace.tools.relationship-kinds
 workspace-primitive-type	toggle	workspace.tools.grid
 workspace-primitive-type	button	workspace.tools.arrange
+workspace-primitive-type	toggle	workspace.canvas.effective.toggle
 workspace-primitive-type	button	workspace.panel.collapse
 workspace-primitive-type	field	workspace.properties.description
 workspace-primitive-type	field	workspace.properties.name
@@ -4330,6 +4414,7 @@ workspace-literals	button	workspace.tools.classifier-kinds
 workspace-literals	button	workspace.tools.relationship-kinds
 workspace-literals	toggle	workspace.tools.grid
 workspace-literals	button	workspace.tools.arrange
+workspace-literals	toggle	workspace.canvas.effective.toggle
 workspace-literals	button	workspace.panel.collapse
 workspace-literals	field	workspace.properties.description
 workspace-literals	field	workspace.properties.name
@@ -4414,6 +4499,7 @@ workspace-classifier-kinds	menu-item	workspace.classifier.interface
 workspace-classifier-kinds	menu-item	workspace.classifier.enumeration
 workspace-classifier-kinds	menu-item	workspace.classifier.data-type
 workspace-classifier-kinds	menu-item	workspace.classifier.primitive-type
+workspace-classifier-kinds	toggle	workspace.canvas.effective.toggle
 workspace-classifier-kinds	button	workspace.panel.collapse
 workspace-classifier-kinds	field	workspace.properties.description
 workspace-classifier-kinds	field	workspace.properties.name
@@ -4489,6 +4575,7 @@ workspace-realization	button	workspace.tools.classifier-kinds
 workspace-realization	button	workspace.tools.relationship-kinds
 workspace-realization	toggle	workspace.tools.grid
 workspace-realization	button	workspace.tools.arrange
+workspace-realization	toggle	workspace.canvas.effective.toggle
 workspace-realization	button	workspace.panel.collapse
 workspace-realization	field	workspace.properties.description
 workspace-realization	field	workspace.properties.relationship.from
@@ -4557,6 +4644,7 @@ workspace-association-class	button	workspace.tools.classifier-kinds
 workspace-association-class	button	workspace.tools.relationship-kinds
 workspace-association-class	toggle	workspace.tools.grid
 workspace-association-class	button	workspace.tools.arrange
+workspace-association-class	toggle	workspace.canvas.effective.toggle
 workspace-association-class	button	workspace.panel.collapse
 workspace-association-class	field	workspace.properties.description
 workspace-association-class	field	workspace.properties.name
@@ -4636,6 +4724,7 @@ workspace-modifiers	button	workspace.tools.classifier-kinds
 workspace-modifiers	button	workspace.tools.relationship-kinds
 workspace-modifiers	toggle	workspace.tools.grid
 workspace-modifiers	button	workspace.tools.arrange
+workspace-modifiers	toggle	workspace.canvas.effective.toggle
 workspace-modifiers	button	workspace.panel.collapse
 workspace-modifiers	field	workspace.properties.description
 workspace-modifiers	button	workspace.properties.class.templateParameters.add
@@ -4729,6 +4818,7 @@ workspace-final	button	workspace.tools.classifier-kinds
 workspace-final	button	workspace.tools.relationship-kinds
 workspace-final	toggle	workspace.tools.grid
 workspace-final	button	workspace.tools.arrange
+workspace-final	toggle	workspace.canvas.effective.toggle
 workspace-final	button	workspace.panel.collapse
 workspace-final	field	workspace.properties.description
 workspace-final	field	workspace.properties.name
@@ -4812,6 +4902,7 @@ workspace-leaf	button	workspace.tools.classifier-kinds
 workspace-leaf	button	workspace.tools.relationship-kinds
 workspace-leaf	toggle	workspace.tools.grid
 workspace-leaf	button	workspace.tools.arrange
+workspace-leaf	toggle	workspace.canvas.effective.toggle
 workspace-leaf	button	workspace.panel.collapse
 workspace-leaf	field	workspace.properties.description
 workspace-leaf	button	workspace.properties.class.templateParameters.add
@@ -4906,6 +4997,7 @@ workspace-generalization-sets	button	workspace.tools.classifier-kinds
 workspace-generalization-sets	button	workspace.tools.relationship-kinds
 workspace-generalization-sets	toggle	workspace.tools.grid
 workspace-generalization-sets	button	workspace.tools.arrange
+workspace-generalization-sets	toggle	workspace.canvas.effective.toggle
 workspace-generalization-sets	button	workspace.panel.collapse
 workspace-generalization-sets	field	workspace.properties.description
 workspace-generalization-sets	field	workspace.properties.name
@@ -4997,6 +5089,7 @@ workspace-qualifiers	button	workspace.tools.classifier-kinds
 workspace-qualifiers	button	workspace.tools.relationship-kinds
 workspace-qualifiers	toggle	workspace.tools.grid
 workspace-qualifiers	button	workspace.tools.arrange
+workspace-qualifiers	toggle	workspace.canvas.effective.toggle
 workspace-qualifiers	button	workspace.panel.collapse
 workspace-qualifiers	field	workspace.properties.description
 workspace-qualifiers	field	workspace.properties.name
@@ -5088,6 +5181,7 @@ workspace-qualifier-refused	button	workspace.tools.classifier-kinds
 workspace-qualifier-refused	button	workspace.tools.relationship-kinds
 workspace-qualifier-refused	toggle	workspace.tools.grid
 workspace-qualifier-refused	button	workspace.tools.arrange
+workspace-qualifier-refused	toggle	workspace.canvas.effective.toggle
 workspace-qualifier-refused	button	workspace.panel.collapse
 workspace-qualifier-refused	field	workspace.properties.description
 workspace-qualifier-refused	field	workspace.properties.relationship.from
@@ -5180,6 +5274,7 @@ workspace-nested-classifiers	button	workspace.tools.classifier-kinds
 workspace-nested-classifiers	button	workspace.tools.relationship-kinds
 workspace-nested-classifiers	toggle	workspace.tools.grid
 workspace-nested-classifiers	button	workspace.tools.arrange
+workspace-nested-classifiers	toggle	workspace.canvas.effective.toggle
 workspace-nested-classifiers	button	workspace.panel.collapse
 workspace-nested-classifiers	field	workspace.properties.description
 workspace-nested-classifiers	field	workspace.properties.name
@@ -5268,6 +5363,7 @@ workspace-dependency	button	workspace.tools.classifier-kinds
 workspace-dependency	button	workspace.tools.relationship-kinds
 workspace-dependency	toggle	workspace.tools.grid
 workspace-dependency	button	workspace.tools.arrange
+workspace-dependency	toggle	workspace.canvas.effective.toggle
 workspace-dependency	button	workspace.panel.collapse
 workspace-dependency	field	workspace.properties.description
 workspace-dependency	field	workspace.properties.dependency.name
@@ -5349,6 +5445,7 @@ workspace-dependency-convert	button	workspace.tools.classifier-kinds
 workspace-dependency-convert	button	workspace.tools.relationship-kinds
 workspace-dependency-convert	toggle	workspace.tools.grid
 workspace-dependency-convert	button	workspace.tools.arrange
+workspace-dependency-convert	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert	button	workspace.panel.collapse
 workspace-dependency-convert	field	workspace.properties.description
 workspace-dependency-convert	field	workspace.properties.dependency.name
@@ -5440,6 +5537,7 @@ workspace-dependency-convert-refused	button	workspace.tools.classifier-kinds
 workspace-dependency-convert-refused	button	workspace.tools.relationship-kinds
 workspace-dependency-convert-refused	toggle	workspace.tools.grid
 workspace-dependency-convert-refused	button	workspace.tools.arrange
+workspace-dependency-convert-refused	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-refused	button	workspace.panel.collapse
 workspace-dependency-convert-refused	field	workspace.properties.description
 workspace-dependency-convert-refused	field	workspace.properties.dependency.name
@@ -5530,6 +5628,7 @@ workspace-dependency-convert-survivor	button	workspace.tools.classifier-kinds
 workspace-dependency-convert-survivor	button	workspace.tools.relationship-kinds
 workspace-dependency-convert-survivor	toggle	workspace.tools.grid
 workspace-dependency-convert-survivor	button	workspace.tools.arrange
+workspace-dependency-convert-survivor	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-survivor	button	workspace.panel.collapse
 workspace-dependency-convert-survivor	field	workspace.properties.description
 workspace-dependency-convert-survivor	field	workspace.properties.dependency.name
@@ -5624,6 +5723,7 @@ workspace-dependency-convert-survivor-public	button	workspace.tools.classifier-k
 workspace-dependency-convert-survivor-public	button	workspace.tools.relationship-kinds
 workspace-dependency-convert-survivor-public	toggle	workspace.tools.grid
 workspace-dependency-convert-survivor-public	button	workspace.tools.arrange
+workspace-dependency-convert-survivor-public	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-survivor-public	button	workspace.panel.collapse
 workspace-dependency-convert-survivor-public	field	workspace.properties.description
 workspace-dependency-convert-survivor-public	field	workspace.properties.dependency.name
@@ -5718,6 +5818,7 @@ workspace-dependency-convert-stale	button	workspace.tools.classifier-kinds
 workspace-dependency-convert-stale	button	workspace.tools.relationship-kinds
 workspace-dependency-convert-stale	toggle	workspace.tools.grid
 workspace-dependency-convert-stale	button	workspace.tools.arrange
+workspace-dependency-convert-stale	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-stale	button	workspace.panel.collapse
 workspace-dependency-convert-stale	field	workspace.properties.description
 workspace-dependency-convert-stale	field	workspace.properties.dependency.name
@@ -5806,6 +5907,7 @@ workspace-dependency-convert-applied	button	workspace.tools.classifier-kinds
 workspace-dependency-convert-applied	button	workspace.tools.relationship-kinds
 workspace-dependency-convert-applied	toggle	workspace.tools.grid
 workspace-dependency-convert-applied	button	workspace.tools.arrange
+workspace-dependency-convert-applied	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-applied	button	workspace.panel.collapse
 workspace-dependency-convert-applied	field	workspace.properties.description
 workspace-dependency-convert-applied	field	workspace.properties.package-import.importing
@@ -5888,6 +5990,7 @@ workspace-package-import	button	workspace.tools.classifier-kinds
 workspace-package-import	button	workspace.tools.relationship-kinds
 workspace-package-import	toggle	workspace.tools.grid
 workspace-package-import	button	workspace.tools.arrange
+workspace-package-import	toggle	workspace.canvas.effective.toggle
 workspace-package-import	button	workspace.panel.collapse
 workspace-package-import	field	workspace.properties.description
 workspace-package-import	field	workspace.properties.package-import.importing
@@ -5972,6 +6075,7 @@ workspace-package-import-convert	button	workspace.tools.classifier-kinds
 workspace-package-import-convert	button	workspace.tools.relationship-kinds
 workspace-package-import-convert	toggle	workspace.tools.grid
 workspace-package-import-convert	button	workspace.tools.arrange
+workspace-package-import-convert	toggle	workspace.canvas.effective.toggle
 workspace-package-import-convert	button	workspace.panel.collapse
 workspace-package-import-convert	field	workspace.properties.description
 workspace-package-import-convert	field	workspace.properties.package-import.importing
@@ -6065,6 +6169,7 @@ workspace-package-merge	button	workspace.tools.classifier-kinds
 workspace-package-merge	button	workspace.tools.relationship-kinds
 workspace-package-merge	toggle	workspace.tools.grid
 workspace-package-merge	button	workspace.tools.arrange
+workspace-package-merge	toggle	workspace.canvas.effective.toggle
 workspace-package-merge	button	workspace.panel.collapse
 workspace-package-merge	field	workspace.properties.description
 workspace-package-merge	field	workspace.properties.package-merge.receiving
@@ -6150,6 +6255,7 @@ workspace-package-merge-convert	button	workspace.tools.classifier-kinds
 workspace-package-merge-convert	button	workspace.tools.relationship-kinds
 workspace-package-merge-convert	toggle	workspace.tools.grid
 workspace-package-merge-convert	button	workspace.tools.arrange
+workspace-package-merge-convert	toggle	workspace.canvas.effective.toggle
 workspace-package-merge-convert	button	workspace.panel.collapse
 workspace-package-merge-convert	field	workspace.properties.description
 workspace-package-merge-convert	field	workspace.properties.package-merge.receiving
@@ -6241,6 +6347,7 @@ workspace-relationship-reuse	button	workspace.tools.classifier-kinds
 workspace-relationship-reuse	button	workspace.tools.relationship-kinds
 workspace-relationship-reuse	toggle	workspace.tools.grid
 workspace-relationship-reuse	button	workspace.tools.arrange
+workspace-relationship-reuse	toggle	workspace.canvas.effective.toggle
 workspace-relationship-reuse	menu	workspace.canvas.relationship.reuse
 workspace-relationship-reuse	menu-item	workspace.canvas.relationship.reuse.row.019a2bc3-2280-7000-8000-000100000015
 workspace-relationship-reuse	menu-item	workspace.canvas.relationship.reuse.row.019a2bc3-2280-7000-8000-000100000018
@@ -6322,6 +6429,7 @@ workspace-dependency-supplier	button	workspace.tools.classifier-kinds
 workspace-dependency-supplier	button	workspace.tools.relationship-kinds
 workspace-dependency-supplier	toggle	workspace.tools.grid
 workspace-dependency-supplier	button	workspace.tools.arrange
+workspace-dependency-supplier	toggle	workspace.canvas.effective.toggle
 workspace-dependency-supplier	button	workspace.panel.collapse
 workspace-dependency-supplier	field	workspace.properties.name
 workspace-dependency-supplier	select	workspace.properties.schema
@@ -6394,6 +6502,7 @@ workspace-dependency-supplier-gone	button	workspace.tools.classifier-kinds
 workspace-dependency-supplier-gone	button	workspace.tools.relationship-kinds
 workspace-dependency-supplier-gone	toggle	workspace.tools.grid
 workspace-dependency-supplier-gone	button	workspace.tools.arrange
+workspace-dependency-supplier-gone	toggle	workspace.canvas.effective.toggle
 workspace-dependency-supplier-gone	button	workspace.panel.collapse
 workspace-dependency-supplier-gone	field	workspace.properties.name
 workspace-dependency-supplier-gone	select	workspace.properties.schema
@@ -6467,6 +6576,7 @@ workspace-template	button	workspace.tools.classifier-kinds
 workspace-template	button	workspace.tools.relationship-kinds
 workspace-template	toggle	workspace.tools.grid
 workspace-template	button	workspace.tools.arrange
+workspace-template	toggle	workspace.canvas.effective.toggle
 workspace-template	button	workspace.panel.collapse
 workspace-template	field	workspace.properties.description
 workspace-template	select	workspace.properties.class.visibility
@@ -6556,6 +6666,7 @@ workspace-template-kinds	button	workspace.tools.classifier-kinds
 workspace-template-kinds	button	workspace.tools.relationship-kinds
 workspace-template-kinds	toggle	workspace.tools.grid
 workspace-template-kinds	button	workspace.tools.arrange
+workspace-template-kinds	toggle	workspace.canvas.effective.toggle
 workspace-template-kinds	button	workspace.panel.collapse
 workspace-template-kinds	field	workspace.properties.description
 workspace-template-kinds	select	workspace.properties.class.visibility
@@ -6654,6 +6765,7 @@ workspace-template-in-use	button	workspace.tools.classifier-kinds
 workspace-template-in-use	button	workspace.tools.relationship-kinds
 workspace-template-in-use	toggle	workspace.tools.grid
 workspace-template-in-use	button	workspace.tools.arrange
+workspace-template-in-use	toggle	workspace.canvas.effective.toggle
 workspace-template-in-use	button	workspace.panel.collapse
 workspace-template-in-use	field	workspace.properties.description
 workspace-template-in-use	select	workspace.properties.class.visibility
@@ -6836,6 +6948,7 @@ workspace-profile-refused	button	workspace.tools.classifier-kinds
 workspace-profile-refused	button	workspace.tools.relationship-kinds
 workspace-profile-refused	toggle	workspace.tools.grid
 workspace-profile-refused	button	workspace.tools.arrange
+workspace-profile-refused	toggle	workspace.canvas.effective.toggle
 workspace-profile-refused	button	workspace.panel.collapse
 workspace-profile-refused	field	workspace.properties.description
 workspace-profile-refused	field	workspace.properties.name
@@ -6907,6 +7020,7 @@ workspace-template-binding	button	workspace.tools.classifier-kinds
 workspace-template-binding	button	workspace.tools.relationship-kinds
 workspace-template-binding	toggle	workspace.tools.grid
 workspace-template-binding	button	workspace.tools.arrange
+workspace-template-binding	toggle	workspace.canvas.effective.toggle
 workspace-template-binding	button	workspace.panel.collapse
 workspace-template-binding	field	workspace.properties.description
 workspace-template-binding	select	workspace.properties.templateBinding.bound
@@ -6968,6 +7082,7 @@ workspace-template-binding-new	button	workspace.tools.classifier-kinds
 workspace-template-binding-new	button	workspace.tools.relationship-kinds
 workspace-template-binding-new	toggle	workspace.tools.grid
 workspace-template-binding-new	button	workspace.tools.arrange
+workspace-template-binding-new	toggle	workspace.canvas.effective.toggle
 workspace-template-binding-new	button	workspace.panel.collapse
 workspace-template-binding-new	field	workspace.properties.templateBinding.bound
 workspace-template-binding-new	field	workspace.properties.templateBinding.template
@@ -7037,6 +7152,7 @@ workspace-nary-drawing	button	workspace.tools.classifier-kinds
 workspace-nary-drawing	button	workspace.tools.relationship-kinds
 workspace-nary-drawing	toggle	workspace.tools.grid
 workspace-nary-drawing	button	workspace.tools.arrange
+workspace-nary-drawing	toggle	workspace.canvas.effective.toggle
 workspace-nary-drawing	status	workspace.canvas.gestureHint
 workspace-nary-drawing	button	workspace.panel.collapse
 workspace-nary-drawing	text	workspace.properties.nary.draft.0
@@ -7108,6 +7224,7 @@ workspace-nary	button	workspace.tools.classifier-kinds
 workspace-nary	button	workspace.tools.relationship-kinds
 workspace-nary	toggle	workspace.tools.grid
 workspace-nary	button	workspace.tools.arrange
+workspace-nary	toggle	workspace.canvas.effective.toggle
 workspace-nary	button	workspace.panel.collapse
 workspace-nary	field	workspace.properties.description
 workspace-nary	field	workspace.properties.name
@@ -7195,6 +7312,7 @@ workspace-nary-binary	button	workspace.tools.classifier-kinds
 workspace-nary-binary	button	workspace.tools.relationship-kinds
 workspace-nary-binary	toggle	workspace.tools.grid
 workspace-nary-binary	button	workspace.tools.arrange
+workspace-nary-binary	toggle	workspace.canvas.effective.toggle
 workspace-nary-binary	button	workspace.panel.collapse
 workspace-nary-binary	field	workspace.properties.description
 workspace-nary-binary	field	workspace.properties.name
@@ -7288,6 +7406,7 @@ workspace-stereotypes	button	workspace.tools.classifier-kinds
 workspace-stereotypes	button	workspace.tools.relationship-kinds
 workspace-stereotypes	toggle	workspace.tools.grid
 workspace-stereotypes	button	workspace.tools.arrange
+workspace-stereotypes	toggle	workspace.canvas.effective.toggle
 workspace-stereotypes	button	workspace.panel.collapse
 workspace-stereotypes	field	workspace.properties.description
 workspace-stereotypes	field	workspace.properties.name
@@ -7381,6 +7500,7 @@ workspace-stereotype-picker	button	workspace.tools.classifier-kinds
 workspace-stereotype-picker	button	workspace.tools.relationship-kinds
 workspace-stereotype-picker	toggle	workspace.tools.grid
 workspace-stereotype-picker	button	workspace.tools.arrange
+workspace-stereotype-picker	toggle	workspace.canvas.effective.toggle
 workspace-stereotype-picker	button	workspace.panel.collapse
 workspace-stereotype-picker	field	workspace.properties.description
 workspace-stereotype-picker	field	workspace.properties.name
@@ -7453,6 +7573,7 @@ workspace-guide-classes	button	workspace.tools.classifier-kinds
 workspace-guide-classes	button	workspace.tools.relationship-kinds
 workspace-guide-classes	toggle	workspace.tools.grid
 workspace-guide-classes	button	workspace.tools.arrange
+workspace-guide-classes	toggle	workspace.canvas.effective.toggle
 workspace-guide-classes	button	workspace.panel.collapse
 workspace-guide-classes	field	workspace.properties.description
 workspace-guide-classes	field	workspace.properties.name
@@ -7531,6 +7652,7 @@ workspace-guide-relate-kinds	menu-item	workspace.relate.template-binding
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-import
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-access
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-merge
+workspace-guide-relate-kinds	toggle	workspace.canvas.effective.toggle
 workspace-guide-relate-kinds	button	workspace.panel.collapse
 workspace-guide-relate-kinds	button	workspace.properties.name
 workspace-guide-relate-kinds	divider	workspace.panel.resize
@@ -7588,6 +7710,7 @@ workspace-guide-association	button	workspace.tools.classifier-kinds
 workspace-guide-association	button	workspace.tools.relationship-kinds
 workspace-guide-association	toggle	workspace.tools.grid
 workspace-guide-association	button	workspace.tools.arrange
+workspace-guide-association	toggle	workspace.canvas.effective.toggle
 workspace-guide-association	button	workspace.panel.collapse
 workspace-guide-association	field	workspace.properties.description
 workspace-guide-association	field	workspace.properties.name
@@ -7662,6 +7785,7 @@ workspace-guide-classifier-kinds	menu-item	workspace.classifier.interface
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.enumeration
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.data-type
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.primitive-type
+workspace-guide-classifier-kinds	toggle	workspace.canvas.effective.toggle
 workspace-guide-classifier-kinds	button	workspace.panel.collapse
 workspace-guide-classifier-kinds	button	workspace.properties.name
 workspace-guide-classifier-kinds	divider	workspace.panel.resize
@@ -7723,6 +7847,7 @@ workspace-guide-literals	button	workspace.tools.classifier-kinds
 workspace-guide-literals	button	workspace.tools.relationship-kinds
 workspace-guide-literals	toggle	workspace.tools.grid
 workspace-guide-literals	button	workspace.tools.arrange
+workspace-guide-literals	toggle	workspace.canvas.effective.toggle
 workspace-guide-literals	button	workspace.panel.collapse
 workspace-guide-literals	field	workspace.properties.description
 workspace-guide-literals	field	workspace.properties.name
@@ -7798,6 +7923,7 @@ workspace-guide-data-type	button	workspace.tools.classifier-kinds
 workspace-guide-data-type	button	workspace.tools.relationship-kinds
 workspace-guide-data-type	toggle	workspace.tools.grid
 workspace-guide-data-type	button	workspace.tools.arrange
+workspace-guide-data-type	toggle	workspace.canvas.effective.toggle
 workspace-guide-data-type	button	workspace.panel.collapse
 workspace-guide-data-type	field	workspace.properties.description
 workspace-guide-data-type	field	workspace.properties.name
@@ -7873,6 +7999,7 @@ workspace-guide-primitive-type	button	workspace.tools.classifier-kinds
 workspace-guide-primitive-type	button	workspace.tools.relationship-kinds
 workspace-guide-primitive-type	toggle	workspace.tools.grid
 workspace-guide-primitive-type	button	workspace.tools.arrange
+workspace-guide-primitive-type	toggle	workspace.canvas.effective.toggle
 workspace-guide-primitive-type	button	workspace.panel.collapse
 workspace-guide-primitive-type	field	workspace.properties.description
 workspace-guide-primitive-type	field	workspace.properties.name
@@ -7945,6 +8072,7 @@ workspace-guide-realization	button	workspace.tools.classifier-kinds
 workspace-guide-realization	button	workspace.tools.relationship-kinds
 workspace-guide-realization	toggle	workspace.tools.grid
 workspace-guide-realization	button	workspace.tools.arrange
+workspace-guide-realization	toggle	workspace.canvas.effective.toggle
 workspace-guide-realization	button	workspace.panel.collapse
 workspace-guide-realization	field	workspace.properties.description
 workspace-guide-realization	field	workspace.properties.relationship.from
@@ -8021,6 +8149,7 @@ workspace-guide-association-class	button	workspace.tools.classifier-kinds
 workspace-guide-association-class	button	workspace.tools.relationship-kinds
 workspace-guide-association-class	toggle	workspace.tools.grid
 workspace-guide-association-class	button	workspace.tools.arrange
+workspace-guide-association-class	toggle	workspace.canvas.effective.toggle
 workspace-guide-association-class	button	workspace.panel.collapse
 workspace-guide-association-class	field	workspace.properties.description
 workspace-guide-association-class	field	workspace.properties.name
@@ -8106,6 +8235,7 @@ workspace-guide-modifiers	button	workspace.tools.classifier-kinds
 workspace-guide-modifiers	button	workspace.tools.relationship-kinds
 workspace-guide-modifiers	toggle	workspace.tools.grid
 workspace-guide-modifiers	button	workspace.tools.arrange
+workspace-guide-modifiers	toggle	workspace.canvas.effective.toggle
 workspace-guide-modifiers	button	workspace.panel.collapse
 workspace-guide-modifiers	field	workspace.properties.description
 workspace-guide-modifiers	button	workspace.properties.class.templateParameters.add
@@ -8203,6 +8333,7 @@ workspace-guide-constraints	button	workspace.tools.classifier-kinds
 workspace-guide-constraints	button	workspace.tools.relationship-kinds
 workspace-guide-constraints	toggle	workspace.tools.grid
 workspace-guide-constraints	button	workspace.tools.arrange
+workspace-guide-constraints	toggle	workspace.canvas.effective.toggle
 workspace-guide-constraints	button	workspace.panel.collapse
 workspace-guide-constraints	field	workspace.properties.description
 workspace-guide-constraints	button	workspace.properties.operations.add
@@ -8297,6 +8428,7 @@ workspace-guide-result	button	workspace.tools.classifier-kinds
 workspace-guide-result	button	workspace.tools.relationship-kinds
 workspace-guide-result	toggle	workspace.tools.grid
 workspace-guide-result	button	workspace.tools.arrange
+workspace-guide-result	toggle	workspace.canvas.effective.toggle
 workspace-guide-result	tab	workspace.panels.agent
 workspace-guide-result	tab	workspace.panels.appearance
 workspace-guide-result	tab	workspace.panels.properties
@@ -8366,6 +8498,7 @@ workspace-guide-static	button	workspace.tools.classifier-kinds
 workspace-guide-static	button	workspace.tools.relationship-kinds
 workspace-guide-static	toggle	workspace.tools.grid
 workspace-guide-static	button	workspace.tools.arrange
+workspace-guide-static	toggle	workspace.canvas.effective.toggle
 workspace-guide-static	button	workspace.panel.collapse
 workspace-guide-static	field	workspace.properties.description
 workspace-guide-static	button	workspace.properties.class.templateParameters.add
@@ -8462,6 +8595,7 @@ workspace-guide-qualifier	button	workspace.tools.classifier-kinds
 workspace-guide-qualifier	button	workspace.tools.relationship-kinds
 workspace-guide-qualifier	toggle	workspace.tools.grid
 workspace-guide-qualifier	button	workspace.tools.arrange
+workspace-guide-qualifier	toggle	workspace.canvas.effective.toggle
 workspace-guide-qualifier	button	workspace.panel.collapse
 workspace-guide-qualifier	field	workspace.properties.description
 workspace-guide-qualifier	field	workspace.properties.name
@@ -8551,6 +8685,7 @@ workspace-guide-nary	button	workspace.tools.classifier-kinds
 workspace-guide-nary	button	workspace.tools.relationship-kinds
 workspace-guide-nary	toggle	workspace.tools.grid
 workspace-guide-nary	button	workspace.tools.arrange
+workspace-guide-nary	toggle	workspace.canvas.effective.toggle
 workspace-guide-nary	button	workspace.panel.collapse
 workspace-guide-nary	field	workspace.properties.description
 workspace-guide-nary	field	workspace.properties.name
@@ -8643,6 +8778,7 @@ workspace-guide-generalization-set	button	workspace.tools.classifier-kinds
 workspace-guide-generalization-set	button	workspace.tools.relationship-kinds
 workspace-guide-generalization-set	toggle	workspace.tools.grid
 workspace-guide-generalization-set	button	workspace.tools.arrange
+workspace-guide-generalization-set	toggle	workspace.canvas.effective.toggle
 workspace-guide-generalization-set	button	workspace.panel.collapse
 workspace-guide-generalization-set	field	workspace.properties.description
 workspace-guide-generalization-set	field	workspace.properties.name
@@ -8738,6 +8874,7 @@ workspace-guide-final-leaf	button	workspace.tools.classifier-kinds
 workspace-guide-final-leaf	button	workspace.tools.relationship-kinds
 workspace-guide-final-leaf	toggle	workspace.tools.grid
 workspace-guide-final-leaf	button	workspace.tools.arrange
+workspace-guide-final-leaf	toggle	workspace.canvas.effective.toggle
 workspace-guide-final-leaf	button	workspace.panel.collapse
 workspace-guide-final-leaf	field	workspace.properties.description
 workspace-guide-final-leaf	button	workspace.properties.class.templateParameters.add
@@ -8835,6 +8972,7 @@ workspace-guide-nested	button	workspace.tools.classifier-kinds
 workspace-guide-nested	button	workspace.tools.relationship-kinds
 workspace-guide-nested	toggle	workspace.tools.grid
 workspace-guide-nested	button	workspace.tools.arrange
+workspace-guide-nested	toggle	workspace.canvas.effective.toggle
 workspace-guide-nested	button	workspace.panel.collapse
 workspace-guide-nested	field	workspace.properties.description
 workspace-guide-nested	field	workspace.properties.name
@@ -8917,6 +9055,7 @@ workspace-guide-template	button	workspace.tools.classifier-kinds
 workspace-guide-template	button	workspace.tools.relationship-kinds
 workspace-guide-template	toggle	workspace.tools.grid
 workspace-guide-template	button	workspace.tools.arrange
+workspace-guide-template	toggle	workspace.canvas.effective.toggle
 workspace-guide-template	button	workspace.panel.collapse
 workspace-guide-template	field	workspace.properties.description
 workspace-guide-template	select	workspace.properties.class.visibility
@@ -9002,6 +9141,7 @@ workspace-guide-template-binding	button	workspace.tools.classifier-kinds
 workspace-guide-template-binding	button	workspace.tools.relationship-kinds
 workspace-guide-template-binding	toggle	workspace.tools.grid
 workspace-guide-template-binding	button	workspace.tools.arrange
+workspace-guide-template-binding	toggle	workspace.canvas.effective.toggle
 workspace-guide-template-binding	button	workspace.panel.collapse
 workspace-guide-template-binding	field	workspace.properties.description
 workspace-guide-template-binding	select	workspace.properties.templateBinding.bound
@@ -9150,6 +9290,7 @@ workspace-guide-stereotype	button	workspace.tools.classifier-kinds
 workspace-guide-stereotype	button	workspace.tools.relationship-kinds
 workspace-guide-stereotype	toggle	workspace.tools.grid
 workspace-guide-stereotype	button	workspace.tools.arrange
+workspace-guide-stereotype	toggle	workspace.canvas.effective.toggle
 workspace-guide-stereotype	button	workspace.panel.collapse
 workspace-guide-stereotype	field	workspace.properties.description
 workspace-guide-stereotype	field	workspace.properties.name
@@ -9235,6 +9376,7 @@ workspace-close-ask	button	workspace.tools.classifier-kinds
 workspace-close-ask	button	workspace.tools.relationship-kinds
 workspace-close-ask	toggle	workspace.tools.grid
 workspace-close-ask	button	workspace.tools.arrange
+workspace-close-ask	toggle	workspace.canvas.effective.toggle
 workspace-close-ask	button	workspace.panel.collapse
 workspace-close-ask	field	workspace.properties.name
 workspace-close-ask	select	workspace.properties.schema
@@ -9295,6 +9437,7 @@ workspace-versions	button	workspace.tools.classifier-kinds
 workspace-versions	button	workspace.tools.relationship-kinds
 workspace-versions	toggle	workspace.tools.grid
 workspace-versions	button	workspace.tools.arrange
+workspace-versions	toggle	workspace.canvas.effective.toggle
 workspace-versions	button	workspace.panel.collapse
 workspace-versions	field	workspace.properties.name
 workspace-versions	select	workspace.properties.schema
@@ -9357,6 +9500,7 @@ workspace-version-list	button	workspace.tools.classifier-kinds
 workspace-version-list	button	workspace.tools.relationship-kinds
 workspace-version-list	toggle	workspace.tools.grid
 workspace-version-list	button	workspace.tools.arrange
+workspace-version-list	toggle	workspace.canvas.effective.toggle
 workspace-version-list	button	workspace.panel.collapse
 workspace-version-list	field	workspace.properties.name
 workspace-version-list	select	workspace.properties.schema
@@ -9459,6 +9603,7 @@ workspace-version-viewing	button	workspace.tools.classifier-kinds
 workspace-version-viewing	button	workspace.tools.relationship-kinds
 workspace-version-viewing	toggle	workspace.tools.grid
 workspace-version-viewing	button	workspace.tools.arrange
+workspace-version-viewing	toggle	workspace.canvas.effective.toggle
 workspace-version-viewing	button	workspace.panel.collapse
 workspace-version-viewing	field	workspace.properties.name
 workspace-version-viewing	select	workspace.properties.schema
@@ -9621,6 +9766,7 @@ workspace-restore-ask	button	workspace.tools.classifier-kinds
 workspace-restore-ask	button	workspace.tools.relationship-kinds
 workspace-restore-ask	toggle	workspace.tools.grid
 workspace-restore-ask	button	workspace.tools.arrange
+workspace-restore-ask	toggle	workspace.canvas.effective.toggle
 workspace-restore-ask	button	workspace.panel.collapse
 workspace-restore-ask	field	workspace.properties.name
 workspace-restore-ask	select	workspace.properties.schema
@@ -9687,6 +9833,7 @@ workspace-branches	button	workspace.tools.classifier-kinds
 workspace-branches	button	workspace.tools.relationship-kinds
 workspace-branches	toggle	workspace.tools.grid
 workspace-branches	button	workspace.tools.arrange
+workspace-branches	toggle	workspace.canvas.effective.toggle
 workspace-branches	button	workspace.panel.collapse
 workspace-branches	field	workspace.properties.name
 workspace-branches	select	workspace.properties.schema
@@ -9797,6 +9944,7 @@ workspace-guide-version-viewing	button	workspace.tools.classifier-kinds
 workspace-guide-version-viewing	button	workspace.tools.relationship-kinds
 workspace-guide-version-viewing	toggle	workspace.tools.grid
 workspace-guide-version-viewing	button	workspace.tools.arrange
+workspace-guide-version-viewing	toggle	workspace.canvas.effective.toggle
 workspace-guide-version-viewing	button	workspace.panel.collapse
 workspace-guide-version-viewing	field	workspace.properties.name
 workspace-guide-version-viewing	select	workspace.properties.schema

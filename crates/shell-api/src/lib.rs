@@ -5,7 +5,8 @@
 //! It holds the automation-id registry (`widgets`), the design (`ux`: the colours, the type, the
 //! icons the shell and both notations draw, and the helpers that draw them), the canvas's
 //! geometry and state that name no shell (`canvas`, with what one frame's drawing reads), with the
-//! editing under way on it (`editing`) and the skills open in its tabs (`skill_tab`), the interfaces
+//! editing under way on it (`editing`) and the skills open in its tabs (`skill_tab`), what a tab keeps
+//! of the effective contents it shows and what a diagram kind answers about them (`effective`), the interfaces
 //! `NotationUi` (`notation_ui`) and `DiagramKind` (`kinds`) with the data types they hand across,
 //! the narrow context through which they reach the shell (`cx`), how a search or a
 //! filter matches what is typed (`search`), and the translations machinery (`i18n`), with which
@@ -24,6 +25,7 @@ pub mod appearance;
 pub mod canvas;
 pub mod cx;
 pub mod editing;
+pub mod effective;
 pub mod engine_said;
 pub mod explorer;
 pub mod i18n;

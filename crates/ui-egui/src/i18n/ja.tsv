@@ -612,6 +612,11 @@ str		Note	ノート
 str		Link note	ノートをリンク
 str		Grid	グリッド
 str		Arrange diagram	ダイアグラムを整列
+str		Effective contents	実効コンテンツ
+str		Show the whole package's effective contents, read only	パッケージ全体の実効コンテンツを読み取り専用で表示
+str		Back to the authored diagram	作成した図に戻る
+str		Effective contents · Whole package · Read only	実効コンテンツ · パッケージ全体 · 読み取り専用
+str		Includes available elements not placed on {diagram}	{diagram} に配置されていない利用可能な要素を含みます
 str		Move cardinality	多重度を移動
 str		Settings	設定
 str		Settings…	設定…

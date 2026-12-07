@@ -612,6 +612,11 @@ str		Note	备注
 str		Link note	链接备注
 str		Grid	网格
 str		Arrange diagram	整理图
+str		Effective contents	有效内容
+str		Show the whole package's effective contents, read only	以只读方式显示整个包的有效内容
+str		Back to the authored diagram	返回所创作的图
+str		Effective contents · Whole package · Read only	有效内容 · 整个包 · 只读
+str		Includes available elements not placed on {diagram}	包括未放置在 {diagram} 上的可用元素
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

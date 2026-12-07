@@ -585,6 +585,11 @@ impl DiagramKind for UmlKind {
         archforge_shell_api::editing::place_with_lines_cx(cx, d, c, at, (width, content_height(store, c)), &links, &notation, &kind.place_step());
     }
 
+    /// A diagram a package owns shows that package's effective contents (399-A).
+    fn effective(&self) -> Option<&'static dyn archforge_shell_api::effective::EffectiveContents> {
+        Some(&crate::effective::VIEW)
+    }
+
     /// On a package's diagram, package navigation: a landing after a switch, ⌘↓ and ⌘↑, the zoom
     /// keys, and a zoom across a package's threshold (AR-95).
     fn before_draw(&self, cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {

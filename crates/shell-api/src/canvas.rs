@@ -521,6 +521,9 @@ pub struct State {
     /// element's own diagram and back), and an open tab taking over shows it, as does a new one
     /// before the view of the tab left was drawn (the shell's `canvas::settle_view`).
     pub views: HashMap<Uuid, (Vec2, f32)>,
+    /// What each tab that has shown Effective contents keeps of them, by its diagram (399-A): which
+    /// view shows, the other set aside, and the last path published to it.
+    pub effective: HashMap<Uuid, crate::effective::EffectiveView>,
     /// The tab whose view the canvas has drawn since it was opened: none while the view is still
     /// the one of the tab before, to be fitted or centred on the next frame.
     pub shown: Option<Uuid>,
@@ -612,6 +615,7 @@ impl Default for State {
             extra_labels: Vec::new(),
             moved_ends: Vec::new(),
             views: HashMap::new(),
+            effective: HashMap::new(),
             shown: None,
             settled: 0,
             zoom_intent: 0.0,

@@ -89,6 +89,7 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
         return;
     }
     shell.canvas.tabs.remove(i);
+    crate::effective_view::tab_closed(shell, id);
     shell.notation_states.tab_closed(id);
     if shell.canvas.active == Some(id) {
         let next = shell.canvas.tabs.get(i.saturating_sub(1)).or_else(|| shell.canvas.tabs.get(i)).copied();
@@ -121,10 +122,11 @@ pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
     shell.notation_states.tab_closed(old);
 }
 
-/// Drops the tabs of diagrams the store no longer has; what was said about the one showing goes
-/// with it.
+/// Drops the tabs of diagrams the store no longer has, with what they kept of Effective contents;
+/// what was said about the one showing goes with it.
 pub fn retain_valid(state: &mut State, store: &Store) {
     state.tabs.retain(|id| store.by_uuid(*id).is_some_and(|o| store.is_alive(o)));
+    state.effective.retain(|tab, _| state.tabs.contains(tab));
     if state.active.is_some_and(|a| !state.tabs.contains(&a)) {
         settle_view(state, state.tabs.last().copied());
         state.active = state.tabs.last().copied();
@@ -385,6 +387,11 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // a pending landing first, or move to another diagram on a zoom across a threshold or on a key
     // of its own. The zoom made since the last frame was the kind's to follow; it ends here.
     shell.canvas.shown = shell.canvas.active;
+    // Effective contents show in the diagram's place, which its kind then neither moves nor draws.
+    if shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab)) {
+        shell.canvas.zoom_intent = 0.0;
+        return crate::effective_view::canvas(shell, ui, p, r, d);
+    }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if let Some(kind) = kind {
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
@@ -499,6 +506,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         }
     }
     toolbar(shell, ui, p, r);
+    crate::effective_view::toggle(shell, ui, p, r, d);
     // The chooser among the relationships that join two elements already, over the rest; a choice
     // goes to the diagram's kind.
     if let Some((chooser, chosen)) = shell.cx(|cx| archforge_shell_api::relationship_reuse::draw(cx, ui, p, r, view, kind))
@@ -710,7 +718,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
 
 /// The grid: a dot every `GRID_STEP` units, doubled until the dots are at least `GRID_MIN` px
 /// apart and few enough to draw.
-fn grid_dots(paint: &egui::Painter, p: &Palette, r: Rect, view: &View) {
+pub(crate) fn grid_dots(paint: &egui::Painter, p: &Palette, r: Rect, view: &View) {
     let mut step = GRID_STEP * view.zoom;
     if !step.is_finite() || step <= 0.0 {
         return;
@@ -1387,9 +1395,10 @@ fn layout(kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Layout {
 }
 
 /// Whether the minimap is drawn open: when the user has it open and the canvas has room for it
-/// beside the toolbar; otherwise its button stands in, so the tools are never hidden.
+/// beside the toolbar; otherwise its button stands in, so the tools are never hidden. Effective
+/// contents show neither.
 fn minimap_shown(shell: &Shell, r: Rect) -> bool {
-    shell.canvas.minimap_open && minimap_room(shell, r)
+    shell.canvas.minimap_open && minimap_room(shell, r) && !shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab))
 }
 
 /// Whether the canvas `r` has room for the minimap, open or folded: wide enough beside the toolbar
@@ -1417,9 +1426,11 @@ pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
 }
 
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
-/// tools, Note and Link note, the status marks and grid toggles, and Arrange diagram.
-fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
+/// tools, Note and Link note, the status marks and grid toggles, and Arrange diagram; those that
+/// change the model are off while a version or Effective contents show.
+pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
+    let read_only = shell.looking_only() || shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab));
     // A tool of another kind, from the diagram shown before, hands back to Select.
     if let Tool::Place(key) | Tool::Connect(key) = shell.canvas.tool
         && !kind.is_some_and(|k| k.tools().iter().any(|t| t.key == key))
@@ -1464,7 +1475,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         if active {
             paint.rect_filled(b, 8.0, p.accent_tint);
         }
-        let looks = matches!(tool, Tool::Select | Tool::Pan) || !shell.looking_only();
+        let looks = matches!(tool, Tool::Select | Tool::Pan) || !read_only;
         ux::icon_in(
             &paint,
             b,
@@ -1495,7 +1506,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
         let ink = if active {
             p.accent
-        } else if shell.looking_only() {
+        } else if read_only {
             p.text_muted
         } else {
             p.text_secondary
@@ -1505,7 +1516,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
         let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), tool.key)).unwrap_or_else(|| tr(tool.hint));
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
-        let live = !shell.looking_only();
+        let live = !read_only;
         if control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live)
             .on_hover_text(hint.as_str())
             .accessible_name(hint)
@@ -1526,7 +1537,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     for ((key, hint), picked, chevron) in chevrons {
         let open = shell.canvas.popover == Some(key);
         ux::icon_in(&paint, chevron, &icons::CHEVRON_SMALL, if open { p.accent } else { p.text_secondary });
-        let live = !shell.looking_only();
+        let live = !read_only;
         if control(shell, ui, &format!("workspace.tools.{key}"), "button", chevron, live).on_hover_text(tr(hint)).clicked() {
             shell.canvas.popover = if open { None } else { Some(key) };
             shell.canvas.menu_focus = None;
@@ -1567,7 +1578,7 @@ fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     // shown.
     paint.rect_filled(divider(at.arrange - 8.0), 0.0, p.border);
     let arrange = button(at.arrange);
-    let live = shell.canvas.active.is_some() && !shell.looking_only();
+    let live = shell.canvas.active.is_some() && !read_only;
     let resp = control(shell, ui, "workspace.tools.arrange", "button", arrange, live).on_hover_text(tr("Arrange diagram"));
     if resp.hovered() && live {
         paint.rect_filled(arrange, 8.0, p.page);
