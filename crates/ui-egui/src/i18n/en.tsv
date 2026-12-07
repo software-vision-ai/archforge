@@ -640,6 +640,13 @@ str		Select a result to see its sources.	Select a result to see its sources.
 str		Sources · {n}	Sources · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Open editable source
+str		Return to Effective contents · {diagram}	Return to Effective contents · {diagram}
+str		Editing the authored source. {diagram} remains open in Effective contents.	Editing the authored source. {diagram} remains open in Effective contents.
+str		Several diagrams show this source, so it is shown in Models and Properties.	Several diagrams show this source, so it is shown in Models and Properties.
+str		No diagram shows this source, so it is shown in Models and Properties.	No diagram shows this source, so it is shown in Models and Properties.
+str		This result was worked out before the latest change. It is updating; open the source again once it shows.	This result was worked out before the latest change. It is updating; open the source again once it shows.
+str		Only this diagram shows this source, so it is shown in Models and Properties.	Only this diagram shows this source, so it is shown in Models and Properties.
+str		Leave Effective contents	Leave Effective contents
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

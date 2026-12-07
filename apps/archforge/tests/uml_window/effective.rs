@@ -7,7 +7,8 @@
 //! or no result, with Try again only where asking again may finish. Properties shows the result
 //! selected, with where it comes from and each source's contribution as the published result has
 //! them, a page at a time, and nothing of the authored diagram to edit while none is selected
-//! (399-D).
+//! (399-D). Open editable source goes to a diagram that shows the source, or shows it in Models and
+//! Properties, and Return to Effective contents comes back to the result as it was left (399-H).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -2081,4 +2082,232 @@ fn a_generic_result_shows_its_metatype_and_its_sources() {
     };
     assert_eq!(inspected(&h, 1), generic);
     assert!(painted_in_turn(&h, &["uses", "Dependency · Effective result · Read only", "Sources · 1", "Local", &path]), "{:?}", painted(&h));
+}
+
+const RETURN: &str = "workspace.canvas.effective.return";
+const LEAVE: &str = "workspace.canvas.effective.leave";
+const NO_DIAGRAM: &str = "No diagram shows this source, so it is shown in Models and Properties.";
+
+/// Presses Open editable source on the source `source` of the result selected.
+fn open_source(h: &mut Harness<'static, Shell>, source: Uuid) {
+    let at = rect_of(h, &format!("{SOURCE}.{source}.open")).center();
+    click(h, at);
+    h.run();
+}
+
+/// Places the class `class` on the diagram `d`.
+fn place(h: &mut Harness<'static, Shell>, d: Uuid, class: Uuid) {
+    let at = json!({ "diagram": d.to_string(), "element": class.to_string(), "x": 120, "y": 160, "width": 200, "height": 120 });
+    made(h, "diagram.place", at);
+}
+
+/// Whether the card of the class `class` on the active tab's diagram is at the canvas's centre.
+fn centred(h: &Harness<'static, Shell>, class: Uuid) -> bool {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let d = st.by_uuid(h.state().canvas.active.unwrap());
+    let nodes = archforge_diagram::views_of(st, st.by_uuid(class).unwrap()).2;
+    let node = st.uuid(nodes.into_iter().find(|n| archforge_diagram::diagram_of(st, *n) == d).unwrap()).unwrap();
+    let (card, canvas) = (rect_of(h, &format!("workspace.canvas.node.{node}")), rect_of(h, "workspace.canvas"));
+    (card.center() - canvas.center()).length() < 2.0
+}
+
+/// What stays as it was over a navigation: the revision and the undo step offered.
+fn history_now(h: &Harness<'static, Shell>) -> (u64, Option<String>) {
+    (revision(h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string))
+}
+
+/// The E2 fixture with Shared's Order placed on Shared's own diagram, Shared's default, which has
+/// no tab: gives the harness, Sales's diagram, open, Shared's diagram and Shared's Order.
+fn shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, Uuid) {
+    let (mut h, sales_d) = whole_package(theme);
+    let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let shared_d = own_diagram(h.state_mut().session.as_mut().unwrap(), shared);
+    let order = class_in(&h, "Shared", "Order");
+    place(&mut h, shared_d, order);
+    h.run();
+    (h, sales_d, shared_d, order)
+}
+
+/// 399-H, in light and dark (FigCraft E7): Open editable source on Order's merged source opens
+/// Shared's diagram, which shows it and had no tab, in a tab of its own, with Shared's Order
+/// selected; Sales's tab keeps showing the result. Shared's tab offers Return to Effective contents,
+/// named for Sales's diagram, and says Sales remains open in them. Return shows the result again at
+/// the pan and zoom it was left with, the result still selected. Opening the source again focuses
+/// Shared's tab, never a second one, and Sales's tab header is a way back too, to the same view.
+/// None of it makes an undo step or changes the revision.
+#[test]
+fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        inspecting(&mut h);
+        let result = pick_card(&mut h, "Order");
+        let left = (egui::vec2(37.0, -21.0), 0.8);
+        set_view(&mut h, left);
+        let (tabs, before) = (h.state().canvas.tabs.len(), history_now(&h));
+        open_source(&mut h, order);
+        assert_eq!(
+            (h.state().canvas.active, h.state().canvas.tabs.len()),
+            (Some(shared_d), tabs + 1),
+            "{theme:?}: Shared's diagram in a tab of its own"
+        );
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        h.run();
+        assert!(centred(&h, order), "{theme:?}: its card brought to the centre");
+        assert!(effective(&h, sales_d) && !effective(&h, shared_d), "{theme:?}: Sales's tab still shows the result");
+        assert_eq!(kind_of(&h, RETURN), "button", "{theme:?}");
+        // Named for the tab it goes back to.
+        h.get_by_label("Return to Effective contents · Sales");
+        assert!(painted(&h).contains(&"Editing the authored source. Sales remains open in Effective contents.".to_string()), "{theme:?}");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().canvas.active, view(&h)), (Some(sales_d), left), "{theme:?}: back on the result as it was left");
+        assert_eq!(scene(&h).1, Some(result.clone()), "{theme:?}: the result still selected");
+        assert!(!ids(&h).contains(&RETURN.to_string()), "{theme:?}: no way back from the result itself");
+        open_source(&mut h, order);
+        assert_eq!((h.state().canvas.active, h.state().canvas.tabs.len()), (Some(shared_d), tabs + 1), "{theme:?}: focused, no second tab");
+        assert_eq!(selection(&h), vec![order], "{theme:?}");
+        let at = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().canvas.active, view(&h)), (Some(sales_d), left), "{theme:?}: the tab header goes back the same");
+        assert!(effective(&h, sales_d), "{theme:?}");
+        assert_eq!(history_now(&h), before, "{theme:?}: no undo step, no revision");
+    }
+}
+
+/// 399-H (Decision 23): a tab whose diagram shows the source while it shows Effective contents
+/// itself is focused back on its authored diagram first, the source selected there. Shared's
+/// diagram, open on its own Effective contents, then Sales's: Open editable source on Shared's
+/// Order shows Shared's tab, no longer showing them.
+#[test]
+fn a_tab_showing_effective_contents_is_focused_on_its_authored_diagram() {
+    let (mut h, sales_d, shared_d, order) = shared_placed(ThemeKind::Light);
+    archforge_ui_egui::canvas::open(h.state_mut(), shared_d);
+    h.run();
+    inspecting(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+    h.run();
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let tabs = h.state().canvas.tabs.len();
+    open_source(&mut h, order);
+    assert_eq!((h.state().canvas.active, h.state().canvas.tabs.len()), (Some(shared_d), tabs), "Shared's tab focused");
+    assert!(!effective(&h, shared_d), "back on its authored diagram");
+    assert_eq!(selection(&h), vec![order], "Shared's Order selected there");
+    assert!(effective(&h, sales_d), "Sales's tab still shows the result");
+}
+
+/// 399-H, in light and dark: a source no diagram shows is selected in Models and Properties, both
+/// shown, and the canvas says why; no tab opens and nothing is placed for it. Shared's Order is
+/// placed nowhere.
+#[test]
+fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let order = class_in(&h, "Shared", "Order");
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: no tab opens");
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        let state = &h.state().state;
+        assert_eq!((state.explorer, state.panel), (archforge_shell_api::state::Explorer::Models, archforge_shell_api::state::Panel::Properties));
+        assert!(ids(&h).contains(&format!("workspace.explorer.row.{order}")), "{theme:?}: its row shown in Models");
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(NO_DIAGRAM), "{theme:?}");
+        assert!(painted(&h).contains(&NO_DIAGRAM.to_string()), "{theme:?}: said on the canvas");
+        assert_eq!(history_now(&h), before, "{theme:?}: nothing placed for it");
+    }
+}
+
+/// 399-H, until 399-I's chooser: a source several diagrams show, none of them open or its package's
+/// default, is shown in Models and Properties, and the canvas says why. Shared's Order is placed on
+/// First and on Other, neither open; Shared has no diagram.
+#[test]
+fn a_source_several_diagrams_show_is_shown_in_models_and_properties_until_a_chooser() {
+    let (mut h, sales_d) = whole_package(ThemeKind::Light);
+    let order = class_in(&h, "Shared", "Order");
+    let first = named(&h, archforge_diagram::DIAGRAM, "First");
+    let root = archforge_uml::commands::root_package(h.state().session.as_ref().unwrap().doc()).unwrap();
+    let root = h.state().session.as_ref().unwrap().doc().uuid(root).unwrap();
+    let other = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Other" }));
+    for d in [first, other] {
+        place(&mut h, d, order);
+    }
+    archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+    h.run();
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let tabs = h.state().canvas.tabs.clone();
+    open_source(&mut h, order);
+    assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
+    assert_eq!(selection(&h), vec![order]);
+    assert_eq!(h.state().state.explorer, archforge_shell_api::state::Explorer::Models);
+    let said = "Several diagrams show this source, so it is shown in Models and Properties.";
+    assert_eq!(h.state().canvas.notice.as_deref(), Some(said));
+}
+
+/// 399-H, in light and dark (Decision 23, "Originating tab"): a source only the tab's own diagram
+/// shows is selected in Models and Properties, and Leave Effective contents is offered under the
+/// band, which shows it there: Sales's Order, on Sales's diagram alone. Leaving shows Sales's
+/// Order selected, its card brought to the canvas's centre; neither makes an undo step.
+#[test]
+fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let order = class_in(&h, "Sales", "Order");
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: the tab is never a destination");
+        assert_eq!(selection(&h), vec![order], "{theme:?}");
+        assert_eq!(h.state().state.explorer, archforge_shell_api::state::Explorer::Models, "{theme:?}");
+        assert_eq!(kind_of(&h, LEAVE), "button", "{theme:?}: Leave Effective contents offered");
+        assert!(painted(&h).contains(&"Only this diagram shows this source, so it is shown in Models and Properties.".to_string()), "{theme:?}");
+        let at = rect_of(&h, LEAVE).center();
+        click(&mut h, at);
+        h.run();
+        h.run();
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Sales's Order selected");
+        assert!(centred(&h, order), "{theme:?}: its card brought to the centre");
+        assert!(!ids(&h).contains(&LEAVE.to_string()), "{theme:?}: the offer goes");
+        assert_eq!(history_now(&h), before, "{theme:?}");
+    }
+}
+
+/// 399-H: a source removed since the result was read goes nowhere and selects nothing: the result
+/// updates first. Shared's Order, on Shared's diagram, is removed while Sales's tab still shows the
+/// result that lists it; its Open editable source opens no tab, leaves the selection as it was and
+/// says why, and the tab asks for the result again, which no longer lists it.
+#[test]
+fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
+    let (mut h, sales_d, _, order) = shared_placed(ThemeKind::Light);
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let (old, _) = scene(&h);
+    archforge_ui_egui::testing::run(h.state_mut(), "element.remove", json!({ "ids": [order.to_string()] })).unwrap();
+    h.run();
+    assert!(Arc::ptr_eq(&scene(&h).0, &old), "the result read before still shows");
+    let (tabs, kept) = (h.state().canvas.tabs.clone(), selection(&h));
+    open_source(&mut h, order);
+    assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
+    assert_eq!(selection(&h), kept, "nothing else selected");
+    let said = "This result was worked out before the latest change. It is updating; open the source again once it shows.";
+    assert_eq!(h.state().canvas.notice.as_deref(), Some(said));
+    for _ in 0..2000 {
+        h.run();
+        if matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    pick_card(&mut h, "Order");
+    assert!(inspected(&h, 1).sources.sources.iter().all(|s| s.id != order), "the result read anew no longer lists it");
 }

@@ -1,13 +1,13 @@
 //! What Properties shows while the active tab shows Effective contents (399-D, FigCraft E2): the
 //! result selected there, read only, under its name and what it is, and its sources, each where it
 //! comes from in words (Local, Imported, Merged), its path as the published result was resolved
-//! with it, never as the live model has it now, beside the button that will open it (399-H), and
-//! what it contributes to the result. The notation answers all of it from the published result
-//! ([`Arranged::inspect`]), a page of sources at a time, and Show more lists the next page under
-//! them. With no result selected, Properties shows nothing of the authored diagram to edit, only
-//! how to see a result's sources. A source revealed from Models or an agent shows and
-//! edits as anywhere (399-B); it takes the result's place, and a result picked takes its place
-//! back (`crate::effective_view`).
+//! with it, never as the live model has it now, beside Open editable source
+//! ([`crate::effective_open`], 399-H), and what it contributes to the result. The notation answers
+//! all of it from the published result ([`Arranged::inspect`]), a page of sources at a time, and
+//! Show more lists the next page under them. With no result selected, Properties shows nothing of
+//! the authored diagram to edit, only how to see a result's sources. A source revealed from Models
+//! or an agent shows and edits as anywhere (399-B); it takes the result's place, and a result
+//! picked takes its place back (`crate::effective_view`).
 
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use crate::Shell;
 use crate::home::control;
 use crate::i18n::{fmt, tr};
 use crate::panels::{FIELD, PAD, section};
-use crate::settings::{Look, button};
+use crate::settings::{Look, button, focus_ring};
 use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
@@ -106,9 +106,11 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     let sources = &inspection.sources;
     let title = fmt(&tr("Sources · {n}"), &[("n", &sources.total.to_string())]);
     let top = section(shell, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
-    let mut below = top;
+    let (mut below, mut opened) = (top, None);
     for (i, source) in sources.sources.iter().enumerate() {
-        below = row(shell, ui, p, r, if i == 0 { top } else { below + 44.0 }, source);
+        let pressed;
+        (below, pressed) = row(shell, ui, p, r, if i == 0 { top } else { below + 44.0 }, source);
+        opened = opened.or(pressed.then_some(source.id));
     }
     let list = Rect::from_min_max(pos2(r.left() + PAD, top), pos2(r.right() - PAD, below));
     widgets::record_visible(ui, &mut shell.registry, LIST, "panel", list);
@@ -116,13 +118,16 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     if sources.more && button(shell, ui, p, &format!("{LIST}.more"), more, &tr("Show more"), Look::Secondary, true, None).1.clicked() {
         shell.panels.sources = Some((key.clone(), pages + 1));
     }
+    if let Some(source) = opened {
+        crate::effective_open::open(shell, source);
+    }
 }
 
 /// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many
-/// lines as it takes, beside the button that will open it, and what it contributes, each whole.
-/// It is one row for a screen reader, named by where it comes from and its path and described by
-/// its contributions. Gives the y under it.
-fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> f32 {
+/// lines as it takes, beside Open editable source, and what it contributes, each whole. It is one
+/// row for a screen reader, named by where it comes from and its path and described by its
+/// contributions. Gives the y under it, and whether Open editable source was pressed.
+fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> (f32, bool) {
     let paint = ui.painter().clone();
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     let origin = ux::text(&paint, pos2(left, y), &source.origin, types::SMALL, p.text_secondary, Some(width));
@@ -133,11 +138,15 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     paint.galley(at, path, p.text.into());
     let path = area;
     let id = format!("{SOURCE}.{}", source.id);
-    // Opening an editable source is 399-H's: until then the button is there, off.
     let open = Rect::from_min_size(pos2(r.right() - PAD - FIELD, path.top() + line / 2.0 - FIELD / 2.0), Vec2::splat(FIELD));
+    let words = tr("Open editable source");
+    let resp = control(shell, ui, &format!("{id}.open"), "button", open, true).accessible_name(&words).on_hover_text(&words);
+    if resp.hovered() {
+        paint.rect_filled(open, 6.0, p.accent_tint);
+    }
     paint.rect_stroke(open, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    ux::icon_in(&paint, Rect::from_center_size(open.center(), Vec2::splat(14.0)), &icons::ARROW, p.text_muted);
-    let _ = control(shell, ui, &format!("{id}.open"), "button", open, false).accessible_name(tr("Open editable source"));
+    ux::icon_in(&paint, Rect::from_center_size(open.center(), Vec2::splat(14.0)), &icons::ARROW, p.text_secondary);
+    focus_ring(&paint, p, open, 6.0, &resp);
     let mut below = path.bottom().max(open.bottom());
     for (i, text) in source.contributions.iter().enumerate() {
         let said = ux::galley_rows(&paint, text, types::SMALL, p.text, Some(width), usize::MAX);
@@ -153,5 +162,5 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
         node.set_label(fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &source.path)]));
         node.set_description(source.contributions.join("\n"));
     });
-    below
+    (below, resp.clicked())
 }

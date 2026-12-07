@@ -23,6 +23,21 @@ pub struct Origin<R> {
     pub shown: R,
 }
 
+/// What a notation reads of an authored source of its published result as a source action on it
+/// is taken (399-H), from its own model as the window shows it now: what [`source_destination`]
+/// goes by besides the tabs.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceAt {
+    /// Whether the window shows the model and revision the result read the source in: the
+    /// notation compares the two whole, as [`Origin`]'s `read` and `shown`.
+    pub current: bool,
+    /// The default diagram of the package that owns the source; none without a sound one.
+    pub default: Option<Uuid>,
+    /// The diagrams that show the source: its own figure, or the card of the element it is a
+    /// member of. None once the model no longer has it.
+    pub appearances: Vec<Uuid>,
+}
+
 /// Where a source action goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {

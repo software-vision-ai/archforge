@@ -20,7 +20,8 @@ use archforge_diagram::figure::{Card, Line};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::Vec2;
 
-use crate::cx::Ctx;
+use crate::cx::{Ctx, CtxRef};
+use crate::source_destination::SourceAt;
 
 /// What a diagram kind answers about the effective contents its diagrams show: the context a
 /// diagram shows them for, and its requests for them, which only read.
@@ -70,6 +71,14 @@ pub trait Arranged: Send + Sync {
     /// result was resolved with. Lists the result's first `pages` pages of sources, at least the
     /// first, each the most the notation pages (UML's 100); none for a key the scene does not show.
     fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection>;
+    /// Where the authored source `source`, one this result lists ([`Source::id`]), shows in the
+    /// model as the window `cx` shows it now, read as Open editable source is taken on it (399-H):
+    /// unlike the rest, read from the live model, and whether that is where the result read it. A
+    /// scene that does not say shows its sources in Models and Properties alone.
+    fn source_at(&self, cx: &CtxRef<'_>, source: Uuid) -> SourceAt {
+        let _ = (cx, source);
+        SourceAt { current: true, ..SourceAt::default() }
+    }
 }
 
 /// What Properties shows of a result selected in a published scene (399-D, FigCraft E2), all in

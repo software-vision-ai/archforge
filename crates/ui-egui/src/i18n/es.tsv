@@ -641,6 +641,13 @@ str		Select a result to see its sources.	Selecciona un resultado para ver sus fu
 str		Sources · {n}	Fuentes · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Abrir la fuente editable
+str		Return to Effective contents · {diagram}	Volver al contenido efectivo · {diagram}
+str		Editing the authored source. {diagram} remains open in Effective contents.	Editando la fuente creada. {diagram} sigue abierto en el contenido efectivo.
+str		Several diagrams show this source, so it is shown in Models and Properties.	Varios diagramas muestran esta fuente, así que se muestra en Modelos y Propiedades.
+str		No diagram shows this source, so it is shown in Models and Properties.	Ningún diagrama muestra esta fuente, así que se muestra en Modelos y Propiedades.
+str		This result was worked out before the latest change. It is updating; open the source again once it shows.	Este resultado se obtuvo antes del último cambio. Se está actualizando; vuelva a abrir la fuente cuando se muestre.
+str		Only this diagram shows this source, so it is shown in Models and Properties.	Solo este diagrama muestra esta fuente, así que se muestra en Modelos y Propiedades.
+str		Leave Effective contents	Salir del contenido efectivo
 str		Move cardinality	Mover la cardinalidad
 str		Settings	Ajustes
 str		Settings…	Ajustes…

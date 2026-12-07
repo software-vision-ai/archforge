@@ -641,6 +641,13 @@ str		Select a result to see its sources.	选择一个结果以查看其来源。
 str		Sources · {n}	来源 · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	打开可编辑的来源
+str		Return to Effective contents · {diagram}	返回有效内容 · {diagram}
+str		Editing the authored source. {diagram} remains open in Effective contents.	正在编辑所创作的来源。{diagram} 仍在有效内容中打开。
+str		Several diagrams show this source, so it is shown in Models and Properties.	多个图显示此来源，因此在“模型”和“属性”中显示它。
+str		No diagram shows this source, so it is shown in Models and Properties.	没有图显示此来源，因此在“模型”和“属性”中显示它。
+str		This result was worked out before the latest change. It is updating; open the source again once it shows.	此结果是在最近一次更改之前得出的。正在更新；结果显示后请再次打开来源。
+str		Only this diagram shows this source, so it is shown in Models and Properties.	只有此图显示此来源，因此在“模型”和“属性”中显示它。
+str		Leave Effective contents	离开有效内容
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

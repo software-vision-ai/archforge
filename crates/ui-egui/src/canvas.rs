@@ -89,6 +89,7 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
     }
     shell.canvas.tabs.remove(i);
     crate::effective_view::tab_closed(shell, id);
+    shell.canvas.returns.retain(|d, from| *d != id && *from != id);
     shell.notation_states.tab_closed(id);
     if shell.canvas.active == Some(id) {
         let next = shell.canvas.tabs.get(i.saturating_sub(1)).or_else(|| shell.canvas.tabs.get(i)).copied();
@@ -126,6 +127,7 @@ pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
 pub fn retain_valid(state: &mut State, store: &Store) {
     state.tabs.retain(|id| store.by_uuid(*id).is_some_and(|o| store.is_alive(o)));
     state.effective.retain(|tab, _| state.tabs.contains(tab));
+    state.returns.retain(|d, from| state.tabs.contains(d) && state.tabs.contains(from));
     if state.active.is_some_and(|a| !state.tabs.contains(&a)) {
         settle_view(state, state.tabs.last().copied());
         state.active = state.tabs.last().copied();
@@ -389,7 +391,8 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // Effective contents show in the diagram's place, which its kind then neither moves nor draws.
     if effective {
         shell.canvas.zoom_intent = 0.0;
-        return crate::effective_view::canvas(shell, ui, p, r, &resp, d);
+        let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
+        return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if let Some(kind) = kind {
@@ -484,6 +487,9 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // What the diagram's kind draws over the canvas (a path bar, a button over a selected card),
     // and the fade of a switch over that.
     let below_path = kind.map_or(0.0, |k| shell.cx(|cx| k.after_draw(cx, ui, p, r, d)));
+    // On a tab an editable source was opened on from Effective contents, that the tab it came from
+    // still shows them, under the path.
+    let below_path = below_path + crate::effective_open::retained(shell, ui, p, r, below_path);
     fade(shell, ui, p, r);
     // What the notations offer over the canvas (a way out of a problem), under the toast.
     crate::notation_ui::overlays(shell, ui, Layer::Offers, &Overlaid { p, r, view, d, overrides: &overrides });
@@ -505,7 +511,8 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         }
     }
     toolbar(shell, ui, p, r);
-    crate::effective_view::toggle(shell, ui, p, r, d);
+    let toggle_left = crate::effective_view::toggle(shell, ui, p, r, d);
+    crate::effective_open::return_action(shell, ui, p, r, toggle_left);
     // The chooser among the relationships that join two elements already, over the rest; a choice
     // goes to the diagram's kind.
     if let Some((chooser, chosen)) = shell.cx(|cx| archforge_shell_api::relationship_reuse::draw(cx, ui, p, r, view, kind))

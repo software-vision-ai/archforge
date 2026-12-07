@@ -528,6 +528,14 @@ pub struct State {
     /// What each tab that has shown Effective contents keeps of them, by its diagram (399-A): which
     /// view shows, the other set aside, and the last path published to it.
     pub effective: HashMap<Uuid, crate::effective::EffectiveView>,
+    /// The tabs an editable source was opened on from Effective contents (399-H, Decision 22),
+    /// each with the tab it was opened from, which Return to Effective contents goes back to while
+    /// that tab still shows them.
+    pub returns: HashMap<Uuid, Uuid>,
+    /// A tab showing Effective contents whose own diagram alone shows the source revealed from it,
+    /// with that source: Leave Effective contents is offered on it while the source stays selected
+    /// (Decision 23, "Originating tab").
+    pub leave_offer: Option<(Uuid, Uuid)>,
     /// The tab whose view the canvas has drawn since it was opened: none while the view is still
     /// the one of the tab before, to be fitted or centred on the next frame.
     pub shown: Option<Uuid>,
@@ -621,6 +629,8 @@ impl Default for State {
             moved_ends: Vec::new(),
             views: HashMap::new(),
             effective: HashMap::new(),
+            returns: HashMap::new(),
+            leave_offer: None,
             shown: None,
             settled: 0,
             zoom_intent: 0.0,

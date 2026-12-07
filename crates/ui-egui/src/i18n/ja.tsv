@@ -641,6 +641,13 @@ str		Select a result to see its sources.	結果を選択すると、そのソー
 str		Sources · {n}	ソース · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	編集可能なソースを開く
+str		Return to Effective contents · {diagram}	実効コンテンツに戻る · {diagram}
+str		Editing the authored source. {diagram} remains open in Effective contents.	作成したソースを編集しています。{diagram} は実効コンテンツで開いたままです。
+str		Several diagrams show this source, so it is shown in Models and Properties.	複数の図がこのソースを表示しているため、モデルとプロパティに表示しています。
+str		No diagram shows this source, so it is shown in Models and Properties.	このソースを表示している図がないため、モデルとプロパティに表示しています。
+str		This result was worked out before the latest change. It is updating; open the source again once it shows.	この結果は最新の変更より前に求められたものです。更新中です。表示されたらもう一度ソースを開いてください。
+str		Only this diagram shows this source, so it is shown in Models and Properties.	このソースを表示しているのはこの図だけのため、モデルとプロパティに表示しています。
+str		Leave Effective contents	実効コンテンツを終了
 str		Move cardinality	多重度を移動
 str		Settings	設定
 str		Settings…	設定…
