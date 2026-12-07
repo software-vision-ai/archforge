@@ -149,6 +149,31 @@ screens! {
     /// diagram in a tab of its own, Order selected, and the sentence under the path naming the
     /// version, read only, and that Sales remains open in Effective contents.
     "workspace-effective-version-source" => WorkspaceEffectiveVersionSource,
+    /// FigCraft E2 (399-M): Sales's own diagram, Sales overview, showing its Effective contents,
+    /// Models folded: Order merged from Shared's, Invoice placed nowhere and Money imported from
+    /// Finance, the band not fully verified with one unresolved check, the two Orders' constraints
+    /// one opaque check, and Order's result selected, Properties listing its two sources.
+    "workspace-effective-whole" => WorkspaceEffectiveWhole,
+    /// FigCraft E3 (399-M): an empty Sales's own diagram showing No effective contents.
+    "workspace-effective-empty" => WorkspaceEffectiveEmpty,
+    /// FigCraft E4 (399-M): the E2 screen after Invoice is renamed, UML's worker held, so the tab
+    /// stays refreshing over its last scene, dimmed.
+    "workspace-effective-refreshing" => WorkspaceEffectiveRefreshing,
+    /// FigCraft E5 (399-M): the E2 model past the result's records limit: Effective contents
+    /// unavailable, the limit named, no Try again.
+    "workspace-effective-limit" => WorkspaceEffectiveLimit,
+    /// FigCraft E6 (399-M): the E2 model whose calculation ran past its deadline: Could not update
+    /// effective contents, with Try again.
+    "workspace-effective-failed" => WorkspaceEffectiveFailed,
+    /// FigCraft E8 (399-M): from the E2 screen, Shared's Order opened on Shared overview, an
+    /// attribute added to it, then Return to Effective contents, UML's worker held: Sales's tab
+    /// active and refreshing, Shared overview still open.
+    "workspace-effective-returned" => WorkspaceEffectiveReturned,
+    /// FigCraft E9 (399-M): the E2 screen in a window of 1024 × 768, whatever size is asked for.
+    "workspace-effective-narrow" => WorkspaceEffectiveNarrow,
+    /// FigCraft E13 (399-M): the chooser's screen after Shared details is picked: Shared details
+    /// in a tab of its own, Order selected, Return to Effective contents offered.
+    "workspace-effective-source-chosen" => WorkspaceEffectiveSourceChosen,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -525,6 +550,12 @@ impl Screen {
     pub fn named(name: &str) -> Option<Screen> {
         SCREENS.iter().find(|(n, _)| *n == name).map(|(_, screen)| *screen)
     }
+
+    /// The window size, in logical pixels, the screen is drawn at whatever size is asked for: E9's
+    /// narrow window. None for every other screen, drawn at the size asked for.
+    fn size(self) -> Option<(f32, f32)> {
+        (self == Screen::WorkspaceEffectiveNarrow).then_some((1024.0, 768.0))
+    }
 }
 
 /// Renders Home at `width` by `height` logical pixels, `scale` pixels a point, in `theme`:
@@ -533,7 +564,7 @@ pub fn render(width: f32, height: f32, scale: f32, theme: ThemeKind) -> Result<(
     render_screen(width, height, scale, theme, Screen::Home)
 }
 
-/// [`render`] of a given screen.
+/// [`render`] of a given screen, at a size of its own if it has one (E9's narrow window).
 pub fn render_screen(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) -> Result<(u32, u32, Vec<u8>), String> {
     let mut harness = drawn(width, height, scale, theme, screen)?;
     let image = harness.render()?;
@@ -542,8 +573,10 @@ pub fn render_screen(width: f32, height: f32, scale: f32, theme: ThemeKind, scre
 }
 
 /// The window of `screen` built and drawn, with no picture taken: every model change and view the
-/// screen makes has run, so a screen that cannot be built fails here, before any rendering.
+/// screen makes has run, so a screen that cannot be built fails here, before any rendering. A
+/// screen with a size of its own ([`Screen::size`]) is drawn at it instead of `width` by `height`.
 fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) -> Result<egui_kittest::Harness<'static, Shell>, String> {
+    let (width, height) = screen.size().unwrap_or((width, height));
     let (shell, hover) = prepared(theme, screen)?;
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, height)).with_pixels_per_point(scale).build_ui_state(
         |ui, shell: &mut Shell| {
@@ -572,6 +605,11 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         Screen::WorkspaceEffectiveSourceOpened,
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
+        Screen::WorkspaceEffectiveSourceChosen,
+        Screen::WorkspaceEffectiveWhole,
+        Screen::WorkspaceEffectiveRefreshing,
+        Screen::WorkspaceEffectiveReturned,
+        Screen::WorkspaceEffectiveNarrow,
     ];
     if screen == Screen::WorkspaceEffective || sources.contains(&screen) {
         effective_drawn(&mut harness)?;
@@ -579,11 +617,38 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if sources.contains(&screen) {
         effective_selected(&mut harness, "Order")?;
     }
-    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose) {
+    if matches!(screen, Screen::WorkspaceEffectiveEmpty | Screen::WorkspaceEffectiveLimit | Screen::WorkspaceEffectiveFailed) {
+        effective_answered(&mut harness)?;
+    }
+    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
         source_opened(&mut harness, "Shared")?;
+    }
+    if screen == Screen::WorkspaceEffectiveSourceChosen {
+        source_chosen(&mut harness, "Shared details")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceLeave {
         source_opened(&mut harness, "Sales")?;
+    }
+    // A change the held worker never answers, so the tab stays refreshing over its last scene: on
+    // Sales's own tab (E4), or on Shared's, then Return to Effective contents (E8).
+    if matches!(screen, Screen::WorkspaceEffectiveRefreshing | Screen::WorkspaceEffectiveReturned) {
+        effective_held(harness.state_mut())?;
+        if screen == Screen::WorkspaceEffectiveRefreshing {
+            let invoice = class_in(harness.state(), "Sales", "Invoice")?;
+            testing::run(harness.state_mut(), "uml.class.rename", serde_json::json!({ "class": invoice.to_string(), "name": "Bill" }))?;
+            harness.run();
+        } else {
+            source_opened(&mut harness, "Shared")?;
+            let order = class_in(harness.state(), "Shared", "Order")?;
+            let p = serde_json::json!({ "class": order.to_string(), "name": "currency", "type": "String" });
+            testing::run(harness.state_mut(), "uml.attribute.add", p)?;
+            harness.run();
+            versions::click(&mut harness, "workspace.canvas.effective.return")?;
+            // The pointer leaves the window, so no control shows it hovered.
+            harness.event(egui::Event::PointerGone);
+            harness.run();
+        }
+        effective_refreshing(&harness)?;
     }
     // The version shown opens on Sales's authored diagram, which then shows its Effective contents.
     if matches!(screen, Screen::WorkspaceEffectiveVersion | Screen::WorkspaceEffectiveVersionSource) {
@@ -993,6 +1058,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         Screen::WorkspaceEffectiveSourceOpened,
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
+        Screen::WorkspaceEffectiveSourceChosen,
     ];
     if screen == Screen::WorkspaceEffective || effective.contains(&screen) {
         testing::adopt_project(&mut shell);
@@ -1000,8 +1066,39 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if screen != Screen::WorkspaceEffective {
             sample_merged_order(&mut shell, screen == Screen::WorkspaceEffectiveSourceOpened)?;
         }
-        if screen == Screen::WorkspaceEffectiveSourceChoose {
+        if matches!(screen, Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
             sample_several_show(&mut shell)?;
+        }
+        // Models folded, as FigCraft's E13 has it.
+        shell.state.explorer_collapsed |= screen == Screen::WorkspaceEffectiveSourceChosen;
+        sample_effective(&mut shell)?;
+    }
+    // FigCraft's E2 to E9 on the E2 fixture, Models folded as the frames have it (399-M).
+    let whole = [
+        Screen::WorkspaceEffectiveWhole,
+        Screen::WorkspaceEffectiveEmpty,
+        Screen::WorkspaceEffectiveRefreshing,
+        Screen::WorkspaceEffectiveLimit,
+        Screen::WorkspaceEffectiveFailed,
+        Screen::WorkspaceEffectiveReturned,
+        Screen::WorkspaceEffectiveNarrow,
+    ];
+    if whole.contains(&screen) {
+        use archforge_uml::limits::{LimitReached, Resource};
+        use archforge_uml_ui::snapshot::effective::{Failure, Worker};
+        testing::adopt_project(&mut shell);
+        sample_whole(&mut shell, screen)?;
+        shell.state.explorer_collapsed = true;
+        let failure = match screen {
+            Screen::WorkspaceEffectiveLimit => {
+                Some(Failure::Limit(LimitReached { resource: Resource::ResultRecords, attempted: 50_001, cap: 50_000 }))
+            }
+            Screen::WorkspaceEffectiveFailed => Some(Failure::DeadlineExceeded),
+            _ => None,
+        };
+        if let Some(failure) = failure {
+            let uml = uml_mut(testing::notation_states(&mut shell)).ok_or("the shell's notations hold no UML")?;
+            uml.effective = Worker::new(move |_, _| Err(failure.clone()));
         }
         sample_effective(&mut shell)?;
     }
@@ -2413,6 +2510,64 @@ fn sample_several_show(shell: &mut Shell) -> Result<(), String> {
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
+/// FigCraft's E2 fixture, as the effective tests' `whole_package` builds it, its own diagram Sales
+/// overview open: Sales holds Order, with placedAt : Date and total() : Money, placed on Sales
+/// overview, and Invoice, with number : String, placed nowhere; Sales merges Shared, whose Order
+/// has id : Integer, and imports Finance, which holds Money with amount : Real; Date is the root's
+/// own primitive type. Each Order holds a constraint `positive` with its own expression, one check
+/// UML cannot evaluate (399-E2). For E3, Sales and Sales overview alone; for E8, Shared's Order
+/// also on Shared's own diagram, Shared overview.
+fn sample_whole(shell: &mut Shell, screen: Screen) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let diagram = |session: &mut archforge_notations::Session, of: &str, name: &str| {
+        run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": name }))
+    };
+    let root = run(session, "uml.model.root", json!({}))?;
+    let sales = run(session, "uml.package.add", json!({ "name": "Sales", "parent": root }))?;
+    let sales_d = diagram(session, &sales, "Sales overview")?;
+    if screen != Screen::WorkspaceEffectiveEmpty {
+        let order = run(session, "uml.class.add", json!({ "package": sales, "name": "Order" }))?;
+        run(session, "diagram.place", json!({ "diagram": sales_d, "element": order, "x": 120, "y": 160, "width": 200, "height": 120 }))?;
+        let invoice = run(session, "uml.class.add", json!({ "package": sales, "name": "Invoice" }))?;
+        let date = run(session, "uml.primitive-type.add", json!({ "package": root, "name": "Date" }))?;
+        let shared = run(session, "uml.package.add", json!({ "name": "Shared", "parent": root }))?;
+        let finance = run(session, "uml.package.add", json!({ "name": "Finance", "parent": root }))?;
+        let theirs = run(session, "uml.class.add", json!({ "package": shared, "name": "Order" }))?;
+        let money = run(session, "uml.class.add", json!({ "package": finance, "name": "Money" }))?;
+        for (class, name, ty) in
+            [(&theirs, "id", "Integer"), (&order, "placedAt", &date[..]), (&invoice, "number", "String"), (&money, "amount", "Real")]
+        {
+            run(session, "uml.attribute.add", json!({ "class": class, "name": name, "type": ty }))?;
+        }
+        run(session, "uml.operation.add", json!({ "class": order, "name": "total", "returns": money }))?;
+        for (class, expression) in [(&order, "total > 0"), (&theirs, "total >= 1")] {
+            run(session, "uml.constraint.add", json!({ "context": class, "name": "positive", "expression": expression, "constrained": [] }))?;
+        }
+        let expected = |session: &archforge_notations::Session| {
+            let at = session.token();
+            json!({ "history": at.history, "revision": at.revision })
+        };
+        let merge = json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": expected(session) });
+        run(session, "uml.package-merge.add", merge)?;
+        let import =
+            json!({ "importing_package": sales, "imported_package": finance, "visibility": "public", "expected_revision": expected(session) });
+        run(session, "uml.package-import.add", import)?;
+        if screen == Screen::WorkspaceEffectiveReturned {
+            let shared_d = diagram(session, &shared, "Shared overview")?;
+            run(session, "diagram.place", json!({ "diagram": shared_d, "element": theirs, "x": 120, "y": 120, "width": 220, "height": 120 }))?;
+        }
+    }
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    archforge_ui_egui::canvas::open(shell, archforge_mof::Uuid::parse(&sales_d).ok_or("the sample's ids")?);
+    shell.canvas.fit_pending = true;
+    Ok(())
+}
+
 /// Selects the result of the open tab's scene whose card is named `name`, as a click on the card
 /// would (399-C2), and draws the frame that shows it in Properties (399-D).
 fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name: &str) -> Result<(), String> {
@@ -2434,18 +2589,38 @@ fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name:
 /// Presses Open editable source on the Order of the package named `package`, a source of the result
 /// selected (399-H), and draws the frames that show where it went.
 fn source_opened(harness: &mut egui_kittest::Harness<'static, Shell>, package: &str) -> Result<(), String> {
-    let store = harness.state().session.as_ref().ok_or("the sample needs a session")?.doc();
-    let held = |o: &archforge_mof::Obj, package: &str| {
-        let holder = store.container(*o).ok().flatten().map(|(holder, _)| holder);
-        holder.is_some_and(|h| archforge_core::name_of(store, h) == package)
-    };
-    let class = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(store, *o) == "Order";
-    let order = store.alive().find(|o| class(o) && held(o, package)).and_then(|o| store.uuid(o).ok()).ok_or("the sample needs the Order")?;
+    let order = class_in(harness.state(), package, "Order")?;
     versions::click(harness, &format!("workspace.canvas.effective.source.{order}.open"))?;
     for _ in 0..3 {
         harness.run();
     }
     Ok(())
+}
+
+/// The class named `name` in the package named `package`.
+fn class_in(shell: &Shell, package: &str, name: &str) -> Result<archforge_mof::Uuid, String> {
+    let store = shell.session.as_ref().ok_or("the sample needs a session")?.doc();
+    let held = |o: &archforge_mof::Obj| {
+        let holder = store.container(*o).ok().flatten().map(|(holder, _)| holder);
+        holder.is_some_and(|h| archforge_core::name_of(store, h) == package)
+    };
+    let class = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(store, *o) == name;
+    store.alive().find(|o| class(o) && held(o)).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {package}'s {name}"))
+}
+
+/// Picks the chooser's row of the diagram named `diagram` (399-I), and draws the frames that show
+/// where it went: that diagram, active.
+fn source_chosen(harness: &mut egui_kittest::Harness<'static, Shell>, diagram: &str) -> Result<(), String> {
+    let store = harness.state().session.as_ref().ok_or("the sample needs a session")?.doc();
+    let named = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM) && archforge_core::name_of(store, *o) == diagram;
+    let d = store.alive().find(named).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {diagram}"))?;
+    versions::click(harness, &format!("workspace.canvas.effective.chooser.row.{d}"))?;
+    // The pointer leaves the window, so no control shows it hovered.
+    harness.event(egui::Event::PointerGone);
+    for _ in 0..3 {
+        harness.run();
+    }
+    if harness.state().canvas.active == Some(d) { Ok(()) } else { Err(format!("{diagram} did not open")) }
 }
 
 /// Draws frames until the open tab shows the scene of its Effective contents, fitted into view, as
@@ -2463,6 +2638,50 @@ fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Resul
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     Err("the Effective contents were not drawn".into())
+}
+
+/// Draws frames until the open tab's Effective contents no longer read as updating, as UML's
+/// worker answers on its own thread: empty, failed, or a scene; fails after ten seconds.
+fn effective_answered(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    use archforge_shell_api::effective::{Showing, Standing};
+    let tab = harness.state().canvas.active.ok_or("no tab is open")?;
+    for _ in 0..2000 {
+        harness.run();
+        let shown = harness.state().canvas.effective.get(&tab).map(|v| &v.showing);
+        if matches!(shown, Some(Showing::Effective { reading, .. }) if !matches!(reading, Standing::Updating { .. })) {
+            harness.run();
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err("the Effective contents never answered".into())
+}
+
+/// UML's worker from here on holding every request until it is cancelled, so a tab asking stays
+/// updating (FigCraft E4, E8). It waits on the cancel flag in short sleeps, never spinning, and
+/// gives up after a minute.
+fn effective_held(shell: &mut Shell) -> Result<(), String> {
+    use archforge_uml_ui::snapshot::effective::{Failure, Worker};
+    let uml = uml_mut(testing::notation_states(shell)).ok_or("the shell's notations hold no UML")?;
+    uml.effective = Worker::new(|_, cancel| {
+        let started = std::time::Instant::now();
+        while !cancel.load(std::sync::atomic::Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Err(Failure::Cancelled)
+    });
+    Ok(())
+}
+
+/// Whether the active tab shows its Effective contents updating over the last scene drawn, as a
+/// change makes it; an error naming how it stands otherwise.
+fn effective_refreshing(harness: &egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    use archforge_shell_api::effective::{Showing, Standing};
+    let tab = harness.state().canvas.active.ok_or("no tab is open")?;
+    match harness.state().canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { reading: Standing::Updating { last: Some(_) }, .. }) => Ok(()),
+        other => Err(format!("the active tab is not refreshing over its last scene: {other:?}")),
+    }
 }
 
 /// A second UML structure diagram of Sales, the package selected, named Sales overview: Sales's own

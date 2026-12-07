@@ -2,39 +2,15 @@
 //!
 //! Renders the window offscreen through the app's `snapshot` example, in the light or dark
 //! appearance at `--size` logical pixels (1440 by 900 by default), showing Home or, with
-//! `--screen new-project`, the New project dialog over it. The full image is kept under the
-//! ignored `plan/shots/`, and beside it a copy drawn at the scale that keeps its longer edge at most
-//! `--max-edge` pixels (1024 by default).
+//! `--screen <name>`, any screen of the app's one list (`offscreen::SCREENS`), read as `cargo xtask
+//! screens` reads it. The full image is kept under the ignored `plan/shots/`, and beside it a copy
+//! drawn at the scale that keeps its longer edge at most `--max-edge` pixels (1024 by default).
 
-use crate::util;
+use crate::{screens, util};
 
 const DEFAULT_MAX_EDGE: u32 = 1024;
 const DEFAULT_SIZE: (u32, u32) = (1440, 900);
-const USAGE: &str = "usage: cargo xtask shot [light|dark] [--size <width>x<height>] [--max-edge <pixels>] [--screen home|new-project|new-project-failed|workspace|workspace-schema|workspace-table|workspace-skills|workspace-diagram-empty|workspace-diagram|workspace-entity-new|workspace-cardinality|workspace-relationship|workspace-key-editor|workspace-column-editor|workspace-index-editor|workspace-mapping-table|workspace-schema-types|workspace-subtypes|workspace-schema-objects|workspace-cross-schema|workspace-column-selected]";
-/// The screens a shot can show.
-const SCREENS: &[&str] = &[
-    "home",
-    "new-project",
-    "new-project-failed",
-    "workspace",
-    "workspace-schema",
-    "workspace-table",
-    "workspace-skills",
-    "workspace-diagram-empty",
-    "workspace-diagram",
-    "workspace-entity-new",
-    "workspace-cardinality",
-    "workspace-relationship",
-    "workspace-key-editor",
-    "workspace-index-editor",
-    "workspace-mapping-table",
-    "workspace-schema-types",
-    "workspace-subtypes",
-    "workspace-schema-objects",
-    "workspace-cross-schema",
-    "workspace-column-selected",
-    "workspace-column-editor",
-];
+const USAGE: &str = "usage: cargo xtask shot [light|dark] [--size <width>x<height>] [--max-edge <pixels>] [--screen <name>]";
 
 #[derive(Debug, PartialEq)]
 pub struct Options {
@@ -44,8 +20,8 @@ pub struct Options {
     pub screen: String,
 }
 
-/// Reads the arguments; an unknown option names the accepted ones.
-pub fn options(args: &[String]) -> Result<Options, String> {
+/// Reads the arguments, `--screen` one of `screens`; an unknown option names the accepted ones.
+pub fn options(args: &[String], screens: &[String]) -> Result<Options, String> {
     let mut o = Options { theme: "light", size: DEFAULT_SIZE, max_edge: DEFAULT_MAX_EDGE, screen: "home".to_string() };
     let positive = |v: &str, what: &str| {
         v.parse::<u32>().ok().filter(|n| (1..=16384).contains(n)).ok_or_else(|| format!("{what} {v:?} is not a whole number from 1 to 16384"))
@@ -57,8 +33,8 @@ pub fn options(args: &[String]) -> Result<Options, String> {
             "dark" => o.theme = "dark",
             "--screen" => {
                 let v = it.next().ok_or("--screen needs a screen")?;
-                if !SCREENS.contains(&v.as_str()) {
-                    return Err(format!("--screen {v:?} is not one of {}", SCREENS.join(", ")));
+                if !screens.contains(v) {
+                    return Err(format!("--screen {v:?} is no screen of {}: {}", screens::LIST, screens.join(", ")));
                 }
                 o.screen = v.clone();
             }
@@ -90,7 +66,7 @@ fn render(o: &Options, out: &std::path::Path, scale: f32) -> Result<(), String> 
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = options(args)?;
+    let o = options(args, &screens::listed()?)?;
     let dir = util::root().join("plan/shots");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stamp = std::time::SystemTime::now()
@@ -121,15 +97,25 @@ mod tests {
 
     #[test]
     fn shot_reads_the_appearance_a_size_and_a_positive_edge() {
-        assert_eq!(options(&args(&[])).unwrap(), Options { theme: "light", size: (1440, 900), max_edge: 1024, screen: "home".into() });
+        let screens = screens::listed().unwrap();
+        let read = |list: &[&str]| options(&args(list), &screens);
+        assert_eq!(read(&[]).unwrap(), Options { theme: "light", size: (1440, 900), max_edge: 1024, screen: "home".into() });
         assert_eq!(
-            options(&args(&["dark", "--size", "1600x1000", "--max-edge", "640"])).unwrap(),
+            read(&["dark", "--size", "1600x1000", "--max-edge", "640"]).unwrap(),
             Options { theme: "dark", size: (1600, 1000), max_edge: 640, screen: "home".into() }
         );
-        assert!(options(&args(&["--max-edge", "0"])).is_err());
-        assert!(options(&args(&["--size", "1600"])).is_err());
-        assert!(options(&args(&["--bogus"])).is_err());
-        assert_eq!(options(&args(&["--screen", "new-project"])).unwrap().screen, "new-project");
-        assert!(options(&args(&["--screen", "elsewhere"])).is_err());
+        assert!(read(&["--max-edge", "0"]).is_err());
+        assert!(read(&["--size", "1600"]).is_err());
+        assert!(read(&["--bogus"]).is_err());
+    }
+
+    /// `--screen` takes any screen of the app's list, an Effective contents screen among them, and
+    /// refuses a name the list does not hold.
+    #[test]
+    fn shot_takes_every_screen_of_the_apps_list() {
+        let screens = screens::listed().unwrap();
+        let screen = |name: &str| options(&args(&["--screen", name]), &screens).map(|o| o.screen);
+        assert_eq!(screen("workspace-effective-narrow").unwrap(), "workspace-effective-narrow");
+        assert!(screen("elsewhere").unwrap_err().contains("is no screen of apps/archforge/src/offscreen.rs"));
     }
 }

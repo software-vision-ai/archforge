@@ -41,7 +41,8 @@ const USAGE: &str = "usage: cargo xtask <verb>
   version [x.y.z]    print or set the workspace version
   ico <out> <png>... pack PNGs into a Windows icon
   resize <in> <out> <size> [--grid]  scale a square PNG down, on the icon grid with --grid
-  shot [light|dark] [--size WxH] [--max-edge N]  a screenshot and a small copy under plan/shots
+  shot [light|dark] [--size WxH] [--max-edge N] [--screen <name>]  a screenshot and a small copy
+                     under plan/shots
   screens [--gallery <dir>]  every screen in both appearances, with a contact sheet each, under
                      plan/screens; or the README's gallery and the wiki's guide screens alone,
                      into <dir>
