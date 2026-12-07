@@ -634,6 +634,8 @@ str		Try again	Try again
 str		Effective contents unavailable	Effective contents unavailable
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.
+str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
+str		Line from {source} to {target}	Line from {source} to {target}
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

@@ -635,6 +635,8 @@ str		Try again	Volver a intentar
 str		Effective contents unavailable	Contenido efectivo no disponible
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	El resultado supera un límite admitido: {attempted} {counted}, como máximo {cap} permitidos. Volver a intentarlo sin cambios alcanza el mismo límite. El diagrama creado no ha cambiado.
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	El contenido efectivo de este paquete no se puede determinar a partir del modelo tal como está. El diagrama creado no ha cambiado.
+str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
+str		Line from {source} to {target}	Línea de {source} a {target}
 str		Move cardinality	Mover la cardinalidad
 str		Settings	Ajustes
 str		Settings…	Ajustes…

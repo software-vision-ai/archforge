@@ -27,6 +27,7 @@ pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag,
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
 use archforge_shell_api::canvas::{PACKAGE_TAB_EMPTY, PACKAGE_TAB_HEIGHT, look_palette, package_frame, package_tab};
 use archforge_shell_api::canvas::{Slot, beside, beside_pair, keep_left_view, mark_shape, model_rect, settle_view, slots, string};
+use archforge_shell_api::effective::{Key, ResultCard, ResultLine};
 pub use archforge_shell_api::kinds::ExtraLabel;
 pub(crate) use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
 
@@ -898,36 +899,98 @@ fn paint_card(
     draw_rows(&inner, p, card, rect, z, key_status, room);
 }
 
-/// Draws the `cards` of a temporary scene, each described as an authored card is and placed in
-/// diagram units, at `view` and in their order (399-C1): the result Effective contents show, which
-/// no store holds, so no node's look applies. A tabbed card is a package's, a nested scope never
-/// opened here: its name in its body under the short empty tab of a package shown by its name
-/// alone, as an authored package without its preview is.
+/// How far over a result card's top, or its package tab's, its origin is written, in diagram units
+/// (FigCraft E2).
+pub(crate) const ORIGIN_ABOVE: f32 = 30.0;
+
+/// Draws a temporary scene at `view` (399-C1, 399-C2): the result Effective contents show, which no
+/// store holds, so no node's look applies. Its `lines` go under its `cards`, each drawn as an
+/// authored line is along its route ([`result_route`]), with its marks and its ends' words. Each card
+/// is drawn as an authored card is, in their order, with where its result comes from written over
+/// it. A tabbed card is a package's, a nested scope never opened here: its name in its body under
+/// the short empty tab of a package shown by its name alone, as an authored package without its
+/// preview is. The result `selected` there is drawn as an authored selection is, but for the
+/// handles: nothing in the scene moves or resizes.
 pub(crate) fn draw_result(
     paint: &egui::Painter,
     p: &Palette,
     view: &View,
-    cards: &[(&archforge_diagram::figure::Card, archforge_diagram::Rect)],
+    (cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]),
+    selected: Option<&Key>,
     key_status: bool,
 ) {
     let z = view.zoom;
-    for (card, place) in cards {
-        let rect = view.rect(place);
-        let tabbed = card.tone == Tone::Tabbed;
-        let drawn = if tabbed { rect.with_min_y(rect.top() - PACKAGE_TAB_HEIGHT * z) } else { rect };
-        if !rect.is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 || !drawn.intersects(paint.clip_rect()) {
+    for l in lines {
+        let Some(route) = result_route(cards, l) else { continue };
+        let points: Vec<Pos2> = route.into_iter().map(|(x, y)| view.to_screen(x, y)).collect();
+        // Its ends' words reach past its bounds.
+        if points.iter().any(|q| !q.is_finite()) || !Rect::from_points(&points).expand(60.0 * z).intersects(paint.clip_rect()) {
             continue;
         }
-        let (p, border) = look_palette(p, Look::default(), card.elsewhere, card.tone != Tone::Tinted, z);
-        if tabbed {
-            let (mut tab, _, _) = package_tab(paint, rect, &card.name, z, p.text);
+        let stroke = line_stroke(p, l.line, Look::default(), selected == Some(&l.key), false, key_status, z);
+        paint_route(paint, l.line, &points, stroke, z);
+        paint_ends(paint, p, l.line, &points, stroke, z);
+        paint_end_words(paint, p, l.line, &points, z, |_, _, _| None);
+    }
+    for c in cards {
+        let (card, rect, drawn) = (c.card, view.rect(&c.place), view.rect(&result_drawn(c)));
+        if !rect.is_finite()
+            || rect.width() <= 0.0
+            || rect.height() <= 0.0
+            || !drawn.with_min_y(drawn.top() - ORIGIN_ABOVE * z).intersects(paint.clip_rect())
+        {
+            continue;
+        }
+        let (look, border) = look_palette(p, Look::default(), card.elsewhere, card.tone != Tone::Tinted, z);
+        if card.tone == Tone::Tabbed {
+            let (mut tab, _, _) = package_tab(paint, rect, &card.name, z, look.text);
             tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
-            package_frame(paint, &p, rect, tab, z, border, p.card_edge, card.elsewhere);
-            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.name, rect, z, p.text);
+            package_frame(paint, &look, rect, tab, z, border, look.card_edge, card.elsewhere);
+            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.name, rect, z, look.text);
         } else {
-            paint_card(paint, &p, border, card, rect, z, key_status, false);
+            paint_card(paint, &look, border, card, rect, z, key_status, false);
+        }
+        if let Some(origin) = c.origin.as_ref() {
+            ux::text(paint, pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), origin, types::SMALL.scaled(z), look.text, Some(drawn.width()));
+        }
+        if selected == Some(&c.key) {
+            selection_ring(paint, p, drawn, true);
         }
     }
+}
+
+/// Where a scene's card is drawn, in diagram units: its place, with a package's tab over its top.
+pub(crate) fn result_drawn(c: &ResultCard<'_>) -> archforge_diagram::Rect {
+    let tab = if c.card.tone == Tone::Tabbed { f64::from(PACKAGE_TAB_HEIGHT) } else { 0.0 };
+    archforge_diagram::Rect::new(c.place.x, c.place.y - tab, c.place.width, c.place.height + tab)
+}
+
+/// The route of a scene's line `l` between the `cards` at its ends, in diagram units: straight from
+/// border to border, as an authored line goes by default, or a loop out of its card's right side
+/// and back for a line from a card to itself; none for an end with no card.
+pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Option<Vec<(f64, f64)>> {
+    let (from, to) = (&cards.get(l.ends[0])?.place, &cards.get(l.ends[1])?.place);
+    let route = if l.ends[0] == l.ends[1] {
+        archforge_diagram::grid::self_loop(from)
+    } else {
+        archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[])
+    };
+    (route.len() >= 2).then_some(route)
+}
+
+/// What of a scene's `cards` and `lines` lies at the diagram point (`x`, `y`), as a press on the
+/// authored canvas finds a node or a line ([`Grid::hit`]): the card drawn on top there, its package
+/// tab included, else the nearest line within reach.
+pub(crate) fn result_at((cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]), (x, y): (f64, f64)) -> Option<Key> {
+    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y)) {
+        return Some(c.key.clone());
+    }
+    let off = |l: &ResultLine<'_>| {
+        let route = result_route(cards, l)?;
+        let near = route.windows(2).filter_map(|s| if let [a, b] = s { Some(archforge_diagram::grid::distance(*a, *b, (x, y))) } else { None });
+        Some(near.fold(f64::INFINITY, f64::min)).filter(|d| *d <= archforge_diagram::grid::EDGE_TOLERANCE)
+    };
+    lines.iter().filter_map(|l| Some((off(l)?, l))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, l)| l.key.clone())
 }
 
 /// The radius of the ⊕ at an owner's end of a nesting line, in diagram units (AR-132).
@@ -1072,23 +1135,7 @@ fn draw_edge(
         points[0] = on;
     }
     let hovered = d.hovered == Some(e);
-    let stroke = if line.styled {
-        // The line's colour says its status while the marks are on: green when complete, orange
-        // when not. A line's own colour shows while they are off; its own width shows always.
-        let look = look_of(store, e, edge::STYLE);
-        let own = look.stroke.unwrap_or(p.text_secondary);
-        let ink = match (selected, d.key_status, line.status) {
-            (true, _, _) => p.accent,
-            (false, false, _) | (false, true, None) => own,
-            (false, true, Some(true)) => p.green,
-            (false, true, Some(false)) => p.warning,
-        };
-        let width = look.width.map_or((1.5 * z).clamp(1.0, 3.0), |w| (w * z).clamp(1.0, 6.0));
-        // The line under the pointer turns to the accent.
-        Stroke::new(width, if hovered && !selected { p.accent } else { ink })
-    } else {
-        Stroke::new((1.3 * z).clamp(1.0, 3.0), if selected || hovered { p.accent } else { p.text_secondary })
-    };
+    let stroke = line_stroke(p, &line, look_of(store, e, edge::STYLE), selected, hovered, d.key_status, z);
     // The kinds move the line's ends off its nodes where they draw something there, each asked in
     // turn, and give what goes over the line there, painted right after it.
     let ends = LineEnds { line: e, element, figure: &line, stroke };
@@ -1100,15 +1147,7 @@ fn draw_edge(
     if hovered {
         halo(paint, &points, stroke, p);
     }
-    let shape = |mark: EndMark, tip: Pos2, back: Pos2| mark_shape(mark, tip, back, z);
-    let mut drawn = points.clone();
-    if line.ends[0].mark.set_back() > 0.0 {
-        drawn[0] = shape(line.ends[0].mark, points[0], points[1]).1;
-    }
-    if line.ends[1].mark.set_back() > 0.0 {
-        drawn[n - 1] = shape(line.ends[1].mark, points[n - 1], points[n - 2]).1;
-    }
-    self::line(paint, &drawn, stroke, !line.dashed, z);
+    paint_route(paint, &line, &points, stroke, z);
     for shape in over {
         paint.add(shape);
     }
@@ -1117,18 +1156,7 @@ fn draw_edge(
     let named = d.kind.and_then(|k| k.line_extras(paint, d, &shown, registry, ui));
     // Where the line's name sits, when it shows one, for what the kinds draw by it.
     let mut name_at: Option<Rect> = named;
-    for (end, tip, back) in [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])] {
-        let (dir, base, _, _) = shape(end.mark, tip, back);
-        line_mark(paint, end.mark, tip, back, stroke, z, p.canvas);
-        // A note beside the target's triangle, such as the facts of a figure the line belongs to.
-        if end.mark == EndMark::Triangle
-            && let Some(note) = line.note.as_ref().filter(|_| std::ptr::eq(end, &line.ends[1]))
-        {
-            let text = note.iter().map(say).collect::<Vec<_>>().join(" · ");
-            let gal = ux::galley(paint, &text, types::SMALL.scaled(z), p.text_secondary, None);
-            paint.galley(base + vec2(10.0 * z, -gal.size().y / 2.0) - dir * 14.0 * z, gal, p.text_secondary.into());
-        }
-    }
+    paint_ends(paint, p, &line, &points, stroke, z);
     let mut badge = None;
     if line.badge
         && d.problems.contains_key(&element)
@@ -1138,58 +1166,22 @@ fn draw_edge(
         let side = if line.keyword.is_some() { 14.0 } else { -14.0 };
         badge = Some((along(&points, 0.5) + vec2(0.0, side * z.max(0.5)), edge_id, id, element, line.resolvable));
     }
-    if let Ok(id) = store.uuid(e) {
+    let edge_id = store.uuid(e).ok();
+    if let Some(id) = edge_id {
         let bounds = Rect::from_points(&points).expand(6.0);
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}"), "edge", bounds);
     }
-    // The ends' marks.
-    end_glyph(paint, p, points[0], points[1], line.ends[0].mark, stroke, z, false);
-    end_glyph(paint, p, points[n - 1], points[n - 2], line.ends[1].mark, stroke, z, false);
-    // The ends' texts: beside the line near its end, or where the user put them; two placed by
-    // default keep clear of each other.
-    let sides = [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])];
-    let galleys = sides.map(|(end, _, _)| end.text.as_deref().map(|t| ux::galley(paint, t, types::SMALL.scaled(z), p.text_secondary, None)));
-    let placed_by_user = |i: u8, end: &archforge_diagram::figure::End| {
-        store.uuid(e).ok().is_some_and(|edge_id| d.end_drag.is_some_and(|(id, k, _)| id == edge_id && k == i))
-            || refs(store, e, edge::LABEL).into_iter().any(|l| string(store, l, label::KIND) == end.slot)
+    // The ends' texts where a drag under way has them, or where the user put them, each written
+    // down for the next frame's press.
+    let placed = |i: u8, end: &archforge_diagram::figure::End, at: Pos2| {
+        let dragged = d.end_drag.filter(|(id, k, _)| Some(*id) == edge_id && *k == i).map(|(_, _, centre)| centre);
+        let own = || refs(store, e, edge::LABEL).into_iter().find(|l| string(store, *l, label::KIND) == end.slot);
+        dragged.or_else(|| own().map(|l| at + vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z))
     };
-    let pair = match (&galleys[0], &galleys[1]) {
-        (Some(a), Some(b)) if !placed_by_user(0, sides[0].0) && !placed_by_user(1, sides[1].0) => {
-            Some(beside_pair([(sides[0].1, sides[0].2, a.size(), sides[0].0.mark), (sides[1].1, sides[1].2, b.size(), sides[1].0.mark)], z))
+    for (end, rect, anchor) in paint_end_words(paint, p, &line, &points, z, placed) {
+        if let Some(edge) = edge_id {
+            d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
-        _ => None,
-    };
-    for (i, ((end, at, towards), g)) in sides.into_iter().zip(galleys).enumerate() {
-        let Some(g) = g else { continue };
-        let Ok(edge_id) = store.uuid(e) else { continue };
-        let k = i as u8;
-        let own = refs(store, e, edge::LABEL).into_iter().find(|l| string(store, *l, label::KIND) == end.slot);
-        let centre = match (d.end_drag.filter(|(id, j, _)| *id == edge_id && *j == k), own) {
-            (Some((_, _, centre)), _) => centre,
-            (None, Some(l)) => at + vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z,
-            (None, None) => pair.map_or_else(|| beside(at, towards, g.size(), z, end.mark), |c| c[i]),
-        };
-        let i = k;
-        let rect = Rect::from_center_size(centre, g.size());
-        paint.galley(rect.min, g, p.text_secondary.into());
-        d.ends.borrow_mut().push(EndText { edge: edge_id, end: i, rect: rect.expand(3.0), anchor: at });
-    }
-    // The roles near their ends: above a level line, left of an upright one, so neither sits on
-    // the line or its mark.
-    for (end, at, towards) in [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])] {
-        let Some(text) = end.role.as_deref() else { continue };
-        if text.is_empty() || (towards - at).length() <= f32::EPSILON {
-            continue;
-        }
-        let dir = (towards - at).normalized();
-        let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
-        let near = at + dir * 44.0 * z;
-        let at = if dir.y.abs() > dir.x.abs() {
-            near - vec2(g.size().x + 8.0 * z, g.size().y / 2.0)
-        } else {
-            near - vec2(g.size().x / 2.0, g.size().y + 8.0 * z)
-        };
-        paint.galley(at, g, p.text_secondary.into());
     }
     if line.styled {
         for l in refs(store, e, edge::LABEL) {
@@ -1243,6 +1235,111 @@ fn draw_edge(
         k.line_caption(paint, d, &shown, name_at, registry, ui);
     }
     badge
+}
+
+/// The stroke `line` is drawn with at zoom `z`, in its own `look`: a relationship's says its
+/// status while the marks are on (`key_status`), green when complete and orange when not, else its
+/// own colour, always in its own width; any other is thin in the muted ink. Selected, or under the
+/// pointer, it turns to the accent.
+fn line_stroke(p: &Palette, line: &archforge_diagram::figure::Line, look: Look, selected: bool, hovered: bool, key_status: bool, z: f32) -> Stroke {
+    if !line.styled {
+        return Stroke::new((1.3 * z).clamp(1.0, 3.0), if selected || hovered { p.accent } else { p.text_secondary });
+    }
+    let own = look.stroke.unwrap_or(p.text_secondary);
+    let ink = match (selected, key_status, line.status) {
+        (true, _, _) => p.accent,
+        (false, false, _) | (false, true, None) => own,
+        (false, true, Some(true)) => p.green,
+        (false, true, Some(false)) => p.warning,
+    };
+    let width = look.width.map_or((1.5 * z).clamp(1.0, 3.0), |w| (w * z).clamp(1.0, 6.0));
+    Stroke::new(width, if hovered && !selected { p.accent } else { ink })
+}
+
+/// `line` along `points`, on screen from its source to its target, in `stroke` at zoom `z`: solid
+/// or dashed as it says, stopped short of an end whose mark it sits back from. The authored canvas
+/// ([`draw_edge`]) and the temporary scene of Effective contents ([`draw_result`]) draw their lines
+/// through it, [`paint_ends`] and [`paint_end_words`].
+fn paint_route(paint: &egui::Painter, line: &archforge_diagram::figure::Line, points: &[Pos2], stroke: Stroke, z: f32) {
+    let n = points.len();
+    let mut drawn = points.to_vec();
+    if line.ends[0].mark.set_back() > 0.0 {
+        drawn[0] = mark_shape(line.ends[0].mark, points[0], points[1], z).1;
+    }
+    if line.ends[1].mark.set_back() > 0.0 {
+        drawn[n - 1] = mark_shape(line.ends[1].mark, points[n - 1], points[n - 2], z).1;
+    }
+    self::line(paint, &drawn, stroke, !line.dashed, z);
+}
+
+/// The ends of `line` along `points`: each end's mark, the note beside its target's triangle (the
+/// facts of a figure the line belongs to) and the crow's foot of an end that has one.
+fn paint_ends(paint: &egui::Painter, p: &Palette, line: &archforge_diagram::figure::Line, points: &[Pos2], stroke: Stroke, z: f32) {
+    let n = points.len();
+    let sides = [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])];
+    for (end, tip, back) in sides {
+        let (dir, base, _, _) = mark_shape(end.mark, tip, back, z);
+        line_mark(paint, end.mark, tip, back, stroke, z, p.canvas);
+        if end.mark == EndMark::Triangle
+            && let Some(note) = line.note.as_ref().filter(|_| std::ptr::eq(end, &line.ends[1]))
+        {
+            let text = note.iter().map(say).collect::<Vec<_>>().join(" · ");
+            let gal = ux::galley(paint, &text, types::SMALL.scaled(z), p.text_secondary, None);
+            paint.galley(base + vec2(10.0 * z, -gal.size().y / 2.0) - dir * 14.0 * z, gal, p.text_secondary.into());
+        }
+    }
+    for (end, tip, back) in sides {
+        end_glyph(paint, p, tip, back, end.mark, stroke, z, false);
+    }
+}
+
+/// The texts at the two ends of `line` along `points`: each where `placed` puts its centre, given
+/// its end, the end's description and tip, else beside the line near its end, two left there
+/// keeping clear of each other; then the roles near their ends, above a level line and left of an
+/// upright one, so neither sits on the line or its mark. Gives each end text drawn: its end, its
+/// box and its end's tip.
+fn paint_end_words(
+    paint: &egui::Painter,
+    p: &Palette,
+    line: &archforge_diagram::figure::Line,
+    points: &[Pos2],
+    z: f32,
+    placed: impl Fn(u8, &archforge_diagram::figure::End, Pos2) -> Option<Pos2>,
+) -> Vec<(u8, Rect, Pos2)> {
+    let n = points.len();
+    let sides = [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])];
+    let galleys = sides.map(|(end, _, _)| end.text.as_deref().map(|t| ux::galley(paint, t, types::SMALL.scaled(z), p.text_secondary, None)));
+    let own = [placed(0, sides[0].0, sides[0].1), placed(1, sides[1].0, sides[1].1)];
+    let pair = match (&galleys[0], &galleys[1], own) {
+        (Some(a), Some(b), [None, None]) => {
+            Some(beside_pair([(sides[0].1, sides[0].2, a.size(), sides[0].0.mark), (sides[1].1, sides[1].2, b.size(), sides[1].0.mark)], z))
+        }
+        _ => None,
+    };
+    let mut drawn = Vec::new();
+    for (i, (((end, at, towards), g), own)) in sides.into_iter().zip(galleys).zip(own).enumerate() {
+        let Some(g) = g else { continue };
+        let centre = own.unwrap_or_else(|| pair.map_or_else(|| beside(at, towards, g.size(), z, end.mark), |c| c[i]));
+        let rect = Rect::from_center_size(centre, g.size());
+        paint.galley(rect.min, g, p.text_secondary.into());
+        drawn.push((i as u8, rect, at));
+    }
+    for (end, at, towards) in sides {
+        let Some(text) = end.role.as_deref() else { continue };
+        if text.is_empty() || (towards - at).length() <= f32::EPSILON {
+            continue;
+        }
+        let dir = (towards - at).normalized();
+        let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
+        let near = at + dir * 44.0 * z;
+        let at = if dir.y.abs() > dir.x.abs() {
+            near - vec2(g.size().x + 8.0 * z, g.size().y / 2.0)
+        } else {
+            near - vec2(g.size().x / 2.0, g.size().y + 8.0 * z)
+        };
+        paint.galley(at, g, p.text_secondary.into());
+    }
+    drawn
 }
 
 /// A soft band under a line's whole route, so the line under the pointer stands out.

@@ -1,19 +1,21 @@
 //! Effective contents on a UML structure diagram's tab (399-A): the toggle enters and leaves them,
 //! the band says what shows, each tab keeps its own views, and only the active tab asks for them;
-//! the result's cards are drawn, fitted into view on the first entry (399-C1). Under the band the
-//! canvas says how the request stands when it draws no current result (399-E1): updating, an empty
-//! package, a scene past the canvas's limits, or no result, with Try again only where asking again
-//! may finish.
+//! the result's cards are drawn, fitted into view on the first entry (399-C1), with its lines and
+//! each card's origin, and a card or a line is selected by the pointer or the keyboard apart from
+//! the authored selection (399-C2). Under the band the canvas says how the request stands when it
+//! draws no current result (399-E1): updating, an empty package, a scene past the canvas's limits,
+//! or no result, with Try again only where asking again may finish.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::{Drawing, Failed, Showing, Standing};
+use archforge_shell_api::effective::{Arranged, Drawing, Failed, Key, Showing, Standing};
 use archforge_uml::effective::ResolveError;
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::limits::{LimitReached, Resource, Stopped};
 use archforge_uml_ui::snapshot::effective::{Failure, Progress, Worker, resolve_frozen};
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
 use super::*;
@@ -865,7 +867,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         toggle(&mut h);
         let path = band_path(&answered(&mut h)).to_string();
         assert!(
-            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_) } if p == path),
+            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_), .. } if p == path),
             "{theme:?}: published, {:?}",
             reading(&h)
         );
@@ -900,7 +902,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         mode.store(REAL, Ordering::SeqCst);
         answered(&mut h);
         assert!(
-            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_) } if p == path),
+            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_), .. } if p == path),
             "{theme:?}: the new result, {:?}",
             reading(&h)
         );
@@ -951,5 +953,620 @@ fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
         assert!(!drawn.iter().any(|t| t == "Purchase" || t == "Order"), "{theme:?}: no cards after the failure, {drawn:?}");
         assert!(STOPPED.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
         assert_eq!(band_path(&texts), path, "{theme:?}: only the path stays");
+    }
+}
+
+/// The E2 fixture, with Document in Sales, placed nowhere, which Invoice specializes: the result's
+/// one line, from Invoice to Document. Gives the harness and Sales's diagram, open.
+fn invoice_is_a_document(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
+    let (mut h, sales_d) = whole_package(theme);
+    let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+    let document = made(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Document" }));
+    let invoice = named(&h, archforge_uml::CLASS, "Invoice");
+    made(&mut h, "uml.generalization.add", json!({ "specific": invoice.to_string(), "general": document.to_string() }));
+    h.run();
+    (h, sales_d)
+}
+
+/// The scene published to the active tab, and the result selected in it.
+fn scene(h: &Harness<'static, Shell>) -> (Arc<dyn Arranged>, Option<Key>) {
+    let tab = h.state().canvas.active.unwrap();
+    match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(showing @ Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), .. }, .. }) => {
+            (Arc::clone(scene), showing.selected().cloned())
+        }
+        other => panic!("no scene shown: {other:?}"),
+    }
+}
+
+/// The key of the scene's card named `name`, and its place in the drawing order.
+fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
+    let (scene, _) = scene(h);
+    let cards = scene.cards();
+    let at = cards.iter().position(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}"));
+    (cards[at].key.clone(), at)
+}
+
+/// How the canvas maps the scene's diagram units to the screen.
+fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
+    archforge_shell_api::canvas::View { origin: rect_of(h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom }
+}
+
+/// The scene's card named `name` on the screen.
+fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
+    let (scene, _) = scene(h);
+    let place = scene.cards().into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
+    screen(h).rect(&place)
+}
+
+/// The scene's one line: its key, and its ends and middle on the screen, from its source to its
+/// target, routed straight between its cards' borders.
+fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
+    let (scene, _) = scene(h);
+    let (cards, lines) = (scene.cards(), scene.lines());
+    assert_eq!(lines.len(), 1, "one line in the scene");
+    let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
+    let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
+    let [first, last] = [route[0], route[route.len() - 1]].map(|(x, y)| screen(h).to_screen(x, y));
+    (lines[0].key.clone(), [first, first.lerp(last, 0.5), last])
+}
+
+/// The distance from `at` to the segment from `a` to `b`.
+fn off_segment(a: egui::Pos2, b: egui::Pos2, at: egui::Pos2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_sq() > 0.0 { ((at - a).dot(ab) / ab.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
+    (a + ab * t).distance(at)
+}
+
+/// Whether the last frame stroked a segment, in `colour` when given, passing within a pixel of
+/// `at`; with how the shape holding it was closed, so an end mark's outline tells from the line.
+fn stroked_at(h: &Harness<'static, Shell>, at: egui::Pos2, colour: Option<egui::Color32>) -> Vec<bool> {
+    /// Collects under `s` whether each stroked shape passing by `at` is closed.
+    fn walk(s: &egui::Shape, at: egui::Pos2, colour: Option<egui::Color32>, out: &mut Vec<bool>) {
+        let inked = |c: egui::Color32| colour.is_none_or(|want| c == want);
+        match s {
+            egui::Shape::LineSegment { points: [a, b], stroke } if inked(stroke.color) && off_segment(*a, *b, at) <= 1.0 => out.push(false),
+            egui::Shape::Path(p) if matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if inked(c)) => {
+                let mut points = p.points.clone();
+                if p.closed && !points.is_empty() {
+                    points.push(points[0]);
+                }
+                if points.windows(2).any(|w| off_segment(w[0], w[1], at) <= 1.0) {
+                    out.push(p.closed);
+                }
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, at, colour, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, at, colour, &mut out));
+    out
+}
+
+/// Whether the screen reader's node named `label` says it is selected; panics when there is none.
+fn said_selected(h: &Harness<'static, Shell>, label: &str) -> bool {
+    h.get_by_label(label).accesskit_node().data().is_selected() == Some(true)
+}
+
+/// What the authored view holds and has set aside: the selection by id, the selection set aside
+/// while Effective contents show, the revision and the undo step offered.
+fn authored_selection(h: &Harness<'static, Shell>) -> (Vec<Uuid>, Option<Vec<Uuid>>, u64, Option<String>) {
+    let tab = h.state().canvas.active.unwrap();
+    let aside = match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { authored, .. }) => Some(authored.selection.clone()),
+        _ => None,
+    };
+    (selection(h), aside, revision(h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string))
+}
+
+/// 399-C2, in light and dark (FigCraft E2): the scene's line from Invoice to the Document it
+/// specializes is drawn as an authored generalization is, along its route with its hollow triangle
+/// at Document, under the cards. Each card has where its result comes from written over it, in the
+/// notation's words: Order "Local + Merged", Invoice "Local", Money "Imported".
+#[test]
+fn the_scenes_lines_and_each_cards_origin_are_drawn() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        let (_, [from, middle, to]) = line_on_screen(&h);
+        assert!(card_on_screen(&h, "Invoice").expand(1.0).contains(from), "{theme:?}: from Invoice's border");
+        assert!(card_on_screen(&h, "Document").expand(1.0).contains(to), "{theme:?}: to Document's border");
+        let ink = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).text_secondary);
+        assert!(stroked_at(&h, middle, Some(ink)).contains(&false), "{theme:?}: the line stroked through its middle");
+        assert!(stroked_at(&h, to, Some(ink)).contains(&true), "{theme:?}: the triangle's outline, its tip at Document");
+        for (name, origin) in [("Order", "Local + Merged"), ("Invoice", "Local"), ("Money", "Imported"), ("Document", "Local")] {
+            let card = card_on_screen(&h, name);
+            let over = texts
+                .iter()
+                .any(|(t, r)| t == origin && r.bottom() <= card.top() && r.bottom() > card.top() - 40.0 && (r.left() - card.left()).abs() < 1.0);
+            assert!(over, "{theme:?}: {origin} over {name}'s card at {card:?}");
+        }
+    }
+}
+
+/// 399-C2, in light and dark: a click with Select on Order's card selects Order's result by its
+/// key, the notation's own, which names it to the screen reader as selected with where it comes
+/// from, and rings the card in the accent; a click on Invoice selects Invoice instead, and one
+/// on the line, the line. A click on neither selects nothing. The authored selection is never
+/// touched: none while Effective contents show, the one set aside kept, no undo step and the
+/// revision unchanged, and leaving puts the authored selection back.
+#[test]
+fn clicking_a_card_or_a_line_selects_its_key_and_leaves_the_authored_selection() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        let nodes = node_ids(&h);
+        assert_eq!(nodes.len(), 1, "{theme:?}: Order's card alone on the diagram");
+        let order_node = Uuid::parse(nodes[0].trim_start_matches("workspace.canvas.node.")).unwrap();
+        select(&mut h, &[order_node]);
+        toggle(&mut h);
+        fitted(&mut h);
+        let during = authored_selection(&h);
+        assert_eq!((during.0.clone(), during.1.clone()), (Vec::new(), Some(vec![order_node])), "{theme:?}: set aside on entering");
+        let accent = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent);
+        let (order, _) = card_key(&h, "Order");
+        let card = card_on_screen(&h, "Order");
+        click(&mut h, card.center());
+        assert_eq!(scene(&h).1.as_ref(), Some(&order), "{theme:?}: Order's key selected");
+        assert!(order.of::<archforge_uml::effective::LocalKey>().is_some(), "{theme:?}: the notation's own key");
+        assert!(said_selected(&h, "Class · Order · Local + Merged"), "{theme:?}: said selected, with its origin");
+        assert!(!said_selected(&h, "Class · Invoice · Local"), "{theme:?}: Invoice not said selected");
+        let ring = rect_shapes(&h).iter().any(|(r, _, stroke)| *stroke == accent && r.contains_rect(card) && r.width() < card.width() + 12.0);
+        assert!(ring, "{theme:?}: Order ringed in the accent");
+        let (invoice, _) = card_key(&h, "Invoice");
+        let at = card_on_screen(&h, "Invoice").center();
+        click(&mut h, at);
+        assert_eq!(scene(&h).1.as_ref(), Some(&invoice), "{theme:?}: Invoice's key selected");
+        let (line, [_, middle, _]) = line_on_screen(&h);
+        click(&mut h, middle);
+        assert_eq!(scene(&h).1.as_ref(), Some(&line), "{theme:?}: the line's key selected");
+        assert!(said_selected(&h, "Line from Invoice to Document"), "{theme:?}: the line said selected");
+        assert!(!stroked_at(&h, middle, Some(accent)).is_empty(), "{theme:?}: the line drawn in the accent");
+        assert_eq!(authored_selection(&h), during, "{theme:?}: the authored selection untouched");
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0));
+        assert_eq!(scene(&h).1, None, "{theme:?}: a click on neither selects nothing");
+        assert_eq!(authored_selection(&h), during, "{theme:?}: still untouched");
+        toggle(&mut h);
+        assert_eq!(selection(&h), vec![order_node], "{theme:?}: the authored selection back");
+        assert_eq!(
+            (revision(&h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string)),
+            (during.2, during.3),
+            "{theme:?}: no undo step"
+        );
+    }
+}
+
+/// 399-C2, in light and dark: the keyboard reaches each card and line in view in turn, the cards
+/// first in their drawing order, and selects what it reaches: Tab moves on, Shift+Tab back, and a
+/// screen reader's focus selects as Tab does. The authored selection is never touched.
+#[test]
+fn the_keyboard_selects_each_card_and_line_in_turn() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let before = authored_selection(&h);
+        let (scene_now, _) = scene(&h);
+        let keys: Vec<Key> = scene_now.cards().into_iter().map(|c| c.key).chain(scene_now.lines().into_iter().map(|l| l.key)).collect();
+        let mut tabs = 0;
+        while scene(&h).1.is_none() {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+            assert!(tabs < 400, "{theme:?}: Tab never reached the scene");
+        }
+        assert_eq!(scene(&h).1.as_ref(), Some(&keys[0]), "{theme:?}: the first card first");
+        for (i, want) in keys.iter().enumerate().skip(1) {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            assert_eq!(scene(&h).1.as_ref(), Some(want), "{theme:?}: stop {i} by Tab");
+        }
+        key(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+        assert_eq!(scene(&h).1.as_ref(), Some(&keys[keys.len() - 2]), "{theme:?}: back by Shift+Tab");
+        h.get_by_label("Class · Order · Local + Merged").focus();
+        h.run();
+        assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: a screen reader's focus selects");
+        assert_eq!(authored_selection(&h), before, "{theme:?}: the authored selection untouched");
+    }
+}
+
+/// 399-C2, in light and dark: what is selected goes with the result it was selected in, and a
+/// result keeps its key in the next. After Address is added to Sales, which puts it before the
+/// imported Money in the drawing order, leaving and entering again publishes another result, in
+/// which nothing is selected and Money keeps its key where its place moved.
+#[test]
+fn the_selection_goes_with_its_result_and_keys_outlast_it() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let (money, place) = card_key(&h, "Money");
+        let at = card_on_screen(&h, "Money").center();
+        click(&mut h, at);
+        assert_eq!(scene(&h).1.as_ref(), Some(&money), "{theme:?}: selected");
+        let (first, _) = scene(&h);
+        toggle(&mut h);
+        let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" })).unwrap();
+        toggle(&mut h);
+        let tab = h.state().canvas.active.unwrap();
+        let next = |h: &Harness<'static, Shell>| match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
+            Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), .. }, .. }) => !Arc::ptr_eq(scene, &first),
+            _ => false,
+        };
+        for _ in 0..2000 {
+            h.run();
+            if next(&h) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(next(&h), "{theme:?}: another result published");
+        assert_eq!(scene(&h).1, None, "{theme:?}: nothing selected in it");
+        let (again, moved) = card_key(&h, "Money");
+        assert_eq!((again, moved == place), (money.clone(), false), "{theme:?}: Money's key kept where its place moved");
+        let at = card_on_screen(&h, "Money").center();
+        click(&mut h, at);
+        assert_eq!(scene(&h).1.as_ref(), Some(&money), "{theme:?}: selected by the same key");
+    }
+}
+
+/// The result selected on the active tab, as `Showing::selected` gives it whatever the request
+/// stands at.
+fn selected(h: &Harness<'static, Shell>) -> Option<Key> {
+    let tab = h.state().canvas.active.unwrap();
+    h.state().canvas.effective.get(&tab).and_then(|v| v.showing.selected().cloned())
+}
+
+/// Presses Tab until the keyboard's focus comes back to a widget it reached before, a whole turn
+/// of the window, asserting at each stop that nothing is selected on the active tab.
+fn tab_round_selects_nothing(h: &mut Harness<'static, Shell>, what: &str) {
+    let mut reached = Vec::new();
+    for _ in 0..400 {
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+        assert_eq!(selected(h), None, "{what}: Tab selected a result");
+        let Some(at) = h.ctx.memory(|m| m.focused()) else { continue };
+        if reached.contains(&at) {
+            return;
+        }
+        reached.push(at);
+    }
+    panic!("{what}: the keyboard's focus never came round");
+}
+
+/// 399-C2 with 399-E1, in light and dark: only the scene published is picked in. After an Undo,
+/// while the tab asks for the revision it left, the last scene stays drawn under the refreshing
+/// words, its line dimmed to the same 40 % as its cards; nothing is selected in it, Order, selected
+/// before, included; neither a click on one of its cards nor a whole turn of Tab selects anything,
+/// and a screen reader finds none of its cards or its line. After a failure nothing is selected
+/// either. Once Try again publishes another result, nothing is selected in it, and a click there
+/// picks again, by the same key.
+#[test]
+fn only_the_scene_published_is_picked_in() {
+    const REAL: u8 = 0;
+    const FAIL: u8 = 1;
+    const HOLD: u8 = 2;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let (order, _) = card_key(&h, "Order");
+        let (order_card, invoice_at) = (card_on_screen(&h, "Order"), card_on_screen(&h, "Invoice").center());
+        let (_, [_, middle, _]) = line_on_screen(&h);
+        let (first, _) = scene(&h);
+        click(&mut h, order_card.center());
+        assert_eq!(selected(&h), Some(order.clone()), "{theme:?}: Order selected in the scene published");
+        // From here UML's own resolver, held until told to answer or to fail past its deadline.
+        let mode = Arc::new(AtomicU8::new(HOLD));
+        let told = Arc::clone(&mode);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == HOLD && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            match told.load(Ordering::SeqCst) {
+                FAIL => Err(Failure::DeadlineExceeded),
+                _ => resolve_frozen(&archforge_notations::NOTATIONS, job, cancel),
+            }
+        });
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        assert_eq!(selected(&h), None, "{theme:?}: nothing selected while updating");
+        let palette = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (ink, surface) = (egui::Color32::from(palette.text_secondary), egui::Color32::from(palette.surface));
+        assert!(stroked_at(&h, middle, Some(ink.gamma_multiply(0.4))).contains(&false), "{theme:?}: the line dimmed to 40 %");
+        assert!(stroked_at(&h, middle, Some(ink)).is_empty(), "{theme:?}: and never at its full ink");
+        let dimmed =
+            rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface.gamma_multiply(0.4) && (r.center() - order_card.center()).length() < 1.0);
+        assert!(dimmed, "{theme:?}: Order's card dimmed to the same 40 %");
+        for label in ["Class · Order · Local + Merged", "Class · Invoice · Local", "Line from Invoice to Document"] {
+            assert!(h.query_by_label(label).is_none(), "{theme:?}: a screen reader finds no {label}");
+        }
+        click(&mut h, invoice_at);
+        assert_eq!(selected(&h), None, "{theme:?}: a click on a dimmed card selects nothing");
+        assert!(matches!(reading(&h), Standing::Updating { .. }), "{theme:?}: still updating");
+        tab_round_selects_nothing(&mut h, &format!("{theme:?}, updating"));
+        mode.store(FAIL, Ordering::SeqCst);
+        answered(&mut h);
+        assert_eq!((reading(&h), selected(&h)), (Standing::Failed(Failed::Transient), None), "{theme:?}: failed, nothing selected");
+        mode.store(REAL, Ordering::SeqCst);
+        let retry = rect_of(&h, RETRY).center();
+        click(&mut h, retry);
+        answered(&mut h);
+        let (next, picked) = scene(&h);
+        assert!(!Arc::ptr_eq(&next, &first), "{theme:?}: another result published");
+        assert_eq!(picked, None, "{theme:?}: nothing selected in it");
+        let at = card_on_screen(&h, "Order").center();
+        click(&mut h, at);
+        assert_eq!(selected(&h), Some(order), "{theme:?}: a click picks again, by the same key");
+    }
+}
+
+/// 399-C2 with 399-B, in light and dark: a click with Select on a card picks it and is refused
+/// nothing. A press there with a tool that makes things is refused, as anywhere on the canvas:
+/// Select is the tool again, and nothing is picked. A key that would edit the result the keyboard
+/// brought into focus is refused alike, the result still selected. The model, its layout and its
+/// history never change.
+#[test]
+fn a_pick_is_no_edit_and_an_edit_of_a_result_is_refused() {
+    use archforge_shell_api::canvas::Tool;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let before = history(&h);
+        let (order, _) = card_key(&h, "Order");
+        let at = card_on_screen(&h, "Order").center();
+        h.state_mut().canvas.tool = Tool::Place(uml_classifier::TOOL);
+        click(&mut h, at);
+        let refused = (h.state().canvas.notice.as_deref(), h.state().canvas.tool, selected(&h));
+        assert_eq!(refused, (Some(READ_ONLY), Tool::Select, None), "{theme:?}: a press with the class tool refused, picking nothing");
+        h.state_mut().canvas.notice = None;
+        click(&mut h, at);
+        assert_eq!((h.state().canvas.notice.as_deref(), selected(&h)), (None, Some(order)), "{theme:?}: a click with Select picks");
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0));
+        assert_eq!(selected(&h), None, "{theme:?}: a click on neither selects nothing");
+        let mut tabs = 0;
+        while selected(&h).is_none() {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+            assert!(tabs < 400, "{theme:?}: Tab never reached the scene");
+        }
+        let first = scene(&h).0.cards()[0].key.clone();
+        assert_eq!(selected(&h), Some(first.clone()), "{theme:?}: the first card in focus");
+        for (k, m) in
+            [(egui::Key::Delete, egui::Modifiers::NONE), (egui::Key::Backspace, egui::Modifiers::NONE), (egui::Key::Enter, egui::Modifiers::COMMAND)]
+        {
+            key(&mut h, k, m);
+            let after = (h.state().canvas.notice.as_deref(), selected(&h));
+            assert_eq!(after, (Some(READ_ONLY), Some(first.clone())), "{theme:?}: {m:?} {k:?} on the result in focus refused");
+            h.state_mut().canvas.notice = None;
+        }
+        assert_eq!(history(&h), before, "{theme:?}: nothing changed");
+    }
+}
+
+/// 399-C2, in light and dark: where a line's end meets its card, the card is picked, as a press on
+/// the authored canvas finds a node before a line (`Grid::hit`). A click one unit inside Invoice's
+/// border, right on the end of its line to Document and within the line's reach, picks Invoice;
+/// one unit outside, on the line, picks the line.
+#[test]
+fn where_a_line_meets_its_card_the_card_is_picked() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let (scene_now, _) = scene(&h);
+        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (invoice, line) = (card_key(&h, "Invoice").0, lines[0].key.clone());
+        assert_eq!(cards[lines[0].ends[0]].key, invoice, "{theme:?}: the line starts at Invoice");
+        let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
+        let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
+        let (end, next) = (route[0], route[1]);
+        let length = ((next.0 - end.0).powi(2) + (next.1 - end.1).powi(2)).sqrt();
+        let along = ((next.0 - end.0) / length, (next.1 - end.1) / length);
+        let unit = |sign: f64| screen(&h).to_screen(end.0 + sign * along.0, end.1 + sign * along.1);
+        let (inside, outside) = (unit(-1.0), unit(1.0));
+        assert!(from.contains(end.0 - along.0, end.1 - along.1) && !from.contains(end.0 + along.0, end.1 + along.1), "{theme:?}: one each side");
+        click(&mut h, inside);
+        assert_eq!(selected(&h), Some(invoice), "{theme:?}: one unit inside, the card");
+        click(&mut h, outside);
+        assert_eq!(selected(&h), Some(line), "{theme:?}: one unit outside, the line");
+    }
+}
+
+/// 399-C2: the words over each card that say where its result comes from read alike in French,
+/// one gender for all: Invoice, Sales's own, is "Local", as Order is "Local + Fusionné", never the
+/// metamodel's "Locale"; Money is "Importé".
+#[test]
+fn the_origin_words_agree_in_french() {
+    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
+    h.state_mut().state.language = "fr".into();
+    h.run();
+    toggle(&mut h);
+    let texts = fitted(&mut h);
+    for (name, origin) in [("Order", "Local + Fusionné"), ("Invoice", "Local"), ("Money", "Importé")] {
+        let card = card_on_screen(&h, name);
+        let over = texts
+            .iter()
+            .any(|(t, r)| t == origin && r.bottom() <= card.top() && r.bottom() > card.top() - 40.0 && (r.left() - card.left()).abs() < 1.0);
+        assert!(over, "{origin} over {name}'s card at {card:?}");
+    }
+    assert!(!texts.iter().any(|(t, _)| t == "Locale"), "no feminine Local");
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// What a screen reader finds of the scene's results, in order: each stop's name, whether it says
+/// it is selected, and whether it has the keyboard's focus.
+fn stops_said(h: &Harness<'static, Shell>) -> Vec<(String, bool, bool)> {
+    h.query_all_by_role(egui::accesskit::Role::ListBoxOption)
+        .map(|n| {
+            let node = n.accesskit_node();
+            (node.label().unwrap_or_default().to_string(), node.data().is_selected() == Some(true), node.is_focused())
+        })
+        .collect()
+}
+
+/// The scene's results in the order the keyboard reaches them, the cards first: each one's key
+/// and the name a screen reader gives its stop.
+fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
+    let said: Vec<String> = stops_said(h).into_iter().map(|(name, ..)| name).collect();
+    let (scene_now, _) = scene(h);
+    let (cards, lines) = (scene_now.cards(), scene_now.lines());
+    let card = |c: &archforge_shell_api::effective::ResultCard<'_>| {
+        let name = said.iter().find(|s| s.split(" · ").nth(1) == Some(c.card.name.as_str()));
+        (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
+    };
+    let line = |l: &archforge_shell_api::effective::ResultLine<'_>| {
+        (l.key.clone(), format!("Line from {} to {}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
+    };
+    cards.iter().map(card).chain(lines.iter().map(line)).collect()
+}
+
+/// Presses Tab until the keyboard reaches the scene's first result.
+fn tab_into_the_scene(h: &mut Harness<'static, Shell>, theme: ThemeKind) {
+    let mut tabs = 0;
+    while selected(h).is_none() {
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+        tabs += 1;
+        assert!(tabs < 400, "{theme:?}: Tab never reached the scene");
+    }
+}
+
+/// Asserts that the keyboard's focus is on the result `want` of `results`, which is the one
+/// selected and the one a screen reader says is selected, and the only one.
+fn focused_and_selected(h: &Harness<'static, Shell>, results: &[(Key, String)], want: usize, what: &str) {
+    let (key, name) = &results[want];
+    assert_eq!(selected(h).as_ref(), Some(key), "{what}: {name} selected");
+    let said = stops_said(h);
+    let focused: Vec<&str> = said.iter().filter(|s| s.2).map(|s| s.0.as_str()).collect();
+    let chosen: Vec<&str> = said.iter().filter(|s| s.1).map(|s| s.0.as_str()).collect();
+    assert_eq!((focused, chosen), (vec![name.as_str()], vec![name.as_str()]), "{what}: the screen reader's focus and selected option");
+    assert_eq!(h.state().canvas.notice, None, "{what}: nothing refused");
+}
+
+/// 399-C2, in light and dark: with a result in the keyboard's focus, the arrows move among the
+/// scene's results in the order Tab reaches them, and what they reach is selected, as a screen
+/// reader is told: Down and Right to the next, Up and Left back.
+#[test]
+fn the_arrows_move_among_the_results_and_select_what_they_reach() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let before = authored_selection(&h);
+        let results = results_in_turn(&h);
+        assert!(results.len() >= 4, "{theme:?}: cards and a line to move among");
+        tab_into_the_scene(&mut h, theme);
+        focused_and_selected(&h, &results, 0, &format!("{theme:?}: Tab"));
+        let steps = [(egui::Key::ArrowDown, 1), (egui::Key::ArrowRight, 2), (egui::Key::ArrowUp, 1), (egui::Key::ArrowLeft, 0)];
+        for (k, want) in steps {
+            key(&mut h, k, egui::Modifiers::NONE);
+            focused_and_selected(&h, &results, want, &format!("{theme:?}: {k:?}"));
+        }
+        for want in 1..results.len() {
+            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            focused_and_selected(&h, &results, want, &format!("{theme:?}: ArrowDown to stop {want}"));
+        }
+        assert_eq!(authored_selection(&h), before, "{theme:?}: the authored selection untouched");
+    }
+}
+
+/// 399-C2, in light and dark: the arrows stop at the ends of the scene's results. Up and Left on
+/// the first card leave it in focus and selected; Down and Right on the line, the last, leave it.
+#[test]
+fn the_arrows_stop_at_the_ends_of_the_results() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let results = results_in_turn(&h);
+        let last = results.len() - 1;
+        tab_into_the_scene(&mut h, theme);
+        for k in [egui::Key::ArrowUp, egui::Key::ArrowLeft, egui::Key::ArrowUp] {
+            key(&mut h, k, egui::Modifiers::NONE);
+            focused_and_selected(&h, &results, 0, &format!("{theme:?}: {k:?} on the first"));
+        }
+        for _ in 0..last {
+            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        }
+        for k in [egui::Key::ArrowDown, egui::Key::ArrowRight, egui::Key::ArrowDown] {
+            key(&mut h, k, egui::Modifiers::NONE);
+            focused_and_selected(&h, &results, last, &format!("{theme:?}: {k:?} on the last"));
+        }
+    }
+}
+
+/// 399-C2, in light and dark: the arrows never take the keyboard's focus out of the scene. From
+/// each result, each arrow leaves the focus on a result, the one selected; Tab still leaves the
+/// scene. With no result in focus, after a click on neither, an arrow is refused as before.
+#[test]
+fn the_arrows_never_leave_the_results() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let results = results_in_turn(&h);
+        let last = results.len() - 1;
+        let at_stop = |h: &Harness<'static, Shell>| results.iter().position(|(key, _)| Some(key) == selected(h).as_ref());
+        tab_into_the_scene(&mut h, theme);
+        for at in 0..=last {
+            for k in [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowRight, egui::Key::ArrowLeft] {
+                let from = at_stop(&h).unwrap();
+                key(&mut h, k, egui::Modifiers::NONE);
+                let now = at_stop(&h).unwrap_or_else(|| panic!("{theme:?}: {k:?} from stop {from} selected no result"));
+                focused_and_selected(&h, &results, now, &format!("{theme:?}: {k:?} from stop {from}"));
+            }
+            for _ in 0..=last {
+                if at_stop(&h) == Some((at + 1).min(last)) {
+                    break;
+                }
+                key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            }
+        }
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: Tab leaves the last result");
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0));
+        assert_eq!(selected(&h), None, "{theme:?}: a click on neither");
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        let after = (h.state().canvas.notice.as_deref(), selected(&h), stops_said(&h).iter().any(|s| s.2));
+        assert_eq!(after, (Some(READ_ONLY), None, false), "{theme:?}: an arrow with no result in focus refused");
+    }
+}
+
+/// 399-C2, in light and dark: a click picks over the result in the keyboard's focus. With the line
+/// in focus, a click one unit inside Invoice, where the line's end meets it, picks Invoice, and
+/// Invoice stays selected; the line's stop keeps no focus.
+#[test]
+fn a_click_picks_over_the_result_in_focus() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let results = results_in_turn(&h);
+        let (line, at_line) = (scene(&h).0.lines()[0].key.clone(), results.len() - 1);
+        tab_into_the_scene(&mut h, theme);
+        for _ in 0..at_line {
+            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        }
+        focused_and_selected(&h, &results, at_line, &format!("{theme:?}: the line in focus"));
+        assert_eq!(selected(&h), Some(line), "{theme:?}: the line");
+        let (scene_now, _) = scene(&h);
+        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
+        let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
+        let (end, next) = (route[0], route[1]);
+        let length = ((next.0 - end.0).powi(2) + (next.1 - end.1).powi(2)).sqrt();
+        let inside = screen(&h).to_screen(end.0 - (next.0 - end.0) / length, end.1 - (next.1 - end.1) / length);
+        click(&mut h, inside);
+        for _ in 0..5 {
+            h.run();
+        }
+        let invoice = card_key(&h, "Invoice").0;
+        assert_eq!(selected(&h), Some(invoice), "{theme:?}: Invoice picked and kept");
+        assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: no result keeps the focus");
     }
 }

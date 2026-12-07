@@ -130,6 +130,13 @@ str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	类型未解决
+str	origin	Local	本地
+str	origin	Imported	导入
+str	origin	Merged	合并
+str	origin	Local + Imported	本地 + 导入
+str	origin	Local + Merged	本地 + 合并
+str	origin	Imported + Merged	导入 + 合并
+str	origin	Local + Imported + Merged	本地 + 导入 + 合并
 str		«primitive»	«primitive»
 str		Classifier	分类器
 str		Class	类

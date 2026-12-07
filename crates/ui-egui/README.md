@@ -72,15 +72,22 @@ selects what it hits; `effective_view` (399-A): on a diagram whose kind shows Ef
 for it (`DiagramKind::effective`), the toggle at the canvas's top right that enters and leaves
 them, and in their place of the diagram the band at its top left (what shows, Whole package, Read
 only, the owning path as the last result published for the tab read it, and the scope sentence),
-the grid, the cards of the scene the notation arranged for that result (399-C1, `Arranged`, drawn
-by `canvas::draw_result` through the card painting the authored cards use, a nested package as a
-package card), fitted into view under the band on the tab's first entry and by View ▸ Whole
-diagram, never moved by the authored diagram's geometry, under the band what the request stands
-at when it draws no current result (399-E1: `.refreshing`, over the last scene drawn while a newer
-request updates, `.empty`, `.unavailable` for a canvas limit with its counts, a limit with its
-count and cap, a transient failure with Try again, `.retry`, or a model that gives none), never
-the last result as current while a newer request updates or after it failed, the toast and the
-toolbar with its tools that change the model off; entering is refused
+the grid, the cards and lines of the scene the notation arranged for that result (399-C1, 399-C2,
+`Arranged`, drawn by `canvas::draw_result` through the card painting and the line, mark and end
+word painting the authored cards and lines use, a nested package as a package card, each card under
+its origin in the notation's words), fitted into view under the band on the tab's first entry and
+by View ▸ Whole diagram, never moved by the authored diagram's geometry, under the band what the
+request stands at when it draws no current result (399-E1: `.refreshing`, over the last scene drawn,
+its cards and lines dimmed, while a newer request updates, `.empty`, `.unavailable` for a canvas
+limit with its counts, a limit with its count and cap, a transient failure with Try again, `.retry`,
+or a model that gives none), never the last result as current while a newer request updates or
+after it failed, the toast and the toolbar with its tools that change the model off; in the scene
+published, and never in the last one drawn while a newer request updates, a click with Select picks
+the card or line under it (`canvas::result_at`) or nothing, and Tab, Shift+Tab, the arrows and a
+screen reader's focus reach each card and line in view, named with its kind, name and origin, the
+arrows staying among them and stopping at the ends, and the one in focus is picked: the tab's
+effective selection, a result's `Key` (`Standing::Published`), ringed in the accent,
+apart from the authored selection, which it never touches; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
