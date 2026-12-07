@@ -1,21 +1,28 @@
 //! Effective contents on a diagram's tab (399-A, Decision 7): the toggle at the canvas's top right
 //! that enters and leaves them, and the band at its top left that says what shows: Effective
 //! contents · Whole package · Read only, the owning path as the last result published for the tab
-//! read it, and the scope sentence. The diagram's kind answers what a diagram shows them for and
-//! resolves them ([`EffectiveContents`]); the shell keeps each tab's views ([`State::effective`]).
+//! read it, and the scope sentence. Under them, the cards of the temporary scene the notation
+//! arranged for that result, at the tab's own effective pan and zoom (399-C1, Decision 8). The
+//! diagram's kind answers what a diagram shows them for and resolves them ([`EffectiveContents`]);
+//! the shell keeps each tab's views ([`State::effective`]).
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
 //! never applied by it. Entering sets the authored pan, zoom and selection aside and asks for the
-//! context's contents. Leaving puts the authored pan and zoom back, with what of the selection the
-//! model still has. Only the active tab asks, and a tab that leaves or closes cancels its request
-//! only when no other tab shows the same context. Neither makes an undo step or changes the
-//! revision: the selection moves by `view.select`.
+//! context's contents. The first entry fits the first scene published into the canvas under the
+//! band, as View ▸ Whole diagram does while they show; a later entry shows the effective pan and
+//! zoom last left. The authored diagram's geometry never moves this view: a node the search brings
+//! to the centre leaves it as it is. Leaving puts the authored pan and zoom back, with what of the
+//! selection the model still has. Only the active tab asks, and a tab that leaves or closes cancels
+//! its request only when no other tab shows the same context. Neither makes an undo step or changes
+//! the revision: the selection moves by `view.select`.
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
+use std::sync::Arc;
+
 use archforge_mof::{Obj, Op, Uuid};
-use archforge_shell_api::effective::{Aside, EffectiveContents, EffectiveView, Reading, Showing};
+use archforge_shell_api::effective::{Arranged, Aside, EffectiveContents, EffectiveView, Reading, Showing};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
@@ -64,12 +71,30 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     };
     gestures(shell, ui, r, resp, d);
     let path = read(shell, ui.ctx(), tab, effective);
+    let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
     if shell.canvas.grid {
-        let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
         crate::canvas::grid_dots(&ui.painter().with_clip_rect(r), p, r, &view);
+    }
+    // View ▸ Whole diagram fits the scene again, never the authored diagram.
+    if std::mem::take(&mut shell.canvas.fit_pending)
+        && let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab)
+    {
+        *fit = true;
+    }
+    // The scene, once it is in view: the first is fitted under the band before it is drawn.
+    let (scene, fit) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { scene: Some(scene), fit, .. }) => (Some(Arc::clone(scene)), *fit),
+        _ => (None, false),
+    };
+    if let Some(scene) = scene.as_ref().filter(|_| !fit) {
+        crate::canvas::draw_result(&ui.painter().with_clip_rect(r), p, &view, &scene.cards(), shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
     let below = band(shell, ui, p, r, d, path.as_deref(), toggle_left);
+    if let (Some(scene), true) = (scene, fit) {
+        fit_scene(shell, tab, r.size(), below, scene.as_ref());
+        ui.ctx().request_repaint();
+    }
     crate::canvas::toast(shell, ui, p, r);
     crate::canvas::toolbar(shell, ui, p, r);
     below
@@ -155,8 +180,9 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
 
 /// Enters Effective contents on `tab`, diagram `d`'s, and asks for them; refused while an inline
 /// edit is open, which must be finished or cancelled first. The authored pan, zoom and selection
-/// are set aside, the effective pan and zoom last left take their place, nothing is selected and
-/// Select is the tool.
+/// are set aside, the effective pan and zoom last left take their place (on the first entry 100 %
+/// from the top left, until the first scene is fitted into view), nothing is selected and Select
+/// is the tool.
 fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     let Some((effective, context)) = contents(shell, d) else { return };
     if shell.editing() {
@@ -165,25 +191,26 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     }
     let selection = shell.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default();
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection };
-    let view =
-        shell.canvas.effective.entry(tab).or_insert(EffectiveView { showing: Showing::Authored { effective: (Vec2::ZERO, 1.0) }, published: None });
-    if let Showing::Authored { effective: (pan, zoom) } = view.showing {
-        (shell.canvas.pan, shell.canvas.zoom) = (pan, zoom);
-    }
-    view.showing = Showing::Effective { context, request: None, authored };
+    let view = shell.canvas.effective.entry(tab).or_insert(EffectiveView { showing: Showing::Authored { effective: None }, published: None });
+    let left = match view.showing {
+        Showing::Authored { effective } => effective,
+        Showing::Effective { .. } => None,
+    };
+    (shell.canvas.pan, shell.canvas.zoom) = left.unwrap_or((Vec2::ZERO, 1.0));
+    view.showing = Showing::Effective { context, request: None, authored, scene: None, fit: left.is_none() };
     (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
     crate::editing::select(shell, Vec::new());
     read(shell, egui, tab, effective);
 }
 
 /// Leaves Effective contents on `tab`, diagram `d`'s: the effective pan and zoom are kept for the
-/// next entry, the authored pan and zoom come back, and of the selection set aside what the model
-/// still has ([`release`] for the request).
+/// next entry once a scene was fitted into view, the authored pan and zoom come back, and of the
+/// selection set aside what the model still has ([`release`] for the request). The scene goes.
 fn leave(shell: &mut Shell, tab: Uuid, d: Obj) {
-    let effective = (shell.canvas.pan, shell.canvas.zoom);
+    let shown = (shell.canvas.pan, shell.canvas.zoom);
     let Some(view) = shell.canvas.effective.get_mut(&tab) else { return };
-    let Showing::Effective { context, request, authored } = view.showing.clone() else { return };
-    view.showing = Showing::Authored { effective };
+    let Showing::Effective { context, request, authored, fit, .. } = view.showing.clone() else { return };
+    view.showing = Showing::Authored { effective: (!fit).then_some(shown) };
     (shell.canvas.pan, shell.canvas.zoom) = (authored.pan, authored.zoom);
     let alive = |id: &Uuid| shell.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some_and(|o| s.doc().is_alive(o)));
     let selection = authored.selection.into_iter().filter(alive).collect();
@@ -208,11 +235,12 @@ fn release(shell: &mut Shell, d: Obj, tab: Uuid, context: Uuid, request: Option<
     }
 }
 
-/// Reads the request of `tab`, which shows Effective contents, as it stands, the path of a result
-/// published into what the tab keeps, and gives the path the band shows: the last published for
-/// the tab's context, or none. Asks for the context's contents when the tab holds no request, or
-/// holds one no longer held and has nothing published for the context: one answered and since
-/// followed by another, another tab's or an agent's, is still shown, never asked for again.
+/// Reads the request of `tab`, which shows Effective contents, as it stands, the path and scene of
+/// a result published into what the tab keeps, and gives the path the band shows: the last
+/// published for the tab's context, or none. Asks for the context's contents when the tab holds no
+/// request, or holds one no longer held and has nothing published for the context: one answered
+/// and since followed by another, another tab's or an agent's, is still shown, never asked for
+/// again.
 fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid, effective: &'static dyn EffectiveContents) -> Option<String> {
     let Some(EffectiveView { showing: Showing::Effective { context, request, .. }, published }) = shell.canvas.effective.get(&tab) else {
         return None;
@@ -225,13 +253,29 @@ fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid, effective: &'static 
         _ => held,
     };
     let view = shell.canvas.effective.get_mut(&tab)?;
-    if let Showing::Effective { request, .. } = &mut view.showing {
-        *request = held;
-    }
-    if let Some(Reading::Published { path }) = reading {
+    let Showing::Effective { request, scene, .. } = &mut view.showing else { return None };
+    *request = held;
+    if let Some(Reading::Published { path, scene: published }) = reading {
+        *scene = published;
         view.published = Some((context, path));
     }
     view.published.as_ref().filter(|(c, _)| *c == context).map(|(_, path)| path.clone())
+}
+
+/// Fits the view of `tab`, a canvas `size` large, to show the whole of `scene` between the `below`
+/// the band takes at its top and the toolbar at its foot, as a diagram's first opening fits it, no
+/// further out than the least zoom: the first scene published to the tab since it first entered
+/// Effective contents, or since View ▸ Whole diagram asked for a fit.
+fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn Arranged) {
+    let bounds = scene.cards().into_iter().map(|(_, b)| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
+    let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
+    let below = below.clamp(0.0, size.y);
+    let room = vec2(size.x, (size.y - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
+    crate::canvas::fit(&mut shell.canvas, room, bounds, crate::canvas::ZOOM_RANGE.0);
+    shell.canvas.pan.y += below;
+    if let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
+        *fit = false;
+    }
 }
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective

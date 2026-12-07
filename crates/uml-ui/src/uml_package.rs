@@ -20,8 +20,8 @@ use egui::{Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ux::{self, Palette, types};
 use archforge_shell_api::canvas::{
-    CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, COMPARTMENT_GAP, CardLabel, CardPart, DETAIL_ZOOM, Drawing, card_palette, dashed_rect,
-    element_of, name_from_afar,
+    CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, COMPARTMENT_GAP, CardLabel, CardPart, DETAIL_ZOOM, Drawing, PACKAGE_TAB_EMPTY,
+    PACKAGE_TAB_HEIGHT, PACKAGE_TAB_PAD, card_palette, element_of, name_from_afar, package_frame, package_tab,
 };
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::CardDrawn;
@@ -69,16 +69,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     if preview_at.is_none() && !renaming {
         tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
     }
-    paint.rect_filled(tab, 5.0 * z, p.card);
-    paint.rect_stroke(tab, 5.0 * z, Stroke::new(border, if c.selected { p.accent } else { p.card_edge }), StrokeKind::Inside);
-    paint.rect_filled(rect, 6.0 * z, p.card);
-    if card.elsewhere {
-        dashed_rect(paint, rect, Stroke::new(border, p.card_edge), 4.0 * z, 3.0 * z);
-    } else {
-        paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), StrokeKind::Inside);
-    }
-    // The tab joins the card: no border between them.
-    paint.rect_filled(Rect::from_min_max(pos2(tab.left() + border, rect.top() - z), pos2(tab.right() - border, rect.top() + border)), 0.0, p.card);
+    package_frame(paint, p, rect, tab, z, border, if c.selected { p.accent } else { p.card_edge }, card.elsewhere);
     // The name, in the tab over a preview, else in the body, at its top left clear of a figure
     // lying inside it, which shows it whole on hover where it is cut; none but the field's while it
     // is renamed.
@@ -147,13 +138,6 @@ fn name_at_top(inner: &egui::Painter, name: &str, rect: Rect, z: f32, ink: ux::C
     (at, cut)
 }
 
-/// A package's tab: its height, the room either side of its name and its least width (AR-113).
-const PACKAGE_TAB_HEIGHT: f32 = 22.0;
-const PACKAGE_TAB_PAD: f32 = 12.0;
-const PACKAGE_TAB_MIN: f32 = 56.0;
-/// The width of the empty tab of a package shown by its name alone, its name in the body (FigCraft
-/// P3 128110).
-const PACKAGE_TAB_EMPTY: f32 = 32.0;
 /// How far under the top of a package's body its name is while a figure lies inside its preview
 /// (FigCraft P3 128110).
 const PACKAGE_NAME_TOP: f32 = 4.0;
@@ -199,21 +183,6 @@ fn preview_instead(default: &Result<DefaultDiagram, BindingProblem>) -> (String,
         Err(BindingProblem::Missing) => (tr("No default diagram"), true),
         Err(_) => (tr("No valid default diagram"), true),
     }
-}
-
-/// The tab over the top left of the package card at `rect` (AR-113): as wide as `name` and its
-/// padding, never narrower than [`PACKAGE_TAB_MIN`] nor wider than the card, with the name laid out to
-/// fit it (cut with an ellipsis where the card is narrower than the name), and whether it was cut.
-fn package_tab(paint: &egui::Painter, rect: Rect, name: &str, z: f32, ink: ux::Colour) -> (Rect, std::sync::Arc<egui::Galley>, bool) {
-    let ty = types::SMALL_STRONG.scaled(z);
-    let pad = PACKAGE_TAB_PAD * z;
-    let whole = ux::galley(paint, name, ty, ink, None);
-    let room = (rect.width() - 2.0 * pad).max(0.0);
-    let cut = whole.size().x > room;
-    let shown = if cut { ux::galley(paint, name, ty, ink, Some(room)) } else { whole };
-    let width = (shown.size().x + 2.0 * pad).max(PACKAGE_TAB_MIN * z).min(rect.width().max(0.0));
-    let tab = Rect::from_min_size(pos2(rect.left(), rect.top() - (PACKAGE_TAB_HEIGHT - 1.0) * z), vec2(width, PACKAGE_TAB_HEIGHT * z));
-    (tab, shown, cut)
 }
 
 /// How far a package's owning path is under its card.

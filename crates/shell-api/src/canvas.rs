@@ -962,8 +962,14 @@ pub fn model_rect(store: &Store, view: &View, overrides: &std::collections::BTre
 /// on it unless it has its own text colour too; an element of another scope (`elsewhere`) is
 /// dimmed.
 pub fn card_palette(p: &Palette, store: &Store, n: Obj, elsewhere: bool, plain: bool, z: f32) -> (Palette, f32) {
+    look_palette(p, look_of(store, n, node::STYLE), elsewhere, plain, z)
+}
+
+/// The palette a card in the `look` is drawn in, and its border's width at zoom `z`, as
+/// [`card_palette`] gives it for a node's: a card no node holds, as a temporary scene's, takes the
+/// default look.
+pub fn look_palette(p: &Palette, look: Look, elsewhere: bool, plain: bool, z: f32) -> (Palette, f32) {
     let dim = |c: ux::Colour| if elsewhere { c.gamma_multiply(FOREIGN_ALPHA) } else { c };
-    let look = look_of(store, n, node::STYLE);
     let ink: &Palette = match look.fill {
         Some(f) => ink_for(f),
         None => p,
@@ -981,6 +987,45 @@ pub fn card_palette(p: &Palette, store: &Store, n: Obj, elsewhere: bool, plain: 
         ..*p
     };
     (palette, look.width.map_or(1.0, |w| (w * z).max(1.0)))
+}
+
+/// A package's tab: its height, the room either side of its name and its least width (AR-113).
+pub const PACKAGE_TAB_HEIGHT: f32 = 22.0;
+pub const PACKAGE_TAB_PAD: f32 = 12.0;
+const PACKAGE_TAB_MIN: f32 = 56.0;
+/// The width of the empty tab of a package shown by its name alone, its name in the body (FigCraft
+/// P3 128110).
+pub const PACKAGE_TAB_EMPTY: f32 = 32.0;
+
+/// The tab over the top left of the package card at `rect` (AR-113): as wide as `name` and its
+/// padding, never narrower than [`PACKAGE_TAB_MIN`] nor wider than the card, with the name laid out to
+/// fit it (cut with an ellipsis where the card is narrower than the name), and whether it was cut.
+pub fn package_tab(paint: &egui::Painter, rect: Rect, name: &str, z: f32, ink: ux::Colour) -> (Rect, std::sync::Arc<egui::Galley>, bool) {
+    let ty = types::SMALL_STRONG.scaled(z);
+    let pad = PACKAGE_TAB_PAD * z;
+    let whole = ux::galley(paint, name, ty, ink, None);
+    let room = (rect.width() - 2.0 * pad).max(0.0);
+    let cut = whole.size().x > room;
+    let shown = if cut { ux::galley(paint, name, ty, ink, Some(room)) } else { whole };
+    let width = (shown.size().x + 2.0 * pad).max(PACKAGE_TAB_MIN * z).min(rect.width().max(0.0));
+    let tab = Rect::from_min_size(pos2(rect.left(), rect.top() - (PACKAGE_TAB_HEIGHT - 1.0) * z), vec2(width, PACKAGE_TAB_HEIGHT * z));
+    (tab, shown, cut)
+}
+
+/// A package's card at `rect` with its `tab` ([`package_tab`]) joined to it, as a folder's, in the
+/// card palette `p` with a border `border` wide, the tab's outline in `tab_edge`: the card's outline
+/// dashed for a package of another scope (`elsewhere`).
+pub fn package_frame(paint: &egui::Painter, p: &Palette, rect: Rect, tab: Rect, z: f32, border: f32, tab_edge: ux::Colour, elsewhere: bool) {
+    paint.rect_filled(tab, 5.0 * z, p.card);
+    paint.rect_stroke(tab, 5.0 * z, Stroke::new(border, tab_edge), egui::StrokeKind::Inside);
+    paint.rect_filled(rect, 6.0 * z, p.card);
+    if elsewhere {
+        dashed_rect(paint, rect, Stroke::new(border, p.card_edge), 4.0 * z, 3.0 * z);
+    } else {
+        paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), egui::StrokeKind::Inside);
+    }
+    // The tab joins the card: no border between them.
+    paint.rect_filled(Rect::from_min_max(pos2(tab.left() + border, rect.top() - z), pos2(tab.right() - border, rect.top() + border)), 0.0, p.card);
 }
 
 /// A card's name as a card at `rect` shows it below [`DETAIL_ZOOM`]: alone, in `ink`, in the
