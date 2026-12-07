@@ -103,8 +103,8 @@ const PREFS_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl eframe::App for DesktopApp {
     /// Once a frame: the folder pickers' answers, the native menu's chosen items, the shell's logic,
-    /// the folder pickers asked for while the window is hidden, then the housekeeping of the
-    /// running app.
+    /// the folder pickers asked for while the window is hidden, the housekeeping of the running
+    /// app, then a quit the shell confirmed, through the platform.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Before the shell's logic, which takes a pick's answer in this frame.
         self.pickers.answer();
@@ -139,6 +139,7 @@ impl eframe::App for DesktopApp {
                 }
             }
         }
+        quit_through_the_platform(ctx, self.shell.quit_confirmed(), craft_quit::quit);
     }
 
     /// Draws the shell, then shows the folder pickers it asked for, with the window as their parent:
@@ -148,8 +149,9 @@ impl eframe::App for DesktopApp {
         self.pickers.show(Some(frame));
     }
 
-    /// Before the window closes: the shell's own last steps, the preferences saved, Chat's programs
-    /// and the projects' servers shut down, and the person's agent access closed.
+    /// Before the window closes, or on macOS as the app terminates: the shell's own last steps, the
+    /// preferences saved, Chat's programs and the projects' servers shut down, and the person's
+    /// agent access closed.
     fn on_exit(&mut self) {
         self.shell.before_exit();
         if let Err(e) = prefs::save(&self.settings, &prefs::capture(&self.shell)) {
@@ -160,6 +162,17 @@ impl eframe::App for DesktopApp {
         self.projects.shutdown();
         // The person's own access closes with the window: its token is revoked and its file removed.
         self._control = None;
+    }
+}
+
+/// Ends a quit the shell confirmed through the platform, on the close request its `Close` brings:
+/// on macOS closing the window crashes a Touch Bar Mac, so `quit` (`craft_quit::quit`) asks AppKit
+/// to terminate and the window holds the close until the process ends; eframe runs `on_exit` as
+/// AppKit terminates. Elsewhere `quit` returns `false` and the window closes. Last in the frame,
+/// after everything that can confirm the quit in it.
+fn quit_through_the_platform(ctx: &egui::Context, confirmed: bool, quit: impl FnOnce() -> bool) {
+    if confirmed && ctx.input(|i| i.viewport().close_requested()) && quit() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     }
 }
 
@@ -470,6 +483,64 @@ mod tests {
             "a hidden window's picks shown before the shell asks"
         );
         assert!(at("self.shell.ui(ui);") < at("self.pickers.show(Some(frame));"), "picks shown before the shell has drawn");
+    }
+
+    /// A quit the shell confirmed goes through the platform as the window's last step in a frame,
+    /// after everything that can confirm it in that frame; and the shell never reaches the
+    /// platform's quit: craft-quit is not among its dependencies, so it can only ask for a close.
+    #[test]
+    fn the_window_quits_through_the_platform_last_in_its_frame_and_the_shell_never_does() {
+        let source = include_str!("lib.rs");
+        let logic = source
+            .split("impl eframe::App for DesktopApp")
+            .nth(1)
+            .and_then(|s| s.split("fn logic(").nth(1))
+            .and_then(|s| s.split("\n    }\n").next())
+            .unwrap_or_default();
+        let last = logic.lines().map(str::trim).rfind(|l| !l.is_empty() && !l.starts_with("//"));
+        assert_eq!(last, Some("quit_through_the_platform(ctx, self.shell.quit_confirmed(), craft_quit::quit);"));
+        let shell = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ui-egui/Cargo.toml")).unwrap();
+        assert!(!shell.contains("craft-quit"), "only the window quits through the platform");
+    }
+
+    /// Quit with nothing unsaved: the shell confirms it and asks the window to close, and on the
+    /// next frame, with the close request that brings, the quit goes to the platform once. Where the
+    /// platform takes it (macOS), the window holds the close and stays open until the process ends;
+    /// where it does not, nothing holds the close and the window closes. A close request with no
+    /// quit confirmed never reaches the platform.
+    #[test]
+    fn a_confirmed_quit_closes_the_window_through_the_platform_on_the_next_frame() {
+        // A frame's input after the window was asked to close, as eframe gives it after a `Close`.
+        let closing = || {
+            let mut input = egui::RawInput::default();
+            input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+            input
+        };
+        for takes_it in [true, false] {
+            let mut shell = Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
+            let ctx = egui::Context::default();
+            let asked = std::cell::Cell::new(0);
+            // One frame of the window's logic, the shell's then the platform's quit: the root's commands.
+            let frame = |shell: &mut Shell, input: egui::RawInput| {
+                let mut output = ctx.run_ui(input, |ui| {
+                    shell.logic(ui.ctx());
+                    quit_through_the_platform(ui.ctx(), shell.quit_confirmed(), || {
+                        asked.set(asked.get() + 1);
+                        takes_it
+                    });
+                });
+                output.textures_delta.clear();
+                output.viewport_output.remove(&egui::ViewportId::ROOT).map(|v| v.commands).unwrap_or_default()
+            };
+            shell.request_quit();
+            let first = frame(&mut shell, egui::RawInput::default());
+            assert!(first.contains(&egui::ViewportCommand::Close) && asked.get() == 0, "{first:?}");
+            let next = frame(&mut shell, closing());
+            assert_eq!((next.contains(&egui::ViewportCommand::CancelClose), asked.get()), (takes_it, 1), "{next:?}");
+        }
+        let mut output = egui::Context::default()
+            .run_ui(closing(), |ui| quit_through_the_platform(ui.ctx(), false, || panic!("a quit not confirmed reached the platform")));
+        output.textures_delta.clear();
     }
 
     /// The agent's way into a shell with an open project: each tool call answered at once by the
