@@ -160,10 +160,11 @@ fn start(shell: &Shell, dialog: &mut Dialog) {
     }
 }
 
-/// Whether Change… acts: the host has a folder picker, no creation runs (`creating`) and no folder
-/// pick waits, its own included, nor an opening for the hold, which a pick would turn away (AR-737).
+/// Whether Change… acts: the host has a folder picker, no creation runs (`creating`) and no opening
+/// waits for the hold, which a pick would turn away (AR-737). A folder pick waiting, its own
+/// included, leaves it on: Change… asks anew in its place (AR-760).
 pub(crate) fn can_change(shell: &Shell, creating: bool) -> bool {
-    shell.services.pick_folder.is_some() && !creating && shell.picking.is_none() && !shell.open_waits()
+    shell.services.pick_folder.is_some() && !creating && !shell.open_waits()
 }
 
 /// Change…: asks the host's folder picker for the project's folder; [`take_location`] takes the
