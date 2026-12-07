@@ -617,6 +617,8 @@ str		Show the whole package's effective contents, read only	Afficher le contenu 
 str		Back to the authored diagram	Revenir au diagramme créé
 str		Effective contents · Whole package · Read only	Contenu effectif · Paquetage entier · Lecture seule
 str		Includes available elements not placed on {diagram}	Inclut les éléments disponibles qui ne sont pas placés sur {diagram}
+str		Version of {date} · Read only · Sources stay in this version.	Version du {date} · Lecture seule · Les sources restent dans cette version.
+str		An earlier version · Read only · Sources stay in this version.	Une version antérieure · Lecture seule · Les sources restent dans cette version.
 str		Effective contents are read only; nothing was changed.	Le contenu effectif est en lecture seule ; rien n’a été modifié.
 str		Undid {step}: {path}	Étape annulée : {step}, {path}
 str		Undid {step}	Étape annulée : {step}
@@ -642,8 +644,11 @@ str		Select a result to see its sources.	Sélectionnez un résultat pour voir se
 str		Sources · {n}	Sources · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Ouvrir la source modifiable
+str		Open read-only source	Ouvrir la source en lecture seule
 str		Return to Effective contents · {diagram}	Revenir au contenu effectif · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Modification de la source créée. {diagram} reste ouvert dans le contenu effectif.
+str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version du {date} · Lecture seule · {diagram} reste ouvert dans le contenu effectif.
+str		An earlier version · Read only · {diagram} remains open in Effective contents.	Une version antérieure · Lecture seule · {diagram} reste ouvert dans le contenu effectif.
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Choisir le diagramme source
 str		No suitable diagram is already open.	Aucun diagramme adapté n’est déjà ouvert.

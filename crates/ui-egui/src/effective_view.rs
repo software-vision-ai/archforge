@@ -52,6 +52,11 @@
 //! nothing and takes no focus. Neither entering nor leaving makes an undo step or changes the
 //! revision: the selection moves by `view.select`.
 //!
+//! While a version shows, the band says which, that it is read only and that its sources stay in it,
+//! in the scope sentence's place (399-J, FigCraft E10). Its tabs and what they keep are the
+//! version's own, set aside apart from current work's and dropped with the version on leaving it,
+//! and the notation keys its results by the version's commit, never by its session's history.
+//!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
 use archforge_mof::{Obj, Op, Uuid};
@@ -735,9 +740,10 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
 /// contents as `reading` reads them: what shows, over the owning `path` when a result published
-/// it, as one status; the scope sentence, `d` named in it; then how far the result is verified
-/// ([`verified`]), with the first of what it leaves unsettled and how many more there are, as
-/// another. Gives how much room it takes at the canvas's top.
+/// it, as one status; the scope sentence, `d` named in it, or which version shows, which the status
+/// says too (399-J); then how far the result is verified ([`verified`]), with the first of what it
+/// leaves unsettled and how many more there are, as another. Gives how much room it takes at the
+/// canvas's top.
 fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&str>, right: f32) -> f32 {
     let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
     if width <= 24.0 {
@@ -745,7 +751,7 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     }
     let name = shell.session.as_ref().map(|s| crate::diagrams::diagram_name(s.doc(), d)).unwrap_or_default();
     let heading = tr("Effective contents · Whole package · Read only");
-    let scope = fmt(&tr("Includes available elements not placed on {diagram}"), &[("diagram", &name)]);
+    let (scope_id, scope) = under_path(shell, &name);
     let (checked, ink) = verified(reading, p);
     let (unsettled, total) = match reading {
         Standing::Published { verification: Verification { unsettled, unsettled_total, .. }, .. } => (unsettled.as_slice(), *unsettled_total),
@@ -769,9 +775,12 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     paint.rect_stroke(band, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     let status = Rect::from_min_size(at + vec2(12.0, 10.0), vec2(width - 24.0, status_h));
     let scope_at = pos2(status.left(), status.bottom() + 6.0);
-    let said = path.map_or_else(|| heading.clone(), |path| format!("{heading} · {path}"));
+    let mut said = path.map_or_else(|| heading.clone(), |path| format!("{heading} · {path}"));
+    if shell.viewing().is_some() {
+        said = format!("{said} · {scope}");
+    }
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.effective.status", status, &said);
-    widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.effective.scope", "text", Rect::from_min_size(scope_at, scope_g.size()));
+    widgets::record_visible(ui, &mut shell.registry, scope_id, "text", Rect::from_min_size(scope_at, scope_g.size()));
     let heading_h = heading_g.size().y;
     paint.galley(status.min, heading_g, p.text.into());
     if let Some(g) = path_g {
@@ -795,4 +804,17 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
         y += 4.0 + h;
     }
     band.bottom() - r.top()
+}
+
+/// What the band says under the path, with the id it is recorded by: while a version shows, which
+/// one, by the date the version chip names it with, that it is read only and that the sources the
+/// result lists stay in it (399-J, FigCraft E10), on its own line so the heading keeps its width;
+/// otherwise the scope sentence, `diagram` named in it.
+fn under_path(shell: &Shell, diagram: &str) -> (&'static str, String) {
+    const REVISION: &str = "workspace.canvas.effective.revision";
+    match (shell.viewing(), crate::version_chip::shown(shell)) {
+        (None, _) => ("workspace.canvas.effective.scope", fmt(&tr("Includes available elements not placed on {diagram}"), &[("diagram", diagram)])),
+        (Some(_), Some(date)) => (REVISION, fmt(&tr("Version of {date} · Read only · Sources stay in this version."), &[("date", date)])),
+        (Some(_), None) => (REVISION, tr("An earlier version · Read only · Sources stay in this version.")),
+    }
 }

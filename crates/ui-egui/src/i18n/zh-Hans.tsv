@@ -617,6 +617,8 @@ str		Show the whole package's effective contents, read only	以只读方式显�
 str		Back to the authored diagram	返回所创作的图
 str		Effective contents · Whole package · Read only	有效内容 · 整个包 · 只读
 str		Includes available elements not placed on {diagram}	包括未放置在 {diagram} 上的可用元素
+str		Version of {date} · Read only · Sources stay in this version.	{date} 的版本 · 只读 · 来源保留在此版本中。
+str		An earlier version · Read only · Sources stay in this version.	较早的版本 · 只读 · 来源保留在此版本中。
 str		Effective contents are read only; nothing was changed.	有效内容为只读；未做任何更改。
 str		Undid {step}: {path}	已撤销 {step}：{path}
 str		Undid {step}	已撤销 {step}
@@ -642,8 +644,11 @@ str		Select a result to see its sources.	选择一个结果以查看其来源。
 str		Sources · {n}	来源 · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	打开可编辑的来源
+str		Open read-only source	打开只读的来源
 str		Return to Effective contents · {diagram}	返回有效内容 · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	正在编辑所创作的来源。{diagram} 仍在有效内容中打开。
+str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} 的版本 · 只读 · {diagram} 仍在有效内容中打开。
+str		An earlier version · Read only · {diagram} remains open in Effective contents.	较早的版本 · 只读 · {diagram} 仍在有效内容中打开。
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	选择来源图
 str		No suitable diagram is already open.	没有合适的图已打开。
