@@ -144,7 +144,7 @@ pub static ACTIONS: &[Action] = &[
     Action {
         id: "home.pin-folder",
         label: |_| tr("Pin a folder"),
-        available: |s| s.services.pick_folder.is_some() && s.picking.is_none() && !s.open_waits() && s.state.pinned.len() < crate::state::MAX_PINNED,
+        available: |s| s.services.pick_folder.is_some() && !s.open_waits() && s.state.pinned.len() < crate::state::MAX_PINNED,
         run: Shell::pin_from_picker,
         keys: None,
         search: Some(InSearch { icon: |_| &icons::PLUS, label: None }),
@@ -592,7 +592,7 @@ pub(crate) mod tests {
             ("a question open", |s| s.ask = Some(question()), &BEHIND_A_DIALOG),
             ("a panel's dialog", |s| crate::diagrams::open_new_of(s, None), &BEHIND_A_DIALOG),
             ("an opening under way", |s| s.opening = Some(channel().1), &[OPEN]),
-            ("a folder pick under way", |s| s.ask_pick(crate::Pick::Pin, || channel().1), &[NEW, OPEN, PIN]),
+            ("a folder pick under way", |s| s.ask_pick(crate::Pick::Pin, || channel().1), &[NEW]),
             (
                 "an opening waiting for the hold",
                 |s| s.begin_hold().map(|()| s.open_path(Path::new("/tmp/Later.archforge"))).unwrap(),

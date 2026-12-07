@@ -378,7 +378,7 @@ fn a_change_pick_belongs_to_its_dialog_and_holds_create_until_it_is_answered() {
         h.run();
         let (change, create) = (centre_of(&h, "new-project.location.change"), centre_of(&h, "new-project.create"));
         press(&mut h, change);
-        assert!(!crate::new_project::can_change(h.state(), false), "{theme:?}: Change… is off while its pick waits");
+        assert!(crate::new_project::can_change(h.state(), false), "{theme:?}: Change… stays on while its pick waits (AR-760)");
         press(&mut h, create);
         assert!(host.asked.lock().unwrap().is_empty(), "{theme:?}: Create project waits for the pick");
         waiting.lock().unwrap().pop().expect("a pick was asked for").send(Picked::Folder(acme())).unwrap();
@@ -4137,6 +4137,56 @@ fn pick_taken(h: &Harness<'static, Shell>, host: &SavingHost, pick: crate::Pick)
         crate::Pick::Open => host.opens.lock().unwrap().iter().any(|(p, _)| p == picked),
         crate::Pick::Pin => h.state().state.pinned.iter().any(|p| p == picked),
         crate::Pick::Location => h.state().new_project.as_ref().and_then(|d| d.folder.as_deref()) == Some(picked),
+    }
+}
+
+/// A folder pick whose picker never answers (none appeared, or it was lost) keeps nothing off for
+/// good: Open project and Pin a folder stay on while it waits, and Change… while its own does.
+/// Choosing the command again lets the old pick go, withdrawn from the host once, and asks anew;
+/// the new pick's answer is taken, and the old one's opens, pins or changes nothing (AR-760).
+#[test]
+fn a_folder_pick_that_never_answers_keeps_its_command_on_and_asking_again_takes_its_place() {
+    for pick in PICKS {
+        let (mut h, host) = saving_harness(Some(commerce()), None);
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<std::sync::mpsc::Sender<Picked>>::new()));
+        let (project, folder) = (asked.clone(), asked.clone());
+        h.state_mut().services.pick_project = Some(std::sync::Arc::new(move |_| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            project.lock().unwrap().push(tx);
+            rx
+        }));
+        h.state_mut().services.pick_folder = Some(std::sync::Arc::new(move |_: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            folder.lock().unwrap().push(tx);
+            rx
+        }));
+        let never = pick_waiting(&mut h, pick);
+        let withdrawn = count_withdrawals(&mut h);
+        h.run_steps(4);
+        match pick {
+            crate::Pick::Location => assert!(crate::new_project::can_change(h.state(), false), "{pick:?}: Change… is off"),
+            _ => {
+                assert!(crate::actions::available(h.state(), crate::actions::OPEN), "{pick:?}: Open project is off");
+                assert!(crate::actions::available(h.state(), "home.pin-folder"), "{pick:?}: Pin a folder is off");
+            }
+        }
+        match pick {
+            crate::Pick::Open => crate::actions::run(h.state_mut(), crate::actions::OPEN),
+            crate::Pick::Pin => crate::actions::run(h.state_mut(), "home.pin-folder"),
+            crate::Pick::Location => {
+                let change = centre_of(&h, "new-project.location.change");
+                press(&mut h, change);
+            }
+        }
+        h.run_steps(2);
+        assert_eq!(withdrawn.load(std::sync::atomic::Ordering::SeqCst), 1, "{pick:?}: the old pick is withdrawn from the host once");
+        assert!(never.send(Picked::Folder(PICKED.into())).is_err(), "{pick:?}: the old pick is let go");
+        let again = asked.lock().unwrap().pop().expect("a pick asked anew");
+        h.run_steps(3);
+        assert!(!pick_taken(&h, &host, pick), "{pick:?}: taken before the new pick answered");
+        again.send(Picked::Folder(PICKED.into())).unwrap();
+        h.run_steps(3);
+        assert!(pick_taken(&h, &host, pick), "{pick:?}: the new pick's answer is not taken");
     }
 }
 
@@ -16727,12 +16777,11 @@ fn painted_over(h: &Harness<'static, Shell>, id: &str) -> Vec<(egui::Color32, eg
     out
 }
 
-/// A folder pick is answered on a later frame (AR-737): until the answer is in, New project, Open
-/// and Pin a folder are off, a recent project opens nothing and Home's ways to open one look off, a second pick is refused without
-/// asking the host again, and the
-/// window looks again for the answer. A picker that says it could not appear is said on Home until
-/// a pick chooses a folder, one that answers nothing is asked why, and a host gone without
-/// answering counts as a cancel, without that question.
+/// A folder pick is answered on a later frame (AR-737): until the answer is in, New project is off,
+/// a recent project opens nothing and looks off, Open and Pin a folder stay on and a second pick
+/// takes the first one's place (AR-760), and the window looks again for the answer. A picker that
+/// says it could not appear is said on Home until a pick chooses a folder, one that answers nothing
+/// is asked why, and a host gone without answering counts as a cancel, without that question.
 #[test]
 fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
     type Waiting = std::sync::Arc<std::sync::Mutex<Vec<std::sync::mpsc::Sender<Picked>>>>;
@@ -16776,7 +16825,7 @@ fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
         };
         let at = rect_of(&h, "home.pin-folder").center();
         click(&mut h, at);
-        assert!(!crate::actions::available(h.state(), "home.pin-folder") && !h.state().can_open_project(), "{theme:?}: both pickers off");
+        assert!(crate::actions::available(h.state(), "home.pin-folder") && h.state().can_open_project(), "{theme:?}: both pickers stay on");
         // New project's handler waits too, however it is reached: its dialog would stand over the pick.
         crate::new_project::open(h.state_mut());
         assert!(h.state().new_project.is_none(), "{theme:?}: no dialog over the pick");
@@ -16788,8 +16837,9 @@ fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
         let row = rect_of(&h, "home.recent.0").center();
         click(&mut h, row);
         assert!(!h.state().is_opening(), "{theme:?}: a recent project opens nothing while the pick waits");
-        // Home's ways to open a project look off meanwhile, a recent card in the gallery too (AR-749).
-        assert!(HOME_OPENINGS.iter().all(|id| !points(&mut h, id)), "{theme:?}: Home's openings off while the pick waits");
+        // A recent project looks off meanwhile, its card in the gallery too (AR-749); Home's ways to
+        // Open and Pin stay on (AR-760).
+        assert!(HOME_OPENINGS[1..].iter().all(|id| points(&mut h, id)), "{theme:?}: Open and Pin stay on while the pick waits");
         let p = crate::ux::palette(theme.is_dark());
         assert!(
             !points(&mut h, "home.recent.0") && !painted_over(&h, "home.recent.0").iter().any(|(fill, _)| *fill == egui::Color32::from(p.surface)),
@@ -16805,10 +16855,10 @@ fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
         h.state_mut().state.recent_view = crate::state::RecentView::List;
         h.run();
         h.state_mut().pin_from_picker();
-        h.state_mut().open_from_picker();
         h.run();
-        assert_eq!(waiting.lock().unwrap().len(), 1, "{theme:?}: a second pick is refused");
-        assert!(!h.state().is_opening(), "{theme:?}: and Open asks no picker");
+        let first = waiting.lock().unwrap().remove(0);
+        assert!(first.send(Picked::Folder("/Users/robin/Elsewhere".into())).is_err(), "{theme:?}: a second pick lets the first go");
+        assert_eq!(waiting.lock().unwrap().len(), 1, "{theme:?}: and asks the host anew");
         h.step();
         assert!(h.ctx.has_requested_repaint(), "{theme:?}: the window looks again for the answer");
         answer(&mut h, Some(Picked::Unavailable("no folder picker here".into())));
@@ -16880,138 +16930,132 @@ fn pick_waits_harness(
     (h, host, asked, opens)
 }
 
-/// The More menus of a recent project and of a pinned folder keep the row the arrow keys reached
-/// when a folder pick ending brings their opening back above it: Enter removes or unpins, as the
-/// row reached says, and opens nothing. An opening reached that a pick starting takes away runs
-/// nothing in its place, an arrow with Enter in the frame the opening comes back runs nothing
-/// unseen, a click stays on the row pressed when the opening takes its place before the release or
-/// on the press's frame, and a screen reader's click runs the row it names and nothing once that
-/// row is gone (AR-749).
+/// A recent project's More menu keeps the row the arrow keys reached when a folder pick ending
+/// brings its opening back above it: Enter removes, as the row reached says, and opens nothing. An
+/// opening reached that a pick starting takes away runs nothing in its place, an arrow with Enter
+/// in the frame the opening comes back runs nothing unseen, a click stays on the row pressed when
+/// the opening takes its place before the release or on the press's frame, and a screen reader's
+/// click runs the row it names and nothing once that row is gone (AR-749). A pinned folder's
+/// opening stays while a pick waits, as Open does (AR-760).
 #[test]
 fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        for (menu, id) in [(crate::home::RECENT.at(0), "home.recent.0.menu"), (crate::home::PINNED.at(0), "home.pinned.0.menu")] {
+        let (menu, id) = (crate::home::RECENT.at(0), "home.recent.0.menu");
+        let (mut h, host, waits, opens) = pick_waits_harness(theme);
+        h.state_mut().pin_from_picker();
+        h.run();
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        let rows = |h: &Harness<'static, Shell>| ids(h).into_iter().filter(|i| i.starts_with(&format!("{id}."))).count();
+        assert_eq!(rows(&h), 1, "{theme:?}: {id} offers no opening while the pick waits");
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        // The pick ends with a cancel, taken on the frame that reads Enter.
+        drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
+        press_now(&mut h, egui::Key::Enter);
+        let s = h.state();
+        let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(opened, (false, 0, 0), "{theme:?}: {id}: Enter opened nothing");
+        let left = (s.state.recent.len(), s.state.pinned.len());
+        assert_eq!(left, (0, 1), "{theme:?}: {id}: the row reached ran");
+        // The row reached, then the pick ends and Up with Enter come in that frame: Up reaches
+        // the opening, not yet seen, so Enter waits for it to be drawn.
+        let (mut h, host, waits, opens) = pick_waits_harness(theme);
+        h.state_mut().pin_from_picker();
+        h.run();
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
+        let press = |key, pressed| egui::Event::Key { key, pressed, repeat: false, modifiers: egui::Modifiers::NONE, physical_key: None };
+        h.input_mut().events.extend([press(egui::Key::ArrowUp, true), press(egui::Key::ArrowUp, false), press(egui::Key::Enter, true)]);
+        h.step();
+        h.run();
+        let s = h.state();
+        let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: Enter ran no row unseen");
+        assert_eq!(rows(&h), 2, "{theme:?}: {id}: the menu stays, its opening drawn");
+        // Nothing reached, then the pick ends and Down with Enter come in that frame: Enter
+        // picks nothing, as no row was reached before the arrow.
+        let (mut h, host, waits, opens) = pick_waits_harness(theme);
+        h.state_mut().pin_from_picker();
+        h.run();
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
+        h.input_mut().events.extend([press(egui::Key::ArrowDown, true), press(egui::Key::ArrowDown, false), press(egui::Key::Enter, true)]);
+        h.step();
+        h.run();
+        let s = h.state();
+        let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(
+            (opened, s.state.recent.len(), s.state.pinned.len()),
+            ((false, 0, 0), 1, 1),
+            "{theme:?}: {id}: Enter with nothing reached ran nothing"
+        );
+        // The opening reached, then a pick starts: Enter runs nothing in its place.
+        let (mut h, host, _waits, opens) = pick_waits_harness(theme);
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        assert_eq!(rows(&h), 2, "{theme:?}: {id} offers its opening");
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        h.state_mut().pin_from_picker();
+        press_now(&mut h, egui::Key::Enter);
+        let s = h.state();
+        let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: nothing ran");
+        // A press on the row, then the pick ends and the opening takes the row's place before
+        // the release, or on the press's own frame: the click stays the row's, never handed to
+        // the opening.
+        for same_frame in [false, true] {
             let (mut h, host, waits, opens) = pick_waits_harness(theme);
             h.state_mut().pin_from_picker();
             h.run();
             h.state_mut().panels.menu = Some(menu);
             h.run();
-            let rows = |h: &Harness<'static, Shell>| ids(h).into_iter().filter(|i| i.starts_with(&format!("{id}."))).count();
-            assert_eq!(rows(&h), 1, "{theme:?}: {id} offers no opening while the pick waits");
-            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-            // The pick ends with a cancel, taken on the frame that reads Enter.
-            drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
-            press_now(&mut h, egui::Key::Enter);
-            let s = h.state();
-            let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!(opened, (false, 0, 0), "{theme:?}: {id}: Enter opened nothing");
-            let left = (s.state.recent.len(), s.state.pinned.len());
-            assert_eq!(left, if menu == crate::home::RECENT.at(0) { (0, 1) } else { (1, 0) }, "{theme:?}: {id}: the row reached ran");
-            // The row reached, then the pick ends and Up with Enter come in that frame: Up reaches
-            // the opening, not yet seen, so Enter waits for it to be drawn.
-            let (mut h, host, waits, opens) = pick_waits_harness(theme);
-            h.state_mut().pin_from_picker();
+            let at = rect_of(&h, &format!("{id}.0")).center();
+            h.event(egui::Event::PointerMoved(at));
             h.run();
-            h.state_mut().panels.menu = Some(menu);
-            h.run();
-            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-            drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
-            let press = |key, pressed| egui::Event::Key { key, pressed, repeat: false, modifiers: egui::Modifiers::NONE, physical_key: None };
-            h.input_mut().events.extend([press(egui::Key::ArrowUp, true), press(egui::Key::ArrowUp, false), press(egui::Key::Enter, true)]);
-            h.step();
-            h.run();
-            let s = h.state();
-            let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: Enter ran no row unseen");
-            assert_eq!(rows(&h), 2, "{theme:?}: {id}: the menu stays, its opening drawn");
-            // Nothing reached, then the pick ends and Down with Enter come in that frame: Enter
-            // picks nothing, as no row was reached before the arrow.
-            let (mut h, host, waits, opens) = pick_waits_harness(theme);
-            h.state_mut().pin_from_picker();
-            h.run();
-            h.state_mut().panels.menu = Some(menu);
-            h.run();
-            drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
-            h.input_mut().events.extend([press(egui::Key::ArrowDown, true), press(egui::Key::ArrowDown, false), press(egui::Key::Enter, true)]);
-            h.step();
-            h.run();
-            let s = h.state();
-            let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!(
-                (opened, s.state.recent.len(), s.state.pinned.len()),
-                ((false, 0, 0), 1, 1),
-                "{theme:?}: {id}: Enter with nothing reached ran nothing"
-            );
-            // The opening reached, then a pick starts: Enter runs nothing in its place.
-            let (mut h, host, _waits, opens) = pick_waits_harness(theme);
-            h.state_mut().panels.menu = Some(menu);
-            h.run();
-            assert_eq!(rows(&h), 2, "{theme:?}: {id} offers its opening");
-            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-            h.state_mut().pin_from_picker();
-            press_now(&mut h, egui::Key::Enter);
-            let s = h.state();
-            let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: nothing ran");
-            // A press on the row, then the pick ends and the opening takes the row's place before
-            // the release, or on the press's own frame: the click stays the row's, never handed to
-            // the opening.
-            for same_frame in [false, true] {
-                let (mut h, host, waits, opens) = pick_waits_harness(theme);
-                h.state_mut().pin_from_picker();
-                h.run();
-                h.state_mut().panels.menu = Some(menu);
-                h.run();
-                let at = rect_of(&h, &format!("{id}.0")).center();
-                h.event(egui::Event::PointerMoved(at));
-                h.run();
-                let button =
-                    |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-                if same_frame {
-                    drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
-                }
-                h.input_mut().events.push(button(true));
-                h.step();
-                if !same_frame {
-                    drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
-                }
-                h.input_mut().events.push(button(false));
-                h.step();
-                h.run();
-                let s = h.state();
-                let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-                assert_eq!(opened, (false, 0, 0), "{theme:?}: {id}, same frame {same_frame}: the release opened nothing");
-                let left = (s.state.recent.len(), s.state.pinned.len());
-                assert_eq!(
-                    left,
-                    if menu == crate::home::RECENT.at(0) { (0, 1) } else { (1, 0) },
-                    "{theme:?}: {id}, same frame {same_frame}: the row pressed ran"
-                );
+            let button =
+                |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            if same_frame {
+                drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
             }
-            // A screen reader's click has no press to match, and runs its row.
-            let (mut h, ..) = pick_waits_harness(theme);
-            h.state_mut().panels.menu = Some(menu);
+            h.input_mut().events.push(button(true));
+            h.step();
+            if !same_frame {
+                drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
+            }
+            h.input_mut().events.push(button(false));
+            h.step();
             h.run();
-            let (opening, other) =
-                if menu == crate::home::RECENT.at(0) { ("Open", "Remove from recent projects") } else { ("Open a project here", "Unpin") };
-            reader_click(&mut h, archforge_shell_api::panels::menu_row_id(id, (other, ""), 0));
-            let left = (h.state().state.recent.len(), h.state().state.pinned.len());
-            assert_eq!(left, if menu == crate::home::RECENT.at(0) { (0, 1) } else { (1, 0) }, "{theme:?}: {id}: a screen reader's click ran its row");
-            // A screen reader's click on the opening as a pick starts and takes it away runs
-            // nothing in its place.
-            let (mut h, host, _waits, opens) = pick_waits_harness(theme);
-            h.state_mut().panels.menu = Some(menu);
-            h.run();
-            h.state_mut().pin_from_picker();
-            reader_click(&mut h, archforge_shell_api::panels::menu_row_id(id, (opening, ""), 0));
             let s = h.state();
             let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
-            assert_eq!(
-                (opened, s.state.recent.len(), s.state.pinned.len()),
-                ((false, 0, 0), 1, 1),
-                "{theme:?}: {id}: the click on a row gone ran nothing"
-            );
+            assert_eq!(opened, (false, 0, 0), "{theme:?}: {id}, same frame {same_frame}: the release opened nothing");
+            let left = (s.state.recent.len(), s.state.pinned.len());
+            assert_eq!(left, (0, 1), "{theme:?}: {id}, same frame {same_frame}: the row pressed ran");
         }
+        // A screen reader's click has no press to match, and runs its row.
+        let (mut h, ..) = pick_waits_harness(theme);
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        let (opening, other) = ("Open", "Remove from recent projects");
+        reader_click(&mut h, archforge_shell_api::panels::menu_row_id(id, (other, ""), 0));
+        let left = (h.state().state.recent.len(), h.state().state.pinned.len());
+        assert_eq!(left, (0, 1), "{theme:?}: {id}: a screen reader's click ran its row");
+        // A screen reader's click on the opening as a pick starts and takes it away runs
+        // nothing in its place.
+        let (mut h, host, _waits, opens) = pick_waits_harness(theme);
+        h.state_mut().panels.menu = Some(menu);
+        h.run();
+        h.state_mut().pin_from_picker();
+        reader_click(&mut h, archforge_shell_api::panels::menu_row_id(id, (opening, ""), 0));
+        let s = h.state();
+        let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(
+            (opened, s.state.recent.len(), s.state.pinned.len()),
+            ((false, 0, 0), 1, 1),
+            "{theme:?}: {id}: the click on a row gone ran nothing"
+        );
     }
 }
 
@@ -17305,23 +17349,22 @@ fn press_now(h: &mut Harness<'static, Shell>, key: egui::Key) {
 #[test]
 fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, host, waits, _) = pick_waits_harness(theme);
+        let (mut h, host, waits, opens) = pick_waits_harness(theme);
         // The list's first heading and its first row, as drawn.
         let first = |h: &Harness<'static, Shell>| {
             let texts = painted(h);
             let at = texts.iter().position(|t| ["PROJECTS", "PINNED FOLDERS", "ACTIONS"].contains(&t.as_str()))?;
             texts.get(at..at + 2).map(<[String]>::to_vec)
         };
-        // While a pick waits, the list starts with the appearance switch.
+        // While a pick waits, the list starts with the pinned folder, which opens as Open does (AR-760).
         h.state_mut().pin_from_picker();
         h.run();
         crate::home_search::open_with(h.state_mut(), "");
         h.run();
-        let switch = if theme.is_dark() { "Switch to the light appearance" } else { "Switch to the dark appearance" };
-        assert_eq!(first(&h), Some(vec!["ACTIONS".to_string(), switch.to_string()]), "{theme:?}");
+        assert_eq!(first(&h), Some(vec!["PINNED FOLDERS".to_string(), "Models".to_string()]), "{theme:?}");
         drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
         press_now(&mut h, egui::Key::Enter);
-        assert_ne!(h.state().state.theme, theme, "{theme:?}: the appearance switch shown ran");
+        assert_eq!(opens.load(std::sync::atomic::Ordering::SeqCst), 1, "{theme:?}: the pinned folder shown ran");
         assert!(!h.state().is_opening() && host.opens.lock().unwrap().is_empty(), "{theme:?}: Library did not open");
         // Library shown first, then a pick starts: Enter runs nothing in its place.
         crate::home_search::open_with(h.state_mut(), "");
@@ -17330,7 +17373,7 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         let shown = h.state().state.theme;
         h.state_mut().pin_from_picker();
         press_now(&mut h, egui::Key::Enter);
-        assert_eq!(h.state().state.theme, shown, "{theme:?}: the row now first did not run");
+        assert_eq!(opens.load(std::sync::atomic::Ordering::SeqCst), 1, "{theme:?}: the row now first did not run");
         assert!(!h.state().is_opening() && h.state().home_search.open, "{theme:?}: nothing opened, and the list stays");
         assert_eq!(waits.lock().unwrap().len(), 1, "{theme:?}: the pick still waits");
         // What is typed is listed on its own frame, so Enter on the next runs its first row.
@@ -17352,7 +17395,7 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
         press_now(&mut h, egui::Key::ArrowDown);
         press_now(&mut h, egui::Key::Enter);
-        assert_eq!(h.state().state.recent_view, crate::state::RecentView::Gallery, "{theme:?}: the action after the switch ran");
+        assert!(h.state().new_project.is_some(), "{theme:?}: New project, after the pinned folder, ran");
         let opened = (h.state().is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(opened, (false, 0, 0), "{theme:?}: no project or pinned folder ran");
         // Down and Enter in one frame run the row after the one in sight.
@@ -17382,9 +17425,9 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         assert_eq!(opened, (false, 0, 0), "{theme:?}: Library, not yet seen, did not open");
         let after = (h.state().state.theme, h.state().state.recent_view, h.state().state.recent_sort);
         assert!(after == before && h.state().home_search.open, "{theme:?}: nothing ran, and the list stays");
-        // A press on the switch, then the pick ends and Library takes its row before the release:
-        // the click stays the switch's. A screen reader's click runs the row it names.
-        let (mut h, host, waits, _) = pick_waits_harness(theme);
+        // A press on the pinned folder, then the pick ends and Library takes its row before the
+        // release: the click stays the pinned folder's. A screen reader's click runs the row it names.
+        let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
         crate::home_search::open_with(h.state_mut(), "");
@@ -17399,7 +17442,7 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         h.step();
         h.run();
         assert!(!h.state().is_opening() && host.opens.lock().unwrap().is_empty(), "{theme:?}: Library did not open");
-        assert_ne!(h.state().state.theme, theme, "{theme:?}: the switch pressed ran");
+        assert_eq!(opens.load(std::sync::atomic::Ordering::SeqCst), 1, "{theme:?}: the pinned folder pressed ran");
         crate::home_search::open_with(h.state_mut(), "");
         h.run();
         reader_click(&mut h, crate::home_search::project_row_id("home.header.search", std::path::Path::new("/tmp/Library.archforge")));

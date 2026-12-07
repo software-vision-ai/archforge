@@ -1786,10 +1786,13 @@ impl Shell {
         self.ask_pick(Pick::Pin, || pick(&crate::i18n::tr("Pin a folder")));
     }
 
-    /// Asks the host's folder picker through `ask` for `pick`'s folder, unless a pick waits (one at a
-    /// time) or an opening waits for the hold, which a pick would turn away. `logic` takes the answer.
+    /// Asks the host's folder picker through `ask` for `pick`'s folder, unless an opening waits for
+    /// the hold, which a pick would turn away. One pick at a time: a pick waiting is let go of
+    /// first, so its answer, if it ever comes, does nothing, and asking again is the way past a
+    /// picker that never answers (AR-760). `logic` takes the answer.
     pub(crate) fn ask_pick(&mut self, pick: Pick, ask: impl FnOnce() -> std::sync::mpsc::Receiver<Picked>) {
-        if self.picking.is_none() && !self.open_waits() {
+        if !self.open_waits() {
+            self.let_go_of_pick();
             self.picking = Some((pick, ask()));
         }
     }
@@ -1986,12 +1989,12 @@ impl Shell {
         generate::open(self);
     }
 
-    /// Whether Open can act now: the host opens projects, no opening or folder pick is under way
-    /// or waits for the hold, the New project dialog is closed and a tab is free.
+    /// Whether Open can act now: the host opens projects, no opening is under way or waits for the
+    /// hold, the New project dialog is closed and a tab is free. A folder pick waiting leaves it on:
+    /// Open asks anew in its place (AR-760).
     pub fn can_open_project(&self) -> bool {
         home::can_open(self)
             && self.opening.is_none()
-            && self.picking.is_none()
             && !self.open_waits()
             && self.new_project.is_none()
             && self.about.is_none()

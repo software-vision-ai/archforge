@@ -215,8 +215,8 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         .filter(|f| listed.insert(f.path.as_path()))
         .map(|f| Hit { target: Target::Project(f.path.clone()), icon: &icons::ER_DIAGRAM, label: f.label.clone(), detail: f.detail.clone() });
     let projects: Vec<Hit> = recent.chain(found).take(MAX_PROJECTS).collect();
-    // A project opens nothing while a folder pick waits, and a pinned folder only while Open can
-    // act: neither is listed meanwhile (AR-749).
+    // A project opens nothing while a folder pick waits, so none is listed meanwhile; a pinned
+    // folder is listed while Open can act (AR-749).
     if !projects.is_empty() && shell.picking.is_none() {
         groups.push((tr("Projects"), projects));
     }
@@ -513,17 +513,17 @@ mod tests {
         assert!(!shown(&shell).contains(&open) && !shown(&shell).contains(&Target::Action("file.new")));
     }
 
-    /// The projects and the pinned folders are listed only while they can open: a folder pick
-    /// waiting would meet the opening (AR-749).
+    /// The projects are listed only while they can open: a folder pick waiting would meet the
+    /// opening (AR-749). The pinned folders stay, as Open does: one chosen asks anew (AR-760).
     #[test]
-    fn projects_and_pinned_folders_are_left_out_while_a_folder_pick_waits() {
+    fn projects_are_left_out_while_a_folder_pick_waits() {
         let (mut shell, ..) = shell();
         shell.state.pinned = vec!["/pinned".into()];
         shell.state.remember("Shop", std::path::Path::new("/shop.archforge"), 0);
         let groups = |shell: &Shell| hits(shell, "").into_iter().map(|(heading, _)| heading).collect::<Vec<_>>();
         assert_eq!(groups(&shell)[..2], [tr("Projects"), tr("Pinned folders")]);
         shell.picking = Some((crate::Pick::Pin, std::sync::mpsc::channel().1));
-        assert_eq!(groups(&shell), [tr("Actions")]);
+        assert_eq!(groups(&shell), [tr("Pinned folders"), tr("Actions")]);
     }
 
     /// A project found in two pinned folders, one inside the other, is listed once.
