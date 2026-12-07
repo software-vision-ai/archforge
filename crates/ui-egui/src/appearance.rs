@@ -150,8 +150,21 @@ fn style_prop(store: &Store, o: Obj) -> archforge_mof::PropId {
     }
 }
 
+/// Whether the look would change on Effective contents shown in the diagram's place, which is
+/// refused, saying why (399-B).
+fn refused(shell: &mut Shell) -> bool {
+    let inspecting = shell.canvas.inspecting_effective();
+    if inspecting {
+        shell.panels.notice = Some(crate::effective_view::read_only_words());
+    }
+    inspecting
+}
+
 /// Sets every target's look as `edit` changes it from what it is, one undo step for them all.
 fn restyle(shell: &mut Shell, targets: &[Obj], edit: impl Fn(&mut serde_json::Value)) {
+    if refused(shell) {
+        return;
+    }
     let Some(session) = shell.session.as_mut() else { return };
     let store = session.doc();
     let mut calls = Vec::new();
@@ -267,6 +280,9 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
 
 /// Takes every target's own look away.
 fn defaults(shell: &mut Shell, targets: &[Obj]) {
+    if refused(shell) {
+        return;
+    }
     let Some(session) = shell.session.as_mut() else { return };
     let ids: Vec<String> = targets.iter().filter_map(|o| session.doc().uuid(*o).ok()).map(|u| u.to_string()).collect();
     let outcome = session.execute("diagram.style", &json!({ "ids": ids }));

@@ -44,7 +44,7 @@ process. Caps: 10 million live objects, 1 million ops per change set, 1 million 
 | `store::frozen_here` | feature `testing`: how many times `Store::freeze` ran on the calling thread, for tests that no copy was taken |
 | `Store::changes` | `pub fn changes(&self) -> u64`: how many ops the store has applied, rollbacks, undo and redo included; while it reads the same, nothing changed, so a reader may keep what it worked out at that count (UML's findings source does) |
 | `Reflect`, `Slabs` | what generated code implements; `Slabs::duplicate` is the copy `freeze` takes |
-| `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data |
+| `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data; `Op::obj`, the object a change is to |
 | `schema::{Table, Column, Junction}` | the storage schema a metamodel's generated code describes, as data for the project crate |
 | `rows::built_here` | feature `testing`: how many times rows were built on the calling thread, for tests of which thread builds them |
 | `toy` | feature `testing`: a twenty-metaclass metamodel in the generated shape, for tests; `tests/toy.xmi` is the same metamodel as XMI, and the generator's fidelity test proves they agree |

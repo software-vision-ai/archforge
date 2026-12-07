@@ -616,6 +616,11 @@ str		Show the whole package's effective contents, read only	Show the whole packa
 str		Back to the authored diagram	Back to the authored diagram
 str		Effective contents · Whole package · Read only	Effective contents · Whole package · Read only
 str		Includes available elements not placed on {diagram}	Includes available elements not placed on {diagram}
+str		Effective contents are read only; nothing was changed.	Effective contents are read only; nothing was changed.
+str		Undid {step}: {path}	Undid {step}: {path}
+str		Undid {step}	Undid {step}
+str		Redid {step}: {path}	Redid {step}: {path}
+str		Redid {step}	Redid {step}
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

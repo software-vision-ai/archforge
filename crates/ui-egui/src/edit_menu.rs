@@ -128,15 +128,28 @@ fn can_step(shell: &Shell, has: fn(&Session) -> bool) -> bool {
     on_field(shell) || (window_free(shell) && shell.session.as_ref().is_some_and(|s| !s.read_only() && has(s)))
 }
 
-/// Takes the step on the field, as `modifiers` with Z would, or else on the model through the engine.
-fn step(shell: &mut Shell, modifiers: Modifiers, command: &str, has: fn(&Session) -> bool) {
+/// Takes the step on the field, as `modifiers` with Z would, or else on the model ([`model_step`]).
+fn step(shell: &mut Shell, modifiers: Modifiers, undo: bool, has: fn(&Session) -> bool) {
     if on_field(shell) {
         shell.edit.steps.push(Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers });
-    } else if can_step(shell, has)
-        && let Some(session) = shell.session.as_mut()
-        && let Err(e) = session.execute(command, &serde_json::Value::Null)
-    {
-        shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e));
+    } else if can_step(shell, has) {
+        model_step(shell, undo);
+    }
+}
+
+/// Undoes (`undo`) or redoes on the model through the engine, a refusal said on the canvas. A tab
+/// that shows Effective contents takes the step on the project's history all the same and says
+/// what it touched ([`crate::effective_view::stepped`]).
+pub(crate) fn model_step(shell: &mut Shell, undo: bool) {
+    // An undone step's objects are read before it goes; a redone one's once it is back on top.
+    let before = if undo { crate::effective_view::touched(shell) } else { Vec::new() };
+    let Some(session) = shell.session.as_mut() else { return };
+    match session.execute(if undo { "edit.undo" } else { "edit.redo" }, &serde_json::Value::Null) {
+        Ok(done) => {
+            let touched = if undo { before } else { crate::effective_view::touched(shell) };
+            crate::effective_view::stepped(shell, undo, &done.value, &touched);
+        }
+        Err(e) => shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e)),
     }
 }
 
@@ -147,7 +160,7 @@ pub(crate) fn can_undo(shell: &Shell) -> bool {
 
 /// Undoes in the field or the model.
 pub(crate) fn undo(shell: &mut Shell) {
-    step(shell, Modifiers::COMMAND, "edit.undo", Session::can_undo);
+    step(shell, Modifiers::COMMAND, true, Session::can_undo);
 }
 
 /// Whether Redo can act now.
@@ -157,7 +170,7 @@ pub(crate) fn can_redo(shell: &Shell) -> bool {
 
 /// Redoes in the field or the model.
 pub(crate) fn redo(shell: &mut Shell) {
-    step(shell, Modifiers::COMMAND | Modifiers::SHIFT, "edit.redo", Session::can_redo);
+    step(shell, Modifiers::COMMAND | Modifiers::SHIFT, false, Session::can_redo);
 }
 
 /// Cuts the field's selection, as its keys would; there is no clipboard of model elements.
@@ -195,7 +208,7 @@ fn canvas_diagram(shell: &Shell) -> Option<archforge_mof::Obj> {
     let shows =
         shell.canvas.focused && !shell.explorer.focused && !crate::model_menu::covered(shell) && !crate::editing::canvas_busy(shell) && !walked;
     let ready = window_free(shell) && shows && shell.canvas.gesture.is_none() && !shell.is_held();
-    let effective = shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab));
+    let effective = shell.canvas.inspecting_effective();
     crate::canvas::active_diagram(shell).filter(|_| ready && !effective)
 }
 

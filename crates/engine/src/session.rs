@@ -326,6 +326,12 @@ impl<D: Document, V: View<D>> Session<D, V> {
         self.undo.last().map(|s| s.id)
     }
 
+    /// What the step undo would take back changed, as the document shows it now; none without a
+    /// step.
+    pub fn undo_delta(&self) -> Option<&D::Delta> {
+        self.undo.last().map(|s| &s.delta)
+    }
+
     /// Opens a group for `origin` (a Chat turn): until [`Session::end_group`], every change made on
     /// behalf of `origin` joins one undo step labelled `<origin>: <label>`, while that step is on
     /// top of the history. A change of anyone else in between ends the step there, so undoing the

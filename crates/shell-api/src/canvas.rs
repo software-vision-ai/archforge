@@ -654,6 +654,15 @@ impl State {
         }
         order
     }
+
+    /// Whether the active tab shows Effective contents (399-A), so what its canvas or the result
+    /// selected there would change is refused (399-B, Decision 7): what any gesture, key, menu or
+    /// drop on the canvas targets is the result shown in the diagram's place. A source revealed in
+    /// Models or Properties still edits.
+    pub fn inspecting_effective(&self) -> bool {
+        let shown = self.active.and_then(|tab| self.effective.get(&tab));
+        shown.is_some_and(|v| matches!(v.showing, crate::effective::Showing::Effective { .. }))
+    }
 }
 
 /// A colour as `#rrggbb`.

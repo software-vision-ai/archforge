@@ -171,6 +171,19 @@ impl Op {
         }
     }
 
+    /// The object the change is to.
+    pub fn obj(&self) -> Obj {
+        match self {
+            Op::Create { obj, .. }
+            | Op::Destroy { obj, .. }
+            | Op::Set { obj, .. }
+            | Op::Insert { obj, .. }
+            | Op::Remove { obj, .. }
+            | Op::Move { obj, .. }
+            | Op::Reorder { obj, .. } => *obj,
+        }
+    }
+
     fn bytes(&self) -> usize {
         let payload = match self {
             Op::Set { old, new, .. } => old.heap_bytes().saturating_add(new.heap_bytes()),

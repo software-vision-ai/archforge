@@ -70,10 +70,12 @@ pub(crate) fn covered(shell: &Shell) -> bool {
 }
 
 /// Whether a tool can be armed: a diagram of `kind` (any, for `None`) on the canvas of a project
-/// that can change, with no version's details or changed element over it and nothing over the window.
+/// that can change, with no version's details or changed element over it, nothing over the window,
+/// and no Effective contents in the diagram's place.
 fn can_pick(shell: &Shell, kind: Option<&str>) -> bool {
     let shown = shell.active.is_some() && active_kind(shell).is_some_and(|k| kind.is_none_or(|wanted| k.kind() == wanted));
-    shown && !covered(shell) && free(shell) && shell.session.as_ref().is_some_and(|s| !s.read_only())
+    let free = !covered(shell) && free(shell) && !shell.canvas.inspecting_effective();
+    shown && free && shell.session.as_ref().is_some_and(|s| !s.read_only())
 }
 
 /// Arms the tool of `row`, a row of diagrams of `kind` (any, for `None`), with the choice its
@@ -98,6 +100,8 @@ pub(crate) fn why_off(shell: &Shell) -> String {
         off_words(shell)
     } else if shell.session.as_ref().is_some_and(|s| s.read_only()) {
         tr("The project is busy")
+    } else if shell.canvas.inspecting_effective() {
+        crate::effective_view::read_only_words()
     } else {
         tr("Show a diagram first")
     }

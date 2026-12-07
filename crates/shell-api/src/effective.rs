@@ -25,6 +25,11 @@ pub trait EffectiveContents: Sync {
     fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
     /// Cancels `request` while it is pending; nothing for one answered or not held.
     fn cancel(&self, cx: &mut Ctx, request: u64);
+    /// The authored source path of `touched`, a live object a step of the history changed, in the
+    /// words of the band's path (UML's `Model::Sales::Order`), a diagram's node or line taken as
+    /// the element it shows; none for what has none, and the shell tries the next thing the step
+    /// changed (399-B: an Undo or a Redo on the tab names what it touched).
+    fn source_path(&self, store: &Store, touched: Obj) -> Option<String>;
 }
 
 /// Where a request for effective contents stands.

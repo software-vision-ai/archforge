@@ -64,11 +64,6 @@ const TOAST_MIN: f32 = 300.0;
 /// The most lines a toast's text wraps to.
 const TOAST_ROWS: usize = 3;
 
-/// Runs a command for the canvas; a refusal comes back in plain words ([`crate::panels::refusal`]).
-fn run(shell: &mut Shell, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
-    crate::panels::run(shell, id, params)
-}
-
 /// Opens a diagram in the centre: its tab, added when it has none, becomes the active one, the
 /// view's open diagram follows, and the diagram is selected so Properties shows it. A skill opens
 /// in its own tab the same way, with its text in place of the canvas. The view of the tab left is
@@ -248,9 +243,7 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     widgets::record_visible(ui, &mut shell.registry, "workspace.toast", "toast", m);
     if control(shell, ui, "workspace.toast.undo", "button", b, true).clicked() {
         shell.canvas.toast = None;
-        if let Err(e) = run(shell, "edit.undo", serde_json::Value::Null) {
-            shell.canvas.notice = Some(e);
-        }
+        crate::edit_menu::model_step(shell, true);
     }
 }
 
@@ -388,9 +381,9 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // of its own. The zoom made since the last frame was the kind's to follow; it ends here.
     shell.canvas.shown = shell.canvas.active;
     // Effective contents show in the diagram's place, which its kind then neither moves nor draws.
-    if shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab)) {
+    if shell.canvas.inspecting_effective() {
         shell.canvas.zoom_intent = 0.0;
-        return crate::effective_view::canvas(shell, ui, p, r, d);
+        return crate::effective_view::canvas(shell, ui, p, r, &resp, d);
     }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if let Some(kind) = kind {
@@ -1398,7 +1391,7 @@ fn layout(kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Layout {
 /// beside the toolbar; otherwise its button stands in, so the tools are never hidden. Effective
 /// contents show neither.
 fn minimap_shown(shell: &Shell, r: Rect) -> bool {
-    shell.canvas.minimap_open && minimap_room(shell, r) && !shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab))
+    shell.canvas.minimap_open && minimap_room(shell, r) && !shell.canvas.inspecting_effective()
 }
 
 /// Whether the canvas `r` has room for the minimap, open or folded: wide enough beside the toolbar
@@ -1430,7 +1423,7 @@ pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
 /// change the model are off while a version or Effective contents show.
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
-    let read_only = shell.looking_only() || shell.canvas.active.is_some_and(|tab| crate::effective_view::showing(shell, tab));
+    let read_only = shell.looking_only() || shell.canvas.inspecting_effective();
     // A tool of another kind, from the diagram shown before, hands back to Select.
     if let Tool::Place(key) | Tool::Connect(key) = shell.canvas.tool
         && !kind.is_some_and(|k| k.tools().iter().any(|t| t.key == key))

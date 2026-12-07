@@ -617,6 +617,11 @@ str		Show the whole package's effective contents, read only	Den effektiven Inhal
 str		Back to the authored diagram	Zurück zum erstellten Diagramm
 str		Effective contents · Whole package · Read only	Effektiver Inhalt · Ganzes Paket · Schreibgeschützt
 str		Includes available elements not placed on {diagram}	Enthält verfügbare Elemente, die nicht auf {diagram} platziert sind
+str		Effective contents are read only; nothing was changed.	Der effektive Inhalt ist schreibgeschützt; es wurde nichts geändert.
+str		Undid {step}: {path}	{step} rückgängig gemacht: {path}
+str		Undid {step}	{step} rückgängig gemacht
+str		Redid {step}: {path}	{step} wiederhergestellt: {path}
+str		Redid {step}	{step} wiederhergestellt
 str		Move cardinality	Kardinalität verschieben
 str		Settings	Einstellungen
 str		Settings…	Einstellungen…

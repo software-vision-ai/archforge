@@ -14,7 +14,7 @@
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
-use archforge_mof::{Obj, Uuid};
+use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{Aside, EffectiveContents, EffectiveView, Reading, Showing};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
@@ -36,20 +36,33 @@ fn contents(shell: &Shell, d: Obj) -> Option<(&'static dyn EffectiveContents, Uu
     Some((effective, effective.context(store, d)?))
 }
 
-/// Whether the tab `tab` shows Effective contents.
-pub(crate) fn showing(shell: &Shell, tab: Uuid) -> bool {
-    shell.canvas.effective.get(&tab).is_some_and(|v| matches!(v.showing, Showing::Effective { .. }))
+/// Why what would change the model from a tab that shows Effective contents did not go (399-B).
+pub(crate) fn read_only_words() -> String {
+    tr("Effective contents are read only; nothing was changed.")
 }
 
-/// The canvas `r` of the active tab, diagram `d`'s, while it shows Effective contents: the grid,
-/// the band, the toggle, the toast and the toolbar, whose tools that change the model are off.
-/// Gives how much room the band takes at the canvas's top.
-pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
+/// Refuses what would change the model from the active tab while it shows Effective contents,
+/// saying why; gives whether it did. The canvas's gestures, keys, menus and drops ask it, and so
+/// does whatever targets a result shown there.
+pub(crate) fn refused(shell: &mut Shell) -> bool {
+    let inspecting = shell.canvas.inspecting_effective();
+    if inspecting {
+        shell.canvas.say_refused_step(Some(read_only_words()));
+    }
+    inspecting
+}
+
+/// The canvas `r` of the active tab, diagram `d`'s, while it shows Effective contents, with the
+/// pointer's `resp` on it ([`gestures`]): the grid, the band, the toggle, the toast and the
+/// toolbar, whose tools that change the model are off. Gives how much room the band takes at the
+/// canvas's top.
+pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, resp: &egui::Response, d: Obj) -> f32 {
     let Some(tab) = shell.canvas.active else { return 0.0 };
     let Some((effective, _)) = contents(shell, d) else {
         leave(shell, tab, d);
         return 0.0;
     };
+    gestures(shell, ui, r, resp, d);
     let path = read(shell, ui.ctx(), tab, effective);
     if shell.canvas.grid {
         let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
@@ -62,12 +75,59 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
     below
 }
 
+/// What the pointer's `resp`, the keys and a drop ask of the canvas `r`, diagram `d`'s, while it
+/// shows Effective contents. A press gives the canvas the keys, as on the authored diagram. What
+/// would make or change something is refused ([`refused`]): a press or a drag with a tool that
+/// makes things, an element let go from Models, and the keys that edit ([`crate::editing::keyboard`]);
+/// Select is the tool again. Pan and zoom stay the canvas's.
+fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d: Obj) {
+    let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
+    if pressed || resp.secondary_clicked() {
+        (shell.canvas.focused, shell.canvas.menu) = (true, None);
+        shell.notation_states.canvas_pressed();
+    }
+    let making = !matches!(shell.canvas.tool, Tool::Select | Tool::Pan);
+    let dropped = shell.explorer.dropped.take_if(|(_, at)| r.contains(*at)).is_some();
+    if ((making && pressed) || dropped) && refused(shell) {
+        shell.canvas.tool = Tool::Select;
+    }
+    crate::editing::keyboard(shell, ui, d);
+}
+
+/// The objects the step on top of the project's history changed.
+pub(crate) fn touched(shell: &Shell) -> Vec<Obj> {
+    shell.session.as_ref().and_then(|s| s.undo_delta()).map_or_else(Vec::new, |delta| delta.0.iter().map(Op::obj).collect())
+}
+
+/// An Undo (`undo`) or a Redo of the project's history taken on the active tab, which said `done`
+/// and changed `touched`: while the tab shows Effective contents, a notice names the step and the
+/// source path the first of `touched` still there reads now, and the tab asks for the contents of
+/// the revision it left, Updating until they are published (399-B, Decision 7).
+pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, touched: &[Obj]) {
+    let Some(tab) = shell.canvas.active.filter(|_| shell.canvas.inspecting_effective()) else { return };
+    let step = tr(done[if undo { "undone" } else { "redone" }].as_str().unwrap_or_default());
+    let path = shell.session.as_ref().zip(crate::canvas::active_diagram(shell)).and_then(|(session, d)| {
+        let store = session.doc();
+        let effective = crate::kinds::kind_of(shell, store, d)?.effective()?;
+        touched.iter().filter(|o| store.is_alive(**o)).find_map(|o| effective.source_path(store, *o))
+    });
+    shell.canvas.notice = Some(match (undo, path) {
+        (true, Some(path)) => fmt(&tr("Undid {step}: {path}"), &[("step", &step), ("path", &path)]),
+        (true, None) => fmt(&tr("Undid {step}"), &[("step", &step)]),
+        (false, Some(path)) => fmt(&tr("Redid {step}: {path}"), &[("step", &step), ("path", &path)]),
+        (false, None) => fmt(&tr("Redid {step}"), &[("step", &step)]),
+    });
+    if let Some(EffectiveView { showing: Showing::Effective { request, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
+        *request = None;
+    }
+}
+
 /// The toggle at the canvas `r`'s top right on diagram `d`, where `d` shows Effective contents:
 /// pressed while they show; a press enters or leaves them. Gives its left edge, the canvas's right
 /// without it.
 pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
     let (Some(tab), Some(_)) = (shell.canvas.active, contents(shell, d)) else { return r.right() };
-    let on = showing(shell, tab);
+    let on = shell.canvas.inspecting_effective();
     let (label, ink) = (tr("Effective contents"), if on { p.accent } else { p.text_secondary });
     let paint = ui.painter().with_clip_rect(r);
     let g = ux::galley(&paint, &label, types::UI, ink, None);
