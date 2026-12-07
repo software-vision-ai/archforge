@@ -195,6 +195,12 @@ pub trait DiagramKind: Sync {
     fn status_marks(&self) -> Option<String> {
         None
     }
+    /// What its diagrams show as Effective contents, where any of them shows them (Decision 7):
+    /// asked by the canvas for its toggle and its band. None, and by default: the canvas offers no
+    /// toggle on its diagrams.
+    fn effective(&self) -> Option<&'static dyn crate::effective::EffectiveContents> {
+        None
+    }
     /// Draws a tool's face itself; false draws its icon.
     #[allow(clippy::too_many_arguments, reason = "a face is drawn from the tool, its button, its ink and its state")]
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {

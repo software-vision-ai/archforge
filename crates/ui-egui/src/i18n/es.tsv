@@ -612,6 +612,11 @@ str		Note	Nota
 str		Link note	Enlazar nota
 str		Grid	Cuadrícula
 str		Arrange diagram	Ordenar el diagrama
+str		Effective contents	Contenido efectivo
+str		Show the whole package's effective contents, read only	Mostrar el contenido efectivo de todo el paquete, solo lectura
+str		Back to the authored diagram	Volver al diagrama creado
+str		Effective contents · Whole package · Read only	Contenido efectivo · Paquete completo · Solo lectura
+str		Includes available elements not placed on {diagram}	Incluye elementos disponibles que no están colocados en {diagram}
 str		Move cardinality	Mover la cardinalidad
 str		Settings	Ajustes
 str		Settings…	Ajustes…

@@ -68,7 +68,15 @@ data (`kinds::ModelRow`: the row's id, its word, the tool it arms and the choice
 popover it makes first), from which `model_menu` makes the menu's entries, Note and Link note after them;
 and ER's, in its screens crate (`archforge-er-ui`), whose entity menu adds a table's related
 tables, new column and collapse); a click
-selects what it hits; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
+selects what it hits; `effective_view` (399-A): on a diagram whose kind shows Effective contents
+for it (`DiagramKind::effective`), the toggle at the canvas's top right that enters and leaves
+them, and in their place of the diagram the band at its top left (what shows, Whole package, Read
+only, the owning path as the last result published for the tab read it, and the scope sentence),
+the grid, the toast and the toolbar with its tools that change the model off; entering is refused
+while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
+for the context's contents, leaving restores them from the diagram as it is now, and neither makes
+an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
+cancels its request only when no other tab shows the same context; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
 arranges nodes, the element menu opens in Models, hands the element to an agent, removes it from
 the diagram or deletes it from the model after the dialog; in ER's screens crate, the Entity tool places a
 table named in place, a relationship dropped on empty canvas makes a new table, a table dragged

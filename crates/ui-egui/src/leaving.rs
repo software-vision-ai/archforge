@@ -26,7 +26,7 @@ pub(crate) struct Cleared(());
 
 impl Shell {
     /// Whether an inline editor, a drawing, a drag or a dialog is open on what shows.
-    fn editing(&self) -> bool {
+    pub(crate) fn editing(&self) -> bool {
         let (c, e) = (&self.canvas, &self.explorer);
         let canvas = c.rename.is_some() || c.note_edit.is_some() || c.gesture.is_some() || c.minimap_drag.is_some();
         canvas

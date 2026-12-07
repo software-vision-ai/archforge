@@ -6,7 +6,8 @@
 //! the tests are in the module of their area: the canvas, its tools and tabs, and relationships in
 //! `canvas`; Properties in `properties` and its keys in `properties_keys`; Models in `models`;
 //! profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
-//! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; a version shown, left for
+//! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
+//! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; UML's refusals in the chosen
 //! language in `words`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
@@ -30,6 +31,7 @@ static SCREENS: archforge_shell_api::screens::ScreensRegistry =
 mod canvas;
 mod chat;
 mod edit_menu;
+mod effective;
 mod model_menu;
 mod models;
 mod panels;

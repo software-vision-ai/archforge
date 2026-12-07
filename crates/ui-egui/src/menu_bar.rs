@@ -76,6 +76,12 @@ pub(crate) struct Bar {
     pub(crate) selected: Option<egui::text::CCursorRange>,
     /// Where the bar was drawn last.
     rect: Option<Rect>,
+    /// Where a control off the bar that refuses while an edit is open was drawn the frame before
+    /// ([`refuses_edits_at`]): a press on it holds the field as a press on the bar does.
+    refusing: Option<Rect>,
+    /// Where that control is drawn this frame, `refusing` from the next: a control not drawn
+    /// holds nothing.
+    refusing_now: Option<Rect>,
     /// Whether a press of this frame landed on the bar or on its open menu.
     pub(crate) pressed: bool,
     /// The inline editor the bar keeps open after taking its keyboard, until the menu closes.
@@ -91,7 +97,7 @@ pub(crate) struct Bar {
 impl Bar {
     /// The bar's hold, for the narrow context, over this bar.
     pub(crate) fn hold(&mut self) -> Hold<'_> {
-        Hold { open: self.open, chosen: self.chosen, back: self.back, rect: self.rect, held: &mut self.held }
+        Hold { open: self.open, chosen: self.chosen, back: self.back, rect: self.rect, refusing: self.refusing, held: &mut self.held }
     }
 }
 
@@ -99,6 +105,7 @@ impl Bar {
 /// closes it, and one a dialog now covers or the bar no longer draws.
 pub(crate) fn keep_valid(shell: &mut Shell, ctx: &egui::Context) {
     shell.menu_bar.pressed = false;
+    shell.menu_bar.refusing = shell.menu_bar.refusing_now.take();
     let unfocused = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))));
     if unfocused && shell.menu_bar.open.take().is_some() {
         give_back(shell, ctx);
@@ -150,6 +157,13 @@ fn give_back(shell: &Shell, ctx: &egui::Context) {
 /// Whether the pointer is down on the bar, or let go on it this frame.
 fn on_bar(shell: &Shell, ctx: &egui::Context) -> bool {
     on(shell.menu_bar.rect, ctx)
+}
+
+/// Marks `rect` as a control drawn this frame that refuses while an edit is open: from the next
+/// frame a press on it holds a focused inline editor open, with its text, rather than ending it, so
+/// the control finds the edit and refuses it, and the editor takes its keyboard back after.
+pub(crate) fn refuses_edits_at(shell: &mut Shell, rect: Rect) {
+    shell.menu_bar.refusing_now = Some(rect);
 }
 
 /// [`ends_cx`] over the whole shell, for code not on the narrow context yet.

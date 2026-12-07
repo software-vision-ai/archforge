@@ -14,8 +14,8 @@ use archforge_er_ui::snapshot::{er_indexes, er_keys, er_place, er_table};
 // UML's screens' modules, as their crate's `snapshot` lists them for the tool.
 use archforge_uml_ui::snapshot::uml_state::{menus, uml_mut};
 use archforge_uml_ui::snapshot::{
-    uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_panel, uml_profiles, uml_qualifiers, uml_relate,
-    uml_stereotypes, uml_templates, uml_ui,
+    uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_package_nav, uml_panel, uml_profiles, uml_qualifiers,
+    uml_relate, uml_stereotypes, uml_templates, uml_ui,
 };
 
 /// Declares [`Screen`] and [`SCREENS`] from one list, so every screen has its name and its place
@@ -122,6 +122,9 @@ screens! {
     "workspace-packages" => WorkspacePackages,
     /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
     "workspace-inside-package" => WorkspaceInsidePackage,
+    /// The same showing Sales's Effective contents (399-A): the band with Sales's path and the scope
+    /// sentence, the toggle pressed, and the toolbar's tools that would change the model off.
+    "workspace-effective" => WorkspaceEffective,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -932,6 +935,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
             shell.panels.menu = Some(menus::PACKAGE_DEFAULT);
         }
+    }
+    if screen == Screen::WorkspaceEffective {
+        testing::adopt_project(&mut shell);
+        sample_packages(&mut shell, true)?;
+        sample_effective(&mut shell)?;
     }
     if screen == Screen::WorkspacePackagePaths {
         testing::adopt_project(&mut shell);
@@ -2248,6 +2256,23 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
         run(session, "view.select", json!({ "ids": [sales] }))?;
     }
     shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// The diagram open, a package's own, showing the package's Effective contents as its toggle enters
+/// them (399-A), with the path the band shows already published, as the package's result reads it.
+fn sample_effective(shell: &mut Shell) -> Result<(), String> {
+    use archforge_shell_api::effective::{Aside, EffectiveView, Showing};
+    let tab = shell.canvas.active.ok_or_else(|| "the sample needs a diagram open".to_string())?;
+    let store = shell.session.as_ref().ok_or_else(|| "the sample needs a session".to_string())?.doc();
+    let d = store.by_uuid(tab).ok_or_else(|| "the sample's diagram".to_string())?;
+    let package = uml_package_nav::package_of_diagram(store, d).ok_or_else(|| "the sample's diagram is a package's".to_string())?;
+    let root = archforge_uml::commands::model(store).map_err(|e| format!("the model's root: {e:?}"))?;
+    let path = format!("{}::{}", archforge_core::name_of(store, root), archforge_core::name_of(store, package));
+    let context = store.uuid(package).map_err(|e| format!("the package's id: {e:?}"))?;
+    let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
+    let showing = Showing::Effective { context, request: None, authored };
+    shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
     Ok(())
 }
 

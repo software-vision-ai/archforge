@@ -611,6 +611,11 @@ str		Note	Note
 str		Link note	Link note
 str		Grid	Grid
 str		Arrange diagram	Arrange diagram
+str		Effective contents	Effective contents
+str		Show the whole package's effective contents, read only	Show the whole package's effective contents, read only
+str		Back to the authored diagram	Back to the authored diagram
+str		Effective contents · Whole package · Read only	Effective contents · Whole package · Read only
+str		Includes available elements not placed on {diagram}	Includes available elements not placed on {diagram}
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

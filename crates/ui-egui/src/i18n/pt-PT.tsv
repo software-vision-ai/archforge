@@ -612,6 +612,11 @@ str		Note	Nota
 str		Link note	Ligar nota
 str		Grid	Grelha
 str		Arrange diagram	Organizar o diagrama
+str		Effective contents	Conteúdo efetivo
+str		Show the whole package's effective contents, read only	Mostrar o conteúdo efetivo do pacote inteiro, só de leitura
+str		Back to the authored diagram	Voltar ao diagrama criado
+str		Effective contents · Whole package · Read only	Conteúdo efetivo · Pacote inteiro · Só de leitura
+str		Includes available elements not placed on {diagram}	Inclui elementos disponíveis que não estão colocados em {diagram}
 str		Move cardinality	Mover a cardinalidade
 str		Settings	Definições
 str		Settings…	Definições…
