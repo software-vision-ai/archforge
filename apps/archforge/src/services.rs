@@ -174,8 +174,13 @@ pub struct Pickers {
     /// The pick asked for while a picker is on screen, shown once it closes unless withdrawn
     /// meanwhile; a newer ask takes its place.
     waiting: Option<Ask>,
+    /// What the picker on screen was asked to show.
+    shown: Option<FileDialog>,
     dialogs: Dialogs<Sender<Picked>>,
-    /// Tests: a picker counts as on screen, as a real one does until the user closes it.
+    /// Makes `dialogs`, and new ones in place of a picker given up.
+    make: Box<dyn Fn() -> Dialogs<Sender<Picked>>>,
+    /// Tests: a picker counts as on screen and its answer has not come, as a real one's has not
+    /// until the user closes it.
     #[cfg(test)]
     held: bool,
 }
@@ -183,10 +188,17 @@ pub struct Pickers {
 impl Pickers {
     /// Pickers whose answers call `wake`, which runs a frame of the window to take them.
     pub fn new(wake: craft_dialogs::Wake) -> Self {
+        Self::with(Box::new(move || Dialogs::new(wake.clone())))
+    }
+
+    /// Pickers shown through the dialogs `make` makes.
+    fn with(make: Box<dyn Fn() -> Dialogs<Sender<Picked>>>) -> Self {
         Self {
             asks: Asks::default(),
             waiting: None,
-            dialogs: Dialogs::new(wake),
+            shown: None,
+            dialogs: make(),
+            make,
             #[cfg(test)]
             held: false,
         }
@@ -199,37 +211,64 @@ impl Pickers {
 
     /// Hands the answers that have come to the picks that asked for them. Called before the shell's
     /// logic, which takes them in the same frame; a pick the shell has let go of (its dialog
-    /// closed, the window quitting) has no use for its answer.
+    /// closed, the window quitting) has no use for its answer. A pick waiting for the same picker
+    /// as the one on screen (its command chosen again, which brought that picker to the front)
+    /// takes that picker's answer.
     pub fn answer(&mut self) {
+        #[cfg(test)]
+        if self.held {
+            return;
+        }
         for (tx, answer) in self.dialogs.take_answers() {
+            let tx = match self.waiting.take_if(|ask| self.shown.as_ref() == Some(&ask.1)) {
+                Some((_, _, again)) => again,
+                None => tx,
+            };
             let _ = tx.send(picked(answer));
         }
     }
 
     /// Shows the pick asked for, at the end of the window's frame, with the window as `parent`.
-    /// The shell asks for one pick at a time, after the last one was answered or let go of (its
-    /// New project closed, say), so a newer ask means one still waiting was let go of: only the
-    /// newest is kept, and it waits, with the open picker brought to the front, until that picker
-    /// closes. A waiting pick the shell withdraws is dropped and never shown. A picker already on
-    /// screen stays until the user closes it, withdrawn or not: craft-dialogs cannot close one.
+    /// The shell asks for one pick at a time and lets go of the one waiting first, so a newer ask
+    /// means one still waiting was let go of: only the newest is kept, and it waits, with the open
+    /// picker brought to the front, until that picker closes. A waiting pick the shell withdraws is
+    /// dropped and never shown. A picker asked over a second time while still on screen is given
+    /// up and the newest shows, so one that never answers (none appeared, or it was lost) holds
+    /// nothing for good: craft-dialogs can neither close a picker nor tell whether one is on screen
+    /// at all (AR-760).
     pub fn show(&mut self, parent: Option<&eframe::Frame>) {
         let (asked, withdrawn) = {
             let mut queue = self.asks.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             (std::mem::take(&mut queue.asked), queue.withdrawn)
         };
+        let newest = asked.into_iter().last();
+        if newest.is_some() && self.waiting.is_some() && self.on_screen() {
+            self.give_up();
+        }
         if self.waiting.as_ref().is_some_and(|(number, ..)| *number <= withdrawn) {
             self.waiting = None;
         }
-        if let Some(newest) = asked.into_iter().last() {
+        if let Some(newest) = newest {
             self.waiting = Some(newest);
             self.dialogs.raise();
         }
         if !self.on_screen()
             && let Some((_, dialog, tx)) = self.waiting.take()
         {
+            self.shown = Some(dialog.clone());
             self.dialogs.ask(dialog, tx);
         }
         self.dialogs.show_pending(parent);
+    }
+
+    /// Gives up the picker on screen: new dialogs take the place of its own, so its answer, if it
+    /// ever comes, reaches no pick. A macOS panel still on screen stays until the user closes it.
+    fn give_up(&mut self) {
+        self.dialogs = (self.make)();
+        #[cfg(test)]
+        {
+            self.held = false;
+        }
     }
 
     /// Shows the picks asked for, as [`Self::show`] does, when the window is hidden (minimized or
@@ -705,6 +744,120 @@ mod tests {
         assert_eq!(open.try_recv(), Ok(Picked::Folder(chosen.clone())));
         pickers.show(None);
         assert_eq!(shown.borrow().len(), 1, "the Open pick showed again");
+    }
+
+    /// Dialogs that answer every folder pick with `chosen` instead of a picker and note in `shown`
+    /// each dialog shown, the dialogs made in place of a picker given up included.
+    fn answering(chosen: &std::path::Path, shown: &std::rc::Rc<std::cell::RefCell<Vec<FileDialog>>>) -> Box<dyn Fn() -> Dialogs<Sender<Picked>>> {
+        let (chosen, shown) = (chosen.to_path_buf(), shown.clone());
+        Box::new(move || {
+            let mut dialogs = Dialogs::new(craft_dialogs::Wake::none());
+            let (seen, folder) = (shown.clone(), chosen.clone());
+            dialogs.set_override(Some(Box::new(move |request: &craft_dialogs::Request| {
+                let craft_dialogs::Request::File(dialog) = request else { return Answer::Unavailable("not a file dialog".into()) };
+                seen.borrow_mut().push(dialog.clone());
+                Answer::Paths(vec![folder.clone()])
+            })));
+            dialogs
+        })
+    }
+
+    /// A picker that never answers (none appeared, or it was lost) holds the picks asked after it
+    /// only until it is asked over a second time: asked over once, as the shell asks (the pick
+    /// waiting let go of first), it is brought to the front and the new pick waits; asked over
+    /// again, it is given up and the newest shows at once and answers. What the picker given up
+    /// would answer reaches nobody, nor does the pick that waited for it, and later picks show as
+    /// before (AR-760).
+    #[test]
+    fn a_picker_that_never_answers_is_given_up_once_asked_over_twice() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use std::sync::mpsc::TryRecvError;
+
+        archforge_ui_egui::i18n::set_language("en");
+        let chosen = std::env::temp_dir();
+        let shown = Rc::new(RefCell::new(Vec::<FileDialog>::new()));
+        let mut pickers = Pickers::with(answering(&chosen, &shown));
+        let services = with_pickers(&pickers.asks());
+        let (pick_project, pick_folder) = (services.pick_project.clone().unwrap(), services.pick_folder.clone().unwrap());
+        let withdraw = services.withdraw_pick.clone().unwrap();
+
+        // Open's picker shows and never answers.
+        let lost = pick_project(Some(&chosen));
+        pickers.show(None);
+        pickers.held = true;
+        assert_eq!(shown.borrow().as_slice(), [FileDialog::folder().directory(&chosen)]);
+        // Asked over once: the new pick waits.
+        withdraw();
+        let waited = pick_folder("Pin a folder");
+        pickers.answer();
+        pickers.show(None);
+        assert_eq!(shown.borrow().len(), 1, "shown over the picker on screen");
+        // Asked over again: the newest shows at once and answers.
+        withdraw();
+        let newest = pick_folder("Pin a folder");
+        pickers.answer();
+        pickers.show(None);
+        assert_eq!(shown.borrow().len(), 2, "the newest pick did not show");
+        assert_eq!(shown.borrow()[1].title.as_deref(), Some("Pin a folder"));
+        pickers.answer();
+        assert_eq!(newest.try_recv(), Ok(Picked::Folder(chosen.clone())));
+        assert_eq!(lost.try_recv(), Err(TryRecvError::Disconnected), "the picker given up answered");
+        assert_eq!(waited.try_recv(), Err(TryRecvError::Disconnected), "the pick let go of answered");
+
+        let open = pick_project(Some(&chosen));
+        pickers.show(None);
+        pickers.answer();
+        assert_eq!(open.try_recv(), Ok(Picked::Folder(chosen.clone())));
+        assert_eq!(shown.borrow().len(), 3, "a later pick did not show");
+    }
+
+    /// The picker on screen, brought to the front by its own command chosen again, answers that
+    /// command's new pick, so the user picks once. Another command's pick never takes its answer:
+    /// it waits for that picker to close, then shows (AR-760).
+    #[test]
+    fn a_pick_asked_again_for_the_picker_on_screen_takes_its_answer() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use std::sync::mpsc::TryRecvError;
+
+        archforge_ui_egui::i18n::set_language("en");
+        let chosen = std::env::temp_dir();
+        let shown = Rc::new(RefCell::new(Vec::<FileDialog>::new()));
+        let mut pickers = Pickers::with(answering(&chosen, &shown));
+        let services = with_pickers(&pickers.asks());
+        let (pick_project, pick_folder) = (services.pick_project.clone().unwrap(), services.pick_folder.clone().unwrap());
+        let withdraw = services.withdraw_pick.clone().unwrap();
+
+        // Open's picker on screen; Open chosen again, then the user picks in the picker.
+        let first = pick_project(Some(&chosen));
+        pickers.show(None);
+        pickers.held = true;
+        withdraw();
+        let again = pick_project(Some(&chosen));
+        pickers.show(None);
+        pickers.held = false;
+        pickers.answer();
+        assert_eq!(again.try_recv(), Ok(Picked::Folder(chosen.clone())), "Open chosen again took no answer");
+        assert_eq!(first.try_recv(), Err(TryRecvError::Disconnected), "the pick let go of answered");
+        pickers.show(None);
+        assert_eq!(shown.borrow().len(), 1, "a second picker showed");
+
+        // Pin chosen over Open's picker.
+        let open = pick_project(Some(&chosen));
+        pickers.show(None);
+        pickers.held = true;
+        withdraw();
+        let pin = pick_folder("Pin a folder");
+        pickers.show(None);
+        pickers.held = false;
+        pickers.answer();
+        assert_eq!(pin.try_recv(), Err(TryRecvError::Empty), "Pin took Open's answer");
+        assert_eq!(open.try_recv(), Ok(Picked::Folder(chosen.clone())), "Open's answer went elsewhere");
+        pickers.show(None);
+        pickers.answer();
+        assert_eq!(pin.try_recv(), Ok(Picked::Folder(chosen.clone())));
+        assert_eq!(shown.borrow().len(), 3);
     }
 
     /// A hidden window (minimized or covered) runs only its logic, so a pick asked then, from the
