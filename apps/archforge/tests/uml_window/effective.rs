@@ -14,7 +14,9 @@
 //! Models and Properties, and Return to Effective contents comes back to the result as it was left
 //! (399-H). A change of the project's revision while they show updates them to the revision shown,
 //! the selection and the keyboard's focus following a result that outlasts it, and the alternatives
-//! Properties shows with it, and a result that comes too late shows nowhere (399-F).
+//! Properties shows with it, and a result that comes too late shows nowhere (399-F). While a version
+//! shows, the band names it and says it is read only, its sources open read only in the version's
+//! own tabs, and its result is kept by its commit apart from current work's (399-J).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -3585,4 +3587,254 @@ fn the_alternatives_properties_shows_follow_the_counterpart_into_the_next_result
         }
         assert!(!painted_has(&h, "This source gives"), "{theme:?}: {:?}", painted(&h));
     }
+}
+
+const REVISION: &str = "workspace.canvas.effective.revision";
+/// The date the version c1 is picked with, as the version list names it.
+const DATE: &str = "7 Nov 12:40";
+
+/// The fixture of [`shared_placed`] kept as the version c1, which then shows, picked as the version
+/// of [`DATE`], on Sales's diagram (399-J): gives the harness, Sales's diagram, Shared's diagram and
+/// Shared's Order, which the version holds by the same ids.
+fn viewing_shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, Uuid) {
+    let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+    let host = Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let rows = rows_now(&h);
+    assert!(archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), DATE.into()));
+    h.run_steps(3);
+    answer_read(&mut h, &host, Ok(rows));
+    assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(sales_d)), "the version shows Sales's diagram");
+    (h, sales_d, shared_d, order)
+}
+
+/// 399-J, in light and dark (FigCraft E10): Effective contents on a version shown say which version,
+/// that it is read only and that its sources stay in it, in the scope sentence's place, under the
+/// heading and the path, which stay, and the band's status says it to a screen reader with them;
+/// how far the result is verified stays under it. The version shown with no date says an earlier
+/// version.
+#[test]
+fn the_band_names_the_version_shown_and_says_it_is_read_only() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ..) = viewing_shared_placed(theme);
+        toggle(&mut h);
+        let texts = published(&mut h);
+        assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: the heading over the path");
+        assert!(texts.contains(&"Version of 7 Nov 12:40 · Read only · Sources stay in this version.".to_string()), "{theme:?}: {texts:?}");
+        assert!(!texts.iter().any(|t| t.starts_with("Includes available elements")), "{theme:?}: in the scope sentence's place");
+        let recorded = ids(&h);
+        assert!(recorded.contains(&REVISION.to_string()) && !recorded.contains(&SCOPE.to_string()), "{theme:?}");
+        let said = format!("{HEADING} · {} · Version of 7 Nov 12:40 · Read only · Sources stay in this version.", sales_path(&h));
+        h.get_by_label(&said);
+        // How far the result is verified stays its own status, under the version's line (399-E2).
+        let (line, checked) = (rect_of(&h, REVISION), rect_of(&h, VERIFICATION));
+        assert!(checked.top() >= line.bottom(), "{theme:?}: verified under the version's line");
+    }
+    let (mut h, sales_d, ..) = shared_placed(ThemeKind::Light);
+    let host = Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let rows = rows_now(&h);
+    start_viewing(&mut h, "c1");
+    answer_read(&mut h, &host, Ok(rows));
+    assert_eq!(h.state().canvas.active, Some(sales_d));
+    toggle(&mut h);
+    let texts = published(&mut h);
+    assert!(texts.contains(&"An earlier version · Read only · Sources stay in this version.".to_string()), "{texts:?}");
+}
+
+/// 399-J, in light and dark (FigCraft E11, Decisions 22 and 23): on a version shown, a source opens
+/// in the version's own tabs, read only, never in current work. Each source of Order offers Open
+/// read-only source; Shared's opens Shared's diagram of the version in a tab of its own, Order
+/// selected, the version still shown, under the sentence that names the version and that Sales
+/// remains open in Effective contents. Delete and Properties' name change nothing there. Return to
+/// Effective contents shows Sales's result again, Order still selected; Sales's own Order, which
+/// only Sales's diagram shows, offers Leave Effective contents, which shows it there, in the version.
+/// Back on current work its tabs are as they were: Sales's on its authored diagram, no tab of
+/// Shared's and no way back.
+#[test]
+fn a_versions_sources_open_read_only_in_the_version() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = viewing_shared_placed(theme);
+        let sales_order = class_in(&h, "Sales", "Order");
+        inspecting(&mut h);
+        let result = pick_card(&mut h, "Order");
+        assert_eq!(h.query_all_by_label("Open read-only source").count(), 2, "{theme:?}: each source opens read only");
+        assert!(h.query_by_label("Open editable source").is_none(), "{theme:?}");
+        let rows = rows_now(&h);
+        open_source(&mut h, order);
+        assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(shared_d)), "{theme:?}: the version's Shared tab");
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        assert!(effective(&h, sales_d), "{theme:?}: Sales's tab still shows the result");
+        let said = "Version of 7 Nov 12:40 · Read only · Sales remains open in Effective contents.";
+        assert!(painted(&h).contains(&said.to_string()), "{theme:?}: {:?}", painted(&h));
+        h.get_by_label("Return to Effective contents · Sales");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let node = archforge_diagram::views_of(st, st.by_uuid(order).unwrap()).2.into_iter().find(|n| st.is_alive(*n)).unwrap();
+        let node = st.uuid(node).unwrap();
+        let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).center();
+        click(&mut h, at);
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        let (at, focus) = (rect_of(&h, "workspace.properties.name").center(), h.ctx.memory(|m| m.focused()));
+        click(&mut h, at);
+        assert_eq!(h.ctx.memory(|m| m.focused()), focus, "{theme:?}: the name takes no typing");
+        assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: the source stays read only");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(sales_d)), "{theme:?}: back on the result");
+        assert_eq!(scene(&h).1, Some(result), "{theme:?}: Order still selected");
+        open_source(&mut h, sales_order);
+        let at = rect_of(&h, LEAVE).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().viewing(), effective(&h, sales_d)), (Some("c1"), false), "{theme:?}: left in the version");
+        assert_eq!(selection(&h), vec![sales_order], "{theme:?}: Sales's Order selected there");
+        assert!(h.state_mut().back_to_current_work());
+        h.run();
+        let s = h.state();
+        assert_eq!((s.canvas.active, s.canvas.tabs.contains(&shared_d)), (Some(sales_d), false), "{theme:?}: current work's tabs");
+        assert!(!effective(&h, sales_d) && !ids(&h).contains(&RETURN.to_string()), "{theme:?}");
+    }
+}
+
+/// 399-J with 399-I, in light and dark (FigCraft E11, E12): on a version shown, the chooser offers
+/// the diagrams of that version alone. The E12 fixture is kept as the version c1; current work then
+/// places Shared's Order on a third diagram, Later detail. In the version, Open read-only source on
+/// Shared's Order opens the chooser among Shared details and Integration detail, exactly those, in
+/// that order. Picking Shared details opens it in the version's own tab, read only: Order selected,
+/// the sentence under the path naming the version, Delete and Properties' name changing nothing.
+/// Back on current work none of it shows: no chooser, no tab of Shared details, Sales's tab as it was.
+#[test]
+fn a_versions_chooser_offers_only_the_versions_diagrams() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, [(details, _), (integration, _)], order) = several_show(theme);
+        toggle(&mut h);
+        let host = Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let kept = rows_now(&h);
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+        };
+        let later =
+            made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Later detail" }));
+        place(&mut h, later, order);
+        h.run();
+        let tabs = h.state().canvas.tabs.clone();
+        assert!(archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), DATE.into()));
+        h.run_steps(3);
+        answer_read(&mut h, &host, Ok(kept.clone()));
+        assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(sales_d)), "{theme:?}: the version on Sales");
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        assert_eq!(kind_of(&h, &format!("{SOURCE}.{order}.open")), "button", "{theme:?}");
+        assert!(h.query_by_label("Open editable source").is_none(), "{theme:?}: each source opens read only");
+        assert!(h.query_all_by_label("Open read-only source").count() > 0, "{theme:?}");
+        open_source(&mut h, order);
+        let rows: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&format!("{CHOOSER}.row."))).collect();
+        assert_eq!(rows, [details, integration].map(choice_row).to_vec(), "{theme:?}: the version's two diagrams, not Later detail");
+        let at = rect_of(&h, &choice_row(details)).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(details)), "{theme:?}: the version's tab");
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        assert!(!choosing(&h) && effective(&h, sales_d), "{theme:?}: the chooser goes, Sales's tab keeps the result");
+        let said = painted(&h);
+        assert!(
+            said.iter().any(|t| t.starts_with("Version of 7 Nov 12:40 · Read only · ") && t.ends_with("remains open in Effective contents.")),
+            "{theme:?}: {said:?}"
+        );
+        let st = h.state().session.as_ref().unwrap().doc();
+        let node = archforge_diagram::views_of(st, st.by_uuid(order).unwrap())
+            .2
+            .into_iter()
+            .find(|n| st.is_alive(*n) && archforge_diagram::diagram_of(st, *n).and_then(|d| st.uuid(d).ok()) == Some(details))
+            .unwrap();
+        let node = st.uuid(node).unwrap();
+        let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).center();
+        click(&mut h, at);
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        let (at, focus) = (rect_of(&h, "workspace.properties.name").center(), h.ctx.memory(|m| m.focused()));
+        click(&mut h, at);
+        assert_eq!(h.ctx.memory(|m| m.focused()), focus, "{theme:?}: the name takes no typing");
+        assert_eq!(rows_now(&h).as_ref(), kept.as_ref(), "{theme:?}: the version stays as kept");
+        assert!(h.state_mut().back_to_current_work());
+        h.run();
+        let s = h.state();
+        assert_eq!((s.canvas.active, &s.canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: current work's tabs, no Shared details");
+        assert!(!choosing(&h) && !effective(&h, sales_d), "{theme:?}: as current work left it");
+    }
+}
+
+/// 399-J: a version's result is kept by its commit, never by the session's history, which each
+/// viewing numbers anew, and is never shared with current work's, though both hold the same model;
+/// leaving the version drops what its tabs showed. Counted by the jobs UML's worker runs: Sales's
+/// result on current work is one; the version opens on Sales's authored diagram, and its result is
+/// another; back on current work, Sales's tab shows current work's result as it was left, and
+/// entering again shows it with no job; the version shown again opens on its authored diagram, and
+/// its own result shows again with no job, the tab having asked at the new viewing's revision, as
+/// every tab follows its revision (399-F), and not asking again.
+#[test]
+fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
+    let (mut h, sales_d) = whole_package(ThemeKind::Light);
+    let jobs = Arc::new(AtomicU8::new(0));
+    let counted = Arc::clone(&jobs);
+    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+    });
+    let host = Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let rows = rows_now(&h);
+    let view = |h: &mut Harness<'static, Shell>| {
+        assert!(archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), DATE.into()));
+        h.run_steps(3);
+        // A version read before is built again from the copy the project keeps, with no read of the host.
+        if !host.reads.lock().unwrap().is_empty() {
+            answer_read(h, &host, Ok(rows.clone()));
+        }
+        for _ in 0..2000 {
+            if h.state().viewing().is_some() {
+                break;
+            }
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!((h.state().viewing(), h.state().canvas.active), (Some("c1"), Some(sales_d)));
+        assert!(!effective(h, sales_d), "the version opens on the authored diagram");
+        h.state().session.as_ref().unwrap().token().history
+    };
+    let shown = |h: &mut Harness<'static, Shell>| {
+        toggle(h);
+        published(h);
+        scene(h).0
+    };
+    let working = shown(&mut h);
+    assert_eq!(jobs.load(Ordering::SeqCst), 1, "current work's");
+    let first = view(&mut h);
+    let version = shown(&mut h);
+    assert_eq!(jobs.load(Ordering::SeqCst), 2, "the version's own, though the model is the same");
+    assert!(!Arc::ptr_eq(&version, &working));
+    assert!(h.state_mut().back_to_current_work());
+    h.run_steps(3);
+    assert!(effective(&h, sales_d) && Arc::ptr_eq(&scene(&h).0, &working), "current work's result as it was left");
+    toggle(&mut h);
+    let again = shown(&mut h);
+    assert!(Arc::ptr_eq(&again, &working) && jobs.load(Ordering::SeqCst) == 2, "current work's own, kept");
+    toggle(&mut h);
+    let second = view(&mut h);
+    assert_ne!(first, second, "each viewing numbers its history anew");
+    let reread = shown(&mut h);
+    assert!(Arc::ptr_eq(&reread, &version) && jobs.load(Ordering::SeqCst) == 2, "kept by its commit");
+    // The tab asked at this viewing's revision (399-F), which no result was resolved at, and the
+    // commit's result answered it; with the revision unchanged it never asks again.
+    let asked = |h: &Harness<'static, Shell>| match h.state().canvas.effective.get(&sales_d).map(|v| &v.showing) {
+        Some(Showing::Effective { revision, request: Some(request), .. }) => (revision.history, *request),
+        other => panic!("not asked: {other:?}"),
+    };
+    let (at, request) = asked(&h);
+    assert_eq!(at, second, "asked at this viewing's revision");
+    h.run_steps(5);
+    assert_eq!(asked(&h), (second, request), "and not again");
+    assert!(Arc::ptr_eq(&scene(&h).0, &version) && jobs.load(Ordering::SeqCst) == 2, "still the commit's result");
 }

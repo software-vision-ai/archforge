@@ -26,6 +26,10 @@
 //! Either shows the result at the pan and zoom it was left with (`canvas::State::views`). Nothing
 //! here makes an undo step or changes the revision: diagrams open and the source is selected by
 //! `view.open-diagram` and `view.select`.
+//!
+//! While a version shows, all of it stays in that version (399-J, FigCraft E11): the tabs a source
+//! opens, focuses, returns to or leaves on are the version's, which current work never sees, its
+//! sources open read only, and the sentence under a source's path names the version.
 
 use archforge_diagram::NODE;
 use archforge_mof::{Obj, Uuid};
@@ -253,10 +257,18 @@ pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Re
 
 /// Under the path at the canvas `r`'s top left, `below` its top, on a tab a source was opened on:
 /// that the authored source is edited here while the tab it came from still shows Effective
-/// contents (FigCraft E7). Gives the room it takes, with the gap under it.
+/// contents (FigCraft E7); while a version shows, which version, read only, in place of the editing
+/// (399-J, FigCraft E11). Gives the room it takes, with the gap under it.
 pub(crate) fn retained(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) -> f32 {
     let Some((_, name)) = origin(shell) else { return 0.0 };
-    let words = fmt(&tr("Editing the authored source. {diagram} remains open in Effective contents."), &[("diagram", &name)]);
+    let diagram = ("diagram", name.as_str());
+    let words = match (shell.viewing(), crate::version_chip::shown(shell)) {
+        (None, _) => fmt(&tr("Editing the authored source. {diagram} remains open in Effective contents."), &[diagram]),
+        (Some(_), Some(date)) => {
+            fmt(&tr("Version of {date} · Read only · {diagram} remains open in Effective contents."), &[("date", date), diagram])
+        }
+        (Some(_), None) => fmt(&tr("An earlier version · Read only · {diagram} remains open in Effective contents."), &[diagram]),
+    };
     let at = r.min + vec2(16.0, below.max(0.0) + 12.0);
     let g = ux::galley_rows(ui.painter(), &words, types::SMALL, p.text_secondary, Some((r.width() - 32.0).max(0.0)), 3);
     let area = Rect::from_min_size(at, g.size());

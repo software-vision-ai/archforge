@@ -143,7 +143,11 @@ Return to Effective contents (`workspace.canvas.effective.return`), named for th
 toggle, and the sentence under the path that it remains open (`workspace.canvas.effective.retained`,
 FigCraft E7); it and the tab's header show the result at the pan and zoom it was left with, an edit
 made meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
-step; entering is refused
+step; while a version shows (399-J), the band names it and says it is read only and that its
+sources stay in it (`workspace.canvas.effective.revision`, FigCraft E10) in the scope sentence's
+place, its sources open read only in its own tabs, which current work never sees and which go with
+it on leaving, and the sentence under a source's path names the version (FigCraft E11); the
+notation keeps its results by the version's commit, apart from current work's; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes

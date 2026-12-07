@@ -617,6 +617,8 @@ str		Show the whole package's effective contents, read only	パッケージ全�
 str		Back to the authored diagram	作成した図に戻る
 str		Effective contents · Whole package · Read only	実効コンテンツ · パッケージ全体 · 読み取り専用
 str		Includes available elements not placed on {diagram}	{diagram} に配置されていない利用可能な要素を含みます
+str		Version of {date} · Read only · Sources stay in this version.	{date} のバージョン · 読み取り専用 · ソースはこのバージョン内にとどまります。
+str		An earlier version · Read only · Sources stay in this version.	以前のバージョン · 読み取り専用 · ソースはこのバージョン内にとどまります。
 str		Effective contents are read only; nothing was changed.	実効コンテンツは読み取り専用です。何も変更されていません。
 str		Undid {step}: {path}	{step} を取り消し: {path}
 str		Undid {step}	{step} を取り消し
@@ -642,8 +644,11 @@ str		Select a result to see its sources.	結果を選択すると、そのソー
 str		Sources · {n}	ソース · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	編集可能なソースを開く
+str		Open read-only source	読み取り専用のソースを開く
 str		Return to Effective contents · {diagram}	実効コンテンツに戻る · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	作成したソースを編集しています。{diagram} は実効コンテンツで開いたままです。
+str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
+str		An earlier version · Read only · {diagram} remains open in Effective contents.	以前のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	ソースの図を選択
 str		No suitable diagram is already open.	適切な図はまだ開かれていません。

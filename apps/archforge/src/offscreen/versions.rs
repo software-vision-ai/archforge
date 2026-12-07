@@ -167,6 +167,31 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
+/// The model open kept as the project's only version, c1, saved on 7 November at 12:40 on `main`,
+/// with Chat's clock, for a screen that shows it (399-J).
+pub(super) fn keep_as_version(shell: &mut Shell) -> Result<(), String> {
+    let version = VersionEntry { hash: "c1".into(), date: "2026-11-07T12:40:00Z".into(), ..VersionEntry::default() };
+    let latest = Some(version.date.clone());
+    let main = BranchEntry { name: "main".into(), shown: "main".into(), current: true, unsaved: false, latest, latest_version: None };
+    shell.services.projects = Some(Arc::new(Kept(vec![(version, rows(shell)?)], vec![main])));
+    let now = archforge_ui_egui::chat_fixture::NOW;
+    shell.services.clock = Some(Arc::new(move || Clock { now, offset: Some(archforge_ui_egui::chat_fixture::OFFSET) }));
+    Ok(())
+}
+
+/// Shows the version [`keep_as_version`] kept, named by its date as the chip's list names it, and
+/// waits until it shows.
+pub(super) fn view_kept(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    settle(h)?;
+    let shell = h.state_mut();
+    let label = testing::version_when("2026-11-07T12:40:00Z", archforge_ui_egui::chat_panel::clock(shell));
+    if !testing::view_version(shell, "c1".into(), label) {
+        return Err("the version could not be shown".into());
+    }
+    settle(h)?;
+    if h.state().viewing() != Some("c1") { Err("the version did not show".into()) } else { Ok(()) }
+}
+
 /// Whether nothing the screens read, compare or hold the project for is still on its way.
 fn idle(shell: &Shell) -> bool {
     // Current work alone is compared: a version in view never is.

@@ -125,10 +125,11 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
 }
 
 /// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many
-/// lines as it takes, beside Open editable source, and what it contributes, each whole, a row the
-/// result leaves unsettled with what this source alone gives it under it (399-E2). It is one row
-/// for a screen reader, named by where it comes from and its path and described by its
-/// contributions. Gives the y under it, and whether Open editable source was pressed.
+/// lines as it takes, beside Open editable source (Open read-only source while a version shows), and
+/// what it contributes, each whole, a row the result leaves unsettled with what this source alone
+/// gives it under it (399-E2). It is one row for a screen reader, named by where it comes from and
+/// its path and described by its contributions. Gives the y under it, and whether Open editable
+/// source was pressed.
 fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> (f32, bool) {
     let paint = ui.painter().clone();
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
@@ -141,7 +142,8 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     let path = area;
     let id = format!("{SOURCE}.{}", source.id);
     let open = Rect::from_min_size(pos2(r.right() - PAD - FIELD, path.top() + line / 2.0 - FIELD / 2.0), Vec2::splat(FIELD));
-    let words = tr("Open editable source");
+    // A version's sources open in it, read only (399-J).
+    let words = if shell.viewing().is_some() { tr("Open read-only source") } else { tr("Open editable source") };
     let resp = control(shell, ui, &format!("{id}.open"), "button", open, true).accessible_name(&words).on_hover_text(&words);
     if resp.hovered() {
         paint.rect_filled(open, 6.0, p.accent_tint);

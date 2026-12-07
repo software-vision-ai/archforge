@@ -616,6 +616,8 @@ str		Show the whole package's effective contents, read only	Show the whole packa
 str		Back to the authored diagram	Back to the authored diagram
 str		Effective contents · Whole package · Read only	Effective contents · Whole package · Read only
 str		Includes available elements not placed on {diagram}	Includes available elements not placed on {diagram}
+str		Version of {date} · Read only · Sources stay in this version.	Version of {date} · Read only · Sources stay in this version.
+str		An earlier version · Read only · Sources stay in this version.	An earlier version · Read only · Sources stay in this version.
 str		Effective contents are read only; nothing was changed.	Effective contents are read only; nothing was changed.
 str		Undid {step}: {path}	Undid {step}: {path}
 str		Undid {step}	Undid {step}
@@ -641,8 +643,11 @@ str		Select a result to see its sources.	Select a result to see its sources.
 str		Sources · {n}	Sources · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Open editable source
+str		Open read-only source	Open read-only source
 str		Return to Effective contents · {diagram}	Return to Effective contents · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Editing the authored source. {diagram} remains open in Effective contents.
+str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version of {date} · Read only · {diagram} remains open in Effective contents.
+str		An earlier version · Read only · {diagram} remains open in Effective contents.	An earlier version · Read only · {diagram} remains open in Effective contents.
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Choose source diagram
 str		No suitable diagram is already open.	No suitable diagram is already open.

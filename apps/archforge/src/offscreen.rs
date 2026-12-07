@@ -141,6 +141,14 @@ screens! {
     /// detail, the root's, neither open nor Shared's default, after Open editable source on it: the
     /// chooser among the two at the canvas's right, under the band (399-I, FigCraft E12).
     "workspace-effective-source-choose" => WorkspaceEffectiveSourceChoose,
+    /// The sources screen on the model saved as a version, the version shown (399-J, FigCraft E10):
+    /// the band names it by its date and says it is read only and that its sources stay in it, and
+    /// each source of Order offers Open read-only source.
+    "workspace-effective-version" => WorkspaceEffectiveVersion,
+    /// The same after Open read-only source on Shared's Order (FigCraft E11): the version's Shared
+    /// diagram in a tab of its own, Order selected, and the sentence under the path naming the
+    /// version, read only, and that Sales remains open in Effective contents.
+    "workspace-effective-version-source" => WorkspaceEffectiveVersionSource,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -577,6 +585,16 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if screen == Screen::WorkspaceEffectiveSourceLeave {
         source_opened(&mut harness, "Sales")?;
     }
+    // The version shown opens on Sales's authored diagram, which then shows its Effective contents.
+    if matches!(screen, Screen::WorkspaceEffectiveVersion | Screen::WorkspaceEffectiveVersionSource) {
+        versions::view_kept(&mut harness)?;
+        sample_effective(harness.state_mut())?;
+        effective_drawn(&mut harness)?;
+        effective_selected(&mut harness, "Order")?;
+    }
+    if screen == Screen::WorkspaceEffectiveVersionSource {
+        source_opened(&mut harness, "Shared")?;
+    }
     // The review opened once Properties shows the relationship, as Change kind opens it, the kind
     // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
     // (402-N2): an import becomes a dependency, the others a public import.
@@ -986,6 +1004,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             sample_several_show(&mut shell)?;
         }
         sample_effective(&mut shell)?;
+    }
+    if matches!(screen, Screen::WorkspaceEffectiveVersion | Screen::WorkspaceEffectiveVersionSource) {
+        testing::adopt_project(&mut shell);
+        sample_packages(&mut shell, true)?;
+        sample_merged_order(&mut shell, true)?;
+        versions::keep_as_version(&mut shell)?;
     }
     if screen == Screen::WorkspacePackagePaths {
         testing::adopt_project(&mut shell);
