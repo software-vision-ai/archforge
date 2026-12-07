@@ -2099,10 +2099,12 @@ fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     let (published, _) = scene(&h);
     assert!(painted_in_turn(&h, &["Merged", &format!("{root}::Shared::Order")]), "{:?}", painted(&h));
     let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let (gate, _) = gated(&mut h, true);
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("uml.package.rename", &json!({ "package": shared.to_string(), "name": "Common" })).unwrap();
     h.run();
     assert!(matches!(reading(&h), Standing::Updating { .. }), "the change updates the tab: {:?}", reading(&h));
+    gate.store(true, Ordering::SeqCst);
     answered(&mut h);
     for _ in 0..5 {
         h.run();
@@ -2958,6 +2960,7 @@ fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     let open = format!("{SOURCE}.{order}.open");
     assert!(ids(&h).contains(&open), "offered while the result shows");
     let tabs = h.state().canvas.tabs.clone();
+    let (gate, _) = gated(&mut h, true);
     archforge_ui_egui::testing::run(h.state_mut(), "element.remove", json!({ "ids": [order.to_string()] })).unwrap();
     let kept = selection(&h);
     h.run();
@@ -2965,6 +2968,7 @@ fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     assert!(!ids(&h).contains(&open), "nothing selected while it updates, so the source is offered no more");
     assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
     assert_eq!(selection(&h), kept, "nothing else selected");
+    gate.store(true, Ordering::SeqCst);
     until(
         &mut h,
         "the result read anew",
@@ -3837,4 +3841,173 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     h.run_steps(5);
     assert_eq!(asked(&h), (second, request), "and not again");
     assert!(Arc::ptr_eq(&scene(&h).0, &version) && jobs.load(Ordering::SeqCst) == 2, "still the commit's result");
+}
+
+/// The rows of the card named `name` in `scene`, in the card's order.
+fn rows_on(scene: &Arc<dyn Arranged>, name: &str) -> Vec<String> {
+    let cards = scene.cards();
+    let card = cards.iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}"));
+    card.card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
+}
+
+/// How the view of the tab `tab`, which shows Effective contents, stands to its scenes.
+fn fit_of(h: &Harness<'static, Shell>, tab: Uuid) -> Fit {
+    match &h.state().canvas.effective[&tab].showing {
+        Showing::Effective { fit, .. } => *fit,
+        Showing::Authored { .. } => panic!("the tab shows the authored diagram"),
+    }
+}
+
+/// The node that shows `element` on the diagram `d`.
+fn node_on_diagram(h: &Harness<'static, Shell>, element: Uuid, d: Uuid) -> Uuid {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let on = |n: &archforge_mof::Obj| archforge_diagram::diagram_of(st, *n).and_then(|on| st.uuid(on).ok()) == Some(d);
+    let nodes = archforge_diagram::views_of(st, st.by_uuid(element).unwrap()).2;
+    st.uuid(nodes.into_iter().find(on).unwrap_or_else(|| panic!("{element} not on {d}"))).unwrap()
+}
+
+/// 399-K, in light and dark (Decision 8, layout case 1): the result is laid out anew, never on the
+/// authored places, and the authored diagram stays exactly as stored. Sales's diagram holds Order
+/// and Invoice, joined by a line with two waypoints; the result adds Money, imported, and Shared's
+/// id on Order. The result's Order is not where its authored card is, and the model's rows (each
+/// node's place and size, the line's waypoints, every appearance setting) and the history are the
+/// same while the result shows and after leaving.
+#[test]
+fn the_result_is_laid_out_anew_and_the_authored_layout_never_moves() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let [order, invoice] = ["Order", "Invoice"].map(|name| class_in(&h, "Sales", name));
+        let at = json!({ "diagram": sales_d.to_string(), "element": invoice.to_string(), "x": 480, "y": 160, "width": 200, "height": 120 });
+        made(&mut h, "diagram.place", at);
+        let line = made(&mut h, "uml.association.add", json!({ "from": order.to_string(), "to": invoice.to_string() }));
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.execute("diagram.connect-all", &json!({ "diagram": sales_d.to_string() })).unwrap();
+        let edge = s.doc().uuid(archforge_diagram::views_of(s.doc(), s.doc().by_uuid(line).unwrap()).1[0]).unwrap();
+        let route = json!({ "edge": edge.to_string(), "points": [{ "x": 400, "y": 120 }, { "x": 560, "y": 120 }] });
+        s.execute("diagram.route", &route).unwrap();
+        h.run();
+        let (waypoints, placed) = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let card = st.by_uuid(node_on_diagram(&h, order, sales_d)).unwrap();
+            (st.list(st.by_uuid(edge).unwrap(), archforge_diagram::edge::WAYPOINT).unwrap().len(), archforge_diagram::grid::bounds_of(st, card))
+        };
+        assert_eq!(waypoints, 2, "{theme:?}: the line routed");
+        let before = (history(&h), rows_now(&h));
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        for added in ["Money", "+ id : Integer"] {
+            boxed(&texts, added);
+        }
+        let (scene, _) = scene(&h);
+        let place = scene.cards().into_iter().find(|c| c.card.name == "Order").unwrap().place;
+        assert_ne!((place.x, place.y), (placed.x, placed.y), "{theme:?}: Order laid out anew, not at its authored place");
+        assert_eq!((history(&h), rows_now(&h)), before, "{theme:?}: the authored diagram as stored while the result shows");
+        toggle(&mut h);
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!((history(&h), rows_now(&h)), before, "{theme:?}: and after leaving");
+    }
+}
+
+/// 399-K, in light and dark (Decision 8, layout case 3): leaving Effective contents after an edit
+/// made through a source link keeps the edit and shows the authored diagram as it is now, never a
+/// copy kept from entering. Sales's Order is on Shared's diagram too, and its card on Sales's
+/// diagram is selected when Effective contents are entered. Open editable source on Sales's Order
+/// goes to Shared's diagram, where Order gains note : String, and Return shows the result with it.
+/// Leaving puts back the authored pan and zoom and Order's card, still selected, now drawn with the
+/// row; the model and the history are as the edit left them. Entering again shows the effective
+/// pan and zoom left: they outlast the round trip.
+#[test]
+fn leaving_after_an_edit_through_a_source_keeps_the_edit() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, _) = shared_placed(theme);
+        let order = class_in(&h, "Sales", "Order");
+        let at = json!({ "diagram": shared_d.to_string(), "element": order.to_string(), "x": 420, "y": 160, "width": 200, "height": 120 });
+        made(&mut h, "diagram.place", at);
+        h.run();
+        let card = node_on_diagram(&h, order, sales_d);
+        select(&mut h, &[card]);
+        let authored = (egui::vec2(40.0, 30.0), 1.25);
+        set_view(&mut h, authored);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let left = (egui::vec2(37.0, -21.0), 0.8);
+        set_view(&mut h, left);
+        let (old, _) = scene(&h);
+        open_source(&mut h, order);
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: Sales's Order on Shared's diagram");
+        made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": "note", "type": "String" }));
+        h.run();
+        let edited = (history_now(&h), rows_now(&h));
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        until(
+            &mut h,
+            "the result the edit made",
+            |h| matches!(reading(h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)),
+        );
+        assert!(rows_on(&scene(&h).0, "Order").contains(&"+ note : String".to_string()), "{theme:?}: the result has the edit");
+        toggle(&mut h);
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!((view(&h), selection(&h)), (authored, vec![card]), "{theme:?}: the authored view back, Order's card still selected");
+        let canvas = rect_of(&h, "workspace.canvas");
+        let drawn: Vec<String> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).map(|(t, _)| t).collect();
+        assert!(drawn.iter().any(|t| t == "+ note : String"), "{theme:?}: Order's card drawn as it is now, {drawn:?}");
+        assert!(history_now(&h) == edited.0 && rows_now(&h) == edited.1, "{theme:?}: the edit kept, nothing put back");
+        toggle(&mut h);
+        fitted(&mut h);
+        assert_eq!(view(&h), left, "{theme:?}: the effective view as it was left");
+    }
+}
+
+/// 399-K, in light and dark (Decision 7 journey 3, Decision 22: edit, undo, return): an edit made on
+/// the tab an editable source was opened on, then undone there, brings the revision's number back,
+/// and Return to Effective contents asks for the result again all the same: an Undo is a change of
+/// revision, never a reuse by a number that came back. Sales's tab shows updating over the result
+/// read before, then the result the Undo left, Order's rows as they were, at the pan and zoom it
+/// was left with and never fitted again, with Order still selected, the band keeping Sales's path
+/// and scope.
+#[test]
+fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        inspecting(&mut h);
+        let result = pick_card(&mut h, "Order");
+        let left = (egui::vec2(37.0, -21.0), 0.8);
+        set_view(&mut h, left);
+        let (old, _) = scene(&h);
+        let (rows, read_at) = (rows_on(&old, "Order"), shown_now(&h));
+        gate.store(false, Ordering::SeqCst);
+        open_source(&mut h, order);
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: on Shared's diagram");
+        made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": "note", "type": "String" }));
+        h.run();
+        archforge_ui_egui::actions::run(h.state_mut(), archforge_ui_egui::actions::UNDO);
+        h.run();
+        assert_eq!(shown_now(&h), read_at, "{theme:?}: the Undo brings the revision's number back");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?}: back on Sales's tab");
+        let updating = matches!(reading(&h), Standing::Updating { last: Some(ref s) } if Arc::ptr_eq(s, &old));
+        assert!(updating, "{theme:?}: updating over the result read before the edit, {:?}", reading(&h));
+        let pending = uml_of(h.state()).effective.pending().map(|(_, c)| c.inspected.clone());
+        assert_eq!(pending, Some(shown_now(&h)), "{theme:?}: asked again, at the revision the Undo left");
+        assert_eq!(view(&h), left, "{theme:?}: as it was left while it updates");
+        gate.store(true, Ordering::SeqCst);
+        until(
+            &mut h,
+            "the result the Undo left",
+            |h| matches!(reading(h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)),
+        );
+        h.run();
+        let (now, selected) = scene(&h);
+        assert_eq!(rows_on(&now, "Order"), rows, "{theme:?}: Order as it was before the edit");
+        assert_eq!((view(&h), fit_of(&h, sales_d)), (left, Fit::Kept), "{theme:?}: the view as it was left, never fitted again");
+        assert_eq!(selected, Some(result), "{theme:?}: Order still selected");
+        let texts = painted(&h);
+        assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: the band's path");
+        assert!(texts.iter().any(|t| t == "Includes available elements not placed on Sales"), "{theme:?}: the scope");
+    }
 }

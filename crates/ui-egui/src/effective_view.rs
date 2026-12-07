@@ -21,7 +21,10 @@
 //! shown and updates, as for any newer request, until that result publishes. A request asked at
 //! another revision is never read, so an edit while one is pending leaves the tab updating rather
 //! than failed, and a result for an earlier revision, however late it comes, never shows. A project
-//! parked calls off its requests, and a tab that was updating asks again once it shows again.
+//! parked calls off its requests, and a tab that was updating asks again once it shows again. An
+//! edit made on another tab and undone there brings the revision's number back, and the tab
+//! returned to asks again all the same: an Undo is a change, never a reuse by a number that came
+//! back (399-K, "Effective result identity, caching and limits").
 //!
 //! A click with Select picks the card or line under it, or nothing on neither; Tab and the arrows
 //! bring each card and line in view into focus in turn, named for a screen reader, the arrows
@@ -90,6 +93,13 @@ fn contents(shell: &Shell, d: Obj) -> Option<(&'static dyn EffectiveContents, Uu
     let store = shell.session.as_ref()?.doc();
     let effective = crate::kinds::kind_of(shell, store, d)?.effective()?;
     Some((effective, effective.context(store, d)?))
+}
+
+/// What the project shows now, as a tab's request for Effective contents is asked at it: the
+/// session's revision, and how many changes its store has applied, which an Undo raises though it
+/// brings the revision's number back (399-K).
+fn shown(shell: &Shell) -> Option<(archforge_engine::Revision, u64)> {
+    shell.session.as_ref().map(|s| (s.token(), s.doc().changes()))
 }
 
 /// Why what would change the model from a tab that shows Effective contents did not go (399-B).
@@ -415,7 +425,7 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
 /// place (on the first entry 100 % from the top left, until the first scene is fitted into view),
 /// nothing is selected and Select is the tool.
 fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
-    let (Some((by, context)), Some(revision)) = (contents(shell, d), shell.session.as_ref().map(|s| s.token())) else { return };
+    let (Some((by, context)), Some((revision, changes))) = (contents(shell, d), shown(shell)) else { return };
     if shell.editing() {
         shell.canvas.say_refused_step(Some(tr("Finish or cancel your edit first.")));
         return;
@@ -429,7 +439,7 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     };
     (shell.canvas.pan, shell.canvas.zoom) = left.unwrap_or((Vec2::ZERO, 1.0));
     let (reading, fit) = (Standing::Updating { last: None }, if left.is_some() { Fit::Kept } else { Fit::Next });
-    view.showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit };
+    view.showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit, changes };
     (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
     crate::editing::select(shell, Vec::new());
     read(shell, egui, tab);
@@ -494,22 +504,24 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 /// keeps, a result's path among it, and gives the path the band shows: the last published for the
 /// tab's context, or none. Asks for the context's contents when the tab holds no request, as on
 /// entering, holds one asked at another revision than the project shows, as after an edit, an
-/// agent's change, an Undo or a Redo (399-F), which is never read, or holds one no longer held
-/// while it was updating, as another tab's or an agent's replaces it; each updates ([`updating`]).
+/// agent's change, an Undo or a Redo (399-F), or asked before its store changed since, as an edit
+/// made on another tab and undone there leaves it at the same revision (399-K), either never read,
+/// or holds one no longer held while it was updating, as another tab's or an agent's replaces it;
+/// each updates ([`updating`]).
 /// One answered and since followed by another at the same revision is still shown as it read, never
 /// asked for again. Another result published selects what was selected before only as its
 /// counterpart in its scene ([`Arranged::counterpart`]); with none, the canvas says the selected
 /// result changed. A view fitted to the last scene while the tab updated is fitted again to the
 /// next one published, unless it moved since ([`Fit::Stale`]).
 fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<String> {
-    let now = shell.session.as_ref()?.token();
-    let Some(EffectiveView { showing: Showing::Effective { by, context, request, revision, reading: was, .. }, .. }) =
+    let now = shown(shell)?;
+    let Some(EffectiveView { showing: Showing::Effective { by, context, request, revision, reading: was, changes, .. }, .. }) =
         shell.canvas.effective.get(&tab)
     else {
         return None;
     };
     let (by, context, pending) = (*by, *context, matches!(was, Standing::Updating { .. }));
-    let held = request.filter(|_| *revision == now);
+    let held = request.filter(|_| (*revision, *changes) == now);
     let reading = held.map(|n| shell.cx(|cx| by.read(cx, egui, n)));
     let held = match reading {
         None => shell.cx(|cx| by.request(cx, egui, context)),
@@ -518,8 +530,8 @@ fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<String> {
     };
     let shown = (shell.canvas.pan, shell.canvas.zoom);
     let view = shell.canvas.effective.get_mut(&tab)?;
-    let Showing::Effective { request, revision, reading: kept, held: selection, fit, .. } = &mut view.showing else { return None };
-    (*request, *revision) = (held, now);
+    let Showing::Effective { request, revision, reading: kept, held: selection, fit, changes, .. } = &mut view.showing else { return None };
+    (*request, (*revision, *changes)) = (held, now);
     let mut lost = false;
     match reading {
         Some(Reading::Published { path, drawing, verification }) => {

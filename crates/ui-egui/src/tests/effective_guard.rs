@@ -45,7 +45,8 @@ fn the_canvas_runs_no_change_while_effective_contents_show() {
     let shell = h.state_mut();
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
     let (revision, reading) = (shell.session.as_ref().unwrap().token(), Standing::Updating { last: None });
-    let showing = Showing::Effective { by: &Unresolved, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept };
+    let showing =
+        Showing::Effective { by: &Unresolved, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept, changes: 0 };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     let at = shell.session.as_ref().unwrap().revision();
     let moved = crate::editing::run(shell, "diagram.move", json!({ "nodes": [node.to_string()], "dx": 40.0, "dy": 0.0 }));

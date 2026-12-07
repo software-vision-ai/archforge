@@ -57,12 +57,21 @@ fn a_tab_gone_with_its_diagram_cancels_its_request_unless_another_shows_its_cont
     }
     h.run();
     let shell = h.state_mut();
-    let revision = shell.session.as_ref().unwrap().token();
+    let (revision, changes) = (shell.session.as_ref().unwrap().token(), shell.session.as_ref().unwrap().doc().changes());
     for (tab, request) in [(one, 1), (two, 2)] {
         let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
         let reading = Standing::Updating { last: None };
-        let showing =
-            Showing::Effective { by: &PENDING, context: shown, request: Some(request), revision, reading, held: None, authored, fit: Fit::Next };
+        let showing = Showing::Effective {
+            by: &PENDING,
+            context: shown,
+            request: Some(request),
+            revision,
+            reading,
+            held: None,
+            authored,
+            fit: Fit::Next,
+            changes,
+        };
         shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     }
     let remove = |h: &mut Harness<'static, Shell>, d: Uuid| {

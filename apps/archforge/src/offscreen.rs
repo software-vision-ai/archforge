@@ -2344,7 +2344,8 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let (by, revision) =
         (&archforge_uml_ui::effective::VIEW, shell.session.as_ref().ok_or_else(|| "the sample needs a session".to_string())?.token());
     let reading = Standing::Updating { last: None };
-    let showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit: Fit::Next };
+    let changes = store.changes();
+    let showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit: Fit::Next, changes };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
     Ok(())
 }
