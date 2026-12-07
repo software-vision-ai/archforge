@@ -137,6 +137,8 @@ str	origin	Local + Imported	Local + Importado
 str	origin	Local + Merged	Local + Fundido
 str	origin	Imported + Merged	Importado + Fundido
 str	origin	Local + Imported + Merged	Local + Importado + Fundido
+str		Effective result · Read only	Resultado efetivo · Só de leitura
+str		{metatype} · Effective result · Read only	{metatype} · Resultado efetivo · Só de leitura
 str		«primitive»	«primitive»
 str		Classifier	Classificador
 str		Class	Classe

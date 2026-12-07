@@ -637,6 +637,10 @@ str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} 
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Le contenu effectif de ce paquetage ne peut pas être déterminé à partir du modèle tel qu’il est. Le diagramme créé est inchangé.
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	Ligne de {source} à {target}
+str		Select a result to see its sources.	Sélectionnez un résultat pour voir ses sources.
+str		Sources · {n}	Sources · {n}
+str		{origin} · {path}	{origin} · {path}
+str		Open editable source	Ouvrir la source modifiable
 str		Move cardinality	Déplacer la cardinalité
 str		Settings	Réglages
 str		Settings…	Réglages…

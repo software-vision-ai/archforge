@@ -637,6 +637,10 @@ str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} 
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	无法根据模型的当前状态得出此包的有效内容。所创作的图未更改。
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	从 {source} 到 {target} 的线
+str		Select a result to see its sources.	选择一个结果以查看其来源。
+str		Sources · {n}	来源 · {n}
+str		{origin} · {path}	{origin} · {path}
+str		Open editable source	打开可编辑的来源
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

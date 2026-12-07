@@ -125,6 +125,10 @@ screens! {
     /// The same showing Sales's Effective contents (399-A): the band with Sales's path and the scope
     /// sentence, the toggle pressed, and the toolbar's tools that would change the model off.
     "workspace-effective" => WorkspaceEffective,
+    /// The same with Sales merging Shared, whose Order has currency, and Order's result selected:
+    /// Properties lists its sources, Sales's own Order and Shared's merged one, each with what it
+    /// gives the result (399-D, FigCraft E2).
+    "workspace-effective-sources" => WorkspaceEffectiveSources,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -543,8 +547,11 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
-    if screen == Screen::WorkspaceEffective {
+    if matches!(screen, Screen::WorkspaceEffective | Screen::WorkspaceEffectiveSources) {
         effective_drawn(&mut harness)?;
+    }
+    if screen == Screen::WorkspaceEffectiveSources {
+        effective_selected(&mut harness, "Order")?;
     }
     // The review opened once Properties shows the relationship, as Change kind opens it, the kind
     // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
@@ -939,9 +946,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             shell.panels.menu = Some(menus::PACKAGE_DEFAULT);
         }
     }
-    if screen == Screen::WorkspaceEffective {
+    if matches!(screen, Screen::WorkspaceEffective | Screen::WorkspaceEffectiveSources) {
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, true)?;
+        if screen == Screen::WorkspaceEffectiveSources {
+            sample_merged_order(&mut shell)?;
+        }
         sample_effective(&mut shell)?;
     }
     if screen == Screen::WorkspacePackagePaths {
@@ -2276,6 +2286,49 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
     let showing = Showing::Effective { context, request: None, reading: Standing::Updating { last: None }, authored, fit: true };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
+    Ok(())
+}
+
+/// Sales, its own diagram open, merging Shared, a package under the root whose Order has currency:
+/// Sales's Order and Shared's are one result (399-D).
+fn sample_merged_order(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let store = session.doc();
+    let sales = store.alive().find(|o| store.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(store, *o) == "Sales");
+    let sales = sales.and_then(|sales| store.uuid(sales).ok()).ok_or_else(|| "the sample needs Sales".to_string())?;
+    let shared = run(session, "uml.package.add", json!({ "name": "Shared" }))?;
+    let order = run(session, "uml.class.add", json!({ "package": shared, "name": "Order" }))?;
+    run(session, "uml.attribute.add", json!({ "class": order, "name": "currency", "type": "String" }))?;
+    let at = session.token();
+    let expected = json!({ "history": at.history, "revision": at.revision });
+    run(
+        session,
+        "uml.package-merge.add",
+        json!({ "receiving_package": sales.to_string(), "merged_package": shared, "expected_revision": expected }),
+    )?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+/// Selects the result of the open tab's scene whose card is named `name`, as a click on the card
+/// would (399-C2), and draws the frame that shows it in Properties (399-D).
+fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name: &str) -> Result<(), String> {
+    use archforge_shell_api::effective::{Drawing, Showing, Standing};
+    let tab = harness.state().canvas.active.ok_or("no tab is open")?;
+    let shell = harness.state_mut();
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    let showing = shell.canvas.effective.get_mut(&tab).map(|v| &mut v.showing);
+    let Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), selected, .. }, .. }) = showing else {
+        return Err("no scene is published".into());
+    };
+    let key = scene.cards().into_iter().find(|c| c.card.name == name).map(|c| c.key).ok_or_else(|| format!("no card {name}"))?;
+    *selected = Some(key);
+    testing::run(shell, "view.select", serde_json::json!({ "ids": [] }))?;
+    harness.run();
     Ok(())
 }
 

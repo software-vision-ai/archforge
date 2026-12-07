@@ -636,6 +636,10 @@ str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} 
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	Line from {source} to {target}
+str		Select a result to see its sources.	Select a result to see its sources.
+str		Sources · {n}	Sources · {n}
+str		{origin} · {path}	{origin} · {path}
+str		Open editable source	Open editable source
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

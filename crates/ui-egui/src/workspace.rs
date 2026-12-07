@@ -507,7 +507,8 @@ fn panel(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, name: &str)
     if shell.looking_only() && which != Panel::Agent {
         read_only_badge(ui, p, r);
     }
-    let editable = which == Panel::Agent || !shell.looking_only();
+    // A result's sources only read, so they are listed and paged while a version shows (399-D).
+    let editable = which == Panel::Agent || !shell.looking_only() || (which == Panel::Properties && crate::effective_sources::lists(shell));
     ui.add_enabled_ui(editable, |ui| crate::panels::draw(shell, ui, p, r, 58.0, which, name));
 }
 

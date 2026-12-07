@@ -1,0 +1,157 @@
+//! What Properties shows while the active tab shows Effective contents (399-D, FigCraft E2): the
+//! result selected there, read only, under its name and what it is, and its sources, each where it
+//! comes from in words (Local, Imported, Merged), its path as the published result was resolved
+//! with it, never as the live model has it now, beside the button that will open it (399-H), and
+//! what it contributes to the result. The notation answers all of it from the published result
+//! ([`Arranged::inspect`]), a page of sources at a time, and Show more lists the next page under
+//! them. With no result selected, Properties shows nothing of the authored diagram to edit, only
+//! how to see a result's sources. A source revealed from Models or an agent shows and
+//! edits as anywhere (399-B); it takes the result's place, and a result picked takes its place
+//! back (`crate::effective_view`).
+
+use std::sync::Arc;
+
+use archforge_shell_api::effective::{Arranged, Inspected, Inspection, Key, Showing, Source};
+use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+
+use crate::Shell;
+use crate::home::control;
+use crate::i18n::{fmt, tr};
+use crate::panels::{FIELD, PAD, section};
+use crate::settings::{Look, button};
+use crate::ux::{self, Palette, icons, types};
+use crate::widgets;
+
+/// The automation id of the list of sources, and the stem of each source's.
+const LIST: &str = "workspace.canvas.effective.sources";
+const SOURCE: &str = "workspace.canvas.effective.source";
+
+/// What Properties shows in the selection's place while the active tab shows Effective contents.
+pub(crate) enum Shown {
+    /// The result selected there, its sources listed to the end of the `pages`th page.
+    Result { key: Key, pages: usize, inspection: Arc<Inspection> },
+    /// No result: nothing of the authored diagram.
+    Nothing,
+}
+
+/// What Properties shows in place of the selection's while the active tab shows Effective
+/// contents and nothing is selected but the tab's own diagram; none otherwise, so the selection
+/// shows as anywhere. Another result than the last lists its first page from the top. The result
+/// is read from its scene only when the scene, the result, its pages or the language changed since
+/// the last frame read it (`panels::State::inspected`).
+pub(crate) fn shown(shell: &mut Shell) -> Option<Shown> {
+    let side = side(shell);
+    let Some(Some((scene, key))) = side else {
+        (shell.panels.sources, shell.panels.inspected) = (None, None);
+        return side.map(|_| Shown::Nothing);
+    };
+    let pages = match &shell.panels.sources {
+        Some((listed, pages)) if *listed == key => *pages,
+        _ => {
+            (shell.panels.sources, shell.panels.scroll) = (Some((key.clone(), 1)), 0.0);
+            1
+        }
+    };
+    let language = &shell.state.language;
+    let inspection = match &shell.panels.inspected {
+        Some(read) if read.of(&scene, &key, pages, language) => read.inspection.clone(),
+        _ => {
+            let inspection = scene.inspect(&key, pages).map(Arc::new);
+            let read =
+                Inspected { scene: Arc::downgrade(&scene), key: key.clone(), pages, language: language.clone(), inspection: inspection.clone() };
+            shell.panels.inspected = Some(read);
+            inspection
+        }
+    };
+    Some(inspection.map_or(Shown::Nothing, |inspection| Shown::Result { key, pages, inspection }))
+}
+
+/// Whether Properties lists the sources of a result selected on the active tab: it is read only
+/// even while a version shows.
+pub(crate) fn lists(shell: &Shell) -> bool {
+    matches!(side(shell), Some(Some(_)))
+}
+
+/// The active tab's side of Properties while it shows Effective contents and nothing but its own
+/// diagram is selected: the scene published and the result selected in it, or none selected, as
+/// while the tab updates, when nothing is; none while it shows the authored diagram or something
+/// else is selected.
+fn side(shell: &Shell) -> Option<Option<(Arc<dyn Arranged>, Key)>> {
+    let tab = shell.canvas.active?;
+    let Some(Showing::Effective { reading, .. }) = shell.canvas.effective.get(&tab).map(|v| &v.showing) else { return None };
+    (!crate::effective_view::selected_instead(shell, tab)).then(|| reading.scene().cloned().zip(reading.selected().cloned()))
+}
+
+/// Draws the heading of what Properties shows at `y` in the panel `r`: the result's name and what
+/// it is, or, with none selected, how to see a result's sources.
+pub(crate) fn heading(ui: &egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown) {
+    let (paint, width) = (ui.painter(), (r.width() - 2.0 * PAD).max(0.0));
+    match shown {
+        Shown::Result { inspection, .. } => {
+            ux::text(paint, r.min + vec2(PAD, y), &inspection.name, types::CARD_TITLE, p.text, Some(width));
+            ux::text(paint, r.min + vec2(PAD, y + 26.0), &inspection.kind, types::CAPTION, p.text_secondary, Some(width));
+        }
+        Shown::Nothing => {
+            let hint = ux::galley_rows(paint, &tr("Select a result to see its sources."), types::SMALL, p.text_secondary, Some(width), 3);
+            paint.galley(r.min + vec2(PAD, y + 4.0), hint, p.text_secondary.into());
+        }
+    }
+}
+
+/// Draws the result `key`'s sources, listed to the end of its `pages`th page as `inspection`
+/// holds them, from `y` in the panel `r`: the section with their count, then each source, then
+/// Show more while a page follows, which lists it too.
+#[allow(clippy::too_many_arguments, reason = "the list is drawn at its place for its result and pages")]
+pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, key: &Key, pages: usize, inspection: &Inspection) {
+    let sources = &inspection.sources;
+    let title = fmt(&tr("Sources · {n}"), &[("n", &sources.total.to_string())]);
+    let top = section(shell, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
+    let mut below = top;
+    for (i, source) in sources.sources.iter().enumerate() {
+        below = row(shell, ui, p, r, if i == 0 { top } else { below + 44.0 }, source);
+    }
+    let list = Rect::from_min_max(pos2(r.left() + PAD, top), pos2(r.right() - PAD, below));
+    widgets::record_visible(ui, &mut shell.registry, LIST, "panel", list);
+    let more = pos2(r.left() + PAD, below + 24.0);
+    if sources.more && button(shell, ui, p, &format!("{LIST}.more"), more, &tr("Show more"), Look::Secondary, true, None).1.clicked() {
+        shell.panels.sources = Some((key.clone(), pages + 1));
+    }
+}
+
+/// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many
+/// lines as it takes, beside the button that will open it, and what it contributes, each whole.
+/// It is one row for a screen reader, named by where it comes from and its path and described by
+/// its contributions. Gives the y under it.
+fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> f32 {
+    let paint = ui.painter().clone();
+    let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
+    let origin = ux::text(&paint, pos2(left, y), &source.origin, types::SMALL, p.text_secondary, Some(width));
+    let path = ux::galley_rows(&paint, &source.path, types::SMALL, p.text, Some((width - FIELD - 12.0).max(0.0)), usize::MAX);
+    let line = path.rows.first().map_or(0.0, |row| row.rect().height());
+    let at = pos2(left, origin.bottom() + 9.0);
+    let area = Rect::from_min_size(at, path.size());
+    paint.galley(at, path, p.text.into());
+    let path = area;
+    let id = format!("{SOURCE}.{}", source.id);
+    // Opening an editable source is 399-H's: until then the button is there, off.
+    let open = Rect::from_min_size(pos2(r.right() - PAD - FIELD, path.top() + line / 2.0 - FIELD / 2.0), Vec2::splat(FIELD));
+    paint.rect_stroke(open, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    ux::icon_in(&paint, Rect::from_center_size(open.center(), Vec2::splat(14.0)), &icons::ARROW, p.text_muted);
+    let _ = control(shell, ui, &format!("{id}.open"), "button", open, false).accessible_name(tr("Open editable source"));
+    let mut below = path.bottom().max(open.bottom());
+    for (i, text) in source.contributions.iter().enumerate() {
+        let said = ux::galley_rows(&paint, text, types::SMALL, p.text, Some(width), usize::MAX);
+        let at = pos2(left, below + if i == 0 { 22.0 } else { 0.0 });
+        below = at.y + said.size().y;
+        paint.galley(at, said, p.text.into());
+    }
+    let area = Rect::from_min_max(pos2(left, y), pos2(left + width, below));
+    widgets::record_visible(ui, &mut shell.registry, &id, "row", area);
+    let named = ui.interact(area, widgets::egui_id(&id), Sense::focusable_noninteractive());
+    ui.ctx().accesskit_node_builder(named.id, |node| {
+        node.set_role(egui::accesskit::Role::ListItem);
+        node.set_label(fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &source.path)]));
+        node.set_description(source.contributions.join("\n"));
+    });
+    below
+}

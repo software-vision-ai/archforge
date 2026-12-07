@@ -87,7 +87,18 @@ the card or line under it (`canvas::result_at`) or nothing, and Tab, Shift+Tab, 
 screen reader's focus reach each card and line in view, named with its kind, name and origin, the
 arrows staying among them and stopping at the ends, and the one in focus is picked: the tab's
 effective selection, a result's `Key` (`Standing::Published`), ringed in the accent,
-apart from the authored selection, which it never touches; entering is refused
+apart from the authored selection set aside, which it never touches; Properties shows one of the two (`effective_sources`,
+399-D): a result picked clears the authored selection, and anything but the tab's own diagram
+selected since, from Models or an agent, drops the result and the keyboard's focus on it, while the diagram a tab's opening or a
+switch back to it selects keeps it; the result selected shows in Properties read only, its name,
+what it is and its sources as the notation answers them from the published result
+(`Arranged::inspect`), each its origin, its path wrapped whole beside the button that will open it
+(off until 399-H) and what it contributes, listed under `workspace.canvas.effective.sources` with
+each source at `workspace.canvas.effective.source.<id>` and its `.open`, under their count, a page of
+the notation's at a time with Show more (`panels::State::sources`, back to the first page whenever
+another result is picked), read from the scene once for the result, its pages and the language and
+not again on a frame that changes none of them (`panels::State::inspected`), still paged while a version shows; with no
+result selected, nothing of the authored diagram, only how to see a result's sources; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
