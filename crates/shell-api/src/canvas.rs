@@ -536,6 +536,9 @@ pub struct State {
     /// with that source: Leave Effective contents is offered on it while the source stays selected
     /// (Decision 23, "Originating tab").
     pub leave_offer: Option<(Uuid, Uuid)>,
+    /// The choice among the diagrams that show a source opened from Effective contents, while it is
+    /// open over the tab it was opened on (399-I, Decision 23).
+    pub source_choice: Option<crate::source_destination::Choice>,
     /// The tab whose view the canvas has drawn since it was opened: none while the view is still
     /// the one of the tab before, to be fitted or centred on the next frame.
     pub shown: Option<Uuid>,
@@ -631,6 +634,7 @@ impl Default for State {
             effective: HashMap::new(),
             returns: HashMap::new(),
             leave_offer: None,
+            source_choice: None,
             shown: None,
             settled: 0,
             zoom_intent: 0.0,

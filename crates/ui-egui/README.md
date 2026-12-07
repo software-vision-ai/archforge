@@ -122,10 +122,22 @@ authored diagram first when it shows Effective contents itself, or the diagram o
 its own, the source selected there and its card brought to the centre; with no diagram, the source
 selected in Models and Properties, both shown, and the canvas saying why, and, when only the tab's
 own diagram shows it, Leave Effective contents offered under the band
-(`workspace.canvas.effective.leave`); until 399-I's chooser, a source several diagrams show is shown
-in Models and Properties the same way; a result read in another revision goes nowhere and the tab
-asks again, which only a change made in one frame between the canvas's read and Properties comes to,
-as the tab asks again at each new revision before Properties draws (399-F). A tab a source went to
+(`workspace.canvas.effective.leave`); a source several diagrams show, none open or the default,
+opens the chooser among them at the canvas's right, under the band (`canvas::State::source_choice`,
+399-I, FigCraft E12): the shared headed menu (`workspace.canvas.effective.chooser`), titled, the
+source and its path, a note, then a row per diagram by its name and owning path (`.row.<diagram
+id>`) and Cancel (`.cancel`). It takes the arrows, Enter and Escape before the canvas and
+Properties, its arrows never moving the keyboard's focus; Cancel, Escape or a press outside closes
+it with the view and the selection as they were, the press selecting nothing on the canvas. Its rows
+are read anew each frame (`source_destination::offered`), so a diagram that no longer shows the
+source goes from them and the chooser says why, never another diagram in its place, and with none
+left the source goes where the rule sends it; while the result updates after a change the rows are
+off. The agreed order focuses an open tab first, so the chooser opens saying no suitable diagram is
+already open; a tab that comes to show the source while it is open, as after Undo or an agent's
+change, is a row marked Already open at its end, in its accessible name too, and the sentence goes;
+a result read in another revision goes nowhere and the tab asks again, which only a change made in
+one frame between the canvas's read and Properties comes to, as the tab asks again at each new
+revision before Properties draws (399-F). A tab a source went to
 keeps the way back (`canvas::State::returns`) while the tab it came from shows Effective contents:
 Return to Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the
 toggle, and the sentence under the path that it remains open (`workspace.canvas.effective.retained`,

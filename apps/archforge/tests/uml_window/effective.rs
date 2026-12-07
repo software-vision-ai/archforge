@@ -2489,10 +2489,10 @@ fn open_source(h: &mut Harness<'static, Shell>, source: Uuid) {
     h.run();
 }
 
-/// Places the class `class` on the diagram `d`.
-fn place(h: &mut Harness<'static, Shell>, d: Uuid, class: Uuid) {
+/// Places the class `class` on the diagram `d`; gives the node that shows it there.
+fn place(h: &mut Harness<'static, Shell>, d: Uuid, class: Uuid) -> Uuid {
     let at = json!({ "diagram": d.to_string(), "element": class.to_string(), "x": 120, "y": 160, "width": 200, "height": 120 });
-    made(h, "diagram.place", at);
+    made(h, "diagram.place", at)
 }
 
 /// Whether the card of the class `class` on the active tab's diagram is at the canvas's centre.
@@ -2617,31 +2617,297 @@ fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
     }
 }
 
-/// 399-H, until 399-I's chooser: a source several diagrams show, none of them open or its package's
-/// default, is shown in Models and Properties, and the canvas says why. Shared's Order is placed on
-/// First and on Other, neither open; Shared has no diagram.
-#[test]
-fn a_source_several_diagrams_show_is_shown_in_models_and_properties_until_a_chooser() {
-    let (mut h, sales_d) = whole_package(ThemeKind::Light);
+const CHOOSER: &str = "workspace.canvas.effective.chooser";
+
+/// The E12 fixture (FigCraft E12 126712, 127165): the E2 fixture with Shared's Order placed on
+/// Shared details, Shared's, then on Integration detail, the model root's, neither open; Shared's
+/// own diagram, its default, does not show it. Sales's tab shows its Effective contents with
+/// Order's result selected. Gives the harness, Sales's diagram, the two diagrams that show Shared's
+/// Order, each with the node that shows it there, and Shared's Order.
+fn several_show(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, [(Uuid, Uuid); 2], Uuid) {
+    let (mut h, sales_d) = whole_package(theme);
     let order = class_in(&h, "Shared", "Order");
-    let first = named(&h, archforge_diagram::DIAGRAM, "First");
-    let root = archforge_uml::commands::root_package(h.state().session.as_ref().unwrap().doc()).unwrap();
-    let root = h.state().session.as_ref().unwrap().doc().uuid(root).unwrap();
-    let other = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Other" }));
-    for d in [first, other] {
-        place(&mut h, d, order);
-    }
+    let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let root = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+    };
+    own_diagram(h.state_mut().session.as_mut().unwrap(), shared);
+    let shown = [(shared, "Shared details"), (root, "Integration detail")].map(|(of, name)| {
+        let d = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of.to_string(), "name": name }));
+        (d, place(&mut h, d, order))
+    });
     archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
-    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
     h.run();
     inspecting(&mut h);
     pick_card(&mut h, "Order");
-    let tabs = h.state().canvas.tabs.clone();
+    (h, sales_d, shown, order)
+}
+
+/// The id of the chooser's row for the diagram `d`.
+fn choice_row(d: Uuid) -> String {
+    format!("{CHOOSER}.row.{d}")
+}
+
+/// Whether the chooser is drawn.
+fn choosing(h: &Harness<'static, Shell>) -> bool {
+    ids(h).iter().any(|i| i.starts_with(CHOOSER))
+}
+
+/// 399-I, in light and dark (FigCraft E12): Open editable source on a source several diagrams
+/// show, none of them open or its package's default, goes nowhere yet and opens the chooser among
+/// them: titled, then the source and the path of what holds it, then that no suitable diagram is
+/// already open; each diagram a row by its name and the path of what it is of, in the order given;
+/// and Cancel, named for a screen reader. Picking Shared details opens it in a tab of its own, Shared's
+/// Order selected and its card centred, as a sole match would: the chooser goes, Sales's tab still
+/// shows the result and the new tab offers the way back. None of it makes an undo step or changes
+/// the revision.
+#[test]
+fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, [(details, _), (integration, _)], order) = several_show(theme);
+        let (tabs, kept, before) = (h.state().canvas.tabs.clone(), selection(&h), history_now(&h));
+        open_source(&mut h, order);
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: no tab opens yet");
+        assert_eq!((selection(&h), h.state().canvas.notice.as_deref()), (kept, None), "{theme:?}: nothing shown in Models instead");
+        let rows = [details, integration].map(choice_row);
+        for row in &rows {
+            assert_eq!(kind_of(&h, row), "menu-item", "{theme:?}: {row}");
+        }
+        assert!(rect_of(&h, &rows[0]).top() < rect_of(&h, &rows[1]).top(), "{theme:?}: in the order given");
+        assert_eq!(kind_of(&h, &format!("{CHOOSER}.cancel")), "button", "{theme:?}");
+        h.get_by_label("Cancel source selection");
+        let root = root_name(&h);
+        let shared = format!("{root} › Shared");
+        assert!(
+            painted_in_turn(&h, &["Choose source diagram", &format!("Order · {shared}"), "No suitable diagram is already open."]),
+            "{theme:?}: {:?}",
+            painted(&h)
+        );
+        for (row, words) in rows.iter().zip([["Shared details", &shared], ["Integration detail", &root]]) {
+            let said: Vec<String> = texts_in(&h, rect_of(&h, row)).into_iter().map(|(t, _)| t).collect();
+            assert!(words.iter().all(|w| said.iter().any(|t| t == w)), "{theme:?}: {words:?} in {said:?}");
+        }
+        let at = rect_of(&h, &rows[0]).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!(
+            (h.state().canvas.active, h.state().canvas.tabs.len()),
+            (Some(details), tabs.len() + 1),
+            "{theme:?}: Shared details in a tab of its own"
+        );
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        assert!(centred(&h, order), "{theme:?}: its card brought to the centre");
+        assert!(!choosing(&h), "{theme:?}: the chooser goes");
+        assert!(effective(&h, sales_d), "{theme:?}: Sales's tab still shows the result");
+        assert_eq!(kind_of(&h, RETURN), "button", "{theme:?}: the way back offered");
+        assert_eq!(history_now(&h), before, "{theme:?}: no undo step, no revision");
+    }
+}
+
+/// 399-I: the chooser takes the arrows, Enter and Escape before anything else does. Opened by the
+/// pointer, the canvas keeping the keys from the click on Order's card, the canvas takes none of
+/// them: an arrow walks the chooser and is not refused as an edit, and Escape closes the chooser
+/// alone. Opened by Enter on Open editable source, which keeps the keyboard's focus, the arrows
+/// walk its rows and move nothing else: neither the focus nor the result selected. Escape closes it,
+/// the tab, its view and the result selected as they were. Opened again, no row is reached; Enter
+/// picks the row the arrows reach, Integration detail, which opens with Shared's Order selected,
+/// and never presses Open editable source again.
+#[test]
+fn the_chooser_takes_the_arrows_enter_and_escape_first() {
+    use egui::Key::{ArrowDown, ArrowUp, Enter, Escape};
+    let (mut h, sales_d, [_, (integration, _)], order) = several_show(ThemeKind::Light);
+    let left = (egui::vec2(37.0, -21.0), 0.8);
+    set_view(&mut h, left);
+    let result = scene(&h).1;
     open_source(&mut h, order);
-    assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
+    assert!(h.state().canvas.focused && h.ctx.memory(|m| m.focused()).is_none(), "the canvas has the keys");
+    key(&mut h, ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(h.state().panels.menu_reached, Some((CHOOSER.to_string(), 0)), "the arrow walks the chooser");
+    assert_eq!((h.state().canvas.notice.as_deref(), scene(&h).1), (None, result.clone()), "the canvas takes no arrow");
+    key(&mut h, Escape, egui::Modifiers::NONE);
+    assert_eq!((choosing(&h), scene(&h).1), (false, result.clone()), "Escape closes the chooser alone");
+    let open = archforge_ui_egui::widgets::egui_id(&format!("{SOURCE}.{order}.open"));
+    h.ctx.memory_mut(|m| m.request_focus(open));
+    h.run();
+    key(&mut h, Enter, egui::Modifiers::NONE);
+    assert!(choosing(&h), "Enter on Open editable source opens it");
+    let focus = h.ctx.memory(|m| m.focused());
+    assert_eq!(focus, Some(open), "the focus stays on Open editable source");
+    for (k, reached) in [(ArrowDown, 0), (ArrowDown, 1), (ArrowUp, 0)] {
+        key(&mut h, k, egui::Modifiers::NONE);
+        assert_eq!(h.state().panels.menu_reached, Some((CHOOSER.to_string(), reached)), "{k:?}");
+        assert_eq!((h.ctx.memory(|m| m.focused()), scene(&h).1), (focus, result.clone()), "{k:?} moves nothing else");
+    }
+    key(&mut h, Escape, egui::Modifiers::NONE);
+    assert!(!choosing(&h), "Escape closes it");
+    assert_eq!((h.state().canvas.active, view(&h), scene(&h).1), (Some(sales_d), left, result.clone()), "as they were");
+    h.ctx.memory_mut(|m| m.request_focus(open));
+    h.run();
+    key(&mut h, Enter, egui::Modifiers::NONE);
+    assert!(choosing(&h) && h.state().panels.menu_reached.is_none(), "opened anew, no row reached");
+    for _ in 0..2 {
+        key(&mut h, ArrowDown, egui::Modifiers::NONE);
+    }
+    assert_eq!(h.ctx.memory(|m| m.focused()), Some(open));
+    key(&mut h, Enter, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.active, Some(integration), "Enter picks the row reached");
     assert_eq!(selection(&h), vec![order]);
-    assert_eq!(h.state().state.explorer, archforge_shell_api::state::Explorer::Models);
-    let said = "Several diagrams show this source, so it is shown in Models and Properties.";
+}
+
+/// 399-I, in light and dark (Decision 23): a tab that comes to show the source while the chooser is
+/// open is a row marked Already open, at its end and in its accessible name, and the sentence that
+/// no suitable diagram is already open goes; picking it focuses that tab, never a second one. Third,
+/// the root's diagram, is open in a tab without Shared's Order; it comes to show it by Undo of its
+/// removal, or by an agent's place.
+#[test]
+fn an_open_tab_that_comes_to_show_the_source_is_marked_already_open() {
+    const NONE_OPEN: &str = "No suitable diagram is already open.";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for undo in [true, false] {
+            let case = format!("{theme:?}, {}", if undo { "Undo" } else { "an agent's place" });
+            let (mut h, sales_d, shown, order) = several_show(theme);
+            let root = {
+                let st = h.state().session.as_ref().unwrap().doc();
+                st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+            };
+            let third =
+                made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Third" }));
+            if undo {
+                let node = place(&mut h, third, order);
+                archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", json!({ "nodes": [node.to_string()] })).unwrap();
+            }
+            archforge_ui_egui::canvas::open(h.state_mut(), third);
+            h.run();
+            archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+            answered(&mut h);
+            pick_card(&mut h, "Order");
+            open_source(&mut h, order);
+            assert!(choosing(&h) && !ids(&h).contains(&choice_row(third)), "{case}: Third not offered yet");
+            assert!(painted(&h).iter().any(|t| t == NONE_OPEN), "{case}");
+            if undo {
+                key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+            } else {
+                let at = json!({ "diagram": third.to_string(), "element": order.to_string(), "x": 120, "y": 160, "width": 200, "height": 120 });
+                agent(&mut h, "diagram.place", at);
+            }
+            answered(&mut h);
+            assert_eq!(kind_of(&h, &choice_row(third)), "menu-item", "{case}: Third offered");
+            let marked = |h: &Harness<'static, Shell>, d: Uuid| texts_in(h, rect_of(h, &choice_row(d))).iter().any(|(t, _)| t == "Already open");
+            assert!(marked(&h, third), "{case}: marked at its row's end");
+            assert!(shown.iter().all(|(d, _)| !marked(&h, *d)), "{case}: the others are not");
+            h.get_by_label(&format!("Third · {} · Already open", root_name(&h)));
+            assert!(!painted(&h).iter().any(|t| t == NONE_OPEN), "{case}: the sentence goes");
+            let tabs = h.state().canvas.tabs.len();
+            let at = rect_of(&h, &choice_row(third)).center();
+            click(&mut h, at);
+            h.run();
+            assert_eq!((h.state().canvas.active, h.state().canvas.tabs.len()), (Some(third), tabs), "{case}: focused, no second tab");
+            assert_eq!(selection(&h), vec![order], "{case}");
+        }
+    }
+}
+
+/// 399-I: Cancel closes the chooser and changes nothing: the tab, the tabs, the view, the result
+/// selected, the authored selection and the history as they were. A press outside it, on another
+/// card, closes it alike and selects nothing: the press only closes it.
+#[test]
+fn cancel_or_a_press_outside_closes_the_chooser_and_keeps_the_view_and_the_selection() {
+    let (mut h, _, _, order) = several_show(ThemeKind::Light);
+    set_view(&mut h, (egui::vec2(37.0, -21.0), 0.8));
+    let now = |h: &Harness<'static, Shell>| {
+        let c = &h.state().canvas;
+        (c.active, c.tabs.clone(), view(h), scene(h).1, selection(h), history_now(h))
+    };
+    let before = now(&h);
+    open_source(&mut h, order);
+    let at = rect_of(&h, &format!("{CHOOSER}.cancel")).center();
+    click(&mut h, at);
+    h.run();
+    assert!(!choosing(&h), "Cancel closes it");
+    assert_eq!(now(&h), before, "Cancel changes nothing");
+    open_source(&mut h, order);
+    let chooser = ids(&h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(&h, i)).fold(egui::Rect::NOTHING, |a, b| a.union(b));
+    let canvas = rect_of(&h, "workspace.canvas");
+    let beside = |name: &String| {
+        let at = card_on_screen(&h, name).center();
+        name != "Order" && canvas.contains(at) && !chooser.expand(16.0).contains(at)
+    };
+    let cards: Vec<String> = scene(&h).0.cards().iter().map(|c| c.card.name.clone()).collect();
+    let other = cards.into_iter().find(beside).expect("a card beside the chooser");
+    let at = card_on_screen(&h, &other).center();
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run();
+    }
+    assert!(!choosing(&h), "a press outside closes it");
+    assert_eq!(now(&h), before, "{other} not selected");
+}
+
+/// 399-I, in light and dark (Decision 23): a diagram that stops showing the source while the
+/// chooser is open goes from its rows, and the chooser says why, never another diagram in its
+/// place, though Shared details, the one left, would open alone. While the result updates after
+/// that change (399-F), the rows are off and the chooser says so, so nothing is picked from a
+/// result the window no longer shows; once it publishes, Shared details picked opens. Integration
+/// detail stops showing Shared's Order.
+#[test]
+fn a_diagram_that_no_longer_shows_the_source_goes_from_the_choices() {
+    const DROPPED: &str = "A diagram no longer shows this source and is no longer offered.";
+    let refusal = format!("{CHOOSER}.refusal");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, [(details, _), (integration, node)], order) = several_show(theme);
+        open_source(&mut h, order);
+        let tabs = h.state().canvas.tabs.clone();
+        // From here UML's own resolver, held until told to answer.
+        let held = Arc::new(AtomicU8::new(1));
+        let told = Arc::clone(&held);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+        });
+        archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", json!({ "nodes": [node.to_string()] })).unwrap();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating, {:?}", reading(&h));
+        assert!(!ids(&h).contains(&choice_row(integration)), "{theme:?}: Integration detail offered no more");
+        assert_eq!(kind_of(&h, &choice_row(details)), "menu-item", "{theme:?}: Shared details still offered");
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: nothing opens in its place");
+        let said = painted(&h);
+        assert!(said.iter().any(|t| t == DROPPED), "{theme:?}: says why");
+        assert!(!said.iter().any(|t| t == "No suitable diagram is already open."), "{theme:?}");
+        assert!(said.iter().any(|t| t == "This result is updating. Choose a diagram once it shows."), "{theme:?}: {said:?}");
+        assert_eq!(kind_of(&h, &refusal), "text", "{theme:?}: rows off while it updates");
+        let at = rect_of(&h, &choice_row(details)).center();
+        click(&mut h, at);
+        assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "{theme:?}: an off row picks nothing");
+        assert!(choosing(&h), "{theme:?}: still open");
+        held.store(0, Ordering::SeqCst);
+        answered(&mut h);
+        assert!(!ids(&h).contains(&refusal) && painted(&h).iter().any(|t| t == DROPPED), "{theme:?}: on again, still saying why");
+        let at = rect_of(&h, &choice_row(details)).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(details), "{theme:?}: picked once it publishes, it opens");
+        assert_eq!(selection(&h), vec![order], "{theme:?}");
+    }
+}
+
+/// 399-I: with no diagram left that shows the source, the chooser closes and the source goes where
+/// the rule sends it without a choice: after a change, nowhere, the result updating first, which the
+/// canvas says. Neither Shared details nor Integration detail shows Shared's Order any more.
+#[test]
+fn with_no_diagram_left_the_chooser_closes_and_the_result_updates_first() {
+    let (mut h, sales_d, [(_, first), (_, second)], order) = several_show(ThemeKind::Light);
+    open_source(&mut h, order);
+    let (tabs, kept) = (h.state().canvas.tabs.clone(), selection(&h));
+    archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", json!({ "nodes": [first.to_string(), second.to_string()] })).unwrap();
+    h.run();
+    assert!(!choosing(&h), "closed");
+    assert_eq!((h.state().canvas.active, &h.state().canvas.tabs, selection(&h)), (Some(sales_d), &tabs, kept), "nothing opens or is selected");
+    let said = "This result was worked out before the latest change. It is updating; open the source again once it shows.";
     assert_eq!(h.state().canvas.notice.as_deref(), Some(said));
 }
 

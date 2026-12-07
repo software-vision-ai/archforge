@@ -577,16 +577,23 @@ fn decide(
     }
 }
 
+/// Whether the press that closed a menu over the canvas is still under way or let go this frame
+/// (`canvas::State::dismissing`): the canvas takes nothing from it. It ends as the button lets go.
+pub(crate) fn dismissing(shell: &mut Shell, ui: &egui::Ui) -> bool {
+    let dismissing = shell.canvas.dismissing;
+    if dismissing && ui.input(|i| i.pointer.primary_released() || !i.pointer.any_down()) {
+        shell.canvas.dismissing = false;
+    }
+    dismissing
+}
+
 /// Reads and applies what the pointer asked for this frame.
 pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: View, grid: &Grid, d: Obj) {
     let (shift, origin, released) = ui.input(|i| (i.modifiers.shift, i.pointer.press_origin(), i.pointer.primary_released()));
     let pointer = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.hover_pos()));
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     // The press that closed a menu of kinds ends with the menu: its release places nothing.
-    let dismissing = shell.canvas.dismissing;
-    if dismissing && (released || !ui.input(|i| i.pointer.any_down())) {
-        shell.canvas.dismissing = false;
-    }
+    let dismissing = dismissing(shell, ui);
     let action = match shell.session.as_ref() {
         _ if dismissing => Action::Nothing,
         Some(s) => {
@@ -1549,7 +1556,8 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
 }
 
 /// Whether something open on the canvas holds its keys: an editor, a menu, the chooser among the
-/// relationships that join two elements already, which takes Escape itself, something a notation
+/// relationships that join two elements already, which takes Escape itself, the chooser among the
+/// diagrams that show a source (`effective_open::chooser`), something a notation
 /// opened there ([`crate::notation_ui::NotationState::holds_keys`]), or a notation's menu that takes
 /// typing, Backspace, the arrows and Enter, as a picker filtered as it is typed does
 /// ([`crate::notation_ui::NotationState::menu_takes_keys`]).
@@ -1559,6 +1567,7 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.note_edit.is_some()
         || c.menu.is_some()
         || c.reuse.is_some()
+        || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
         || shell.notation_states.menu_takes_keys(shell.panels.menu)
 }

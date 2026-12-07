@@ -58,22 +58,32 @@ pub enum Destination {
     OtherRevision,
 }
 
+/// The choice among several diagrams that show a source (399-I), while it is open over the
+/// Effective contents tab the source action was taken on: what [`Destination::Choose`] gave, then
+/// what [`offered`] reads anew as it is drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// The tab, by its diagram.
+    pub tab: Uuid,
+    pub source: Uuid,
+    /// The diagrams last offered, in the order given.
+    pub diagrams: Vec<Uuid>,
+    /// Whether a diagram offered since the choice opened no longer shows the source, and so is
+    /// offered no more.
+    pub dropped: bool,
+}
+
 /// Where a source action taken on `origin` goes, from what is read as it is taken: the tabs open,
 /// the most recently active first ([`crate::canvas::State::tabs_by_recency`]), the default diagram
 /// of the source's owning package, none without a sound one, and the diagrams that show the source.
 /// A diagram is a destination only while it shows the source: a tab, a default or a diagram that
-/// showed it when the result was read and no longer does is passed over. Asked again when a choice
-/// is made, with all of it read anew.
+/// showed it when the result was read and no longer does is passed over. A choice offers what
+/// [`offered`] reads anew, never what the action read.
 pub fn source_destination<R: PartialEq>(origin: &Origin<R>, tabs_by_recency: &[Uuid], default: Option<Uuid>, appearances: &[Uuid]) -> Destination {
     if origin.read != origin.shown {
         return Destination::OtherRevision;
     }
-    let mut matches: Vec<Uuid> = Vec::new();
-    for d in appearances {
-        if *d != origin.tab && !matches.contains(d) {
-            matches.push(*d);
-        }
-    }
+    let matches = offered(origin.tab, appearances);
     if let Some(tab) = tabs_by_recency.iter().find(|t| matches.contains(t)) {
         return Destination::Focus(*tab);
     }
@@ -85,6 +95,20 @@ pub fn source_destination<R: PartialEq>(origin: &Origin<R>, tabs_by_recency: &[U
         [d] => Destination::Open(d),
         _ => Destination::Choose(matches),
     }
+}
+
+/// The diagrams of `appearances` a source action on `tab` may go to, each once, in the order given:
+/// all but the tab's own. A choice open on `tab` offers these, read anew from the diagrams that show
+/// the source as the window shows it (Decision 23): a diagram that no longer shows it is offered no
+/// more, and one picked goes where [`source_destination`] sends it alone.
+pub fn offered(tab: Uuid, appearances: &[Uuid]) -> Vec<Uuid> {
+    let mut matches: Vec<Uuid> = Vec::new();
+    for d in appearances {
+        if *d != tab && !matches.contains(d) {
+            matches.push(*d);
+        }
+    }
+    matches
 }
 
 #[cfg(test)]

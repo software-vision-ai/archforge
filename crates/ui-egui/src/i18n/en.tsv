@@ -643,7 +643,13 @@ str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Open editable source
 str		Return to Effective contents · {diagram}	Return to Effective contents · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Editing the authored source. {diagram} remains open in Effective contents.
-str		Several diagrams show this source, so it is shown in Models and Properties.	Several diagrams show this source, so it is shown in Models and Properties.
+str		{source} · {path}	{source} · {path}
+str		Choose source diagram	Choose source diagram
+str		No suitable diagram is already open.	No suitable diagram is already open.
+str		Already open	Already open
+str		A diagram no longer shows this source and is no longer offered.	A diagram no longer shows this source and is no longer offered.
+str		This result is updating. Choose a diagram once it shows.	This result is updating. Choose a diagram once it shows.
+str		Cancel source selection	Cancel source selection
 str		No diagram shows this source, so it is shown in Models and Properties.	No diagram shows this source, so it is shown in Models and Properties.
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	This result was worked out before the latest change. It is updating; open the source again once it shows.
 str		Only this diagram shows this source, so it is shown in Models and Properties.	Only this diagram shows this source, so it is shown in Models and Properties.
