@@ -27,6 +27,7 @@ mod model_menu;
 mod read_only;
 mod skill_chords;
 mod switch_ask;
+mod tab_recency;
 mod tool_keys;
 mod version_chip;
 mod version_details;

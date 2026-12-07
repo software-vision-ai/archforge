@@ -447,6 +447,10 @@ pub struct State {
     pub tabs: Vec<Uuid>,
     /// The tab whose diagram the canvas draws.
     pub active: Option<Uuid>,
+    /// The tabs left, the latest first: every way of leaving a tab puts it in front
+    /// ([`keep_left_view`]). After the active tab, they order the tabs by recency
+    /// ([`State::tabs_by_recency`]), which passes over one closed since.
+    pub left: Vec<Uuid>,
     pub tool: Tool,
     /// Where diagram unit (0, 0) is, in logical pixels from the canvas's top left.
     pub pan: Vec2,
@@ -584,6 +588,7 @@ impl Default for State {
         Self {
             tabs: Vec::new(),
             active: None,
+            left: Vec::new(),
             tool: Tool::Select,
             pan: Vec2::ZERO,
             zoom: 1.0,
@@ -636,6 +641,18 @@ impl State {
     /// Whether `notice` is still the words of a refused step, rather than something said since.
     pub fn notice_is_refused_step(&self) -> bool {
         self.notice.is_some() && self.notice == self.refused_step
+    }
+
+    /// The open tabs, the most recently active first: the active one, then those left, the latest
+    /// first, then those not shown since the project opened with them, in tab order.
+    pub fn tabs_by_recency(&self) -> Vec<Uuid> {
+        let mut order: Vec<Uuid> = Vec::with_capacity(self.tabs.len());
+        for t in self.active.iter().chain(&self.left).chain(&self.tabs) {
+            if self.tabs.contains(t) && !order.contains(t) {
+                order.push(*t);
+            }
+        }
+        order
     }
 }
 
@@ -741,13 +758,15 @@ const FOREIGN_ALPHA: f32 = 0.6;
 pub const DETAIL_ZOOM: f32 = 0.5;
 
 /// Keeps the active tab's pan and zoom as the view it was left with, for the tab and a diagram's
-/// kind to restore ([`State::views`]). Every way of leaving a tab comes here first, so the view
-/// kept is always the last (AR-666). Only a view drawn for that tab counts: one still to be fitted
-/// or centred belongs to the tab before, so the tab's entry stays.
+/// kind to restore ([`State::views`]), and puts it first among the tabs left ([`State::left`]),
+/// which keeps only open ones. Every way of leaving a tab comes here first, so the view kept is
+/// always the last (AR-666). Only a view drawn for that tab counts: one still to be fitted or
+/// centred belongs to the tab before, so the tab's entry stays.
 pub fn keep_left_view(state: &mut State) {
-    if let Some(from) = state.active
-        && state.shown == Some(from)
-    {
+    let Some(from) = state.active else { return };
+    state.left.retain(|t| *t != from && state.tabs.contains(t));
+    state.left.insert(0, from);
+    if state.shown == Some(from) {
         state.views.insert(from, (state.pan, state.zoom));
     }
 }
