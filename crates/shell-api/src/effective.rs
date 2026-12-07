@@ -2,15 +2,19 @@
 //! name no notation: what a diagram kind answers about the effective contents its diagrams show
 //! ([`EffectiveContents`], asked through [`crate::kinds::DiagramKind::effective`]), how a request
 //! for them stands ([`Reading`]) and what the canvas can draw of it ([`Drawing`]), the temporary
-//! scene a published result is drawn from ([`Arranged`]), and what the canvas keeps for each tab
-//! that has shown them ([`EffectiveView`], how its request stands among it, [`Standing`], in
+//! scene a published result is drawn from ([`Arranged`]), each of its results by the notation's own
+//! [`Key`], and what the canvas keeps for each tab that has shown them ([`EffectiveView`], how its
+//! request stands among it, [`Standing`], with the result selected in a published scene, in
 //! [`crate::canvas::State::effective`], so it is parked and set aside with the tabs). The shell
-//! draws the toggle, the band and the scene's cards from these (`archforge_ui_egui::effective_view`);
-//! the results, the worker that resolves and arranges them and their words stay the notation's.
+//! draws the toggle, the band and the scene's cards and lines from these and selects among them
+//! (`archforge_ui_egui::effective_view`); the results, the worker that resolves and arranges them
+//! and their words stay the notation's.
 
+use std::any::Any;
+use std::fmt::Debug;
 use std::sync::Arc;
 
-use archforge_diagram::figure::Card;
+use archforge_diagram::figure::{Card, Line};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::Vec2;
 
@@ -53,15 +57,89 @@ pub enum Reading {
 
 /// A published result's temporary scene as the notation arranged and keeps it (Decision 8): its
 /// cards in drawing order, each described as an authored card is and placed in diagram units, which
-/// no store holds. The notation names a card by its place in that order, for that one result.
+/// no store holds, and its lines between them.
 pub trait Arranged: Send + Sync {
-    /// Its cards, each with its place.
-    fn cards(&self) -> Vec<(&Card, archforge_diagram::Rect)>;
+    /// Its cards, in drawing order.
+    fn cards(&self) -> Vec<ResultCard<'_>>;
+    /// Its lines, drawn under the cards.
+    fn lines(&self) -> Vec<ResultLine<'_>>;
+}
+
+/// A card of a published scene: the result it shows, described as an authored card is and placed
+/// in diagram units, and where that result comes from in the notation's words in the language
+/// shown, which the shell writes over the card and says with it (FigCraft E2: "Local + Merged");
+/// none for no origin.
+pub struct ResultCard<'a> {
+    pub key: Key,
+    pub card: &'a Card,
+    pub place: archforge_diagram::Rect,
+    pub origin: Option<String>,
+}
+
+/// A line of a published scene: the result it shows, described as an authored line is, and the
+/// cards it runs between, from its source to its target, by their places in the same scene's
+/// [`Arranged::cards`], which join it to them within that scene and name nothing past it.
+pub struct ResultLine<'a> {
+    pub key: Key,
+    pub line: &'a Line,
+    pub ends: [usize; 2],
+}
+
+/// A result as the notation that published it keys it (Decision 13), opaque to the shell, which
+/// only tells two apart: never a model element's id, and equal for the same result in each result
+/// published for one context, never for another, so a selection made by it names the same result
+/// in the next (399-F) where a place in the drawing order would not. The notation reads its own key
+/// back ([`Key::of`]).
+#[derive(Clone)]
+pub struct Key(Arc<dyn Keyed>);
+
+impl Key {
+    /// The notation's own key `key`, shared, not copied.
+    pub fn new<K: Eq + Debug + Send + Sync + 'static>(key: Arc<K>) -> Key {
+        Key(key)
+    }
+
+    /// The notation's own key, when it is a `K`.
+    pub fn of<K: 'static>(&self) -> Option<&K> {
+        self.0.as_any().downcast_ref()
+    }
+}
+
+/// Two keys are equal when they are one notation's keys of one kind, and equal as that notation's.
+impl PartialEq for Key {
+    fn eq(&self, other: &Key) -> bool {
+        self.0.is(other.0.as_any())
+    }
+}
+
+impl Eq for Key {}
+
+impl Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(&*self.0, f)
+    }
+}
+
+/// What a notation's key is to the shell: one it can tell from another.
+trait Keyed: Any + Debug + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+    /// Whether `other` is this key.
+    fn is(&self, other: &dyn Any) -> bool;
+}
+
+impl<K: Eq + Debug + Send + Sync + 'static> Keyed for K {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn is(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<K>() == Some(self)
+    }
 }
 
 impl std::fmt::Debug for dyn Arranged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Arranged({} cards)", self.cards().len())
+        write!(f, "Arranged({} cards, {} lines)", self.cards().len(), self.lines().len())
     }
 }
 
@@ -77,7 +155,7 @@ impl Eq for dyn Arranged {}
 /// What the canvas can draw of a published result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Drawing {
-    /// Its cards, as the notation arranged them for the result.
+    /// Its cards and lines, as the notation arranged them for the result.
     Scene(Arc<dyn Arranged>),
     /// Nothing: the context has no effective contents.
     Empty,
@@ -110,8 +188,11 @@ pub enum Standing {
     /// under words that say it is updating, so it never reads as current; none after a failure, an
     /// empty result or one past the canvas's limits, or on entering.
     Updating { last: Option<Arc<dyn Arranged>> },
-    /// Published, as [`Reading::Published`] read.
-    Published { path: String, drawing: Drawing },
+    /// Published, as [`Reading::Published`] read, with the result `selected` in its scene by its
+    /// key, never the authored selection (399-C2): none as it is published, and none for a drawing
+    /// with no scene. Only a published scene is picked in, so nothing is selected while the tab
+    /// updates or after a failure, and another result published starts with nothing selected.
+    Published { path: String, drawing: Drawing, selected: Option<Key> },
     /// It gave no result, and why.
     Failed(Failed),
 }
@@ -126,7 +207,17 @@ impl Standing {
         }
     }
 
-    /// Updating from here: the scene drawn now stays drawn until the next result is published.
+    /// The result selected in the scene published; none while updating, whose last scene is never
+    /// current, after a failure, and for a published result with no scene.
+    pub fn selected(&self) -> Option<&Key> {
+        match self {
+            Standing::Published { drawing: Drawing::Scene(_), selected, .. } => selected.as_ref(),
+            Standing::Published { .. } | Standing::Updating { .. } | Standing::Failed(_) => None,
+        }
+    }
+
+    /// Updating from here: the scene drawn now stays drawn until the next result is published, with
+    /// nothing selected in it.
     pub fn updating(&self) -> Standing {
         Standing::Updating { last: self.scene().cloned() }
     }
@@ -148,11 +239,23 @@ pub enum Showing {
     /// until an entry has fitted a scene into view, so the next one fits the first published to it.
     Authored { effective: Option<(Vec2, f32)> },
     /// The effective contents of `context`, asked for by `request` (none while the notation gave
-    /// no number), as it stands (`reading`), the scene drawn read from it; with the authored view
-    /// set aside, and whether the view is still to be fitted to the next scene drawn, as on the
-    /// tab's first entry or after View ▸ Whole diagram. A request answered and since followed by
-    /// another keeps how it read.
+    /// no number), as it stands (`reading`), the scene drawn and the result selected in it read
+    /// from it; with the authored view set aside, and whether the view is still to be fitted to the
+    /// next scene drawn, as on the tab's first entry or after View ▸ Whole diagram. A request
+    /// answered and since followed by another keeps how it read.
     Effective { context: Uuid, request: Option<u64>, reading: Standing, authored: Aside, fit: bool },
+}
+
+impl Showing {
+    /// The result selected in Effective contents, apart from the authored selection
+    /// ([`Standing::selected`]); none on the authored diagram, with nothing selected, or with no
+    /// published scene.
+    pub fn selected(&self) -> Option<&Key> {
+        match self {
+            Showing::Effective { reading, .. } => reading.selected(),
+            Showing::Authored { .. } => None,
+        }
+    }
 }
 
 /// The authored view set aside while a tab shows Effective contents: its pan, zoom and selection,
@@ -162,4 +265,45 @@ pub struct Aside {
     pub pan: Vec2,
     pub zoom: f32,
     pub selection: Vec<Uuid>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scene with nothing in it.
+    struct Bare;
+
+    impl Arranged for Bare {
+        fn cards(&self) -> Vec<ResultCard<'_>> {
+            Vec::new()
+        }
+
+        fn lines(&self) -> Vec<ResultLine<'_>> {
+            Vec::new()
+        }
+    }
+
+    /// 399-C2: a result is selected only in a scene published. A result published with no scene,
+    /// empty or past the canvas's limits, selects nothing even when given a key; a scene published
+    /// gives the key it was given, until it starts to update, when its scene stays drawn with
+    /// nothing selected in it, as after a failure; and the authored diagram has none.
+    #[test]
+    fn a_result_is_selected_only_in_a_scene_published() {
+        let key = Key::new(Arc::new(7_u32));
+        let scene: Arc<dyn Arranged> = Arc::new(Bare);
+        let published = |drawing| Standing::Published { path: "Model::Sales".into(), drawing, selected: Some(key.clone()) };
+        let limit = Drawing::CanvasLimit { counts: None, counted: "cards in one view".into(), cap: 5000 };
+        assert_eq!(published(Drawing::Empty).selected(), None, "empty");
+        assert_eq!(published(limit).selected(), None, "past the canvas's limits");
+        let shown = published(Drawing::Scene(Arc::clone(&scene)));
+        assert_eq!(shown.selected(), Some(&key), "a scene published");
+        let updating = shown.updating();
+        assert_eq!((updating.scene(), updating.selected()), (Some(&scene), None), "updating: drawn, nothing selected");
+        assert_eq!(Standing::Failed(Failed::Transient).selected(), None, "failed");
+        let aside = Aside { pan: Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
+        let effective = Showing::Effective { context: Uuid::v7(0, [1; 10]), request: None, reading: shown, authored: aside, fit: false };
+        assert_eq!(effective.selected(), Some(&key), "the tab gives its scene's");
+        assert_eq!(Showing::Authored { effective: None }.selected(), None, "the authored diagram");
+    }
 }

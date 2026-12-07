@@ -130,6 +130,13 @@ str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	型が未解決
+str	origin	Local	ローカル
+str	origin	Imported	インポート
+str	origin	Merged	マージ
+str	origin	Local + Imported	ローカル + インポート
+str	origin	Local + Merged	ローカル + マージ
+str	origin	Imported + Merged	インポート + マージ
+str	origin	Local + Imported + Merged	ローカル + インポート + マージ
 str		«primitive»	«primitive»
 str		Classifier	分類子
 str		Class	クラス

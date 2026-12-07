@@ -129,6 +129,13 @@ str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	Type unresolved
+str	origin	Local	Local
+str	origin	Imported	Imported
+str	origin	Merged	Merged
+str	origin	Local + Imported	Local + Imported
+str	origin	Local + Merged	Local + Merged
+str	origin	Imported + Merged	Imported + Merged
+str	origin	Local + Imported + Merged	Local + Imported + Merged
 str		«primitive»	«primitive»
 str		Classifier	Classifier
 str		Class	Class

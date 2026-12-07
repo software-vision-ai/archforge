@@ -4392,3 +4392,30 @@ fn a_request_cancelled_or_past_its_deadline_asked_again_resolves() {
     let Progress::Ready(published) = w.progress(retried) else { panic!("{:?}", w.progress(retried)) };
     assert_eq!(published.result.header.context, worker_at(1, 1));
 }
+
+/// 399-C2: the words over an Effective contents result's card that say where it comes from agree
+/// with one another in every language: each result of several origins reads as the words of its
+/// single origins joined by `+`, so French's Local is the "Local" of "Local + Importé", never the
+/// metamodel's feminine "Locale". A result of no origin has none.
+#[test]
+fn the_origin_words_agree_in_every_language() {
+    use archforge_uml::effective::Origins;
+    let _tc = context();
+    let words = |local, imported, merged| crate::effective::origin_words(Origins { local, imported, merged }).unwrap();
+    for language in archforge_shell_api::i18n::LANGUAGES {
+        set_language(language.code);
+        let [local, imported, merged] = [words(true, false, false), words(false, true, false), words(false, false, true)];
+        let joined = |parts: &[&String]| parts.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" + ");
+        let combined = [
+            (words(true, true, false), joined(&[&local, &imported])),
+            (words(true, false, true), joined(&[&local, &merged])),
+            (words(false, true, true), joined(&[&imported, &merged])),
+            (words(true, true, true), joined(&[&local, &imported, &merged])),
+        ];
+        for (said, single) in combined {
+            assert_eq!(said, single, "{}", language.code);
+        }
+        assert_eq!(crate::effective::origin_words(Origins::default()), None, "{}", language.code);
+    }
+    set_language("en");
+}

@@ -22,7 +22,7 @@ use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
 use super::read::{Metered, Reader};
-use super::{EffectiveResult, End, LocalKey, Record, Relationship, ResultKey, Role, SourceRef, sum};
+use super::{EffectiveResult, End, LocalKey, Origins, Record, Relationship, ResultKey, Role, SourceRef, sum};
 use crate::figures::{
     MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
     row_text, shared_name, shared_stereotypes,
@@ -45,12 +45,13 @@ pub const UNSUPPORTED_RENDERING: &str = "unsupportedRendering";
 /// The most sources of one map entry summed before their bytes are held ([`Built::room`]).
 const SOURCES_HELD: usize = 256;
 
-/// The result a card, a row or a line shows, and every source that contributes to it, in
-/// provenance order.
+/// The result a card, a row or a line shows, every source that contributes to it, in provenance
+/// order, and where it comes from, as its record says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub key: ResultKey,
     pub sources: Box<[SourceRef]>,
+    pub origins: Origins,
 }
 
 /// A card's result, and its rows' by compartment, as [`Card::compartments`] lists them.
@@ -220,7 +221,7 @@ impl<'a> Plan<'a> {
         let mut out = Rendered::default();
         for element in &result.elements {
             let held = members.get(&*element.key).map_or(&[][..], Vec::as_slice);
-            renderer.card(built, &element.key, (first_name(element), &element.path), held, &mut out)?;
+            renderer.card(built, (&element.key, element.origins), (first_name(element), &element.path), held, &mut out)?;
         }
         for (relationship, source) in drawn {
             let words = match source {
@@ -231,7 +232,7 @@ impl<'a> Plan<'a> {
                 Some(words) => {
                     // Its keyword and roles, which no cut bounds, are paid for before they are copied.
                     let line = words.written(|parts| built.text(parts))?;
-                    let shown = renderer.shown(built, &relationship.key)?;
+                    let shown = renderer.shown(built, &relationship.key, relationship.origins)?;
                     built.line(&line, &shown)?;
                     out.lines.push(line);
                     out.map.lines.push(shown);
@@ -241,7 +242,7 @@ impl<'a> Plan<'a> {
                 None => {
                     let named = renderer.source(built.read(), &relationship.key)?;
                     let name = values(built.read(), named, |m, s| shared_name(m, s))?.unwrap_or_default();
-                    renderer.card(built, &relationship.key, (&name, &result.header.path), &[], &mut out)?;
+                    renderer.card(built, (&relationship.key, relationship.origins), (&name, &result.header.path), &[], &mut out)?;
                 }
             }
         }
@@ -285,8 +286,9 @@ struct Renderer<'a> {
 
 impl Renderer<'_> {
     /// The result `key` and every source of it, their paths paid for before they are copied
-    /// ([`Built::room`]), [`SOURCES_HELD`] at a time, so a long list meets the cap as it is summed.
-    fn shown(&self, built: &mut Built<'_, '_, '_>, key: &Arc<LocalKey>) -> Result<Shown, Stopped> {
+    /// ([`Built::room`]), [`SOURCES_HELD`] at a time, so a long list meets the cap as it is summed,
+    /// with its record's `origins`.
+    fn shown(&self, built: &mut Built<'_, '_, '_>, key: &Arc<LocalKey>, origins: Origins) -> Result<Shown, Stopped> {
         let all = self.sources.get(&**key).map_or(&[][..], Vec::as_slice);
         let bytes = |held: &[&SourceRef]| held.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.len())).fold(0, usize::saturating_add);
         let mut batches = all.chunks(SOURCES_HELD);
@@ -295,7 +297,7 @@ impl Renderer<'_> {
             built.room(bytes(batch))?;
         }
         let sources = all.iter().map(|&s| s.clone()).collect();
-        Ok(Shown { key: ResultKey { context: self.result.header.context.clone(), local: Arc::clone(key) }, sources })
+        Ok(Shown { key: ResultKey { context: self.result.header.context.clone(), local: Arc::clone(key) }, sources, origins })
     }
 
     /// The authored element the values `key`'s record does not hold are read from ([`source`]).
@@ -315,14 +317,14 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    /// The card of the result `key`, named `name` at `path`, with its `members`' rows: in the
-    /// compartments its kind lists, then one of the rest when there are any; past
+    /// The card of the result `key`, of `origins`, named `name` at `path`, with its `members`'
+    /// rows: in the compartments its kind lists, then one of the rest when there are any; past
     /// [`MAX_CARD_ROWS`] counted. A result with no kind here is a generic read-only card, its
     /// metatype, its name and a first compartment of its path, its members listed as any other's.
     fn card(
         &self,
         built: &mut Built<'_, '_, '_>,
-        key: &Arc<LocalKey>,
+        (key, origins): (&Arc<LocalKey>, Origins),
         (name, path): (&str, &str),
         members: &[&Record],
         out: &mut Rendered,
@@ -363,7 +365,7 @@ impl Renderer<'_> {
             }
             room -= 1;
             let at = kind.lists.iter().position(|s| *s == slot).unwrap_or(kind.lists.len());
-            let (row, shown) = (self.row(built, member, slot)?, self.shown(built, &member.key)?);
+            let (row, shown) = (self.row(built, member, slot)?, self.shown(built, &member.key, member.origins)?);
             built.row(&row, &shown)?;
             lists[at].0.push(row);
             lists[at].1.push(shown);
@@ -372,7 +374,7 @@ impl Renderer<'_> {
             lists.pop();
         }
         if generic {
-            let (row, shown) = (plain(built.text(&[path])?), self.shown(built, key)?);
+            let (row, shown) = (plain(built.text(&[path])?), self.shown(built, key, origins)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
         }
@@ -395,7 +397,7 @@ impl Renderer<'_> {
             template: Vec::new(),
             owner_path: Vec::new(),
         };
-        let map = CardMap { card: self.shown(built, key)?, rows };
+        let map = CardMap { card: self.shown(built, key, origins)?, rows };
         built.card(&card, &map)?;
         out.cards.push(card);
         out.map.cards.push(map);

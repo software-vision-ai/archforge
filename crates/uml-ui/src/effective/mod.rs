@@ -5,7 +5,8 @@
 //! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), the
 //! agents' requests, status and cancel through the shell's agent hook ([`agent`]), and what a UML
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
-//! ([`View`], 399-A), with the cards of the scene the worker arranged (399-C1), what its scene
+//! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
+//! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
 //! draws and why a request gave none (399-E1).
 
 pub mod agent;
@@ -15,13 +16,12 @@ pub mod worker;
 
 use std::sync::Arc;
 
-use archforge_diagram::figure::Card;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
-use archforge_shell_api::effective::{Arranged, Drawing, EffectiveContents, Failed, Reading};
-use archforge_shell_api::i18n::tr;
+use archforge_shell_api::effective::{Arranged, Drawing, EffectiveContents, Failed, Key, Reading, ResultCard, ResultLine};
+use archforge_shell_api::i18n::{tr, tr_ctx};
 use archforge_uml::effective::scene::Scene;
-use archforge_uml::effective::{Inspected, ResolveError, ResultContext};
+use archforge_uml::effective::{Inspected, Origins, ResolveError, ResultContext};
 use archforge_uml::limits::{Limits, Resource, Stopped};
 
 use crate::uml_state::{uml, uml_mut};
@@ -89,8 +89,8 @@ impl EffectiveContents for View {
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
     /// receiving package's path as the result read it, never as the model has it now, and what its
-    /// scene draws ([`drawing`]): the cards the worker arranged for it, shared; a failure by what
-    /// asking again can do ([`failed`]).
+    /// scene draws ([`drawing`]): the cards and lines the worker arranged for it, shared; a failure
+    /// by what asking again can do ([`failed`]).
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
@@ -131,15 +131,50 @@ impl EffectiveContents for View {
     }
 }
 
-/// A published result's temporary scene as UML's worker arranged it (398-M): each card the render
-/// gave with its place, in the order its render map names their results by; none past the
-/// canvas's limits.
+/// A published result's temporary scene as UML's worker arranged it (398-M), none past the
+/// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
+/// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
+/// the package (`archforge_uml::effective::counterpart`); each card with its place and the words of
+/// its result's origins, and each line between the cards its first and last ends are, none for a
+/// line with an end that has no card.
+///
+/// [`LocalKey`]: archforge_uml::effective::LocalKey
 impl Arranged for Published {
-    fn cards(&self) -> Vec<(&Card, archforge_diagram::Rect)> {
+    fn cards(&self) -> Vec<ResultCard<'_>> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
-        let places = scene.places.iter().map(|p| archforge_diagram::Rect::new(p.x, p.y, p.width, p.height));
-        scene.rendered.cards.iter().zip(places).collect()
+        let cards = scene.rendered.cards.iter().zip(&scene.rendered.map.cards).zip(&scene.places);
+        cards
+            .map(|((card, map), p)| ResultCard {
+                key: Key::new(Arc::clone(&map.card.key.local)),
+                card,
+                place: archforge_diagram::Rect::new(p.x, p.y, p.width, p.height),
+                origin: origin_words(map.card.origins),
+            })
+            .collect()
     }
+
+    fn lines(&self) -> Vec<ResultLine<'_>> {
+        let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
+        let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
+        lines.filter_map(|((line, map), ends)| Some(ResultLine { key: Key::new(Arc::clone(&map.key.local)), line, ends: (*ends)?.into() })).collect()
+    }
+}
+
+/// The words that say where a result of `origins` comes from, in the language shown (FigCraft E2's
+/// captions over the cards): each origin it has, Local, Imported then Merged, joined by `+`; none
+/// for none. Their rows are their own (context `origin`), so in each language every one agrees with
+/// the others, never borrowing a metamodel word's gender.
+pub(crate) fn origin_words(origins: Origins) -> Option<String> {
+    Some(match (origins.local, origins.imported, origins.merged) {
+        (true, false, false) => tr_ctx("origin", "Local"),
+        (false, true, false) => tr_ctx("origin", "Imported"),
+        (false, false, true) => tr_ctx("origin", "Merged"),
+        (true, true, false) => tr_ctx("origin", "Local + Imported"),
+        (true, false, true) => tr_ctx("origin", "Local + Merged"),
+        (false, true, true) => tr_ctx("origin", "Imported + Merged"),
+        (true, true, true) => tr_ctx("origin", "Local + Imported + Merged"),
+        (false, false, false) => return None,
+    })
 }
 
 /// What the canvas can draw of `published`: its scene, shared as the worker arranged it, nothing

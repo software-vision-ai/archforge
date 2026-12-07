@@ -489,7 +489,7 @@ was found, `complete` false, and a cursor where it stopped.
 `effective::render(store, result, budget, said)` (AR-672) makes a result's shared `Card`s and `Line`s through
 the card formatter, so identical authored and effective values give identical rows: a record's names
 and type its own, what it does not hold read from its first contribution's source. Its `RenderMap`
-names each card's, row's and line's `ResultKey` and every `SourceRef` of it, by place. A metatype
+names each card's, row's and line's `ResultKey`, every `SourceRef` of it and its `Origins` (`render::Shown`), by place. A metatype
 with no card, and a relationship the package owns with an end outside, is a generic read-only card
 (its metatype, name and path) with an `unsupportedRendering` diagnostic; an unresolved type reads
 `render::TYPE_UNRESOLVED` in the shell's words (`said`), an absent one shows none. It reads the store only through
