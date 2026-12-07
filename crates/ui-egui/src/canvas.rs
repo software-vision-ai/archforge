@@ -363,7 +363,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     }
     // The pointer: the pan tool or the middle button drag the view, the wheel scrolls it, a pinch
     // or the wheel with the command key zoom it about the pointer, a click selects what it hits.
-    let resp = ui.interact(r, widgets::egui_id("workspace.canvas"), Sense::click_and_drag());
+    // While Effective contents show, the canvas is no stop of its own for Tab, which goes from
+    // their toggle to their band and then to the results in the scene (399-L).
+    let sense = if effective { Sense::CLICK | Sense::DRAG } else { Sense::click_and_drag() };
+    let resp = ui.interact(r, widgets::egui_id("workspace.canvas"), sense);
     match shell.canvas.tool {
         Tool::Pan => {
             resp.clone().on_hover_cursor(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });

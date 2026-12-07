@@ -13,7 +13,7 @@ pub mod render;
 pub mod resolve;
 pub mod scene;
 
-use std::{collections::HashSet, iter::successors, sync::Arc};
+use std::{collections::HashSet, fmt, iter::successors, sync::Arc};
 
 use archforge_mof::Uuid;
 
@@ -64,13 +64,75 @@ pub struct Origins {
     pub merged: bool,
 }
 
+/// A display path, read from the snapshot: the names of the namespaces from the outermost down, an
+/// unnamed one by its UUID. Its names are kept apart, so a name holding `::` stays one name and a
+/// screen joins them its own way (399-L); agents read them joined by `::` ([`fmt::Display`]), and
+/// they are ordered as agents read them ([`Ord`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Path(Vec<Box<str>>);
+
+/// The path of what is not found.
+static NO_PATH: Path = Path(Vec::new());
+
+impl Path {
+    /// Its names, the outermost first.
+    pub fn parts(&self) -> &[Box<str>] {
+        &self.0
+    }
+
+    /// This path with `name` under it.
+    #[must_use]
+    pub fn child(&self, name: &str) -> Path {
+        self.0.iter().cloned().chain([name.into()]).collect()
+    }
+
+    /// The bytes it holds, for the result's account: its names and the list of them. It is more
+    /// than its names joined by `::` hold, so it pays for them as well.
+    pub fn bytes(&self) -> usize {
+        self.0.iter().map(|name| name.len()).fold(size_of_val(&*self.0), usize::saturating_add)
+    }
+
+    /// Its names with `::` between each two, as agents read it, in pieces to be copied as one text.
+    pub fn pieces(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().enumerate().flat_map(|(at, name)| [if at == 0 { "" } else { "::" }, &**name])
+    }
+}
+
+impl<S: Into<Box<str>>> FromIterator<S> for Path {
+    fn from_iter<I: IntoIterator<Item = S>>(names: I) -> Path {
+        Path(names.into_iter().map(Into::into).collect())
+    }
+}
+
+/// In the order of its names joined by `::`, as agents read it and as the pages that list results
+/// and their sources sort them (`Model::Sales-EU` before `Model::Sales::Order`); two paths that
+/// read alike, as a name holding `::` can make them, by their names.
+impl Ord for Path {
+    fn cmp(&self, other: &Path) -> std::cmp::Ordering {
+        self.pieces().flat_map(str::bytes).cmp(other.pieces().flat_map(str::bytes)).then_with(|| self.0.cmp(&other.0))
+    }
+}
+
+impl PartialOrd for Path {
+    fn partial_cmp(&self, other: &Path) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Its names joined by `::`, as agents read it (`Model::Sales::Order`).
+impl fmt::Display for Path {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.pieces().try_for_each(|piece| f.write_str(piece))
+    }
+}
+
 /// A result's context, completeness and status, and the receiving package's display path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     pub context: ResultContext,
     pub completeness: Completeness,
     pub status: Status,
-    pub path: Box<str>,
+    pub path: Path,
 }
 
 /// An element of the receiving package, or a member of one (its key's parent), with the display
@@ -81,7 +143,7 @@ pub struct Record {
     /// Its names in the receiving package, sorted, each once: an owned element's own, an imported
     /// one's every alias (UML's getNamesOfMember); none when it is unnamed.
     pub names: Box<[Box<str>]>,
-    pub path: Box<str>,
+    pub path: Path,
     pub origins: Origins,
     /// Its type when it is a typed element, as an attribute is: absent, resolved, or unresolved
     /// with each source's own ("Type unresolved"), never read as one another; none for a record
@@ -120,7 +182,7 @@ pub struct SourceRef {
     pub package: Uuid,
     pub inspected: Inspected,
     pub route: Option<Uuid>,
-    pub path: Box<str>,
+    pub path: Path,
 }
 
 /// One source's contribution to one result.
@@ -183,7 +245,7 @@ pub struct EffectiveResult {
     /// Where each element an unresolved type names reads, by its UUID: a source by the display path
     /// of the classifier that owns it, a type by its own; read from the same snapshot, so a
     /// record's alternatives read as the result does ([`EffectiveResult::alternatives`]).
-    pub unresolved_paths: Vec<(Uuid, Box<str>)>,
+    pub unresolved_paths: Vec<(Uuid, Path)>,
 }
 
 impl EffectiveResult {
@@ -198,11 +260,11 @@ impl EffectiveResult {
     /// first, with its type's, none for an untyped source; none for a record whose type is resolved
     /// or absent, or that is no typed element. Both are the result's own paths
     /// ([`Self::unresolved_paths`]).
-    pub fn alternatives<'a>(&'a self, record: &'a Record) -> Option<Vec<(&'a str, Option<&'a str>)>> {
+    pub fn alternatives<'a>(&'a self, record: &'a Record) -> Option<Vec<(&'a Path, Option<&'a Path>)>> {
         let Some(ResultType::Unresolved(each)) = &record.ty else { return None };
         Some(
             each.iter()
-                .map(|(source, ty)| (self.unresolved_path(source).unwrap_or_default(), ty.as_ref().and_then(|t| self.unresolved_path(t))))
+                .map(|(source, ty)| (self.unresolved_path(source).unwrap_or(&NO_PATH), ty.as_ref().and_then(|t| self.unresolved_path(t))))
                 .collect(),
         )
     }
@@ -210,16 +272,16 @@ impl EffectiveResult {
     /// What `source`, one of `record`'s sources, gives as its type when no rule settles one: its
     /// type's path, the result's own, or none for an untyped source; none when the record's type
     /// is settled or absent, or `source` is not one of its sources.
-    pub fn given(&self, record: &Record, source: Uuid) -> Option<Option<&str>> {
+    pub fn given(&self, record: &Record, source: Uuid) -> Option<Option<&Path>> {
         let Some(ResultType::Unresolved(each)) = &record.ty else { return None };
         let (_, ty) = each.iter().find(|(s, _)| *s == source)?;
         Some(ty.as_ref().and_then(|t| self.unresolved_path(t)))
     }
 
     /// Where the element `uuid` an unresolved type names reads ([`Self::unresolved_paths`]).
-    fn unresolved_path(&self, uuid: &Uuid) -> Option<&str> {
+    fn unresolved_path(&self, uuid: &Uuid) -> Option<&Path> {
         let paths = &self.unresolved_paths;
-        paths.binary_search_by_key(uuid, |(u, _)| *u).ok().map(|at| &*paths[at].1)
+        paths.binary_search_by_key(uuid, |(u, _)| *u).ok().map(|at| &paths[at].1)
     }
 
     /// The effective records the result holds, for its cap's account: its elements, members and
@@ -257,13 +319,13 @@ impl EffectiveResult {
         let alternatives = |ty: &Option<ResultType>| if let Some(ResultType::Unresolved(each)) = ty { size_of_val(&**each) } else { 0 };
         let records = self.elements.iter().chain(&self.members).map(|r| {
             let names = r.names.iter().map(|n| n.len());
-            names.fold(sum(&[size_of::<Record>(), size_of_val(&*r.names), r.path.len(), alternatives(&r.ty)]), usize::saturating_add)
+            names.fold(sum(&[size_of::<Record>(), size_of_val(&*r.names), r.path.bytes(), alternatives(&r.ty)]), usize::saturating_add)
         });
         let relationships = self.relationships.iter().map(|r| sum(&[size_of::<Relationship>(), size_of_val(&*r.ends)]));
         let sources =
-            self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
-        let paths = self.unresolved_paths.iter().map(|(_, p)| p.len());
-        let header = paths.fold(sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]), usize::saturating_add);
+            self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.bytes()]));
+        let paths = self.unresolved_paths.iter().map(|(_, p)| p.bytes());
+        let header = paths.fold(sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.bytes()]), usize::saturating_add);
         let header = header.saturating_add(size_of_val(&*self.unresolved_paths));
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
         let mut lists = HashSet::new();

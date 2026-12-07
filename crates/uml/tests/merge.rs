@@ -631,7 +631,10 @@ fn contributed(st: &Store, n: u8) -> (Contributions, Checked, u64) {
 /// entering by the merge `[route; 16]` (0 for the receiving package's own).
 fn by(result: &Arc<LocalKey>, n: u8, package: u8, route: u8, path: &str) -> Contribution {
     let route = (route != 0).then(|| id(route));
-    Contribution { result: Arc::clone(result), source: SourceRef { source: id(n), package: id(package), inspected: HERE, route, path: path.into() } }
+    Contribution {
+        result: Arc::clone(result),
+        source: SourceRef { source: id(n), package: id(package), inspected: HERE, route, path: path.split("::").collect() },
+    }
 }
 
 /// A merge route edge `[n; 16]` from the package `[from; 16]` to `[to; 16]`.

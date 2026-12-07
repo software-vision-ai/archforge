@@ -141,12 +141,8 @@ fn ends_of(
             Some(_) => None,
         };
         let (own, class) = (name(store, end)?, store.class_of(end)?);
-        let found = Found {
-            source: store.uuid(end)?,
-            package: holder.package,
-            path: format!("{}::{}", holder.path, shown(store, end, own.clone())?).into(),
-            top: holder.top,
-        };
+        let found =
+            Found { source: store.uuid(end)?, package: holder.package, path: holder.path.child(&shown(store, end, own.clone())?), top: holder.top };
         let owned = store.container(end)?.is_some_and(|(_, list)| list == association::OWNED_END);
         ends.push(End { found, receiving, end, key: ty.map(|ty| (class, own, ty)), owned });
     }

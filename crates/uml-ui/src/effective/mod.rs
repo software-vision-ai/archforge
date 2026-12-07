@@ -30,12 +30,15 @@ use archforge_shell_api::effective::{
 };
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::NotationUi;
+use archforge_shell_api::panels::PATH_SEP;
 use archforge_shell_api::source_destination::SourceAt;
 use archforge_uml::defaults::DefaultDiagram;
 use archforge_uml::effective::pages::{self, ResultCursor, SourceRoute};
 use archforge_uml::effective::render::{Shown, has_kind};
 use archforge_uml::effective::scene::Scene;
-use archforge_uml::effective::{EffectiveResult, Inspected, LocalKey, Origins, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status};
+use archforge_uml::effective::{
+    EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status,
+};
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::imports::Unresolved;
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
@@ -116,7 +119,8 @@ impl EffectiveContents for View {
             Some(Progress::Pending) => Reading::Updating,
             Some(Progress::Ready(published)) => match drawing(published) {
                 Some(drawing) => {
-                    let (path, verification) = (published.result.header.path.to_string(), verification(&published.result));
+                    let path = published.result.header.path.parts().iter().map(ToString::to_string).collect();
+                    let verification = verification(&published.result);
                     Reading::Published { path, drawing, verification }
                 }
                 None => Reading::Failed(Failed::Transient),
@@ -128,9 +132,9 @@ impl EffectiveContents for View {
 
     /// The path of the element `touched` is, or that the node or line it lies in shows, as the band's
     /// path reads (the resolver's `package_path`): the names of the namespaces it sits in and its
-    /// own, an unnamed one by its id, outermost first, joined by `::`; none for a diagram, a note,
-    /// or what shows no element.
-    fn source_path(&self, store: &Store, touched: Obj) -> Option<String> {
+    /// own, an unnamed one by its id, outermost first; none for a diagram, a note, or what shows no
+    /// element.
+    fn source_path(&self, store: &Store, touched: Obj) -> Option<Vec<String>> {
         let up = |o: &Obj| store.container(*o).ok().flatten().map(|(holder, _)| holder);
         let element = match archforge_diagram::diagram_of(store, touched) {
             None => touched,
@@ -142,7 +146,7 @@ impl EffectiveContents for View {
         let shown = |o: Obj| Some(archforge_core::name_of(store, o)).filter(|n| !n.is_empty()).or_else(|| Some(store.uuid(o).ok()?.to_string()));
         let mut names: Vec<String> = std::iter::successors(Some(element), |o| up(o).filter(namespace)).filter_map(shown).collect();
         names.reverse();
-        Some(names.join("::"))
+        Some(names)
     }
 
     /// The worker's job for `request` cancelled while it is pending.
@@ -259,12 +263,12 @@ impl Arranged for Published {
                 let source = by(&refs, shown)?;
                 let unsettled = unsettled.iter().find(|r| *r.key == *shown.key.local);
                 let alternative = unsettled.and_then(|record| self.result.given(record, source)).map(|given| match given {
-                    Some(ty) => fmt(&tr("This source gives {type}"), &[("type", ty)]),
+                    Some(ty) => fmt(&tr("This source gives {type}"), &[("type", &ty.parts().join(PATH_SEP))]),
                     None => tr("This source gives no type"),
                 });
                 Some(Contribution { text: contributed(row), alternative })
             });
-            let (id, path) = (first.source, first.path.to_string());
+            let (id, path) = (first.source, first.path.parts().iter().map(ToString::to_string).collect());
             Some(Source { id, origin: origin_words(origins).unwrap_or_default(), path, contributions: contributions.collect() })
         });
         let sources = Sources { total: local.sources().len(), more, sources: sources.collect() };
@@ -384,16 +388,19 @@ fn unsettled(result: &EffectiveResult) -> impl Iterator<Item = &Record> {
 
 /// `record`, whose type no rule gives, in the words of the language shown: its path and name, then
 /// what each source gives, by the classifier that owns it, the receiving one first: a type by its
-/// path, or none, never read as one another.
-fn type_unresolved(record: &Record, each: &[(&str, Option<&str>)]) -> String {
+/// path, or none, never read as one another. Each path reads as every path does ([`PATH_SEP`]).
+fn type_unresolved(record: &Record, each: &[(&Path, Option<&Path>)]) -> String {
     let given: Vec<String> = each
         .iter()
-        .map(|(owner, ty)| match ty {
-            Some(ty) => fmt(&tr("{type} in {owner}"), &[("type", ty), ("owner", owner)]),
-            None => fmt(&tr("none in {owner}"), &[("owner", owner)]),
+        .map(|(owner, ty)| {
+            let owner = owner.parts().join(PATH_SEP);
+            match ty {
+                Some(ty) => fmt(&tr("{type} in {owner}"), &[("type", &ty.parts().join(PATH_SEP)), ("owner", &owner)]),
+                None => fmt(&tr("none in {owner}"), &[("owner", &owner)]),
+            }
         })
         .collect();
-    let result = record.names.first().map_or_else(|| record.path.to_string(), |name| format!("{}::{name}", record.path));
+    let result = record.path.parts().iter().map(|name| &**name).chain(record.names.first().map(|name| &**name)).collect::<Vec<_>>().join(PATH_SEP);
     fmt(&tr("Type unresolved for {result}: {alternatives}"), &[("result", &result), ("alternatives", &given.join("; "))])
 }
 

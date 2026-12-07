@@ -22,7 +22,7 @@ use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
 use super::read::{Metered, Reader};
-use super::{EffectiveResult, End, LocalKey, Origins, Record, Relationship, ResultKey, Role, SourceRef, sum};
+use super::{EffectiveResult, End, LocalKey, Origins, Path, Record, Relationship, ResultKey, Role, SourceRef, sum};
 use crate::figures::{
     MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
     row_text, shared_name, shared_stereotypes,
@@ -290,7 +290,7 @@ impl Renderer<'_> {
     /// with its record's `origins`.
     fn shown(&self, built: &mut Built<'_, '_, '_>, key: &Arc<LocalKey>, origins: Origins) -> Result<Shown, Stopped> {
         let all = self.sources.get(&**key).map_or(&[][..], Vec::as_slice);
-        let bytes = |held: &[&SourceRef]| held.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.len())).fold(0, usize::saturating_add);
+        let bytes = |held: &[&SourceRef]| held.iter().map(|s| size_of::<SourceRef>().saturating_add(s.path.bytes())).fold(0, usize::saturating_add);
         let mut batches = all.chunks(SOURCES_HELD);
         built.room(bytes(batches.next().unwrap_or_default()))?;
         for batch in batches {
@@ -306,10 +306,10 @@ impl Renderer<'_> {
     }
 
     /// The finding that `key`, at `path`, is shown generically, charged as it is built.
-    fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &str, out: &mut Rendered) -> Result<(), Stopped> {
+    fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &Path, out: &mut Rendered) -> Result<(), Stopped> {
         // Its subjects and its path are copied only once the canvas has room for both.
-        built.room(sum(&[size_of_val(key.sources()), path.len()]))?;
-        let (subjects, paths) = (key.sources().into(), Box::new([path.into()]));
+        built.room(sum(&[size_of_val(key.sources()), path.bytes()]))?;
+        let (subjects, paths) = (key.sources().into(), Box::new([path.to_string().into()]));
         let inspected = self.result.header.context.inspected.clone();
         let finding = Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected };
         built.finding(&finding)?;
@@ -325,7 +325,7 @@ impl Renderer<'_> {
         &self,
         built: &mut Built<'_, '_, '_>,
         (key, origins): (&Arc<LocalKey>, Origins),
-        (name, path): (&str, &str),
+        (name, path): (&str, &Path),
         members: &[&Record],
         out: &mut Rendered,
     ) -> Result<(), Stopped> {
@@ -374,7 +374,8 @@ impl Renderer<'_> {
             lists.pop();
         }
         if generic {
-            let (row, shown) = (plain(built.text(&[path])?), self.shown(built, key, origins)?);
+            let path: Vec<&str> = path.pieces().collect();
+            let (row, shown) = (plain(built.text(&path)?), self.shown(built, key, origins)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
         }
@@ -413,7 +414,8 @@ impl Renderer<'_> {
         let name = first_name(member);
         if slot == Slot::Other {
             let metaclass = built.read().metaclass_name(member.key.metatype());
-            return Ok(plain(built.text(&[&metaclass, " · ", name, " · ", &member.path])?));
+            let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.pieces()).collect();
+            return Ok(plain(built.text(&parts)?));
         }
         let read = built.read();
         let (source, name) = (self.source(read, &member.key)?, clip(name));

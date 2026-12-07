@@ -26,7 +26,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::{Options, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{
-    Carriers, EffectiveResult, Inspected, LocalKey, Origins, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
+    Carriers, EffectiveResult, Inspected, LocalKey, Origins, Path, ResolveError, ResultContext, Role, RouteEdge, RouteKind, pages, resolve,
 };
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, CANCEL_EVERY, LimitReached, Limits, MAX_DEPTH, Resource, Stopped};
@@ -156,23 +156,23 @@ fn the_whole_package_holds_elements_its_diagram_does_not_show() {
     let result = of_diagram(&s, &sc.overview);
     assert_eq!((format!("{:?}", rows(s.doc())), s.token(), s.doc().len(), s.doc().live()), (before, token, len, live), "resolving changes nothing");
     assert_eq!(result.header.context, context(&s, Uuid::parse(&sc.sales).unwrap()));
-    let path = &*result.header.path;
+    let path = result.header.path.to_string();
     assert!(path.ends_with("::Sales"), "the package's path from the top: {path}");
     let mut elements = names(&result.elements);
     elements.sort_unstable();
     assert_eq!(elements, ["Invoice", "Order"], "Invoice is in the package, though not on its overview");
     let local = Origins { local: true, ..Origins::default() };
-    assert!(result.elements.iter().all(|e| *e.path == *path && e.origins == local));
+    assert!(result.elements.iter().all(|e| e.path == result.header.path && e.origins == local));
     let order = result.elements.iter().find(|e| *e.names == [Box::from("Order")]).unwrap();
     assert_eq!(*order.key, LocalKey::new(Role::Element, CLASS, None, [Uuid::parse(&sc.order).unwrap()]));
     let [id] = result.members.as_slice() else { panic!("Order's one attribute: {:?}", result.members) };
-    assert_eq!((&*id.names, &*id.path, id.origins), (&[Box::from("id")][..], &*format!("{path}::Order"), local));
+    assert_eq!((&*id.names, id.path.to_string(), id.origins), (&[Box::from("id")][..], format!("{path}::Order"), local));
     assert_eq!(*id.key, LocalKey::new(Role::Member, PROPERTY, Some(Arc::clone(&order.key)), [Uuid::parse(&sc.attribute).unwrap()]));
     let contributions = &result.provenance.contributions;
     assert_eq!(contributions.len(), 3, "one local contribution a record");
     assert!(contributions.iter().all(|c| c.source.route.is_none() && c.source.package == result.header.context.package));
     let invoice = contributions.iter().find(|c| c.source.source == Uuid::parse(&sc.invoice).unwrap()).unwrap();
-    assert_eq!(&*invoice.source.path, format!("{path}::Invoice"), "a source's own path");
+    assert_eq!(invoice.source.path.to_string(), format!("{path}::Invoice"), "a source's own path");
     assert!(result.relationships.is_empty() && result.provenance.routes.is_empty() && result.findings.is_empty());
 }
 
@@ -222,12 +222,13 @@ fn paths_stay_those_of_the_snapshot() {
     let ctx = context(&s, Uuid::parse(&sc.sales).unwrap());
     let result = resolve(&copy, &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap();
     run(&mut s, "uml.package.rename", json!({ "package": sc.sales, "name": "Trade" }));
-    assert!(result.header.path.ends_with("::Sales"));
-    assert!(result.elements.iter().chain(&result.members).all(|r| r.path.contains("::Sales")));
-    assert!(result.provenance.contributions.iter().all(|c| c.source.path.contains("::Sales::")));
+    let sales = |path: &Path| path.parts().iter().any(|name| &**name == "Sales");
+    assert!(result.header.path.parts().last().is_some_and(|name| &**name == "Sales"));
+    assert!(result.elements.iter().chain(&result.members).all(|r| sales(&r.path)));
+    assert!(result.provenance.contributions.iter().all(|c| sales(&c.source.path)));
     assert_eq!(resolve(&copy, &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap(), result);
     let live = resolve(s.doc(), &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap();
-    assert!(live.header.path.ends_with("::Trade"), "the live model has the new name: {}", live.header.path);
+    assert!(live.header.path.to_string().ends_with("::Trade"), "the live model has the new name: {}", live.header.path);
 }
 
 /// A package `[n; 16]` named `name`.
@@ -271,7 +272,8 @@ fn the_depth_cap_is_entered_and_one_past_it_fails() {
     let deepest = result.elements.last().unwrap();
     assert_eq!(*deepest.names, [Box::from("C256")]);
     assert_eq!(std::iter::successors(Some(&deepest.key), |k| k.parent()).count(), 256, "each under the one holding it");
-    assert!(deepest.path.starts_with("P::C1::C2::") && deepest.path.ends_with("::C255"));
+    let path = deepest.path.to_string();
+    assert!(path.starts_with("P::C1::C2::") && path.ends_with("::C255"));
     let past = resolve(&nested(MAX_DEPTH + 1), &at(1), &Limits::DESIGN, &mut Budget::new());
     let limit = LimitReached { resource: Resource::Depth, attempted: 257, cap: 256 };
     assert_eq!(past, Err(ResolveError::Stopped(Stopped::Limit(limit))));
@@ -366,7 +368,7 @@ fn the_order_stored_changes_nothing_and_unnamed_elements_read_by_uuid() {
     assert_eq!(forward, backward);
     assert_eq!(forward.elements.iter().map(|e| e.key.sources()[0]).collect::<Vec<_>>(), [id(8), id(9)], "in UUID order");
     assert!(forward.elements[1].names.is_empty(), "an unnamed element has no name");
-    assert_eq!(&*forward.members[1].path, format!("P::{}", id(9)));
+    assert_eq!(forward.members[1].path.to_string(), format!("P::{}", id(9)));
 }
 
 /// A context naming no element, or an element that is no package, is refused with its UUID.
@@ -434,19 +436,19 @@ fn an_imported_member_has_its_real_owners_path_and_its_route() {
     let imported = Origins { imported: true, ..Origins::default() };
     let [money] = result.elements.as_slice() else { panic!("Money alone: {:?}", result.elements) };
     assert_eq!(
-        (names(std::slice::from_ref(money))[0].as_str(), &*money.path, money.origins),
+        (names(std::slice::from_ref(money))[0].as_str(), &*money.path.to_string(), money.origins),
         ("Money", "Shared", imported),
         "the path of what really owns it"
     );
     assert_eq!(*money.key, LocalKey::new(Role::Element, CLASS, None, [id(10)]));
     let [amount] = result.members.as_slice() else { panic!("Money's attribute: {:?}", result.members) };
-    assert_eq!((names(std::slice::from_ref(amount))[0].as_str(), &*amount.path, amount.origins), ("amount", "Shared::Money", imported));
+    assert_eq!((names(std::slice::from_ref(amount))[0].as_str(), &*amount.path.to_string(), amount.origins), ("amount", "Shared::Money", imported));
     assert_eq!(amount.key.parent(), Some(&money.key));
     let sources: Vec<_> =
-        result.provenance.contributions.iter().map(|c| (c.source.source, c.source.package, c.source.route, &*c.source.path)).collect();
-    assert_eq!(sources, [(id(10), id(2), Some(id(20)), "Shared::Money"), (id(11), id(2), Some(id(20)), "Shared::Money::amount")]);
+        result.provenance.contributions.iter().map(|c| (c.source.source, c.source.package, c.source.route, c.source.path.to_string())).collect();
+    assert_eq!(sources, [(id(10), id(2), Some(id(20)), "Shared::Money".into()), (id(11), id(2), Some(id(20)), "Shared::Money::amount".into())]);
     assert_eq!(result.provenance.routes, [edge(20, 1, 2)]);
-    assert!(result.findings.is_empty() && result.header.path.as_ref() == "Sales");
+    assert!(result.findings.is_empty() && result.header.path.to_string() == "Sales");
 }
 
 /// Sales imports Shared directly and through Hub: Money and Rate are each one record with both
@@ -641,7 +643,7 @@ fn a_chain_of_imports_pages_its_whole_route() {
     alias(&mut st, 22, b, rate, "Rate", true);
     let result = of(&st, 1);
     let [money, rate] = result.elements.as_slice() else { panic!("Money and Rate: {:?}", result.elements) };
-    assert_eq!((&*money.path, &*rate.path), ("A", "A"));
+    assert_eq!((money.path.to_string(), rate.path.to_string()), ("A".into(), "A".into()));
     let by_alias = RouteEdge { relationship: id(22), kind: RouteKind::Import, from: id(2), to: id(11) };
     assert_eq!(result.provenance.routes, [edge(20, 1, 2), edge(21, 2, 3), by_alias]);
     let routes = |key| {

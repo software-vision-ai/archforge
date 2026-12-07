@@ -1697,7 +1697,7 @@ workspace-effective-source-opened	button	workspace.canvas.class.add-attribute
 workspace-effective-source-opened	toolbar	workspace.canvas.path
 workspace-effective-source-opened	button	workspace.canvas.path.0
 workspace-effective-source-opened	text	workspace.canvas.path.1
-workspace-effective-source-opened	text	workspace.canvas.effective.retained
+workspace-effective-source-opened	status	workspace.canvas.effective.retained
 workspace-effective-source-opened	panel	workspace.minimap
 workspace-effective-source-opened	button	workspace.minimap.toggle
 workspace-effective-source-opened	map	workspace.minimap.view
@@ -1952,7 +1952,7 @@ workspace-effective-version-source	node	workspace.canvas.node.019a2bc3-2280-7000
 workspace-effective-version-source	toolbar	workspace.canvas.path
 workspace-effective-version-source	button	workspace.canvas.path.0
 workspace-effective-version-source	text	workspace.canvas.path.1
-workspace-effective-version-source	text	workspace.canvas.effective.retained
+workspace-effective-version-source	status	workspace.canvas.effective.retained
 workspace-effective-version-source	panel	workspace.minimap
 workspace-effective-version-source	button	workspace.minimap.toggle
 workspace-effective-version-source	map	workspace.minimap.view

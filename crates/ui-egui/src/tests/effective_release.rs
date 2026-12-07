@@ -31,7 +31,7 @@ impl EffectiveContents for Pending {
         self.0.lock().unwrap().push(request);
     }
 
-    fn source_path(&self, _: &Store, _: Obj) -> Option<String> {
+    fn source_path(&self, _: &Store, _: Obj) -> Option<Vec<String>> {
         None
     }
 }

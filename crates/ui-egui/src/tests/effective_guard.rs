@@ -26,7 +26,7 @@ impl EffectiveContents for Unresolved {
 
     fn cancel(&self, _: &mut Ctx, _: u64) {}
 
-    fn source_path(&self, _: &Store, _: Obj) -> Option<String> {
+    fn source_path(&self, _: &Store, _: Obj) -> Option<Vec<String>> {
         None
     }
 }

@@ -147,7 +147,7 @@ pub(super) fn finding_bytes(f: &Finding) -> usize {
 
 /// What a map entry holds beyond itself: its sources and their paths.
 fn sources(s: &Shown) -> usize {
-    s.sources.iter().map(|r| r.path.len()).fold(size_of_val(&*s.sources), usize::saturating_add)
+    s.sources.iter().map(|r| r.path.bytes()).fold(size_of_val(&*s.sources), usize::saturating_add)
 }
 
 /// The bytes of a text's own strings.

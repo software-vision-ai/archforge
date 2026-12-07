@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use archforge_shell_api::effective::{Arranged, Inspected, Inspection, Key, Showing, Source};
+use archforge_shell_api::panels::PATH_SEP;
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::Shell;
@@ -128,13 +129,16 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
 /// lines as it takes, beside Open editable source (Open read-only source while a version shows), and
 /// what it contributes, each whole, a row the result leaves unsettled with what this source alone
 /// gives it under it (399-E2). It is one row for a screen reader, named by where it comes from and
-/// its path and described by its contributions. Gives the y under it, and whether Open editable
-/// source was pressed.
+/// its path and described by its contributions; Open editable source, which the keyboard reaches
+/// first, is described by where it comes from and its path too, so it says which source it opens
+/// (399-L). Gives the y under it, and whether Open editable source was pressed.
 fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> (f32, bool) {
     let paint = ui.painter().clone();
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     let origin = ux::text(&paint, pos2(left, y), &source.origin, types::SMALL, p.text_secondary, Some(width));
-    let path = ux::galley_rows(&paint, &source.path, types::SMALL, p.text, Some((width - FIELD - 12.0).max(0.0)), usize::MAX);
+    let whole = source.path.join(PATH_SEP);
+    let named_as = fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &whole)]);
+    let path = ux::galley_rows(&paint, &whole, types::SMALL, p.text, Some((width - FIELD - 12.0).max(0.0)), usize::MAX);
     let line = path.rows.first().map_or(0.0, |row| row.rect().height());
     let at = pos2(left, origin.bottom() + 9.0);
     let area = Rect::from_min_size(at, path.size());
@@ -145,6 +149,7 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     // A version's sources open in it, read only (399-J).
     let words = if shell.viewing().is_some() { tr("Open read-only source") } else { tr("Open editable source") };
     let resp = control(shell, ui, &format!("{id}.open"), "button", open, true).accessible_name(&words).on_hover_text(&words);
+    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_description(named_as.as_str()));
     if resp.hovered() {
         paint.rect_filled(open, 6.0, p.accent_tint);
     }
@@ -170,7 +175,7 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     let named = ui.interact(area, widgets::egui_id(&id), Sense::focusable_noninteractive());
     ui.ctx().accesskit_node_builder(named.id, |node| {
         node.set_role(egui::accesskit::Role::ListItem);
-        node.set_label(fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &source.path)]));
+        node.set_label(named_as);
         let given = source.contributions.iter().flat_map(|c| std::iter::once(c.text.as_str()).chain(c.alternative.as_deref()));
         node.set_description(given.collect::<Vec<_>>().join("\n"));
     });

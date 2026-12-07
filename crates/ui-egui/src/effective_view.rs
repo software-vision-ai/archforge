@@ -67,6 +67,7 @@ use archforge_shell_api::effective::{
     Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
     Verification,
 };
+use archforge_shell_api::panels::PATH_SEP;
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
@@ -86,6 +87,8 @@ const SAID_MAX: f32 = 560.0;
 const STALE: f32 = 0.4;
 /// Try again's id.
 const RETRY: &str = "workspace.canvas.effective.retry";
+/// The band's status, its id the band's own as the keyboard's stop.
+const STATUS: &str = "workspace.canvas.effective.status";
 
 /// What diagram `d` shows Effective contents of, by its context's id, with what its kind answers
 /// about them; none for a diagram that shows none.
@@ -146,21 +149,21 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     }
     // The scene, once it is in view: the first is fitted under the band before it is drawn. A
     // published one is picked in; the last one, while a newer request updates, is dimmed, its cards
-    // and lines alike, and offers nothing to pick.
+    // and lines alike, and offers nothing to pick. It is drawn under the toggle and the band, as
+    // selected when the frame began, and picked in after them, so Tab goes from the toggle to the
+    // band and then to the results (399-L); a pick shows on the next frame, which it asks for.
     let (scene, fit, updating) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
         Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
         _ => (None, Fit::Kept, false),
     };
-    if let Some(scene) = scene.as_ref().filter(|_| fit != Fit::Next) {
-        let (cards, lines) = (scene.cards(), scene.lines());
+    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (scene.cards(), scene.lines()));
+    if let Some((cards, lines)) = &drawn {
         let mut paint = ui.painter().with_clip_rect(r);
         if updating {
             paint.multiply_opacity(STALE);
-        } else {
-            pick(shell, ui, r, clicked, &view, (&cards, &lines), tab);
         }
         let selected = shell.canvas.effective.get(&tab).and_then(|v| v.showing.selected());
-        crate::canvas::draw_result(&paint, p, &view, (&cards, &lines), selected, shell.canvas.key_status);
+        crate::canvas::draw_result(&paint, p, &view, (cards, lines), selected, shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
     let standing = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
@@ -168,6 +171,9 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         _ => Standing::Updating { last: None },
     };
     let below = band(shell, ui, p, r, d, &standing, path.as_deref(), toggle_left);
+    if let Some((cards, lines)) = drawn.as_ref().filter(|_| !updating) {
+        pick(shell, ui, r, clicked, &view, (cards, lines), tab);
+    }
     if let (Some(scene), Fit::Next) = (scene, fit) {
         fit_scene(shell, tab, r.size(), below, scene.as_ref(), updating);
         ui.ctx().request_repaint();
@@ -218,6 +224,7 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
         let effective = crate::kinds::kind_of(shell, store, d)?.effective()?;
         touched.iter().filter(|o| store.is_alive(**o)).find_map(|o| effective.source_path(store, *o))
     });
+    let path = path.map(|names| names.join(PATH_SEP));
     shell.canvas.notice = Some(match (undo, path) {
         (true, Some(path)) => fmt(&tr("Undid {step}: {path}"), &[("step", &step), ("path", &path)]),
         (true, None) => fmt(&tr("Undid {step}"), &[("step", &step)]),
@@ -323,15 +330,8 @@ fn pick(
         });
     }
     // The canvas's keys pass by a stop in focus ([`crate::editing::keyboard`]), so the stop refuses
-    // those that would delete it or add a row to it.
-    let editing = ui.input(|i| {
-        let command = egui::Modifiers::COMMAND;
-        i.key_pressed(egui::Key::Delete)
-            || i.key_pressed(egui::Key::Backspace)
-            || crate::actions::chord_press(i, egui::Key::Enter, command)
-            || crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT)
-    });
-    if focused.is_some() && editing {
+    // those that would change the model.
+    if focused.is_some() && editing_keys(shell, ui) {
         refused(shell);
     }
     let authored = shell.session.as_ref().is_some_and(|s| !s.view().selection.is_empty());
@@ -358,6 +358,37 @@ fn pick(
         if taken && authored {
             crate::editing::select(shell, Vec::new());
         }
+    }
+}
+
+/// Whether a key that would change the model is pressed this frame: one that would delete what is
+/// selected or add a row to it, or a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L). A
+/// stop in the keyboard's focus, a result's or the band's, refuses it, as the canvas does
+/// ([`crate::editing::keyboard`]), which those keys pass by.
+fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
+    let command = egui::Modifiers::COMMAND;
+    let keys = ui.input(|i| {
+        i.key_pressed(egui::Key::Delete)
+            || i.key_pressed(egui::Key::Backspace)
+            || crate::actions::chord_press(i, egui::Key::Enter, command)
+            || crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT)
+    });
+    keys || shell.notation_uis.iter().any(|u| u.canvas_chord(ui))
+}
+
+/// Lets go of the result selected on the active tab, as Escape on its canvas or on a result in the
+/// keyboard's focus does (399-L): nothing is selected in its scene, nor held for the next one while
+/// it updates, and Properties says how to see a result's sources. The authored selection set aside
+/// is untouched.
+pub(crate) fn deselect(shell: &mut Shell) {
+    let Some(tab) = shell.canvas.active else { return };
+    let Some(EffectiveView { showing: Showing::Effective { reading, held, .. }, .. }) = shell.canvas.effective.get_mut(&tab) else { return };
+    let selected = match reading {
+        Standing::Published { selected, .. } => selected.take(),
+        _ => None,
+    };
+    if selected.or(held.take()).is_some() {
+        shell.panels.sources = None;
     }
 }
 
@@ -513,7 +544,7 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 /// counterpart in its scene ([`Arranged::counterpart`]); with none, the canvas says the selected
 /// result changed. A view fitted to the last scene while the tab updated is fitted again to the
 /// next one published, unless it moved since ([`Fit::Stale`]).
-fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<String> {
+fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<Vec<String>> {
     let now = shown(shell)?;
     let Some(EffectiveView { showing: Showing::Effective { by, context, request, revision, reading: was, changes, .. }, .. }) =
         shell.canvas.effective.get(&tab)
@@ -602,6 +633,20 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
     let (pan, zoom) = (shell.canvas.pan, shell.canvas.zoom);
     if let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
         *fit = if updating { Fit::Stale { pan, zoom } } else { Fit::Kept };
+    }
+}
+
+/// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in view under the band
+/// that ends `below` the canvas's top, lies above `top`: what opens under the band then hides none
+/// of it (399-L). A scene whose top is out of view, or clear of `top`, stays where it is.
+pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, top: f32) {
+    let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
+    let Some(scene) = reading.scene() else { return };
+    let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+    let tops = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c)).top()).fold(f32::INFINITY, f32::min);
+    let highest = tops - crate::canvas::ORIGIN_ABOVE * view.zoom;
+    if (r.top() + below..top).contains(&highest) {
+        shell.canvas.pan.y += top - highest;
     }
 }
 
@@ -752,11 +797,16 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
 /// contents as `reading` reads them: what shows, over the owning `path` when a result published
-/// it, as one status; the scope sentence, `d` named in it, or which version shows, which the status
-/// says too (399-J); then how far the result is verified ([`verified`]), with the first of what it
-/// leaves unsettled and how many more there are, as another. Gives how much room it takes at the
+/// it, by its names joined as every path is ([`PATH_SEP`]), as one status; the scope sentence, `d`
+/// named in it, or which version shows, which the status says too (399-J); then how far the result
+/// is verified ([`verified`]), with the first of what it leaves unsettled and how many more there
+/// are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
+/// a word nor the name it ends with, and a line of what is left unsettled cut at its third row says
+/// itself whole on hover (399-L). The band is the keyboard's stop between the toggle and the results,
+/// named by its status and described by the rest, ringed while it has the focus, and refusing there
+/// the keys that would change the model ([`editing_keys`]). Gives how much room it takes at the
 /// canvas's top.
-fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&str>, right: f32) -> f32 {
+fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&[String]>, right: f32) -> f32 {
     let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
     if width <= 24.0 {
         return 0.0;
@@ -773,8 +823,9 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     let more = (more > 0).then(|| fmt(&tr("… and {n} more"), &[("n", &more.to_string())]));
     let paint = ui.painter().with_clip_rect(r);
     let room = Some(width - 24.0);
-    let heading_g = ux::galley(&paint, &heading, types::UI_STRONG, p.text, room);
-    let path_g = path.map(|path| ux::galley(&paint, path, types::UI, p.text_secondary, room));
+    let heading_g = ux::galley_rows(&paint, &heading, types::UI_STRONG, p.text, room, usize::MAX);
+    let path = path.map(|names| names.join(PATH_SEP));
+    let path_g = path.as_deref().map(|path| ux::galley_rows(&paint, path, types::UI, p.text_secondary, room, usize::MAX));
     let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
     let checked_g = ux::galley(&paint, &checked, types::UI, ink, room);
     let listed: Vec<_> = unsettled.iter().chain(&more).map(|line| ux::galley_rows(&paint, line, types::SMALL, p.text_secondary, room, 3)).collect();
@@ -791,7 +842,7 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     if shell.viewing().is_some() {
         said = format!("{said} · {scope}");
     }
-    widgets::announce(ui, &mut shell.registry, "workspace.canvas.effective.status", status, &said);
+    widgets::announce(ui, &mut shell.registry, STATUS, status, &said);
     widgets::record_visible(ui, &mut shell.registry, scope_id, "text", Rect::from_min_size(scope_at, scope_g.size()));
     let heading_h = heading_g.size().y;
     paint.galley(status.min, heading_g, p.text.into());
@@ -810,11 +861,21 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     );
     let mut y = checked_at.y + checked_g.size().y;
     paint.galley(checked_at, checked_g, ink.into());
-    for g in listed {
-        let h = g.size().y;
-        paint.galley(pos2(checked_at.x, y + 4.0), g, p.text_secondary.into());
-        y += 4.0 + h;
+    for (i, (g, line)) in listed.into_iter().zip(unsettled.iter().chain(&more)).enumerate() {
+        let (at, cut) = (pos2(checked_at.x, y + 4.0), g.elided);
+        let area = Rect::from_min_size(at, g.size());
+        paint.galley(at, g, p.text_secondary.into());
+        if cut {
+            ui.interact(area, ui.scope_id().with(("workspace.canvas.effective.unsettled", i)), Sense::hover()).on_hover_text(line);
+        }
+        y = area.bottom();
     }
+    let stop = ui.interact(band, widgets::egui_id(STATUS), Sense::focusable_noninteractive());
+    if stop.has_focus() && editing_keys(shell, ui) {
+        refused(shell);
+    }
+    ui.ctx().accesskit_node_builder(stop.id, |node| node.set_description(format!("{scope} · {words}")));
+    crate::settings::focus_ring(&paint, p, band, 8.0, &stop);
     band.bottom() - r.top()
 }
 

@@ -455,7 +455,8 @@ bindings stay as they were, and none is added to the new owner's diagram.
 
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`
-(the `ResultContext`, `Completeness`, `Status` and the package's display path), element and member
+(the `ResultContext`, `Completeness`, `Status` and the package's display path, each a `Path` of
+names, outermost first, joined by `::` as agents read it, 399-L), element and member
 `Record`s (each with the display path of its owner and, for a typed element, its type `ty`), `Relationship`s whose ends are `End`s (a record's key, or an element outside the result), `Origins`
 (local, imported, merged; not exclusive) and the `Provenance` graph: each `Contribution` of a
 `SourceRef` (authored UUID, originating package, `Inspected` revision, the import or merge it enters
@@ -481,8 +482,8 @@ what one of its sources alone gives it, its type's path or none, as Properties s
 source (399-E2).
 `effective::pages` (AR-657) pages a result's `members`, `findings` and the `sources` of one result,
 1 to 100 at a time (`pages::PAGE_MAX`), in the shape of a merge's findings pages: `offset`, `size`,
-`total`, `complete`, the entries and the `next` cursor. Members come by owning path, then their
-sources' UUIDs; findings by owning path, then their subjects. A `ResultCursor` binds the result's
+`total`, `complete`, the entries and the `next` cursor. Members come by owning path as agents read
+it, its names joined by `::` (`Path`'s order, 399-L), then their sources' UUIDs; findings by owning path, then their subjects. A `ResultCursor` binds the result's
 `ResultContext` (a shown version's commit included), the request id, the list, for sources the
 result they are of, and the offset, sealed in the same hexadecimal and check as `pages::Cursor`
 (`pages::seal`/`open`, each kind of cursor in a domain of its own); one that does not read, of

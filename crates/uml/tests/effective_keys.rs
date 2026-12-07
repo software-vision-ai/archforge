@@ -9,11 +9,16 @@ use std::sync::Arc;
 
 use archforge_mof::Uuid;
 use archforge_uml::effective::{
-    Completeness, Contribution, EffectiveResult, End, Header, Inspected, Keys, LocalKey, Origins, Provenance, Record, Relationship, ResultContext,
-    ResultKey, Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
+    Completeness, Contribution, EffectiveResult, End, Header, Inspected, Keys, LocalKey, Origins, Path, Provenance, Record, Relationship,
+    ResultContext, ResultKey, Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
 };
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
+
+/// The display path these names, written with `::` between them, make.
+fn at(shown: &str) -> Path {
+    shown.split("::").collect()
+}
 
 /// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
@@ -46,15 +51,10 @@ fn working(history: u64, revision: u64) -> ResultContext {
 /// A result holding these elements, each named "Order" and owned at the given display path.
 fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
     let origins = Origins { local: true, ..Origins::default() };
-    let element = |(key, path): &(&Arc<LocalKey>, &str)| Record {
-        key: Arc::clone(key),
-        names: ["Order".into()].into(),
-        path: (*path).into(),
-        origins,
-        ty: None,
-    };
+    let element =
+        |(key, path): &(&Arc<LocalKey>, &str)| Record { key: Arc::clone(key), names: ["Order".into()].into(), path: at(path), origins, ty: None };
     EffectiveResult {
-        header: Header { context: working(1, 1), completeness: Completeness::Whole, status: Status::NotChecked, path: "Sales".into() },
+        header: Header { context: working(1, 1), completeness: Completeness::Whole, status: Status::NotChecked, path: at("Sales") },
         elements: elements.iter().map(element).collect(),
         members: Vec::new(),
         relationships: Vec::new(),
@@ -126,14 +126,14 @@ fn a_counterpart_is_the_one_match_or_none() {
 fn accounted_bytes_count_every_string_and_each_key_once() {
     let base = result(&[(&class(&[10]), "Sales")]);
     let mut longer = base.clone();
-    longer.elements[0].path = "Commerce::Sales".into();
-    longer.header.path = "Commerce::Sales".into();
+    longer.elements[0].path = at("Commerce::Sales");
+    longer.header.path = at("Commerce::Sales");
     longer.elements[0].names = ["Order line".into(), "Line".into()].into();
     longer.elements[0].key = class(&[10, 11, 12]);
     longer.members.push(base.elements[0].clone());
     let commit = || Inspected::Version { commit: "abcd".into() };
     longer.header.context.inspected = commit();
-    let source = SourceRef { source: id(10), package: id(2), inspected: commit(), route: None, path: "Sales::Order".into() };
+    let source = SourceRef { source: id(10), package: id(2), inspected: commit(), route: None, path: at("Sales::Order") };
     let under = |parent, n| Arc::new(LocalKey::new(Role::Member, PROPERTY, Some(parent), [id(n)]));
     longer.provenance.contributions.push(Contribution { result: under(under(class(&[15]), 16), 17), source });
     let ends = Box::new([End::Result(Arc::clone(&base.elements[0].key)), End::Result(class(&[18])), End::Outside(id(19))]);
@@ -147,8 +147,12 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
         paths,
         inspected: commit(),
     });
-    let (strings, sources, one) = (10 + 10 + 5 + 4 + 4 + 12 + 5 + 13 + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
-    let records = size_of::<Record>() + 5 + 5 + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
+    // A display path holds its names and the list of them: "Commerce" more in two paths, the
+    // source's two names and the member's one.
+    let name = size_of::<Box<str>>();
+    let paths = 2 * (name + 8) + (2 * name + 10);
+    let (strings, sources, one) = (paths + 5 + 4 + 4 + 5 + 13 + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
+    let records = size_of::<Record>() + 5 + (name + 5) + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
     let records = records + size_of::<Finding>() + 2 * size_of::<Box<str>>();
     // The second name, "Line", and two more names held: the element's two, the member's one.
     let records = records + 4 + 2 * size_of::<Box<str>>();

@@ -103,7 +103,7 @@ pub(super) fn matched(
                     evaluation.find(Rule::OperationT1, FindingStatus::Unresolved, Box::new([uuid]), Box::new([path(store, op).into()]));
                 }
                 let alone = (own.is_none() || types.is_none()).then_some(uuid);
-                let path = format!("{}::{}", holder.path, shown(store, op, own.clone())?).into();
+                let path = holder.path.child(&shown(store, op, own.clone())?);
                 let side = usize::from(result.receiving.binary_search(&holder.source).is_err());
                 let group = groups.entry((own, class, types.unwrap_or_default(), alone)).or_default();
                 group[side].push(Found { source: uuid, package: holder.package, path, top: holder.top });
@@ -158,7 +158,7 @@ fn parameters(
                 let place = if returns(store, p)? { Place::Return } else { Place::At(next) };
                 next = next.saturating_add(usize::from(place != Place::Return));
                 let (own, class) = (name(store, p)?, store.class_of(p)?);
-                let path = format!("{}::{}", op.path, shown(store, p, own.clone())?).into();
+                let path = op.path.child(&shown(store, p, own.clone())?);
                 let entry = places.entry(place).or_insert_with(|| (Default::default(), BTreeSet::new(), class));
                 entry.0[side].push(Found { source: store.uuid(p)?, package: op.package, path, top: op.top });
                 entry.1.insert(own);

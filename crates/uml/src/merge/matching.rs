@@ -33,6 +33,7 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 
 use super::classifiers::{self, conforms};
 use super::{Evaluation, Failed, Rule};
+use crate::effective::Path;
 use crate::findings::FindingStatus;
 use crate::imports::ImportRoute;
 use crate::{ASSOCIATION, CLASS, CLASSIFIER, NAMESPACE, PACKAGE, VisibilityKind, element_import, named_element, namespace, package, package_merge};
@@ -83,7 +84,7 @@ impl From<Invalid> for MatchingError {
 struct Place {
     uuid: Uuid,
     element: Obj,
-    path: Box<str>,
+    path: Path,
     named: bool,
     top: Option<Uuid>,
     within: Uuid,
@@ -104,7 +105,7 @@ struct Member {
 pub(super) struct Found {
     pub(super) source: Uuid,
     pub(super) package: Uuid,
-    pub(super) path: Box<str>,
+    pub(super) path: Path,
     pub(super) top: Option<Uuid>,
 }
 
@@ -229,9 +230,8 @@ fn place(store: &Store, package: Obj, evaluation: &mut Evaluation<'_>) -> Result
         path.push(shown(store, holder, held)?);
         at = holder;
     }
-    path.reverse();
     let uuid = store.uuid(package)?;
-    Ok(Place { uuid, element: package, path: path.join("::").into(), named, top: None, within: uuid })
+    Ok(Place { uuid, element: package, path: path.into_iter().rev().collect(), named, top: None, within: uuid })
 }
 
 /// The packaged elements of `holder`, a package, or the members a classifier's result matches,
@@ -246,7 +246,7 @@ fn members(store: &Store, holder: &Place, evaluation: &mut Evaluation<'_>) -> Re
             continue;
         }
         let (own, class, uuid) = (name(store, element)?, store.class_of(element)?, store.uuid(element)?);
-        let path = format!("{}::{}", holder.path, shown(store, element, own.clone())?).into();
+        let path = holder.path.child(&shown(store, element, own.clone())?);
         let within = if conforms(store, class, PACKAGE) { uuid } else { holder.within };
         let place = Place { uuid, element, path, named: holder.named && own.is_some(), top: holder.top, within };
         found.push(Member { class, name: own, holder: holder.within, place });
@@ -262,7 +262,7 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
     let mut by_name: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
     for member in members {
         if checked(store, member.class) && !member.place.named {
-            evaluation.find(rule, FindingStatus::Violation, Box::new([member.place.uuid]), Box::new([member.place.path.clone()]));
+            evaluation.find(rule, FindingStatus::Violation, Box::new([member.place.uuid]), Box::new([member.place.path.to_string().into()]));
         }
         if let Some(name) = &member.name {
             by_name.entry(name).or_default().push(member);
@@ -288,7 +288,7 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
         for (found, rule, status) in [(classifiers, rule, FindingStatus::Violation), (packages, Rule::PackageT1, FindingStatus::Unresolved)] {
             let clashing: Vec<&Member> = found.into_iter().filter_map(|i| same.get(i).copied()).collect();
             if !clashing.is_empty() {
-                let paths = clashing.iter().map(|m| m.place.path.clone()).collect();
+                let paths = clashing.iter().map(|m| m.place.path.to_string().into()).collect();
                 evaluation.find(rule, status, clashing.iter().map(|m| m.place.uuid).collect(), paths);
             }
         }

@@ -258,7 +258,8 @@ pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Re
 /// Under the path at the canvas `r`'s top left, `below` its top, on a tab a source was opened on:
 /// that the authored source is edited here while the tab it came from still shows Effective
 /// contents (FigCraft E7); while a version shows, which version, read only, in place of the editing
-/// (399-J, FigCraft E11). Gives the room it takes, with the gap under it.
+/// (399-J, FigCraft E11), a polite status a screen reader says as it appears (399-L). Gives the
+/// room it takes, with the gap under it.
 pub(crate) fn retained(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) -> f32 {
     let Some((_, name)) = origin(shell) else { return 0.0 };
     let diagram = ("diagram", name.as_str());
@@ -273,17 +274,23 @@ pub(crate) fn retained(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, b
     let g = ux::galley_rows(ui.painter(), &words, types::SMALL, p.text_secondary, Some((r.width() - 32.0).max(0.0)), 3);
     let area = Rect::from_min_size(at, g.size());
     ui.painter().with_clip_rect(r).galley(at, g, p.text_secondary.into());
-    widgets::record_visible(ui, &mut shell.registry, RETAINED, "text", area);
+    widgets::announce(ui, &mut shell.registry, RETAINED, area, &words);
     12.0 + area.height()
 }
 
 /// Under the band of the active tab, `below` the canvas `r`'s top, while the tab shows its scene
 /// published and the source revealed from it, which only its own diagram shows, is still all that
 /// is selected: what happened, and Leave Effective contents, which takes the tab back to its
-/// authored diagram with the source selected there. The offer goes once any of that changes. Gives
-/// the room it takes, with the gap above it.
+/// authored diagram with the source selected there. The offer goes once any of that changes. When it
+/// first shows, the scene whose top it would cover moves down from under it (399-L). Gives the room
+/// it takes, with the gap above it.
 pub(crate) fn offer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) -> f32 {
-    let Some((tab, source)) = shell.canvas.leave_offer else { return 0.0 };
+    // The offer that made room in the scene under it, once, when it first showed (399-L).
+    let made = egui::Id::unique("workspace.canvas.effective.leave.room");
+    let Some((tab, source)) = shell.canvas.leave_offer else {
+        ui.ctx().data_mut(|d| d.insert_temp::<Option<(Uuid, Uuid)>>(made, None));
+        return 0.0;
+    };
     let alone = shell.session.as_ref().is_some_and(|s| s.view().selection.iter().map(|o| s.doc().uuid(*o).ok()).eq([Some(source)]));
     let published = matches!(
         shell.canvas.effective.get(&tab).map(|v| &v.showing),
@@ -291,6 +298,7 @@ pub(crate) fn offer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, belo
     );
     if shell.canvas.active != Some(tab) || !alone || !published {
         shell.canvas.leave_offer = None;
+        ui.ctx().data_mut(|d| d.insert_temp::<Option<(Uuid, Uuid)>>(made, None));
         return 0.0;
     }
     let paint = ui.painter().with_clip_rect(r);
@@ -298,6 +306,13 @@ pub(crate) fn offer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, belo
     let room = (r.width() - 2.0 * 16.0 - 24.0).clamp(0.0, OFFER_MAX);
     let g = ux::galley_rows(&paint, &words, types::UI, p.text, Some(room), 3);
     let panel = Rect::from_min_size(r.min + vec2(16.0, below.max(0.0) + 10.0), vec2(g.size().x + 24.0, 12.0 + g.size().y + 10.0 + 28.0 + 12.0));
+    // The scene it would cover the top of moves down from under it the first frame it shows; the
+    // next frame draws it there.
+    if ui.ctx().data(|d| d.get_temp::<Option<(Uuid, Uuid)>>(made)).flatten() != Some((tab, source)) {
+        ui.ctx().data_mut(|d| d.insert_temp(made, Some((tab, source))));
+        crate::effective_view::make_room(shell, tab, r, below.max(0.0), panel.bottom() + 10.0);
+        ui.ctx().request_repaint();
+    }
     ux::shadow(&paint, panel, 8.0, p.shadow);
     paint.rect_filled(panel, 8.0, p.surface);
     paint.rect_stroke(panel, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);

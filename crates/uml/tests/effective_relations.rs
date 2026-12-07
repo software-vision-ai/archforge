@@ -227,7 +227,13 @@ fn a_package_owned_dependency_to_an_outside_class_is_a_generic_member_with_sourc
     dependency(&mut st, 11, "uses", r, (c, x));
     let result = of(&st, 1);
     let key = Arc::new(LocalKey::new(Role::Relationship, DEPENDENCY, None, [id(11)]));
-    let uses = Record { key: Arc::clone(&key), names: Box::new(["uses".into()]), path: "R".into(), origins: origins(true, false, false), ty: None };
+    let uses = Record {
+        key: Arc::clone(&key),
+        names: Box::new(["uses".into()]),
+        path: ["R"].into_iter().collect(),
+        origins: origins(true, false, false),
+        ty: None,
+    };
     assert_eq!(result.elements.iter().map(|e| e.key.sources()[0]).collect::<Vec<_>>(), [id(10), id(11)], "C and uses, never X");
     assert_eq!(result.elements[1], uses);
     assert_eq!(key.metatype(), DEPENDENCY, "shown by its metatype");

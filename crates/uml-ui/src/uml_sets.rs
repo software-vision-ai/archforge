@@ -182,7 +182,12 @@ pub fn shortcut(cx: &mut Ctx) -> bool {
 /// form one at the canvas's top; true when pressed with a generalization selected, which takes the
 /// keys this frame.
 pub(crate) fn chord_pressed(cx: &mut Ctx, ui: &egui::Ui) -> bool {
-    ui.input(|i| archforge_shell_api::actions::chord_press(i, egui::Key::G, egui::Modifiers::COMMAND | egui::Modifiers::ALT)) && shortcut(cx)
+    chord_down(ui) && shortcut(cx)
+}
+
+/// Whether ⌥⌘G (Ctrl Alt G elsewhere) is pressed this frame, whatever is selected.
+pub(crate) fn chord_down(ui: &egui::Ui) -> bool {
+    ui.input(|i| archforge_shell_api::actions::chord_press(i, egui::Key::G, egui::Modifiers::COMMAND | egui::Modifiers::ALT))
 }
 
 /// A right click on a generalization's line, away from any card: the set actions' menu opened
