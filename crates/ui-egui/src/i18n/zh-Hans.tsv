@@ -644,7 +644,13 @@ str		{origin} · {path}	{origin} · {path}
 str		Open editable source	打开可编辑的来源
 str		Return to Effective contents · {diagram}	返回有效内容 · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	正在编辑所创作的来源。{diagram} 仍在有效内容中打开。
-str		Several diagrams show this source, so it is shown in Models and Properties.	多个图显示此来源，因此在“模型”和“属性”中显示它。
+str		{source} · {path}	{source} · {path}
+str		Choose source diagram	选择来源图
+str		No suitable diagram is already open.	没有合适的图已打开。
+str		Already open	已打开
+str		A diagram no longer shows this source and is no longer offered.	某个图已不再显示此来源，因此不再提供。
+str		This result is updating. Choose a diagram once it shows.	此结果正在更新。结果显示后再选择图。
+str		Cancel source selection	取消选择来源
 str		No diagram shows this source, so it is shown in Models and Properties.	没有图显示此来源，因此在“模型”和“属性”中显示它。
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	此结果是在最近一次更改之前得出的。正在更新；结果显示后请再次打开来源。
 str		Only this diagram shows this source, so it is shown in Models and Properties.	只有此图显示此来源，因此在“模型”和“属性”中显示它。

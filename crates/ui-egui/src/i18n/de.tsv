@@ -644,7 +644,13 @@ str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Bearbeitbare Quelle öffnen
 str		Return to Effective contents · {diagram}	Zurück zum effektiven Inhalt · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Die erstellte Quelle wird bearbeitet. {diagram} bleibt im effektiven Inhalt geöffnet.
-str		Several diagrams show this source, so it is shown in Models and Properties.	Mehrere Diagramme zeigen diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.
+str		{source} · {path}	{source} · {path}
+str		Choose source diagram	Quelldiagramm wählen
+str		No suitable diagram is already open.	Kein passendes Diagramm ist bereits geöffnet.
+str		Already open	Bereits geöffnet
+str		A diagram no longer shows this source and is no longer offered.	Ein Diagramm zeigt diese Quelle nicht mehr und wird nicht mehr angeboten.
+str		This result is updating. Choose a diagram once it shows.	Dieses Ergebnis wird aktualisiert. Wählen Sie ein Diagramm, sobald es angezeigt wird.
+str		Cancel source selection	Quellauswahl abbrechen
 str		No diagram shows this source, so it is shown in Models and Properties.	Kein Diagramm zeigt diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	Dieses Ergebnis wurde vor der letzten Änderung ermittelt. Es wird aktualisiert; öffnen Sie die Quelle erneut, sobald es angezeigt wird.
 str		Only this diagram shows this source, so it is shown in Models and Properties.	Nur dieses Diagramm zeigt diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.

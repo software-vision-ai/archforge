@@ -350,6 +350,16 @@ impl Walk<'_> {
 /// elements holding it from the model down, then it. The model's root carries the
 /// project's name, so the name is said once.
 pub fn trail(store: &Store, project: &str, of: Obj) -> String {
+    let mut names = path_names(store, of);
+    if !project.is_empty() && names.first().is_some_and(|n| n == project) {
+        names.remove(0);
+    }
+    let head = (!project.is_empty()).then(|| project.to_string());
+    head.into_iter().chain(names).collect::<Vec<_>>().join(" / ")
+}
+
+/// The names of the elements holding `of`, from the one under the model down, then its own.
+pub(crate) fn path_names(store: &Store, of: Obj) -> Vec<String> {
     let mut names = Vec::new();
     let mut at = Some(of);
     for _ in 0..MAX_DEPTH {
@@ -361,11 +371,7 @@ pub fn trail(store: &Store, project: &str, of: Obj) -> String {
         at = store.container(o).ok().flatten().map(|(c, _)| c);
     }
     names.reverse();
-    if !project.is_empty() && names.first().is_some_and(|n| n == project) {
-        names.remove(0);
-    }
-    let head = (!project.is_empty()).then(|| project.to_string());
-    head.into_iter().chain(names).collect::<Vec<_>>().join(" / ")
+    names
 }
 
 /// Runs a command on the open project's session; a refusal comes back in Properties' plain words

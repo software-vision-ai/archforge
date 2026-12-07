@@ -790,7 +790,7 @@ fn combo_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, c
 /// A menu under `anchor` with `items`; gives the index picked, closing the menu on a pick or a
 /// click elsewhere.
 pub fn menu_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys: &[], off: false }, 0.0)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], marks: &[], keys: &[], off: false }, 0.0)
 }
 
 /// [`menu_cx`] with a muted note after an item's text where `notes` has one (empty for none), such as
@@ -808,7 +808,7 @@ pub fn menu_noted_cx(
     note_parts: &[Vec<String>],
 ) -> Option<usize> {
     let width = noted_width(ui, p, items, notes);
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, item_parts: &[], note_parts, keys: &[], off: false }, width)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, item_parts: &[], note_parts, marks: &[], keys: &[], off: false }, width)
 }
 
 /// [`menu_cx`] of paths of nested elements, each given by its names from the top (`paths`): as wide
@@ -821,7 +821,15 @@ pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id:
         let paint = ui.painter();
         items.iter().take(MAX_MEASURED).map(|t| 8.0 + 10.0 + ux::galley(paint, t, types::SMALL, p.text, None).size().x + 10.0).fold(0.0, f32::max)
     };
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, notes: &[], item_parts: paths, note_parts: &[], keys: &[], off: false }, width)
+    menu_frame(
+        cx,
+        ui,
+        p,
+        anchor,
+        id,
+        MenuRows { items: &items, notes: &[], item_parts: paths, note_parts: &[], marks: &[], keys: &[], off: false },
+        width,
+    )
 }
 
 /// What a menu's rows show: each item, its muted note (empty for none), and, where the item or the
@@ -834,6 +842,7 @@ struct MenuRows<'a> {
     notes: &'a [String],
     item_parts: &'a [Vec<String>],
     note_parts: &'a [Vec<String>],
+    marks: &'a [Option<String>],
     keys: &'a [&'a str],
     off: bool,
 }
@@ -867,14 +876,26 @@ fn menu_card(paint: &egui::Painter, p: &Palette, r: Rect) {
 }
 
 /// The heading of a menu opened at a point ([`menu_headed_cx`]): its title, and under it a line
-/// naming a path, `line` with the path's `parts` in its `{path}`, automation id `line_id`; and the
-/// `refusal` that turns its rows off, said under them, if any.
+/// naming a path, `line` with the path's `parts` in its `{path}`, automation id `line_id`, and a
+/// `note` under that, if any; the `refusal` that turns its rows off, said under them, if any; and
+/// Cancel's name, `cancel`, where the menu offers Cancel at its foot.
 pub struct MenuHead<'a> {
     pub title: &'a str,
     pub line: &'a str,
     pub line_id: &'a str,
     pub parts: &'a [String],
+    pub note: Option<&'a str>,
     pub refusal: Option<&'a str>,
+    pub cancel: Option<&'a str>,
+}
+
+/// What a row of a menu opened at a point shows besides its text ([`menu_headed_cx`]): the path of
+/// what it is of, after its text and folded from its front where it is too long, and a mark at the
+/// row's end, such as that its diagram is already open; both join its accessible name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowDetail {
+    pub path: Vec<String>,
+    pub mark: Option<String>,
 }
 
 /// What a menu opened at a point did this frame ([`menu_headed_cx`]).
@@ -884,21 +905,25 @@ pub enum Headed {
     Open,
     /// The row at this place picked, by a click or by Enter on the row the arrows reached.
     Picked(usize),
-    /// Closed with nothing picked: by Escape, or by a press outside it (`outside`).
+    /// Closed with nothing picked: by Escape or Cancel, or by a press outside it (`outside`).
     Closed { outside: bool },
 }
 
 /// The menu `id` with its top-left corner at `at`, moved inside `bounds` where it would cross them,
 /// as wide as the design's (380) where `bounds` has room, and never taller: its heading, `head` (a
 /// title, then the line naming a path, folded from its front so the path's last names show, the
-/// whole line its tooltip and accessible name), over its rows, `items`, each with its automation
-/// id `{id}.{key}` of `keys`, which scroll where `bounds` is short. Where `bounds` has no room for
-/// the heading and a row, it shows its rows alone, the card naming the title and the whole line
-/// to a screen reader. Its rows are [`menu_cx`]'s and walked by the same keys: the arrows reach a row, Enter
-/// or a click picks it; a release whose press began elsewhere picks nothing. With a refusal in
-/// `head`, its rows are off, muted and picked by nothing, and the refusal is said under them on the
-/// danger's tint with its icon, automation id `{id}.refusal` (with the rows alone, it joins what
-/// the card says). Escape or a press outside it closes it, which it says.
+/// whole line its tooltip and accessible name, then its note, automation id `{id}.note`), over its
+/// rows, `items`, each with its automation id `{id}.{key}` of `keys` and what `details` gives it, a
+/// path after its text, which folds from its front, and a mark at its end, and which scroll where
+/// `bounds` is short.
+/// Where `bounds` has no room for the heading and a row, it shows its rows alone, the card naming
+/// the title and the whole line to a screen reader. Its rows are [`menu_cx`]'s and walked by the
+/// same keys: the arrows reach a row, Enter or a click picks it; a release whose press began
+/// elsewhere picks nothing. With a refusal in `head`, its rows are off, muted and picked by nothing,
+/// and the refusal is said under them on the danger's tint with its icon, automation id
+/// `{id}.refusal` (with the rows alone, it joins what the card says). Cancel, where `head` names it,
+/// is an icon at the card's foot, automation id `{id}.cancel`. Escape, Cancel or a press outside it
+/// closes it, which it says.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn at its point, inside its bounds, for its heading and rows")]
 pub fn menu_headed_cx(
     cx: &mut Ctx,
@@ -910,21 +935,30 @@ pub fn menu_headed_cx(
     head: &MenuHead<'_>,
     items: &[String],
     keys: &[&str],
+    details: &[RowDetail],
 ) -> Headed {
-    const HEAD: f32 = 72.0;
     let width = 380.0_f32.min((bounds.width() - 16.0).max(0.0));
-    // A refusal's box goes 11 under the rows, 16 above the card's foot, its text inset 8 and 32.
+    // The note goes 8 under the line, the rows 13 under it.
+    let note = head.note.map(|n| ux::galley_rows(ui.painter(), n, types::SMALL, p.text_secondary, Some((width - 32.0).max(0.0)), 3));
+    let head_height = note.as_ref().map_or(72.0, |g| 67.0 + g.size().y + 13.0);
+    // A refusal's box goes 11 under the rows, 16 above the card's foot, its text inset 8 and 32;
+    // Cancel 8 under them, 12 above the foot.
     let refusal = head.refusal.map(|why| ux::galley_rows(ui.painter(), why, types::SMALL, p.text, Some((width - 74.0).max(0.0)), 6));
-    let below = refusal.as_ref().map_or(0.0, |g| 11.0 + g.size().y + 16.0 + 16.0);
+    let refusal_height = refusal.as_ref().map_or(0.0, |g| 11.0 + g.size().y + 16.0 + 16.0);
+    let below = refusal_height + if head.cancel.is_some() { 8.0 + FIELD + 12.0 } else { 0.0 };
     // Never taller than `bounds` has room for: a short canvas scrolls its rows.
-    let height = (HEAD + 8.0 + items.len() as f32 * MENU_ROW + below).min((bounds.height() - 16.0).max(0.0));
+    let height = (head_height + 8.0 + items.len() as f32 * MENU_ROW + below).min((bounds.height() - 16.0).max(0.0));
     let x = at.x.min(bounds.right() - 8.0 - width).max(bounds.left() + 8.0);
     let y = at.y.min(bounds.bottom() - 8.0 - height).max(bounds.top() + 8.0);
     let m = Rect::from_min_size(pos2(x, y), vec2(width, height));
     // Too short for its heading and a row, it shows its rows alone, so every choice stays in
     // reach, and the card says the heading to a screen reader.
-    let headed = height >= HEAD + 8.0 + MENU_ROW + below;
-    let rows = MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], keys, off: head.refusal.is_some() };
+    let headed = height >= head_height + 8.0 + MENU_ROW + below;
+    let paths: Vec<Vec<String>> = details.iter().map(|d| d.path.clone()).collect();
+    let notes: Vec<String> = paths.iter().map(|parts| parts.join(PATH_SEP)).collect();
+    let marks: Vec<Option<String>> = details.iter().map(|d| d.mark.clone()).collect();
+    let rows = MenuRows { items, notes: &notes, item_parts: &[], note_parts: &paths, marks: &marks, keys, off: head.refusal.is_some() };
+    let mut cancelled = false;
     let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
         let paint = ui.painter().clone();
         menu_card(&paint, p, m);
@@ -945,6 +979,22 @@ pub fn menu_headed_cx(
         let line = ux::text(&paint, m.min + vec2(16.0, 43.0), &said(&shown), types::SMALL, p.text, Some(room));
         widgets::record_visible(ui, cx.registry, head.line_id, "label", line);
         let _ = ui.interact(line, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(whole.as_str()).on_hover_text(whole);
+        if let (Some(g), Some(said)) = (note, head.note) {
+            let at = m.min + vec2(16.0, 67.0);
+            let area = Rect::from_min_size(at, g.size());
+            paint.galley(at, g, p.text_secondary.into());
+            widgets::record_visible(ui, cx.registry, &format!("{id}.note"), "text", area);
+            let _ = ui.interact(area, widgets::egui_id(&format!("{id}.note")), Sense::hover()).accessible_name(said);
+        }
+        if let Some(words) = head.cancel {
+            let b = Rect::from_min_size(pos2(m.right() - 16.0 - FIELD, m.bottom() - 12.0 - FIELD), Vec2::splat(FIELD));
+            let resp = control_cx(cx, ui, &format!("{id}.cancel"), "button", b, true).accessible_name(words).on_hover_text(words);
+            paint.rect_filled(b, 6.0, if resp.hovered() { p.page } else { p.surface });
+            paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            ux::icon_in(&paint, Rect::from_center_size(b.center(), Vec2::splat(14.0)), &icons::CLOSE, p.text_secondary);
+            focus_ring(&paint, p, b, 6.0, &resp);
+            cancelled = resp.clicked();
+        }
         let foot = m.bottom() - below;
         if let (Some(g), Some(why)) = (refusal, head.refusal) {
             let card = Rect::from_min_size(pos2(m.left() + 16.0, foot + 11.0), vec2(width - 32.0, g.size().y + 16.0));
@@ -954,12 +1004,16 @@ pub fn menu_headed_cx(
             widgets::record_visible(ui, cx.registry, &format!("{id}.refusal"), "text", card);
             let _ = ui.interact(card, widgets::egui_id(&format!("{id}.refusal")), Sense::hover()).accessible_name(why);
         }
-        menu_body(cx, ui, p, m, Rect::from_min_max(pos2(m.left(), m.top() + HEAD), pos2(m.right(), foot)), id, rows)
+        menu_body(cx, ui, p, m, Rect::from_min_max(pos2(m.left(), m.top() + head_height), pos2(m.right(), foot)), id, rows)
     });
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos)));
+    // Cancel ends the rows' reach as Escape does, so the menu opens anew with none.
+    if cancelled {
+        (cx.panels.menu_reached, cx.panels.menu_reached_rows, cx.panels.menu_unsure) = (None, None, None);
+    }
     match picked {
         Some(i) => Headed::Picked(i),
-        None if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) => Headed::Closed { outside },
+        None if cancelled || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) => Headed::Closed { outside },
         None => Headed::Open,
     }
 }
@@ -1015,7 +1069,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 /// arrow keys scroll, Enter or a click picks, Escape or a press outside `r` and `anchor` closes.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn for its anchor, frame, id, items and notes")]
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, notes, item_parts, note_parts, keys, off } = rows_of;
+    let MenuRows { items, notes, item_parts, note_parts, marks, keys, off } = rows_of;
     let paint = ui.painter();
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
@@ -1152,14 +1206,20 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
         } else {
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         };
-        let resp = match note {
-            Some(n) => resp.accessible_name(fmt(&tr("{name} · {where}"), &[("name", item), ("where", n)])),
-            None => resp,
-        };
+        let mark = marks.get(i).and_then(Option::as_ref);
+        let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
+        let resp = if note.is_some() || mark.is_some() { resp.accessible_name(said) } else { resp };
         if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
         }
-        let room = (row.width() - 20.0).max(0.0);
+        // A mark stands at the row's end, as a chooser's row says what choosing it does
+        // (`relationship_reuse`), and the text and note have the rest.
+        let ink = if off { p.text_muted } else { p.accent };
+        let mark = mark.map(|m| ux::galley(&paint, m, types::SMALL_STRONG, ink, Some((row.width() - 20.0).max(0.0) / 2.0)));
+        let room = (row.width() - 20.0 - mark.as_ref().map_or(0.0, |g| g.size().x + 12.0)).max(0.0);
+        if let Some(g) = mark {
+            paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
+        }
         // A path too long for its room folds from its front, its end, the names that tell it
         // apart, kept; the row's tooltip says it whole.
         let fits = |t: &str, width: f32| ux::galley(&paint, t, types::SMALL, p.text, None).size().x <= width;

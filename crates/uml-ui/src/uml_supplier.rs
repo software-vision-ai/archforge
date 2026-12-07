@@ -74,11 +74,13 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
         line: &tr("In {path}"),
         line_id: &format!("{ID}.owner"),
         parts: &parts,
+        note: None,
         refusal: refused.as_deref(),
+        cancel: None,
     };
     let (keys, items): (Vec<&str>, Vec<String>) = KINDS.iter().map(|(key, kind)| (*key, word(*kind))).unzip();
     let at: Pos2 = on.view.to_screen(open.at.0, open.at.1);
-    match menu_headed_cx(cx, ui, on.p, on.r, at, ID, &head, &items, &keys) {
+    match menu_headed_cx(cx, ui, on.p, on.r, at, ID, &head, &items, &keys, &[]) {
         Headed::Open => {}
         Headed::Picked(i) => {
             close(cx);

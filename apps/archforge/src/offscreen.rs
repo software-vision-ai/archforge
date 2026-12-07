@@ -137,6 +137,10 @@ screens! {
     /// diagram shows: Order selected in Models and Properties, and Leave Effective contents offered
     /// under the band (399-H, Decision 23).
     "workspace-effective-source-leave" => WorkspaceEffectiveSourceLeave,
+    /// The sources screen with Shared's Order on Shared details, Shared's, and on Integration
+    /// detail, the root's, neither open nor Shared's default, after Open editable source on it: the
+    /// chooser among the two at the canvas's right, under the band (399-I, FigCraft E12).
+    "workspace-effective-source-choose" => WorkspaceEffectiveSourceChoose,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -555,14 +559,19 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
-    let sources = [Screen::WorkspaceEffectiveSources, Screen::WorkspaceEffectiveSourceOpened, Screen::WorkspaceEffectiveSourceLeave];
+    let sources = [
+        Screen::WorkspaceEffectiveSources,
+        Screen::WorkspaceEffectiveSourceOpened,
+        Screen::WorkspaceEffectiveSourceLeave,
+        Screen::WorkspaceEffectiveSourceChoose,
+    ];
     if screen == Screen::WorkspaceEffective || sources.contains(&screen) {
         effective_drawn(&mut harness)?;
     }
     if sources.contains(&screen) {
         effective_selected(&mut harness, "Order")?;
     }
-    if screen == Screen::WorkspaceEffectiveSourceOpened {
+    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose) {
         source_opened(&mut harness, "Shared")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceLeave {
@@ -961,12 +970,20 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             shell.panels.menu = Some(menus::PACKAGE_DEFAULT);
         }
     }
-    let effective = [Screen::WorkspaceEffectiveSources, Screen::WorkspaceEffectiveSourceOpened, Screen::WorkspaceEffectiveSourceLeave];
+    let effective = [
+        Screen::WorkspaceEffectiveSources,
+        Screen::WorkspaceEffectiveSourceOpened,
+        Screen::WorkspaceEffectiveSourceLeave,
+        Screen::WorkspaceEffectiveSourceChoose,
+    ];
     if screen == Screen::WorkspaceEffective || effective.contains(&screen) {
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, true)?;
         if screen != Screen::WorkspaceEffective {
             sample_merged_order(&mut shell, screen == Screen::WorkspaceEffectiveSourceOpened)?;
+        }
+        if screen == Screen::WorkspaceEffectiveSourceChoose {
+            sample_several_show(&mut shell)?;
         }
         sample_effective(&mut shell)?;
     }
@@ -2336,6 +2353,38 @@ fn sample_merged_order(shell: &mut Shell, placed: bool) -> Result<(), String> {
         "uml.package-merge.add",
         json!({ "receiving_package": sales.to_string(), "merged_package": shared, "expected_revision": expected }),
     )?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+/// Shared's Order on two diagrams, neither Shared's default (399-I, FigCraft E12): Shared's own
+/// diagram, its default, without it, then Shared details, Shared's, and Integration detail, the
+/// root's, each with it.
+fn sample_several_show(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let store = session.doc();
+    let named = |class, name: &str| {
+        let o = store.alive().find(|o| store.class_of(*o).ok() == Some(class) && archforge_core::name_of(store, *o) == name);
+        o.and_then(|o| store.uuid(o).ok()).map(|u| u.to_string()).ok_or_else(|| format!("the sample needs {name}"))
+    };
+    let shared = named(archforge_uml::PACKAGE, "Shared")?;
+    let order = store.alive().find(|o| {
+        let holder = store.container(*o).ok().flatten().map(|(holder, _)| holder);
+        archforge_core::name_of(store, *o) == "Order" && holder.and_then(|h| store.uuid(h).ok()).is_some_and(|h| h.to_string() == shared)
+    });
+    let order = order.and_then(|o| store.uuid(o).ok()).ok_or("the sample needs Shared's Order")?.to_string();
+    let root = archforge_uml::commands::root_package(store).and_then(|r| store.uuid(r).ok()).ok_or("the sample needs the root")?.to_string();
+    let diagram = |session: &mut archforge_notations::Session, of: &str, name: &str| -> Result<String, String> {
+        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": name });
+        let out = session.execute("diagram.add", &p).map_err(|e| format!("diagram.add: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    diagram(session, &shared, "Shared")?;
+    for (of, name) in [(shared.as_str(), "Shared details"), (root.as_str(), "Integration detail")] {
+        let d = diagram(session, of, name)?;
+        let at = json!({ "diagram": d, "element": order, "x": 120, "y": 120, "width": 220, "height": 120 });
+        session.execute("diagram.place", &at).map_err(|e| format!("diagram.place: {e:?}"))?;
+    }
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 

@@ -114,8 +114,9 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         return 0.0;
     }
     // A click picks with Select as the press found it: one with a tool that makes things is refused,
-    // which hands back Select, and picks nothing.
-    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && shell.canvas.tool == Tool::Select);
+    // which hands back Select, and picks nothing; nor does the press that closed a menu over it.
+    let dismissing = crate::editing::dismissing(shell, ui);
+    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && shell.canvas.tool == Tool::Select && !dismissing);
     gestures(shell, ui, r, resp, d);
     let path = read(shell, ui.ctx(), tab);
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };

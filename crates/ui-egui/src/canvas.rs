@@ -166,6 +166,8 @@ pub fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         }
         None => canvas(shell, ui, p, canvas_rect),
     };
+    // The choice among the diagrams that show a source, over the canvas of the tab it was opened on.
+    crate::effective_open::chooser(shell, ui, p, canvas_rect, below_path);
     // With no diagram showing, as after the last open one was deleted, the toast and its Undo
     // show over the empty centre all the same (AR-644).
     if active_diagram(shell).is_none() {
