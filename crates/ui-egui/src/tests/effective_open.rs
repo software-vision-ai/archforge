@@ -7,7 +7,8 @@ use std::sync::Arc;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
-    Arranged, Aside, Drawing, EffectiveContents, EffectiveView, Fit, Inspection, Key, Reading, ResultCard, ResultLine, Showing, Standing,
+    Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Fit, Inspection, Key, Reading, ResultCard, ResultLine, Showing, Standing,
+    Verification,
 };
 use archforge_shell_api::source_destination::SourceAt;
 
@@ -68,7 +69,8 @@ fn a_source_read_at_another_revision_goes_nowhere_and_the_tab_asks_again() {
     let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
     let [tab, source] = ["01900000-0000-7000-8000-000000000001", "01900000-0000-7000-8000-000000000002"].map(|u| Uuid::parse(u).unwrap());
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
-    let reading = Standing::Published { drawing: Drawing::Scene(Arc::new(Stale)), selected: Some(Key::new(Arc::new("Order"))) };
+    let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
+    let reading = Standing::Published { drawing: Drawing::Scene(Arc::new(Stale)), verification, selected: Some(Key::new(Arc::new("Order"))) };
     let revision = archforge_engine::Revision { history: 1, revision: 0 };
     let showing = Showing::Effective { by: &Unasked, context: tab, request: Some(7), revision, reading, held: None, authored, fit: Fit::Kept };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });

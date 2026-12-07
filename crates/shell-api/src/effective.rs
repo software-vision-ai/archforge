@@ -67,8 +67,8 @@ pub enum Reading {
     /// Still being worked out.
     Updating,
     /// Published: the context's path as the result read it, never as the live model has it now,
-    /// and what the canvas can draw of it.
-    Published { path: String, drawing: Drawing },
+    /// what the canvas can draw of it, and how far it is verified.
+    Published { path: String, drawing: Drawing, verification: Verification },
     /// It gave no result, and why.
     Failed(Failed),
     /// No longer held: replaced by another request, or answered and followed by another.
@@ -154,13 +154,22 @@ impl PartialEq for Inspected {
 
 /// One authored source of a result: its element's id, which names its row, where it comes from
 /// in words (UML's "Local", "Merged"), its path as the result was resolved with it, and what it
-/// contributes to the result, one text each, as the result's card lists it.
+/// contributes to the result, one each, as the result's card lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub id: Uuid,
     pub origin: String,
     pub path: String,
-    pub contributions: Vec<String>,
+    pub contributions: Vec<Contribution>,
+}
+
+/// What a source contributes to a result: a row of the result's card, as the card lists it, and,
+/// where the result leaves that row unsettled (UML's "Type unresolved"), what this source alone
+/// gives it, in the notation's words (399-E2); none where the row is settled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contribution {
+    pub text: String,
+    pub alternative: Option<String>,
 }
 
 /// A card of a published scene: the result it shows, described as an authored card is and placed
@@ -276,6 +285,40 @@ pub enum Drawing {
     CanvasLimit { counts: Option<(u64, u64)>, counted: String, cap: u64 },
 }
 
+/// How far a published result is verified (Decision 6, "Validation state and edit contract"): what
+/// its rule checks found, and the first of what it leaves unsettled, each in the notation's words
+/// in the language shown (a type no rule gives, with what each source gives), with how many there
+/// are in all. Part of the result it is published with, so a newer request updating or failed
+/// never shows it as current.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verification {
+    /// What the rule checks found.
+    pub checks: Checks,
+    /// The first of what the result leaves unsettled, at most [`Verification::LISTED`].
+    pub unsettled: Vec<String>,
+    /// How many things it leaves unsettled in all.
+    pub unsettled_total: u64,
+}
+
+impl Verification {
+    /// The most of what a result leaves unsettled that a reading says; the band says how many more.
+    pub const LISTED: usize = 3;
+}
+
+/// What a result's rule checks found. Known violations dominate unresolved checks: a result with
+/// both has [`Checks::Violations`], never [`Checks::NotFullyVerified`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checks {
+    /// Its rules are not checked.
+    NotChecked,
+    /// No violation and no unresolved check in the scope checked.
+    NoViolations,
+    /// No known violation, but `unresolved` checks could not be evaluated.
+    NotFullyVerified { unresolved: u64 },
+    /// `violations` known violations.
+    Violations { violations: u64 },
+}
+
 /// Why a request gave no result, as far as it decides what the user can do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failed {
@@ -285,9 +328,19 @@ pub enum Failed {
     /// It would reach `attempted` of what `counted` names, in the notation's words in the language
     /// shown, after a number, past the cap of `cap`. Asking again unchanged reaches it again.
     Limit { counted: String, attempted: u64, cap: u64 },
-    /// The model as it is gives the context no effective contents (a model invalid as stored, or
-    /// a resolution that cannot be made). Asking again unchanged gives none either.
+    /// The model as it is gives the context no effective contents. Asking again unchanged gives
+    /// none either.
     Unresolvable,
+    /// The session was opened on a model that breaks, as stored, rules no edit can break, and it
+    /// still does: `found` says what, in the notation's words in the language shown, as the
+    /// invalid model's banner says it. None until the model is corrected; the authored contents
+    /// remain.
+    InvalidModel { found: String },
+    /// The notation cannot settle the context's effective contents to one stable answer from the
+    /// model as it is, a case it does not decide rather than a fault found in the model: `said`
+    /// says what it leaves unsettled, in its words in the language shown. Asking again unchanged
+    /// gives none either.
+    Undecided { said: String },
 }
 
 /// How the request of a tab showing Effective contents stands, as the tab keeps it from frame to
@@ -301,12 +354,12 @@ pub enum Standing {
     Updating { last: Option<Arc<dyn Arranged>> },
     /// Published: what the canvas can draw of it, as [`Reading::Published`] read (its path is
     /// kept apart, [`EffectiveView::published`], for the band to show while a newer request
-    /// updates), with the result `selected` in its scene by its key, never the authored selection
-    /// (399-C2); none for a drawing with no scene. Only a published scene is picked in, so nothing
-    /// is selected while the tab updates or after a failure; what was selected before is held
-    /// meanwhile ([`Showing::Effective`]'s `held`) and selected in the next result published only
-    /// as its counterpart there (399-F).
-    Published { drawing: Drawing, selected: Option<Key> },
+    /// updates), and how far it is verified (399-E2), with the result `selected` in its scene by
+    /// its key, never the authored selection (399-C2); none for a drawing with no scene. Only a
+    /// published scene is picked in, so nothing is selected while the tab updates or after a
+    /// failure; what was selected before is held meanwhile ([`Showing::Effective`]'s `held`) and
+    /// selected in the next result published only as its counterpart there (399-F).
+    Published { drawing: Drawing, verification: Verification, selected: Option<Key> },
     /// It gave no result, and why.
     Failed(Failed),
 }
@@ -348,6 +401,10 @@ pub struct EffectiveView {
 
 /// Which of a tab's views shows. The canvas's pan and zoom are always the one showing.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one per tab that has shown Effective contents, kept in place; boxing how it stands would only add an allocation each time that changes"
+)]
 pub enum Showing {
     /// The authored diagram, with the effective pan and zoom as last left, for the next entry; none
     /// until an entry has fitted a scene into view, so the next one fits the first published to it.
@@ -464,7 +521,8 @@ mod tests {
     fn a_result_is_selected_only_in_a_scene_published() {
         let key = Key::new(Arc::new(7_u32));
         let scene: Arc<dyn Arranged> = Arc::new(Bare);
-        let published = |drawing| Standing::Published { drawing, selected: Some(key.clone()) };
+        let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
+        let published = |drawing| Standing::Published { drawing, verification: verification.clone(), selected: Some(key.clone()) };
         let limit = Drawing::CanvasLimit { counts: None, counted: "cards in one view".into(), cap: 5000 };
         assert_eq!(published(Drawing::Empty).selected(), None, "empty");
         assert_eq!(published(limit).selected(), None, "past the canvas's limits");

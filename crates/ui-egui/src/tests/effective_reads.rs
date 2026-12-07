@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use archforge_mof::{Obj, Store};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::effective::{
-    Arranged, Aside, Drawing, EffectiveContents, EffectiveView, Fit, Inspection, Key, Reading, ResultCard, ResultLine, Showing, Sources, Standing,
+    Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Fit, Inspection, Key, Reading, ResultCard, ResultLine, Showing, Sources,
+    Standing, Verification,
 };
 
 use super::*;
@@ -71,7 +72,8 @@ impl EffectiveContents for Unasked {
 fn publish(shell: &mut Shell, tab: archforge_mof::Uuid, scene: &Arc<Counted>, selected: &Key) {
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
     let drawing = Drawing::Scene(Arc::clone(scene) as Arc<dyn Arranged>);
-    let reading = Standing::Published { drawing, selected: Some(selected.clone()) };
+    let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
+    let reading = Standing::Published { drawing, verification, selected: Some(selected.clone()) };
     let revision = archforge_engine::Revision { history: 1, revision: 0 };
     let showing = Showing::Effective { by: &Unasked, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });

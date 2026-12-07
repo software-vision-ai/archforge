@@ -648,6 +648,17 @@ str		No diagram shows this source, so it is shown in Models and Properties.	No d
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	This result was worked out before the latest change. It is updating; open the source again once it shows.
 str		Only this diagram shows this source, so it is shown in Models and Properties.	Only this diagram shows this source, so it is shown in Models and Properties.
 str		Leave Effective contents	Leave Effective contents
+str		Invalid model	Invalid model
+str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.
+str		Effective contents unresolved	Effective contents unresolved
+str		{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.	{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.
+str		Refreshing · Findings pending	Refreshing · Findings pending
+str		Update failed · Findings unavailable	Update failed · Findings unavailable
+str		Result unavailable · Not verified	Result unavailable · Not verified
+str		No unresolved checks	No unresolved checks
+str		… and {n} more	… and {n} more
+plural		Not fully verified · {n} unresolved check	Not fully verified · {n} unresolved check|Not fully verified · {n} unresolved checks
+plural		Violations found · {n} known violation	Violations found · {n} known violation|Violations found · {n} known violations
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

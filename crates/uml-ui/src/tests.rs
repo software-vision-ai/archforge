@@ -3092,6 +3092,7 @@ fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::eff
         relationships: Vec::new(),
         provenance: Provenance::default(),
         findings: Vec::new(),
+        unresolved_paths: Vec::new(),
     };
     Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
@@ -4013,7 +4014,8 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     let provenance = Provenance { contributions, routes, carriers: Vec::new() };
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
-    let result = EffectiveResult { header, elements: vec![record(order, "Order", "Shop")], members, relationships: Vec::new(), provenance, findings };
+    let (elements, relationships, unresolved_paths) = (vec![record(order, "Order", "Shop")], Vec::new(), Vec::new());
+    let result = EffectiveResult { header, elements, members, relationships, provenance, findings, unresolved_paths };
     Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 

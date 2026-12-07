@@ -7,10 +7,12 @@
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
 //! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
 //! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
-//! draws and why a request gave none (399-E1), the counterpart there of a result of an earlier
-//! scene (399-F), and what Properties shows of the one selected: its sources, each with what it
-//! contributes (399-D), and where each shows in the live model as Open editable source is taken on
-//! it (399-H).
+//! draws and why a request gave none (399-E1), how far a result is verified: its findings' status
+//! and count, and each type no rule gives with what its sources give (399-E2), the counterpart
+//! there of a result of an earlier scene (399-F), and what Properties shows of the one selected:
+//! its sources, each with what it contributes (399-D) and, for a row no rule settles, what it alone
+//! gives (399-E2), and where each shows in the live model as Open editable source is taken on it
+//! (399-H).
 
 pub mod agent;
 pub mod cache;
@@ -23,17 +25,22 @@ use archforge_diagram::figure::Row;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
-    Arranged, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
+    Arranged, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
+    Verification,
 };
-use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
+use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::source_destination::SourceAt;
 use archforge_uml::defaults::DefaultDiagram;
 use archforge_uml::effective::pages::{self, ResultCursor, SourceRoute};
 use archforge_uml::effective::render::{Shown, has_kind};
 use archforge_uml::effective::scene::Scene;
-use archforge_uml::effective::{Inspected, LocalKey, Origins, ResolveError, ResultContext, RouteKind, SourceRef};
+use archforge_uml::effective::{EffectiveResult, Inspected, LocalKey, Origins, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status};
+use archforge_uml::findings::FindingStatus;
+use archforge_uml::imports::Unresolved;
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
+use archforge_uml::merge::Rule;
+use archforge_uml::merge::types::ResultType;
 use archforge_uml::pages::PAGE_MAX;
 
 use crate::uml_state::{uml, uml_mut};
@@ -100,15 +107,18 @@ impl EffectiveContents for View {
     }
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
-    /// receiving package's path as the result read it, never as the model has it now, and what its
-    /// scene draws ([`drawing`]): the cards and lines the worker arranged for it, shared; a failure
-    /// by what asking again can do ([`failed`]).
+    /// receiving package's path as the result read it, never as the model has it now, what its
+    /// scene draws ([`drawing`]): the cards and lines the worker arranged for it, shared, and how
+    /// far it is verified ([`verification`]); a failure by what asking again can do ([`failed`]).
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
             Some(Progress::Pending) => Reading::Updating,
             Some(Progress::Ready(published)) => match drawing(published) {
-                Some(drawing) => Reading::Published { path: published.result.header.path.to_string(), drawing },
+                Some(drawing) => {
+                    let (path, verification) = (published.result.header.path.to_string(), verification(&published.result));
+                    Reading::Published { path, drawing, verification }
+                }
                 None => Reading::Failed(Failed::Transient),
             },
             Some(Progress::Failed(failure)) => Reading::Failed(failed(failure)),
@@ -184,7 +194,8 @@ impl Arranged for Published {
     /// the cursor the page before gives, until a source past those begins or none follows; a
     /// source's routes are consecutive there and make one row, by where they come from, its path as
     /// resolved and the card's rows it gives the result, each without the visibility written
-    /// before it; none for a line's.
+    /// before it, and with the type the source alone gives a row whose type no rule settles, or
+    /// none, said apart from a row that has no type (399-E2); none for a line's.
     fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection> {
         let Scene::Arranged(scene) = &self.scene else { return None };
         let local = key.of::<LocalKey>()?;
@@ -236,13 +247,25 @@ impl Arranged for Published {
         }
         let more = sources.len() > wanted;
         sources.truncate(wanted);
-        // A row is a source's when it is by the package and the way in of one of the source's own.
-        let gives =
-            |refs: &[&SourceRef], shown: &Shown| shown.sources.iter().any(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route)));
+        // A row is a source's when it is by the package and the way in of one of the source's own:
+        // the row's source by them is the source's.
+        let by = |refs: &[&SourceRef], shown: &Shown| {
+            shown.sources.iter().find(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route))).map(|s| s.source)
+        };
+        let unsettled: Vec<&Record> = unsettled(&self.result).collect();
         let sources = sources.into_iter().filter_map(|(origins, refs)| {
             let first = refs.first()?;
-            let contributions = rows.iter().filter(|(_, shown)| gives(&refs, shown)).map(|(row, _)| contributed(row)).collect();
-            Some(Source { id: first.source, origin: origin_words(origins).unwrap_or_default(), path: first.path.to_string(), contributions })
+            let contributions = rows.iter().filter_map(|(row, shown)| {
+                let source = by(&refs, shown)?;
+                let unsettled = unsettled.iter().find(|r| *r.key == *shown.key.local);
+                let alternative = unsettled.and_then(|record| self.result.given(record, source)).map(|given| match given {
+                    Some(ty) => fmt(&tr("This source gives {type}"), &[("type", ty)]),
+                    None => tr("This source gives no type"),
+                });
+                Some(Contribution { text: contributed(row), alternative })
+            });
+            let (id, path) = (first.source, first.path.to_string());
+            Some(Source { id, origin: origin_words(origins).unwrap_or_default(), path, contributions: contributions.collect() })
         });
         let sources = Sources { total: local.sources().len(), more, sources: sources.collect() };
         Some(Inspection { name, kind, sources })
@@ -330,9 +353,65 @@ fn drawing(published: &Arc<Published>) -> Option<Drawing> {
     })
 }
 
+/// How far `result` is verified, as UML's checks found it (398-E2): its status, with the count of
+/// its unresolved findings, or of its known violations, which dominate them; and the first of its
+/// records whose type no rule gives ([`unsettled`]), each with what its sources give
+/// ([`type_unresolved`]), with how many there are in all. `merge.general.C5`, a merge valid only
+/// when every other rule holds, takes the worst status of the others and says nothing of its own,
+/// so it is not counted: each check that could not be evaluated or found a violation counts once.
+fn verification(result: &EffectiveResult) -> Verification {
+    let checks = result.findings.iter().filter(|f| f.rule != Rule::GeneralC5.id());
+    let count = |status| u64::try_from(checks.clone().filter(|f| f.status == status).count()).unwrap_or(u64::MAX);
+    let checks = match result.header.status {
+        Status::NotChecked => Checks::NotChecked,
+        Status::NoViolations => Checks::NoViolations,
+        Status::NotFullyVerified => Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) },
+        Status::Violations => Checks::Violations { violations: count(FindingStatus::Violation) },
+    };
+    let mut unresolved = unsettled(result);
+    let listed = unresolved.by_ref().take(Verification::LISTED).filter_map(|r| Some(type_unresolved(r, &result.alternatives(r)?)));
+    let listed: Vec<String> = listed.collect();
+    let unsettled_total = u64::try_from(listed.len().saturating_add(unresolved.count())).unwrap_or(u64::MAX);
+    Verification { checks, unsettled: listed, unsettled_total }
+}
+
+/// The records of `result` whose type no rule settles ("Type unresolved",
+/// [`ResultType::Unresolved`]), its elements' then its members', as the band lists them and
+/// Properties gives each source's alternative for them: the same records for both.
+fn unsettled(result: &EffectiveResult) -> impl Iterator<Item = &Record> {
+    result.elements.iter().chain(&result.members).filter(|r| matches!(r.ty, Some(ResultType::Unresolved(_))))
+}
+
+/// `record`, whose type no rule gives, in the words of the language shown: its path and name, then
+/// what each source gives, by the classifier that owns it, the receiving one first: a type by its
+/// path, or none, never read as one another.
+fn type_unresolved(record: &Record, each: &[(&str, Option<&str>)]) -> String {
+    let given: Vec<String> = each
+        .iter()
+        .map(|(owner, ty)| match ty {
+            Some(ty) => fmt(&tr("{type} in {owner}"), &[("type", ty), ("owner", owner)]),
+            None => fmt(&tr("none in {owner}"), &[("owner", owner)]),
+        })
+        .collect();
+    let result = record.names.first().map_or_else(|| record.path.to_string(), |name| format!("{}::{name}", record.path));
+    fmt(&tr("Type unresolved for {result}: {alternatives}"), &[("result", &result), ("alternatives", &given.join("; "))])
+}
+
+/// What the import cycles a package reaches leave without one stable answer, in the words of the
+/// language shown: how many of its candidate members, the first by its name, or its id when it has
+/// none.
+fn undecided(open: &[Unresolved]) -> String {
+    let first = open.first().map(|u| u.candidate.names.first().map_or_else(|| u.candidate.identity.to_string(), ToString::to_string));
+    let n = u64::try_from(open.len()).unwrap_or(u64::MAX);
+    #[rustfmt::skip]
+    let said = trn("The import cycles this package reaches leave {n} element, {name}, without one stable answer.", "The import cycles this package reaches leave {n} elements, {name} first, without one stable answer.", n);
+    fmt(&said, &[("name", &first.unwrap_or_default())])
+}
+
 /// What asking again after `failure` can do: a limit reached is reached again unchanged, and so is
-/// a model the resolver refuses or a model invalid as stored (399-E2 says which); time run out,
-/// a cancel, another revision shown or work that could not run may finish when asked again.
+/// a model the resolver refuses, saying which when the import cycles leave no stable answer, or a
+/// model invalid as stored, saying what it breaks; time run out, a cancel, another revision shown
+/// or work that could not run may finish when asked again.
 fn failed(failure: &Failure) -> Failed {
     match failure {
         Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
@@ -344,7 +423,9 @@ fn failed(failure: &Failure) -> Failed {
         | Failure::Cancelled
         | Failure::Expired
         | Failure::Unavailable(_) => Failed::Transient,
-        Failure::Resolve(_) | Failure::InvalidStoredModel(_) => Failed::Unresolvable,
+        Failure::InvalidStoredModel(why) => Failed::InvalidModel { found: crate::uml_said::found(why.violations.iter()) },
+        Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(open)) => Failed::Undecided { said: undecided(open) },
+        Failure::Resolve(_) => Failed::Unresolvable,
     }
 }
 

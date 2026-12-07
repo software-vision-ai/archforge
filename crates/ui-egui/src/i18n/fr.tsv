@@ -649,6 +649,17 @@ str		No diagram shows this source, so it is shown in Models and Properties.	Aucu
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	Ce résultat a été établi avant la dernière modification. Il est en cours de mise à jour ; rouvrez la source dès qu’il s’affiche.
 str		Only this diagram shows this source, so it is shown in Models and Properties.	Seul ce diagramme montre cette source ; elle est donc affichée dans Modèles et Propriétés.
 str		Leave Effective contents	Quitter le contenu effectif
+str		Invalid model	Modèle non valide
+str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} Le contenu effectif est indisponible tant que le modèle n’est pas corrigé. Le contenu créé reste disponible.
+str		Effective contents unresolved	Contenu effectif non résolu
+str		{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.	{said} Ce cas ne peut pas être tranché ; ce n’est pas une erreur trouvée dans le modèle. Le diagramme créé est inchangé.
+str		Refreshing · Findings pending	Actualisation · Constats en attente
+str		Update failed · Findings unavailable	Échec de la mise à jour · Constats indisponibles
+str		Result unavailable · Not verified	Résultat indisponible · Non vérifié
+str		No unresolved checks	Aucune vérification non résolue
+str		… and {n} more	… et {n} de plus
+plural		Not fully verified · {n} unresolved check	Pas entièrement vérifié · {n} vérification non résolue|Pas entièrement vérifié · {n} vérifications non résolues
+plural		Violations found · {n} known violation	Violations trouvées · {n} violation connue|Violations trouvées · {n} violations connues
 str		Move cardinality	Déplacer la cardinalité
 str		Settings	Réglages
 str		Settings…	Réglages…

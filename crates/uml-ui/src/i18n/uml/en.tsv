@@ -1034,6 +1034,14 @@ str		cards in one view	cards in one view
 str		lines in one view	lines in one view
 str		bytes in one view	bytes in one view
 str		milliseconds of drawing time	milliseconds of drawing time
+# How far an effective result is verified, and why the import cycles a package reaches give it none, on the Effective contents canvas.
+str		Type unresolved for {result}: {alternatives}	Type unresolved for {result}: {alternatives}
+str		{type} in {owner}	{type} in {owner}
+str		none in {owner}	none in {owner}
+plural		The import cycles this package reaches leave {n} element, {name}, without one stable answer.	The import cycles this package reaches leave {n} element, {name}, without one stable answer.|The import cycles this package reaches leave {n} elements, {name} first, without one stable answer.
+# What one source alone gives a row of a selected effective result whose type no merge rule settles, in Properties.
+str		This source gives {type}	This source gives {type}
+str		This source gives no type	This source gives no type
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	I

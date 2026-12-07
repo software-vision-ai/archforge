@@ -649,6 +649,17 @@ str		No diagram shows this source, so it is shown in Models and Properties.	没�
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	此结果是在最近一次更改之前得出的。正在更新；结果显示后请再次打开来源。
 str		Only this diagram shows this source, so it is shown in Models and Properties.	只有此图显示此来源，因此在“模型”和“属性”中显示它。
 str		Leave Effective contents	离开有效内容
+str		Invalid model	模型无效
+str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} 在模型更正之前，有效内容不可用。已创建的内容仍可使用。
+str		Effective contents unresolved	有效内容未解决
+str		{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.	{said} 此情况无法确定；这不是在模型中发现的错误。所创作的图未更改。
+str		Refreshing · Findings pending	正在刷新 · 发现待定
+str		Update failed · Findings unavailable	更新失败 · 发现不可用
+str		Result unavailable · Not verified	结果不可用 · 未验证
+str		No unresolved checks	没有未解决的检查
+str		… and {n} more	… 另有 {n} 项
+plural		Not fully verified · {n} unresolved check	未完全验证 · {n} 项未解决的检查
+plural		Violations found · {n} known violation	发现违规 · {n} 项已知违规
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

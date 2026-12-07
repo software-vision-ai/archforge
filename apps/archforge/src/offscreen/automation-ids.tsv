@@ -1581,6 +1581,7 @@ workspace-effective	canvas	workspace.canvas
 workspace-effective	toggle	workspace.canvas.effective.toggle
 workspace-effective	status	workspace.canvas.effective.status
 workspace-effective	text	workspace.canvas.effective.scope
+workspace-effective	status	workspace.canvas.effective.verification
 workspace-effective	button	workspace.tools.select
 workspace-effective	button	workspace.tools.pan
 workspace-effective	button	workspace.tools.note
@@ -1632,6 +1633,7 @@ workspace-effective-sources	canvas	workspace.canvas
 workspace-effective-sources	toggle	workspace.canvas.effective.toggle
 workspace-effective-sources	status	workspace.canvas.effective.status
 workspace-effective-sources	text	workspace.canvas.effective.scope
+workspace-effective-sources	status	workspace.canvas.effective.verification
 workspace-effective-sources	button	workspace.tools.select
 workspace-effective-sources	button	workspace.tools.pan
 workspace-effective-sources	button	workspace.tools.note
@@ -1768,6 +1770,7 @@ workspace-effective-source-leave	canvas	workspace.canvas
 workspace-effective-source-leave	toggle	workspace.canvas.effective.toggle
 workspace-effective-source-leave	status	workspace.canvas.effective.status
 workspace-effective-source-leave	text	workspace.canvas.effective.scope
+workspace-effective-source-leave	status	workspace.canvas.effective.verification
 workspace-effective-source-leave	button	workspace.tools.select
 workspace-effective-source-leave	button	workspace.tools.pan
 workspace-effective-source-leave	button	workspace.tools.note
