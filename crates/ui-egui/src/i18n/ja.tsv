@@ -637,6 +637,10 @@ str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} 
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	このパッケージの実効コンテンツは、現在のモデルからは求められません。作成した図は変更されていません。
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	{source} から {target} への線
+str		Select a result to see its sources.	結果を選択すると、そのソースが表示されます。
+str		Sources · {n}	ソース · {n}
+str		{origin} · {path}	{origin} · {path}
+str		Open editable source	編集可能なソースを開く
 str		Move cardinality	多重度を移動
 str		Settings	設定
 str		Settings…	設定…

@@ -23,6 +23,7 @@ mod default_delete_keys;
 mod default_delete_stale;
 mod edit_menu;
 mod effective_guard;
+mod effective_reads;
 mod field_keys;
 mod model_menu;
 mod read_only;

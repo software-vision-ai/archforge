@@ -559,12 +559,20 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     if panel == Panel::Properties && uis.iter().any(|notation| shell.cx(|cx| notation.properties_in_place(cx, ui, p, r, y))) {
         return;
     }
-    ux::text(&paint, r.min + vec2(PAD, y), &s.name, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
-    ux::text(&paint, r.min + vec2(PAD, y + 26.0), &s.kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
+    // While the active tab shows Effective contents, the result selected there in the selection's
+    // place, or nothing of the authored diagram (399-D).
+    let effective = if panel == Panel::Properties { crate::effective_sources::shown(shell) } else { None };
+    match &effective {
+        Some(shown) => crate::effective_sources::heading(ui, p, r, y, shown),
+        None => {
+            ux::text(&paint, r.min + vec2(PAD, y), &s.name, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
+            ux::text(&paint, r.min + vec2(PAD, y + 26.0), &s.kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
+        }
+    }
     // Every element of the model takes a description, which its notation keeps its own way
     // (AR-186).
     let mut body_y = r.top() + y + 51.0;
-    if panel == Panel::Properties && s.obj.is_some() && s.class != Some(archforge_diagram::DIAGRAM) {
+    if panel == Panel::Properties && effective.is_none() && s.obj.is_some() && s.class != Some(archforge_diagram::DIAGRAM) {
         description_field(shell, ui, p, pos2(r.left() + PAD, r.top() + y + 49.0), (r.width() - 2.0 * PAD).max(0.0), &s);
         body_y += 17.0 + FIELD + 14.0;
     }
@@ -576,6 +584,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     // element it belongs to), so selecting one after the other in the same panel keeps the scroll
     // ([`NotationUi::page`](crate::notation_ui::NotationUi::page)).
     let page = match (shell.session.as_ref(), s.obj) {
+        _ if effective.is_some() => None,
         (Some(session), Some(o)) => {
             let store = session.doc();
             match crate::notation_ui::of(shell.notation_uis, store, o) {
@@ -604,9 +613,13 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(body));
     clip.set_clip_rect(body);
     shell.registry.reach_from(top);
-    match panel {
-        Panel::Properties => properties(shell, &mut clip, p, r, top, &s),
-        Panel::Skills => skills(shell, &mut clip, p, r, top, &s),
+    match (panel, &effective) {
+        (Panel::Properties, Some(crate::effective_sources::Shown::Result { key, pages, inspection })) => {
+            crate::effective_sources::body(shell, &mut clip, p, r, top, key, *pages, inspection);
+        }
+        (Panel::Properties, Some(crate::effective_sources::Shown::Nothing)) => {}
+        (Panel::Properties, None) => properties(shell, &mut clip, p, r, top, &s),
+        (Panel::Skills, _) => skills(shell, &mut clip, p, r, top, &s),
         _ => {}
     }
     shell.registry.reach_end();

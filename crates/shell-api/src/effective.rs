@@ -3,16 +3,18 @@
 //! ([`EffectiveContents`], asked through [`crate::kinds::DiagramKind::effective`]), how a request
 //! for them stands ([`Reading`]) and what the canvas can draw of it ([`Drawing`]), the temporary
 //! scene a published result is drawn from ([`Arranged`]), each of its results by the notation's own
-//! [`Key`], and what the canvas keeps for each tab that has shown them ([`EffectiveView`], how its
-//! request stands among it, [`Standing`], with the result selected in a published scene, in
+//! [`Key`], what Properties shows of the result selected there ([`Inspection`]), and what the
+//! canvas keeps for each tab that has shown them ([`EffectiveView`], how its request stands among
+//! it, [`Standing`], with the result selected in a published scene, in
 //! [`crate::canvas::State::effective`], so it is parked and set aside with the tabs). The shell
 //! draws the toggle, the band and the scene's cards and lines from these and selects among them
-//! (`archforge_ui_egui::effective_view`); the results, the worker that resolves and arranges them
-//! and their words stay the notation's.
+//! (`archforge_ui_egui::effective_view`), and lists the selected result's sources in Properties
+//! (`archforge_ui_egui::effective_sources`); the results, the worker that resolves and arranges
+//! them and their words stay the notation's.
 
 use std::any::Any;
 use std::fmt::Debug;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use archforge_diagram::figure::{Card, Line};
 use archforge_mof::{Obj, Store, Uuid};
@@ -63,6 +65,71 @@ pub trait Arranged: Send + Sync {
     fn cards(&self) -> Vec<ResultCard<'_>>;
     /// Its lines, drawn under the cards.
     fn lines(&self) -> Vec<ResultLine<'_>>;
+    /// What Properties shows of its card's or line's result `key` (399-D), read from the published
+    /// result alone, never from the live model, which it is not given: the paths are those the
+    /// result was resolved with. Lists the result's first `pages` pages of sources, at least the
+    /// first, each the most the notation pages (UML's 100); none for a key the scene does not show.
+    fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection>;
+}
+
+/// What Properties shows of a result selected in a published scene (399-D, FigCraft E2), all in
+/// the notation's words: its name, what it is under the name, and its sources as far as listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inspection {
+    pub name: String,
+    /// What it is, read only (UML's "Effective result · Read only", after the metatype of a result
+    /// shown generically).
+    pub kind: String,
+    pub sources: Sources,
+}
+
+/// A result's sources as far as listed, a page at a time: each authored source once, however
+/// many ways it comes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sources {
+    /// The result's authored sources, listed or not.
+    pub total: usize,
+    /// Whether sources follow the last listed.
+    pub more: bool,
+    pub sources: Vec<Source>,
+}
+
+/// What Properties last read of a result ([`Arranged::inspect`]), with what it was read for: the
+/// scene, the result, the pages and the language its words are in. It is read again only when one
+/// of them changes; a scene never changes, and another result published is another scene (399-D).
+/// The scene is held weakly, by identity alone, so a scene no tab shows any more is not kept.
+#[derive(Debug, Clone)]
+pub struct Inspected {
+    pub scene: Weak<dyn Arranged>,
+    pub key: Key,
+    pub pages: usize,
+    pub language: String,
+    pub inspection: Option<Arc<Inspection>>,
+}
+
+impl Inspected {
+    /// Whether it was read for `scene`, the very one, `key`, `pages` and `language`.
+    pub fn of(&self, scene: &Arc<dyn Arranged>, key: &Key, pages: usize, language: &str) -> bool {
+        std::ptr::addr_eq(self.scene.as_ptr(), Arc::as_ptr(scene)) && self.key == *key && self.pages == pages && self.language == language
+    }
+}
+
+impl PartialEq for Inspected {
+    fn eq(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.scene, &other.scene)
+            && (&self.key, self.pages, &self.language, &self.inspection) == (&other.key, other.pages, &other.language, &other.inspection)
+    }
+}
+
+/// One authored source of a result: its element's id, which names its row, where it comes from
+/// in words (UML's "Local", "Merged"), its path as the result was resolved with it, and what it
+/// contributes to the result, one text each, as the result's card lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub id: Uuid,
+    pub origin: String,
+    pub path: String,
+    pub contributions: Vec<String>,
 }
 
 /// A card of a published scene: the result it shows, described as an authored card is and placed
@@ -281,6 +348,10 @@ mod tests {
 
         fn lines(&self) -> Vec<ResultLine<'_>> {
             Vec::new()
+        }
+
+        fn inspect(&self, _: &Key, _: usize) -> Option<Inspection> {
+            None
         }
     }
 

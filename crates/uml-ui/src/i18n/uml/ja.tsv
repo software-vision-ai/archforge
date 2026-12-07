@@ -137,6 +137,8 @@ str	origin	Local + Imported	ローカル + インポート
 str	origin	Local + Merged	ローカル + マージ
 str	origin	Imported + Merged	インポート + マージ
 str	origin	Local + Imported + Merged	ローカル + インポート + マージ
+str		Effective result · Read only	実効結果 · 読み取り専用
+str		{metatype} · Effective result · Read only	{metatype} · 実効結果 · 読み取り専用
 str		«primitive»	«primitive»
 str		Classifier	分類子
 str		Class	クラス

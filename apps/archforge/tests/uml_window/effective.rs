@@ -4,13 +4,16 @@
 //! each card's origin, and a card or a line is selected by the pointer or the keyboard apart from
 //! the authored selection (399-C2). Under the band the canvas says how the request stands when it
 //! draws no current result (399-E1): updating, an empty package, a scene past the canvas's limits,
-//! or no result, with Try again only where asking again may finish.
+//! or no result, with Try again only where asking again may finish. Properties shows the result
+//! selected, with where it comes from and each source's contribution as the published result has
+//! them, a page at a time, and nothing of the authored diagram to edit while none is selected
+//! (399-D).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::{Arranged, Drawing, Failed, Key, Showing, Standing};
+use archforge_shell_api::effective::{Arranged, Drawing, Failed, Inspection, Key, Showing, Source, Sources, Standing};
 use archforge_uml::effective::ResolveError;
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::limits::{LimitReached, Resource, Stopped};
@@ -1569,4 +1572,513 @@ fn a_click_picks_over_the_result_in_focus() {
         assert_eq!(selected(&h), Some(invoice), "{theme:?}: Invoice picked and kept");
         assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: no result keeps the focus");
     }
+}
+
+/// The automation id of Properties' list of a result's sources, and the stem of each source's.
+const SOURCES: &str = "workspace.canvas.effective.sources";
+const SOURCE: &str = "workspace.canvas.effective.source";
+
+/// The model root's name, which every path starts with.
+fn root_name(h: &Harness<'static, Shell>) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    archforge_core::name_of(st, archforge_uml::commands::model(st).unwrap())
+}
+
+/// The class named `name` in the package named `package`.
+fn class_in(h: &Harness<'static, Shell>, package: &str, name: &str) -> Uuid {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let package = st.by_uuid(named(h, archforge_uml::PACKAGE, package)).unwrap();
+    let held = |o: &archforge_mof::Obj| st.container(*o).ok().flatten().is_some_and(|(holder, _)| holder == package);
+    let o = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == name && held(o)).unwrap();
+    st.uuid(o).unwrap()
+}
+
+/// Shows Properties, enters Effective contents and draws frames until the scene is fitted.
+fn inspecting(h: &mut Harness<'static, Shell>) {
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    toggle(h);
+    fitted(h);
+}
+
+/// Clicks the scene's card named `name`, which selects its result; gives its key.
+fn pick_card(h: &mut Harness<'static, Shell>, name: &str) -> Key {
+    let at = card_on_screen(h, name).center();
+    click(h, at);
+    let (want, _) = card_key(h, name);
+    assert_eq!(scene(h).1.as_ref(), Some(&want), "{name} selected");
+    want
+}
+
+/// What the scene answers Properties for the result selected, its sources listed to the end of
+/// their `pages`th page.
+fn inspected(h: &Harness<'static, Shell>, pages: usize) -> Inspection {
+    let (scene, selected) = scene(h);
+    scene.inspect(&selected.expect("a result selected"), pages).expect("the scene shows the result")
+}
+
+/// A source of a result, as the scene answers it.
+fn source(id: Uuid, origin: &str, path: &str, contributions: &[&str]) -> Source {
+    Source { id, origin: origin.into(), path: path.into(), contributions: contributions.iter().map(|c| c.to_string()).collect() }
+}
+
+/// Whether the last frame painted `want` one after the other, nothing between.
+fn painted_in_turn(h: &Harness<'static, Shell>, want: &[&str]) -> bool {
+    painted(h).windows(want.len()).any(|run| run.iter().zip(want).all(|(t, w)| t == w))
+}
+
+/// The automation ids the last frame recorded under Properties' fields.
+fn properties_fields(h: &Harness<'static, Shell>) -> Vec<String> {
+    ids(h).into_iter().filter(|id| id.starts_with("workspace.properties.")).collect()
+}
+
+/// The kind the last frame recorded the control `id` as.
+fn kind_of(h: &Harness<'static, Shell>, id: &str) -> &'static str {
+    h.state().widgets().iter().find(|w| w.id == id).unwrap_or_else(|| panic!("no control {id}")).kind
+}
+
+/// Scrolls Properties to its end.
+fn to_the_end(h: &mut Harness<'static, Shell>) {
+    for _ in 0..3 {
+        h.state_mut().panels.scroll = f32::MAX;
+        h.run();
+    }
+}
+
+/// 399-D, in light and dark (FigCraft E2): Properties shows the result selected in Effective
+/// contents, read only, never the authored diagram: Order's name, "Effective result · Read only",
+/// its two sources in words, each by its path, with what it gives the result under it, Sales's
+/// own Order with placedAt and total() and Shared's merged Order with id; Money, imported from
+/// Finance, with amount; the line from Invoice to Document, Sales's own. The list and each source,
+/// with the button that will open it, are recorded under stable ids and named for a screen reader
+/// by where they come from and their paths, described by what they give.
+#[test]
+fn properties_lists_each_source_of_the_result_selected() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        let (root, sales, shared) = (root_name(&h), class_in(&h, "Sales", "Order"), class_in(&h, "Shared", "Order"));
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let (in_sales, in_shared) = (format!("{root}::Sales::Order"), format!("{root}::Shared::Order"));
+        let sources =
+            vec![source(sales, "Local", &in_sales, &["placedAt : Date", "total() : Money"]), source(shared, "Merged", &in_shared, &["id : Integer"])];
+        let order =
+            Inspection { name: "Order".into(), kind: "Effective result · Read only".into(), sources: Sources { total: 2, more: false, sources } };
+        assert_eq!(inspected(&h, 1), order, "{theme:?}");
+        let shown =
+            ["Order", "Effective result · Read only", "Sources · 2", "Local", &in_sales, "placedAt : Date", "total() : Money", "Merged", &in_shared];
+        assert!(painted_in_turn(&h, &shown), "{theme:?}: Order's sources in Properties: {:?}", painted(&h));
+        assert!(painted_in_turn(&h, &[&in_shared, "id : Integer"]), "{theme:?}: Shared's contribution under its path");
+        assert_eq!(properties_fields(&h), Vec::<String>::new(), "{theme:?}: nothing of the authored diagram");
+        assert_eq!(kind_of(&h, SOURCES), "panel", "{theme:?}");
+        for id in [sales, shared] {
+            assert_eq!((kind_of(&h, &format!("{SOURCE}.{id}")), kind_of(&h, &format!("{SOURCE}.{id}.open"))), ("row", "button"), "{theme:?}");
+        }
+        let label = format!("Local · {in_sales}");
+        let said = h.get_by_label(&label).accesskit_node().description().map(|d| d.to_string());
+        assert_eq!(said.as_deref(), Some("placedAt : Date\ntotal() : Money"), "{theme:?}: said whole");
+        pick_card(&mut h, "Money");
+        let money = vec![source(class_in(&h, "Finance", "Money"), "Imported", &format!("{root}::Finance::Money"), &["amount : Real"])];
+        assert_eq!((inspected(&h, 1).name, inspected(&h, 1).sources.sources), ("Money".to_string(), money), "{theme:?}");
+        let (line, [_, middle, _]) = line_on_screen(&h);
+        click(&mut h, middle);
+        assert_eq!(scene(&h).1, Some(line), "{theme:?}: the line selected");
+        let generalization = inspected(&h, 1);
+        assert_eq!((generalization.name.as_str(), generalization.kind.as_str()), ("Invoice → Document", "Effective result · Read only"), "{theme:?}");
+        let words: Vec<_> = generalization.sources.sources.iter().map(|s| (s.origin.as_str(), s.contributions.len())).collect();
+        assert_eq!((generalization.sources.total, words), (1, vec![("Local", 0)]), "{theme:?}: Sales's own, a line giving no rows");
+        assert!(painted_in_turn(&h, &["Invoice → Document", "Effective result · Read only", "Sources · 1", "Local"]), "{theme:?}");
+    }
+}
+
+/// 399-D (judge change 1): the paths Properties shows are those the published result was resolved
+/// with, never the live model's. After Shared is renamed Common and Sales's Order Purchase, which
+/// Models shows, no other result being published, Order's sources still read Sales::Order and
+/// Shared::Order.
+#[test]
+fn the_sources_paths_are_the_published_results_not_the_live_models() {
+    let (mut h, _) = whole_package(ThemeKind::Light);
+    let root = root_name(&h);
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let (published, _) = scene(&h);
+    let before = inspected(&h, 1);
+    let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let order = class_in(&h, "Sales", "Order");
+    let s = h.state_mut().session.as_mut().unwrap();
+    s.execute("uml.package.rename", &json!({ "package": shared.to_string(), "name": "Common" })).unwrap();
+    s.execute("uml.class.rename", &json!({ "class": order.to_string(), "name": "Purchase" })).unwrap();
+    for _ in 0..10 {
+        h.run();
+    }
+    assert!(Arc::ptr_eq(&scene(&h).0, &published), "the result published before is still the one shown");
+    assert_eq!(class_in(&h, "Common", "Order"), before.sources.sources[1].id, "the live model renamed Shared");
+    assert_eq!(inspected(&h, 1), before, "read from the published result");
+    let paths = [format!("{root}::Sales::Order"), format!("{root}::Shared::Order")];
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "the name it was published with");
+    assert!(painted_in_turn(&h, &["Local", &paths[0]]) && painted_in_turn(&h, &["Merged", &paths[1]]), "{:?}", painted(&h));
+    // Models, at the left, shows the live model.
+    let right = rect_of(&h, "workspace.canvas").left();
+    let shown: Vec<String> = text_boxes(&h).into_iter().filter(|(_, at)| at.left() >= right).map(|(t, _)| t).collect();
+    assert!(!shown.iter().any(|t| t.contains("Common") || t.contains("Purchase")), "no live name in the scene or Properties: {shown:?}");
+}
+
+/// Adds the packages P001… named by `numbers` under the root, each holding a class Order, and has
+/// Sales merge each: Sales's Order then has a source in each, and its own, last by path.
+fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops::RangeInclusive<usize>) {
+    for n in numbers {
+        let package = made(h, "uml.package.add", json!({ "name": format!("P{n:03}") }));
+        made(h, "uml.class.add", json!({ "package": package.to_string(), "name": "Order" }));
+        let merge = json!({ "receiving_package": sales.to_string(), "merged_package": package.to_string(), "expected_revision": expected(h) });
+        made(h, "uml.package-merge.add", merge);
+    }
+    h.run();
+}
+
+/// 399-D (398-G): Order's sources come a page of 100 at a time, with their count. Merged from 99
+/// packages, its 100 fill one page, Sales's own last, and nothing follows; merged from 100, the
+/// first page lists 100 of 101 without Sales's own, and Show more lists the rest under them. Picked
+/// again after another while Properties was hidden, it lists its first page again.
+#[test]
+fn the_sources_come_a_hundred_at_a_time() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (own, path) = (class_in(&h, "Sales", "Order"), format!("{}::Sales::Order", root_name(&h)));
+    merge_orders(&mut h, sales, 1..=99);
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let all = inspected(&h, 1).sources;
+    assert_eq!((all.total, all.more, all.sources.len()), (100, false, 100), "one page of 100");
+    assert_eq!(all.sources.last().map(|s| (s.id, s.origin.as_str())), Some((own, "Local")), "Sales's own last, by path");
+    assert!(painted(&h).contains(&"Sources · 100".to_string()));
+    to_the_end(&mut h);
+    assert!(painted_in_turn(&h, &["Local", &path]), "the last listed");
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "nothing more");
+    toggle(&mut h);
+    merge_orders(&mut h, sales, 100..=100);
+    toggle(&mut h);
+    fitted(&mut h);
+    let order = pick_card(&mut h, "Order");
+    let first = inspected(&h, 1).sources;
+    assert_eq!((first.total, first.more, first.sources.len()), (101, true, 100), "the first page of 101");
+    assert!(first.sources.iter().all(|s| s.id != own), "Sales's own on the next page");
+    assert!(painted(&h).contains(&"Sources · 101".to_string()));
+    to_the_end(&mut h);
+    assert!(!painted(&h).contains(&path), "not listed yet");
+    let more = rect_of(&h, &format!("{SOURCES}.more")).center();
+    click(&mut h, more);
+    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    to_the_end(&mut h);
+    assert!(painted_in_turn(&h, &["Local", &path]), "Sales's own listed under the first page");
+    assert_eq!(kind_of(&h, &format!("{SOURCE}.{own}")), "row");
+    let both = inspected(&h, 2).sources;
+    assert_eq!((both.total, both.more, both.sources.len()), (101, false, 101), "all of them");
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "nothing more");
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
+    h.run();
+    pick_card(&mut h, "Invoice");
+    pick_card(&mut h, "Order");
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+    assert_eq!(h.state().panels.sources, Some((order, 1)), "picked again while Properties was hidden: the first page");
+    to_the_end(&mut h);
+    assert!(ids(&h).contains(&format!("{SOURCES}.more")), "the rest to show again");
+}
+
+/// The sources Properties listed in the last frame, by their rows' automation ids.
+fn rows_listed(h: &Harness<'static, Shell>) -> usize {
+    ids(h).iter().filter(|id| id.starts_with(&format!("{SOURCE}.")) && !id.ends_with(".open")).count()
+}
+
+/// Has `receiving` merge `merged`.
+fn merge(h: &mut Harness<'static, Shell>, receiving: Uuid, merged: Uuid) {
+    let merge = json!({ "receiving_package": receiving.to_string(), "merged_package": merged.to_string(), "expected_revision": expected(h) });
+    made(h, "uml.package-merge.add", merge);
+}
+
+/// 399-D: a source merged two ways is one row and counted once. Sales merges A and B, each merging
+/// Base, and each holds an Order: Base's comes by A and by B, and the heading counts the four rows.
+#[test]
+fn a_source_merged_two_ways_is_one_row_counted_once() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let [a, b, base] = ["A", "B", "Base"].map(|name| {
+        let package = made(&mut h, "uml.package.add", json!({ "name": name }));
+        made(&mut h, "uml.class.add", json!({ "package": package.to_string(), "name": "Order" }));
+        package
+    });
+    for (receiving, merged) in [(a, base), (b, base), (sales, a), (sales, b)] {
+        merge(&mut h, receiving, merged);
+    }
+    h.run();
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let sources = inspected(&h, 1).sources;
+    let rows: Vec<_> = sources.sources.iter().map(|s| (s.id, s.origin.as_str())).collect();
+    let order = |package: &str| class_in(&h, package, "Order");
+    assert_eq!(rows, vec![(order("A"), "Merged"), (order("B"), "Merged"), (order("Base"), "Merged"), (order("Sales"), "Local")]);
+    assert_eq!((sources.total, sources.more), (4, false), "four sources");
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 4"]), "counted as listed");
+    assert_eq!(rows_listed(&h), 4);
+}
+
+/// 399-D: a source imported two ways is one row and counted once. Sales imports Finance and Hub,
+/// which imports Finance publicly: Money comes by both.
+#[test]
+fn a_source_imported_two_ways_is_one_row_counted_once() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let [finance, hub] = ["Finance", "Hub"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name })));
+    let money = made(&mut h, "uml.class.add", json!({ "package": finance.to_string(), "name": "Money" }));
+    for (importing, imported) in [(hub, finance), (sales, finance), (sales, hub)] {
+        let import = json!({
+            "importing_package": importing.to_string(),
+            "imported_package": imported.to_string(),
+            "visibility": "public",
+            "expected_revision": expected(&h),
+        });
+        made(&mut h, "uml.package-import.add", import);
+    }
+    h.run();
+    inspecting(&mut h);
+    pick_card(&mut h, "Money");
+    let sources = inspected(&h, 1).sources;
+    let rows: Vec<_> = sources.sources.iter().map(|s| (s.id, s.origin.as_str())).collect();
+    assert_eq!((rows, sources.total, sources.more), (vec![(money, "Imported")], 1, false), "one source");
+    assert!(painted_in_turn(&h, &["Money", "Effective result · Read only", "Sources · 1"]), "counted as listed");
+    assert_eq!(rows_listed(&h), 1);
+}
+
+/// 399-D (398-G): sources are paged by source, not by route. Sales merges A1 and B1, both merging
+/// M1, which merges A2 and B2, and so on to M7, which holds an Order: it comes by 128 ways, more
+/// than a page of routes holds, and is still one row, after which Sales's own follows on the same
+/// page, and nothing more.
+#[test]
+fn a_source_reached_more_ways_than_a_page_holds_is_one_row() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let mut top = sales;
+    for level in 1..=7 {
+        let [a, b, m] = ["A", "B", "M"].map(|name| made(&mut h, "uml.package.add", json!({ "name": format!("{name}{level}") })));
+        for (receiving, merged) in [(top, a), (top, b), (a, m), (b, m)] {
+            merge(&mut h, receiving, merged);
+        }
+        top = m;
+    }
+    made(&mut h, "uml.class.add", json!({ "package": top.to_string(), "name": "Order" }));
+    h.run();
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    let sources = inspected(&h, 1).sources;
+    let rows: Vec<_> = sources.sources.iter().map(|s| (s.id, s.origin.as_str())).collect();
+    let order = |package: &str| class_in(&h, package, "Order");
+    assert_eq!(rows, vec![(order("M7"), "Merged"), (order("Sales"), "Local")]);
+    assert_eq!((sources.total, sources.more), (2, false), "two sources, all on the first page");
+    assert!(painted(&h).contains(&"Sources · 2".to_string()));
+    to_the_end(&mut h);
+    assert_eq!(rows_listed(&h), 2);
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "nothing more");
+}
+
+/// 399-D: a result selected stays selected over a switch to another tab and back, though each
+/// tab's opening selects its diagram: Sales's Order picked on its Effective contents, then First's
+/// tab header clicked and Sales's, and Properties still shows Order's sources.
+#[test]
+fn a_result_selected_outlasts_a_switch_to_another_tab_and_back() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let (_, first, sales, sales_d) = first_and_sales(&mut h);
+    made(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Order" }));
+    for d in [first, sales_d] {
+        archforge_ui_egui::canvas::open(h.state_mut(), d);
+        h.run();
+    }
+    inspecting(&mut h);
+    let order = pick_card(&mut h, "Order");
+    let header = |h: &Harness<'static, Shell>, d: Uuid| rect_of(h, &format!("workspace.tabs.{d}")).center();
+    let at = header(&h, first);
+    click(&mut h, at);
+    assert_eq!((h.state().canvas.active, selection(&h)), (Some(first), vec![first]), "First's tab, its diagram selected");
+    let at = header(&h, sales_d);
+    click(&mut h, at);
+    h.run();
+    assert_eq!((h.state().canvas.active, selection(&h)), (Some(sales_d), vec![sales_d]), "Sales's tab, its diagram selected");
+    assert_eq!(scene(&h).1, Some(order), "the result still selected");
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 1"]), "and shown in Properties");
+}
+
+/// 399-D (FigCraft E9), in light and dark: in Properties at its narrowest a source's long path wraps
+/// onto lines of its own, whole, never cut short, beside the button that will open it.
+#[test]
+fn a_long_path_wraps_whole_in_a_narrow_panel() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        let long = "International fulfilment and returns coordination";
+        let package = made(&mut h, "uml.package.add", json!({ "name": long }));
+        made(&mut h, "uml.class.add", json!({ "package": package.to_string(), "name": "Order" }));
+        let merge = json!({ "receiving_package": sales.to_string(), "merged_package": package.to_string(), "expected_revision": expected(&h) });
+        made(&mut h, "uml.package-merge.add", merge);
+        h.state_mut().state.panel_width = 240.0;
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let (path, merged) = (format!("{}::{long}::Order", root_name(&h)), class_in(&h, long, "Order"));
+        let texts = text_boxes(&h);
+        let (_, at) = texts.iter().find(|(t, _)| *t == path).unwrap_or_else(|| panic!("{theme:?}: the whole path painted"));
+        let open = rect_of(&h, &format!("{SOURCE}.{merged}.open"));
+        assert!(at.height() > 3.0 * 12.0, "{theme:?}: on several lines: {at:?}");
+        assert!(rect_of(&h, SOURCES).contains_rect(*at) && at.right() < open.left(), "{theme:?}: within the list, beside the button: {at:?}");
+        assert!(!texts.iter().any(|(t, _)| t.contains(long) && t.contains('…')), "{theme:?}: never cut");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: the name whole");
+    }
+}
+
+/// 399-D, in light and dark: with no result selected in Effective contents, Properties offers
+/// nothing of the authored diagram to edit, with nothing selected or with the tab's own diagram
+/// selected, as Diagrams selects it; it says how to see a result's sources. A result picked takes
+/// the place of what was selected; a source revealed from Models takes the result's, and shows and
+/// edits as anywhere (399-B).
+#[test]
+fn with_no_result_selected_properties_offers_nothing_to_edit() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, _) = sales_open(theme);
+        let order = class_in(&h, "Sales", "Order");
+        inspecting(&mut h);
+        let hint = "Select a result to see its sources.".to_string();
+        assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: nothing selected");
+        select(&mut h, &[sales_d]);
+        assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the tab's diagram selected");
+        let key = pick_card(&mut h, "Order");
+        assert_eq!(selection(&h), Vec::new(), "{theme:?}: the result in the diagram's place");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 1"]), "{theme:?}");
+        select(&mut h, &[order]);
+        h.run();
+        assert_eq!(scene(&h).1, None, "{theme:?}: the source revealed in the result's place");
+        assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "{theme:?}: Order's own Properties");
+        pick_card(&mut h, "Order");
+        assert_eq!((selection(&h), scene(&h).1), (Vec::new(), Some(key)), "{theme:?}: the result back");
+        assert_eq!(properties_fields(&h), Vec::<String>::new(), "{theme:?}");
+    }
+}
+
+/// 399-D: while the tab updates nothing is selected, so Properties shows nothing of the result
+/// selected before: Order's sources give way to how to see a result's sources, with nothing to
+/// edit. Once the next result is published, a click lists them again.
+#[test]
+fn properties_shows_no_result_while_the_tab_updates() {
+    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
+    inspecting(&mut h);
+    pick_card(&mut h, "Order");
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "Order's sources");
+    // From here UML's own resolver, held until told to answer.
+    let held = Arc::new(AtomicU8::new(1));
+    let told = Arc::clone(&held);
+    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+        let started = std::time::Instant::now();
+        while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+            std::thread::yield_now();
+        }
+        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+    });
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    h.run();
+    assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "updating over the last scene, {:?}", reading(&h));
+    let hint = "Select a result to see its sources.".to_string();
+    assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "the hint, nothing to edit");
+    assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "no sources: {:?}", painted(&h));
+    assert!(!ids(&h).contains(&SOURCES.to_string()), "no list of them");
+    held.store(0, Ordering::SeqCst);
+    answered(&mut h);
+    pick_card(&mut h, "Order");
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "listed again");
+    assert!(ids(&h).contains(&SOURCES.to_string()), "under their list");
+}
+
+/// 399-D: over repaints with nothing changed, Properties keeps what it read of the result it lists
+/// instead of reading it again: the published scene stays the one scene while it stands. Another
+/// page reads it again.
+#[test]
+fn properties_keeps_what_it_read_of_a_result_over_repaints() {
+    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
+    inspecting(&mut h);
+    let order = pick_card(&mut h, "Order");
+    let read = |h: &Harness<'static, Shell>| h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("a result read");
+    let first = read(&h);
+    for _ in 0..10 {
+        h.step();
+    }
+    h.run();
+    assert!(Arc::ptr_eq(&first, &read(&h)), "repaints read nothing");
+    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "still listed");
+    h.state_mut().panels.sources = Some((order, 2));
+    h.run();
+    assert!(!Arc::ptr_eq(&first, &read(&h)), "another page reads it again");
+}
+
+/// 399-D: a result the keyboard picks lists its first page, as a click does, even while Properties
+/// is hidden. Order, reached by Tab and the arrows, lists two pages; with Skills shown, an arrow to
+/// the next result and one back pick Order again, and Properties lists its first page.
+#[test]
+fn a_result_the_keyboard_picks_lists_its_first_page() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    merge_orders(&mut h, sales, 1..=100);
+    inspecting(&mut h);
+    tab_into_the_scene(&mut h, ThemeKind::Light);
+    let order = card_key(&h, "Order").0;
+    let results = results_in_turn(&h);
+    let at = results.iter().position(|(k, _)| *k == order).expect("Order among the results");
+    let [there, back] = if at == 0 { [egui::Key::ArrowRight, egui::Key::ArrowLeft] } else { [egui::Key::ArrowLeft, egui::Key::ArrowRight] };
+    for _ in 0..results.len() {
+        if selected(&h).as_ref() == Some(&order) {
+            break;
+        }
+        key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    }
+    assert_eq!(selected(&h), Some(order.clone()), "Order reached");
+    h.state_mut().panels.sources = Some((order.clone(), 2));
+    h.run();
+    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
+    h.run();
+    key(&mut h, there, egui::Modifiers::NONE);
+    assert_ne!(selected(&h), Some(order.clone()), "another result picked");
+    key(&mut h, back, egui::Modifiers::NONE);
+    assert_eq!(selected(&h), Some(order.clone()), "Order picked again");
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+    assert_eq!(h.state().panels.sources, Some((order, 1)), "its first page");
+}
+
+/// 399-D: with the keyboard's focus on a result, an element an agent selects takes the result's
+/// place and keeps it: the focus leaves the result, which is not picked again, and Properties
+/// shows the element.
+#[test]
+fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
+    let (mut h, _, _, _) = sales_open(ThemeKind::Light);
+    inspecting(&mut h);
+    tab_into_the_scene(&mut h, ThemeKind::Light);
+    let order = class_in(&h, "Sales", "Order");
+    select(&mut h, &[order]);
+    for _ in 0..3 {
+        h.run();
+    }
+    assert_eq!((selected(&h), selection(&h)), (None, vec![order]), "the element in the result's place");
+    assert!(stops_said(&h).iter().all(|s| !s.2), "no result keeps the focus");
+    assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "the element's Properties");
+}
+
+/// 399-D: a result shown generically shows its metatype and its sources. Sales's Order depends on
+/// Ledger, in a package Sales neither owns nor imports: the dependency, Sales's, is a generic card,
+/// and Properties says it is a Dependency, read only, from Sales by its path, its card's path row
+/// no contribution.
+#[test]
+fn a_generic_result_shows_its_metatype_and_its_sources() {
+    let (mut h, _, _, _) = sales_open(ThemeKind::Light);
+    let order = class_in(&h, "Sales", "Order");
+    let elsewhere = made(&mut h, "uml.package.add", json!({ "name": "Elsewhere" }));
+    let ledger = made(&mut h, "uml.class.add", json!({ "package": elsewhere.to_string(), "name": "Ledger" }));
+    let uses = made(&mut h, "uml.dependency.add", json!({ "client": order.to_string(), "supplier": ledger.to_string(), "name": "uses" }));
+    inspecting(&mut h);
+    pick_card(&mut h, "uses");
+    let path = format!("{}::Sales::uses", root_name(&h));
+    let generic = Inspection {
+        name: "uses".into(),
+        kind: "Dependency · Effective result · Read only".into(),
+        sources: Sources { total: 1, more: false, sources: vec![source(uses, "Local", &path, &[])] },
+    };
+    assert_eq!(inspected(&h, 1), generic);
+    assert!(painted_in_turn(&h, &["uses", "Dependency · Effective result · Read only", "Sources · 1", "Local", &path]), "{:?}", painted(&h));
 }

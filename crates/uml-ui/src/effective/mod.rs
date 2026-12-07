@@ -7,7 +7,8 @@
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
 //! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
 //! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
-//! draws and why a request gave none (399-E1).
+//! draws and why a request gave none (399-E1), and what Properties shows of the one selected: its
+//! sources, each with what it contributes (399-D).
 
 pub mod agent;
 pub mod cache;
@@ -16,13 +17,19 @@ pub mod worker;
 
 use std::sync::Arc;
 
+use archforge_diagram::figure::Row;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
-use archforge_shell_api::effective::{Arranged, Drawing, EffectiveContents, Failed, Key, Reading, ResultCard, ResultLine};
-use archforge_shell_api::i18n::{tr, tr_ctx};
+use archforge_shell_api::effective::{
+    Arranged, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
+};
+use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
+use archforge_uml::effective::pages::{self, ResultCursor, SourceRoute};
+use archforge_uml::effective::render::{Shown, has_kind};
 use archforge_uml::effective::scene::Scene;
-use archforge_uml::effective::{Inspected, Origins, ResolveError, ResultContext};
-use archforge_uml::limits::{Limits, Resource, Stopped};
+use archforge_uml::effective::{Inspected, LocalKey, Origins, ResolveError, ResultContext, RouteKind, SourceRef};
+use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
+use archforge_uml::pages::PAGE_MAX;
 
 use crate::uml_state::{uml, uml_mut};
 use cache::Published;
@@ -158,6 +165,92 @@ impl Arranged for Published {
         let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
         lines.filter_map(|((line, map), ends)| Some(ResultLine { key: Key::new(Arc::clone(&map.key.local)), line, ends: (*ends)?.into() })).collect()
     }
+
+    /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
+    /// the names of its line's cards, "Effective result · Read only", after its metatype when its
+    /// card is generic, and its first `pages` hundreds of sources (`PAGE_MAX` each) of the
+    /// `LocalKey::sources` it counts. 398-G's pages of routes are read, each the most it holds, by
+    /// the cursor the page before gives, until a source past those begins or none follows; a
+    /// source's routes are consecutive there and make one row, by where they come from, its path as
+    /// resolved and the card's rows it gives the result, each without the visibility written
+    /// before it; none for a line's.
+    fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection> {
+        let Scene::Arranged(scene) = &self.scene else { return None };
+        let local = key.of::<LocalKey>()?;
+        let rendered = &scene.rendered;
+        let (name, kind, rows) = match rendered.map.cards.iter().position(|m| *m.card.key.local == *local) {
+            Some(at) => {
+                let (card, map) = (rendered.cards.get(at)?, rendered.map.cards.get(at)?);
+                let kind = match has_kind(local) {
+                    true => tr("Effective result · Read only"),
+                    false => fmt(&tr("{metatype} · Effective result · Read only"), &[("metatype", &archforge_shell_api::canvas::say(&card.eyebrow))]),
+                };
+                // A generic card's path is its first row, the card's own.
+                let rows = card.compartments.iter().flatten().zip(map.rows.iter().flatten());
+                (card.name.clone(), kind, rows.filter(|(_, shown)| *shown.key.local != *local).collect())
+            }
+            None => {
+                let at = rendered.map.lines.iter().position(|m| *m.key.local == *local)?;
+                let (from, to) = scene.ends.get(at).copied().flatten()?;
+                let name = |end: usize| rendered.cards.get(end).map(|c| c.name.as_str());
+                let name = archforge_shell_api::notation_ui::ends_label(name(from)?, name(to)?);
+                (name, tr("Effective result · Read only"), Vec::new())
+            }
+        };
+        let wanted = pages.max(1).saturating_mul(PAGE_MAX);
+        let (mut sources, mut cursor): (Vec<(Origins, Vec<&SourceRef>)>, _) = (Vec::new(), None);
+        loop {
+            let page = pages::sources(&self.result, OWN_PAGES, local, cursor.as_deref(), PAGE_MAX, &mut Budget::new()).ok()?;
+            let read = !page.entries.is_empty();
+            for SourceRoute { source, route } in page.entries {
+                let by = |kind: RouteKind| route.iter().any(|r| self.result.provenance.routes.iter().any(|e| e.relationship == *r && e.kind == kind));
+                let origins = Origins { local: route.is_empty(), imported: by(RouteKind::Import), merged: by(RouteKind::Merge) };
+                match sources.last_mut() {
+                    Some((was, refs)) if refs.first().is_some_and(|r| r.source == source.source) => {
+                        *was = Origins {
+                            local: was.local || origins.local,
+                            imported: was.imported || origins.imported,
+                            merged: was.merged || origins.merged,
+                        };
+                        refs.push(source);
+                    }
+                    _ => sources.push((origins, vec![source])),
+                }
+            }
+            cursor = page.next.as_ref().map(ResultCursor::word);
+            // A page a cap cut short with no route found would be read again at the same cut.
+            if cursor.is_none() || !read || sources.len() > wanted {
+                break;
+            }
+        }
+        let more = sources.len() > wanted;
+        sources.truncate(wanted);
+        // A row is a source's when it is by the package and the way in of one of the source's own.
+        let gives =
+            |refs: &[&SourceRef], shown: &Shown| shown.sources.iter().any(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route)));
+        let sources = sources.into_iter().filter_map(|(origins, refs)| {
+            let first = refs.first()?;
+            let contributions = rows.iter().filter(|(_, shown)| gives(&refs, shown)).map(|(row, _)| contributed(row)).collect();
+            Some(Source { id: first.source, origin: origin_words(origins).unwrap_or_default(), path: first.path.to_string(), contributions })
+        });
+        let sources = Sources { total: local.sources().len(), more, sources: sources.collect() };
+        Some(Inspection { name, kind, sources })
+    }
+}
+
+/// The request the pages of sources Properties lists are bound to: their cursors are made and read
+/// here and handed to no one, so they are bound to no request of an agent's.
+const OWN_PAGES: u64 = 0;
+
+/// A card's row as Properties lists it under the source it comes from (FigCraft E2,
+/// "placedAt : Date"): without the visibility the card writes before it.
+fn contributed(row: &Row) -> String {
+    (0..4)
+        .filter_map(archforge_uml::VisibilityKind::from_index)
+        .map(archforge_uml::figures::visibility_mark)
+        .find_map(|mark| row.text.strip_prefix(mark)?.strip_prefix(' '))
+        .unwrap_or(&row.text)
+        .to_string()
 }
 
 /// The words that say where a result of `origins` comes from, in the language shown (FigCraft E2's

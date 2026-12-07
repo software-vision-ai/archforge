@@ -15,10 +15,14 @@
 //! A click with Select picks the card or line under it, or nothing on neither; Tab and the arrows
 //! bring each card and line in view into focus in turn, named for a screen reader, the arrows
 //! staying among them, and the one in focus is picked. What is picked is the tab's effective
-//! selection, a result's key, kept apart from the authored selection, which it never touches, and
-//! only ever in the scene published: the last scene drawn while a newer request updates is neither
-//! picked in nor offered to the keyboard or a screen reader. It is gone on leaving, while the tab
-//! updates, after a failure, and once another result is published.
+//! selection, a result's key, kept apart from the authored selection set aside, which it never
+//! touches, and only ever in the scene published: the last scene drawn while a newer request
+//! updates is neither picked in nor offered to the keyboard or a screen reader. It is gone on
+//! leaving, while the tab updates, after a failure, and once another result is published.
+//! Properties shows one or the other (399-D): a result picked clears the authored selection, and
+//! anything but the tab's own diagram selected since, from Models or an agent, goes in its place,
+//! taking the keyboard's focus off the result; the diagram a tab's opening or a switch back to it
+//! selects keeps it.
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
@@ -270,14 +274,38 @@ fn pick(
     if focused.is_some() && editing {
         refused(shell);
     }
+    let authored = shell.session.as_ref().is_some_and(|s| !s.view().selection.is_empty());
+    let instead = selected_instead(shell, tab);
     let published = shell.canvas.effective.get_mut(&tab).map(|v| &mut v.showing);
-    if let (Some(picked), Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(_), selected, .. }, .. })) =
-        (picked, published)
-        && *selected != picked
-    {
+    let Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(_), selected, .. }, .. }) = published else { return };
+    let picked = match picked.filter(|picked| selected != picked) {
+        Some(picked) => Some(picked),
+        // What is selected since takes the result's place, and the keyboard's focus leaves the
+        // result, which would pick it again on the next frame.
+        None if instead && selected.is_some() => {
+            if let Some(at) = focused {
+                ui.memory_mut(|m| m.surrender_focus(stops[at].0));
+            }
+            Some(None)
+        }
+        None => None,
+    };
+    if let Some(picked) = picked {
+        let taken = picked.is_some();
         *selected = picked;
+        shell.panels.sources = None;
         ui.ctx().request_repaint();
+        if taken && authored {
+            crate::editing::select(shell, Vec::new());
+        }
     }
+}
+
+/// Whether the authored selection holds anything but the tab `tab`'s own diagram, which a tab's
+/// opening and a switch back to it select: what Properties then shows in place of a result (399-D).
+pub(crate) fn selected_instead(shell: &Shell, tab: Uuid) -> bool {
+    let Some(session) = shell.session.as_ref() else { return false };
+    session.view().selection.iter().any(|o| session.doc().uuid(*o).ok() != Some(tab))
 }
 
 /// What a screen reader says for a scene's card `c`: its kind and its name, then where its result

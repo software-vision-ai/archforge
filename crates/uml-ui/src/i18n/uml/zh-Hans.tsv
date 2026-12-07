@@ -137,6 +137,8 @@ str	origin	Local + Imported	本地 + 导入
 str	origin	Local + Merged	本地 + 合并
 str	origin	Imported + Merged	导入 + 合并
 str	origin	Local + Imported + Merged	本地 + 导入 + 合并
+str		Effective result · Read only	有效结果 · 只读
+str		{metatype} · Effective result · Read only	{metatype} · 有效结果 · 只读
 str		«primitive»	«primitive»
 str		Classifier	分类器
 str		Class	类
