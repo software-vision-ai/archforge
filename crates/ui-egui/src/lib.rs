@@ -29,6 +29,7 @@ pub mod diagram_delete;
 pub mod diagrams;
 mod edit_menu;
 pub mod editing;
+mod effective_open;
 mod effective_sources;
 mod effective_view;
 pub mod explorer;

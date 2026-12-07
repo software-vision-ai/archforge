@@ -8,7 +8,8 @@
 //! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
 //! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
 //! draws and why a request gave none (399-E1), and what Properties shows of the one selected: its
-//! sources, each with what it contributes (399-D).
+//! sources, each with what it contributes (399-D), and where each shows in the live model as Open
+//! editable source is taken on it (399-H).
 
 pub mod agent;
 pub mod cache;
@@ -24,6 +25,9 @@ use archforge_shell_api::effective::{
     Arranged, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
 };
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
+use archforge_shell_api::notation_ui::NotationUi;
+use archforge_shell_api::source_destination::SourceAt;
+use archforge_uml::defaults::DefaultDiagram;
 use archforge_uml::effective::pages::{self, ResultCursor, SourceRoute};
 use archforge_uml::effective::render::{Shown, has_kind};
 use archforge_uml::effective::scene::Scene;
@@ -235,6 +239,34 @@ impl Arranged for Published {
         });
         let sources = Sources { total: local.sources().len(), more, sources: sources.collect() };
         Some(Inspection { name, kind, sources })
+    }
+
+    /// Where `source` shows now (399-H): the diagrams with a card of it, or of the classifier it
+    /// is a member of, as the search brings it into view, or a line of it, each once in the order
+    /// the model holds them; the default diagram of the first package above it, as its binding
+    /// names it; and whether the project shows the model and revision this result read ([`shown`]).
+    fn source_at(&self, cx: &CtxRef<'_>, source: Uuid) -> SourceAt {
+        let read = &self.result.header.context;
+        let current = shown(cx).is_some_and(|(project, inspected)| project == read.project && inspected == read.inspected);
+        let store = cx.session.as_ref().map(|s| s.doc());
+        let Some((store, o)) = store.and_then(|store| Some((store, store.by_uuid(source).filter(|o| store.is_alive(*o))?))) else {
+            return SourceAt { current, ..SourceAt::default() };
+        };
+        let card = NotationUi::shown(&crate::uml_ui::UmlUi, store, o).unwrap_or(o);
+        let figures = archforge_diagram::views_of(store, card).2.into_iter().chain(archforge_diagram::views_of(store, o).1);
+        let mut appearances = Vec::new();
+        for d in figures.filter(|f| store.is_alive(*f)).filter_map(|f| store.uuid(archforge_diagram::diagram_of(store, f)?).ok()) {
+            if !appearances.contains(&d) {
+                appearances.push(d);
+            }
+        }
+        let up = |o: &Obj| store.container(*o).ok().flatten().map(|(holder, _)| holder);
+        let package = std::iter::successors(up(&o), up).find(|p| store.class_of(*p).ok() == Some(archforge_uml::PACKAGE));
+        let default = match package.map(|p| archforge_uml::defaults::resolve(store, p)) {
+            Some(Ok(DefaultDiagram::Bound(d))) => store.uuid(d).ok(),
+            _ => None,
+        };
+        SourceAt { current, default, appearances }
     }
 }
 

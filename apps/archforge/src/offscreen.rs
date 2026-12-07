@@ -129,6 +129,14 @@ screens! {
     /// Properties lists its sources, Sales's own Order and Shared's merged one, each with what it
     /// gives the result (399-D, FigCraft E2).
     "workspace-effective-sources" => WorkspaceEffectiveSources,
+    /// The same with Shared's Order on Shared's own diagram, after Open editable source on it:
+    /// Shared's diagram in a tab of its own, Order selected, Return to Effective contents named for
+    /// Sales and the sentence that Sales's tab still shows them (399-H, FigCraft E7).
+    "workspace-effective-source-opened" => WorkspaceEffectiveSourceOpened,
+    /// The sources screen after Open editable source on Sales's own Order, which only Sales's
+    /// diagram shows: Order selected in Models and Properties, and Leave Effective contents offered
+    /// under the band (399-H, Decision 23).
+    "workspace-effective-source-leave" => WorkspaceEffectiveSourceLeave,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -547,11 +555,18 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
-    if matches!(screen, Screen::WorkspaceEffective | Screen::WorkspaceEffectiveSources) {
+    let sources = [Screen::WorkspaceEffectiveSources, Screen::WorkspaceEffectiveSourceOpened, Screen::WorkspaceEffectiveSourceLeave];
+    if screen == Screen::WorkspaceEffective || sources.contains(&screen) {
         effective_drawn(&mut harness)?;
     }
-    if screen == Screen::WorkspaceEffectiveSources {
+    if sources.contains(&screen) {
         effective_selected(&mut harness, "Order")?;
+    }
+    if screen == Screen::WorkspaceEffectiveSourceOpened {
+        source_opened(&mut harness, "Shared")?;
+    }
+    if screen == Screen::WorkspaceEffectiveSourceLeave {
+        source_opened(&mut harness, "Sales")?;
     }
     // The review opened once Properties shows the relationship, as Change kind opens it, the kind
     // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
@@ -946,11 +961,12 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             shell.panels.menu = Some(menus::PACKAGE_DEFAULT);
         }
     }
-    if matches!(screen, Screen::WorkspaceEffective | Screen::WorkspaceEffectiveSources) {
+    let effective = [Screen::WorkspaceEffectiveSources, Screen::WorkspaceEffectiveSourceOpened, Screen::WorkspaceEffectiveSourceLeave];
+    if screen == Screen::WorkspaceEffective || effective.contains(&screen) {
         testing::adopt_project(&mut shell);
         sample_packages(&mut shell, true)?;
-        if screen == Screen::WorkspaceEffectiveSources {
-            sample_merged_order(&mut shell)?;
+        if screen != Screen::WorkspaceEffective {
+            sample_merged_order(&mut shell, screen == Screen::WorkspaceEffectiveSourceOpened)?;
         }
         sample_effective(&mut shell)?;
     }
@@ -2290,8 +2306,9 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
 }
 
 /// Sales, its own diagram open, merging Shared, a package under the root whose Order has currency:
-/// Sales's Order and Shared's are one result (399-D).
-fn sample_merged_order(shell: &mut Shell) -> Result<(), String> {
+/// Sales's Order and Shared's are one result (399-D). With `placed`, Shared has its own diagram,
+/// its default, with its Order on it (399-H).
+fn sample_merged_order(shell: &mut Shell, placed: bool) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
     let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
@@ -2304,6 +2321,11 @@ fn sample_merged_order(shell: &mut Shell) -> Result<(), String> {
     let shared = run(session, "uml.package.add", json!({ "name": "Shared" }))?;
     let order = run(session, "uml.class.add", json!({ "package": shared, "name": "Order" }))?;
     run(session, "uml.attribute.add", json!({ "class": order, "name": "currency", "type": "String" }))?;
+    if placed {
+        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shared, "name": "Shared" });
+        let d = run(session, "diagram.add", p)?;
+        run(session, "diagram.place", json!({ "diagram": d, "element": order, "x": 120, "y": 120, "width": 220, "height": 120 }))?;
+    }
     let at = session.token();
     let expected = json!({ "history": at.history, "revision": at.revision });
     run(
@@ -2329,6 +2351,23 @@ fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name:
     *selected = Some(key);
     testing::run(shell, "view.select", serde_json::json!({ "ids": [] }))?;
     harness.run();
+    Ok(())
+}
+
+/// Presses Open editable source on the Order of the package named `package`, a source of the result
+/// selected (399-H), and draws the frames that show where it went.
+fn source_opened(harness: &mut egui_kittest::Harness<'static, Shell>, package: &str) -> Result<(), String> {
+    let store = harness.state().session.as_ref().ok_or("the sample needs a session")?.doc();
+    let held = |o: &archforge_mof::Obj, package: &str| {
+        let holder = store.container(*o).ok().flatten().map(|(holder, _)| holder);
+        holder.is_some_and(|h| archforge_core::name_of(store, h) == package)
+    };
+    let class = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(store, *o) == "Order";
+    let order = store.alive().find(|o| class(o) && held(o, package)).and_then(|o| store.uuid(o).ok()).ok_or("the sample needs the Order")?;
+    versions::click(harness, &format!("workspace.canvas.effective.source.{order}.open"))?;
+    for _ in 0..3 {
+        harness.run();
+    }
     Ok(())
 }
 

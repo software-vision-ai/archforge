@@ -388,7 +388,7 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
 /// Leaves Effective contents on `tab`, diagram `d`'s: the effective pan and zoom are kept for the
 /// next entry once a scene was fitted into view, the authored pan and zoom come back, and of the
 /// selection set aside what the model still has ([`release`] for the request). The scene goes.
-fn leave(shell: &mut Shell, tab: Uuid, d: Obj) {
+pub(crate) fn leave(shell: &mut Shell, tab: Uuid, d: Obj) {
     let shown = (shell.canvas.pan, shell.canvas.zoom);
     let Some(view) = shell.canvas.effective.get_mut(&tab) else { return };
     let Showing::Effective { context, request, authored, fit, .. } = view.showing.clone() else { return };

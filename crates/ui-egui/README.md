@@ -92,13 +92,27 @@ apart from the authored selection set aside, which it never touches; Properties 
 selected since, from Models or an agent, drops the result and the keyboard's focus on it, while the diagram a tab's opening or a
 switch back to it selects keeps it; the result selected shows in Properties read only, its name,
 what it is and its sources as the notation answers them from the published result
-(`Arranged::inspect`), each its origin, its path wrapped whole beside the button that will open it
-(off until 399-H) and what it contributes, listed under `workspace.canvas.effective.sources` with
+(`Arranged::inspect`), each its origin, its path wrapped whole beside Open editable source and what
+it contributes, listed under `workspace.canvas.effective.sources` with
 each source at `workspace.canvas.effective.source.<id>` and its `.open`, under their count, a page of
 the notation's at a time with Show more (`panels::State::sources`, back to the first page whenever
 another result is picked), read from the scene once for the result, its pages and the language and
 not again on a frame that changes none of them (`panels::State::inspected`), still paged while a version shows; with no
-result selected, nothing of the authored diagram, only how to see a result's sources; entering is refused
+result selected, nothing of the authored diagram, only how to see a result's sources; Open editable
+source (`effective_open`, 399-H) goes where `source_destination` says, from the tabs by recency and
+what the notation reads of the source in the live model (`Arranged::source_at`), the tab it is
+pressed on keeping the result: a tab focused, back on its authored diagram first when it shows
+Effective contents itself, or the diagram opened in a tab of its own, the source selected there and
+its card brought to the centre; with no diagram, the source selected in Models and Properties, both
+shown, and the canvas saying why, and, when only the tab's own diagram shows it, Leave Effective
+contents offered under the band (`workspace.canvas.effective.leave`); until 399-I's chooser, a source
+several diagrams show is shown in Models and Properties the same way; a result read in another
+revision goes nowhere and the tab asks again. A tab a source went to keeps the way back
+(`canvas::State::returns`) while the tab it came from shows Effective contents: Return to
+Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the toggle,
+and the sentence under the path that it remains open (`workspace.canvas.effective.retained`, FigCraft
+E7); it and the tab's header show the result at the pan and zoom it was left with, and none of it
+makes an undo step; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
