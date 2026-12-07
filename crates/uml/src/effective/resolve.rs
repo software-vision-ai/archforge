@@ -58,7 +58,8 @@
 //! Every display path is read from the store the result is resolved over, the snapshot, never from
 //! another revision: the package's own, the names of the namespaces above it and its own joined by
 //! `::`, each unnamed one by its UUID; a record's, the path of what really owns it, an imported
-//! element's its own owner's, not the receiving package's; a source's, its own.
+//! element's its own owner's, not the receiving package's; a source's, its own; and those of each
+//! source and type an unresolved type names, so its alternatives read as the result does.
 //!
 //! The walk is an iterative worklist, breadth first, each holder's elements in UUID order, so the
 //! result is the same in whatever order the model stores them. An element entered past the depth
@@ -248,6 +249,7 @@ pub fn resolve_over(read: &mut Reader<'_, '_, '_>, ctx: &ResultContext, limits: 
         relationships: Vec::new(),
         provenance: Provenance::default(),
         findings: Vec::new(),
+        unresolved_paths: Vec::new(),
     };
     let (work, merges) = (VecDeque::new(), Vec::new());
     let (of_package, edges, carriers, records) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -273,9 +275,27 @@ pub fn resolve_over(read: &mut Reader<'_, '_, '_>, ctx: &ResultContext, limits: 
     let held = build.merges.iter().enumerate().filter(|&(m, merges)| !merges.done.is_empty() || (related && Some(m) == own));
     let held = held.map(|(_, merges)| &merges.checked);
     held.clone().try_for_each(Checked::dangling)?;
+    build.result.unresolved_paths = unresolved_paths(read, &build.result)?;
     conclude(&mut build.result, held, read)?;
     within_caps(&build.result, limits)?;
     Ok(build.result)
+}
+
+/// Where each element the unresolved types of `result` name reads, by its UUID: each source by
+/// the display path of the classifier that owns it, each type by its own, read once each and
+/// sorted by UUID ([`EffectiveResult::alternatives`]); one the store does not hold has none.
+fn unresolved_paths(read: &mut Reader<'_, '_, '_>, result: &EffectiveResult) -> Result<Vec<(Uuid, Box<str>)>, ResolveError> {
+    let records = result.elements.iter().chain(&result.members);
+    let each = records.filter_map(|r| if let Some(ResultType::Unresolved(each)) = &r.ty { Some(each) } else { None });
+    let named: BTreeMap<Uuid, bool> =
+        each.flat_map(|each| each.iter().flat_map(|&(source, ty)| [Some((source, true)), ty.map(|t| (t, false))])).flatten().collect();
+    let mut paths = Vec::with_capacity(named.len());
+    for (uuid, source) in named {
+        let Some(element) = read.by_uuid(uuid)? else { continue };
+        let owner = if source { read.container(element)?.map(|(owner, _)| owner) } else { None };
+        paths.push((uuid, package_path(read, owner.unwrap_or(element))?));
+    }
+    Ok(paths)
 }
 
 /// Refuses `result` when its records, edges or accounted bytes pass their caps in `limits`, each

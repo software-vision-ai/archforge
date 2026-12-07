@@ -4,20 +4,25 @@
 //! each card's origin, and a card or a line is selected by the pointer or the keyboard apart from
 //! the authored selection (399-C2). Under the band the canvas says how the request stands when it
 //! draws no current result (399-E1): updating, an empty package, a scene past the canvas's limits,
-//! or no result, with Try again only where asking again may finish. Properties shows the result
-//! selected, with where it comes from and each source's contribution as the published result has
-//! them, a page at a time, and nothing of the authored diagram to edit while none is selected
-//! (399-D). Open editable source goes to a diagram that shows the source, or shows it in Models and
-//! Properties, and Return to Effective contents comes back to the result as it was left (399-H). A
-//! change of the project's revision while they show updates them to the revision shown, the
-//! selection and the keyboard's focus following a result that outlasts it, and a result that comes
-//! too late shows nowhere (399-F).
+//! or no result, with Try again only where asking again may finish; a model invalid as stored and
+//! an import cycle without one stable answer each in their own words (399-E2). The band says how
+//! far the result is verified and lists each type no rule gives, whatever is selected (399-E2).
+//! Properties shows the result selected, with where it comes from and each source's contribution as
+//! the published result has them, a page at a time, and nothing of the authored diagram to edit
+//! while none is selected (399-D), and under a row no rule gives a type what each source alone
+//! gives it (399-E2). Open editable source goes to a diagram that shows the source, or shows it in
+//! Models and Properties, and Return to Effective contents comes back to the result as it was left
+//! (399-H). A change of the project's revision while they show updates them to the revision shown,
+//! the selection and the keyboard's focus following a result that outlasts it, and the alternatives
+//! Properties shows with it, and a result that comes too late shows nowhere (399-F).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::{Arranged, Drawing, Failed, Fit, Inspection, Key, Showing, Source, Sources, Standing};
+use archforge_shell_api::effective::{
+    Arranged, Checks, Contribution, Drawing, Failed, Fit, Inspection, Key, Showing, Source, Sources, Standing, Verification,
+};
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{Inspected, ResolveError};
 use archforge_uml::limits::{LimitReached, Resource, Stopped};
@@ -35,6 +40,10 @@ const EMPTY: &str = "workspace.canvas.effective.empty";
 const REFRESHING: &str = "workspace.canvas.effective.refreshing";
 const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
 const RETRY: &str = "workspace.canvas.effective.retry";
+const VERIFICATION: &str = "workspace.canvas.effective.verification";
+/// What a model the resolver refuses says (399-E1), which neither an invalid model nor an
+/// unsettled resolution says.
+const UNRESOLVABLE: &str = "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.";
 /// What the canvas says while a request updates (design E4).
 const UPDATING: [&str; 2] = ["Refreshing effective contents…", "Updating the whole package. You can continue navigating or leave this view."];
 /// What it says after a failure that asking again may finish (design E6).
@@ -813,7 +822,7 @@ fn each_failure_says_what_asking_again_can_do() {
         (
             Failure::Resolve(ResolveError::NoPackage(Uuid::v7(0, [0; 10]))),
             "Effective contents unavailable".to_string(),
-            "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.".to_string(),
+            UNRESOLVABLE.to_string(),
             false,
         ),
     ];
@@ -902,7 +911,8 @@ fn a_scene_past_the_canvas_limits_gives_its_counts_and_keeps_the_members_pageabl
 /// shows it as current: only its path stays in the band, and the canvas says the request stopped,
 /// with Try again. Try again asks once for the package as the project shows it now and says it is
 /// updating, without Try again, so pressing again starts no other request; once it answers, the
-/// new result shows.
+/// new result shows. Nor do its findings (399-E2): the band says they are unavailable after the
+/// failure and pending while updating, and the new result's own once it answers.
 #[test]
 fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
     const REAL: u8 = 0;
@@ -925,8 +935,13 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         });
         toggle(&mut h);
         let path = band_path(&answered(&mut h)).to_string();
-        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "{theme:?}: published, {:?}", reading(&h));
+        assert!(
+            matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), verification, .. } if verification == checked()),
+            "{theme:?}: published, {:?}",
+            reading(&h)
+        );
         assert!(said(&h).is_empty(), "{theme:?}: the scene says nothing");
+        verified_said(&h, "No unresolved checks");
         // A change made on the authored diagram, so entering again resolves anew; it fails.
         toggle(&mut h);
         let invoice = named(&h, archforge_uml::CLASS, "Invoice");
@@ -938,6 +953,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         assert_eq!(band_path(&texts), path, "{theme:?}: only the path stays");
         assert!(STOPPED.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
         assert_eq!(said(&h), vec![UNAVAILABLE, RETRY], "{theme:?}: Try again offered");
+        verified_said(&h, "Update failed · Findings unavailable");
         let before = uml_of(h.state()).effective.pending();
         assert_eq!(before, None, "{theme:?}: nothing pending");
         mode.store(HOLD, Ordering::SeqCst);
@@ -949,6 +965,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         assert!(UPDATING.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
         assert_eq!(band_path(&texts), path, "{theme:?}: the path still");
         assert_eq!(said(&h), vec![REFRESHING], "{theme:?}: no Try again while updating");
+        verified_said(&h, "Refreshing · Findings pending");
         click(&mut h, at);
         click(&mut h, at);
         assert_eq!(uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
@@ -957,16 +974,297 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         assert!(counts.queued + counts.running <= 1, "{theme:?}: one job at most: {counts:?}");
         mode.store(REAL, Ordering::SeqCst);
         let texts = answered(&mut h);
-        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "{theme:?}: the new result, {:?}", reading(&h));
+        assert!(
+            matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), verification, .. } if verification == checked()),
+            "{theme:?}: the new result, {:?}",
+            reading(&h)
+        );
         assert_eq!(band_path(&texts), path, "{theme:?}: its path");
         assert!(said(&h).is_empty(), "{theme:?}: nothing said over the scene");
+        verified_said(&h, "No unresolved checks");
+    }
+}
+
+/// A result checked and finding nothing, nothing left unsettled.
+fn checked() -> Verification {
+    Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 }
+}
+
+/// The words the band reads out for how far the result is verified, recorded as [`VERIFICATION`].
+fn verified_said(h: &Harness<'static, Shell>, words: &str) {
+    read_out(h, words, VERIFICATION);
+}
+
+/// A project opened from rows whose stored merges close a cycle, as `merge_projects` in the models'
+/// tests stores one: Sales and Shared each hold Order and merge each other, the merge back added
+/// as no edit adds it; Sales's own diagram shows Sales's Order and is open. Gives the harness,
+/// Sales's diagram and Order's card.
+fn cycle_opened(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid) {
+    let notations = &archforge_notations::NOTATIONS;
+    let (tables, junctions) = notations.storage();
+    let ids = test_ids();
+    let mut s = notations.new_project_session("Commerce platform", Box::new(move || ids())).unwrap();
+    let run = |s: &mut archforge_notations::Session, cmd: &str, p: serde_json::Value| id(s.execute(cmd, &p).unwrap().value);
+    let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales.to_string(), "name": "Order" }));
+    run(&mut s, "uml.class.add", json!({ "package": shared.to_string(), "name": "Order" }));
+    let sales_d = own_diagram(&mut s, sales);
+    let at = json!({ "diagram": sales_d.to_string(), "element": order.to_string(), "x": 160, "y": 200, "width": 200, "height": 120 });
+    let card = run(&mut s, "diagram.place", at);
+    let at = s.token();
+    let merge = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
+        "expected_revision": { "history": at.history, "revision": at.revision } });
+    run(&mut s, "uml.package-merge.add", merge);
+    // The merge back takes an id of a later moment than the session's.
+    let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = notations.store(Box::new(|| Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let back = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
+    st.set(back, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(st.by_uuid(sales).unwrap())).unwrap();
+    st.push(st.by_uuid(shared).unwrap(), archforge_uml::package::PACKAGE_MERGE, archforge_mof::Value::Ref(back)).unwrap();
+    let cycle = Arc::new(archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap());
+    let (mut h, _) = saving_harness(Some(archforge_ui_egui::Opened { model: Some(cycle), ..commerce() }), None);
+    h.state_mut().state.theme = theme;
+    archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+    h.run();
+    (h, sales_d, card)
+}
+
+/// 399-E2, in light and dark (design E14): a project whose stored merges close a cycle, Sales's
+/// own diagram open with Order on it and selected, says on entering that the model is invalid and
+/// what it breaks, in other words than a model the resolver refuses, with no Try again, and that
+/// the result is not verified; leaving gives back the authored diagram, its card where it was and
+/// the selection.
+#[test]
+fn a_model_invalid_as_stored_says_so_and_keeps_the_authored_contents() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, card) = cycle_opened(theme);
+        assert!(h.state().session.as_ref().unwrap().invalid().is_some(), "{theme:?}: opened as invalid as stored");
+        select(&mut h, &[card]);
+        let bounds = node_bounds(&h, &card.to_string());
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        let found = "Merge cycle found.";
+        assert_eq!(reading(&h), Standing::Failed(Failed::InvalidModel { found: found.into() }), "{theme:?}");
+        let sentence = format!("{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.");
+        for want in ["Invalid model", &sentence] {
+            assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
+        }
+        assert!(!texts.iter().any(|t| t == UNRESOLVABLE), "{theme:?}: not said as a model the resolver refuses");
+        assert_eq!(said(&h), vec![UNAVAILABLE], "{theme:?}: recorded, with no Try again");
+        verified_said(&h, "Result unavailable · Not verified");
+        toggle(&mut h);
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!(node_bounds(&h, &card.to_string()), bounds, "{theme:?}: the authored card where it was");
+        assert_eq!(selection(&h), vec![card], "{theme:?}: the selection back");
+        assert!(said(&h).is_empty() && !ids(&h).iter().any(|i| i == VERIFICATION), "{theme:?}: nothing said on the authored diagram");
+    }
+}
+
+/// 399-E2, in light and dark: A imports Shared and B, B imports A back and D, and Shared and D each
+/// hold an Order, so either could be A's: the cycle leaves no stable answer. Entering A's own
+/// diagram says the effective contents are unresolved, how many elements the cycles leave
+/// unsettled and the first, and that this is a case that cannot be settled, not an error in the
+/// model, in other words than a model the resolver refuses or an invalid one, with no Try again;
+/// leaving gives back the authored diagram.
+#[test]
+fn an_import_cycle_without_one_stable_answer_says_it_cannot_be_settled() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+        let s = h.state_mut().session.as_mut().unwrap();
+        let [a, b, shared, d] = ["A", "B", "Shared", "D"].map(|n| id(s.execute("uml.package.add", &json!({ "name": n })).unwrap().value));
+        for package in [shared, d] {
+            s.execute("uml.class.add", &json!({ "package": package.to_string(), "name": "Order" })).unwrap();
+        }
+        for (from, to) in [(a, shared), (a, b), (b, a), (b, d)] {
+            let at = s.token();
+            let p = json!({ "importing_package": from.to_string(), "imported_package": to.to_string(), "visibility": "public",
+                "expected_revision": { "history": at.history, "revision": at.revision } });
+            s.execute("uml.package-import.add", &p).unwrap();
+        }
+        let a_d = own_diagram(s, a);
+        archforge_ui_egui::canvas::open(h.state_mut(), a_d);
+        h.run();
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        let unsettled = "The import cycles this package reaches leave 2 elements, Order first, without one stable answer.";
+        assert_eq!(reading(&h), Standing::Failed(Failed::Undecided { said: unsettled.into() }), "{theme:?}");
+        let sentence = format!("{unsettled} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.");
+        for want in ["Effective contents unresolved", &sentence] {
+            assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
+        }
+        assert!(!texts.iter().any(|t| t == UNRESOLVABLE || t == "Invalid model"), "{theme:?}: said as neither a refusal nor an invalid model");
+        assert_eq!(said(&h), vec![UNAVAILABLE], "{theme:?}: recorded, with no Try again");
+        verified_said(&h, "Result unavailable · Not verified");
+        toggle(&mut h);
+        assert!(!effective(&h, a_d), "{theme:?}: left");
+        assert!(said(&h).is_empty(), "{theme:?}: nothing said on the authored diagram");
+    }
+}
+
+/// Sales's own diagram open with Order and Invoice on it ([`sales_open`]), Sales merging Shared,
+/// whose Order gives `amount` the type Money of the package Lib where Sales's Order gives it none,
+/// and neither gives `note` one. With `violated`, each Order also has `id`, Shared's static, which
+/// breaks a merge rule about what the packages hold. Gives the harness, Sales's diagram and the
+/// cards.
+fn merging_sales(theme: ThemeKind, violated: bool) -> (Harness<'static, Shell>, Uuid, [Uuid; 2]) {
+    let (mut h, sales, sales_d, cards) = sales_open(theme);
+    let order = named(&h, archforge_uml::CLASS, "Order");
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| id(s.execute(cmd, &p).unwrap().value);
+    let [shared, lib] = ["Shared", "Lib"].map(|n| run("uml.package.add", json!({ "name": n })));
+    let money = run("uml.data-type.add", json!({ "package": lib.to_string(), "name": "Money" }));
+    let theirs = run("uml.class.add", json!({ "package": shared.to_string(), "name": "Order" }));
+    let attribute = |class: Uuid, name: &str, ty: Option<&str>, is_static: bool| {
+        let mut p = json!({ "class": class.to_string(), "name": name, "static": is_static });
+        if let Some(ty) = ty {
+            p["type"] = json!(ty);
+        }
+        p
+    };
+    let money = money.to_string();
+    let mut attributes = vec![attribute(order, "amount", None, false), attribute(theirs, "amount", Some(&money), false)];
+    attributes.extend([attribute(order, "note", None, false), attribute(theirs, "note", None, false)]);
+    if violated {
+        attributes.extend([attribute(order, "id", Some("Integer"), false), attribute(theirs, "id", Some("Integer"), true)]);
+    }
+    for p in attributes {
+        run("uml.attribute.add", p);
+    }
+    let at = s.token();
+    let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
+        "expected_revision": { "history": at.history, "revision": at.revision } });
+    s.execute("uml.package-merge.add", &p).unwrap();
+    h.run();
+    (h, sales_d, cards)
+}
+
+/// What the band says of Order's `amount` in Sales merging Shared ([`merging_sales`]): no rule
+/// gives it a type, Sales's Order giving none and Shared's Lib's Money, each source by the
+/// classifier that owns it, by the paths the result read.
+fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
+    let model = sales_path(h).trim_end_matches("::Sales").to_string();
+    format!("Type unresolved for {model}::Sales::Order::amount: none in {model}::Sales::Order; {model}::Lib::Money in {model}::Shared::Order")
+}
+
+/// 399-E2, in light and dark (design E2): a result some of whose checks could not be evaluated
+/// says, in its band, that it is not fully verified and how many checks are unresolved, `amount`'s
+/// type one, the merge's own validity, which only repeats it, none; and names each type no rule
+/// gives with what each source gives, a source giving none said as none;
+/// a type absent from every source is no unresolved type and is not named. It says so whatever is
+/// selected: after the selection changes by a command, a click on the empty canvas and Select all,
+/// the band reads the same.
+#[test]
+fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_selected() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, cards) = merging_sales(theme, false);
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        let amount = amount_unresolved(&h);
+        let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
+        let unresolved = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: vec![amount.clone()], unsettled_total: 1 };
+        assert_eq!(verification, unresolved, "{theme:?}");
+        let status = "Not fully verified · 1 unresolved check";
+        for want in [status, &amount] {
+            assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
+        }
+        assert!(!texts.iter().any(|t| t.contains("::note")), "{theme:?}: a type no source gives is not unresolved: {texts:?}");
+        let words = format!("{status} · {amount}");
+        verified_said(&h, &words);
+        let empty = rect_of(&h, VERIFICATION).center() + egui::vec2(0.0, 320.0);
+        let changes: [(&str, Box<dyn Fn(&mut Harness<'static, Shell>)>); 3] = [
+            ("a command", Box::new(move |h: &mut Harness<'static, Shell>| select(h, &cards))),
+            ("a click on the empty canvas", Box::new(move |h: &mut Harness<'static, Shell>| click(h, empty))),
+            (
+                "Select all",
+                Box::new(|h: &mut Harness<'static, Shell>| {
+                    h.event(egui::Event::Key {
+                        key: egui::Key::A,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::COMMAND,
+                    });
+                    h.run();
+                }),
+            ),
+        ];
+        for (change, by) in changes {
+            by(&mut h);
+            h.run();
+            assert!(painted_has(&h, status) && painted_has(&h, &amount), "{theme:?}: after {change}: {:?}", painted(&h));
+            verified_said(&h, &words);
+        }
+    }
+}
+
+/// 399-E2, in light and dark (design E2, E3): a result with a known violation, the property rule
+/// `id` breaks (the merge's own validity, which only repeats it, not counted), says so in place of
+/// its unresolved checks, and still names the type no rule gives; a result with neither says no
+/// check is unresolved.
+#[test]
+fn known_violations_dominate_unresolved_checks() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, true);
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        let amount = amount_unresolved(&h);
+        let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
+        assert_eq!(verification.checks, Checks::Violations { violations: 1 }, "{theme:?}");
+        assert_eq!(verification.unsettled, std::slice::from_ref(&amount), "{theme:?}: the unresolved type still named");
+        let status = "Violations found · 1 known violation";
+        assert!(texts.iter().any(|t| t == status), "{theme:?}: {status} in {texts:?}");
+        assert!(!texts.iter().any(|t| t.starts_with("Not fully verified")), "{theme:?}: {texts:?}");
+        verified_said(&h, &format!("{status} · {amount}"));
+        let (mut h, _, _, _) = sales_open(theme);
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: its path");
+        assert!(
+            matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), verification, .. } if verification == checked()),
+            "{theme:?}: {:?}",
+            reading(&h)
+        );
+        verified_said(&h, "No unresolved checks");
+    }
+}
+
+/// 399-E2, in light and dark (design E2): Sales merging Shared, whose Orders each hold a constraint
+/// named `positive` with another expression, a check UML cannot evaluate, says through UML's own
+/// resolver that the result is not fully verified with one unresolved check, the merge's own
+/// validity, which only repeats it, not counted, and lists no unresolved type.
+#[test]
+fn one_constraint_that_cannot_be_evaluated_is_one_unresolved_check() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        let order = named(&h, archforge_uml::CLASS, "Order");
+        let s = h.state_mut().session.as_mut().unwrap();
+        let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
+        let theirs = id(s.execute("uml.class.add", &json!({ "package": shared.to_string(), "name": "Order" })).unwrap().value);
+        for (class, expression) in [(order, "total > 0"), (theirs, "total >= 1")] {
+            let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
+            s.execute("uml.constraint.add", &p).unwrap();
+        }
+        let at = s.token();
+        let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
+            "expected_revision": { "history": at.history, "revision": at.revision } });
+        s.execute("uml.package-merge.add", &p).unwrap();
+        h.run();
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
+        let one = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: Vec::new(), unsettled_total: 0 };
+        assert_eq!(verification, one, "{theme:?}");
+        let status = "Not fully verified · 1 unresolved check";
+        assert!(texts.iter().any(|t| t == status), "{theme:?}: {status} in {texts:?}");
+        verified_said(&h, status);
     }
 }
 
 /// 399-E1 with 399-B and 399-C1, in light and dark: after an Undo, while the tab asks for the
 /// revision it left, the cards last drawn stay on the canvas under the words that say the contents
-/// are refreshing, with the band's path last published, so they never read as current; once that
-/// request fails, they go, and only the path stays in the band.
+/// are refreshing, with the band's path last published, so they never read as current, nor do
+/// their findings (399-E2); once that request fails, they go, and only the path stays in the band.
 #[test]
 fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -999,6 +1297,7 @@ fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
             (vec![REFRESHING.to_string()], path.clone()),
             "{theme:?}: the path last published"
         );
+        verified_said(&h, "Refreshing · Findings pending");
         fail.store(1, Ordering::SeqCst);
         let texts = answered(&mut h);
         assert_eq!(reading(&h), Standing::Failed(Failed::Transient), "{theme:?}: failed");
@@ -1669,7 +1968,8 @@ fn inspected(h: &Harness<'static, Shell>, pages: usize) -> Inspection {
 
 /// A source of a result, as the scene answers it.
 fn source(id: Uuid, origin: &str, path: &str, contributions: &[&str]) -> Source {
-    Source { id, origin: origin.into(), path: path.into(), contributions: contributions.iter().map(|c| c.to_string()).collect() }
+    let contributions = contributions.iter().map(|c| Contribution { text: c.to_string(), alternative: None }).collect();
+    Source { id, origin: origin.into(), path: path.into(), contributions }
 }
 
 /// Whether the last frame painted `want` one after the other, nothing between.
@@ -2920,5 +3220,103 @@ fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
                 assert!((pan - now.0).length() < 0.5 && (zoom - now.1).abs() < 1e-4, "{theme:?}: as View ▸ Whole diagram fits it, {now:?}");
             }
         }
+    }
+}
+
+/// 399-E2, in light and dark (FigCraft E2): Properties says what each source alone gives a row
+/// whose type no rule settles, under that row. Sales merging Shared ([`merging_sales`]), Order
+/// selected: under Sales's own Order, `amount` is "Type unresolved" and that source gives no type;
+/// under Shared's merged Order, it gives Lib's Money, by the path the result read. `note`, which no
+/// source types, is an absent type, said with no alternative. A screen reader hears each
+/// alternative after its row.
+#[test]
+fn properties_says_what_each_source_gives_a_type_no_rule_settles() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, false);
+        let root = root_name(&h);
+        inspecting(&mut h);
+        answered(&mut h);
+        pick_card(&mut h, "Order");
+        let given = |origin: &str| {
+            let sources = inspected(&h, 1).sources.sources;
+            sources.into_iter().find(|s| s.origin == origin).unwrap_or_else(|| panic!("{theme:?}: no {origin} source")).contributions
+        };
+        let amount = |alternative: &str| Contribution { text: "amount : Type unresolved".into(), alternative: Some(alternative.into()) };
+        let note = Contribution { text: "note".into(), alternative: None };
+        let money = format!("This source gives {root}::Lib::Money");
+        assert_eq!(given("Local"), vec![amount("This source gives no type"), note.clone()], "{theme:?}: Sales's own Order");
+        assert_eq!(given("Merged"), vec![amount(&money), note], "{theme:?}: Shared's merged Order");
+        assert!(painted_in_turn(&h, &["amount : Type unresolved", "This source gives no type", "note"]), "{theme:?}: {:?}", painted(&h));
+        assert!(painted_in_turn(&h, &["amount : Type unresolved", &money, "note"]), "{theme:?}: {:?}", painted(&h));
+        let label = format!("Merged · {root}::Shared::Order");
+        let said = h.get_by_label(&label).accesskit_node().description().map(|d| d.to_string());
+        assert_eq!(said, Some(format!("amount : Type unresolved\n{money}\nnote")), "{theme:?}: said whole");
+    }
+}
+
+/// The attribute named `name` that the class `class` owns.
+fn attribute_of(h: &Harness<'static, Shell>, class: Uuid, name: &str) -> Uuid {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let class = st.by_uuid(class).unwrap();
+    let held = |o: &archforge_mof::Obj| st.container(*o).ok().flatten().is_some_and(|(holder, _)| holder == class);
+    let o = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(st, *o) == name && held(o));
+    st.uuid(o.unwrap_or_else(|| panic!("no attribute {name}"))).unwrap()
+}
+
+/// 399-E2 with 399-F, in light and dark (Decision 13): what Properties says each source alone gives
+/// a type no rule settles is the published result's own, never an earlier one's. Sales merging
+/// Shared ([`merging_sales`]) with Cash in Lib too, Order selected: Shared's Order gives `amount`
+/// Lib's Money. Shared's `amount` typed Cash instead: while the tab updates over the dimmed last
+/// scene, Properties lists no result and says no alternative, and the band says the findings are
+/// pending, none of the last result's as current; once the next result publishes, Order, kept by
+/// its counterpart, says Shared's Order gives Cash, and Money no more. Sales's own `amount` typed
+/// Cash too: a rule settles it, and neither source says anything under `amount : Cash`.
+#[test]
+fn the_alternatives_properties_shows_follow_the_counterpart_into_the_next_result() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, false);
+        let lib = named(&h, archforge_uml::PACKAGE, "Lib");
+        let cash = made(&mut h, "uml.data-type.add", json!({ "package": lib.to_string(), "name": "Cash" })).to_string();
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        let root = root_name(&h);
+        inspecting(&mut h);
+        answered(&mut h);
+        let order = pick_card(&mut h, "Order");
+        let gives = |ty: &str| format!("This source gives {root}::Lib::{ty}");
+        let given = |h: &Harness<'static, Shell>, origin: &str| {
+            let sources = inspected(h, 1).sources.sources;
+            sources.into_iter().find(|s| s.origin == origin).unwrap_or_else(|| panic!("{theme:?}: no {origin} source")).contributions
+        };
+        assert!(painted_in_turn(&h, &["amount : Type unresolved", &gives("Money"), "note"]), "{theme:?}: {:?}", painted(&h));
+        let (theirs, ours) =
+            (attribute_of(&h, class_in(&h, "Shared", "Order"), "amount"), attribute_of(&h, class_in(&h, "Sales", "Order"), "amount"));
+        gate.store(false, Ordering::SeqCst);
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.set", json!({ "attribute": theirs.to_string(), "type": cash })).unwrap();
+        h.run();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating, {:?}", reading(&h));
+        assert!(painted_has(&h, "Select a result to see its sources."), "{theme:?}: no result listed: {:?}", painted(&h));
+        assert!(!painted_has(&h, "This source gives"), "{theme:?}: no alternative while updating: {:?}", painted(&h));
+        verified_said(&h, "Refreshing · Findings pending");
+        let stale = ["Not fully verified", "Type unresolved for"];
+        assert!(!stale.iter().any(|t| painted_has(&h, t)), "{theme:?}: the last result's findings not as current: {:?}", painted(&h));
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        assert_eq!(scene(&h).1.as_ref(), Some(&order), "{theme:?}: Order kept by its counterpart");
+        let amount = Contribution { text: "amount : Type unresolved".into(), alternative: Some(gives("Cash")) };
+        let note = Contribution { text: "note".into(), alternative: None };
+        assert_eq!(given(&h, "Merged"), vec![amount, note.clone()], "{theme:?}: Shared's Order gives Cash now");
+        assert!(painted_in_turn(&h, &["amount : Type unresolved", &gives("Cash"), "note"]), "{theme:?}: {:?}", painted(&h));
+        assert!(!painted_has(&h, &gives("Money")), "{theme:?}: Money no more: {:?}", painted(&h));
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.set", json!({ "attribute": ours.to_string(), "type": cash })).unwrap();
+        h.run();
+        answered(&mut h);
+        assert_eq!(scene(&h).1.as_ref(), Some(&order), "{theme:?}: Order kept again");
+        let settled = vec![Contribution { text: "amount : Cash".into(), alternative: None }, note];
+        for origin in ["Local", "Merged"] {
+            assert_eq!(given(&h, origin), settled, "{theme:?}: {origin}: settled, nothing under it");
+        }
+        assert!(!painted_has(&h, "This source gives"), "{theme:?}: {:?}", painted(&h));
     }
 }

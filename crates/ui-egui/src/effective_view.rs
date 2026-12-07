@@ -6,10 +6,14 @@
 //! own effective pan and zoom (399-C1, 399-C2, Decision 8). Under the band the canvas says how the
 //! tab's request stands when it draws no current result (399-E1, design E3 to E6): updating, an
 //! empty package, a scene past the canvas's limits with its counts, or no result, with Try again
-//! only where asking again may finish. The last result published is never shown as current while a
-//! newer request updates or after it failed: after a failure only its path stays in the band, and
-//! while a newer request updates its cards and lines stay drawn, dimmed, under the words that say
-//! so. The diagram's kind answers what a diagram shows them for and resolves them
+//! only where asking again may finish; a model invalid as stored and a case the notation cannot
+//! settle each say so in their own words, the authored diagram still a press away (399-E2). The
+//! band says how far the result is verified, its known violations before its unresolved checks,
+//! and lists the first of what it leaves unsettled (design E2 to E6), whatever is selected. The
+//! last result published is never shown as current while a newer request updates or after it
+//! failed: after a failure only its path stays in the band, and while a newer request updates its
+//! cards and lines stay drawn, dimmed, under the words that say so; in neither do its findings read
+//! as current. The diagram's kind answers what a diagram shows them for and resolves them
 //! ([`EffectiveContents`]); the shell keeps each tab's views ([`State::effective`]).
 //!
 //! They follow the project's revision (399-F, "Background calculation"): once it changes while they
@@ -52,13 +56,14 @@
 
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
-    Arranged, Aside, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
+    Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
+    Verification,
 };
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
 use crate::home::control;
-use crate::i18n::{fmt, tr};
+use crate::i18n::{fmt, tr, trn};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -142,7 +147,11 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         crate::canvas::draw_result(&paint, p, &view, (&cards, &lines), selected, shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
-    let below = band(shell, ui, p, r, d, path.as_deref(), toggle_left);
+    let standing = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { reading, .. }) => reading.clone(),
+        _ => Standing::Updating { last: None },
+    };
+    let below = band(shell, ui, p, r, d, &standing, path.as_deref(), toggle_left);
     if let (Some(scene), Fit::Next) = (scene, fit) {
         fit_scene(shell, tab, r.size(), below, scene.as_ref(), updating);
         ui.ctx().request_repaint();
@@ -507,10 +516,11 @@ fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<String> {
     (*request, *revision) = (held, now);
     let mut lost = false;
     match reading {
-        Some(Reading::Published { path, drawing }) => {
+        Some(Reading::Published { path, drawing, verification }) => {
             view.published = Some((context, path));
-            // The same result read again keeps what is picked in it; another selects what was
-            // selected before, held or still its, only as its counterpart.
+            // The same result read again keeps what is picked in it and how far it is verified;
+            // another selects what was selected before, held or still its, only as its counterpart,
+            // and says only its own findings.
             let again = matches!((&*kept, &drawing), (Standing::Published { drawing: Drawing::Scene(was), .. }, Drawing::Scene(is)) if was == is);
             if !again {
                 let before = selection.take().or_else(|| kept.selected().cloned());
@@ -519,7 +529,7 @@ fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<String> {
                     Drawing::Empty | Drawing::CanvasLimit { .. } => None,
                 });
                 lost = before.is_some() && selected.is_none();
-                *kept = Standing::Published { drawing, selected };
+                *kept = Standing::Published { drawing, verification, selected };
                 if let Fit::Stale { pan, zoom } = *fit {
                     *fit = if shown == (pan, zoom) { Fit::Next } else { Fit::Kept };
                 }
@@ -652,6 +662,37 @@ fn said(reading: &Standing) -> Option<Said> {
             tr("This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged."),
             false,
         ),
+        Standing::Failed(Failed::InvalidModel { found }) => {
+            let template = tr("{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.");
+            unavailable(tr("Invalid model"), fmt(&template, &[("found", found)]), false)
+        }
+        Standing::Failed(Failed::Undecided { said }) => {
+            let template = tr("{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.");
+            unavailable(tr("Effective contents unresolved"), fmt(&template, &[("said", said)]), false)
+        }
+    }
+}
+
+/// What the band says of how far the result the tab's request stands at, `reading`, is verified,
+/// and its ink (design E2 to E6): a published result's checks, its known violations before its
+/// unresolved checks, which no colour alone says; while a request updates, that its findings are
+/// pending, even over the last scene drawn; after it failed, that they are unavailable, or that no
+/// result was verified. The last result published lends none of its findings to a newer request.
+fn verified(reading: &Standing, p: &Palette) -> (String, ux::Colour) {
+    match reading {
+        Standing::Updating { .. } => (tr("Refreshing · Findings pending"), p.warning),
+        Standing::Failed(Failed::Transient) => (tr("Update failed · Findings unavailable"), p.warning),
+        Standing::Failed(_) => (tr("Result unavailable · Not verified"), p.warning),
+        Standing::Published { verification, .. } => match verification.checks {
+            Checks::NotChecked => (tr("Not checked yet"), p.warning),
+            Checks::NoViolations => (tr("No unresolved checks"), p.text_secondary),
+            Checks::NotFullyVerified { unresolved: n } => {
+                (trn("Not fully verified · {n} unresolved check", "Not fully verified · {n} unresolved checks", n), p.warning)
+            }
+            Checks::Violations { violations: n } => {
+                (trn("Violations found · {n} known violation", "Violations found · {n} known violations", n), p.danger)
+            }
+        },
     }
 }
 
@@ -692,9 +733,11 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
 }
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
-/// contents: what shows, over the owning `path` when a result published it, as one status; then
-/// the scope sentence, `d` named in it. Gives how much room it takes at the canvas's top.
-fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, path: Option<&str>, right: f32) -> f32 {
+/// contents as `reading` reads them: what shows, over the owning `path` when a result published
+/// it, as one status; the scope sentence, `d` named in it; then how far the result is verified
+/// ([`verified`]), with the first of what it leaves unsettled and how many more there are, as
+/// another. Gives how much room it takes at the canvas's top.
+fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&str>, right: f32) -> f32 {
     let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
     if width <= 24.0 {
         return 0.0;
@@ -702,14 +745,24 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, path: Op
     let name = shell.session.as_ref().map(|s| crate::diagrams::diagram_name(s.doc(), d)).unwrap_or_default();
     let heading = tr("Effective contents · Whole package · Read only");
     let scope = fmt(&tr("Includes available elements not placed on {diagram}"), &[("diagram", &name)]);
+    let (checked, ink) = verified(reading, p);
+    let (unsettled, total) = match reading {
+        Standing::Published { verification: Verification { unsettled, unsettled_total, .. }, .. } => (unsettled.as_slice(), *unsettled_total),
+        _ => (&[][..], 0),
+    };
+    let more = total.saturating_sub(u64::try_from(unsettled.len()).unwrap_or(u64::MAX));
+    let more = (more > 0).then(|| fmt(&tr("… and {n} more"), &[("n", &more.to_string())]));
     let paint = ui.painter().with_clip_rect(r);
     let room = Some(width - 24.0);
     let heading_g = ux::galley(&paint, &heading, types::UI_STRONG, p.text, room);
     let path_g = path.map(|path| ux::galley(&paint, path, types::UI, p.text_secondary, room));
     let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
+    let checked_g = ux::galley(&paint, &checked, types::UI, ink, room);
+    let listed: Vec<_> = unsettled.iter().chain(&more).map(|line| ux::galley_rows(&paint, line, types::SMALL, p.text_secondary, room, 3)).collect();
     let status_h = heading_g.size().y + path_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let checked_h = listed.iter().fold(checked_g.size().y, |h, g| h + 4.0 + g.size().y);
     let at = r.min + EDGE;
-    let band = Rect::from_min_size(at, vec2(width, 10.0 + status_h + 6.0 + scope_g.size().y + 10.0));
+    let band = Rect::from_min_size(at, vec2(width, 10.0 + status_h + 6.0 + scope_g.size().y + 8.0 + checked_h + 10.0));
     ux::shadow(&paint, band, 8.0, p.shadow);
     paint.rect_filled(band, 8.0, p.surface);
     paint.rect_stroke(band, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -723,6 +776,22 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, path: Op
     if let Some(g) = path_g {
         paint.galley(status.min + vec2(0.0, heading_h + 2.0), g, p.text_secondary.into());
     }
+    let checked_at = scope_at + vec2(0.0, scope_g.size().y + 8.0);
     paint.galley(scope_at, scope_g, p.text_secondary.into());
+    let words = std::iter::once(checked.as_str()).chain(unsettled.iter().chain(&more).map(String::as_str)).collect::<Vec<_>>().join(" · ");
+    widgets::announce(
+        ui,
+        &mut shell.registry,
+        "workspace.canvas.effective.verification",
+        Rect::from_min_size(checked_at, vec2(width - 24.0, checked_h)),
+        &words,
+    );
+    let mut y = checked_at.y + checked_g.size().y;
+    paint.galley(checked_at, checked_g, ink.into());
+    for g in listed {
+        let h = g.size().y;
+        paint.galley(pos2(checked_at.x, y + 4.0), g, p.text_secondary.into());
+        y += 4.0 + h;
+    }
     band.bottom() - r.top()
 }

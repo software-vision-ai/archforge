@@ -1035,6 +1035,14 @@ str		cards in one view	cartes dans une vue
 str		lines in one view	lignes dans une vue
 str		bytes in one view	octets dans une vue
 str		milliseconds of drawing time	millisecondes de temps de dessin
+# How far an effective result is verified, and why the import cycles a package reaches give it none, on the Effective contents canvas.
+str		Type unresolved for {result}: {alternatives}	Type non résolu pour {result} : {alternatives}
+str		{type} in {owner}	{type} dans {owner}
+str		none in {owner}	aucun dans {owner}
+plural		The import cycles this package reaches leave {n} element, {name}, without one stable answer.	Les cycles d’importation qu’atteint ce paquetage laissent {n} élément, {name}, sans réponse stable unique.|Les cycles d’importation qu’atteint ce paquetage laissent {n} éléments, {name} en premier, sans réponse stable unique.
+# What one source alone gives a row of a selected effective result whose type no merge rule settles, in Properties.
+str		This source gives {type}	Cette source donne {type}
+str		This source gives no type	Cette source ne donne aucun type
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	F

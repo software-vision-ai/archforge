@@ -924,10 +924,39 @@ fn an_importer_holds_the_merges_types_and_their_findings() {
     assert_eq!(q.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Option<Uuid>)>() + amount.accounted_bytes());
 }
 
-/// Resolving spends what the merges' check spends and two units for each source an unresolved
+/// Each source of an unresolved type gives its own as an alternative, the receiving source first,
+/// by the display path of the classifier that owns it, as the result read it from its snapshot:
+/// Lib's Money in R's A and none in P's A, so an untyped source reads apart from a typed one. A record whose type is absent, as bare
+/// both untyped, and one that is no typed element, the class A, have no alternatives; nor has one
+/// typed alike, cost of Money twice. Q, which imports R, reads half's the same.
+#[test]
+fn an_unresolved_type_gives_each_sources_alternative_by_the_results_paths() {
+    let mut st =
+        typed(&[(11, 10, "half", 31), (21, 20, "half", 0), (13, 10, "bare", 0), (23, 20, "bare", 0), (14, 10, "cost", 31), (24, 20, "cost", 31)]);
+    let record = |result: &EffectiveResult, sources: &[u8]| {
+        let sources: Vec<Uuid> = sources.iter().map(|&n| id(n)).collect();
+        result.elements.iter().chain(&result.members).find(|r| r.key.sources() == sources).unwrap().clone()
+    };
+    let r = of(&st, 1);
+    let half = vec![("R::A", Some("Lib::Money")), ("P::A", None)];
+    assert_eq!(r.alternatives(&record(&r, &[11, 21])), Some(half.clone()));
+    for (case, sources) in [("an absent type", &[13, 23][..]), ("a class", &[10, 20]), ("one type", &[14, 24])] {
+        assert_eq!(r.alternatives(&record(&r, sources)), None, "{case}");
+    }
+    let q = element(&mut st, PACKAGE, 4, "Q", None);
+    let imported = obj(&st, 1);
+    import(&mut st, 50, q, imported);
+    let q = of(&st, 4);
+    assert_eq!(q.alternatives(&record(&q, &[11, 21])), Some(half), "read by an importer");
+}
+
+/// Resolving spends what the merges' check spends, two units for each source an unresolved
 /// violation's type reads, the source and its type, and two for each finding it takes, one as it
-/// is taken and one for the status: A's odd, of the unrelated Money and Gold, two sources and two
-/// findings, spends eight more than odd of Money twice beyond what their checks do.
+/// is taken and one for the status, then a unit for each element the unresolved types name and
+/// each holder read up its display path, a source's own read to its owner: A's odd, of the
+/// unrelated Money and Gold, two sources and two findings, spends eight more than odd of Money
+/// twice beyond what their checks do, and fourteen for the paths of R::A, P::A (each from its odd),
+/// Lib::Money and Lib::Gold.
 #[test]
 fn types_and_findings_spend_from_the_request() {
     let spent = |typed_as: &[(u8, u8, &str, u8)]| {
@@ -939,7 +968,8 @@ fn types_and_findings_spend_from_the_request() {
     };
     let (odd, odd_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 32)]);
     let (same, same_check) = spent(&[(11, 10, "odd", 31), (21, 20, "odd", 31)]);
-    assert_eq!(odd - same, odd_check - same_check + 2 * 2 + 2 * 2);
+    let paths = [4, 4, 3, 3].iter().sum::<u64>();
+    assert_eq!(odd - same, odd_check - same_check + 2 * 2 + 2 * 2 + paths);
 }
 
 /// R merges P (30) and imports S (31), which merges P too (32) and owns Extra; P holds a class with

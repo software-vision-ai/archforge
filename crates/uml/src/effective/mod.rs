@@ -180,6 +180,10 @@ pub struct EffectiveResult {
     /// The findings about the result, of UML's one findings type, each read at the result's
     /// revision: the imports' about the candidates the package leaves out.
     pub findings: Vec<Finding>,
+    /// Where each element an unresolved type names reads, by its UUID: a source by the display path
+    /// of the classifier that owns it, a type by its own; read from the same snapshot, so a
+    /// record's alternatives read as the result does ([`EffectiveResult::alternatives`]).
+    pub unresolved_paths: Vec<(Uuid, Box<str>)>,
 }
 
 impl EffectiveResult {
@@ -187,6 +191,35 @@ impl EffectiveResult {
     pub fn keys(&self) -> impl Iterator<Item = &Arc<LocalKey>> {
         let elements = self.elements.iter().map(|e| &e.key);
         elements.chain(self.members.iter().map(|m| &m.key)).chain(self.relationships.iter().map(|r| &r.key))
+    }
+
+    /// What each source of `record` gives as its type when no rule settles one ("Type unresolved",
+    /// [`ResultType::Unresolved`]): each source by its owner's display path, the receiving one
+    /// first, with its type's, none for an untyped source; none for a record whose type is resolved
+    /// or absent, or that is no typed element. Both are the result's own paths
+    /// ([`Self::unresolved_paths`]).
+    pub fn alternatives<'a>(&'a self, record: &'a Record) -> Option<Vec<(&'a str, Option<&'a str>)>> {
+        let Some(ResultType::Unresolved(each)) = &record.ty else { return None };
+        Some(
+            each.iter()
+                .map(|(source, ty)| (self.unresolved_path(source).unwrap_or_default(), ty.as_ref().and_then(|t| self.unresolved_path(t))))
+                .collect(),
+        )
+    }
+
+    /// What `source`, one of `record`'s sources, gives as its type when no rule settles one: its
+    /// type's path, the result's own, or none for an untyped source; none when the record's type
+    /// is settled or absent, or `source` is not one of its sources.
+    pub fn given(&self, record: &Record, source: Uuid) -> Option<Option<&str>> {
+        let Some(ResultType::Unresolved(each)) = &record.ty else { return None };
+        let (_, ty) = each.iter().find(|(s, _)| *s == source)?;
+        Some(ty.as_ref().and_then(|t| self.unresolved_path(t)))
+    }
+
+    /// Where the element `uuid` an unresolved type names reads ([`Self::unresolved_paths`]).
+    fn unresolved_path(&self, uuid: &Uuid) -> Option<&str> {
+        let paths = &self.unresolved_paths;
+        paths.binary_search_by_key(uuid, |(u, _)| *u).ok().map(|at| &*paths[at].1)
     }
 
     /// The effective records the result holds, for its cap's account: its elements, members and
@@ -211,10 +244,10 @@ impl EffectiveResult {
     }
 
     /// The bytes the result holds, for its cache's and its cap's account: every record, finding,
-    /// string and nested collection, an unresolved type's alternatives among them, an inspected
-    /// version's commit wherever it is named, and each key allocation once by its address, however
-    /// many record keys, ends, contribution results, resolved types and parents share it, as each
-    /// list of merge edges the carriers share is.
+    /// string and nested collection, an unresolved type's alternatives and their paths among them,
+    /// an inspected version's commit wherever it is named, and each key allocation once by its
+    /// address, however many record keys, ends, contribution results, resolved types and parents
+    /// share it, as each list of merge edges the carriers share is.
     pub fn accounted_bytes(&self) -> usize {
         let commit = |i: &Inspected| match i {
             Inspected::Working { .. } => 0,
@@ -229,7 +262,9 @@ impl EffectiveResult {
         let relationships = self.relationships.iter().map(|r| sum(&[size_of::<Relationship>(), size_of_val(&*r.ends)]));
         let sources =
             self.provenance.contributions.iter().map(|c| sum(&[size_of::<Contribution>(), commit(&c.source.inspected), c.source.path.len()]));
-        let header = sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]);
+        let paths = self.unresolved_paths.iter().map(|(_, p)| p.len());
+        let header = paths.fold(sum(&[size_of::<Self>(), commit(&self.header.context.inspected), self.header.path.len()]), usize::saturating_add);
+        let header = header.saturating_add(size_of_val(&*self.unresolved_paths));
         let routes = self.provenance.routes.len().saturating_mul(size_of::<RouteEdge>());
         let mut lists = HashSet::new();
         let carriers = self.provenance.carriers.iter().map(|c| {

@@ -60,6 +60,7 @@ fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
         relationships: Vec::new(),
         provenance: Provenance::default(),
         findings: Vec::new(),
+        unresolved_paths: Vec::new(),
     }
 }
 

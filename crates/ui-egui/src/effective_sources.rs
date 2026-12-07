@@ -2,12 +2,13 @@
 //! result selected there, read only, under its name and what it is, and its sources, each where it
 //! comes from in words (Local, Imported, Merged), its path as the published result was resolved
 //! with it, never as the live model has it now, beside Open editable source
-//! ([`crate::effective_open`], 399-H), and what it contributes to the result. The notation answers
-//! all of it from the published result ([`Arranged::inspect`]), a page of sources at a time, and
-//! Show more lists the next page under them. With no result selected, Properties shows nothing of
-//! the authored diagram to edit, only how to see a result's sources. A source revealed from Models
-//! or an agent shows and edits as anywhere (399-B); it takes the result's place, and a result
-//! picked takes its place back (`crate::effective_view`).
+//! ([`crate::effective_open`], 399-H), and what it contributes to the result, a row the result
+//! leaves unsettled with what it alone gives it (399-E2). The notation answers all of it from the
+//! published result ([`Arranged::inspect`]), a page of sources at a time, and Show more lists the
+//! next page under them. With no result selected, Properties shows nothing of the authored diagram
+//! to edit, only how to see a result's sources. A source revealed from Models or an agent shows and
+//! edits as anywhere (399-B); it takes the result's place, and a result picked takes its place back
+//! (`crate::effective_view`).
 
 use std::sync::Arc;
 
@@ -124,8 +125,9 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
 }
 
 /// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many
-/// lines as it takes, beside Open editable source, and what it contributes, each whole. It is one
-/// row for a screen reader, named by where it comes from and its path and described by its
+/// lines as it takes, beside Open editable source, and what it contributes, each whole, a row the
+/// result leaves unsettled with what this source alone gives it under it (399-E2). It is one row
+/// for a screen reader, named by where it comes from and its path and described by its
 /// contributions. Gives the y under it, and whether Open editable source was pressed.
 fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> (f32, bool) {
     let paint = ui.painter().clone();
@@ -148,11 +150,18 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     ux::icon_in(&paint, Rect::from_center_size(open.center(), Vec2::splat(14.0)), &icons::ARROW, p.text_secondary);
     focus_ring(&paint, p, open, 6.0, &resp);
     let mut below = path.bottom().max(open.bottom());
-    for (i, text) in source.contributions.iter().enumerate() {
-        let said = ux::galley_rows(&paint, text, types::SMALL, p.text, Some(width), usize::MAX);
+    for (i, given) in source.contributions.iter().enumerate() {
+        let said = ux::galley_rows(&paint, &given.text, types::SMALL, p.text, Some(width), usize::MAX);
         let at = pos2(left, below + if i == 0 { 22.0 } else { 0.0 });
         below = at.y + said.size().y;
         paint.galley(at, said, p.text.into());
+        // What this source alone gives a row the result leaves unsettled, under it (399-E2).
+        if let Some(alternative) = &given.alternative {
+            let said = ux::galley_rows(&paint, alternative, types::SMALL, p.text_secondary, Some(width), usize::MAX);
+            let at = pos2(left, below);
+            below = at.y + said.size().y;
+            paint.galley(at, said, p.text_secondary.into());
+        }
     }
     let area = Rect::from_min_max(pos2(left, y), pos2(left + width, below));
     widgets::record_visible(ui, &mut shell.registry, &id, "row", area);
@@ -160,7 +169,8 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     ui.ctx().accesskit_node_builder(named.id, |node| {
         node.set_role(egui::accesskit::Role::ListItem);
         node.set_label(fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &source.path)]));
-        node.set_description(source.contributions.join("\n"));
+        let given = source.contributions.iter().flat_map(|c| std::iter::once(c.text.as_str()).chain(c.alternative.as_deref()));
+        node.set_description(given.collect::<Vec<_>>().join("\n"));
     });
     (below, resp.clicked())
 }

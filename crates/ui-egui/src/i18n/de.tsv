@@ -649,6 +649,17 @@ str		No diagram shows this source, so it is shown in Models and Properties.	Kein
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	Dieses Ergebnis wurde vor der letzten Änderung ermittelt. Es wird aktualisiert; öffnen Sie die Quelle erneut, sobald es angezeigt wird.
 str		Only this diagram shows this source, so it is shown in Models and Properties.	Nur dieses Diagramm zeigt diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.
 str		Leave Effective contents	Effektiven Inhalt verlassen
+str		Invalid model	Ungültiges Modell
+str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} Der effektive Inhalt ist nicht verfügbar, bis das Modell korrigiert ist. Die erstellten Inhalte bleiben verfügbar.
+str		Effective contents unresolved	Effektiver Inhalt nicht aufgelöst
+str		{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.	{said} Dieser Fall lässt sich nicht entscheiden; es ist kein im Modell gefundener Fehler. Das erstellte Diagramm ist unverändert.
+str		Refreshing · Findings pending	Wird aktualisiert · Befunde ausstehend
+str		Update failed · Findings unavailable	Aktualisierung fehlgeschlagen · Befunde nicht verfügbar
+str		Result unavailable · Not verified	Ergebnis nicht verfügbar · Nicht verifiziert
+str		No unresolved checks	Keine unaufgelösten Prüfungen
+str		… and {n} more	… und {n} weitere
+plural		Not fully verified · {n} unresolved check	Nicht vollständig verifiziert · {n} unaufgelöste Prüfung|Nicht vollständig verifiziert · {n} unaufgelöste Prüfungen
+plural		Violations found · {n} known violation	Verstöße gefunden · {n} bekannter Verstoß|Verstöße gefunden · {n} bekannte Verstöße
 str		Move cardinality	Kardinalität verschieben
 str		Settings	Einstellungen
 str		Settings…	Einstellungen…

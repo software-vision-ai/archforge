@@ -259,19 +259,27 @@ fn route_said(template: &str, route: &[Box<str>], omitted: usize) -> Option<Stri
 /// when no merge breaks one. A merge that breaks only a rule about what its packages hold is not
 /// among them: its findings stay in Problems.
 pub(crate) fn invalid_stored(store: &Store) -> Option<Invalid> {
-    use archforge_uml::package_relationships::{MERGE_CYCLE, broken_stored};
+    use archforge_uml::package_relationships::broken_stored;
     let (broken, total) = broken_stored(store, InvalidStoredModel::KEPT);
     if total == 0 {
         return None;
     }
-    let cycle = broken.iter().any(|(_, v)| v.rule == MERGE_CYCLE);
-    let nested = broken.iter().any(|(_, v)| v.rule != MERGE_CYCLE);
+    let findings = broken.iter().filter_map(|(merge, v)| Some(Problem { element: *merge, text: stored_said(v)? })).collect();
+    Some(Invalid { found: found(broken.iter().map(|(_, v)| v)), findings, total })
+}
+
+/// What the stored merges `broken` break, as the invalid-model banner says it after "Invalid
+/// model ·" and Effective contents say why they are unavailable: a cycle of merges, a merge of
+/// nested packages, or both.
+pub(crate) fn found<'a>(broken: impl Iterator<Item = &'a MergeViolation> + Clone) -> String {
+    use archforge_uml::package_relationships::MERGE_CYCLE;
+    let cycle = broken.clone().any(|v| v.rule == MERGE_CYCLE);
+    let nested = broken.clone().any(|v| v.rule != MERGE_CYCLE);
     let found: Vec<String> = [(cycle, tr("Merge cycle found.")), (nested, tr("Merge of nested packages found."))]
         .into_iter()
         .filter_map(|(found, words)| found.then_some(words))
         .collect();
-    let findings = broken.iter().filter_map(|(merge, v)| Some(Problem { element: *merge, text: stored_said(v)? })).collect();
-    Some(Invalid { found: found.join(" "), findings, total })
+    found.join(" ")
 }
 
 /// A stored merge that breaks a merge rule about its two packages alone, as the invalid-model

@@ -649,6 +649,17 @@ str		No diagram shows this source, so it is shown in Models and Properties.	こ�
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	この結果は最新の変更より前に求められたものです。更新中です。表示されたらもう一度ソースを開いてください。
 str		Only this diagram shows this source, so it is shown in Models and Properties.	このソースを表示しているのはこの図だけのため、モデルとプロパティに表示しています。
 str		Leave Effective contents	実効コンテンツを終了
+str		Invalid model	無効なモデル
+str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} モデルが修正されるまで実効コンテンツは利用できません。作成した内容はそのまま利用できます。
+str		Effective contents unresolved	実効コンテンツが未解決
+str		{said} This case cannot be settled; it is not an error found in the model. The authored diagram is unchanged.	{said} このケースは決定できません。モデル内で見つかった誤りではありません。作成した図は変更されていません。
+str		Refreshing · Findings pending	更新中 · 所見は保留中
+str		Update failed · Findings unavailable	更新に失敗しました · 所見は利用できません
+str		Result unavailable · Not verified	結果を利用できません · 未検証
+str		No unresolved checks	未解決のチェックはありません
+str		… and {n} more	… ほか {n} 件
+plural		Not fully verified · {n} unresolved check	完全には検証されていません · 未解決のチェック {n} 件
+plural		Violations found · {n} known violation	違反が見つかりました · 既知の違反 {n} 件
 str		Move cardinality	多重度を移動
 str		Settings	設定
 str		Settings…	設定…

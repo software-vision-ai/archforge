@@ -470,8 +470,15 @@ command that edits the model. `counterpart` finds the one result of a newer resu
 none when there is none or more than one. `EffectiveResult::accounted_bytes` counts every record,
 string and collection for the caps and the cache, and each key allocation once by its address,
 however many record keys, ends, contribution results, resolved types and parents share it, an
-unresolved type's alternatives, and each finding's inspected commit. `findings` holds the imports'
-findings and those of the merges whose results the result holds.
+unresolved type's alternatives, the display paths they read by, and each finding's inspected
+commit. `findings` holds the imports' findings and those of the merges whose results the result
+holds. `unresolved_paths` holds, by UUID, where each element an unresolved type names reads, a
+source by the display path of the classifier that owns it and a type by its own, read from the
+same snapshot (399-E2), and `EffectiveResult::alternatives(record)` gives an unresolved record's
+alternatives by them, each source's owner, the receiving one first, with its type's path, or none
+for no type; none for a record typed once or untyped. `EffectiveResult::given(record, source)` gives
+what one of its sources alone gives it, its type's path or none, as Properties says it under that
+source (399-E2).
 `effective::pages` (AR-657) pages a result's `members`, `findings` and the `sources` of one result,
 1 to 100 at a time (`pages::PAGE_MAX`), in the shape of a merge's findings pages: `offset`, `size`,
 `total`, `complete`, the entries and the `next` cursor. Members come by owning path, then their
