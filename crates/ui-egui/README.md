@@ -75,8 +75,12 @@ only, the owning path as the last result published for the tab read it, and the 
 the grid, the cards of the scene the notation arranged for that result (399-C1, `Arranged`, drawn
 by `canvas::draw_result` through the card painting the authored cards use, a nested package as a
 package card), fitted into view under the band on the tab's first entry and by View ▸ Whole
-diagram, never moved by the authored diagram's geometry, the toast and the toolbar
-with its tools that change the model off; entering is refused
+diagram, never moved by the authored diagram's geometry, under the band what the request stands
+at when it draws no current result (399-E1: `.refreshing`, over the last scene drawn while a newer
+request updates, `.empty`, `.unavailable` for a canvas limit with its counts, a limit with its
+count and cap, a transient failure with Try again, `.retry`, or a model that gives none), never
+the last result as current while a newer request updates or after it failed, the toast and the
+toolbar with its tools that change the model off; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes

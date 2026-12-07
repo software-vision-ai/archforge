@@ -622,6 +622,19 @@ str		Undid {step}: {path}	Anulado {step}: {path}
 str		Undid {step}	Anulado {step}
 str		Redid {step}: {path}	Refeito {step}: {path}
 str		Redid {step}	Refeito {step}
+str		Refreshing effective contents…	A atualizar o conteúdo efetivo…
+str		Updating the whole package. You can continue navigating or leave this view.	A atualizar o pacote inteiro. Pode continuar a navegar ou sair desta vista.
+str		No effective contents	Sem conteúdo efetivo
+str		This package has no available elements. The authored diagram is unchanged.	Este pacote não tem elementos disponíveis. O diagrama criado não foi alterado.
+str		Canvas limit reached	Limite da tela atingido
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	Cartões: {cards} · Linhas: {lines}. Desenhá-los ultrapassaria o limite de {cap} {counted}. O resultado em si está completo.
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	Desenhar o resultado ultrapassaria o limite de {cap} {counted}. O resultado em si está completo.
+str		Could not update effective contents	Não foi possível atualizar o conteúdo efetivo
+str		The calculation stopped before completion. Try again or return to the authored diagram.	O cálculo parou antes de terminar. Tente novamente ou volte ao diagrama criado.
+str		Try again	Tentar novamente
+str		Effective contents unavailable	Conteúdo efetivo indisponível
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	O resultado excede um limite suportado: {attempted} {counted}, no máximo {cap} permitidos. Tentar novamente sem alterações atinge o mesmo limite. O diagrama criado não foi alterado.
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Não é possível determinar o conteúdo efetivo deste pacote a partir do modelo tal como está. O diagrama criado não foi alterado.
 str		Move cardinality	Mover a cardinalidade
 str		Settings	Definições
 str		Settings…	Definições…

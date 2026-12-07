@@ -622,6 +622,19 @@ str		Undid {step}: {path}	已撤销 {step}：{path}
 str		Undid {step}	已撤销 {step}
 str		Redid {step}: {path}	已重做 {step}：{path}
 str		Redid {step}	已重做 {step}
+str		Refreshing effective contents…	正在刷新有效内容…
+str		Updating the whole package. You can continue navigating or leave this view.	正在更新整个包。你可以继续浏览或离开此视图。
+str		No effective contents	没有有效内容
+str		This package has no available elements. The authored diagram is unchanged.	此包没有可用元素。所创作的图未更改。
+str		Canvas limit reached	已达到画布上限
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	卡片：{cards} · 线：{lines}。绘制它们将超过{counted}的上限 {cap}。结果本身是完整的。
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	绘制结果将超过{counted}的上限 {cap}。结果本身是完整的。
+str		Could not update effective contents	无法更新有效内容
+str		The calculation stopped before completion. Try again or return to the authored diagram.	计算在完成前已停止。请重试，或返回所创作的图。
+str		Try again	重试
+str		Effective contents unavailable	有效内容不可用
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	结果超出了支持的上限：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	无法根据模型的当前状态得出此包的有效内容。所创作的图未更改。
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

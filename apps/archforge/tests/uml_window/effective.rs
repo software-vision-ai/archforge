@@ -1,10 +1,19 @@
 //! Effective contents on a UML structure diagram's tab (399-A): the toggle enters and leaves them,
 //! the band says what shows, each tab keeps its own views, and only the active tab asks for them;
-//! the result's cards are drawn, fitted into view on the first entry (399-C1).
+//! the result's cards are drawn, fitted into view on the first entry (399-C1). Under the band the
+//! canvas says how the request stands when it draws no current result (399-E1): updating, an empty
+//! package, a scene past the canvas's limits, or no result, with Try again only where asking again
+//! may finish.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::Showing;
-use archforge_uml_ui::snapshot::effective::{Failure, Progress, Worker};
+use archforge_shell_api::effective::{Drawing, Failed, Showing, Standing};
+use archforge_uml::effective::ResolveError;
+use archforge_uml::effective::scene::Scene;
+use archforge_uml::limits::{LimitReached, Resource, Stopped};
+use archforge_uml_ui::snapshot::effective::{Failure, Progress, Worker, resolve_frozen};
 use serde_json::json;
 
 use super::*;
@@ -13,6 +22,15 @@ const TOGGLE: &str = "workspace.canvas.effective.toggle";
 const STATUS: &str = "workspace.canvas.effective.status";
 const SCOPE: &str = "workspace.canvas.effective.scope";
 const HEADING: &str = "Effective contents · Whole package · Read only";
+const EMPTY: &str = "workspace.canvas.effective.empty";
+const REFRESHING: &str = "workspace.canvas.effective.refreshing";
+const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
+const RETRY: &str = "workspace.canvas.effective.retry";
+/// What the canvas says while a request updates (design E4).
+const UPDATING: [&str; 2] = ["Refreshing effective contents…", "Updating the whole package. You can continue navigating or leave this view."];
+/// What it says after a failure that asking again may finish (design E6).
+const STOPPED: [&str; 2] =
+    ["Could not update effective contents", "The calculation stopped before completion. Try again or return to the authored diagram."];
 
 /// The id a command made.
 fn id(v: serde_json::Value) -> Uuid {
@@ -508,7 +526,12 @@ fn fitted(h: &mut Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     let tab = h.state().canvas.active.unwrap();
     for _ in 0..2000 {
         h.run();
-        if h.state().canvas.effective.get(&tab).is_some_and(|v| matches!(v.showing, Showing::Effective { scene: Some(_), fit: false, .. })) {
+        if h.state()
+            .canvas
+            .effective
+            .get(&tab)
+            .is_some_and(|v| matches!(&v.showing, Showing::Effective { reading, fit: false, .. } if reading.scene().is_some()))
+        {
             h.run();
             let canvas = rect_of(h, "workspace.canvas");
             return text_boxes(h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).collect();
@@ -662,5 +685,271 @@ fn an_element_searched_in_effective_contents_leaves_their_view() {
         assert!(!h.state().home_search.open && h.state().canvas.centre_on.is_none(), "{theme:?}: the search went to Invoice");
         assert!(effective(&h, sales_d), "{theme:?}: still Effective contents");
         assert_eq!((view(&h), aside(&h)), (moved, set_aside), "{theme:?}: neither view moved");
+    }
+}
+
+/// How the active tab's request last read, which it keeps.
+fn reading(h: &Harness<'static, Shell>) -> Standing {
+    let tab = h.state().canvas.active.unwrap();
+    match &h.state().canvas.effective[&tab].showing {
+        Showing::Effective { reading, .. } => reading.clone(),
+        Showing::Authored { .. } => panic!("the tab shows the authored diagram"),
+    }
+}
+
+/// Draws frames until the active tab's request no longer reads as updating, UML's worker answering
+/// on its own thread; gives the texts the last frame painted.
+fn answered(h: &mut Harness<'static, Shell>) -> Vec<String> {
+    for _ in 0..2000 {
+        h.run();
+        if !matches!(reading(h), Standing::Updating { .. }) {
+            h.run();
+            return painted(h);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the request never answered");
+}
+
+/// Which of what the canvas says of the request the last frame recorded, by id.
+fn said(h: &Harness<'static, Shell>) -> Vec<String> {
+    ids(h).into_iter().filter(|i| [EMPTY, REFRESHING, UNAVAILABLE, RETRY].contains(&i.as_str())).collect()
+}
+
+/// UML's own resolver, which answers with `scene` in place of the one it arranged.
+fn drawn_as(scene: Scene) -> Worker {
+    Worker::new(move |job, cancel| {
+        let mut resolved = resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)?;
+        resolved.scene = scene.clone();
+        Ok(resolved)
+    })
+}
+
+/// 399-E1, in light and dark: a failure says what asking again can do (design E5, E6). Time run
+/// out or work that could not run says the calculation stopped and offers Try again; a limit names
+/// what it counts, the count and the cap, and a model the resolver refuses says it gives none,
+/// neither with Try again. The band keeps the heading, and leaving gives back the authored diagram
+/// as it was: its cards where they were, the selection, no undo step and the same revision.
+#[test]
+fn each_failure_says_what_asking_again_can_do() {
+    let limit = |resource, attempted, cap| LimitReached { resource, attempted, cap };
+    let unchanged = "Trying again unchanged reaches the same limit. The authored diagram is unchanged.";
+    let cases = [
+        (Failure::DeadlineExceeded, STOPPED[0].to_string(), STOPPED[1].to_string(), true),
+        (Failure::Unavailable("no thread could start".into()), STOPPED[0].to_string(), STOPPED[1].to_string(), true),
+        (
+            Failure::Limit(limit(Resource::ResultRecords, 50_001, 50_000)),
+            "Effective contents unavailable".to_string(),
+            format!("The result exceeds a supported limit: 50001 records of the result, at most 50000 allowed. {unchanged}"),
+            false,
+        ),
+        (
+            Failure::Resolve(ResolveError::Stopped(Stopped::Limit(limit(Resource::Depth, 257, 256)))),
+            "Effective contents unavailable".to_string(),
+            format!("The result exceeds a supported limit: 257 levels of ownership or nesting, at most 256 allowed. {unchanged}"),
+            false,
+        ),
+        (
+            Failure::Resolve(ResolveError::NoPackage(Uuid::v7(0, [0; 10]))),
+            "Effective contents unavailable".to_string(),
+            "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.".to_string(),
+            false,
+        ),
+    ];
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (failure, heading, sentence, retry) in &cases {
+            let (mut h, _, sales_d, cards) = sales_open(theme);
+            let failure = failure.clone();
+            uml_of_mut(h.state_mut()).effective = Worker::new(move |_, _| Err(failure.clone()));
+            select(&mut h, &cards);
+            let bounds = cards.map(|c| node_bounds(&h, &c.to_string()));
+            let before = (revision(&h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string));
+            toggle(&mut h);
+            let texts = answered(&mut h);
+            let case = format!("{theme:?}, {heading}");
+            assert!(matches!(reading(&h), Standing::Failed(_)), "{case}: {:?}", reading(&h));
+            assert!(texts.iter().any(|t| t == HEADING), "{case}: the band's heading in {texts:?}");
+            assert!(texts.contains(heading) && texts.contains(sentence), "{case}: said in {texts:?}");
+            let want: Vec<&str> = if *retry { vec![UNAVAILABLE, RETRY] } else { vec![UNAVAILABLE] };
+            assert_eq!(said(&h), want, "{case}: recorded");
+            toggle(&mut h);
+            assert!(!effective(&h, sales_d), "{case}: left");
+            let recorded = ids(&h);
+            assert!(cards.iter().all(|c| recorded.contains(&format!("workspace.canvas.node.{c}"))), "{case}: the authored cards drawn");
+            assert_eq!(cards.map(|c| node_bounds(&h, &c.to_string())), bounds, "{case}: where they were");
+            assert_eq!(selection(&h), cards.to_vec(), "{case}: the selection back");
+            let after = (revision(&h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string));
+            assert_eq!(after, before, "{case}: no undo step, the revision unchanged");
+            assert!(said(&h).is_empty(), "{case}: nothing said on the authored diagram");
+        }
+    }
+}
+
+/// 399-E1, in light and dark (design E3): a package with no effective contents publishes an empty
+/// result, which says so under its path, offers no Try again and looks like no failure.
+#[test]
+fn an_empty_package_says_it_has_no_effective_contents() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+        let s = h.state_mut().session.as_mut().unwrap();
+        let empty = id(s.execute("uml.package.add", &json!({ "name": "Archive" })).unwrap().value);
+        let empty_d = own_diagram(s, empty);
+        archforge_ui_egui::canvas::open(h.state_mut(), empty_d);
+        h.run();
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Empty, .. }), "{theme:?}: {:?}", reading(&h));
+        let st = h.state().session.as_ref().unwrap().doc();
+        let path = format!("{}::Archive", archforge_core::name_of(st, archforge_uml::commands::model(st).unwrap()));
+        assert_eq!(band_path(&texts), path, "{theme:?}: the path");
+        for want in ["No effective contents", "This package has no available elements. The authored diagram is unchanged."] {
+            assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
+        }
+        assert_eq!(said(&h), vec![EMPTY], "{theme:?}: recorded, with no Try again");
+    }
+}
+
+/// 399-E1, in light and dark: a result past the canvas's limits is published, so the band shows its
+/// path and its members stay pageable, but no cards are drawn: the canvas says Canvas limit reached
+/// with the result's counts and the cap passed, and offers no Try again.
+#[test]
+fn a_scene_past_the_canvas_limits_gives_its_counts_and_keeps_the_members_pageable() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, _) = sales_open(theme);
+        let order = named(&h, archforge_uml::CLASS, "Order");
+        let attribute = json!({ "class": order.to_string(), "name": "id", "type": "Integer" });
+        h.state_mut().session.as_mut().unwrap().execute("uml.attribute.add", &attribute).unwrap();
+        uml_of_mut(h.state_mut()).effective = drawn_as(Scene::CanvasLimit { resource: Resource::CanvasCards, cards: 5_001, lines: 7, bytes: 0 });
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::CanvasLimit { .. }, .. }), "{theme:?}: {:?}", reading(&h));
+        assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: the path published");
+        let sentence = "Cards: 5001 · Lines: 7. Drawing them would pass the limit of 5000 cards in one view. The result itself is whole.";
+        for want in ["Canvas limit reached", sentence] {
+            assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
+        }
+        assert_eq!(said(&h), vec![UNAVAILABLE], "{theme:?}: recorded, with no Try again");
+        let tab = h.state().canvas.active.unwrap();
+        let Showing::Effective { request: Some(n), .. } = h.state().canvas.effective[&tab].showing else { panic!("{theme:?}: no request") };
+        let Progress::Ready(published) = uml_of(h.state()).effective.progress(n) else { panic!("{theme:?}: not published") };
+        let page = archforge_uml::effective::pages::members(&published.result, n, None, 100).unwrap();
+        assert_eq!(page.entries.len(), 1, "{theme:?}: Order's attribute is a page's member");
+    }
+}
+
+/// 399-E1, in light and dark: after a result is published, a request that fails or updates never
+/// shows it as current: only its path stays in the band, and the canvas says the request stopped,
+/// with Try again. Try again asks once for the package as the project shows it now and says it is
+/// updating, without Try again, so pressing again starts no other request; once it answers, the
+/// new result shows.
+#[test]
+fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
+    const REAL: u8 = 0;
+    const FAIL: u8 = 1;
+    const HOLD: u8 = 2;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, _) = sales_open(theme);
+        // UML's own resolver, failing past its deadline or held until told otherwise when asked to.
+        let mode = Arc::new(AtomicU8::new(REAL));
+        let told = Arc::clone(&mode);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == HOLD && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            match told.load(Ordering::SeqCst) {
+                FAIL => Err(Failure::DeadlineExceeded),
+                _ => resolve_frozen(&archforge_notations::NOTATIONS, job, cancel),
+            }
+        });
+        toggle(&mut h);
+        let path = band_path(&answered(&mut h)).to_string();
+        assert!(
+            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_) } if p == path),
+            "{theme:?}: published, {:?}",
+            reading(&h)
+        );
+        assert!(said(&h).is_empty(), "{theme:?}: the scene says nothing");
+        // A change made on the authored diagram, so entering again resolves anew; it fails.
+        toggle(&mut h);
+        let invoice = named(&h, archforge_uml::CLASS, "Invoice");
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": invoice.to_string(), "name": "Bill" })).unwrap();
+        mode.store(FAIL, Ordering::SeqCst);
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        assert_eq!(reading(&h), Standing::Failed(Failed::Transient), "{theme:?}: failed, not the old result");
+        assert_eq!(band_path(&texts), path, "{theme:?}: only the path stays");
+        assert!(STOPPED.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
+        assert_eq!(said(&h), vec![UNAVAILABLE, RETRY], "{theme:?}: Try again offered");
+        let before = uml_of(h.state()).effective.pending();
+        assert_eq!(before, None, "{theme:?}: nothing pending");
+        mode.store(HOLD, Ordering::SeqCst);
+        let at = rect_of(&h, RETRY).center();
+        click(&mut h, at);
+        let asked = uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)).expect("asked again");
+        assert!(matches!(reading(&h), Standing::Updating { .. }), "{theme:?}: updating, {:?}", reading(&h));
+        let texts = painted(&h);
+        assert!(UPDATING.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
+        assert_eq!(band_path(&texts), path, "{theme:?}: the path still");
+        assert_eq!(said(&h), vec![REFRESHING], "{theme:?}: no Try again while updating");
+        click(&mut h, at);
+        click(&mut h, at);
+        assert_eq!(uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
+        let counts = uml_of(h.state()).effective.counts();
+        assert!(counts.queued == 0 && counts.running <= 1, "{theme:?}: no queue: {counts:?}");
+        mode.store(REAL, Ordering::SeqCst);
+        answered(&mut h);
+        assert!(
+            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_) } if p == path),
+            "{theme:?}: the new result, {:?}",
+            reading(&h)
+        );
+        assert!(said(&h).is_empty(), "{theme:?}: nothing said over the scene");
+    }
+}
+
+/// 399-E1 with 399-B and 399-C1, in light and dark: after an Undo, while the tab asks for the
+/// revision it left, the cards last drawn stay on the canvas under the words that say the contents
+/// are refreshing, with the band's path last published, so they never read as current; once that
+/// request fails, they go, and only the path stays in the band.
+#[test]
+fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" })).unwrap();
+        toggle(&mut h);
+        boxed(&fitted(&mut h), "Purchase");
+        let path = band_path(&painted(&h)).to_string();
+        // From here a resolver held until told to fail past its deadline.
+        let fail = Arc::new(AtomicU8::new(0));
+        let told = Arc::clone(&fail);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |_, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == 0 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            Err(Failure::DeadlineExceeded)
+        });
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, canvas.center());
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let drawn: Vec<String> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).map(|(t, _)| t).collect();
+        assert!(drawn.iter().any(|t| t == "Purchase"), "{theme:?}: the last cards drawn, {drawn:?}");
+        assert!(UPDATING.iter().all(|want| drawn.iter().any(|t| t == want)), "{theme:?}: said over them, {drawn:?}");
+        assert_eq!(
+            (said(&h), band_path(&painted(&h)).to_string()),
+            (vec![REFRESHING.to_string()], path.clone()),
+            "{theme:?}: the path last published"
+        );
+        fail.store(1, Ordering::SeqCst);
+        let texts = answered(&mut h);
+        assert_eq!(reading(&h), Standing::Failed(Failed::Transient), "{theme:?}: failed");
+        let drawn: Vec<String> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).map(|(t, _)| t).collect();
+        assert!(!drawn.iter().any(|t| t == "Purchase" || t == "Order"), "{theme:?}: no cards after the failure, {drawn:?}");
+        assert!(STOPPED.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
+        assert_eq!(band_path(&texts), path, "{theme:?}: only the path stays");
     }
 }

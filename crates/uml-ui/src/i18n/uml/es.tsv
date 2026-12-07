@@ -1013,6 +1013,19 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Clase de asociación · {package}
+# What a limit of an effective result counts, after a number, on the Effective contents canvas.
+str		levels of ownership or nesting	niveles de propiedad o anidamiento
+str		units of work	unidades de trabajo
+str		bytes of the model read	bytes del modelo leído
+str		records of the model read	registros del modelo leído
+str		references of the model read	referencias del modelo leído
+str		bytes of the result	bytes del resultado
+str		records of the result	registros del resultado
+str		links of the result	vínculos del resultado
+str		cards in one view	tarjetas en una vista
+str		lines in one view	líneas en una vista
+str		bytes in one view	bytes en una vista
+str		milliseconds of drawing time	milisegundos de tiempo de dibujo
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	L
 str	access	model.interface	I

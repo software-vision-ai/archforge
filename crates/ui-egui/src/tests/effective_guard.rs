@@ -1,7 +1,7 @@
 //! A tab that shows Effective contents (399-B): the canvas's one door to the engine refuses a
 //! command that changes anything, whatever gesture asked, and still lets a query read.
 
-use archforge_shell_api::effective::{Aside, EffectiveView, Showing};
+use archforge_shell_api::effective::{Aside, EffectiveView, Showing, Standing};
 use serde_json::json;
 
 use super::*;
@@ -19,7 +19,7 @@ fn the_canvas_runs_no_change_while_effective_contents_show() {
     };
     let shell = h.state_mut();
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
-    let showing = Showing::Effective { context: tab, request: None, authored, scene: None, fit: false };
+    let showing = Showing::Effective { context: tab, request: None, reading: Standing::Updating { last: None }, authored, fit: false };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     let at = shell.session.as_ref().unwrap().revision();
     let moved = crate::editing::run(shell, "diagram.move", json!({ "nodes": [node.to_string()], "dx": 40.0, "dy": 0.0 }));

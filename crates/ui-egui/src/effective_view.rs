@@ -2,9 +2,14 @@
 //! that enters and leaves them, and the band at its top left that says what shows: Effective
 //! contents · Whole package · Read only, the owning path as the last result published for the tab
 //! read it, and the scope sentence. Under them, the cards of the temporary scene the notation
-//! arranged for that result, at the tab's own effective pan and zoom (399-C1, Decision 8). The
-//! diagram's kind answers what a diagram shows them for and resolves them ([`EffectiveContents`]);
-//! the shell keeps each tab's views ([`State::effective`]).
+//! arranged for that result, at the tab's own effective pan and zoom (399-C1, Decision 8). Under
+//! the band the canvas says how the tab's request stands when it draws no current result (399-E1,
+//! design E3 to E6): updating, an empty package, a scene past the canvas's limits with its counts,
+//! or no result, with Try again only where asking again may finish. The last result published is
+//! never shown as current while a newer request updates or after it failed: after a failure only
+//! its path stays in the band, and while a newer request updates its cards stay drawn under the
+//! words that say so. The diagram's kind answers what a diagram shows them for and resolves them
+//! ([`EffectiveContents`]); the shell keeps each tab's views ([`State::effective`]).
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
@@ -19,10 +24,8 @@
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
-use std::sync::Arc;
-
 use archforge_mof::{Obj, Op, Uuid};
-use archforge_shell_api::effective::{Arranged, Aside, EffectiveContents, EffectiveView, Reading, Showing};
+use archforge_shell_api::effective::{Arranged, Aside, Drawing, EffectiveContents, EffectiveView, Failed, Reading, Showing, Standing};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
@@ -34,6 +37,14 @@ use crate::{Shell, widgets};
 /// The band's widest and the margin of the band and the toggle from the canvas's edges.
 const BAND_MAX: f32 = 520.0;
 const EDGE: Vec2 = vec2(16.0, 14.0);
+/// Where what the canvas says of the request starts: its left from the canvas's left, its top
+/// under the band; and its widest.
+const SAID_AT: Vec2 = vec2(68.0, 56.0);
+const SAID_MAX: f32 = 560.0;
+/// How strongly the last scene is drawn while a newer request updates, so it never reads as current.
+const STALE: f32 = 0.4;
+/// Try again's id.
+const RETRY: &str = "workspace.canvas.effective.retry";
 
 /// What diagram `d` shows Effective contents of, by its context's id, with what its kind answers
 /// about them; none for a diagram that shows none.
@@ -81,19 +92,27 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     {
         *fit = true;
     }
-    // The scene, once it is in view: the first is fitted under the band before it is drawn.
-    let (scene, fit) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
-        Some(Showing::Effective { scene: Some(scene), fit, .. }) => (Some(Arc::clone(scene)), *fit),
-        _ => (None, false),
+    // The scene, once it is in view: the first is fitted under the band before it is drawn; the last
+    // one while a newer request updates, dimmed.
+    let (scene, fit, updating) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
+        _ => (None, false, false),
     };
     if let Some(scene) = scene.as_ref().filter(|_| !fit) {
-        crate::canvas::draw_result(&ui.painter().with_clip_rect(r), p, &view, &scene.cards(), shell.canvas.key_status);
+        let mut paint = ui.painter().with_clip_rect(r);
+        if updating {
+            paint.multiply_opacity(STALE);
+        }
+        crate::canvas::draw_result(&paint, p, &view, &scene.cards(), shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
     let below = band(shell, ui, p, r, d, path.as_deref(), toggle_left);
     if let (Some(scene), true) = (scene, fit) {
         fit_scene(shell, tab, r.size(), below, scene.as_ref());
         ui.ctx().request_repaint();
+    }
+    if outcome(shell, ui, p, r, tab, below) {
+        retry(shell, ui.ctx(), tab, effective);
     }
     crate::canvas::toast(shell, ui, p, r);
     crate::canvas::toolbar(shell, ui, p, r);
@@ -197,7 +216,8 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
         Showing::Effective { .. } => None,
     };
     (shell.canvas.pan, shell.canvas.zoom) = left.unwrap_or((Vec2::ZERO, 1.0));
-    view.showing = Showing::Effective { context, request: None, authored, scene: None, fit: left.is_none() };
+    let reading = Standing::Updating { last: None };
+    view.showing = Showing::Effective { context, request: None, reading, authored, fit: left.is_none() };
     (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
     crate::editing::select(shell, Vec::new());
     read(shell, egui, tab, effective);
@@ -235,29 +255,36 @@ fn release(shell: &mut Shell, d: Obj, tab: Uuid, context: Uuid, request: Option<
     }
 }
 
-/// Reads the request of `tab`, which shows Effective contents, as it stands, the path and scene of
-/// a result published into what the tab keeps, and gives the path the band shows: the last
-/// published for the tab's context, or none. Asks for the context's contents when the tab holds no
-/// request, or holds one no longer held and has nothing published for the context: one answered
-/// and since followed by another, another tab's or an agent's, is still shown, never asked for
-/// again.
+/// Reads the request of `tab`, which shows Effective contents, as it stands into what the tab
+/// keeps, a result's path among it, and gives the path the band shows: the last published for the
+/// tab's context, or none. Asks for the context's contents when the tab holds no request, as on
+/// entering or after an Undo or a Redo, or holds one no longer held while it was updating, as
+/// another tab's or an agent's replaces it; either updates, the scene drawn kept drawn until the
+/// next result is published. One answered and since followed by another is still shown as it read,
+/// never asked for again.
 fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid, effective: &'static dyn EffectiveContents) -> Option<String> {
-    let Some(EffectiveView { showing: Showing::Effective { context, request, .. }, published }) = shell.canvas.effective.get(&tab) else {
+    let Some(EffectiveView { showing: Showing::Effective { context, request, reading: was, .. }, .. }) = shell.canvas.effective.get(&tab) else {
         return None;
     };
-    let (context, held, had) = (*context, *request, published.as_ref().is_some_and(|(c, _)| *c == *context));
+    let (context, held, updating) = (*context, *request, matches!(was, Standing::Updating { .. }));
     let reading = held.map(|n| shell.cx(|cx| effective.read(cx, egui, n)));
     let held = match reading {
         None => shell.cx(|cx| effective.request(cx, egui, context)),
-        Some(Reading::Gone) if !had => shell.cx(|cx| effective.request(cx, egui, context)),
+        Some(Reading::Gone) if updating => shell.cx(|cx| effective.request(cx, egui, context)),
         _ => held,
     };
     let view = shell.canvas.effective.get_mut(&tab)?;
-    let Showing::Effective { request, scene, .. } = &mut view.showing else { return None };
+    let Showing::Effective { request, reading: kept, .. } = &mut view.showing else { return None };
     *request = held;
-    if let Some(Reading::Published { path, scene: published }) = reading {
-        *scene = published;
-        view.published = Some((context, path));
+    match reading {
+        Some(Reading::Published { path, drawing }) => {
+            view.published = Some((context, path.clone()));
+            *kept = Standing::Published { path, drawing };
+        }
+        Some(Reading::Failed(why)) => *kept = Standing::Failed(why),
+        Some(Reading::Updating) | None => *kept = kept.updating(),
+        // Replaced while updating, and asked for again; answered and followed by another, as it read.
+        Some(Reading::Gone) => {}
     }
     view.published.as_ref().filter(|(c, _)| *c == context).map(|(_, path)| path.clone())
 }
@@ -276,6 +303,119 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
     if let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
         *fit = false;
     }
+}
+
+/// Asks again for the effective contents `tab` shows, as Try again does: a fresh request for its
+/// context as the project shows it now, which shows as updating. The same context asked again
+/// while it is pending is the same request, so pressing again starts no other.
+fn retry(shell: &mut Shell, egui: &egui::Context, tab: Uuid, effective: &'static dyn EffectiveContents) {
+    let Some(EffectiveView { showing: Showing::Effective { context, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
+    let context = *context;
+    let held = shell.cx(|cx| effective.request(cx, egui, context));
+    if let Some(EffectiveView { showing: Showing::Effective { request, reading, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
+        (*request, *reading) = (held, reading.updating());
+    }
+}
+
+/// What the canvas says of how a tab's request stands: the id it is recorded by, its heading and
+/// its sentence, and whether Try again is offered with it.
+struct Said {
+    id: &'static str,
+    heading: String,
+    sentence: String,
+    retry: bool,
+}
+
+/// What the canvas says of how a request stands; none while a published scene is drawn. Updating,
+/// over the last scene drawn or none, an empty package and no result each have their own words
+/// (design E3 to E6); a limit names what it counts, the count and the cap, and a canvas past its
+/// limits the result's counts. Only a failure that asking again may finish offers Try again.
+fn said(reading: &Standing) -> Option<Said> {
+    const EMPTY: &str = "workspace.canvas.effective.empty";
+    const REFRESHING: &str = "workspace.canvas.effective.refreshing";
+    const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
+    let unavailable = |heading: String, sentence: String, retry: bool| Some(Said { id: UNAVAILABLE, heading, sentence, retry });
+    match reading {
+        Standing::Published { drawing: Drawing::Scene(_), .. } => None,
+        Standing::Updating { .. } => Some(Said {
+            id: REFRESHING,
+            heading: tr("Refreshing effective contents…"),
+            sentence: tr("Updating the whole package. You can continue navigating or leave this view."),
+            retry: false,
+        }),
+        Standing::Published { drawing: Drawing::Empty, .. } => Some(Said {
+            id: EMPTY,
+            heading: tr("No effective contents"),
+            sentence: tr("This package has no available elements. The authored diagram is unchanged."),
+            retry: false,
+        }),
+        Standing::Published { drawing: Drawing::CanvasLimit { counts, counted, cap }, .. } => {
+            let cap = cap.to_string();
+            let sentence = match counts {
+                Some((cards, lines)) => fmt(
+                    &tr("Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole."),
+                    &[("cards", &cards.to_string()), ("lines", &lines.to_string()), ("cap", &cap), ("counted", counted)],
+                ),
+                None => fmt(
+                    &tr("Drawing the result would pass the limit of {cap} {counted}. The result itself is whole."),
+                    &[("cap", &cap), ("counted", counted)],
+                ),
+            };
+            unavailable(tr("Canvas limit reached"), sentence, false)
+        }
+        Standing::Failed(Failed::Transient) => unavailable(
+            tr("Could not update effective contents"),
+            tr("The calculation stopped before completion. Try again or return to the authored diagram."),
+            true,
+        ),
+        Standing::Failed(Failed::Limit { counted, attempted, cap }) => {
+            #[rustfmt::skip]
+            let template = tr("The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.");
+            let sentence = fmt(&template, &[("attempted", &attempted.to_string()), ("counted", counted), ("cap", &cap.to_string())]);
+            unavailable(tr("Effective contents unavailable"), sentence, false)
+        }
+        Standing::Failed(Failed::Unresolvable) => unavailable(
+            tr("Effective contents unavailable"),
+            tr("This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged."),
+            false,
+        ),
+    }
+}
+
+/// Says under the band, `below` the canvas `r`'s top, how the request of `tab` stands when it draws
+/// no current result ([`said`]): a heading and a sentence, announced as one status, on a panel of
+/// their own over the last scene while a newer request updates, and Try again under them where it
+/// is offered. Gives whether Try again was pressed.
+fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, below: f32) -> bool {
+    let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return false };
+    let Some(said) = said(reading) else { return false };
+    let over = reading.scene().is_some();
+    let at = pos2(r.left() + SAID_AT.x, r.top() + below.max(EDGE.y) + SAID_AT.y);
+    let width = (r.right() - at.x - EDGE.x).min(SAID_MAX);
+    if width <= 24.0 {
+        return false;
+    }
+    let paint = ui.painter().with_clip_rect(r);
+    let heading_g = ux::galley(&paint, &said.heading, types::LEAD, p.text, Some(width));
+    let sentence_g = ux::galley_rows(&paint, &said.sentence, types::UI, p.text_secondary, Some(width), 4);
+    let sentence_at = at + vec2(0.0, heading_g.size().y + 8.0);
+    let area = Rect::from_min_max(at, sentence_at + sentence_g.size());
+    widgets::announce(ui, &mut shell.registry, said.id, area, &format!("{} · {}", said.heading, said.sentence));
+    if over {
+        let panel = area.expand2(vec2(16.0, 12.0));
+        ux::shadow(&paint, panel, 8.0, p.shadow);
+        paint.rect_filled(panel, 8.0, p.surface);
+        paint.rect_stroke(panel, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    }
+    paint.galley(at, heading_g, p.text.into());
+    paint.galley(sentence_at, sentence_g, p.text_secondary.into());
+    if !said.retry {
+        return false;
+    }
+    let b = Rect::from_min_size(pos2(at.x, area.bottom() + 16.0), Vec2::splat(28.0));
+    paint.rect_filled(b, 6.0, p.surface);
+    paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    crate::settings::icon_button(shell, ui, p, RETRY, b, &icons::LOOK_AGAIN, &tr("Try again")).clicked()
 }
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective

@@ -622,6 +622,19 @@ str		Undid {step}: {path}	Étape annulée : {step}, {path}
 str		Undid {step}	Étape annulée : {step}
 str		Redid {step}: {path}	Étape rétablie : {step}, {path}
 str		Redid {step}	Étape rétablie : {step}
+str		Refreshing effective contents…	Actualisation du contenu effectif…
+str		Updating the whole package. You can continue navigating or leave this view.	Mise à jour du paquetage entier. Vous pouvez continuer à naviguer ou quitter cette vue.
+str		No effective contents	Aucun contenu effectif
+str		This package has no available elements. The authored diagram is unchanged.	Ce paquetage n’a aucun élément disponible. Le diagramme créé est inchangé.
+str		Canvas limit reached	Limite du canevas atteinte
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	Cartes : {cards} · Lignes : {lines}. Les dessiner dépasserait la limite de {cap} {counted}. Le résultat lui-même est complet.
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	Dessiner le résultat dépasserait la limite de {cap} {counted}. Le résultat lui-même est complet.
+str		Could not update effective contents	Impossible de mettre à jour le contenu effectif
+str		The calculation stopped before completion. Try again or return to the authored diagram.	Le calcul s’est arrêté avant la fin. Réessayez ou revenez au diagramme créé.
+str		Try again	Réessayer
+str		Effective contents unavailable	Contenu effectif indisponible
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	Le résultat dépasse une limite prise en charge : {attempted} {counted}, au plus {cap} autorisés. Réessayer sans changement atteint la même limite. Le diagramme créé est inchangé.
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Le contenu effectif de ce paquetage ne peut pas être déterminé à partir du modèle tel qu’il est. Le diagramme créé est inchangé.
 str		Move cardinality	Déplacer la cardinalité
 str		Settings	Réglages
 str		Settings…	Réglages…

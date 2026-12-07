@@ -1013,6 +1013,19 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	関連クラス · {package}
+# What a limit of an effective result counts, after a number, on the Effective contents canvas.
+str		levels of ownership or nesting	所有または入れ子の階層
+str		units of work	作業単位
+str		bytes of the model read	読み込んだモデルのバイト
+str		records of the model read	読み込んだモデルのレコード
+str		references of the model read	読み込んだモデルの参照
+str		bytes of the result	結果のバイト
+str		records of the result	結果のレコード
+str		links of the result	結果のリンク
+str		cards in one view	1つのビューのカード
+str		lines in one view	1つのビューの線
+str		bytes in one view	1つのビューのバイト
+str		milliseconds of drawing time	描画時間（ミリ秒）
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	I

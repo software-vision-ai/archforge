@@ -1012,6 +1012,19 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Association class · {package}
+# What a limit of an effective result counts, after a number, on the Effective contents canvas.
+str		levels of ownership or nesting	levels of ownership or nesting
+str		units of work	units of work
+str		bytes of the model read	bytes of the model read
+str		records of the model read	records of the model read
+str		references of the model read	references of the model read
+str		bytes of the result	bytes of the result
+str		records of the result	records of the result
+str		links of the result	links of the result
+str		cards in one view	cards in one view
+str		lines in one view	lines in one view
+str		bytes in one view	bytes in one view
+str		milliseconds of drawing time	milliseconds of drawing time
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	I

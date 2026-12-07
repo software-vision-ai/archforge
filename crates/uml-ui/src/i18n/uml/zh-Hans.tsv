@@ -1013,6 +1013,19 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	关联类 · {package}
+# What a limit of an effective result counts, after a number, on the Effective contents canvas.
+str		levels of ownership or nesting	所有或嵌套层级
+str		units of work	工作单位
+str		bytes of the model read	所读模型的字节
+str		records of the model read	所读模型的记录
+str		references of the model read	所读模型的引用
+str		bytes of the result	结果的字节
+str		records of the result	结果的记录
+str		links of the result	结果的链接
+str		cards in one view	一个视图中的卡片
+str		lines in one view	一个视图中的线
+str		bytes in one view	一个视图中的字节
+str		milliseconds of drawing time	绘制时间（毫秒）
 # Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	I
