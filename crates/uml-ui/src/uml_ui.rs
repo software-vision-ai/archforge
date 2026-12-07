@@ -1582,6 +1582,11 @@ impl NotationUi for UmlUi {
         crate::uml_sets::chord_pressed(cx, ui)
     }
 
+    /// ⌥⌘G, which groups generalizations into a set.
+    fn canvas_chord(&self, ui: &egui::Ui) -> bool {
+        crate::uml_sets::chord_down(ui)
+    }
+
     /// A template binding's draft (AR-131); the member typed in place on its card (AR-122); the
     /// menu of generalization lines (AR-129), then an n-ary association's draft, its legs' end
     /// handles and its menu (AR-128), and the chooser of a new dependency's supplier. Each closes

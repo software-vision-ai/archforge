@@ -78,7 +78,7 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid};
 use super::merge::{Checked, authored, checked, conclude, conflicting, unsettled};
 use super::read::Reader;
 use super::{
-    Carriers, Completeness, Contribution, EffectiveResult, Header, Keys, LocalKey, Origins, Provenance, Record, ResultContext, Role, RouteEdge,
+    Carriers, Completeness, Contribution, EffectiveResult, Header, Keys, LocalKey, Origins, Path, Provenance, Record, ResultContext, Role, RouteEdge,
     SourceRef, Status,
 };
 use crate::findings::Finding;
@@ -170,8 +170,8 @@ struct Holder {
     element: Obj,
     class: ClassId,
     key: Option<Arc<LocalKey>>,
-    path: Box<str>,
-    from: Box<str>,
+    path: Path,
+    from: Path,
     level: u64,
     entry: Arc<Entry>,
 }
@@ -220,7 +220,7 @@ enum Context {
 /// that made a record of its key gives it, which settle its own ([`Build::record`]).
 struct Joined {
     at: usize,
-    contexts: BTreeMap<Context, (Option<ResultType>, Box<str>)>,
+    contexts: BTreeMap<Context, (Option<ResultType>, Path)>,
 }
 
 /// The package `ctx` names, resolved over `store` at `ctx`'s revision: its own elements, the
@@ -284,7 +284,7 @@ pub fn resolve_over(read: &mut Reader<'_, '_, '_>, ctx: &ResultContext, limits: 
 /// Where each element the unresolved types of `result` name reads, by its UUID: each source by
 /// the display path of the classifier that owns it, each type by its own, read once each and
 /// sorted by UUID ([`EffectiveResult::alternatives`]); one the store does not hold has none.
-fn unresolved_paths(read: &mut Reader<'_, '_, '_>, result: &EffectiveResult) -> Result<Vec<(Uuid, Box<str>)>, ResolveError> {
+fn unresolved_paths(read: &mut Reader<'_, '_, '_>, result: &EffectiveResult) -> Result<Vec<(Uuid, Path)>, ResolveError> {
     let records = result.elements.iter().chain(&result.members);
     let each = records.filter_map(|r| if let Some(ResultType::Unresolved(each)) = &r.ty { Some(each) } else { None });
     let named: BTreeMap<Uuid, bool> =
@@ -341,7 +341,7 @@ impl Build<'_> {
         let role = read.role(holder.class, class);
         let key = self.keys.key(role, class, holder.key.as_ref(), [uuid]);
         let shown = read.shown(element)?;
-        let (own, path): (Box<str>, Box<str>) = (format!("{}::{shown}", holder.path).into(), format!("{}::{shown}", holder.from).into());
+        let (own, path) = (holder.path.child(&shown), holder.from.child(&shown));
         let entry = &holder.entry;
         let within = entry.merges.as_ref().and_then(|&(m, _)| self.merges.get(m));
         let ty = authored(read, (uuid, element, class), (&path, &self.ctx.inspected), within.map(|merges| &merges.checked))?;
@@ -540,7 +540,7 @@ impl Build<'_> {
         let from = mine.iter().find(|s| s.source == first).map_or_else(|| holder.from.clone(), |s| s.path.clone());
         let origins = Origins { local: entry.origins.local && first_own, imported: entry.origins.imported, merged: !first_own };
         let entry = Entry { origins, sources: walked.into(), carrying: Arc::clone(&entry.carrying), merges: entry.merges.clone() };
-        let path = format!("{}::{}", holder.path, read.shown(element)?).into();
+        let path = holder.path.child(&read.shown(element)?);
         let next = Holder { element, class, key: Some(key), path, from, level: 0, entry: Arc::new(entry) };
         if let Some(next) = self.enter(read, holder, next)?
             && let Some(merges) = self.merges.get_mut(m)
@@ -622,7 +622,7 @@ impl Build<'_> {
                 .collect();
             for (merges, sources) in ends {
                 let owner = merges.map_or(Ok(owner), |(_, end)| read.by_uuid(end))?;
-                let path = owner.map_or(Ok(Box::default()), |owner| package_path(read, owner))?;
+                let path = owner.map_or(Ok(Path::default()), |owner| package_path(read, owner))?;
                 let sources: Arc<[_]> = sources.into();
                 let merges = merges.map(|(m, _)| (m, Arc::clone(&sources)));
                 let entry = Arc::new(Entry { origins: imported, sources, carrying: Arc::clone(&carrying), merges });
@@ -638,10 +638,10 @@ impl Build<'_> {
 /// The types and display path the merge contexts `contexts` of one record settle: those of its
 /// contexts of merges, each type once, or, when merges made none of them, of its authored one; and
 /// the path of the lowest of those contexts.
-fn settled(contexts: &BTreeMap<Context, (Option<ResultType>, Box<str>)>) -> (Vec<&Option<ResultType>>, Box<str>) {
+fn settled(contexts: &BTreeMap<Context, (Option<ResultType>, Path)>) -> (Vec<&Option<ResultType>>, Path) {
     let merged: Vec<_> = contexts.iter().filter(|(c, _)| **c != Context::Authored).map(|(_, made)| made).collect();
     let settling = if merged.is_empty() { contexts.values().collect() } else { merged };
-    let path = settling.first().map_or_else(Box::default, |(_, path)| path.clone());
+    let path = settling.first().map_or_else(Path::default, |(_, path)| path.clone());
     let mut types: Vec<&Option<ResultType>> = Vec::new();
     for (ty, _) in settling {
         if !types.contains(&ty) {
@@ -678,15 +678,14 @@ fn left_out(read: &mut Reader<'_, '_, '_>, element: Obj, class: ClassId) -> Resu
 }
 
 /// The display path of `package`, or of any namespace: the names of the namespaces above it and
-/// its own, outermost first, joined by `::`, each level's holder read. The walk up ends: the store
+/// its own, outermost first, each level's holder read. The walk up ends: the store
 /// refuses an element that contains itself.
-pub(super) fn package_path(read: &mut Reader<'_, '_, '_>, package: Obj) -> Result<Box<str>, ResolveError> {
+pub(super) fn package_path(read: &mut Reader<'_, '_, '_>, package: Obj) -> Result<Path, ResolveError> {
     let (mut names, mut at) = (Vec::new(), Some(package));
     while let Some(element) = at {
         names.push(read.shown(element)?);
         let holder = read.container(element)?.map(|(holder, _)| holder);
         at = holder.filter(|&h| read.class_of(h).is_ok_and(|class| read.conforms(class, NAMESPACE)));
     }
-    names.reverse();
-    Ok(names.join("::").into())
+    Ok(names.into_iter().rev().collect())
 }

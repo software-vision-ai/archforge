@@ -41,11 +41,12 @@ pub trait EffectiveContents: Sync {
     fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
     /// Cancels `request` while it is pending; nothing for one answered or not held.
     fn cancel(&self, cx: &mut Ctx, request: u64);
-    /// The authored source path of `touched`, a live object a step of the history changed, in the
-    /// words of the band's path (UML's `Model::Sales::Order`), a diagram's node or line taken as
+    /// The authored source path of `touched`, a live object a step of the history changed, read as
+    /// the band's path is: its names, outermost first (UML's `Model`, `Sales`, `Order`), which the
+    /// shell joins as every path ([`crate::panels::PATH_SEP`]); a diagram's node or line taken as
     /// the element it shows; none for what has none, and the shell tries the next thing the step
     /// changed (399-B: an Undo or a Redo on the tab names what it touched).
-    fn source_path(&self, store: &Store, touched: Obj) -> Option<String>;
+    fn source_path(&self, store: &Store, touched: Obj) -> Option<Vec<String>>;
 }
 
 impl Debug for dyn EffectiveContents {
@@ -66,9 +67,10 @@ impl PartialEq for dyn EffectiveContents {
 pub enum Reading {
     /// Still being worked out.
     Updating,
-    /// Published: the context's path as the result read it, never as the live model has it now,
-    /// what the canvas can draw of it, and how far it is verified.
-    Published { path: String, drawing: Drawing, verification: Verification },
+    /// Published: the context's path as the result read it, never as the live model has it now, by
+    /// its names, outermost first, so a name is never split however it is written; what the canvas
+    /// can draw of it, and how far it is verified.
+    Published { path: Vec<String>, drawing: Drawing, verification: Verification },
     /// It gave no result, and why.
     Failed(Failed),
     /// No longer held: replaced by another request, or answered and followed by another.
@@ -153,13 +155,13 @@ impl PartialEq for Inspected {
 }
 
 /// One authored source of a result: its element's id, which names its row, where it comes from
-/// in words (UML's "Local", "Merged"), its path as the result was resolved with it, and what it
-/// contributes to the result, one each, as the result's card lists it.
+/// in words (UML's "Local", "Merged"), its path as the result was resolved with it, by its names,
+/// outermost first, and what it contributes to the result, one each, as the result's card lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub id: Uuid,
     pub origin: String,
-    pub path: String,
+    pub path: Vec<String>,
     pub contributions: Vec<Contribution>,
 }
 
@@ -396,7 +398,7 @@ impl Standing {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffectiveView {
     pub showing: Showing,
-    pub published: Option<(Uuid, String)>,
+    pub published: Option<(Uuid, Vec<String>)>,
 }
 
 /// Which of a tab's views shows. The canvas's pan and zoom are always the one showing.
@@ -511,7 +513,7 @@ mod tests {
 
         fn cancel(&self, _: &mut Ctx, _: u64) {}
 
-        fn source_path(&self, _: &Store, _: Obj) -> Option<String> {
+        fn source_path(&self, _: &Store, _: Obj) -> Option<Vec<String>> {
             None
         }
     }

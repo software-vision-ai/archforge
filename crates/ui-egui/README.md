@@ -71,11 +71,13 @@ tables, new column and collapse); a click
 selects what it hits; `effective_view` (399-A): on a diagram whose kind shows Effective contents
 for it (`DiagramKind::effective`), the toggle at the canvas's top right that enters and leaves
 them, and in their place of the diagram the band at its top left (what shows, Whole package, Read
-only, the owning path as the last result published for the tab read it, the scope sentence, and how
+only, the owning path as the last result published for the tab read it, its names joined with
+` › ` (`panels::PATH_SEP`), the heading and the path wrapping whole however narrow the band, 399-L,
+the scope sentence, and how
 far the result is verified, `.verification`, 399-E2: Not checked yet, No unresolved checks, Not
 fully verified with the count of unresolved checks, or Violations found with the count of known
 violations, which dominate them, then the first three things the result leaves unsettled and how
-many more; findings pending while a request updates, even over the last scene, unavailable after it
+many more, a line cut at its third row whole on hover (399-L); findings pending while a request updates, even over the last scene, unavailable after it
 failed, whatever is selected), the grid, the cards and lines of the scene the notation arranged for
 that result (399-C1, 399-C2, `Arranged`, drawn by `canvas::draw_result` through the card painting
 and the line, mark and end word painting the authored cards and lines use, a nested package as a
@@ -100,14 +102,19 @@ among them and stopping at the ends, and the one in focus is picked: the tab's e
 a result's `Key` (`Standing::Published`), ringed in the accent, apart from the authored selection
 set aside, which it never touches, held while the tab updates or after a failure and kept in the
 next scene published only by its `Arranged::counterpart`, else cleared with "The selected result
-changed." under the band; the keyboard's stops are known by their tab and their results' keys, so a
+changed." under the band; Tab goes from the toggle to the band, one stop named by its status
+(`workspace.canvas.effective.status`), then to each result, never to the canvas itself, Escape lets
+go of the result selected, and the keys and notation chords that would change the model
+(`NotationUi::canvas_chord`) are refused in the read-only sentence on the canvas, a result's stop
+and the band (399-L); the keyboard's stops are known by their tab and their results' keys, so a
 result that outlasts a change gets the focus back when nothing else took it, and the focus never
 carries into another tab; Properties shows one of the two (`effective_sources`, 399-D): a result
 picked clears the authored selection, and anything but the tab's own diagram selected since, from
 Models or an agent, drops the result and the keyboard's focus on it, while the diagram a tab's
 opening or a switch back to it selects keeps it; the result selected shows in Properties read only,
 its name, what it is and its sources as the notation answers them from the published result
-(`Arranged::inspect`), each its origin, its path wrapped whole beside Open editable source and what
+(`Arranged::inspect`), each its origin, its path wrapped whole beside Open editable source (described
+by that origin and path for a screen reader, 399-L) and what
 it contributes, a row the result leaves unsettled with what that source alone gives it under it
 (399-E2), listed under `workspace.canvas.effective.sources` with each source at
 `workspace.canvas.effective.source.<id>` and its `.open`, under their count, a page of the
@@ -122,7 +129,8 @@ authored diagram first when it shows Effective contents itself, or the diagram o
 its own, the source selected there and its card brought to the centre; with no diagram, the source
 selected in Models and Properties, both shown, and the canvas saying why, and, when only the tab's
 own diagram shows it, Leave Effective contents offered under the band
-(`workspace.canvas.effective.leave`); a source several diagrams show, none open or the default,
+(`workspace.canvas.effective.leave`), the scene whose top it would cover moved down from under it when
+it first shows (399-L); a source several diagrams show, none open or the default,
 opens the chooser among them at the canvas's right, under the band (`canvas::State::source_choice`,
 399-I, FigCraft E12): the shared headed menu (`workspace.canvas.effective.chooser`), titled, the
 source and its path, a note, then a row per diagram by its name and owning path (`.row.<diagram
@@ -141,7 +149,7 @@ revision before Properties draws (399-F). A tab a source went to
 keeps the way back (`canvas::State::returns`) while the tab it came from shows Effective contents:
 Return to Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the
 toggle, and the sentence under the path that it remains open (`workspace.canvas.effective.retained`,
-FigCraft E7); it and the tab's header show the result at the pan and zoom it was left with, an edit
+FigCraft E7, a polite status, 399-L); it and the tab's header show the result at the pan and zoom it was left with, an edit
 made meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
 step; while a version shows (399-J), the band names it and says it is read only and that its
 sources stay in it (`workspace.canvas.effective.revision`, FigCraft E10) in the scope sentence's

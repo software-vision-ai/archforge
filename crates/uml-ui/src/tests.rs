@@ -3084,7 +3084,7 @@ fn worker_at(package: u8, revision: u64) -> archforge_uml::effective::ResultCont
 /// An empty result of `context` and its empty scene, as a resolver given a test's job answers.
 fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{Completeness, EffectiveResult, Header, Provenance, Status};
-    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
+    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: ["Shop"].into_iter().collect() };
     let result = EffectiveResult {
         header,
         elements: Vec::new(),
@@ -3455,7 +3455,7 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
         uml(&tc).effective.progress(n) != Progress::Pending
     });
     let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
-    assert!(published.result.header.path.ends_with("Sales"), "{}", published.result.header.path);
+    assert!(published.result.header.path.to_string().ends_with("Sales"), "{}", published.result.header.path);
     tc.shown_commit = Some("c0ffee".into());
     let shown = tc.cx(|cx| crate::effective::request(cx, &egui, sales)).unwrap();
     let (_, asked) = uml(&tc).effective.pending().unwrap();
@@ -3568,7 +3568,7 @@ fn cache_key(package: u8) -> crate::effective::cache::Key {
 fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
     let resolved = worker_result(key.context.clone()).unwrap();
     let mut result = resolved.result;
-    result.header.path = "p".repeat(path_bytes).into();
+    result.header.path = ["p".repeat(path_bytes)].into_iter().collect();
     let resolved = crate::effective::cache::Resolved::new(result, resolved.scene);
     std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en", archforge_uml::limits::Limits::DESIGN))
 }
@@ -3977,7 +3977,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     let record = |key, name: &str, path: &str| Record {
         key,
         names: [name.into()].into(),
-        path: path.into(),
+        path: path.split("::").collect(),
         origins: Origins { local: true, ..Origins::default() },
         ty: None,
     };
@@ -3996,7 +3996,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
         package: ordered(package),
         inspected: context.inspected.clone(),
         route: Some(ordered(route)),
-        path: path.into(),
+        path: path.split("::").collect(),
     };
     let contributions = vec![
         Contribution { result: member(0), source: source(1000, 2, 50, "Lib::Order::m0") },
@@ -4013,7 +4013,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     routes.extend((0..300).map(|i| edge(9000 + i, RouteKind::Merge, deep(i), deep(i + 1))));
     let provenance = Provenance { contributions, routes, carriers: Vec::new() };
     let findings = vec![finding("B", 1), finding("A", 2), finding("A", 1)];
-    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: "Shop".into() };
+    let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: ["Shop"].into_iter().collect() };
     let (elements, relationships, unresolved_paths) = (vec![record(order, "Order", "Shop")], Vec::new(), Vec::new());
     let result = EffectiveResult { header, elements, members, relationships, provenance, findings, unresolved_paths };
     Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
@@ -4340,7 +4340,7 @@ fn an_agents_result_is_the_in_process_query_of_the_context_it_names() {
     let page = agent(&mut tc, &egui, EFFECTIVE_MEMBERS, json!({ "request": n, "page_size": 100 })).unwrap();
     let read: Vec<_> = page["members"].as_array().unwrap().iter().map(|m| (m["names"][0].clone(), m["path"].clone())).collect();
     let expected = pages::members(&local, n.as_u64().unwrap(), None, 100).unwrap();
-    let expected: Vec<_> = expected.entries.iter().map(|r| (json!(&*r.names[0]), json!(&*r.path))).collect();
+    let expected: Vec<_> = expected.entries.iter().map(|r| (json!(&*r.names[0]), json!(r.path.to_string()))).collect();
     assert_eq!((read.len(), read), (3, expected), "the same members in the same order");
     assert_eq!(history(&tc), before, "nothing authored changed");
 }

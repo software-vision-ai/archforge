@@ -30,7 +30,7 @@ use archforge_mof::{ClassId, Obj, Uuid};
 
 use super::read::Reader;
 use super::resolve::package_path;
-use super::{EffectiveResult, Inspected, Keys, ResolveError};
+use super::{EffectiveResult, Inspected, Keys, Path, ResolveError};
 use crate::findings::{Finding, FindingStatus};
 use crate::merge::contributions::{Contributions, receives};
 use crate::merge::matching::{Matched, MatchingError};
@@ -117,7 +117,7 @@ pub(super) fn conflicting(
     let mut paths = Vec::new();
     for &subject in &subjects {
         let element = read.by_uuid(subject)?.ok_or(ResolveError::Unknown(subject))?;
-        paths.push(package_path(read, element)?);
+        paths.push(package_path(read, element)?.to_string().into());
     }
     let status = FindingStatus::Unresolved;
     Ok(Finding { rule: Rule::ConflictingResults.id(), status, subjects, paths: paths.into(), inspected: inspected.clone() })
@@ -133,7 +133,7 @@ pub(super) fn conflicting(
 pub(super) fn authored(
     read: &mut Reader<'_, '_, '_>,
     (uuid, element, class): (Uuid, Obj, ClassId),
-    (path, inspected): (&str, &Inspected),
+    (path, inspected): (&Path, &Inspected),
     within: Option<&Checked>,
 ) -> Result<Option<ResultType>, ResolveError> {
     if !read.conforms(class, TYPED_ELEMENT) {
@@ -153,8 +153,8 @@ pub(super) fn authored(
 
 /// The integrity error about `uuid`, a typed element at the display path `path` whose type is no
 /// element, read at `inspected`.
-pub(super) fn dangling(uuid: Uuid, path: &str, inspected: &Inspected) -> Finding {
-    let (subjects, paths) = (Box::new([uuid]), Box::new([path.into()]));
+pub(super) fn dangling(uuid: Uuid, path: &Path, inspected: &Inspected) -> Finding {
+    let (subjects, paths) = (Box::new([uuid]), Box::new([path.to_string().into()]));
     Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() }
 }
 

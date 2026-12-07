@@ -222,7 +222,7 @@ fn member_json(store: &Store, record: &Record, sources: Option<&String>) -> Valu
     json!({
         "names": &*record.names,
         "metatype": store.universe().class_name(record.key.metatype()),
-        "path": &*record.path,
+        "path": record.path.to_string(),
         "origins": origins.collect::<Vec<_>>(),
         "sources": ids(record.key.sources()),
         "pages": { "sources": sources },
@@ -238,7 +238,7 @@ fn source_json(route: &SourceRoute<'_>) -> Value {
         Inspected::Working { history, revision } => json!({ "history": history, "revision": revision }),
         Inspected::Version { commit } => json!({ "commit": &**commit }),
     };
-    json!({ "source": s.source.to_string(), "package": s.package.to_string(), "path": &*s.path, "inspected": inspected, "route": ids(&route.route) })
+    json!({ "source": s.source.to_string(), "package": s.package.to_string(), "path": s.path.to_string(), "inspected": inspected, "route": ids(&route.route) })
 }
 
 /// `ids` as agents read them.
@@ -283,7 +283,7 @@ fn state(worker: &Worker, n: u64) -> Answer {
             let c = published.counts;
             let page = |list| ResultCursor { context: header.context.clone(), request: n, list, subject: 0, offset: 0 }.word();
             out["state"] = json!("ready");
-            out["path"] = json!(header.path);
+            out["path"] = json!(header.path.to_string());
             out["status"] = json!(header.status.word());
             out["counts"] = json!({
                 "elements": c.elements, "members": c.members, "relationships": c.relationships, "findings": c.findings, "sources": c.sources,

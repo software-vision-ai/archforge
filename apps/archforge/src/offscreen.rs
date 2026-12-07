@@ -2338,7 +2338,7 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let d = store.by_uuid(tab).ok_or_else(|| "the sample's diagram".to_string())?;
     let package = uml_package_nav::package_of_diagram(store, d).ok_or_else(|| "the sample's diagram is a package's".to_string())?;
     let root = archforge_uml::commands::model(store).map_err(|e| format!("the model's root: {e:?}"))?;
-    let path = format!("{}::{}", archforge_core::name_of(store, root), archforge_core::name_of(store, package));
+    let path = vec![archforge_core::name_of(store, root), archforge_core::name_of(store, package)];
     let context = store.uuid(package).map_err(|e| format!("the package's id: {e:?}"))?;
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
     let (by, revision) =

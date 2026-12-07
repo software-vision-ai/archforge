@@ -44,7 +44,7 @@ use std::sync::atomic::AtomicBool;
 
 use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, Store, Uuid, Value};
 use archforge_uml::effective::{
-    EffectiveResult, Inspected, LocalKey, Origins, Record, ResolveError, ResultContext, Role, RouteKind, Status, pages, resolve,
+    EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, Role, RouteKind, Status, pages, resolve,
 };
 use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::limits::{Budget, Limits, Stopped};
@@ -143,14 +143,14 @@ fn names(records: &[Record]) -> Vec<String> {
 }
 
 /// Each record's names, path, origins and sources.
-fn records(records: &[Record]) -> Vec<(String, &str, Origins, Vec<Uuid>)> {
-    records.iter().map(|r| (r.names.join("/"), &*r.path, r.origins, r.key.sources().to_vec())).collect()
+fn records(records: &[Record]) -> Vec<(String, String, Origins, Vec<Uuid>)> {
+    records.iter().map(|r| (r.names.join("/"), r.path.to_string(), r.origins, r.key.sources().to_vec())).collect()
 }
 
 /// Each contribution to the record `record` of `result`: its source, package, route and path.
-fn sources<'a>(result: &'a EffectiveResult, record: &Record) -> Vec<(Uuid, Uuid, Option<Uuid>, &'a str)> {
+fn sources(result: &EffectiveResult, record: &Record) -> Vec<(Uuid, Uuid, Option<Uuid>, String)> {
     let of = result.provenance.contributions.iter().filter(|c| c.result == record.key);
-    of.map(|c| (c.source.source, c.source.package, c.source.route, &*c.source.path)).collect()
+    of.map(|c| (c.source.source, c.source.package, c.source.route, c.source.path.to_string())).collect()
 }
 
 /// The origins `local`, `imported` and `merged`.
@@ -185,33 +185,37 @@ fn p2_merges_p1_and_each_importer_sees_its_own_a() {
     let (local_merged, merged) = (origins(true, false, true), origins(false, false, true));
     assert_eq!(
         records(&p2.elements),
-        [("A".into(), "P2", local_merged, vec![id(10), id(20)]), ("C".into(), "P2", merged, vec![id(12)]), ("D".into(), "P2", merged, vec![id(14)])]
+        [
+            ("A".into(), "P2".into(), local_merged, vec![id(10), id(20)]),
+            ("C".into(), "P2".into(), merged, vec![id(12)]),
+            ("D".into(), "P2".into(), merged, vec![id(14)])
+        ]
     );
     assert_eq!(
         records(&p2.members),
         [
-            ("b".into(), "P2::A", origins(true, false, false), vec![id(21)]),
-            ("c".into(), "P2::C", merged, vec![id(13)]),
-            ("a".into(), "P2::A", merged, vec![id(11)])
+            ("b".into(), "P2::A".into(), origins(true, false, false), vec![id(21)]),
+            ("c".into(), "P2::C".into(), merged, vec![id(13)]),
+            ("a".into(), "P2::A".into(), merged, vec![id(11)])
         ]
     );
-    assert_eq!(sources(&p2, &p2.elements[0]), [(id(10), id(1), Some(id(30)), "P1::A"), (id(20), id(2), None, "P2::A")]);
-    assert_eq!(sources(&p2, &p2.members[2]), [(id(11), id(1), Some(id(30)), "P1::A::a")]);
+    assert_eq!(sources(&p2, &p2.elements[0]), [(id(10), id(1), Some(id(30)), "P1::A".into()), (id(20), id(2), None, "P2::A".into())]);
+    assert_eq!(sources(&p2, &p2.members[2]), [(id(11), id(1), Some(id(30)), "P1::A::a".into())]);
     let p1 = of(&st, 1);
     assert_eq!(names(&p1.elements), ["A", "C", "D"]);
-    assert_eq!(records(&p1.members)[0], ("a".into(), "P1::A", origins(true, false, false), vec![id(11)]));
+    assert_eq!(records(&p1.members)[0], ("a".into(), "P1::A".into(), origins(true, false, false), vec![id(11)]));
     let p3 = of(&st, 3);
     let imported = origins(false, true, false);
-    assert_eq!(records(&p3.elements), [("A".into(), "P1", imported, vec![id(10)]), ("C".into(), "P1", imported, vec![id(12)])]);
-    assert_eq!(records(&p3.members)[0], ("a".into(), "P1::A", imported, vec![id(11)]));
+    assert_eq!(records(&p3.elements), [("A".into(), "P1".into(), imported, vec![id(10)]), ("C".into(), "P1".into(), imported, vec![id(12)])]);
+    assert_eq!(records(&p3.members)[0], ("a".into(), "P1::A".into(), imported, vec![id(11)]));
     let p4 = of(&st, 4);
     let both = origins(false, true, true);
-    assert_eq!(records(&p4.elements), [("C".into(), "P2", both, vec![id(12)]), ("A".into(), "P2", both, vec![id(10), id(20)])]);
+    assert_eq!(records(&p4.elements), [("C".into(), "P2".into(), both, vec![id(12)]), ("A".into(), "P2".into(), both, vec![id(10), id(20)])]);
     let mut members = names(&p4.members);
     members.sort();
     assert_eq!(members, ["a", "b", "c"]);
-    assert_eq!(sources(&p4, &p4.elements[1]), [(id(10), id(1), Some(id(32)), "P1::A"), (id(20), id(2), Some(id(32)), "P2::A")]);
-    assert_eq!(sources(&p4, &p4.elements[0]), [(id(12), id(1), Some(id(32)), "P1::C")]);
+    assert_eq!(sources(&p4, &p4.elements[1]), [(id(10), id(1), Some(id(32)), "P1::A".into()), (id(20), id(2), Some(id(32)), "P2::A".into())]);
+    assert_eq!(sources(&p4, &p4.elements[0]), [(id(12), id(1), Some(id(32)), "P1::C".into())]);
     let a = p4.members.iter().find(|m| m.key.sources() == [id(11)]).unwrap();
     assert_eq!(routes(&p4, a), [vec![id(32), id(30)]]);
     assert_eq!(routes(&p4, &p4.elements[0]), [vec![id(32), id(30)]], "C by the import, then the merge");
@@ -243,9 +247,9 @@ fn an_element_import_of_p2s_a_sees_p2s_result() {
     let (r, a) = (element(&mut st, PACKAGE, 5, "R", None), obj(&st, 20));
     element_import(&mut st, 40, r, a);
     let result = of(&st, 5);
-    assert_eq!(records(&result.elements), [("A".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+    assert_eq!(records(&result.elements), [("A".into(), "P2".into(), origins(false, true, true), vec![id(10), id(20)])]);
     let a = &result.elements[0];
-    assert_eq!(sources(&result, a), [(id(10), id(1), Some(id(40)), "P1::A"), (id(20), id(2), Some(id(40)), "P2::A")]);
+    assert_eq!(sources(&result, a), [(id(10), id(1), Some(id(40)), "P1::A".into()), (id(20), id(2), Some(id(40)), "P2::A".into())]);
     assert_eq!(routes(&result, a), [vec![id(40), id(30)], vec![id(40)]]);
     let members: Vec<_> = result.members.iter().map(|m| (m.names.join("/"), m.origins, routes(&result, m))).collect();
     assert_eq!(
@@ -270,7 +274,7 @@ fn an_element_import_of_p2s_a_keeps_its_alias_and_passes_on_only_when_public() {
     import(&mut st, 43, z, y);
     for (n, by) in [(5, vec![id(40)]), (6, vec![id(41), id(40)])] {
         let result = of(&st, n);
-        assert_eq!(records(&result.elements), [("Base".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+        assert_eq!(records(&result.elements), [("Base".into(), "P2".into(), origins(false, true, true), vec![id(10), id(20)])]);
         assert_eq!(routes(&result, &result.elements[0]), [[by.as_slice(), &[id(30)]].concat(), by]);
     }
     assert_eq!(names(&of(&st, 7).elements), ["A"]);
@@ -306,7 +310,7 @@ fn an_element_import_and_a_package_import_of_p2s_a_are_one_record() {
     import(&mut st, 42, r, p4);
     let result = of(&st, 5);
     let found: Vec<_> = records(&result.elements).into_iter().filter(|(name, ..)| name == "A").collect();
-    assert_eq!(found, [("A".into(), "P2", origins(false, true, true), vec![id(10), id(20)])]);
+    assert_eq!(found, [("A".into(), "P2".into(), origins(false, true, true), vec![id(10), id(20)])]);
     let a = result.elements.iter().find(|e| e.names.as_ref() == ["A".into()]).unwrap();
     let through = |by: [u8; 2]| by.map(id).to_vec();
     let merged = |by: [u8; 2]| [through(by), vec![id(30)]].concat();
@@ -322,8 +326,8 @@ fn an_element_import_of_what_a_merging_package_does_not_merge_imports_it_itself(
     let rule = element(&mut st, CONSTRAINT, 25, "Rule", Some((p2, namespace::OWNED_RULE)));
     element_import(&mut st, 40, r, rule);
     let result = of(&st, 5);
-    assert_eq!(records(&result.elements), [("Rule".into(), "P2", origins(false, true, false), vec![id(25)])]);
-    assert_eq!(sources(&result, &result.elements[0]), [(id(25), id(25), Some(id(40)), "P2::Rule")]);
+    assert_eq!(records(&result.elements), [("Rule".into(), "P2".into(), origins(false, true, false), vec![id(25)])]);
+    assert_eq!(sources(&result, &result.elements[0]), [(id(25), id(25), Some(id(40)), "P2::Rule".into())]);
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
 }
 
@@ -342,7 +346,10 @@ fn an_element_import_ends_at_the_element_when_another_packages_merges_make_it() 
     import(&mut st, 41, r, p3);
     let result = of(&st, 5);
     let (imported, both) = (origins(false, true, false), origins(false, true, true));
-    assert_eq!(records(&result.elements), [("Base".into(), "P2", imported, vec![id(20)]), ("A".into(), "P3", both, vec![id(20), id(30)])]);
+    assert_eq!(
+        records(&result.elements),
+        [("Base".into(), "P2".into(), imported, vec![id(20)]), ("A".into(), "P3".into(), both, vec![id(20), id(30)])]
+    );
     assert_eq!(result.provenance.routes.iter().find(|edge| edge.relationship == id(40)).map(|edge| edge.to), Some(id(20)));
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
     assert_eq!(routes(&result, &result.elements[1]), [vec![id(41), id(35)], vec![id(41)]]);
@@ -375,7 +382,7 @@ fn r_with_s_and_t_in_every_insertion_order() {
         of(&st, 1)
     };
     let first = build(&[0, 1, 2], false);
-    assert_eq!(records(&first.elements), [("A".into(), "R", origins(true, false, true), vec![id(10), id(20), id(30)])]);
+    assert_eq!(records(&first.elements), [("A".into(), "R".into(), origins(true, false, true), vec![id(10), id(20), id(30)])]);
     let mut members = names(&first.members);
     members.sort();
     assert_eq!(members, ["r", "s", "t"]);
@@ -400,12 +407,12 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
         merge(&mut st, n, receiving, merged);
     }
     let result = of(&st, 1);
-    assert_eq!(records(&result.elements), [("A".into(), "R", origins(false, false, true), vec![id(20), id(30), id(40)])]);
+    assert_eq!(records(&result.elements), [("A".into(), "R".into(), origins(false, false, true), vec![id(20), id(30), id(40)])]);
     let mut members = names(&result.members);
     members.sort();
     assert_eq!(members, ["s", "t", "u"]);
     let shared = result.members.iter().find(|m| m.key.sources() == [id(41)]).unwrap();
-    assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(50)), "U::A::u"), (id(41), id(4), Some(id(51)), "U::A::u")]);
+    assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(50)), "U::A::u".into()), (id(41), id(4), Some(id(51)), "U::A::u".into())]);
     assert_eq!(routes(&result, shared), [vec![id(50), id(52)], vec![id(51), id(53)]]);
     assert!(result.provenance.routes.iter().all(|edge| edge.kind == RouteKind::Merge));
     // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
@@ -441,9 +448,9 @@ fn a_receiving_element_import_is_kept_and_its_target_not_merged() {
     let result = of(&st, 1);
     assert_eq!(
         records(&result.elements),
-        [("X".into(), "Q", origins(false, true, false), vec![id(30)]), ("Y".into(), "R", origins(false, false, true), vec![id(20)])]
+        [("X".into(), "Q".into(), origins(false, true, false), vec![id(30)]), ("Y".into(), "R".into(), origins(false, false, true), vec![id(20)])]
     );
-    assert_eq!(sources(&result, &result.elements[0]), [(id(30), id(30), Some(id(60)), "Q::X")]);
+    assert_eq!(sources(&result, &result.elements[0]), [(id(30), id(30), Some(id(60)), "Q::X".into())]);
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(60)]]);
 }
 
@@ -455,9 +462,9 @@ fn the_paths_are_those_of_the_store_resolved_after_a_live_rename() {
     let mut live = p1_p2_p3();
     live.set(obj(&live, 1), named_element::NAME, Value::str("Base")).unwrap();
     let before = of(&snapshot, 2);
-    assert!(before.provenance.contributions.iter().filter(|c| c.source.route.is_some()).all(|c| c.source.path.starts_with("P1::")));
+    assert!(before.provenance.contributions.iter().filter(|c| c.source.route.is_some()).all(|c| &*c.source.path.parts()[0] == "P1"));
     let after = of(&live, 2);
-    assert!(after.provenance.contributions.iter().filter(|c| c.source.route.is_some()).all(|c| c.source.path.starts_with("Base::")));
+    assert!(after.provenance.contributions.iter().filter(|c| c.source.route.is_some()).all(|c| &*c.source.path.parts()[0] == "Base"));
     assert_eq!(of(&snapshot, 2), before);
 }
 
@@ -535,8 +542,8 @@ fn what_a_package_merges_and_imports_is_its_own() {
     import(&mut st, 31, r, p);
     let result = of(&st, 1);
     let [a] = result.elements.as_slice() else { panic!("one A: {:?}", result.elements) };
-    assert_eq!((a.path.as_ref(), a.origins), ("R", origins(false, false, true)));
-    assert_eq!(sources(&result, a), [(id(10), id(2), Some(id(30)), "P::A")]);
+    assert_eq!((a.path.to_string(), a.origins), ("R".into(), origins(false, false, true)));
+    assert_eq!(sources(&result, a), [(id(10), id(2), Some(id(30)), "P::A".into())]);
     assert_eq!(routes(&result, a), [vec![id(30)]]);
 }
 
@@ -555,7 +562,7 @@ fn an_importer_of_a_diamond_has_one_contribution_for_its_shared_element() {
     import(&mut st, 54, x, r);
     let result = of(&st, 5);
     let shared = result.members.iter().find(|m| m.key.sources() == [id(41)]).unwrap();
-    assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(54)), "U::A::u")]);
+    assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(54)), "U::A::u".into())]);
     assert_eq!(routes(&result, shared), [vec![id(54), id(50), id(52)], vec![id(54), id(51), id(53)]]);
 }
 
@@ -576,7 +583,7 @@ fn a_merged_element_brings_its_members_and_no_relationship() {
     merge(&mut st, 30, r, p);
     let result = of(&st, 1);
     assert_eq!(names(&result.elements), ["A", "B", "Billing"]);
-    assert_eq!(records(&result.members), [("pay".into(), "R::Billing", origins(false, false, true), vec![id(11)])]);
+    assert_eq!(records(&result.members), [("pay".into(), "R::Billing".into(), origins(false, false, true), vec![id(11)])]);
 }
 
 /// P2 merges P1 (30) and P5 (35), and P4 imports it (32): a merged result is public when one of its
@@ -616,7 +623,7 @@ fn a_merge_of_nothing_brings_nothing() {
     };
     let merged = build(true);
     assert_eq!(merged, build(false));
-    assert_eq!(records(&merged.elements), [("A".into(), "R", origins(true, false, false), vec![id(10)])]);
+    assert_eq!(records(&merged.elements), [("A".into(), "R".into(), origins(true, false, false), vec![id(10)])]);
     assert!(merged.provenance.routes.is_empty());
 }
 
@@ -634,9 +641,12 @@ fn a_merged_nested_package_is_one_record_as_an_own_one_is() {
     let result = of(&st, 1);
     assert_eq!(
         records(&result.elements),
-        [("Own".into(), "R", origins(true, false, false), vec![id(13)]), ("Nested".into(), "R", origins(false, false, true), vec![id(11)])]
+        [
+            ("Own".into(), "R".into(), origins(true, false, false), vec![id(13)]),
+            ("Nested".into(), "R".into(), origins(false, false, true), vec![id(11)])
+        ]
     );
-    assert_eq!(sources(&result, &result.elements[1]), [(id(11), id(2), Some(id(30)), "P::Nested")]);
+    assert_eq!(sources(&result, &result.elements[1]), [(id(11), id(2), Some(id(30)), "P::Nested".into())]);
     assert!(result.members.is_empty());
 }
 
@@ -651,8 +661,8 @@ fn an_element_import_of_a_merging_package_imports_the_package() {
     merge(&mut st, 41, p, q);
     element_import(&mut st, 40, r, p);
     let result = of(&st, 2);
-    assert_eq!(records(&result.elements), [("P".into(), "Root", origins(false, true, false), vec![id(4)])]);
-    assert_eq!(sources(&result, &result.elements[0]), [(id(4), id(4), Some(id(40)), "Root::P")]);
+    assert_eq!(records(&result.elements), [("P".into(), "Root".into(), origins(false, true, false), vec![id(4)])]);
+    assert_eq!(sources(&result, &result.elements[0]), [(id(4), id(4), Some(id(40)), "Root::P".into())]);
 }
 
 /// R imports H (40), which imports P2 (41) and P3 (42); both merge P1 (30, 31), whose A each
@@ -938,16 +948,20 @@ fn an_unresolved_type_gives_each_sources_alternative_by_the_results_paths() {
         result.elements.iter().chain(&result.members).find(|r| r.key.sources() == sources).unwrap().clone()
     };
     let r = of(&st, 1);
-    let half = vec![("R::A", Some("Lib::Money")), ("P::A", None)];
-    assert_eq!(r.alternatives(&record(&r, &[11, 21])), Some(half.clone()));
+    // Each source's path and its type's, as agents read them.
+    let read = |found: Option<Vec<(&Path, Option<&Path>)>>| {
+        found.map(|each| each.iter().map(|(s, t)| (s.to_string(), t.map(ToString::to_string))).collect::<Vec<_>>())
+    };
+    let half = Some(vec![("R::A".to_string(), Some("Lib::Money".to_string())), ("P::A".to_string(), None)]);
+    assert_eq!(read(r.alternatives(&record(&r, &[11, 21]))), half);
     for (case, sources) in [("an absent type", &[13, 23][..]), ("a class", &[10, 20]), ("one type", &[14, 24])] {
-        assert_eq!(r.alternatives(&record(&r, sources)), None, "{case}");
+        assert_eq!(read(r.alternatives(&record(&r, sources))), None, "{case}");
     }
     let q = element(&mut st, PACKAGE, 4, "Q", None);
     let imported = obj(&st, 1);
     import(&mut st, 50, q, imported);
     let q = of(&st, 4);
-    assert_eq!(q.alternatives(&record(&q, &[11, 21])), Some(half), "read by an importer");
+    assert_eq!(read(q.alternatives(&record(&q, &[11, 21]))), half, "read by an importer");
 }
 
 /// Resolving spends what the merges' check spends, two units for each source an unresolved
@@ -985,7 +999,7 @@ fn a_finding_two_packages_merges_make_is_the_results_once() {
     import(&mut st, 31, r, s);
     merge(&mut st, 32, s, p);
     let result = of(&st, 1);
-    assert_eq!(records(&result.elements)[1], ("Extra".into(), "S", origins(false, true, false), vec![id(20)]));
+    assert_eq!(records(&result.elements)[1], ("Extra".into(), "S".into(), origins(false, true, false), vec![id(20)]));
     let rules: Vec<_> = result.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
     let c5 = |merge: u8| ("merge.general.C5", vec![id(merge)]);
     assert_eq!(rules, [("merge.package.C1", vec![id(10)]), c5(30), c5(32)]);
@@ -1162,7 +1176,7 @@ fn a_merge_whose_only_result_is_an_association_gives_its_findings() {
     let rules: Vec<_> = expected.iter().map(|f| (f.rule, f.status)).collect();
     assert_eq!(rules, [("merge.association.T1", FindingStatus::Unresolved), ("merge.general.C5", FindingStatus::Unresolved)]);
     let result = of(&st, 1);
-    assert_eq!(records(&result.elements), [("link".into(), "R", origins(true, false, true), vec![id(60), id(70)])]);
+    assert_eq!(records(&result.elements), [("link".into(), "R".into(), origins(true, false, true), vec![id(60), id(70)])]);
     assert_eq!((result.findings, result.header.status), (expected, Status::NotFullyVerified));
 }
 
@@ -1261,7 +1275,7 @@ fn a_merged_association_the_receiving_package_does_not_own_is_its_own_and_read()
         resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new())
     };
     let result = with(false).unwrap();
-    assert_eq!(records(&result.elements), [("link".into(), "R", origins(false, false, true), vec![id(70)])]);
+    assert_eq!(records(&result.elements), [("link".into(), "R".into(), origins(false, false, true), vec![id(70)])]);
     let (subjects, paths) = (Box::new([id(72)]), Box::new(["P::link::other".into()]));
     let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(1).inspected };
     assert_eq!(with(true), Err(ResolveError::DanglingType(Box::new([found]))));

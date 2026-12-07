@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use archforge_engine::Reason;
 use archforge_mof::Uuid;
 
-use super::{EffectiveResult, Inspected, LocalKey, Record, ResultContext, RouteEdge, SourceRef};
+use super::{EffectiveResult, Inspected, LocalKey, Path, Record, ResultContext, RouteEdge, SourceRef};
 use crate::findings::Finding;
 use crate::limits::{Budget, depth};
 use crate::pages::{PAGE_MAX, open, seal};
@@ -184,7 +184,7 @@ pub fn members<'a>(result: &'a EffectiveResult, request: u64, cursor: Option<&st
 }
 
 /// A record's place in a page: its owning path, its sources' UUIDs, then the rest of its key.
-fn record_order(record: &Record) -> (&str, &[Uuid], &LocalKey) {
+fn record_order(record: &Record) -> (&Path, &[Uuid], &LocalKey) {
     (&record.path, record.key.sources(), &record.key)
 }
 

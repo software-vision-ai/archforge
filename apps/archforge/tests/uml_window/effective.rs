@@ -133,7 +133,7 @@ fn band_path(texts: &[String]) -> &str {
 fn sales_path(h: &Harness<'static, Shell>) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let root = archforge_uml::commands::model(st).unwrap();
-    format!("{}::Sales", archforge_core::name_of(st, root))
+    format!("{} › Sales", archforge_core::name_of(st, root))
 }
 
 /// 399-A, in light and dark: the toggle on Sales's own diagram enters Effective contents. Nothing is
@@ -270,7 +270,7 @@ fn a_change_while_effective_contents_show_updates_them_to_the_revision_shown() {
         assert!(h.query_by_label("Class · Order · Local").is_none(), "{theme:?}: no card of the last result offered as current");
         gate.store(true, Ordering::SeqCst);
         let texts = answered(&mut h);
-        let retail = path.replace("::Sales", "::Retail");
+        let retail = path.replace(" › Sales", " › Retail");
         assert_eq!(band_path(&texts), retail, "{theme:?}: Retail's path, as the next result read it");
         gate.store(false, Ordering::SeqCst);
         agent(&mut h, "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" }));
@@ -496,13 +496,13 @@ fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
         click(&mut h, canvas);
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
         assert_eq!(shown_by(&h, card).1, "Order", "{theme:?}: undone");
-        let said = format!("Undid Rename class: {}::Order", sales_path(&h));
+        let said = format!("Undid Rename class: {} › Order", sales_path(&h));
         assert_eq!(h.state().canvas.notice.as_deref(), Some(said.as_str()), "{theme:?}");
         let Showing::Effective { request: Some(request), .. } = h.state().canvas.effective[&sales_d].showing else { panic!("{theme:?}: no request") };
         assert!(matches!(uml_of(h.state()).effective.progress(request), Progress::Pending), "{theme:?}: Updating");
         assert_eq!(band_path(&painted(&h)), path, "{theme:?}: the path last published");
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
-        let said = format!("Redid Rename class: {}::Purchase", sales_path(&h));
+        let said = format!("Redid Rename class: {} › Purchase", sales_path(&h));
         assert_eq!((shown_by(&h, card).1, h.state().canvas.notice.clone()), ("Purchase".to_string(), Some(said)), "{theme:?}: redone");
     }
 }
@@ -872,7 +872,7 @@ fn an_empty_package_says_it_has_no_effective_contents() {
         let texts = answered(&mut h);
         assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Empty, .. }), "{theme:?}: {:?}", reading(&h));
         let st = h.state().session.as_ref().unwrap().doc();
-        let path = format!("{}::Archive", archforge_core::name_of(st, archforge_uml::commands::model(st).unwrap()));
+        let path = format!("{} › Archive", archforge_core::name_of(st, archforge_uml::commands::model(st).unwrap()));
         assert_eq!(band_path(&texts), path, "{theme:?}: the path");
         for want in ["No effective contents", "This package has no available elements. The authored diagram is unchanged."] {
             assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
@@ -1145,8 +1145,10 @@ fn merging_sales(theme: ThemeKind, violated: bool) -> (Harness<'static, Shell>, 
 /// gives it a type, Sales's Order giving none and Shared's Lib's Money, each source by the
 /// classifier that owns it, by the paths the result read.
 fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
-    let model = sales_path(h).trim_end_matches("::Sales").to_string();
-    format!("Type unresolved for {model}::Sales::Order::amount: none in {model}::Sales::Order; {model}::Lib::Money in {model}::Shared::Order")
+    let model = sales_path(h).trim_end_matches(" › Sales").to_string();
+    format!(
+        "Type unresolved for {model} › Sales › Order › amount: none in {model} › Sales › Order; {model} › Lib › Money in {model} › Shared › Order"
+    )
 }
 
 /// 399-E2, in light and dark (design E2): a result some of whose checks could not be evaluated
@@ -1170,7 +1172,7 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
         for want in [status, &amount] {
             assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
         }
-        assert!(!texts.iter().any(|t| t.contains("::note")), "{theme:?}: a type no source gives is not unresolved: {texts:?}");
+        assert!(!texts.iter().any(|t| t.contains(" › note")), "{theme:?}: a type no source gives is not unresolved: {texts:?}");
         let words = format!("{status} · {amount}");
         verified_said(&h, &words);
         let empty = rect_of(&h, VERIFICATION).center() + egui::vec2(0.0, 320.0);
@@ -1968,10 +1970,11 @@ fn inspected(h: &Harness<'static, Shell>, pages: usize) -> Inspection {
     scene.inspect(&selected.expect("a result selected"), pages).expect("the scene shows the result")
 }
 
-/// A source of a result, as the scene answers it.
+/// A source of a result, as the scene answers it, at `path` as Properties shows it, its names
+/// joined by ` › `.
 fn source(id: Uuid, origin: &str, path: &str, contributions: &[&str]) -> Source {
     let contributions = contributions.iter().map(|c| Contribution { text: c.to_string(), alternative: None }).collect();
-    Source { id, origin: origin.into(), path: path.into(), contributions }
+    Source { id, origin: origin.into(), path: path.split(" › ").map(String::from).collect(), contributions }
 }
 
 /// Whether the last frame painted `want` one after the other, nothing between.
@@ -2011,7 +2014,7 @@ fn properties_lists_each_source_of_the_result_selected() {
         let (root, sales, shared) = (root_name(&h), class_in(&h, "Sales", "Order"), class_in(&h, "Shared", "Order"));
         inspecting(&mut h);
         pick_card(&mut h, "Order");
-        let (in_sales, in_shared) = (format!("{root}::Sales::Order"), format!("{root}::Shared::Order"));
+        let (in_sales, in_shared) = (format!("{root} › Sales › Order"), format!("{root} › Shared › Order"));
         let sources =
             vec![source(sales, "Local", &in_sales, &["placedAt : Date", "total() : Money"]), source(shared, "Merged", &in_shared, &["id : Integer"])];
         let order =
@@ -2030,7 +2033,7 @@ fn properties_lists_each_source_of_the_result_selected() {
         let said = h.get_by_label(&label).accesskit_node().description().map(|d| d.to_string());
         assert_eq!(said.as_deref(), Some("placedAt : Date\ntotal() : Money"), "{theme:?}: said whole");
         pick_card(&mut h, "Money");
-        let money = vec![source(class_in(&h, "Finance", "Money"), "Imported", &format!("{root}::Finance::Money"), &["amount : Real"])];
+        let money = vec![source(class_in(&h, "Finance", "Money"), "Imported", &format!("{root} › Finance › Money"), &["amount : Real"])];
         assert_eq!((inspected(&h, 1).name, inspected(&h, 1).sources.sources), ("Money".to_string(), money), "{theme:?}");
         let (line, [_, middle, _]) = line_on_screen(&h);
         click(&mut h, middle);
@@ -2081,7 +2084,7 @@ fn the_sources_paths_are_the_published_results_not_the_live_models() {
     }
     assert_eq!(scene(&h).1, None, "no one counterpart of the merged Order");
     assert_eq!(h.state().canvas.notice.as_deref(), Some("The selected result changed."), "the canvas says so");
-    let old = [format!("{root}::Sales::Order"), format!("{root}::Shared::Order")];
+    let old = [format!("{root} › Sales › Order"), format!("{root} › Shared › Order")];
     assert!(!painted(&h).iter().any(|t| old.contains(t)), "nothing of the old scene's sources: {:?}", painted(&h));
 }
 
@@ -2097,7 +2100,7 @@ fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     inspecting(&mut h);
     let picked = pick_card(&mut h, "Order");
     let (published, _) = scene(&h);
-    assert!(painted_in_turn(&h, &["Merged", &format!("{root}::Shared::Order")]), "{:?}", painted(&h));
+    assert!(painted_in_turn(&h, &["Merged", &format!("{root} › Shared › Order")]), "{:?}", painted(&h));
     let shared = named(&h, archforge_uml::PACKAGE, "Shared");
     let (gate, _) = gated(&mut h, true);
     let s = h.state_mut().session.as_mut().unwrap();
@@ -2112,12 +2115,12 @@ fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     let (now, selected) = scene(&h);
     assert!(!Arc::ptr_eq(&now, &published), "another result published");
     assert_eq!(selected, Some(picked), "Order's counterpart selected");
-    let paths = [format!("{root}::Sales::Order"), format!("{root}::Common::Order")];
-    let listed: Vec<String> = inspected(&h, 1).sources.sources.into_iter().map(|s| s.path).collect();
+    let paths = [format!("{root} › Sales › Order"), format!("{root} › Common › Order")];
+    let listed: Vec<String> = inspected(&h, 1).sources.sources.into_iter().map(|s| s.path.join(" › ")).collect();
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert!(paths.iter().all(|p| listed.contains(p)), "read from the result published now: {listed:?}");
     assert!(painted_in_turn(&h, &["Local", &paths[0]]) && painted_in_turn(&h, &["Merged", &paths[1]]), "{:?}", painted(&h));
-    let old = format!("{root}::Shared::Order");
+    let old = format!("{root} › Shared › Order");
     assert!(!painted(&h).contains(&old), "nothing of the old scene's sources: {:?}", painted(&h));
 }
 
@@ -2140,7 +2143,7 @@ fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops:
 #[test]
 fn the_sources_come_a_hundred_at_a_time() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
-    let (own, path) = (class_in(&h, "Sales", "Order"), format!("{}::Sales::Order", root_name(&h)));
+    let (own, path) = (class_in(&h, "Sales", "Order"), format!("{} › Sales › Order", root_name(&h)));
     merge_orders(&mut h, sales, 1..=99);
     inspecting(&mut h);
     pick_card(&mut h, "Order");
@@ -2314,7 +2317,7 @@ fn a_long_path_wraps_whole_in_a_narrow_panel() {
         h.state_mut().state.panel_width = 240.0;
         inspecting(&mut h);
         pick_card(&mut h, "Order");
-        let (path, merged) = (format!("{}::{long}::Order", root_name(&h)), class_in(&h, long, "Order"));
+        let (path, merged) = (format!("{} › {long} › Order", root_name(&h)), class_in(&h, long, "Order"));
         let texts = text_boxes(&h);
         let (_, at) = texts.iter().find(|(t, _)| *t == path).unwrap_or_else(|| panic!("{theme:?}: the whole path painted"));
         let open = rect_of(&h, &format!("{SOURCE}.{merged}.open"));
@@ -2472,7 +2475,7 @@ fn a_generic_result_shows_its_metatype_and_its_sources() {
     let uses = made(&mut h, "uml.dependency.add", json!({ "client": order.to_string(), "supplier": ledger.to_string(), "name": "uses" }));
     inspecting(&mut h);
     pick_card(&mut h, "uses");
-    let path = format!("{}::Sales::uses", root_name(&h));
+    let path = format!("{} › Sales › uses", root_name(&h));
     let generic = Inspection {
         name: "uses".into(),
         kind: "Dependency · Effective result · Read only".into(),
@@ -2484,6 +2487,7 @@ fn a_generic_result_shows_its_metatype_and_its_sources() {
 
 const RETURN: &str = "workspace.canvas.effective.return";
 const LEAVE: &str = "workspace.canvas.effective.leave";
+const RETAINED: &str = "workspace.canvas.effective.retained";
 const NO_DIAGRAM: &str = "No diagram shows this source, so it is shown in Models and Properties.";
 
 /// Presses Open editable source on the source `source` of the result selected.
@@ -2555,7 +2559,9 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
         assert_eq!(kind_of(&h, RETURN), "button", "{theme:?}");
         // Named for the tab it goes back to.
         h.get_by_label("Return to Effective contents · Sales");
-        assert!(painted(&h).contains(&"Editing the authored source. Sales remains open in Effective contents.".to_string()), "{theme:?}");
+        let said = "Editing the authored source. Sales remains open in Effective contents.";
+        assert!(painted(&h).contains(&said.to_string()), "{theme:?}");
+        read_out(&h, said, RETAINED);
         let at = rect_of(&h, RETURN).center();
         click(&mut h, at);
         h.run();
@@ -2917,8 +2923,9 @@ fn with_no_diagram_left_the_chooser_closes_and_the_result_updates_first() {
 
 /// 399-H, in light and dark (Decision 23, "Originating tab"): a source only the tab's own diagram
 /// shows is selected in Models and Properties, and Leave Effective contents is offered under the
-/// band, which shows it there: Sales's Order, on Sales's diagram alone. Leaving shows Sales's
-/// Order selected, its card brought to the canvas's centre; neither makes an undo step.
+/// band, which shows it there: Sales's Order, on Sales's diagram alone. The scene, moved up to just
+/// under the band, moves down from under the offer, none of it hidden there (399-L). Leaving shows Sales's Order selected, its card
+/// brought to the canvas's centre; neither makes an undo step.
 #[test]
 fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2926,6 +2933,9 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         let order = class_in(&h, "Sales", "Order");
         inspecting(&mut h);
         pick_card(&mut h, "Order");
+        // The scene moved up to just under the band, where the offer will show.
+        let (pan, zoom) = view(&h);
+        set_view(&mut h, (pan - egui::vec2(0.0, 190.0), zoom));
         let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
         open_source(&mut h, order);
         h.run();
@@ -2934,6 +2944,16 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         assert_eq!(h.state().state.explorer, archforge_shell_api::state::Explorer::Models, "{theme:?}");
         assert_eq!(kind_of(&h, LEAVE), "button", "{theme:?}: Leave Effective contents offered");
         assert!(painted(&h).contains(&"Only this diagram shows this source, so it is shown in Models and Properties.".to_string()), "{theme:?}");
+        // 399-L: the scene moved down from under the offer, its cards and what they say clear of it.
+        let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
+        let canvas = rect_of(&h, "workspace.canvas");
+        for card in scene(&h).0.cards() {
+            let at = card_on_screen(&h, &card.card.name);
+            assert!(!at.intersects(offer), "{theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
+        }
+        let under: Vec<_> =
+            text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r) && r.intersects(offer) && !offer.contains_rect(*r)).collect();
+        assert!(under.is_empty(), "{theme:?}: nothing of the scene under the offer: {under:?}");
         let at = rect_of(&h, LEAVE).center();
         click(&mut h, at);
         h.run();
@@ -3515,12 +3535,12 @@ fn properties_says_what_each_source_gives_a_type_no_rule_settles() {
         };
         let amount = |alternative: &str| Contribution { text: "amount : Type unresolved".into(), alternative: Some(alternative.into()) };
         let note = Contribution { text: "note".into(), alternative: None };
-        let money = format!("This source gives {root}::Lib::Money");
+        let money = format!("This source gives {root} › Lib › Money");
         assert_eq!(given("Local"), vec![amount("This source gives no type"), note.clone()], "{theme:?}: Sales's own Order");
         assert_eq!(given("Merged"), vec![amount(&money), note], "{theme:?}: Shared's merged Order");
         assert!(painted_in_turn(&h, &["amount : Type unresolved", "This source gives no type", "note"]), "{theme:?}: {:?}", painted(&h));
         assert!(painted_in_turn(&h, &["amount : Type unresolved", &money, "note"]), "{theme:?}: {:?}", painted(&h));
-        let label = format!("Merged · {root}::Shared::Order");
+        let label = format!("Merged · {root} › Shared › Order");
         let said = h.get_by_label(&label).accesskit_node().description().map(|d| d.to_string());
         assert_eq!(said, Some(format!("amount : Type unresolved\n{money}\nnote")), "{theme:?}: said whole");
     }
@@ -3555,7 +3575,7 @@ fn the_alternatives_properties_shows_follow_the_counterpart_into_the_next_result
         inspecting(&mut h);
         answered(&mut h);
         let order = pick_card(&mut h, "Order");
-        let gives = |ty: &str| format!("This source gives {root}::Lib::{ty}");
+        let gives = |ty: &str| format!("This source gives {root} › Lib › {ty}");
         let given = |h: &Harness<'static, Shell>, origin: &str| {
             let sources = inspected(h, 1).sources.sources;
             sources.into_iter().find(|s| s.origin == origin).unwrap_or_else(|| panic!("{theme:?}: no {origin} source")).contributions
@@ -3671,6 +3691,7 @@ fn a_versions_sources_open_read_only_in_the_version() {
         assert!(effective(&h, sales_d), "{theme:?}: Sales's tab still shows the result");
         let said = "Version of 7 Nov 12:40 · Read only · Sales remains open in Effective contents.";
         assert!(painted(&h).contains(&said.to_string()), "{theme:?}: {:?}", painted(&h));
+        read_out(&h, said, RETAINED);
         h.get_by_label("Return to Effective contents · Sales");
         let st = h.state().session.as_ref().unwrap().doc();
         let node = archforge_diagram::views_of(st, st.by_uuid(order).unwrap()).2.into_iter().find(|n| st.is_alive(*n)).unwrap();
@@ -4010,4 +4031,295 @@ fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
         assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: the band's path");
         assert!(texts.iter().any(|t| t == "Includes available elements not placed on Sales"), "{theme:?}: the scope");
     }
+}
+
+/// The texts the last frame painted cut short, each as it was laid out whole.
+fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
+    /// Collects the texts of `s` and of the shapes it holds that were cut short into `out`.
+    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out
+}
+
+/// The window at `size`, with Models folded away or not, as the workspace's columns then stand.
+fn sized(h: &mut Harness<'static, Shell>, size: egui::Vec2, folded: bool) {
+    h.set_size(size);
+    h.state_mut().state.explorer_collapsed = folded;
+    for _ in 0..3 {
+        h.run();
+    }
+}
+
+/// The automation id, or for a result in the scene the name a screen reader gives it, of what has
+/// the keyboard's focus, with the name a screen reader gives that; none with nothing in focus.
+fn in_focus(h: &Harness<'static, Shell>) -> Option<(String, String)> {
+    let focused = h.ctx.memory(|m| m.focused())?;
+    let node = h.query_by(|n| n.is_focused())?;
+    let name = node.accesskit_node().label().unwrap_or_default().to_string();
+    let id = h.state().widgets().iter().find(|w| archforge_shell_api::widgets::egui_id(&w.id) == focused).map(|w| w.id.clone());
+    Some((id.unwrap_or_else(|| format!("result: {name}")), name))
+}
+
+/// Presses Tab until `stop` says the keyboard's focus is where it should be, at most `most` times;
+/// gives what each press reached, by [`in_focus`].
+fn tab_until(h: &mut Harness<'static, Shell>, most: usize, stop: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let mut reached = Vec::new();
+    for _ in 0..most {
+        key(h, egui::Key::Tab, egui::Modifiers::NONE);
+        let Some((id, name)) = in_focus(h) else { continue };
+        let done = stop(&id);
+        reached.push((id, name));
+        if done {
+            return reached;
+        }
+    }
+    panic!("Tab never got there: {reached:?}");
+}
+
+/// 399-L, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away as E9 has
+/// it, the band keeps its heading whole and wraps Sales's long path onto lines of its own, whole,
+/// the package's name at its end, never cut; at 900 wide, Models open, the heading wraps whole too,
+/// where it was cut. Properties lists Order's eleven sources, more than its body shows: Tab from
+/// Properties' own control reaches each source's Open editable source in turn, named, each brought
+/// into view as it is reached, beside its source, the body scrolling under them.
+#[test]
+fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions() {
+    let long = "Sales, international fulfilment and returns coordination";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        made(&mut h, "uml.package.rename", json!({ "package": sales.to_string(), "name": long }));
+        for i in 1..=10 {
+            let region = made(&mut h, "uml.package.add", json!({ "name": format!("Region {i}") }));
+            made(&mut h, "uml.class.add", json!({ "package": region.to_string(), "name": "Order" }));
+            let merge = json!({ "receiving_package": sales.to_string(), "merged_package": region.to_string(), "expected_revision": expected(&h) });
+            made(&mut h, "uml.package-merge.add", merge);
+        }
+        sized(&mut h, egui::vec2(1024.0, 768.0), true);
+        inspecting(&mut h);
+        let path = format!("{} › {long}", root_name(&h));
+        let texts = text_boxes(&h);
+        let band = rect_of(&h, STATUS);
+        let (_, heading) = texts.iter().find(|(t, _)| t == HEADING).unwrap_or_else(|| panic!("{theme:?}: the heading painted"));
+        let (_, at) = texts.iter().find(|(t, _)| *t == path).unwrap_or_else(|| panic!("{theme:?}: the whole path painted"));
+        assert!(at.height() > 1.5 * heading.height() && band.contains_rect(*at), "{theme:?}: on lines of its own in the band: {at:?} {band:?}");
+        assert!(band.contains_rect(*heading), "{theme:?}: the heading in the band");
+        let cut = cut_short(&h);
+        assert!(!cut.iter().any(|t| t == HEADING || t == &path), "{theme:?}: neither cut: {cut:?}");
+        let order = pick_card(&mut h, "Order");
+        let body = h.state().panels.body.expect("Properties shows");
+        assert_eq!(h.state().panels.scroll, 0.0, "{theme:?}");
+        let opens: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(SOURCE) && i.ends_with(".open")).collect();
+        let total = inspected(&h, 1).sources.total;
+        assert!(total == 11 && opens.len() < total, "{theme:?}: more sources than the body shows: {opens:?}");
+        // From Properties' own control before its body; Tab through the scene picks each result.
+        h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id("workspace.panel.collapse")));
+        h.run();
+        let mut reached = Vec::new();
+        while reached.len() < total {
+            let at = tab_until(&mut h, 80, |id| id.starts_with(SOURCE) && id.ends_with(".open") && !reached.iter().any(|r: &String| r == id));
+            let (open, name) = at.last().unwrap().clone();
+            assert_eq!(name, "Open editable source", "{theme:?}: named");
+            let button = rect_of(&h, &open);
+            assert!(body.contains_rect(button), "{theme:?}: {open} brought into view: {button:?} in {body:?}");
+            let row = rect_of(&h, open.trim_end_matches(".open"));
+            assert!(row.left() < button.left() && row.top() <= button.top(), "{theme:?}: beside its source");
+            reached.push(open);
+            assert_eq!(selected(&h).as_ref(), Some(&order), "{theme:?}: Order still selected");
+        }
+        assert!(h.state().panels.scroll > 0.0, "{theme:?}: the body scrolled to the last");
+        assert!(!cut_short(&h).iter().any(|t| t.contains("Region")), "{theme:?}: no source path cut");
+        let (mut h, ..) = sales_open(theme);
+        sized(&mut h, egui::vec2(900.0, 768.0), false);
+        toggle(&mut h);
+        fitted(&mut h);
+        let texts = text_boxes(&h);
+        let (_, heading) = texts.iter().find(|(t, _)| t == HEADING).unwrap_or_else(|| panic!("{theme:?}: the heading painted"));
+        assert!(rect_of(&h, STATUS).contains_rect(*heading), "{theme:?}: 900 wide, the heading in the band");
+        assert!(!cut_short(&h).iter().any(|t| t == HEADING), "{theme:?}: 900 wide, the heading whole");
+    }
+}
+
+/// 399-L, in light and dark: the keyboard's way through Effective contents, each stop named. Tab
+/// goes from the tab's header to the toggle, then to the band, named by what it shows and over
+/// which path, then to each result in the scene in turn, never to the canvas itself, then on
+/// through the canvas's tools to Properties. There Money, the last result reached and so the one
+/// selected, lists its source with Open editable source, which the keyboard reaches before the
+/// source's row and which says which source it opens: Imported, and its path. Enter there opens
+/// Finance's diagram, which shows Money, in a tab of its own; Tab there reaches Return to Effective
+/// contents next after the toggle, named for Sales, and Enter on it shows Sales's result again,
+/// Money still selected.
+#[test]
+fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_back() {
+    use egui::{Key, Modifiers as M};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let finance = named(&h, archforge_uml::PACKAGE, "Finance");
+        let finance_d = own_diagram(h.state_mut().session.as_mut().unwrap(), finance);
+        let money = class_in(&h, "Finance", "Money");
+        place(&mut h, finance_d, money);
+        h.run();
+        inspecting(&mut h);
+        let results = results_in_turn(&h);
+        let close = archforge_shell_api::widgets::egui_id(&format!("workspace.tabs.{sales_d}.close"));
+        h.ctx.memory_mut(|m| m.request_focus(close));
+        h.run();
+        let open = format!("{SOURCE}.{money}.open");
+        let reached = tab_until(&mut h, 40, |id| id == open);
+        let status = format!("{HEADING} · {}", sales_path(&h));
+        let first = [(TOGGLE.to_string(), "Effective contents".to_string()), (STATUS.to_string(), status)];
+        assert_eq!(reached[..2], first, "{theme:?}: from the tab's header to the toggle, then the band");
+        let stops: Vec<(String, String)> = results.iter().map(|(_, name)| (format!("result: {name}"), name.clone())).collect();
+        assert_eq!(reached[2..2 + stops.len()], stops[..], "{theme:?}: then each result in turn");
+        assert!(reached.iter().all(|(id, name)| id != "workspace.canvas" && !name.is_empty()), "{theme:?}: each named: {reached:?}");
+        assert_eq!(reached.last().unwrap().1, "Open editable source", "{theme:?}");
+        // Reached before its row, it says which source it opens.
+        let said = h.query_by(|n| n.is_focused()).and_then(|n| n.accesskit_node().description().map(|d| d.to_string()));
+        assert_eq!(said, Some(format!("Imported · {} › Finance › Money", root_name(&h))), "{theme:?}: described by its source");
+        assert_eq!(selected(&h).as_ref(), Some(&results.last().unwrap().0), "{theme:?}: Money selected");
+        key(&mut h, Key::Enter, M::NONE);
+        h.run();
+        assert_eq!((h.state().canvas.active, selection(&h)), (Some(finance_d), vec![money]), "{theme:?}: Money's diagram");
+        let reached = tab_until(&mut h, 80, |id| id == RETURN);
+        let [.., before, back] = &reached[..] else { panic!("{theme:?}: {reached:?}") };
+        assert_eq!((&before.0[..], &back.1[..]), (TOGGLE, "Return to Effective contents · Sales"), "{theme:?}");
+        key(&mut h, Key::Enter, M::NONE);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?}: back on the result");
+        assert_eq!(selected(&h).as_ref(), Some(&results.last().unwrap().0), "{theme:?}: Money still selected");
+    }
+}
+
+/// 399-L, in light and dark: Escape lets go of the result selected, picked by a click or reached by
+/// Tab: nothing is selected in the scene and Properties says how to see a result's sources; the
+/// authored selection set aside stays as it was, and nothing is refused.
+#[test]
+fn escape_lets_go_of_the_result_selected() {
+    let hint = "Select a result to see its sources.".to_string();
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        inspecting(&mut h);
+        let authored = authored_selection(&h);
+        pick_card(&mut h, "Order");
+        assert!(!painted(&h).contains(&hint), "{theme:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((selected(&h), painted(&h).contains(&hint)), (None, true), "{theme:?}: let go after a click");
+        assert_eq!((authored_selection(&h), h.state().canvas.notice.clone()), (authored.clone(), None), "{theme:?}");
+        tab_into_the_scene(&mut h, theme);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((selected(&h), painted(&h).contains(&hint)), (None, true), "{theme:?}: let go after Tab");
+        assert_eq!((authored_selection(&h), h.state().canvas.notice.clone()), (authored, None), "{theme:?}");
+    }
+}
+
+/// 399-L, in light and dark: ⌥⌘G, which groups generalizations into a set on an authored diagram,
+/// is refused on Effective contents in the read-only sentence, as every other key that would change
+/// the model is, with a result selected or none, and with a result's stop or the band in the
+/// keyboard's focus, where Delete is refused too; none of it changes anything.
+#[test]
+fn a_notations_own_chord_is_refused_on_effective_contents() {
+    use egui::{Key, Modifiers as M};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        inspecting(&mut h);
+        let before = history(&h);
+        pick_card(&mut h, "Invoice");
+        for what in ["Invoice selected", "nothing selected"] {
+            key(&mut h, Key::G, M::COMMAND | M::ALT);
+            assert_eq!((h.state().canvas.notice.as_deref(), history(&h)), (Some(READ_ONLY), before.clone()), "{theme:?}: {what}");
+            h.state_mut().canvas.notice = None;
+            key(&mut h, Key::Escape, M::NONE);
+        }
+        tab_into_the_scene(&mut h, theme);
+        let stop = h.ctx.memory(|m| m.focused()).expect("a result's stop in focus");
+        let band = archforge_shell_api::widgets::egui_id(STATUS);
+        for (what, focus, k, m) in [
+            ("a result's stop", stop, Key::G, M::COMMAND | M::ALT),
+            ("the band", band, Key::G, M::COMMAND | M::ALT),
+            ("the band", band, Key::Delete, M::NONE),
+        ] {
+            h.ctx.memory_mut(|mem| mem.request_focus(focus));
+            h.run();
+            key(&mut h, k, m);
+            assert_eq!(h.ctx.memory(|mem| mem.focused()), Some(focus), "{theme:?}: {what} kept the focus");
+            assert_eq!((h.state().canvas.notice.as_deref(), history(&h)), (Some(READ_ONLY), before.clone()), "{theme:?}: {m:?} {k:?} on {what}");
+            h.state_mut().canvas.notice = None;
+        }
+    }
+}
+
+/// 399-L, in light and dark: a line of what the result leaves unsettled too long for its three rows
+/// in the band is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
+/// named at length, leaves `amount`'s type unsettled.
+#[test]
+fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
+    let (shared, lib) =
+        ("Shared order fulfilment, settlement and reconciliation records", "Library of monetary, currency and accounting value types");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, false);
+        for (was, name) in [("Shared", shared), ("Lib", lib)] {
+            let package = named(&h, archforge_uml::PACKAGE, was);
+            made(&mut h, "uml.package.rename", json!({ "package": package.to_string(), "name": name }));
+        }
+        toggle(&mut h);
+        answered(&mut h);
+        let model = root_name(&h);
+        let line = format!(
+            "Type unresolved for {model} › Sales › Order › amount: none in {model} › Sales › Order; {model} › {lib} › Money in {model} › {shared} › Order"
+        );
+        assert!(cut_short(&h).contains(&line), "{theme:?}: cut at its third row: {:?}", cut_short(&h));
+        let at = text_boxes(&h).into_iter().find(|(t, _)| *t == line).map(|(_, r)| r).expect("painted");
+        let whole =
+            |h: &Harness<'static, Shell>| painted(h).iter().filter(|t| **t == line).count() - cut_short(h).iter().filter(|t| **t == line).count();
+        assert_eq!(whole(&h), 0, "{theme:?}: nowhere whole before");
+        h.event(egui::Event::PointerMoved(at.center()));
+        for _ in 0..40 {
+            h.step();
+        }
+        assert_eq!(whole(&h), 1, "{theme:?}: whole on hover");
+    }
+}
+
+/// 399-L, in light and dark: no overlay is left catching the canvas's keys once the chooser closes.
+/// Opened by a click and closed by Escape, it leaves Order's result selected; then Delete is refused
+/// as on any result, Escape lets go of the result, and Tab reaches the scene's results again.
+#[test]
+fn once_the_chooser_closes_the_canvas_has_its_keys_again() {
+    use egui::{Key, Modifiers as M};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, order) = several_show(theme);
+        let result = scene(&h).1;
+        open_source(&mut h, order);
+        assert!(choosing(&h), "{theme:?}");
+        key(&mut h, Key::Escape, M::NONE);
+        assert_eq!((choosing(&h), scene(&h).1), (false, result), "{theme:?}: closed, the result kept");
+        key(&mut h, Key::Delete, M::NONE);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: Delete reaches the canvas");
+        key(&mut h, Key::Escape, M::NONE);
+        assert_eq!(selected(&h), None, "{theme:?}: Escape reaches the canvas");
+        tab_into_the_scene(&mut h, theme);
+        assert!(!choosing(&h), "{theme:?}");
+    }
+}
+
+/// 399-L: a path reads by its names, each whole, joined by ` › ` as every path is, never split where
+/// a name holds `::`: Sales named Sales::EU shows so on the band's path, and in the path of Order's
+/// source in Properties, as a screen reader is told it too.
+#[test]
+fn a_name_holding_colons_stays_whole_in_each_path() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    made(&mut h, "uml.package.rename", json!({ "package": sales.to_string(), "name": "Sales::EU" }));
+    inspecting(&mut h);
+    let root = root_name(&h);
+    assert_eq!(band_path(&painted(&h)), format!("{root} › Sales::EU"), "the band's path");
+    pick_card(&mut h, "Order");
+    let path = format!("{root} › Sales::EU › Order");
+    assert!(painted(&h).contains(&path), "the source's path: {:?}", painted(&h));
+    h.get_by_label(&format!("Local · {path}"));
 }

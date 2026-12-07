@@ -631,7 +631,7 @@ fn a_huge_eyebrow_or_keyword_is_refused_from_its_names_lengths_before_it_is_copi
         let mut st = model(false);
         huge_stereotypes(&mut st, n, 100);
         let mut budget = Budget::new();
-        let nearly_full = Limits { canvas_bytes: 4_096, ..Limits::DESIGN };
+        let nearly_full = Limits { canvas_bytes: 8_192, ..Limits::DESIGN };
         match scene(&st, &of(&st), &nearly_full, &mut budget, &said) {
             Ok(Scene::CanvasLimit { resource: Resource::CanvasBytes, bytes, .. }) => assert!(bytes > written, "{n}: {bytes}"),
             other => panic!("{n}: {other:?}"),

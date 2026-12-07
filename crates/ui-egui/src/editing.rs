@@ -1614,11 +1614,18 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
-    if shell.canvas.inspecting_effective() && !escape {
-        if delete || add_row || add_second || left || right || up || down {
-            crate::effective_view::refused(shell);
+    if shell.canvas.inspecting_effective() {
+        // Escape lets go of the result selected (399-L), and goes on as on the authored diagram;
+        // any other key that would change the model, a notation's chord too, is refused.
+        if escape {
+            crate::effective_view::deselect(shell);
+        } else {
+            let chord = shell.notation_uis.iter().any(|u| u.canvas_chord(ui));
+            if delete || add_row || add_second || left || right || up || down || chord {
+                crate::effective_view::refused(shell);
+            }
+            return;
         }
-        return;
     }
     // A drawing under way on the diagram's kind takes its keys first (Enter, Backspace and Escape
     // while a figure is drawn click by click).

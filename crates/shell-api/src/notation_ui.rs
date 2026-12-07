@@ -631,6 +631,13 @@ pub trait NotationUi: Sync {
         let _ = (cx, ui);
         false
     }
+    /// Whether a chord of its own on the selection ([`Self::canvas_keys`]) is pressed this frame,
+    /// whatever is selected and whatever it would do: the canvas refuses it, saying why, while it
+    /// shows Effective contents, which nothing changes (399-L); false by default.
+    fn canvas_chord(&self, ui: &egui::Ui) -> bool {
+        let _ = ui;
+        false
+    }
 
     // What it draws over the canvas: asked of every notation, whatever diagram the canvas shows,
     // as what it has open may outlive the diagram it was opened on; each closes its own there.
