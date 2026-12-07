@@ -70,6 +70,7 @@ fontdb.workspace = true
 egui.workspace = true
 craft-atomic.workspace = true
 craft-dialogs.workspace = true
+craft-quit.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
