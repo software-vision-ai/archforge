@@ -72,7 +72,8 @@ fn a_source_read_at_another_revision_goes_nowhere_and_the_tab_asks_again() {
     let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
     let reading = Standing::Published { drawing: Drawing::Scene(Arc::new(Stale)), verification, selected: Some(Key::new(Arc::new("Order"))) };
     let revision = archforge_engine::Revision { history: 1, revision: 0 };
-    let showing = Showing::Effective { by: &Unasked, context: tab, request: Some(7), revision, reading, held: None, authored, fit: Fit::Kept };
+    let showing =
+        Showing::Effective { by: &Unasked, context: tab, request: Some(7), revision, reading, held: None, authored, fit: Fit::Kept, changes: 0 };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     (shell.canvas.tabs, shell.canvas.active) = (vec![tab], Some(tab));
     crate::effective_open::open(&mut shell, source);

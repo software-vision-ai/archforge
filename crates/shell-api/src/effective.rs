@@ -412,9 +412,11 @@ pub enum Showing {
     /// The effective contents of `context`, which `by`, what the diagram's kind answers about them,
     /// resolves, kept so that a request is cancelled even once the diagram is gone; asked for by
     /// `request` (none while the notation gave no number) at the project's `revision`, the session's
-    /// token, and asked for again once the project shows another (399-F); as it stands (`reading`),
-    /// the scene drawn and the result selected in it read from it. A request answered and since
-    /// followed by another at the same revision keeps how it read. `held` is the result selected in
+    /// token, with its store at `changes` ([`Store::changes`]), and asked for again once the project
+    /// shows another (399-F) or its store has changed since, as after an edit and its Undo, which
+    /// bring the revision's number back (399-K); as it stands (`reading`), the scene drawn and the
+    /// result selected in it read from it. A request answered and since followed by another at the
+    /// same revision keeps how it read. `held` is the result selected in
     /// the last scene published while no scene published shows, as the tab updates or after a
     /// failure, for the next result published to select only as its counterpart there; none while
     /// one shows, whose selection is its own. With the authored view set aside, and how the view
@@ -428,6 +430,7 @@ pub enum Showing {
         held: Option<Key>,
         authored: Aside,
         fit: Fit,
+        changes: u64,
     },
 }
 
@@ -533,7 +536,8 @@ mod tests {
         assert_eq!(Standing::Failed(Failed::Transient).selected(), None, "failed");
         let aside = Aside { pan: Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
         let (by, context, revision) = (&Unasked as &'static dyn EffectiveContents, Uuid::v7(0, [1; 10]), Revision { history: 1, revision: 0 });
-        let effective = Showing::Effective { by, context, request: None, revision, reading: shown, held: None, authored: aside, fit: Fit::Kept };
+        let effective =
+            Showing::Effective { by, context, request: None, revision, reading: shown, held: None, authored: aside, fit: Fit::Kept, changes: 0 };
         assert_eq!(effective.selected(), Some(&key), "the tab gives its scene's");
         assert_eq!(Showing::Authored { effective: None }.selected(), None, "the authored diagram");
     }

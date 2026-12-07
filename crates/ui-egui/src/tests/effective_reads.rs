@@ -75,7 +75,8 @@ fn publish(shell: &mut Shell, tab: archforge_mof::Uuid, scene: &Arc<Counted>, se
     let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
     let reading = Standing::Published { drawing, verification, selected: Some(selected.clone()) };
     let revision = archforge_engine::Revision { history: 1, revision: 0 };
-    let showing = Showing::Effective { by: &Unasked, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept };
+    let showing =
+        Showing::Effective { by: &Unasked, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept, changes: 0 };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     shell.canvas.active = Some(tab);
 }
