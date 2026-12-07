@@ -2099,10 +2099,12 @@ fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     let (published, _) = scene(&h);
     assert!(painted_in_turn(&h, &["Merged", &format!("{root}::Shared::Order")]), "{:?}", painted(&h));
     let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let (gate, _) = gated(&mut h, true);
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("uml.package.rename", &json!({ "package": shared.to_string(), "name": "Common" })).unwrap();
     h.run();
     assert!(matches!(reading(&h), Standing::Updating { .. }), "the change updates the tab: {:?}", reading(&h));
+    gate.store(true, Ordering::SeqCst);
     answered(&mut h);
     for _ in 0..5 {
         h.run();
@@ -2958,6 +2960,7 @@ fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     let open = format!("{SOURCE}.{order}.open");
     assert!(ids(&h).contains(&open), "offered while the result shows");
     let tabs = h.state().canvas.tabs.clone();
+    let (gate, _) = gated(&mut h, true);
     archforge_ui_egui::testing::run(h.state_mut(), "element.remove", json!({ "ids": [order.to_string()] })).unwrap();
     let kept = selection(&h);
     h.run();
@@ -2965,6 +2968,7 @@ fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     assert!(!ids(&h).contains(&open), "nothing selected while it updates, so the source is offered no more");
     assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
     assert_eq!(selection(&h), kept, "nothing else selected");
+    gate.store(true, Ordering::SeqCst);
     until(
         &mut h,
         "the result read anew",
