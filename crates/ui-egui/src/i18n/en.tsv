@@ -621,6 +621,19 @@ str		Undid {step}: {path}	Undid {step}: {path}
 str		Undid {step}	Undid {step}
 str		Redid {step}: {path}	Redid {step}: {path}
 str		Redid {step}	Redid {step}
+str		Refreshing effective contents…	Refreshing effective contents…
+str		Updating the whole package. You can continue navigating or leave this view.	Updating the whole package. You can continue navigating or leave this view.
+str		No effective contents	No effective contents
+str		This package has no available elements. The authored diagram is unchanged.	This package has no available elements. The authored diagram is unchanged.
+str		Canvas limit reached	Canvas limit reached
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.
+str		Could not update effective contents	Could not update effective contents
+str		The calculation stopped before completion. Try again or return to the authored diagram.	The calculation stopped before completion. Try again or return to the authored diagram.
+str		Try again	Try again
+str		Effective contents unavailable	Effective contents unavailable
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.
 str		Move cardinality	Move cardinality
 str		Settings	Settings
 str		Settings…	Settings…

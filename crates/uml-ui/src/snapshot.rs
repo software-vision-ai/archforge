@@ -126,9 +126,11 @@ pub mod uml_nav_route {
     pub use crate::uml_nav_route::{Route, Step};
 }
 
-/// The effective-result worker, which a test makes with a resolver of its own.
+/// The effective-result worker, which a test makes with a resolver of its own, UML's own among
+/// them, and what a job answers.
 pub mod effective {
-    pub use crate::effective::worker::{Failure, Progress, Worker};
+    pub use crate::effective::cache::Resolved;
+    pub use crate::effective::worker::{Failure, Progress, Worker, resolve_frozen};
 }
 
 /// The icons only UML draws that the classifier tool's faces and the Models tree show.

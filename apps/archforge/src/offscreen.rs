@@ -2265,7 +2265,7 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
 /// The diagram open, a package's own, showing the package's Effective contents as its toggle enters
 /// them (399-A), with the path the band shows already published, as the package's result reads it.
 fn sample_effective(shell: &mut Shell) -> Result<(), String> {
-    use archforge_shell_api::effective::{Aside, EffectiveView, Showing};
+    use archforge_shell_api::effective::{Aside, EffectiveView, Showing, Standing};
     let tab = shell.canvas.active.ok_or_else(|| "the sample needs a diagram open".to_string())?;
     let store = shell.session.as_ref().ok_or_else(|| "the sample needs a session".to_string())?.doc();
     let d = store.by_uuid(tab).ok_or_else(|| "the sample's diagram".to_string())?;
@@ -2274,7 +2274,7 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let path = format!("{}::{}", archforge_core::name_of(store, root), archforge_core::name_of(store, package));
     let context = store.uuid(package).map_err(|e| format!("the package's id: {e:?}"))?;
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
-    let showing = Showing::Effective { context, request: None, authored, scene: None, fit: true };
+    let showing = Showing::Effective { context, request: None, reading: Standing::Updating { last: None }, authored, fit: true };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
     Ok(())
 }
@@ -2287,7 +2287,7 @@ fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Resul
     for _ in 0..2000 {
         harness.run();
         let shown = harness.state().canvas.effective.get(&tab).map(|v| &v.showing);
-        if matches!(shown, Some(Showing::Effective { scene: Some(_), fit: false, .. })) {
+        if matches!(shown, Some(Showing::Effective { reading, fit: false, .. }) if reading.scene().is_some()) {
             harness.run();
             return Ok(());
         }

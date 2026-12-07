@@ -622,6 +622,19 @@ str		Undid {step}: {path}	{step} rückgängig gemacht: {path}
 str		Undid {step}	{step} rückgängig gemacht
 str		Redid {step}: {path}	{step} wiederhergestellt: {path}
 str		Redid {step}	{step} wiederhergestellt
+str		Refreshing effective contents…	Effektiver Inhalt wird aktualisiert…
+str		Updating the whole package. You can continue navigating or leave this view.	Das ganze Paket wird aktualisiert. Sie können weiter navigieren oder diese Ansicht verlassen.
+str		No effective contents	Kein effektiver Inhalt
+str		This package has no available elements. The authored diagram is unchanged.	Dieses Paket hat keine verfügbaren Elemente. Das erstellte Diagramm ist unverändert.
+str		Canvas limit reached	Grenze der Zeichenfläche erreicht
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	Karten: {cards} · Linien: {lines}. Sie zu zeichnen würde die Grenze von {cap} {counted} überschreiten. Das Ergebnis selbst ist vollständig.
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	Das Ergebnis zu zeichnen würde die Grenze von {cap} {counted} überschreiten. Das Ergebnis selbst ist vollständig.
+str		Could not update effective contents	Effektiver Inhalt konnte nicht aktualisiert werden
+str		The calculation stopped before completion. Try again or return to the authored diagram.	Die Berechnung wurde vor dem Abschluss beendet. Versuchen Sie es erneut oder kehren Sie zum erstellten Diagramm zurück.
+str		Try again	Erneut versuchen
+str		Effective contents unavailable	Effektiver Inhalt nicht verfügbar
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	Das Ergebnis überschreitet eine unterstützte Grenze: {attempted} {counted}, höchstens {cap} erlaubt. Ein erneuter Versuch ohne Änderung erreicht dieselbe Grenze. Das erstellte Diagramm ist unverändert.
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Der effektive Inhalt dieses Pakets lässt sich aus dem Modell, wie es ist, nicht ermitteln. Das erstellte Diagramm ist unverändert.
 str		Move cardinality	Kardinalität verschieben
 str		Settings	Einstellungen
 str		Settings…	Einstellungen…

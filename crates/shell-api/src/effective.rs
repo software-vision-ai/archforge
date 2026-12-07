@@ -1,8 +1,9 @@
 //! Effective contents on a diagram's tab (Decision 7, "Effective-mode interaction contract"), which
 //! name no notation: what a diagram kind answers about the effective contents its diagrams show
 //! ([`EffectiveContents`], asked through [`crate::kinds::DiagramKind::effective`]), how a request
-//! for them stands ([`Reading`]), the temporary scene a published result is drawn from
-//! ([`Arranged`]), and what the canvas keeps for each tab that has shown them ([`EffectiveView`], in
+//! for them stands ([`Reading`]) and what the canvas can draw of it ([`Drawing`]), the temporary
+//! scene a published result is drawn from ([`Arranged`]), and what the canvas keeps for each tab
+//! that has shown them ([`EffectiveView`], how its request stands among it, [`Standing`], in
 //! [`crate::canvas::State::effective`], so it is parked and set aside with the tabs). The shell
 //! draws the toggle, the band and the scene's cards from these (`archforge_ui_egui::effective_view`);
 //! the results, the worker that resolves and arranges them and their words stay the notation's.
@@ -41,11 +42,11 @@ pub trait EffectiveContents: Sync {
 pub enum Reading {
     /// Still being worked out.
     Updating,
-    /// Published: the context's path as the result read it, never as the live model has it now, and
-    /// the scene the notation arranged for the result, none past the canvas's limits.
-    Published { path: String, scene: Option<Arc<dyn Arranged>> },
-    /// It gave no result.
-    Failed,
+    /// Published: the context's path as the result read it, never as the live model has it now,
+    /// and what the canvas can draw of it.
+    Published { path: String, drawing: Drawing },
+    /// It gave no result, and why.
+    Failed(Failed),
     /// No longer held: replaced by another request, or answered and followed by another.
     Gone,
 }
@@ -73,6 +74,64 @@ impl PartialEq for dyn Arranged {
 
 impl Eq for dyn Arranged {}
 
+/// What the canvas can draw of a published result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drawing {
+    /// Its cards, as the notation arranged them for the result.
+    Scene(Arc<dyn Arranged>),
+    /// Nothing: the context has no effective contents.
+    Empty,
+    /// No cards: drawing them would pass the cap of `cap` of what `counted` names, in the
+    /// notation's words in the language shown, after a number. `counts` are the result's cards and
+    /// lines, none when drawing stopped before counting them. The result itself is whole.
+    CanvasLimit { counts: Option<(u64, u64)>, counted: String, cap: u64 },
+}
+
+/// Why a request gave no result, as far as it decides what the user can do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failed {
+    /// It stopped before it finished: past its deadline, cancelled, or for the moment's reasons
+    /// rather than the model's. Asking again may finish.
+    Transient,
+    /// It would reach `attempted` of what `counted` names, in the notation's words in the language
+    /// shown, after a number, past the cap of `cap`. Asking again unchanged reaches it again.
+    Limit { counted: String, attempted: u64, cap: u64 },
+    /// The model as it is gives the context no effective contents (a model invalid as stored, or
+    /// a resolution that cannot be made). Asking again unchanged gives none either.
+    Unresolvable,
+}
+
+/// How the request of a tab showing Effective contents stands, as the tab keeps it from frame to
+/// frame and draws it: a [`Reading`] that is never gone, since a request no longer held is asked
+/// for again while the tab updates and one answered keeps how it read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// Still being worked out. `last` is the scene the tab drew when it began to update, kept drawn
+    /// under words that say it is updating, so it never reads as current; none after a failure, an
+    /// empty result or one past the canvas's limits, or on entering.
+    Updating { last: Option<Arc<dyn Arranged>> },
+    /// Published, as [`Reading::Published`] read.
+    Published { path: String, drawing: Drawing },
+    /// It gave no result, and why.
+    Failed(Failed),
+}
+
+impl Standing {
+    /// The scene the canvas draws: a published result's, or the last one while updating.
+    pub fn scene(&self) -> Option<&Arc<dyn Arranged>> {
+        match self {
+            Standing::Updating { last } => last.as_ref(),
+            Standing::Published { drawing: Drawing::Scene(scene), .. } => Some(scene),
+            Standing::Published { .. } | Standing::Failed(_) => None,
+        }
+    }
+
+    /// Updating from here: the scene drawn now stays drawn until the next result is published.
+    pub fn updating(&self) -> Standing {
+        Standing::Updating { last: self.scene().cloned() }
+    }
+}
+
 /// What a diagram's tab keeps once it has shown Effective contents: the view showing, with the
 /// other kept for the way back, and the context and path of the last result published to it, which
 /// the band shows while a newer one is updating.
@@ -89,11 +148,11 @@ pub enum Showing {
     /// until an entry has fitted a scene into view, so the next one fits the first published to it.
     Authored { effective: Option<(Vec2, f32)> },
     /// The effective contents of `context`, asked for by `request` (none while the notation gave
-    /// no number), with the authored view set aside; the scene of the last result published to
-    /// this entry, none before one is or for one past the canvas's limits; and whether the view is
-    /// still to be fitted to the next scene published, as on the tab's first entry or after View ▸
-    /// Whole diagram.
-    Effective { context: Uuid, request: Option<u64>, authored: Aside, scene: Option<Arc<dyn Arranged>>, fit: bool },
+    /// no number), as it stands (`reading`), the scene drawn read from it; with the authored view
+    /// set aside, and whether the view is still to be fitted to the next scene drawn, as on the
+    /// tab's first entry or after View ▸ Whole diagram. A request answered and since followed by
+    /// another keeps how it read.
+    Effective { context: Uuid, request: Option<u64>, reading: Standing, authored: Aside, fit: bool },
 }
 
 /// The authored view set aside while a tab shows Effective contents: its pan, zoom and selection,

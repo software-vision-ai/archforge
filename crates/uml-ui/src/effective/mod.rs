@@ -5,7 +5,8 @@
 //! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), the
 //! agents' requests, status and cancel through the shell's agent hook ([`agent`]), and what a UML
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
-//! ([`View`], 399-A), with the cards of the scene the worker arranged (399-C1).
+//! ([`View`], 399-A), with the cards of the scene the worker arranged (399-C1), what its scene
+//! draws and why a request gave none (399-E1).
 
 pub mod agent;
 pub mod cache;
@@ -17,10 +18,11 @@ use std::sync::Arc;
 use archforge_diagram::figure::Card;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
-use archforge_shell_api::effective::{Arranged, EffectiveContents, Reading};
+use archforge_shell_api::effective::{Arranged, Drawing, EffectiveContents, Failed, Reading};
+use archforge_shell_api::i18n::tr;
 use archforge_uml::effective::scene::Scene;
-use archforge_uml::effective::{Inspected, ResultContext};
-use archforge_uml::limits::Limits;
+use archforge_uml::effective::{Inspected, ResolveError, ResultContext};
+use archforge_uml::limits::{Limits, Resource, Stopped};
 
 use crate::uml_state::{uml, uml_mut};
 use cache::Published;
@@ -86,17 +88,18 @@ impl EffectiveContents for View {
     }
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
-    /// receiving package's path as the result read it, never as the model has it now, with the
-    /// scene the worker arranged for it, none past the canvas's limits.
+    /// receiving package's path as the result read it, never as the model has it now, and what its
+    /// scene draws ([`drawing`]): the cards the worker arranged for it, shared; a failure by what
+    /// asking again can do ([`failed`]).
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
             Some(Progress::Pending) => Reading::Updating,
-            Some(Progress::Ready(published)) => {
-                let scene = matches!(published.scene, Scene::Arranged(_)).then(|| Arc::clone(published) as Arc<dyn Arranged>);
-                Reading::Published { path: published.result.header.path.to_string(), scene }
-            }
-            Some(Progress::Failed(_)) => Reading::Failed,
+            Some(Progress::Ready(published)) => match drawing(published) {
+                Some(drawing) => Reading::Published { path: published.result.header.path.to_string(), drawing },
+                None => Reading::Failed(Failed::Transient),
+            },
+            Some(Progress::Failed(failure)) => Reading::Failed(failed(failure)),
             Some(Progress::Unknown) | None => Reading::Gone,
         }
     }
@@ -136,5 +139,62 @@ impl Arranged for Published {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let places = scene.places.iter().map(|p| archforge_diagram::Rect::new(p.x, p.y, p.width, p.height));
         scene.rendered.cards.iter().zip(places).collect()
+    }
+}
+
+/// What the canvas can draw of `published`: its scene, shared as the worker arranged it, nothing
+/// for a package with no effective contents, or the counts and the cap a scene past the canvas's
+/// limits passed (the result stays whole, its members paged). None for a scene stopped at the
+/// request's deadline, which ran out on the machine's load, not on the model, and is drawn again
+/// when asked again ([`Published::out_of_time`]).
+fn drawing(published: &Arc<Published>) -> Option<Drawing> {
+    if published.out_of_time() {
+        return None;
+    }
+    Some(match &published.scene {
+        Scene::Arranged(arranged) if arranged.rendered.cards.is_empty() => Drawing::Empty,
+        Scene::Arranged(_) => Drawing::Scene(Arc::clone(published) as Arc<dyn Arranged>),
+        Scene::CanvasLimit { resource, cards, lines, .. } => {
+            let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+            // Counted only once planned: none before.
+            let counts = ((*cards, *lines) != (0, 0)).then(|| (count(*cards), count(*lines)));
+            Drawing::CanvasLimit { counts, counted: counted(*resource), cap: published.limits.cap(*resource) }
+        }
+    })
+}
+
+/// What asking again after `failure` can do: a limit reached is reached again unchanged, and so is
+/// a model the resolver refuses or a model invalid as stored (399-E2 says which); time run out,
+/// a cancel, another revision shown or work that could not run may finish when asked again.
+fn failed(failure: &Failure) -> Failed {
+    match failure {
+        Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
+            Failed::Limit { counted: counted(l.resource), attempted: l.attempted, cap: l.cap }
+        }
+        Failure::Limit(_)
+        | Failure::Resolve(ResolveError::Stopped(_))
+        | Failure::DeadlineExceeded
+        | Failure::Cancelled
+        | Failure::Expired
+        | Failure::Unavailable(_) => Failed::Transient,
+        Failure::Resolve(_) | Failure::InvalidStoredModel(_) => Failed::Unresolvable,
+    }
+}
+
+/// What `resource` counts, in the words of the language shown, after a number.
+fn counted(resource: Resource) -> String {
+    match resource {
+        Resource::Depth => tr("levels of ownership or nesting"),
+        Resource::Work => tr("units of work"),
+        Resource::SnapshotBytes => tr("bytes of the model read"),
+        Resource::SnapshotRecords => tr("records of the model read"),
+        Resource::SnapshotReferences => tr("references of the model read"),
+        Resource::ResultBytes => tr("bytes of the result"),
+        Resource::ResultRecords => tr("records of the result"),
+        Resource::ResultEdges => tr("links of the result"),
+        Resource::CanvasCards => tr("cards in one view"),
+        Resource::CanvasLines => tr("lines in one view"),
+        Resource::CanvasBytes => tr("bytes in one view"),
+        Resource::Deadline => tr("milliseconds of drawing time"),
     }
 }

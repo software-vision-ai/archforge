@@ -622,6 +622,19 @@ str		Undid {step}: {path}	Deshecho {step}: {path}
 str		Undid {step}	Deshecho {step}
 str		Redid {step}: {path}	Rehecho {step}: {path}
 str		Redid {step}	Rehecho {step}
+str		Refreshing effective contents…	Actualizando el contenido efectivo…
+str		Updating the whole package. You can continue navigating or leave this view.	Actualizando el paquete completo. Puede seguir navegando o salir de esta vista.
+str		No effective contents	Sin contenido efectivo
+str		This package has no available elements. The authored diagram is unchanged.	Este paquete no tiene elementos disponibles. El diagrama creado no ha cambiado.
+str		Canvas limit reached	Se alcanzó el límite del lienzo
+str		Cards: {cards} · Lines: {lines}. Drawing them would pass the limit of {cap} {counted}. The result itself is whole.	Tarjetas: {cards} · Líneas: {lines}. Dibujarlas superaría el límite de {cap} {counted}. El resultado en sí está completo.
+str		Drawing the result would pass the limit of {cap} {counted}. The result itself is whole.	Dibujar el resultado superaría el límite de {cap} {counted}. El resultado en sí está completo.
+str		Could not update effective contents	No se pudo actualizar el contenido efectivo
+str		The calculation stopped before completion. Try again or return to the authored diagram.	El cálculo se detuvo antes de terminar. Vuelva a intentarlo o regrese al diagrama creado.
+str		Try again	Volver a intentar
+str		Effective contents unavailable	Contenido efectivo no disponible
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	El resultado supera un límite admitido: {attempted} {counted}, como máximo {cap} permitidos. Volver a intentarlo sin cambios alcanza el mismo límite. El diagrama creado no ha cambiado.
+str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	El contenido efectivo de este paquete no se puede determinar a partir del modelo tal como está. El diagrama creado no ha cambiado.
 str		Move cardinality	Mover la cardinalidad
 str		Settings	Ajustes
 str		Settings…	Ajustes…
