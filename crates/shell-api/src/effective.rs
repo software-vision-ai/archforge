@@ -6,17 +6,21 @@
 //! [`Key`], what Properties shows of the result selected there ([`Inspection`]), and what the
 //! canvas keeps for each tab that has shown them ([`EffectiveView`], how its request stands among
 //! it, [`Standing`], with the result selected in a published scene, in
-//! [`crate::canvas::State::effective`], so it is parked and set aside with the tabs). The shell
-//! draws the toggle, the band and the scene's cards and lines from these and selects among them
-//! (`archforge_ui_egui::effective_view`), and lists the selected result's sources in Properties
-//! (`archforge_ui_egui::effective_sources`); the results, the worker that resolves and arranges
-//! them and their words stay the notation's.
+//! [`crate::canvas::State::effective`], so it is parked and set aside with the tabs). A tab follows
+//! the project's revision (399-F): it keeps the revision its request was asked at and asks again
+//! once the project shows another, and the result selected in one scene is kept in the next only by
+//! its counterpart there ([`Arranged::counterpart`]). The shell draws the toggle, the band and the
+//! scene's cards and lines from these and selects among them (`archforge_ui_egui::effective_view`),
+//! and lists the selected result's sources in Properties (`archforge_ui_egui::effective_sources`);
+//! the results, the worker that resolves and arranges them and their words stay the notation's.
 
 use std::any::Any;
 use std::fmt::Debug;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
 
 use archforge_diagram::figure::{Card, Line};
+use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::Vec2;
 
@@ -44,6 +48,19 @@ pub trait EffectiveContents: Sync {
     fn source_path(&self, store: &Store, touched: Obj) -> Option<String>;
 }
 
+impl Debug for dyn EffectiveContents {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EffectiveContents")
+    }
+}
+
+/// Two are equal when they are the one a diagram kind gave.
+impl PartialEq for dyn EffectiveContents {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+
 /// Where a request for effective contents stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reading {
@@ -66,6 +83,11 @@ pub trait Arranged: Send + Sync {
     fn cards(&self) -> Vec<ResultCard<'_>>;
     /// Its lines, drawn under the cards.
     fn lines(&self) -> Vec<ResultLine<'_>>;
+    /// The card or line drawn here that shows what `old`, the key of a result in an earlier scene
+    /// published for the same context, showed, by the notation's own rule for a result's
+    /// counterpart across revisions (Decision 13, 399-F); none when nothing drawn here is, or when
+    /// more than one could be.
+    fn counterpart(&self, old: &Key) -> Option<Key>;
     /// What Properties shows of its card's or line's result `key` (399-D), read from the published
     /// result alone, never from the live model, which it is not given: the paths are those the
     /// result was resolved with. Lists the result's first `pages` pages of sources, at least the
@@ -162,16 +184,16 @@ pub struct ResultLine<'a> {
 }
 
 /// A result as the notation that published it keys it (Decision 13), opaque to the shell, which
-/// only tells two apart: never a model element's id, and equal for the same result in each result
-/// published for one context, never for another, so a selection made by it names the same result
-/// in the next (399-F) where a place in the drawing order would not. The notation reads its own key
-/// back ([`Key::of`]).
+/// only tells two apart and hashes one as the notation does: never a model element's id, and equal
+/// for the same result in each result published for one context, never for another, so a selection
+/// or the keyboard's stop made by it names the same result in the next (399-F) where a place in the
+/// drawing order would not. The notation reads its own key back ([`Key::of`]).
 #[derive(Clone)]
 pub struct Key(Arc<dyn Keyed>);
 
 impl Key {
     /// The notation's own key `key`, shared, not copied.
-    pub fn new<K: Eq + Debug + Send + Sync + 'static>(key: Arc<K>) -> Key {
+    pub fn new<K: Eq + Hash + Debug + Send + Sync + 'static>(key: Arc<K>) -> Key {
         Key(key)
     }
 
@@ -190,6 +212,13 @@ impl PartialEq for Key {
 
 impl Eq for Key {}
 
+/// A key hashes as the notation's own key does, so equal keys hash alike.
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash_into(state);
+    }
+}
+
 impl Debug for Key {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(&*self.0, f)
@@ -201,15 +230,21 @@ trait Keyed: Any + Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     /// Whether `other` is this key.
     fn is(&self, other: &dyn Any) -> bool;
+    /// Feeds this key to `state` as the notation hashes it.
+    fn hash_into(&self, state: &mut dyn Hasher);
 }
 
-impl<K: Eq + Debug + Send + Sync + 'static> Keyed for K {
+impl<K: Eq + Hash + Debug + Send + Sync + 'static> Keyed for K {
     fn as_any(&self) -> &dyn Any {
         self
     }
 
     fn is(&self, other: &dyn Any) -> bool {
         other.downcast_ref::<K>() == Some(self)
+    }
+
+    fn hash_into(&self, mut state: &mut dyn Hasher) {
+        self.hash(&mut state);
     }
 }
 
@@ -264,11 +299,14 @@ pub enum Standing {
     /// under words that say it is updating, so it never reads as current; none after a failure, an
     /// empty result or one past the canvas's limits, or on entering.
     Updating { last: Option<Arc<dyn Arranged>> },
-    /// Published, as [`Reading::Published`] read, with the result `selected` in its scene by its
-    /// key, never the authored selection (399-C2): none as it is published, and none for a drawing
-    /// with no scene. Only a published scene is picked in, so nothing is selected while the tab
-    /// updates or after a failure, and another result published starts with nothing selected.
-    Published { path: String, drawing: Drawing, selected: Option<Key> },
+    /// Published: what the canvas can draw of it, as [`Reading::Published`] read (its path is
+    /// kept apart, [`EffectiveView::published`], for the band to show while a newer request
+    /// updates), with the result `selected` in its scene by its key, never the authored selection
+    /// (399-C2); none for a drawing with no scene. Only a published scene is picked in, so nothing
+    /// is selected while the tab updates or after a failure; what was selected before is held
+    /// meanwhile ([`Showing::Effective`]'s `held`) and selected in the next result published only
+    /// as its counterpart there (399-F).
+    Published { drawing: Drawing, selected: Option<Key> },
     /// It gave no result, and why.
     Failed(Failed),
 }
@@ -293,7 +331,7 @@ impl Standing {
     }
 
     /// Updating from here: the scene drawn now stays drawn until the next result is published, with
-    /// nothing selected in it.
+    /// nothing selected in it (what was is the tab's to hold, [`Showing::Effective`]'s `held`).
     pub fn updating(&self) -> Standing {
         Standing::Updating { last: self.scene().cloned() }
     }
@@ -314,12 +352,39 @@ pub enum Showing {
     /// The authored diagram, with the effective pan and zoom as last left, for the next entry; none
     /// until an entry has fitted a scene into view, so the next one fits the first published to it.
     Authored { effective: Option<(Vec2, f32)> },
-    /// The effective contents of `context`, asked for by `request` (none while the notation gave
-    /// no number), as it stands (`reading`), the scene drawn and the result selected in it read
-    /// from it; with the authored view set aside, and whether the view is still to be fitted to the
-    /// next scene drawn, as on the tab's first entry or after View ▸ Whole diagram. A request
-    /// answered and since followed by another keeps how it read.
-    Effective { context: Uuid, request: Option<u64>, reading: Standing, authored: Aside, fit: bool },
+    /// The effective contents of `context`, which `by`, what the diagram's kind answers about them,
+    /// resolves, kept so that a request is cancelled even once the diagram is gone; asked for by
+    /// `request` (none while the notation gave no number) at the project's `revision`, the session's
+    /// token, and asked for again once the project shows another (399-F); as it stands (`reading`),
+    /// the scene drawn and the result selected in it read from it. A request answered and since
+    /// followed by another at the same revision keeps how it read. `held` is the result selected in
+    /// the last scene published while no scene published shows, as the tab updates or after a
+    /// failure, for the next result published to select only as its counterpart there; none while
+    /// one shows, whose selection is its own. With the authored view set aside, and how the view
+    /// stands to the scenes drawn ([`Fit`]).
+    Effective {
+        by: &'static dyn EffectiveContents,
+        context: Uuid,
+        request: Option<u64>,
+        revision: Revision,
+        reading: Standing,
+        held: Option<Key>,
+        authored: Aside,
+        fit: Fit,
+    },
+}
+
+/// How the view of a tab showing Effective contents stands to the scenes it draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// The view is the user's: a scene was fitted into it, or it was the view last left.
+    Kept,
+    /// The next scene drawn is fitted into view first, as on the tab's first entry or after View ▸
+    /// Whole diagram.
+    Next,
+    /// The last scene was fitted into view while a newer request updated, leaving it at `pan` and
+    /// `zoom`: the next scene published is fitted again, unless the view has moved from there.
+    Stale { pan: Vec2, zoom: f32 },
 }
 
 impl Showing {
@@ -362,6 +427,33 @@ mod tests {
         fn inspect(&self, _: &Key, _: usize) -> Option<Inspection> {
             None
         }
+
+        fn counterpart(&self, _: &Key) -> Option<Key> {
+            None
+        }
+    }
+
+    /// Effective contents nobody asks for.
+    struct Unasked;
+
+    impl EffectiveContents for Unasked {
+        fn context(&self, _: &Store, _: Obj) -> Option<Uuid> {
+            None
+        }
+
+        fn request(&self, _: &mut Ctx, _: &egui::Context, _: Uuid) -> Option<u64> {
+            None
+        }
+
+        fn read(&self, _: &mut Ctx, _: &egui::Context, _: u64) -> Reading {
+            Reading::Gone
+        }
+
+        fn cancel(&self, _: &mut Ctx, _: u64) {}
+
+        fn source_path(&self, _: &Store, _: Obj) -> Option<String> {
+            None
+        }
     }
 
     /// 399-C2: a result is selected only in a scene published. A result published with no scene,
@@ -372,7 +464,7 @@ mod tests {
     fn a_result_is_selected_only_in_a_scene_published() {
         let key = Key::new(Arc::new(7_u32));
         let scene: Arc<dyn Arranged> = Arc::new(Bare);
-        let published = |drawing| Standing::Published { path: "Model::Sales".into(), drawing, selected: Some(key.clone()) };
+        let published = |drawing| Standing::Published { drawing, selected: Some(key.clone()) };
         let limit = Drawing::CanvasLimit { counts: None, counted: "cards in one view".into(), cap: 5000 };
         assert_eq!(published(Drawing::Empty).selected(), None, "empty");
         assert_eq!(published(limit).selected(), None, "past the canvas's limits");
@@ -382,7 +474,8 @@ mod tests {
         assert_eq!((updating.scene(), updating.selected()), (Some(&scene), None), "updating: drawn, nothing selected");
         assert_eq!(Standing::Failed(Failed::Transient).selected(), None, "failed");
         let aside = Aside { pan: Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
-        let effective = Showing::Effective { context: Uuid::v7(0, [1; 10]), request: None, reading: shown, authored: aside, fit: false };
+        let (by, context, revision) = (&Unasked as &'static dyn EffectiveContents, Uuid::v7(0, [1; 10]), Revision { history: 1, revision: 0 });
+        let effective = Showing::Effective { by, context, request: None, revision, reading: shown, held: None, authored: aside, fit: Fit::Kept };
         assert_eq!(effective.selected(), Some(&key), "the tab gives its scene's");
         assert_eq!(Showing::Authored { effective: None }.selected(), None, "the authored diagram");
     }

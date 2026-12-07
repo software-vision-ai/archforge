@@ -60,10 +60,8 @@ pub(crate) fn open(shell: &mut Shell, source: Uuid) {
             if shell.canvas.active != Some(d) {
                 return;
             }
-            if shell.canvas.inspecting_effective()
-                && let Some(o) = crate::canvas::active_diagram(shell)
-            {
-                crate::effective_view::leave(shell, d, o);
+            if shell.canvas.inspecting_effective() {
+                crate::effective_view::leave(shell, d);
             }
             show_on(shell, d, source);
             shell.canvas.returns.insert(d, tab);
@@ -184,8 +182,8 @@ pub(crate) fn offer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, belo
     let at = pos2(said.left(), said.bottom() + 10.0);
     if button(shell, ui, p, LEAVE, at, &tr("Leave Effective contents"), Look::Secondary, true, None).1.clicked() {
         shell.canvas.leave_offer = None;
-        if let Some(d) = crate::canvas::active_diagram(shell) {
-            crate::effective_view::leave(shell, tab, d);
+        if crate::canvas::active_diagram(shell).is_some() {
+            crate::effective_view::leave(shell, tab);
             show_on(shell, tab, source);
         }
     }

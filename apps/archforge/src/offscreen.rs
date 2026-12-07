@@ -2291,7 +2291,7 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
 /// The diagram open, a package's own, showing the package's Effective contents as its toggle enters
 /// them (399-A), with the path the band shows already published, as the package's result reads it.
 fn sample_effective(shell: &mut Shell) -> Result<(), String> {
-    use archforge_shell_api::effective::{Aside, EffectiveView, Showing, Standing};
+    use archforge_shell_api::effective::{Aside, EffectiveView, Fit, Showing, Standing};
     let tab = shell.canvas.active.ok_or_else(|| "the sample needs a diagram open".to_string())?;
     let store = shell.session.as_ref().ok_or_else(|| "the sample needs a session".to_string())?.doc();
     let d = store.by_uuid(tab).ok_or_else(|| "the sample's diagram".to_string())?;
@@ -2300,7 +2300,10 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let path = format!("{}::{}", archforge_core::name_of(store, root), archforge_core::name_of(store, package));
     let context = store.uuid(package).map_err(|e| format!("the package's id: {e:?}"))?;
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
-    let showing = Showing::Effective { context, request: None, reading: Standing::Updating { last: None }, authored, fit: true };
+    let (by, revision) =
+        (&archforge_uml_ui::effective::VIEW, shell.session.as_ref().ok_or_else(|| "the sample needs a session".to_string())?.token());
+    let reading = Standing::Updating { last: None };
+    let showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit: Fit::Next };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
     Ok(())
 }
@@ -2374,12 +2377,12 @@ fn source_opened(harness: &mut egui_kittest::Harness<'static, Shell>, package: &
 /// Draws frames until the open tab shows the scene of its Effective contents, fitted into view, as
 /// UML's worker answers on its own thread (399-C1); fails after ten seconds.
 fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
-    use archforge_shell_api::effective::Showing;
+    use archforge_shell_api::effective::{Fit, Showing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
     for _ in 0..2000 {
         harness.run();
         let shown = harness.state().canvas.effective.get(&tab).map(|v| &v.showing);
-        if matches!(shown, Some(Showing::Effective { reading, fit: false, .. }) if reading.scene().is_some()) {
+        if matches!(shown, Some(Showing::Effective { reading, fit: Fit::Kept, .. }) if reading.scene().is_some()) {
             harness.run();
             return Ok(());
         }

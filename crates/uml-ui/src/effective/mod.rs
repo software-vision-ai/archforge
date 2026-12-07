@@ -7,9 +7,10 @@
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
 //! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
 //! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
-//! draws and why a request gave none (399-E1), and what Properties shows of the one selected: its
-//! sources, each with what it contributes (399-D), and where each shows in the live model as Open
-//! editable source is taken on it (399-H).
+//! draws and why a request gave none (399-E1), the counterpart there of a result of an earlier
+//! scene (399-F), and what Properties shows of the one selected: its sources, each with what it
+//! contributes (399-D), and where each shows in the live model as Open editable source is taken on
+//! it (399-H).
 
 pub mod agent;
 pub mod cache;
@@ -145,11 +146,11 @@ impl EffectiveContents for View {
 /// A published result's temporary scene as UML's worker arranged it (398-M), none past the
 /// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
-/// the package (`archforge_uml::effective::counterpart`); each card with its place and the words of
-/// its result's origins, and each line between the cards its first and last ends are, none for a
-/// line with an end that has no card.
-///
-/// [`LocalKey`]: archforge_uml::effective::LocalKey
+/// the package; each card with its place and the words of its result's origins, and each line
+/// between the cards its first and last ends are, none for a line with an end that has no card. A
+/// result of an earlier scene is followed into this one by its counterpart in the result
+/// ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent chain and
+/// sources), once that is drawn here (399-F).
 impl Arranged for Published {
     fn cards(&self) -> Vec<ResultCard<'_>> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
@@ -168,6 +169,12 @@ impl Arranged for Published {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
         lines.filter_map(|((line, map), ends)| Some(ResultLine { key: Key::new(Arc::clone(&map.key.local)), line, ends: (*ends)?.into() })).collect()
+    }
+
+    fn counterpart(&self, old: &Key) -> Option<Key> {
+        let found = Key::new(Arc::clone(archforge_uml::effective::counterpart(old.of::<LocalKey>()?, &self.result)?));
+        let drawn = self.cards().iter().any(|c| c.key == found) || self.lines().iter().any(|l| l.key == found);
+        drawn.then_some(found)
     }
 
     /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or

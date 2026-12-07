@@ -622,6 +622,7 @@ str		Undid {step}: {path}	Deshecho {step}: {path}
 str		Undid {step}	Deshecho {step}
 str		Redid {step}: {path}	Rehecho {step}: {path}
 str		Redid {step}	Rehecho {step}
+str		The selected result changed.	El resultado seleccionado ha cambiado.
 str		Refreshing effective contents…	Actualizando el contenido efectivo…
 str		Updating the whole package. You can continue navigating or leave this view.	Actualizando el paquete completo. Puede seguir navegando o salir de esta vista.
 str		No effective contents	Sin contenido efectivo

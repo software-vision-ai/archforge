@@ -621,6 +621,7 @@ str		Undid {step}: {path}	Undid {step}: {path}
 str		Undid {step}	Undid {step}
 str		Redid {step}: {path}	Redid {step}: {path}
 str		Redid {step}	Redid {step}
+str		The selected result changed.	The selected result changed.
 str		Refreshing effective contents…	Refreshing effective contents…
 str		Updating the whole package. You can continue navigating or leave this view.	Updating the whole package. You can continue navigating or leave this view.
 str		No effective contents	No effective contents

@@ -5,7 +5,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use archforge_shell_api::effective::{Arranged, Aside, Drawing, EffectiveView, Inspection, Key, ResultCard, ResultLine, Showing, Sources, Standing};
+use archforge_mof::{Obj, Store};
+use archforge_shell_api::cx::Ctx;
+use archforge_shell_api::effective::{
+    Arranged, Aside, Drawing, EffectiveContents, EffectiveView, Fit, Inspection, Key, Reading, ResultCard, ResultLine, Showing, Sources, Standing,
+};
 
 use super::*;
 use crate::effective_sources::{Shown, shown};
@@ -34,14 +38,42 @@ impl Arranged for Counted {
         let sources = Sources { total: 0, more: false, sources: Vec::new() };
         Some(Inspection { name: "Order".to_string(), kind: "Effective result · Read only".to_string(), sources })
     }
+
+    fn counterpart(&self, _: &Key) -> Option<Key> {
+        None
+    }
+}
+
+/// Effective contents nobody asks for: the tab only needs to show a scene published.
+struct Unasked;
+
+impl EffectiveContents for Unasked {
+    fn context(&self, _: &Store, _: Obj) -> Option<archforge_mof::Uuid> {
+        None
+    }
+
+    fn request(&self, _: &mut Ctx, _: &egui::Context, _: archforge_mof::Uuid) -> Option<u64> {
+        None
+    }
+
+    fn read(&self, _: &mut Ctx, _: &egui::Context, _: u64) -> Reading {
+        Reading::Gone
+    }
+
+    fn cancel(&self, _: &mut Ctx, _: u64) {}
+
+    fn source_path(&self, _: &Store, _: Obj) -> Option<String> {
+        None
+    }
 }
 
 /// The tab `tab`, active, showing `scene` published with `selected` picked in it.
 fn publish(shell: &mut Shell, tab: archforge_mof::Uuid, scene: &Arc<Counted>, selected: &Key) {
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
     let drawing = Drawing::Scene(Arc::clone(scene) as Arc<dyn Arranged>);
-    let reading = Standing::Published { path: "Sales".to_string(), drawing, selected: Some(selected.clone()) };
-    let showing = Showing::Effective { context: tab, request: None, reading, authored, fit: false };
+    let reading = Standing::Published { drawing, selected: Some(selected.clone()) };
+    let revision = archforge_engine::Revision { history: 1, revision: 0 };
+    let showing = Showing::Effective { by: &Unasked, context: tab, request: None, revision, reading, held: None, authored, fit: Fit::Kept };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     shell.canvas.active = Some(tab);
 }
