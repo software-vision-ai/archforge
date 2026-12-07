@@ -76,7 +76,7 @@ the grid, the toast and the toolbar with its tools that change the model off; en
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
-cancels its request only when no other tab shows the same context; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
+cancels its request only when no other tab shows the same context; while a tab shows them (`canvas::State::inspecting_effective`, 399-B) a press or drag with a tool that makes things, an element let go from Models, a key that edits, a Model menu row, an Appearance change and any canvas command that changes something (`editing::run`) are refused with one sentence, while pan, zoom and selection stay and a source revealed in Models or Properties edits; Undo and Redo step the project's history there, say the step and the source path it touched, and ask again; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
 arranges nodes, the element menu opens in Models, hands the element to an agent, removes it from
 the diagram or deletes it from the model after the dialog; in ER's screens crate, the Entity tool places a
 table named in place, a relationship dropped on empty canvas makes a new table, a table dragged

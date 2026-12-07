@@ -617,6 +617,11 @@ str		Show the whole package's effective contents, read only	パッケージ全�
 str		Back to the authored diagram	作成した図に戻る
 str		Effective contents · Whole package · Read only	実効コンテンツ · パッケージ全体 · 読み取り専用
 str		Includes available elements not placed on {diagram}	{diagram} に配置されていない利用可能な要素を含みます
+str		Effective contents are read only; nothing was changed.	実効コンテンツは読み取り専用です。何も変更されていません。
+str		Undid {step}: {path}	{step} を取り消し: {path}
+str		Undid {step}	{step} を取り消し
+str		Redid {step}: {path}	{step} をやり直し: {path}
+str		Redid {step}	{step} をやり直し
 str		Move cardinality	多重度を移動
 str		Settings	設定
 str		Settings…	設定…

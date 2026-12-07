@@ -617,6 +617,11 @@ str		Show the whole package's effective contents, read only	以只读方式显�
 str		Back to the authored diagram	返回所创作的图
 str		Effective contents · Whole package · Read only	有效内容 · 整个包 · 只读
 str		Includes available elements not placed on {diagram}	包括未放置在 {diagram} 上的可用元素
+str		Effective contents are read only; nothing was changed.	有效内容为只读；未做任何更改。
+str		Undid {step}: {path}	已撤销 {step}：{path}
+str		Undid {step}	已撤销 {step}
+str		Redid {step}: {path}	已重做 {step}：{path}
+str		Redid {step}	已重做 {step}
 str		Move cardinality	移动基数
 str		Settings	设置
 str		Settings…	设置…

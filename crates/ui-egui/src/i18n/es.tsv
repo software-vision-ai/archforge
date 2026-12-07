@@ -617,6 +617,11 @@ str		Show the whole package's effective contents, read only	Mostrar el contenido
 str		Back to the authored diagram	Volver al diagrama creado
 str		Effective contents · Whole package · Read only	Contenido efectivo · Paquete completo · Solo lectura
 str		Includes available elements not placed on {diagram}	Incluye elementos disponibles que no están colocados en {diagram}
+str		Effective contents are read only; nothing was changed.	El contenido efectivo es de solo lectura; no se cambió nada.
+str		Undid {step}: {path}	Deshecho {step}: {path}
+str		Undid {step}	Deshecho {step}
+str		Redid {step}: {path}	Rehecho {step}: {path}
+str		Redid {step}	Rehecho {step}
 str		Move cardinality	Mover la cardinalidad
 str		Settings	Ajustes
 str		Settings…	Ajustes…

@@ -59,8 +59,14 @@ pub(crate) fn only_looks(action: &Action) -> bool {
 }
 
 /// Runs a canvas command on the open project's session; a refusal comes back in Properties' plain
-/// words ([`crate::panels::refusal`]), never with the command's id.
+/// words ([`crate::panels::refusal`]), never with the command's id. While the tab shows Effective
+/// contents, what the canvas targets is a result, so a command that changes anything is refused
+/// before the engine sees it, whatever gesture asked (399-B).
 pub(crate) fn run(shell: &mut Shell, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+    let query = shell.session.as_ref().and_then(|s| s.registry().is_query(id)).unwrap_or(false);
+    if !query && shell.canvas.inspecting_effective() {
+        return Err(crate::effective_view::read_only_words());
+    }
     crate::panels::run(shell, id, params)
 }
 
@@ -594,7 +600,8 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
         shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
-    match if shell.looking_only() && !only_looks(&action) { Action::Nothing } else { action } {
+    let refused = !only_looks(&action) && (shell.looking_only() || crate::effective_view::refused(shell));
+    match if refused { Action::Nothing } else { action } {
         Action::Nothing => {}
         Action::Own(run) => shell.cx(|cx| run(cx)),
         Action::Select(ids) => select(shell, ids),
@@ -1188,7 +1195,7 @@ fn selected_line(
 /// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there,
 /// and says `hint` on hover, in the diagram kind's words.
 fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, hint: &str) {
-    if shell.looking_only() {
+    if shell.looking_only() || shell.canvas.inspecting_effective() {
         return;
     }
     let Some((element, route, marks)) = shell.session.as_ref().and_then(|s| selected_line(s.doc(), s.view(), d, &s.view().selection)) else {
@@ -1243,7 +1250,7 @@ fn adorners(
     node: Uuid,
     entity: Uuid,
 ) {
-    if shell.looking_only() {
+    if shell.looking_only() || shell.canvas.inspecting_effective() {
         return;
     }
     let paint = ui.painter().with_clip_rect(r);
@@ -1301,7 +1308,7 @@ fn adorners(
 /// A selected note's link handle at its top right: dragged onto a card or a line,
 /// it links the note to it (owner decision).
 fn link_handle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, rect: Rect, note: Uuid) {
-    if shell.looking_only() {
+    if shell.looking_only() || shell.canvas.inspecting_effective() {
         return;
     }
     let paint = ui.painter().with_clip_rect(r);
@@ -1561,8 +1568,9 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
 /// removes a notation's selected element its own way or the selected nodes from the diagram (with
 /// Shift, asks before deleting from the model), the arrows nudge (plain or with Shift, never as
 /// part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
-/// the chords are matched exactly.
-fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
+/// the chords are matched exactly. While the tab shows Effective contents only Escape acts, and a
+/// key that would edit is refused (399-B).
+pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if !shell.canvas.focused
         || shell.generate.is_some()
         || shell.about.is_some()
@@ -1578,12 +1586,6 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         return;
     }
     if ui.memory(|m| m.focused().is_some()) {
-        return;
-    }
-    // A drawing under way on the diagram's kind takes its keys first (Enter, Backspace and Escape
-    // while a figure is drawn click by click).
-    let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
         return;
     }
     // An open menu the keys walk (a menu of kinds of element) takes the arrows and Enter itself;
@@ -1603,6 +1605,18 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
+    if shell.canvas.inspecting_effective() && !escape {
+        if delete || add_row || add_second || left || right || up || down {
+            crate::effective_view::refused(shell);
+        }
+        return;
+    }
+    // A drawing under way on the diagram's kind takes its keys first (Enter, Backspace and Escape
+    // while a figure is drawn click by click).
+    let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
+    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+        return;
+    }
     if shell.looking_only() && !escape {
         return;
     }

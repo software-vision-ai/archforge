@@ -12,7 +12,7 @@ pub mod cache;
 mod clock;
 pub mod worker;
 
-use archforge_mof::{Obj, Store, Uuid};
+use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{EffectiveContents, Reading};
 use archforge_uml::effective::{Inspected, ResultContext};
@@ -90,6 +90,25 @@ impl EffectiveContents for View {
             Some(Progress::Failed(_)) => Reading::Failed,
             Some(Progress::Unknown) | None => Reading::Gone,
         }
+    }
+
+    /// The path of the element `touched` is, or that the node or line it lies in shows, as the band's
+    /// path reads (the resolver's `package_path`): the names of the namespaces it sits in and its
+    /// own, an unnamed one by its id, outermost first, joined by `::`; none for a diagram, a note,
+    /// or what shows no element.
+    fn source_path(&self, store: &Store, touched: Obj) -> Option<String> {
+        let up = |o: &Obj| store.container(*o).ok().flatten().map(|(holder, _)| holder);
+        let element = match archforge_diagram::diagram_of(store, touched) {
+            None => touched,
+            Some(_) => std::iter::successors(Some(touched), up).find_map(|o| {
+                [archforge_diagram::node::ELEMENT, archforge_diagram::edge::ELEMENT].iter().find_map(|p| store.get(o, *p).ok()?.as_ref())
+            })?,
+        };
+        let namespace = |o: &Obj| store.class_of(*o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(archforge_uml::NAMESPACE)));
+        let shown = |o: Obj| Some(archforge_core::name_of(store, o)).filter(|n| !n.is_empty()).or_else(|| Some(store.uuid(o).ok()?.to_string()));
+        let mut names: Vec<String> = std::iter::successors(Some(element), |o| up(o).filter(namespace)).filter_map(shown).collect();
+        names.reverse();
+        Some(names.join("::"))
     }
 
     /// The worker's job for `request` cancelled while it is pending.

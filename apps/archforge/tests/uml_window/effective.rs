@@ -260,3 +260,175 @@ fn only_the_active_tab_asks_and_leaving_cancels_only_what_no_other_tab_shows() {
         "left on the last tab showing Sales: cancelled"
     );
 }
+
+const READ_ONLY: &str = "Effective contents are read only; nothing was changed.";
+
+/// The model with its layout, and the history: what any change would move.
+fn history(h: &Harness<'static, Shell>) -> (u64, u64, Option<String>, Option<String>) {
+    let s = h.state().session.as_ref().unwrap();
+    (s.doc().changes(), s.revision(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string))
+}
+
+/// The element the card `node` shows, and its name now.
+fn shown_by(h: &Harness<'static, Shell>, node: Uuid) -> (Uuid, String) {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let element = st.get(st.by_uuid(node).unwrap(), archforge_diagram::node::ELEMENT).unwrap().as_ref().unwrap();
+    (st.uuid(element).unwrap(), archforge_core::name_of(st, element))
+}
+
+/// 399-B, in light and dark: on a tab showing Effective contents nothing done on the canvas changes
+/// the model, its layout or its history, even with a tool that makes things forced on. A press and
+/// a drag with such a tool, the keys that edit with a source revealed in Models selected, an element
+/// let go from Models, a Model menu row and an Appearance change are each refused in one sentence,
+/// and Select is the tool again.
+#[test]
+fn what_the_effective_canvas_would_change_is_refused() {
+    use archforge_shell_api::canvas::Tool;
+    use egui::{Key, Modifiers as M};
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        let loose =
+            id(archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": sales.to_string(), "name": "Payment" })).unwrap());
+        let root = id(archforge_ui_egui::testing::run(h.state_mut(), "uml.model.root", json!({})).unwrap());
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        h.state_mut().explorer.expanded.extend([root, sales]);
+        toggle(&mut h);
+        published(&mut h);
+        let before = history(&h);
+        let refused = |h: &mut Harness<'static, Shell>, what: &str| {
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: {what}");
+            assert_eq!((history(h), h.state().canvas.tool), (before.clone(), Tool::Select), "{theme:?}: {what} changed nothing");
+            h.state_mut().canvas.notice = None;
+        };
+        let at = rect_of(&h, "workspace.canvas").center() + egui::vec2(0.0, 120.0);
+        h.state_mut().canvas.tool = Tool::Place(uml_classifier::TOOL);
+        click(&mut h, at);
+        refused(&mut h, "a press with the class tool");
+        h.state_mut().canvas.tool = Tool::Connect("relationship");
+        drag(&mut h, at, at + egui::vec2(160.0, 0.0));
+        refused(&mut h, "a drag with the relationship tool");
+        select(&mut h, &[order]);
+        click(&mut h, at);
+        for (k, m) in [(Key::Delete, M::NONE), (Key::Delete, M::SHIFT), (Key::ArrowRight, M::NONE), (Key::Enter, M::COMMAND)] {
+            key(&mut h, k, m);
+            refused(&mut h, &format!("{m:?} {k:?} on Order"));
+        }
+        let row = rect_of(&h, &format!("workspace.explorer.row.{loose}")).center();
+        drag(&mut h, row, at);
+        refused(&mut h, "Payment let go from Models");
+        assert!(!archforge_ui_egui::actions::available(h.state(), "model.class"), "{theme:?}: the Model menu's rows are off");
+        assert_eq!(archforge_ui_egui::testing::why_model_menu_off(h.state()), READ_ONLY, "{theme:?}");
+        select(&mut h, &[]);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Appearance);
+        h.run();
+        let curved = rect_of(&h, "workspace.appearance.routing.curved").center();
+        click(&mut h, curved);
+        assert_eq!((h.state().panels.notice.as_deref(), history(&h)), (Some(READ_ONLY), before.clone()), "{theme:?}: the diagram's routing");
+    }
+}
+
+/// 399-B, in light and dark: a source revealed while Effective contents show edits as anywhere:
+/// Order selected from Models and renamed in Properties is renamed, in one undo step.
+#[test]
+fn a_source_revealed_in_properties_edits_in_one_step() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        toggle(&mut h);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        select(&mut h, &[order]);
+        let at = revision(&h);
+        let name = rect_of(&h, "workspace.properties.name").center();
+        click(&mut h, name);
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        h.event(egui::Event::Text("Purchase".into()));
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!(shown_by(&h, card).1, "Purchase", "{theme:?}: renamed");
+        assert_eq!((s.undo_label(), s.undo_revision()), (Some("Rename class"), Some(at)), "{theme:?}: one step");
+        assert!(effective(&h, sales_d), "{theme:?}: still Effective contents");
+    }
+}
+
+/// 399-B: an agent's change applies while the tab shows Effective contents.
+#[test]
+fn an_agents_change_applies_while_effective_contents_show() {
+    let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
+    let (order, _) = shown_by(&h, card);
+    toggle(&mut h);
+    let rename = json!({ "command": "uml.class.rename", "params": { "class": order.to_string(), "name": "Purchase" } });
+    let request = archforge_ui_egui::control::ControlRequest {
+        method: "engine.execute".into(),
+        params: rename,
+        origin: None,
+        conversation: None,
+        reply: std::sync::mpsc::channel().0,
+        state: Default::default(),
+        read_only: false,
+        live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        generation: h.state().session_generation(),
+    };
+    archforge_ui_egui::control::answer_request(h.state_mut(), &request).unwrap();
+    h.run();
+    assert_eq!(shown_by(&h, card).1, "Purchase");
+    assert!(effective(&h, sales_d), "still Effective contents");
+}
+
+/// 399-B (Decision 7), in light and dark: Undo on a tab showing Effective contents is no edit of
+/// the result. It undoes the last authored step on the project's history, a notice names the step
+/// and the source path it touched, and the tab asks again for the revision it left: Updating, the
+/// band keeping the path last published. Redo alike.
+#[test]
+fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" })).unwrap();
+        toggle(&mut h);
+        let path = band_path(&published(&mut h)).to_string();
+        // From here a resolver that answers only when cancelled, so a request asked stays pending.
+        uml_of_mut(h.state_mut()).effective = Worker::new(|_, cancel| {
+            let started = std::time::Instant::now();
+            while !cancel.load(std::sync::atomic::Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            Err(Failure::Cancelled)
+        });
+        let canvas = rect_of(&h, "workspace.canvas").center();
+        click(&mut h, canvas);
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        assert_eq!(shown_by(&h, card).1, "Order", "{theme:?}: undone");
+        let said = format!("Undid Rename class: {}::Order", sales_path(&h));
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(said.as_str()), "{theme:?}");
+        let Showing::Effective { request: Some(request), .. } = h.state().canvas.effective[&sales_d].showing else { panic!("{theme:?}: no request") };
+        assert!(matches!(uml_of(h.state()).effective.progress(request), Progress::Pending), "{theme:?}: Updating");
+        assert_eq!(band_path(&painted(&h)), path, "{theme:?}: the path last published");
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        let said = format!("Redid Rename class: {}::Purchase", sales_path(&h));
+        assert_eq!((shown_by(&h, card).1, h.state().canvas.notice.clone()), ("Purchase".to_string(), Some(said)), "{theme:?}: redone");
+    }
+}
+
+/// 399-B: pan and zoom stay the canvas's while it shows Effective contents, refusing nothing: the
+/// wheel pans, a pinch zooms and the Pan tool drags the view.
+#[test]
+fn pan_and_zoom_work_on_effective_contents() {
+    let (mut h, _, _, _) = sales_open(ThemeKind::Light);
+    toggle(&mut h);
+    let centre = rect_of(&h, "workspace.canvas").center();
+    h.event(egui::Event::PointerMoved(centre));
+    let (pan, zoom) = view(&h);
+    let (unit, delta, modifiers) = (egui::MouseWheelUnit::Point, egui::vec2(0.0, -60.0), egui::Modifiers::NONE);
+    h.event(egui::Event::MouseWheel { unit, delta, modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+    h.run();
+    assert_ne!(view(&h).0, pan, "the wheel pans");
+    h.event(egui::Event::Zoom(1.2));
+    h.run();
+    assert!(view(&h).1 > zoom, "a pinch zooms");
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Pan;
+    let pan = view(&h).0;
+    drag(&mut h, centre, centre + egui::vec2(80.0, 40.0));
+    assert!((view(&h).0 - pan - egui::vec2(80.0, 40.0)).length() < 1.0, "the Pan tool drags the view: {:?}", view(&h).0 - pan);
+    assert_eq!(h.state().canvas.notice, None, "nothing refused");
+}
