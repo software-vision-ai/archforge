@@ -34,6 +34,9 @@ use serde_json::json;
 
 use super::*;
 
+// The story's acceptance journeys, end to end over these helpers (399-M).
+mod journeys;
+
 const TOGGLE: &str = "workspace.canvas.effective.toggle";
 const STATUS: &str = "workspace.canvas.effective.status";
 const SCOPE: &str = "workspace.canvas.effective.scope";

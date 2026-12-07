@@ -110,6 +110,12 @@ pub fn screens(offscreen: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// The screens of the app's list, read from [`LIST`] in this checkout ([`screens`]).
+pub fn listed() -> Result<Vec<String>, String> {
+    let list = util::root().join(LIST);
+    screens(&std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?)
+}
+
 /// Renders `screen` in `theme` at the release's size to the PNG `out`, through the app's `snapshot`
 /// example.
 fn render(screen: &str, theme: &str, out: &Path) -> Result<(), String> {
@@ -177,11 +183,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         [flag, dir] if flag == "--gallery" => return gallery(Path::new(dir)),
         _ => return Err(format!("{args:?}: usage: cargo xtask screens [--gallery <dir>]")),
     }
-    let root = util::root();
-    let list = root.join(LIST);
-    let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
-    let screens = screens(&text)?;
-    let out = root.join("plan/screens");
+    let screens = listed()?;
+    let out = util::root().join("plan/screens");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     for theme in THEMES {
         for screen in &screens {
