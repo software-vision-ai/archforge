@@ -8,15 +8,18 @@
 //! selected, with where it comes from and each source's contribution as the published result has
 //! them, a page at a time, and nothing of the authored diagram to edit while none is selected
 //! (399-D). Open editable source goes to a diagram that shows the source, or shows it in Models and
-//! Properties, and Return to Effective contents comes back to the result as it was left (399-H).
+//! Properties, and Return to Effective contents comes back to the result as it was left (399-H). A
+//! change of the project's revision while they show updates them to the revision shown, the
+//! selection and the keyboard's focus following a result that outlasts it, and a result that comes
+//! too late shows nowhere (399-F).
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::{Arranged, Drawing, Failed, Inspection, Key, Showing, Source, Sources, Standing};
-use archforge_uml::effective::ResolveError;
+use archforge_shell_api::effective::{Arranged, Drawing, Failed, Fit, Inspection, Key, Showing, Source, Sources, Standing};
 use archforge_uml::effective::scene::Scene;
+use archforge_uml::effective::{Inspected, ResolveError};
 use archforge_uml::limits::{LimitReached, Resource, Stopped};
 use archforge_uml_ui::snapshot::effective::{Failure, Progress, Worker, resolve_frozen};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -186,23 +189,87 @@ fn leaving_effective_contents_selects_what_the_diagram_still_has() {
     }
 }
 
-/// 399-A, in light and dark: the band's path is the one the published result read, so Sales renamed
-/// in the live model after it leaves the band as it was.
-#[test]
-fn the_band_shows_the_path_the_result_published_after_a_rename() {
-    for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, sales, _, _) = sales_open(theme);
-        toggle(&mut h);
-        let path = band_path(&published(&mut h)).to_string();
-        assert_eq!(path, sales_path(&h), "{theme:?}");
-        let renamed = json!({ "package": sales.to_string(), "name": "Retail" });
-        archforge_ui_egui::testing::run(h.state_mut(), "uml.package.rename", renamed).unwrap();
-        // Long enough for the worker to have answered a request for Retail, had one been made.
-        for _ in 0..100 {
-            h.run();
-            std::thread::sleep(std::time::Duration::from_millis(5));
+/// UML's own resolver, each job held until the gate it gives opens, which answers with the model
+/// as it was asked of, and the revisions the jobs that answered were asked at, in the order they
+/// answered. With `heed`, a job cancelled while held ends at once as cancelled; without, it waits
+/// all the same, so a request replaced or left still answers, late.
+fn gated(h: &mut Harness<'static, Shell>, heed: bool) -> (Arc<AtomicBool>, Arc<Mutex<Vec<Inspected>>>) {
+    let (gate, answered) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
+    let (open, log) = (Arc::clone(&gate), Arc::clone(&answered));
+    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+        let started = std::time::Instant::now();
+        while !open.load(Ordering::SeqCst) && started.elapsed() < std::time::Duration::from_secs(60) {
+            if heed && cancel.load(Ordering::Relaxed) {
+                return Err(Failure::Cancelled);
+            }
+            std::thread::yield_now();
         }
-        assert_eq!(band_path(&painted(&h)), path, "{theme:?}: as published, not {}", sales_path(&h));
+        let answer = resolve_frozen(&archforge_notations::NOTATIONS, job, &AtomicBool::new(false));
+        log.lock().unwrap().push(job.context.inspected.clone());
+        answer
+    });
+    (gate, answered)
+}
+
+/// The revision the project shows now, as UML's worker asks at it.
+fn shown_now(h: &Harness<'static, Shell>) -> Inspected {
+    h.state().session.as_ref().unwrap().token().into()
+}
+
+/// Runs `command` with `params` as an agent's `engine.execute` does.
+fn agent(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) {
+    let request = archforge_ui_egui::control::ControlRequest {
+        method: "engine.execute".into(),
+        params: json!({ "command": command, "params": params }),
+        origin: None,
+        conversation: None,
+        reply: std::sync::mpsc::channel().0,
+        state: Default::default(),
+        read_only: false,
+        live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        generation: h.state().session_generation(),
+    };
+    archforge_ui_egui::control::answer_request(h.state_mut(), &request).unwrap();
+}
+
+/// 399-A, 399-F, in light and dark (design E4): the band's path is the one the last published
+/// result read, and the tab follows the model's revision. Sales renamed Retail while it shows
+/// Effective contents makes it ask again: it updates, saying so over the last scene, which no
+/// screen reader is offered as current, with Sales's path kept in the band, until the result for
+/// the revision shown publishes Retail's path. An agent's change does the same: Order renamed
+/// Purchase by `engine.execute` updates the tab, and the next result draws Purchase in Order's
+/// place.
+#[test]
+fn a_change_while_effective_contents_show_updates_them_to_the_revision_shown() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        toggle(&mut h);
+        let path = band_path(&answered(&mut h)).to_string();
+        assert_eq!(path, sales_path(&h), "{theme:?}");
+        gate.store(false, Ordering::SeqCst);
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.package.rename", json!({ "package": sales.to_string(), "name": "Retail" })).unwrap();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let texts = painted(&h);
+        assert!(UPDATING.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
+        assert_eq!(band_path(&texts), path, "{theme:?}: the last path kept while it updates");
+        assert!(h.query_by_label("Class · Order · Local").is_none(), "{theme:?}: no card of the last result offered as current");
+        gate.store(true, Ordering::SeqCst);
+        let texts = answered(&mut h);
+        let retail = path.replace("::Sales", "::Retail");
+        assert_eq!(band_path(&texts), retail, "{theme:?}: Retail's path, as the next result read it");
+        gate.store(false, Ordering::SeqCst);
+        agent(&mut h, "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" }));
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: an agent's change updates, {:?}", reading(&h));
+        assert_eq!(said(&h), vec![REFRESHING.to_string()], "{theme:?}: said");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        assert!(h.query_by_label("Class · Purchase · Local").is_some(), "{theme:?}: Purchase drawn");
+        assert!(h.query_by_label("Class · Order · Local").is_none(), "{theme:?}: Order no more");
     }
 }
 
@@ -388,19 +455,7 @@ fn an_agents_change_applies_while_effective_contents_show() {
     let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
     let (order, _) = shown_by(&h, card);
     toggle(&mut h);
-    let rename = json!({ "command": "uml.class.rename", "params": { "class": order.to_string(), "name": "Purchase" } });
-    let request = archforge_ui_egui::control::ControlRequest {
-        method: "engine.execute".into(),
-        params: rename,
-        origin: None,
-        conversation: None,
-        reply: std::sync::mpsc::channel().0,
-        state: Default::default(),
-        read_only: false,
-        live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-        generation: h.state().session_generation(),
-    };
-    archforge_ui_egui::control::answer_request(h.state_mut(), &request).unwrap();
+    agent(&mut h, "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" }));
     h.run();
     assert_eq!(shown_by(&h, card).1, "Purchase");
     assert!(effective(&h, sales_d), "still Effective contents");
@@ -536,7 +591,7 @@ fn fitted(h: &mut Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
             .canvas
             .effective
             .get(&tab)
-            .is_some_and(|v| matches!(&v.showing, Showing::Effective { reading, fit: false, .. } if reading.scene().is_some()))
+            .is_some_and(|v| matches!(&v.showing, Showing::Effective { reading, fit, .. } if *fit != Fit::Next && reading.scene().is_some()))
         {
             h.run();
             let canvas = rect_of(h, "workspace.canvas");
@@ -870,11 +925,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         });
         toggle(&mut h);
         let path = band_path(&answered(&mut h)).to_string();
-        assert!(
-            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_), .. } if p == path),
-            "{theme:?}: published, {:?}",
-            reading(&h)
-        );
+        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "{theme:?}: published, {:?}", reading(&h));
         assert!(said(&h).is_empty(), "{theme:?}: the scene says nothing");
         // A change made on the authored diagram, so entering again resolves anew; it fails.
         toggle(&mut h);
@@ -901,15 +952,13 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         click(&mut h, at);
         click(&mut h, at);
         assert_eq!(uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
+        // At most one job for the package, queued or already running, never a queue of retries.
         let counts = uml_of(h.state()).effective.counts();
-        assert!(counts.queued == 0 && counts.running <= 1, "{theme:?}: no queue: {counts:?}");
+        assert!(counts.queued + counts.running <= 1, "{theme:?}: one job at most: {counts:?}");
         mode.store(REAL, Ordering::SeqCst);
-        answered(&mut h);
-        assert!(
-            matches!(reading(&h), Standing::Published { path: p, drawing: Drawing::Scene(_), .. } if p == path),
-            "{theme:?}: the new result, {:?}",
-            reading(&h)
-        );
+        let texts = answered(&mut h);
+        assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "{theme:?}: the new result, {:?}", reading(&h));
+        assert_eq!(band_path(&texts), path, "{theme:?}: its path");
         assert!(said(&h).is_empty(), "{theme:?}: nothing said over the scene");
     }
 }
@@ -1238,13 +1287,13 @@ fn tab_round_selects_nothing(h: &mut Harness<'static, Shell>, what: &str) {
     panic!("{what}: the keyboard's focus never came round");
 }
 
-/// 399-C2 with 399-E1, in light and dark: only the scene published is picked in. After an Undo,
-/// while the tab asks for the revision it left, the last scene stays drawn under the refreshing
-/// words, its line dimmed to the same 40 % as its cards; nothing is selected in it, Order, selected
-/// before, included; neither a click on one of its cards nor a whole turn of Tab selects anything,
-/// and a screen reader finds none of its cards or its line. After a failure nothing is selected
-/// either. Once Try again publishes another result, nothing is selected in it, and a click there
-/// picks again, by the same key.
+/// 399-C2 with 399-E1 and 399-F, in light and dark: only the scene published is picked in. After an
+/// Undo, while the tab asks for the revision it left, the last scene stays drawn under the
+/// refreshing words, its line dimmed to the same 40 % as its cards; nothing is selected in it,
+/// Order, selected before and held, included; neither a click on one of its cards nor a whole turn
+/// of Tab selects anything, and a screen reader finds none of its cards or its line. After a
+/// failure nothing is selected either. Once Try again publishes another result, Order, held all
+/// along, is selected there as its counterpart, and a click there picks again, by key.
 #[test]
 fn only_the_scene_published_is_picked_in() {
     const REAL: u8 = 0;
@@ -1300,10 +1349,11 @@ fn only_the_scene_published_is_picked_in() {
         answered(&mut h);
         let (next, picked) = scene(&h);
         assert!(!Arc::ptr_eq(&next, &first), "{theme:?}: another result published");
-        assert_eq!(picked, None, "{theme:?}: nothing selected in it");
-        let at = card_on_screen(&h, "Order").center();
+        assert_eq!(picked, Some(order), "{theme:?}: Order, held, selected as its counterpart");
+        let (invoice, _) = card_key(&h, "Invoice");
+        let at = card_on_screen(&h, "Invoice").center();
         click(&mut h, at);
-        assert_eq!(selected(&h), Some(order), "{theme:?}: a click picks again, by the same key");
+        assert_eq!(selected(&h), Some(invoice), "{theme:?}: a click picks again, by key");
     }
 }
 
@@ -1691,18 +1741,22 @@ fn properties_lists_each_source_of_the_result_selected() {
     }
 }
 
-/// 399-D (judge change 1): the paths Properties shows are those the published result was resolved
-/// with, never the live model's. After Shared is renamed Common and Sales's Order Purchase, which
-/// Models shows, no other result being published, Order's sources still read Sales::Order and
-/// Shared::Order.
+/// 399-D (judge change 1) with 399-F: the paths Properties shows are those the published result was
+/// resolved with, never the live model's. Shared renamed Common and Sales's Order Purchase, which
+/// Models shows, while the next result is held: the tab updates, the result published before still
+/// reads Sales::Order and Shared::Order, and no live name shows in the scene or Properties. Once the
+/// next result publishes, Sales's Purchase no longer merges Common's Order, so the merged Order has
+/// no one counterpart there: nothing is selected, the canvas says so, and Properties lists nothing
+/// of the old scene's sources.
 #[test]
 fn the_sources_paths_are_the_published_results_not_the_live_models() {
     let (mut h, _) = whole_package(ThemeKind::Light);
     let root = root_name(&h);
     inspecting(&mut h);
-    pick_card(&mut h, "Order");
+    let picked = pick_card(&mut h, "Order");
     let (published, _) = scene(&h);
     let before = inspected(&h, 1);
+    let (gate, _) = gated(&mut h, true);
     let shared = named(&h, archforge_uml::PACKAGE, "Shared");
     let order = class_in(&h, "Sales", "Order");
     let s = h.state_mut().session.as_mut().unwrap();
@@ -1711,16 +1765,56 @@ fn the_sources_paths_are_the_published_results_not_the_live_models() {
     for _ in 0..10 {
         h.run();
     }
-    assert!(Arc::ptr_eq(&scene(&h).0, &published), "the result published before is still the one shown");
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "the change updates the tab: {:?}", reading(&h));
     assert_eq!(class_in(&h, "Common", "Order"), before.sources.sources[1].id, "the live model renamed Shared");
-    assert_eq!(inspected(&h, 1), before, "read from the published result");
-    let paths = [format!("{root}::Sales::Order"), format!("{root}::Shared::Order")];
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "the name it was published with");
-    assert!(painted_in_turn(&h, &["Local", &paths[0]]) && painted_in_turn(&h, &["Merged", &paths[1]]), "{:?}", painted(&h));
+    assert_eq!(published.inspect(&picked, 1), Some(before), "the result published before reads as it was resolved");
     // Models, at the left, shows the live model.
     let right = rect_of(&h, "workspace.canvas").left();
     let shown: Vec<String> = text_boxes(&h).into_iter().filter(|(_, at)| at.left() >= right).map(|(t, _)| t).collect();
     assert!(!shown.iter().any(|t| t.contains("Common") || t.contains("Purchase")), "no live name in the scene or Properties: {shown:?}");
+    gate.store(true, Ordering::SeqCst);
+    answered(&mut h);
+    for _ in 0..5 {
+        h.run();
+    }
+    assert_eq!(scene(&h).1, None, "no one counterpart of the merged Order");
+    assert_eq!(h.state().canvas.notice.as_deref(), Some("The selected result changed."), "the canvas says so");
+    let old = [format!("{root}::Sales::Order"), format!("{root}::Shared::Order")];
+    assert!(!painted(&h).iter().any(|t| old.contains(t)), "nothing of the old scene's sources: {:?}", painted(&h));
+}
+
+/// 399-D with 399-F: Properties follows the selection to its counterpart. Order picked lists
+/// Sales::Order and Shared::Order; Shared renamed Common, Sales's Order still merging Common's, so
+/// the next result's Order is the counterpart of the one picked: it stays selected, and Properties
+/// lists its sources as that result has them, Sales::Order and Common::Order, and nothing of the old
+/// scene's, Shared::Order.
+#[test]
+fn properties_lists_the_sources_of_the_selected_results_counterpart() {
+    let (mut h, _) = whole_package(ThemeKind::Light);
+    let root = root_name(&h);
+    inspecting(&mut h);
+    let picked = pick_card(&mut h, "Order");
+    let (published, _) = scene(&h);
+    assert!(painted_in_turn(&h, &["Merged", &format!("{root}::Shared::Order")]), "{:?}", painted(&h));
+    let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+    let s = h.state_mut().session.as_mut().unwrap();
+    s.execute("uml.package.rename", &json!({ "package": shared.to_string(), "name": "Common" })).unwrap();
+    h.run();
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "the change updates the tab: {:?}", reading(&h));
+    answered(&mut h);
+    for _ in 0..5 {
+        h.run();
+    }
+    let (now, selected) = scene(&h);
+    assert!(!Arc::ptr_eq(&now, &published), "another result published");
+    assert_eq!(selected, Some(picked), "Order's counterpart selected");
+    let paths = [format!("{root}::Sales::Order"), format!("{root}::Common::Order")];
+    let listed: Vec<String> = inspected(&h, 1).sources.sources.into_iter().map(|s| s.path).collect();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(paths.iter().all(|p| listed.contains(p)), "read from the result published now: {listed:?}");
+    assert!(painted_in_turn(&h, &["Local", &paths[0]]) && painted_in_turn(&h, &["Merged", &paths[1]]), "{:?}", painted(&h));
+    let old = format!("{root}::Shared::Order");
+    assert!(!painted(&h).contains(&old), "nothing of the old scene's sources: {:?}", painted(&h));
 }
 
 /// Adds the packages P001… named by `numbers` under the root, each holding a class Order, and has
@@ -2282,32 +2376,549 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     }
 }
 
-/// 399-H: a source removed since the result was read goes nowhere and selects nothing: the result
-/// updates first. Shared's Order, on Shared's diagram, is removed while Sales's tab still shows the
-/// result that lists it; its Open editable source opens no tab, leaves the selection as it was and
-/// says why, and the tab asks for the result again, which no longer lists it.
+/// 399-H with 399-F: a source removed since the result was read goes nowhere and selects nothing:
+/// the result updates first. Shared's Order, on Shared's diagram, is removed while Sales's tab shows
+/// the result that lists it; the tab asks for the result again in the next frame, before Properties
+/// draws, so nothing is selected in it while it updates and no Open editable source is offered: no
+/// tab opens and the selection stays as it was. The result read anew no longer lists it.
 #[test]
 fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     let (mut h, sales_d, _, order) = shared_placed(ThemeKind::Light);
     inspecting(&mut h);
     pick_card(&mut h, "Order");
     let (old, _) = scene(&h);
+    let open = format!("{SOURCE}.{order}.open");
+    assert!(ids(&h).contains(&open), "offered while the result shows");
+    let tabs = h.state().canvas.tabs.clone();
     archforge_ui_egui::testing::run(h.state_mut(), "element.remove", json!({ "ids": [order.to_string()] })).unwrap();
+    let kept = selection(&h);
     h.run();
-    assert!(Arc::ptr_eq(&scene(&h).0, &old), "the result read before still shows");
-    let (tabs, kept) = (h.state().canvas.tabs.clone(), selection(&h));
-    open_source(&mut h, order);
+    assert!(matches!(reading(&h), Standing::Updating { last: Some(ref s) } if Arc::ptr_eq(s, &old)), "updating over the result read before");
+    assert!(!ids(&h).contains(&open), "nothing selected while it updates, so the source is offered no more");
     assert_eq!((h.state().canvas.active, &h.state().canvas.tabs), (Some(sales_d), &tabs), "no tab opens");
     assert_eq!(selection(&h), kept, "nothing else selected");
-    let said = "This result was worked out before the latest change. It is updating; open the source again once it shows.";
-    assert_eq!(h.state().canvas.notice.as_deref(), Some(said));
+    until(
+        &mut h,
+        "the result read anew",
+        |h| matches!(reading(h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)),
+    );
+    pick_card(&mut h, "Order");
+    assert!(inspected(&h, 1).sources.sources.iter().all(|s| s.id != order), "the result read anew no longer lists it");
+}
+
+/// 399-H with 399-F (Decision 22): an edit on the tab an editable source was opened on changes the
+/// revision, so Return to Effective contents finds Sales's tab asking for its result again. It
+/// shows updating over the result read before, then the result the edit made, at the pan and zoom
+/// it was left with and never fitted into view again, the result selected there its counterpart.
+#[test]
+fn return_after_an_edit_on_the_source_updates_at_the_view_left() {
+    let (mut h, sales_d, shared_d, order) = shared_placed(ThemeKind::Light);
+    inspecting(&mut h);
+    let result = pick_card(&mut h, "Order");
+    let left = (egui::vec2(37.0, -21.0), 0.8);
+    set_view(&mut h, left);
+    let (old, _) = scene(&h);
+    let (gate, _) = gated(&mut h, true);
+    open_source(&mut h, order);
+    assert_eq!(h.state().canvas.active, Some(shared_d), "on Shared's diagram");
+    made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": "placedAt", "type": "String" }));
+    h.run();
+    let at = rect_of(&h, RETURN).center();
+    click(&mut h, at);
+    h.run();
+    assert_eq!(h.state().canvas.active, Some(sales_d), "back on Sales's tab");
+    assert!(matches!(reading(&h), Standing::Updating { last: Some(ref s) } if Arc::ptr_eq(s, &old)), "updating: {:?}", reading(&h));
+    let counts = uml_of(h.state()).effective.counts();
+    assert_eq!(counts.queued + counts.running, 1, "asked again, at the revision the edit made");
+    assert_eq!(view(&h), left, "as it was left while it updates");
+    gate.store(true, Ordering::SeqCst);
+    until(
+        &mut h,
+        "the result the edit made",
+        |h| matches!(reading(h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)),
+    );
+    h.run();
+    let fit = match &h.state().canvas.effective[&sales_d].showing {
+        Showing::Effective { fit, .. } => *fit,
+        Showing::Authored { .. } => panic!("left"),
+    };
+    assert_eq!((view(&h), fit), (left, Fit::Kept), "the view as it was left, never fitted again");
+    assert_eq!(scene(&h).1, Some(result), "the result selected follows its counterpart");
+}
+
+/// Draws frames until `done` holds, UML's worker answering on its own thread; panics, saying
+/// `what` never came, after ten seconds.
+fn until(h: &mut Harness<'static, Shell>, what: &str, done: impl Fn(&Harness<'static, Shell>) -> bool) {
     for _ in 0..2000 {
         h.run();
-        if matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &old)) {
+        if done(h) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{what} never came");
+}
+
+/// Draws frames until UML's worker has picked up the request pending, so it runs to its end: one
+/// still waiting is dropped, never run, once another replaces it or its tab lets it go.
+fn picked_up(h: &mut Harness<'static, Shell>) {
+    until(h, "the worker picking up the request", |h| {
+        let counts = uml_of(h.state()).effective.counts();
+        counts.running == 1 && counts.queued == 0
+    });
+}
+
+/// The request the active tab holds.
+fn request_held(h: &Harness<'static, Shell>) -> u64 {
+    let tab = h.state().canvas.active.unwrap();
+    match h.state().canvas.effective[&tab].showing {
+        Showing::Effective { request: Some(request), .. } => request,
+        ref other => panic!("no request held: {other:?}"),
+    }
+}
+
+/// The result the active tab holds while no scene published shows, for the next to select.
+fn held(h: &Harness<'static, Shell>) -> Option<Key> {
+    let tab = h.state().canvas.active.unwrap();
+    match &h.state().canvas.effective[&tab].showing {
+        Showing::Effective { held, .. } => held.clone(),
+        Showing::Authored { .. } => panic!("the tab shows the authored diagram"),
+    }
+}
+
+/// 399-F ("Background calculation"): an edit while a request is pending supersedes it and the tab
+/// stays updating, never failed: no Try again, and a request asked again at the revision shown.
+/// Once that answers, its result shows, with the edit in it.
+#[test]
+fn an_edit_while_a_request_is_pending_stays_updating_until_the_current_result() {
+    let (mut h, _, _, _) = sales_open(ThemeKind::Light);
+    let (gate, _) = gated(&mut h, true);
+    toggle(&mut h);
+    let first = request_held(&h);
+    let invoice = named(&h, archforge_uml::CLASS, "Invoice");
+    archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": invoice.to_string(), "name": "Bill" })).unwrap();
+    h.run();
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "still updating, not failed: {:?}", reading(&h));
+    assert_eq!(said(&h), vec![REFRESHING], "no Try again");
+    let second = request_held(&h);
+    let pending = uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.inspected.clone()));
+    assert_eq!(pending, Some((second, shown_now(&h))), "asked again at the revision shown");
+    assert_ne!(second, first, "a request of its own");
+    gate.store(true, Ordering::SeqCst);
+    answered(&mut h);
+    assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "published");
+    assert!(h.query_by_label("Class · Bill · Local").is_some(), "with the edit in it");
+}
+
+/// 399-F ("Background calculation": two requests finish out of order): the result of a request
+/// asked before an edit, which answers after the request for the edit was asked, never shows. Each
+/// scene published has Address, added by the edit, and both requests answered, the earlier first.
+#[test]
+fn a_result_for_an_earlier_revision_never_shows_once_a_later_one_is_asked() {
+    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (gate, answered_at) = gated(&mut h, false);
+    toggle(&mut h);
+    picked_up(&mut h);
+    let earlier = shown_now(&h);
+    archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" })).unwrap();
+    h.run();
+    let later = shown_now(&h);
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "updating");
+    gate.store(true, Ordering::SeqCst);
+    let mut shown = Vec::new();
+    for _ in 0..2000 {
+        h.run();
+        let now = reading(&h);
+        if let Standing::Published { drawing: Drawing::Scene(scene), .. } = &now {
+            shown.push(scene.cards().iter().map(|c| c.card.name.clone()).collect::<Vec<_>>());
+        }
+        if !matches!(now, Standing::Updating { .. }) && answered_at.lock().unwrap().len() == 2 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    pick_card(&mut h, "Order");
-    assert!(inspected(&h, 1).sources.sources.iter().all(|s| s.id != order), "the result read anew no longer lists it");
+    assert!(!shown.is_empty() && shown.iter().all(|cards| cards.iter().any(|c| c == "Address")), "only the later result shown: {shown:?}");
+    assert_eq!(*answered_at.lock().unwrap(), vec![earlier, later], "the earlier answered too, after the later was asked");
+}
+
+/// 399-F (399-B's Undo, Decision 7), in light and dark: what Effective contents show after an Undo
+/// is the revision it left. Order renamed Purchase while they show draws Purchase; Undo draws Order
+/// again, from a result asked at the revision shown after the Undo; Redo draws Purchase.
+#[test]
+fn after_an_undo_effective_contents_show_the_revision_it_left() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, [card, _]) = sales_open(theme);
+        let (order, _) = shown_by(&h, card);
+        toggle(&mut h);
+        answered(&mut h);
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" })).unwrap();
+        until(&mut h, "Purchase", |h| h.query_by_label("Class · Purchase · Local").is_some());
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0));
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        assert_eq!(shown_by(&h, card).1, "Order", "{theme:?}: undone");
+        until(&mut h, "Order after the Undo", |h| h.query_by_label("Class · Order · Local").is_some());
+        let asked = uml_of(h.state()).effective.context(request_held(&h)).map(|c| c.inspected.clone());
+        assert_eq!(asked, Some(shown_now(&h)), "{theme:?}: asked at the revision the Undo left");
+        assert!(h.query_by_label("Class · Purchase · Local").is_none(), "{theme:?}: Purchase no more");
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        until(&mut h, "Purchase after the Redo", |h| h.query_by_label("Class · Purchase · Local").is_some());
+    }
+}
+
+/// 399-F, in light and dark (Decision 13): the result selected is held while the tab updates,
+/// apart from the scene, selected nowhere, and the next result keeps it only by its counterpart
+/// there. Invoice selected, then renamed Bill, stays selected as Bill, said selected, with nothing
+/// said; Bill removed leaves nothing selected, and the canvas says the selected result changed.
+#[test]
+fn the_selection_follows_its_counterpart_or_the_canvas_says_it_changed() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, _) = sales_open(theme);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        toggle(&mut h);
+        fitted(&mut h);
+        let (invoice, _) = card_key(&h, "Invoice");
+        let at = card_on_screen(&h, "Invoice").center();
+        click(&mut h, at);
+        assert_eq!((scene(&h).1.as_ref(), held(&h)), (Some(&invoice), None), "{theme:?}: selected in the scene published");
+        gate.store(false, Ordering::SeqCst);
+        let class = named(&h, archforge_uml::CLASS, "Invoice");
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": class.to_string(), "name": "Bill" })).unwrap();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating, {:?}", reading(&h));
+        assert_eq!((selected(&h), held(&h)), (None, Some(invoice.clone())), "{theme:?}: held, selected in no scene");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        assert_eq!((scene(&h).1.as_ref(), held(&h)), (Some(&invoice), None), "{theme:?}: kept by its counterpart");
+        assert!(said_selected(&h, "Class · Bill · Local"), "{theme:?}: said selected under its new name");
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}: nothing said");
+        archforge_ui_egui::testing::run(h.state_mut(), "element.remove", json!({ "ids": [class.to_string()] })).unwrap();
+        let texts = answered(&mut h);
+        assert!(h.query_by_label("Class · Bill · Local").is_none(), "{theme:?}: Bill gone");
+        assert_eq!((scene(&h).1, held(&h)), (None, None), "{theme:?}: no counterpart, nothing selected or held");
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("The selected result changed."), "{theme:?}");
+        assert!(texts.iter().any(|t| t == "The selected result changed."), "{theme:?}: said in {texts:?}");
+    }
+}
+
+/// 399-F, in light and dark: the keyboard's stop on a result is its key, so the focus stays on a
+/// result that outlasts a change. Money reached by Tab keeps the focus once Address, added to
+/// Sales, has moved Money's place in the drawing order and the next result is published, and is
+/// the same stop to a screen reader; Tab then moves on from Money in the new order. Escape then
+/// lets the focus go, and in the same scene it stays let go: only a scene published since gives it
+/// back.
+#[test]
+fn the_keyboard_focus_stays_on_a_result_that_outlasts_a_change() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        toggle(&mut h);
+        fitted(&mut h);
+        let (money, place) = card_key(&h, "Money");
+        let mut tabs = 0;
+        while scene(&h).1.as_ref() != Some(&money) {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+            assert!(tabs < 400, "{theme:?}: Tab never reached Money");
+        }
+        let money_said = "Class · Money · Imported";
+        assert!(h.get_by_label(money_said).is_focused(), "{theme:?}: focused");
+        let stop = h.get_by_label(money_said).accesskit_node().id();
+        gate.store(false, Ordering::SeqCst);
+        // Address is added and the selection it makes let go, so nothing selected since takes the
+        // result's place (399-D).
+        let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+        let s = h.state_mut().session.as_mut().unwrap();
+        s.execute("uml.class.add", &json!({ "package": sales.to_string(), "name": "Address" })).unwrap();
+        s.execute("view.select", &json!({ "ids": [] })).unwrap();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { .. }), "{theme:?}: updating");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        let (again, moved) = card_key(&h, "Money");
+        assert_eq!((again, moved == place), (money.clone(), false), "{theme:?}: Money's place moved");
+        assert_eq!(scene(&h).1.as_ref(), Some(&money), "{theme:?}: still selected");
+        assert!(h.get_by_label(money_said).is_focused(), "{theme:?}: still focused");
+        assert_eq!(h.get_by_label(money_said).accesskit_node().id(), stop, "{theme:?}: the same stop for a screen reader");
+        let (now, _) = scene(&h);
+        let keys: Vec<Key> = now.cards().into_iter().map(|c| c.key).chain(now.lines().into_iter().map(|l| l.key)).collect();
+        let at = keys.iter().position(|k| *k == money).unwrap();
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        assert_eq!(scene(&h).1.as_ref(), Some(&keys[at + 1]), "{theme:?}: Tab moves on from Money");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        for _ in 0..5 {
+            h.run();
+        }
+        assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: Escape lets the focus go, and it stays let go");
+    }
+}
+
+/// 399-C2 with 399-F: the keyboard's stops are a tab's own. Sales detail, a second diagram of Sales,
+/// shows Sales's Effective contents with nothing selected; on Sales's own tab Tab reaches the first
+/// result and Down the next, Invoice, which a screen reader is told is selected in that very frame;
+/// Sales detail then shown with no click, as finding it or the Diagrams panel's keyboard opens it
+/// (`canvas::open`), has nothing in focus and nothing selected, as the user left it.
+#[test]
+fn the_keyboard_focus_never_carries_into_another_tab() {
+    let theme = ThemeKind::Light;
+    let (mut h, sales_d) = invoice_is_a_document(theme);
+    let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+    let detail =
+        made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales detail" }));
+    archforge_ui_egui::canvas::open(h.state_mut(), detail);
+    h.run();
+    toggle(&mut h);
+    fitted(&mut h);
+    assert_eq!(selected(&h), None, "nothing selected on Sales detail");
+    archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+    h.run();
+    toggle(&mut h);
+    fitted(&mut h);
+    let results = results_in_turn(&h);
+    assert!(results[1].1.contains("Invoice"), "Invoice the second stop: {results:?}");
+    tab_into_the_scene(&mut h, theme);
+    focused_and_selected(&h, &results, 0, "the first result in focus");
+    // The press alone, one frame: Invoice is said selected in the frame it is picked.
+    h.key_down(egui::Key::ArrowDown);
+    h.step();
+    let said: Vec<(bool, bool)> = stops_said(&h).into_iter().map(|(_, selected, focused)| (selected, focused)).collect();
+    let want: Vec<(bool, bool)> = (0..results.len()).map(|i| (i == 1, i == 1)).collect();
+    assert_eq!(said, want, "Invoice in focus, and said selected in the frame it is picked");
+    h.key_up(egui::Key::ArrowDown);
+    h.run();
+    focused_and_selected(&h, &results, 1, "Invoice in focus on Sales");
+    archforge_ui_egui::canvas::open(h.state_mut(), detail);
+    for _ in 0..5 {
+        h.run();
+    }
+    assert_eq!(h.state().canvas.active, Some(detail), "Sales detail shown");
+    assert!(effective(&h, detail), "with its Effective contents");
+    assert_eq!(selected(&h), None, "nothing selected on Sales detail");
+    assert!(stops_said(&h).iter().all(|s| !s.1 && !s.2), "no stop in focus or said selected: {:?}", stops_said(&h));
+}
+
+/// Sales's tab showing its Effective contents with the keyboard on Order's card, then Invoice
+/// renamed Bill, so the tab updates on a request held until the gate opens, its job heeding no
+/// cancel, so it answers late whatever happens meanwhile. Gives the harness, Sales's diagram, the
+/// gate and the revisions the jobs answered at.
+fn updating_with_the_keyboard_on_order() -> (Harness<'static, Shell>, Uuid, Arc<AtomicBool>, Arc<Mutex<Vec<Inspected>>>) {
+    let (mut h, _, sales_d, _) = sales_open(ThemeKind::Light);
+    let (gate, answered_at) = gated(&mut h, false);
+    gate.store(true, Ordering::SeqCst);
+    toggle(&mut h);
+    fitted(&mut h);
+    let (order, _) = card_key(&h, "Order");
+    let mut tabs = 0;
+    while scene(&h).1.as_ref() != Some(&order) {
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        tabs += 1;
+        assert!(tabs < 400, "Tab never reached Order");
+    }
+    assert!(h.get_by_label("Class · Order · Local").is_focused(), "focused");
+    gate.store(false, Ordering::SeqCst);
+    let invoice = named(&h, archforge_uml::CLASS, "Invoice");
+    archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": invoice.to_string(), "name": "Bill" })).unwrap();
+    h.run();
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "updating");
+    picked_up(&mut h);
+    (h, sales_d, gate, answered_at)
+}
+
+/// 399-F ("Background calculation"), Decision 7: a result that comes once its tab left Effective
+/// contents, once the tab closed or once its project closed opens nothing and takes no focus. Left:
+/// the tab stays on the authored diagram, the tabs, the one shown and the focus as they were, and
+/// entering again selects nothing and leaves the focus where it was. Closed: no tab comes back.
+/// The project closed: nothing opens.
+#[test]
+fn a_result_that_comes_after_its_tab_left_or_closed_or_its_project_closed_opens_nothing() {
+    let focused = |h: &Harness<'static, Shell>| h.ctx.memory(|m| m.focused());
+    let strip = |h: &Harness<'static, Shell>| (h.state().canvas.tabs.clone(), h.state().canvas.active, focused(h));
+    let late = |h: &mut Harness<'static, Shell>, gate: &AtomicBool, answered_at: &Mutex<Vec<Inspected>>| {
+        gate.store(true, Ordering::SeqCst);
+        until(h, "the late result", |_| answered_at.lock().unwrap().len() == 2);
+        rest(h);
+    };
+    {
+        let (mut h, sales_d, gate, answered_at) = updating_with_the_keyboard_on_order();
+        toggle(&mut h);
+        let before = strip(&h);
+        late(&mut h, &gate, &answered_at);
+        assert!(!effective(&h, sales_d), "left: still the authored diagram");
+        assert_eq!(strip(&h), before, "left: the tabs, the one shown and the focus as they were");
+        toggle(&mut h);
+        answered(&mut h);
+        assert_eq!((scene(&h).1, focused(&h)), (None, before.2), "entered again: nothing selected, the focus not taken");
+    }
+    {
+        let (mut h, sales_d, gate, answered_at) = updating_with_the_keyboard_on_order();
+        let first = named(&h, archforge_diagram::DIAGRAM, "First");
+        archforge_ui_egui::canvas::open(h.state_mut(), first);
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        h.run();
+        archforge_ui_egui::canvas::close_tab(h.state_mut(), sales_d);
+        h.run();
+        let before = strip(&h);
+        assert_eq!((before.0.clone(), before.1), (vec![first], Some(first)), "closed");
+        late(&mut h, &gate, &answered_at);
+        assert_eq!(strip(&h), before, "closed: no tab back, the focus as it was");
+        assert!(!h.state().canvas.effective.contains_key(&sales_d), "closed: nothing kept for it");
+    }
+    {
+        let (mut h, _, gate, answered_at) = updating_with_the_keyboard_on_order();
+        let host = Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        h.state_mut().session.as_mut().unwrap().mark_saved().unwrap();
+        h.run();
+        h.state_mut().close_project();
+        h.run();
+        host.closings.lock().unwrap().remove(0).send(Ok(())).unwrap();
+        h.run();
+        assert!(h.state().session.is_none(), "the project closed");
+        let before = (h.state().active, focused(&h));
+        late(&mut h, &gate, &answered_at);
+        assert_eq!((h.state().session.is_none(), h.state().active, focused(&h)), (true, before.0, before.1), "the project closed: nothing opens");
+    }
+}
+
+/// 399-F (Q9, after 399-A): a tab put in a deleted default's place cancels the request of the tab
+/// it replaces as a tab closing does, there and then. Sales's own diagram, showing its Effective
+/// contents while they update, deleted with Sales detail as its replacement: Sales detail takes
+/// Sales's tab and Sales's request is cancelled, not left to lapse once the revision moved on.
+#[test]
+fn a_default_deleted_for_its_replacement_cancels_its_tabs_request() {
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
+    let detail =
+        made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Sales detail" }));
+    gated(&mut h, true);
+    toggle(&mut h);
+    let request = request_held(&h);
+    archforge_ui_egui::diagram_delete::open(h.state_mut(), sales_d);
+    h.run();
+    for part in ["replacement", "replacement.0", "confirm"] {
+        let at = rect_of(&h, &format!("workspace.diagrams.delete.default.{part}")).center();
+        click(&mut h, at);
+    }
+    assert_eq!((h.state().canvas.tabs.clone(), h.state().canvas.active), (vec![detail], Some(detail)), "Sales detail in Sales's place");
+    let progress = uml_of(h.state()).effective.progress(request);
+    assert!(matches!(progress, Progress::Failed(Failure::Cancelled)), "its request cancelled, not {progress:?}");
+}
+
+/// 399-F: a project parked while its tab updates calls off the request, and showing the project
+/// again asks again rather than say the calculation stopped. Home shown while Sales's tab updates,
+/// then Sales's project again: the tab still updates, with no Try again, on a request of its own,
+/// and publishes once that answers.
+#[test]
+fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
+    let (mut h, _, sales_d, _) = sales_open(ThemeKind::Light);
+    let (gate, _) = gated(&mut h, true);
+    toggle(&mut h);
+    let first = request_held(&h);
+    h.state_mut().go_home();
+    h.run();
+    assert!(h.state().session.is_none(), "parked");
+    h.state_mut().activate(0);
+    h.run();
+    assert!(effective(&h, sales_d), "Sales's tab shows Effective contents still");
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "updating, not stopped: {:?}", reading(&h));
+    assert_eq!(said(&h), vec![REFRESHING], "no Try again");
+    assert_ne!(request_held(&h), first, "asked again");
+    gate.store(true, Ordering::SeqCst);
+    answered(&mut h);
+    assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "published: {:?}", reading(&h));
+}
+
+/// 399-E1 with 399-F, in light and dark (design E4): while a change updates the tab, the last scene
+/// stays drawn at 40 %, its cards' fill and its line alike, and the words that say it is refreshing
+/// sit on a panel of their own over it, in the canvas's full surface, so they never read as part
+/// of the scene. Words said with no scene under them, as on entering, have no panel.
+#[test]
+fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        let palette = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (ink, surface) = (egui::Color32::from(palette.text_secondary), egui::Color32::from(palette.surface));
+        let panel = |h: &Harness<'static, Shell>| {
+            let heading = text_boxes(h).into_iter().find(|(t, _)| t == UPDATING[0]).map(|(_, r)| r).expect("the refreshing words");
+            rect_shapes(h).into_iter().any(|(r, fill, _)| fill == surface && r.contains_rect(heading.expand(4.0)))
+        };
+        let (gate, _) = gated(&mut h, true);
+        toggle(&mut h);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: None }), "{theme:?}: entering, {:?}", reading(&h));
+        assert!(!panel(&h), "{theme:?}: no panel with no scene under the words");
+        gate.store(true, Ordering::SeqCst);
+        fitted(&mut h);
+        let invoice = card_on_screen(&h, "Invoice");
+        let (_, [_, middle, _]) = line_on_screen(&h);
+        gate.store(false, Ordering::SeqCst);
+        let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" })).unwrap();
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let dimmed =
+            rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface.gamma_multiply(0.4) && (r.center() - invoice.center()).length() < 1.0);
+        assert!(dimmed, "{theme:?}: Invoice's card at 40 %");
+        assert!(stroked_at(&h, middle, Some(ink.gamma_multiply(0.4))).contains(&false), "{theme:?}: the line at 40 %");
+        assert!(stroked_at(&h, middle, Some(ink)).is_empty(), "{theme:?}: never at its full ink");
+        assert!(panel(&h), "{theme:?}: the words on a panel of their own");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        assert!(said(&h).is_empty() && !painted(&h).iter().any(|t| t == UPDATING[0]), "{theme:?}: nothing said over the result published");
+    }
+}
+
+/// 399-F (Fit::Stale), in light and dark: View ▸ Whole diagram taken while a change updates fits the
+/// last scene, dimmed, and the next result published is fitted again, unless the view moved
+/// meanwhile. Address added to Sales grows the scene: with the view left as the fit made it, the
+/// result with Address is fitted as View ▸ Whole diagram fits it afterwards; with the view moved
+/// after the fit, it stays where it was moved.
+#[test]
+fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for moved in [false, true] {
+            let (mut h, _) = whole_package(theme);
+            let (gate, _) = gated(&mut h, true);
+            gate.store(true, Ordering::SeqCst);
+            toggle(&mut h);
+            fitted(&mut h);
+            set_view(&mut h, (egui::vec2(-4000.0, -3000.0), 1.0));
+            gate.store(false, Ordering::SeqCst);
+            let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+            for name in ["Address", "Shipment", "Carrier", "Route", "Depot", "Parcel"] {
+                archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": sales.to_string(), "name": name })).unwrap();
+            }
+            h.run();
+            archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
+            h.run();
+            h.run();
+            let tab = h.state().canvas.active.unwrap();
+            let stale = view(&h);
+            let fit = |h: &Harness<'static, Shell>| match &h.state().canvas.effective[&tab].showing {
+                Showing::Effective { fit, .. } => *fit,
+                Showing::Authored { .. } => panic!("left"),
+            };
+            assert_eq!(fit(&h), Fit::Stale { pan: stale.0, zoom: stale.1 }, "{theme:?}: the last scene fitted while updating");
+            let left = (stale.0 + egui::vec2(35.0, -20.0), stale.1);
+            if moved {
+                set_view(&mut h, left);
+            }
+            gate.store(true, Ordering::SeqCst);
+            answered(&mut h);
+            let texts = fitted(&mut h);
+            assert_eq!(fit(&h), Fit::Kept, "{theme:?}: settled");
+            if moved {
+                assert_eq!(view(&h), left, "{theme:?}: the view moved after the fit stays");
+            } else {
+                assert_ne!(view(&h), stale, "{theme:?}: fitted again to the result published");
+                boxed(&texts, "Parcel");
+                let now = view(&h);
+                archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
+                fitted(&mut h);
+                let (pan, zoom) = view(&h);
+                assert!((pan - now.0).length() < 0.5 && (zoom - now.1).abs() < 1e-4, "{theme:?}: as View ▸ Whole diagram fits it, {now:?}");
+            }
+        }
+    }
 }

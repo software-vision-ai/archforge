@@ -1503,6 +1503,7 @@ impl Shell {
         self.holding.let_go(&project.path);
         // A drawing under way never outlives the project it was on (AR-128).
         self.notation_states.set_aside();
+        effective_view::set_aside(self);
         let parked = Parked {
             project,
             session: self.session.take(),
@@ -2210,6 +2211,7 @@ impl Shell {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
         self.write_changes();
+        effective_view::retain_valid(self);
         if let Some(session) = &self.session {
             explorer::retain_valid(&mut self.explorer, session.doc());
             diagrams::retain_valid(&mut self.diagrams, session.doc());

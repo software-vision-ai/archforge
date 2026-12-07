@@ -103,8 +103,9 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
 
 /// Opens the diagram `id` in place of the tab of `old`, a default deleted for it (AR-654): one
 /// already open is shown in its own tab, where it is; one not open takes `old`'s place in the strip,
-/// not the end, and starts as any tab opened anew, with no way back. `old`'s tab goes at once, and
-/// what the notations kept for it with it. Nothing changes when opening `id` is refused.
+/// not the end, and starts as any tab opened anew, with no way back. `old`'s tab goes at once, with
+/// what it kept of Effective contents, its request cancelled as when a tab closes, and what the
+/// notations kept for it. Nothing changes when opening `id` is refused.
 pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
     let was_open = shell.canvas.tabs.contains(&id);
     open(shell, id);
@@ -119,14 +120,15 @@ pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
         }
         None => tabs.retain(|t| *t != old),
     }
+    crate::effective_view::tab_closed(shell, old);
     shell.notation_states.tab_closed(old);
 }
 
-/// Drops the tabs of diagrams the store no longer has, with what they kept of Effective contents;
-/// what was said about the one showing goes with it.
+/// Drops the tabs of diagrams the store no longer has; what was said about the one showing goes
+/// with it. What they kept of Effective contents went first, with their requests
+/// (`effective_view::retain_valid`).
 pub fn retain_valid(state: &mut State, store: &Store) {
     state.tabs.retain(|id| store.by_uuid(*id).is_some_and(|o| store.is_alive(o)));
-    state.effective.retain(|tab, _| state.tabs.contains(tab));
     state.returns.retain(|d, from| state.tabs.contains(d) && state.tabs.contains(from));
     if state.active.is_some_and(|a| !state.tabs.contains(&a)) {
         settle_view(state, state.tabs.last().copied());

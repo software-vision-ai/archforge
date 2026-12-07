@@ -81,13 +81,23 @@ request stands at when it draws no current result (399-E1: `.refreshing`, over t
 its cards and lines dimmed, while a newer request updates, `.empty`, `.unavailable` for a canvas
 limit with its counts, a limit with its count and cap, a transient failure with Try again, `.retry`,
 or a model that gives none), never the last result as current while a newer request updates or
-after it failed, the toast and the toolbar with its tools that change the model off; in the scene
+after it failed, the toast and the toolbar with its tools that change the model off; a change of
+the project's revision while they show (an edit, an agent's change, an Undo or a Redo; 399-F) asks
+again at the revision shown and updates over the last scene, dimmed, a request asked at another
+revision never read, so an edit while one is pending stays updating and a late result for an
+earlier revision never shows, and a project parked while a tab updates asks again once it shows
+again; View ▸ Whole diagram taken while a tab updates fits the last scene and the next one
+published again unless the view moved (`Fit::Stale`); in the scene
 published, and never in the last one drawn while a newer request updates, a click with Select picks
 the card or line under it (`canvas::result_at`) or nothing, and Tab, Shift+Tab, the arrows and a
 screen reader's focus reach each card and line in view, named with its kind, name and origin, the
 arrows staying among them and stopping at the ends, and the one in focus is picked: the tab's
 effective selection, a result's `Key` (`Standing::Published`), ringed in the accent,
-apart from the authored selection set aside, which it never touches; Properties shows one of the two (`effective_sources`,
+apart from the authored selection set aside, which it never touches, held while the tab updates or
+after a failure and kept in the next scene published only by its `Arranged::counterpart`, else
+cleared with "The selected result changed." under the band; the keyboard's stops are known by their
+tab and their results' keys, so a result that outlasts a change gets the focus back when nothing
+else took it, and the focus never carries into another tab; Properties shows one of the two (`effective_sources`,
 399-D): a result picked clears the authored selection, and anything but the tab's own diagram
 selected since, from Models or an agent, drops the result and the keyboard's focus on it, while the diagram a tab's opening or a
 switch back to it selects keeps it; the result selected shows in Properties read only, its name,
@@ -107,16 +117,21 @@ its card brought to the centre; with no diagram, the source selected in Models a
 shown, and the canvas saying why, and, when only the tab's own diagram shows it, Leave Effective
 contents offered under the band (`workspace.canvas.effective.leave`); until 399-I's chooser, a source
 several diagrams show is shown in Models and Properties the same way; a result read in another
-revision goes nowhere and the tab asks again. A tab a source went to keeps the way back
+revision goes nowhere and the tab asks again, which only a change made in one frame between the
+canvas's read and Properties comes to, as the tab asks again at each new revision before Properties
+draws (399-F). A tab a source went to keeps the way back
 (`canvas::State::returns`) while the tab it came from shows Effective contents: Return to
 Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the toggle,
 and the sentence under the path that it remains open (`workspace.canvas.effective.retained`, FigCraft
-E7); it and the tab's header show the result at the pan and zoom it was left with, and none of it
-makes an undo step; entering is refused
+E7); it and the tab's header show the result at the pan and zoom it was left with, an edit made
+meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
+step; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
-cancels its request only when no other tab shows the same context; while a tab shows them (`canvas::State::inspecting_effective`, 399-B) a press or drag with a tool that makes things, an element let go from Models, a key that edits, a Model menu row, an Appearance change and any canvas command that changes something (`editing::run`) are refused with one sentence, while pan, zoom and selection stay and a source revealed in Models or Properties edits; Undo and Redo step the project's history there, say the step and the source path it touched, and ask again; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
+cancels its request only when no other tab shows the same context, and so does a tab put in a
+deleted default's place (`canvas::open_in_place_of`) or gone with its diagram
+(`effective_view::retain_valid`, before `canvas::retain_valid`); while a tab shows them (`canvas::State::inspecting_effective`, 399-B) a press or drag with a tool that makes things, an element let go from Models, a key that edits, a Model menu row, an Appearance change and any canvas command that changes something (`editing::run`) are refused with one sentence, while pan, zoom and selection stay and a source revealed in Models or Properties edits; Undo and Redo step the project's history there, say the step and the source path it touched, and ask again; `editing`, shared by every kind: Select drags, resizes, marquees, nudges and
 arranges nodes, the element menu opens in Models, hands the element to an agent, removes it from
 the diagram or deletes it from the model after the dialog; in ER's screens crate, the Entity tool places a
 table named in place, a relationship dropped on empty canvas makes a new table, a table dragged
