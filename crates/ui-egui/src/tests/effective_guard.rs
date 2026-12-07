@@ -19,7 +19,7 @@ fn the_canvas_runs_no_change_while_effective_contents_show() {
     };
     let shell = h.state_mut();
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
-    let showing = Showing::Effective { context: tab, request: None, authored };
+    let showing = Showing::Effective { context: tab, request: None, authored, scene: None, fit: false };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: None });
     let at = shell.session.as_ref().unwrap().revision();
     let moved = crate::editing::run(shell, "diagram.move", json!({ "nodes": [node.to_string()], "dx": 40.0, "dy": 0.0 }));

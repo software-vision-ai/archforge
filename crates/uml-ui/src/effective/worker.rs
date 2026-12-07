@@ -147,7 +147,8 @@ fn drawing_time(deadline: Duration) -> Duration {
 #[derive(Debug, PartialEq)]
 pub enum Progress<'a> {
     Pending,
-    Ready(&'a Published),
+    /// Answered: the result as published, shared with those who draw it.
+    Ready(&'a Arc<Published>),
     Failed(&'a Failure),
     /// The worker holds no such request: never made, replaced, or answered and followed by another.
     Unknown,

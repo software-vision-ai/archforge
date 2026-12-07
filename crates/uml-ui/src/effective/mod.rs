@@ -5,20 +5,25 @@
 //! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), the
 //! agents' requests, status and cancel through the shell's agent hook ([`agent`]), and what a UML
 //! structure diagram's tab shows as Effective contents through the canvas's toggle and band
-//! ([`View`], 399-A).
+//! ([`View`], 399-A), with the cards of the scene the worker arranged (399-C1).
 
 pub mod agent;
 pub mod cache;
 mod clock;
 pub mod worker;
 
+use std::sync::Arc;
+
+use archforge_diagram::figure::Card;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
-use archforge_shell_api::effective::{EffectiveContents, Reading};
+use archforge_shell_api::effective::{Arranged, EffectiveContents, Reading};
+use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{Inspected, ResultContext};
 use archforge_uml::limits::Limits;
 
 use crate::uml_state::{uml, uml_mut};
+use cache::Published;
 use worker::{Failure, Progress};
 
 /// What the project shows now: its model root's UUID, and the version shown, by its commit, or
@@ -81,12 +86,16 @@ impl EffectiveContents for View {
     }
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
-    /// receiving package's path as the result read it, never as the model has it now.
+    /// receiving package's path as the result read it, never as the model has it now, with the
+    /// scene the worker arranged for it, none past the canvas's limits.
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
             Some(Progress::Pending) => Reading::Updating,
-            Some(Progress::Ready(published)) => Reading::Published { path: published.result.header.path.to_string() },
+            Some(Progress::Ready(published)) => {
+                let scene = matches!(published.scene, Scene::Arranged(_)).then(|| Arc::clone(published) as Arc<dyn Arranged>);
+                Reading::Published { path: published.result.header.path.to_string(), scene }
+            }
             Some(Progress::Failed(_)) => Reading::Failed,
             Some(Progress::Unknown) | None => Reading::Gone,
         }
@@ -116,5 +125,16 @@ impl EffectiveContents for View {
         if let Some(state) = uml_mut(cx.notation_states) {
             state.effective.cancel(request);
         }
+    }
+}
+
+/// A published result's temporary scene as UML's worker arranged it (398-M): each card the render
+/// gave with its place, in the order its render map names their results by; none past the
+/// canvas's limits.
+impl Arranged for Published {
+    fn cards(&self) -> Vec<(&Card, archforge_diagram::Rect)> {
+        let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
+        let places = scene.places.iter().map(|p| archforge_diagram::Rect::new(p.x, p.y, p.width, p.height));
+        scene.rendered.cards.iter().zip(places).collect()
     }
 }

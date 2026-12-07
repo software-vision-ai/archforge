@@ -1,5 +1,6 @@
 //! Effective contents on a UML structure diagram's tab (399-A): the toggle enters and leaves them,
-//! the band says what shows, each tab keeps its own views, and only the active tab asks for them.
+//! the band says what shows, each tab keeps its own views, and only the active tab asks for them;
+//! the result's cards are drawn, fitted into view on the first entry (399-C1).
 
 use archforge_mof::Uuid;
 use archforge_shell_api::effective::Showing;
@@ -99,9 +100,10 @@ fn sales_path(h: &Harness<'static, Shell>) -> String {
 
 /// 399-A, in light and dark: the toggle on Sales's own diagram enters Effective contents. Nothing is
 /// selected, the authored cards are gone, and the band is painted and recorded: what shows, Sales's
-/// path once the result is published, and the scope sentence naming the diagram. Leaving puts back
-/// the authored pan, zoom and selection; entering again, the effective pan and zoom last left.
-/// Neither makes an undo step nor changes the revision.
+/// path once the result is published, and the scope sentence naming the diagram. The first entry
+/// shows the result fitted into view, never the authored view. Leaving puts back the authored pan,
+/// zoom and selection; entering again, the effective pan and zoom last left, which the result
+/// published to that entry does not fit again. Neither makes an undo step nor changes the revision.
 #[test]
 fn entering_and_leaving_effective_contents_keeps_each_view() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -114,8 +116,11 @@ fn entering_and_leaving_effective_contents_keeps_each_view() {
         toggle(&mut h);
         assert!(effective(&h, sales_d), "{theme:?}: entered");
         assert_eq!(selection(&h), Vec::<Uuid>::new(), "{theme:?}: nothing selected");
-        assert_eq!(view(&h), (egui::Vec2::ZERO, 1.0), "{theme:?}: the first entry's view");
-        let texts = published(&mut h);
+        // UML's worker may publish within the toggle's own frames: the view is read once fitted.
+        fitted(&mut h);
+        let first = view(&h);
+        assert_ne!(first, authored, "{theme:?}: the first entry's view its own");
+        let texts = painted(&h);
         assert_eq!(band_path(&texts), sales_path(&h), "{theme:?}: the path");
         assert!(texts.iter().any(|t| t == "Includes available elements not placed on Sales"), "{theme:?}: the scope in {texts:?}");
         let recorded = ids(&h);
@@ -127,13 +132,15 @@ fn entering_and_leaving_effective_contents_keeps_each_view() {
         key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
         assert_eq!(selection(&h), Vec::<Uuid>::new(), "{theme:?}: Select all takes no authored card");
         let left = (egui::vec2(-60.0, 20.0), 0.8);
+        assert_ne!(left, first, "{theme:?}: the view left differs from the fit");
         set_view(&mut h, left);
         toggle(&mut h);
         assert!(!effective(&h, sales_d), "{theme:?}: left");
         assert_eq!((view(&h), selection(&h)), (authored, cards.to_vec()), "{theme:?}: the authored view back");
         assert!(!ids(&h).iter().any(|i| i == STATUS), "{theme:?}: the band gone");
         toggle(&mut h);
-        assert_eq!(view(&h), left, "{theme:?}: the effective view back");
+        fitted(&mut h);
+        assert_eq!(view(&h), left, "{theme:?}: the effective view back, its result not fitted again");
         let after = (revision(&h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string));
         assert_eq!(after, before, "{theme:?}: no undo step, the revision unchanged");
     }
@@ -416,6 +423,8 @@ fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
 fn pan_and_zoom_work_on_effective_contents() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
     toggle(&mut h);
+    // The first result is fitted into view (399-C1) before the view the gestures move is read.
+    fitted(&mut h);
     let centre = rect_of(&h, "workspace.canvas").center();
     h.event(egui::Event::PointerMoved(centre));
     let (pan, zoom) = view(&h);
@@ -431,4 +440,227 @@ fn pan_and_zoom_work_on_effective_contents() {
     drag(&mut h, centre, centre + egui::vec2(80.0, 40.0));
     assert!((view(&h).0 - pan - egui::vec2(80.0, 40.0)).length() < 1.0, "the Pan tool drags the view: {:?}", view(&h).0 - pan);
     assert_eq!(h.state().canvas.notice, None, "nothing refused");
+}
+
+/// Runs `command` with `params` on the open project; gives the id it made, if any.
+fn made(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) -> Uuid {
+    let s = h.state_mut().session.as_mut().unwrap();
+    id(s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e:?}")).value)
+}
+
+/// The project state's revision, as the package relationship commands expect it.
+fn expected(h: &Harness<'static, Shell>) -> serde_json::Value {
+    let at = h.state().session.as_ref().unwrap().token();
+    json!({ "history": at.history, "revision": at.revision })
+}
+
+/// The E2 fixture (FigCraft E2 116087, 116297): Sales holds Order, with placedAt : Date and
+/// total() : Money, placed on Sales's own diagram, and Invoice, with number : String, placed
+/// nowhere; Sales merges Shared, whose Order has id : Integer, and imports Finance, which holds
+/// Money with amount : Real. Date is the root's own primitive type, outside the result. Gives the
+/// harness and Sales's diagram, open.
+fn whole_package(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
+    let (mut h, sales, sales_d, [order, invoice]) = sales_open(theme);
+    let (classes, root) = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let class = |n: Uuid| archforge_shell_api::canvas::element_of(st, st.by_uuid(n).unwrap(), archforge_diagram::node::ELEMENT).unwrap();
+        let classes = [class(order), class(invoice)].map(|c| st.uuid(c).unwrap().to_string());
+        (classes, st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string())
+    };
+    archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", json!({ "nodes": [invoice.to_string()] })).unwrap();
+    let date = made(&mut h, "uml.primitive-type.add", json!({ "package": root, "name": "Date" }));
+    let [shared, finance] = ["Shared", "Finance"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name })).to_string());
+    let shared_order = made(&mut h, "uml.class.add", json!({ "package": shared, "name": "Order" }));
+    let money = made(&mut h, "uml.class.add", json!({ "package": finance, "name": "Money" })).to_string();
+    for (class, name, ty) in [
+        (shared_order.to_string(), "id", "Integer"),
+        (classes[0].clone(), "placedAt", &date.to_string()[..]),
+        (classes[1].clone(), "number", "String"),
+        (money.clone(), "amount", "Real"),
+    ] {
+        made(&mut h, "uml.attribute.add", json!({ "class": class, "name": name, "type": ty }));
+    }
+    made(&mut h, "uml.operation.add", json!({ "class": classes[0], "name": "total", "returns": money }));
+    let merge = json!({ "receiving_package": sales.to_string(), "merged_package": shared, "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-merge.add", merge);
+    let import =
+        json!({ "importing_package": sales.to_string(), "imported_package": finance, "visibility": "public", "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-import.add", import);
+    h.run();
+    (h, sales_d)
+}
+
+/// What the open diagram holds as stored: each node's id with its place and size, the revision and
+/// the undo step offered.
+fn authored(h: &Harness<'static, Shell>) -> (Vec<(String, (f64, f64, f64, f64))>, u64, Option<String>) {
+    let s = h.state().session.as_ref().unwrap();
+    let d = s.doc().by_uuid(h.state().canvas.active.unwrap()).unwrap();
+    let nodes = archforge_shell_api::canvas::refs(s.doc(), d, archforge_diagram::diagram::NODE).into_iter().map(|n| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), n);
+        (s.doc().uuid(n).unwrap().to_string(), (b.x, b.y, b.width, b.height))
+    });
+    (nodes.collect(), revision(h), s.undo_label().map(str::to_string))
+}
+
+/// Draws frames until the active tab's first scene is published and fitted into view; gives the
+/// texts the last frame painted wholly inside the canvas, with their boxes.
+fn fitted(h: &mut Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
+    let tab = h.state().canvas.active.unwrap();
+    for _ in 0..2000 {
+        h.run();
+        if h.state().canvas.effective.get(&tab).is_some_and(|v| matches!(v.showing, Showing::Effective { scene: Some(_), fit: false, .. })) {
+            h.run();
+            let canvas = rect_of(h, "workspace.canvas");
+            return text_boxes(h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).collect();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no scene fitted");
+}
+
+/// The box of the text `t` painted, the first painted.
+fn boxed<'a>(texts: &'a [(String, egui::Rect)], t: &str) -> &'a egui::Rect {
+    texts
+        .iter()
+        .find(|(s, _)| s == t)
+        .map(|(_, r)| r)
+        .unwrap_or_else(|| panic!("{t} not painted in {:?}", texts.iter().map(|(s, _)| s).collect::<Vec<_>>()))
+}
+
+/// 399-C1, in light and dark (FigCraft E2): Effective contents draw the whole package's cards, each
+/// as an authored card is drawn: the combined Order with Shared's id beside Sales's placedAt and
+/// total(), Invoice, placed on no diagram, and Money, imported, on the theme's card surface. The
+/// first entry fits them into the canvas between the band and the toolbar. The authored diagram is
+/// left as it was:
+/// its nodes, their places and sizes, the revision and the undo step, and leaving draws it again.
+#[test]
+fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        let before = authored(&h);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        let cards = [
+            ("Order", &["+ id : Integer", "+ placedAt : Date", "+ total() : Money"][..]),
+            ("Invoice", &["+ number : String"][..]),
+            ("Money", &["+ amount : Real"][..]),
+        ];
+        let canvas = rect_of(&h, "workspace.canvas");
+        let (band, foot) = (rect_of(&h, STATUS).bottom(), rect_of(&h, "workspace.tools.select").top());
+        let mut drawn = egui::Rect::NOTHING;
+        for (name, rows) in cards {
+            let at = *boxed(&texts, name);
+            assert!(at.top() > band, "{theme:?}: {name} under the band, at {at:?}");
+            for row in rows {
+                let r = boxed(&texts, row);
+                assert!(r.top() > at.bottom() && (r.left() - at.left()).abs() < 40.0, "{theme:?}: {row} on {name}'s card");
+                assert!(r.bottom() < foot, "{theme:?}: {row} above the toolbar");
+            }
+            drawn = drawn.union(at);
+        }
+        let middle = (canvas.center().x - drawn.center().x).abs();
+        assert!(middle < 60.0, "{theme:?}: the cards centred across the canvas, {middle} off");
+        assert_eq!(texts.iter().filter(|(t, _)| t == "CLASS").count(), 3, "{theme:?}: three class cards");
+        let surface = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).surface);
+        let order = *boxed(&texts, "Order");
+        assert!(
+            rect_shapes(&h).iter().any(|(r, fill, _)| r.contains_rect(order) && *fill == surface && r.width() < canvas.width() / 2.0),
+            "{theme:?}: Order on the theme's card surface"
+        );
+        assert_eq!(authored(&h), before, "{theme:?}: the authored diagram unchanged");
+        toggle(&mut h);
+        let back: Vec<String> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r)).map(|(t, _)| t).collect();
+        assert!(
+            back.iter().any(|t| t == "Order") && !back.iter().any(|t| t == "Invoice" || t == "Money"),
+            "{theme:?}: the authored diagram drawn, {back:?}"
+        );
+        assert_eq!(authored(&h), before, "{theme:?}: unchanged after leaving");
+    }
+}
+
+/// 399-C1, in light and dark: a package Sales holds is drawn as a package card, a nested scope its
+/// result never flattens: its name in its body under a tab joined to the card's top left, as an
+/// authored package shown by its name alone, with no eyebrow; the class it holds is not drawn.
+#[test]
+fn a_nested_package_is_drawn_as_a_package_card() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        let payments = made(&mut h, "uml.package.add", json!({ "name": "Payments", "parent": sales.to_string() }));
+        made(&mut h, "uml.class.add", json!({ "package": payments.to_string(), "name": "Payment" }));
+        h.run();
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        let name = *boxed(&texts, "Payments");
+        assert!(!texts.iter().any(|(t, _)| t == "Payment" || t == "PACKAGE"), "{theme:?}: neither flattened nor an eyebrow");
+        let (canvas, z) = (rect_of(&h, "workspace.canvas"), h.state().canvas.zoom);
+        let surface = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).surface);
+        let rects = rect_shapes(&h);
+        let card = rects.iter().find(|(r, fill, _)| *fill == surface && r.contains_rect(name) && r.width() < canvas.width() / 2.0);
+        let (card, _, _) = card.unwrap_or_else(|| panic!("{theme:?}: no card around Payments"));
+        let tab = rects.iter().any(|(r, fill, _)| {
+            *fill == surface
+                && (r.left() - card.left()).abs() < 0.5
+                && (r.height() - 22.0 * z).abs() < 0.5
+                && (r.bottom() - (card.top() + z)).abs() < 0.5
+        });
+        assert!(tab, "{theme:?}: a tab over the card's top left");
+    }
+}
+
+/// The authored pan and zoom the active tab set aside on entering Effective contents.
+fn aside(h: &Harness<'static, Shell>) -> (egui::Vec2, f32) {
+    let tab = h.state().canvas.active.unwrap();
+    match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { authored, .. }) => (authored.pan, authored.zoom),
+        _ => panic!("not showing Effective contents"),
+    }
+}
+
+/// 399-C1, in light and dark: View ▸ Whole diagram, while Effective contents show, fits their
+/// result, never the authored diagram: after the view was moved off every card, each comes back
+/// wholly inside the canvas, at the view the first entry fitted. The authored diagram's nodes, the
+/// revision and the authored view set aside stay as they were, and leaving brings that view back.
+#[test]
+fn whole_diagram_in_effective_contents_fits_the_result() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        let (before, shown) = (authored(&h), view(&h));
+        toggle(&mut h);
+        fitted(&mut h);
+        let (first, set_aside) = (view(&h), aside(&h));
+        set_view(&mut h, (egui::vec2(-4000.0, -3000.0), 1.0));
+        archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
+        let texts = fitted(&mut h);
+        for name in ["Order", "Invoice", "Money"] {
+            boxed(&texts, name);
+        }
+        let (pan, zoom) = view(&h);
+        assert!((pan - first.0).length() < 0.5 && (zoom - first.1).abs() < 1e-4, "{theme:?}: {:?} fitted as on entry, {first:?}", (pan, zoom));
+        assert!(!h.state().canvas.fit_pending, "{theme:?}: the fit asked for is done");
+        assert_eq!((authored(&h), aside(&h)), (before.clone(), set_aside), "{theme:?}: the authored diagram and its view unchanged");
+        toggle(&mut h);
+        assert_eq!((authored(&h), view(&h)), (before, shown), "{theme:?}: the authored view back on leaving");
+    }
+}
+
+/// 399-C1, in light and dark: an element the search finds while Effective contents show leaves
+/// their view as it is: the search brings an authored node to the centre, and the result draws no
+/// authored node, so neither the effective nor the authored view set aside moves to its place.
+#[test]
+fn an_element_searched_in_effective_contents_leaves_their_view() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, _) = sales_open(theme);
+        toggle(&mut h);
+        fitted(&mut h);
+        let moved = (egui::vec2(310.0, -140.0), 0.5);
+        set_view(&mut h, moved);
+        let set_aside = aside(&h);
+        archforge_ui_egui::testing::open_home_search(h.state_mut(), "Invoice");
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert!(!h.state().home_search.open && h.state().canvas.centre_on.is_none(), "{theme:?}: the search went to Invoice");
+        assert!(effective(&h, sales_d), "{theme:?}: still Effective contents");
+        assert_eq!((view(&h), aside(&h)), (moved, set_aside), "{theme:?}: neither view moved");
+    }
 }

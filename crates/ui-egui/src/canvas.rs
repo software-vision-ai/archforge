@@ -25,6 +25,7 @@ pub(crate) use archforge_shell_api::canvas::{
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
+use archforge_shell_api::canvas::{PACKAGE_TAB_EMPTY, PACKAGE_TAB_HEIGHT, look_palette, package_frame, package_tab};
 use archforge_shell_api::canvas::{Slot, beside, beside_pair, keep_left_view, mark_shape, model_rect, settle_view, slots, string};
 pub use archforge_shell_api::kinds::ExtraLabel;
 pub(crate) use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
@@ -50,6 +51,8 @@ const MINIMAP_GAP: Vec2 = vec2(16.0, 14.0);
 /// The toolbar's height (its width comes from the open diagram kind's tools).
 const TOOLBAR_HEIGHT: f32 = 50.0;
 const TOOLBAR_GAP: f32 = 14.0;
+/// How much of the canvas's foot the toolbar takes, with its gap.
+pub(crate) const TOOLBAR_ROOM: f32 = TOOLBAR_HEIGHT + TOOLBAR_GAP;
 /// The refused step's toast in frame V2.4: its width and least height, how far its foot is above
 /// the canvas's foot, and where its words start after the dot.
 const REFUSED_TOAST: Vec2 = vec2(440.0, 40.0);
@@ -334,12 +337,14 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
     let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), d)).unwrap_or_default();
-    if shell.canvas.fit_pending {
+    // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
+    let effective = shell.canvas.inspecting_effective();
+    if shell.canvas.fit_pending && !effective {
         fit(&mut shell.canvas, r.size(), bounds, ZOOM_RANGE.0);
         shell.canvas.fit_pending = false;
     }
-    // A node the search found comes to the centre, readable.
-    if let Some(n) = shell.canvas.centre_on.take()
+    // A node the search found comes to the centre, readable, where the authored diagram shows.
+    if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
         && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| bounds_of(s.doc(), o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
@@ -381,7 +386,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // of its own. The zoom made since the last frame was the kind's to follow; it ends here.
     shell.canvas.shown = shell.canvas.active;
     // Effective contents show in the diagram's place, which its kind then neither moves nor draws.
-    if shell.canvas.inspecting_effective() {
+    if effective {
         shell.canvas.zoom_intent = 0.0;
         return crate::effective_view::canvas(shell, ui, p, r, &resp, d);
     }
@@ -800,37 +805,7 @@ fn draw_node(
             // A tinted card takes the palette's tint; any other, the surface, the border and the
             // muted eyebrow.
             let (p, border) = card_palette(p, store, n, card.elsewhere, card.tone != Tone::Tinted, z);
-            let p = &p;
-            paint.rect_filled(rect, 6.0 * z, p.card);
-            if card.elsewhere {
-                dashed_rect(paint, rect, Stroke::new(border, p.card_edge), 4.0 * z, 3.0 * z);
-            } else {
-                paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), StrokeKind::Inside);
-            }
-            let room = Some((rect.width() - 2.0 * CARD_INSET * z).max(0.0));
-            if z >= DETAIL_ZOOM {
-                let eyebrow = eyebrow_case(&say(&card.eyebrow));
-                ux::text(&inner, rect.min + vec2(CARD_INSET, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), p.card_ink, room);
-                if !renaming {
-                    let name = if card.slanted { ux::text_slanted } else { ux::text };
-                    // Braces after the name (`{final}`) in the smaller keyword style, on its
-                    // baseline; the name gives up room so they always show.
-                    let braces = card.braces.as_deref().map(|b| ux::galley(&inner, b, types::SMALL.scaled(z), p.text_secondary, None));
-                    let gap = 5.0 * z;
-                    let room = room.map(|w| (w - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0));
-                    let at = name(&inner, rect.min + vec2(CARD_INSET, 30.0) * z, &card.name, types::SECTION.scaled(z), p.text, room);
-                    if let Some(b) = braces {
-                        inner.galley(pos2(at.right() + gap, at.top() + 9.0 * z), b, p.text_secondary.into());
-                    }
-                }
-                let line_y = rect.top() + CARD_HEADER * z;
-                if line_y < rect.bottom() {
-                    inner.rect_filled(Rect::from_min_size(pos2(rect.left(), line_y), vec2(rect.width(), 1.0)), 0.0, p.card_line);
-                }
-                draw_rows(&inner, p, card, rect, z, key_status, room);
-            } else {
-                name_from_afar(&inner, &card.name, rect, z, p.text);
-            }
+            paint_card(paint, &p, border, card, rect, z, key_status, renaming);
         }
         Some(e) => {
             let look = look_of(store, n, node::STYLE);
@@ -872,6 +847,87 @@ fn draw_node(
     }
     let e = element.filter(|e| d.problems.contains_key(e))?;
     Some((rect.right_top() + vec2(-2.0, 2.0), id?, store.uuid(e).ok()?, e, false))
+}
+
+/// A card as its notation describes it, at `rect` and zoom `z`, in its card palette `p` with a
+/// border `border` wide ([`card_palette`]): its fill and its outline, dashed for an element of
+/// another scope; from [`DETAIL_ZOOM`] its eyebrow, its name and braces (none while `renaming`, its
+/// field over them), the header's line and its rows ([`draw_rows`]), and its name alone below it.
+/// The authored canvas and the temporary scene of Effective contents draw their cards through it.
+fn paint_card(
+    paint: &egui::Painter,
+    p: &Palette,
+    border: f32,
+    card: &archforge_diagram::figure::Card,
+    rect: Rect,
+    z: f32,
+    key_status: bool,
+    renaming: bool,
+) {
+    // Clipped to the card as drawn.
+    let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
+    paint.rect_filled(rect, 6.0 * z, p.card);
+    if card.elsewhere {
+        dashed_rect(paint, rect, Stroke::new(border, p.card_edge), 4.0 * z, 3.0 * z);
+    } else {
+        paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), StrokeKind::Inside);
+    }
+    if z < DETAIL_ZOOM {
+        name_from_afar(&inner, &card.name, rect, z, p.text);
+        return;
+    }
+    let room = Some((rect.width() - 2.0 * CARD_INSET * z).max(0.0));
+    let eyebrow = eyebrow_case(&say(&card.eyebrow));
+    ux::text(&inner, rect.min + vec2(CARD_INSET, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), p.card_ink, room);
+    if !renaming {
+        let name = if card.slanted { ux::text_slanted } else { ux::text };
+        // Braces after the name (`{final}`) in the smaller keyword style, on its baseline; the name
+        // gives up room so they always show.
+        let braces = card.braces.as_deref().map(|b| ux::galley(&inner, b, types::SMALL.scaled(z), p.text_secondary, None));
+        let gap = 5.0 * z;
+        let room = room.map(|w| (w - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0));
+        let at = name(&inner, rect.min + vec2(CARD_INSET, 30.0) * z, &card.name, types::SECTION.scaled(z), p.text, room);
+        if let Some(b) = braces {
+            inner.galley(pos2(at.right() + gap, at.top() + 9.0 * z), b, p.text_secondary.into());
+        }
+    }
+    let line_y = rect.top() + CARD_HEADER * z;
+    if line_y < rect.bottom() {
+        inner.rect_filled(Rect::from_min_size(pos2(rect.left(), line_y), vec2(rect.width(), 1.0)), 0.0, p.card_line);
+    }
+    draw_rows(&inner, p, card, rect, z, key_status, room);
+}
+
+/// Draws the `cards` of a temporary scene, each described as an authored card is and placed in
+/// diagram units, at `view` and in their order (399-C1): the result Effective contents show, which
+/// no store holds, so no node's look applies. A tabbed card is a package's, a nested scope never
+/// opened here: its name in its body under the short empty tab of a package shown by its name
+/// alone, as an authored package without its preview is.
+pub(crate) fn draw_result(
+    paint: &egui::Painter,
+    p: &Palette,
+    view: &View,
+    cards: &[(&archforge_diagram::figure::Card, archforge_diagram::Rect)],
+    key_status: bool,
+) {
+    let z = view.zoom;
+    for (card, place) in cards {
+        let rect = view.rect(place);
+        let tabbed = card.tone == Tone::Tabbed;
+        let drawn = if tabbed { rect.with_min_y(rect.top() - PACKAGE_TAB_HEIGHT * z) } else { rect };
+        if !rect.is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 || !drawn.intersects(paint.clip_rect()) {
+            continue;
+        }
+        let (p, border) = look_palette(p, Look::default(), card.elsewhere, card.tone != Tone::Tinted, z);
+        if tabbed {
+            let (mut tab, _, _) = package_tab(paint, rect, &card.name, z, p.text);
+            tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
+            package_frame(paint, &p, rect, tab, z, border, p.card_edge, card.elsewhere);
+            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.name, rect, z, p.text);
+        } else {
+            paint_card(paint, &p, border, card, rect, z, key_status, false);
+        }
+    }
 }
 
 /// The radius of the ⊕ at an owner's end of a nesting line, in diagram units (AR-132).

@@ -543,6 +543,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
     }
+    if screen == Screen::WorkspaceEffective {
+        effective_drawn(&mut harness)?;
+    }
     // The review opened once Properties shows the relationship, as Change kind opens it, the kind
     // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
     // (402-N2): an import becomes a dependency, the others a public import.
@@ -2271,9 +2274,26 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     let path = format!("{}::{}", archforge_core::name_of(store, root), archforge_core::name_of(store, package));
     let context = store.uuid(package).map_err(|e| format!("the package's id: {e:?}"))?;
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: Vec::new() };
-    let showing = Showing::Effective { context, request: None, authored };
+    let showing = Showing::Effective { context, request: None, authored, scene: None, fit: true };
     shell.canvas.effective.insert(tab, EffectiveView { showing, published: Some((context, path)) });
     Ok(())
+}
+
+/// Draws frames until the open tab shows the scene of its Effective contents, fitted into view, as
+/// UML's worker answers on its own thread (399-C1); fails after ten seconds.
+fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    use archforge_shell_api::effective::Showing;
+    let tab = harness.state().canvas.active.ok_or("no tab is open")?;
+    for _ in 0..2000 {
+        harness.run();
+        let shown = harness.state().canvas.effective.get(&tab).map(|v| &v.showing);
+        if matches!(shown, Some(Showing::Effective { scene: Some(_), fit: false, .. })) {
+            harness.run();
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err("the Effective contents were not drawn".into())
 }
 
 /// A second UML structure diagram of Sales, the package selected, named Sales overview: Sales's own

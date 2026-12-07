@@ -72,7 +72,11 @@ selects what it hits; `effective_view` (399-A): on a diagram whose kind shows Ef
 for it (`DiagramKind::effective`), the toggle at the canvas's top right that enters and leaves
 them, and in their place of the diagram the band at its top left (what shows, Whole package, Read
 only, the owning path as the last result published for the tab read it, and the scope sentence),
-the grid, the toast and the toolbar with its tools that change the model off; entering is refused
+the grid, the cards of the scene the notation arranged for that result (399-C1, `Arranged`, drawn
+by `canvas::draw_result` through the card painting the authored cards use, a nested package as a
+package card), fitted into view under the band on the tab's first entry and by View ▸ Whole
+diagram, never moved by the authored diagram's geometry, the toast and the toolbar
+with its tools that change the model off; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes
 an undo step or changes the revision; only the active tab asks, and a tab that leaves or closes
