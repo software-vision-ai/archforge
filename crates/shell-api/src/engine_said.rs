@@ -18,7 +18,7 @@ use crate::notation_ui::NotationUi;
 /// Why a command is not available now, in the user's words, by the reason its availability check
 /// gives: the shell's own for the engine's, the skills' and the diagrams' commands, then the one
 /// notation of `uis` whose command it is
-/// ([`NotationUi::disabled`](crate::notation_ui::NotationUi::disabled)); none for a reason the
+/// ([`NotationUi::disabled`]); none for a reason the
 /// catalogues don't hold, which the engine's English then says.
 pub fn disabled(uis: &[&'static dyn NotationUi], reason: &str) -> Option<String> {
     Some(match reason {

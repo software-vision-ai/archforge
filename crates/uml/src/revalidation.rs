@@ -7,7 +7,7 @@
 //! with no merges does no merge work.
 //!
 //! A merge rule never refuses an edit (owner, 2026-12-03): its findings and status are worked out
-//! from the model when read ([`crate::package_relationships::merge_status`]), never stored. Only
+//! from the model when read (`crate::package_relationships::merge_status`), never stored. Only
 //! [`commit_check`]'s two refusals take an edit back.
 
 use std::collections::BTreeSet;
@@ -130,9 +130,9 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
 }
 
 /// The commit check of UML's merges: refuses the edit `delta` made to `store` when it broke a
-/// merge rule about a merge's two packages alone ([`new_problem`]), or when the merge rules over an
+/// merge rule about a merge's two packages alone (`new_problem`), or when the merge rules over an
 /// affected receiving package's merges can no longer be checked within their limits
-/// ([`validated`]); about no parameter, since the edit, not one of its values, is refused. Every
+/// (`validated`); about no parameter, since the edit, not one of its values, is refused. Every
 /// other merge rule broken, and every check that cannot read the model, is answered, never refused.
 pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
     let edit = Edit::of(store, delta);

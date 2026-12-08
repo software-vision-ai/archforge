@@ -38,7 +38,7 @@ use crate::{ASSOCIATION, CLASS, CONSTRAINT, DATA_TYPE, ENUMERATION, ENUMERATION_
 const SPECIALISED: [ClassId; 9] = [PACKAGE, CLASS, DATA_TYPE, PROPERTY, ASSOCIATION, OPERATION, CONSTRAINT, ENUMERATION, ENUMERATION_LITERAL];
 
 /// Finds `merge.general.C4` in `matched`, a matching of the store: any two elements of one result
-/// outside [`SPECIALISED`], receiving or merged, that are not exact copies are a violation about
+/// outside `SPECIALISED`, receiving or merged, that are not exact copies are a violation about
 /// both. The pairs go in the result's order, its receiving elements before its merged ones; a
 /// violation names a receiving element first, and two of one side by path, then by UUID.
 pub fn exact_copies(store: &Store, matched: &[Matched], evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {

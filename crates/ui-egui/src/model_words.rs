@@ -5,12 +5,12 @@
 //!
 //! The catalogues hold a row for every property a card shows and every literal in the model area:
 //! the core's in the shell's catalogue, and those of each notation's metamodel
-//! ([`NotationUi::metamodel`](crate::notation_ui::NotationUi::metamodel)) in that notation's own
-//! ([`NotationUi::catalogues`](crate::notation_ui::NotationUi::catalogues)), unless the core or
+//! ([`NotationUi::metamodel`]) in that notation's own
+//! ([`NotationUi::catalogues`]), unless the core or
 //! the other notation names them too; a diagram's own are no model words. So the words are said
 //! for the core and the notations the shell was given, whose catalogues it registered, and for no
 //! other metamodel. Kind words go only to the classes
-//! the core and the notations the shell was given create ([`NotationUi::created_classes`](crate::notation_ui::NotationUi::created_classes)), as the catalogues stay
+//! the core and the notations the shell was given create ([`NotationUi::created_classes`]), as the catalogues stay
 //! smaller that way, and to the default-diagram binding, the one class of the diagrams a
 //! comparison lists as the model's; the rest say Element.
 
@@ -108,7 +108,7 @@ pub fn kind_label(uis: &[&'static dyn NotationUi], universe: &Universe, class: C
 }
 
 /// The kind word of `class` as [`kind_label`] says it, unless its notation of `uis` words it by its
-/// stored literal `by`, `(property, literal)` ([`NotationUi::kind_word_by`](crate::notation_ui::NotationUi::kind_word_by)),
+/// stored literal `by`, `(property, literal)` ([`NotationUi::kind_word_by`]),
 /// as a comparison's card and row hold it: a private package import is a package access.
 pub fn kind_label_by(uis: &[&'static dyn NotationUi], universe: &Universe, class: ClassId, by: Option<(PropId, u32)>) -> String {
     by.and_then(|(prop, literal)| of_class(uis, class)?.kind_word_by(class, prop, literal)).unwrap_or_else(|| kind_label(uis, universe, class))

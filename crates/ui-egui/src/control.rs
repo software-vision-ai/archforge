@@ -13,7 +13,7 @@
 //! the shell finds the notation of such a method by those lists, never by its name, checks its
 //! parameters against the list, and hands the call to that notation's agent hook
 //! ([`NotationUi::agent`](crate::notation_ui::NotationUi::agent)), which answers at once; each
-//! frame the hook also looks after the work its calls started ([`frame`]). They only read: the
+//! frame the hook also looks after the work its calls started (`frame`). They only read: the
 //! shell refuses a list that declares a change. Unknown methods and
 //! parameter keys are refused, naming the accepted ones (CS-3).
 //!

@@ -347,13 +347,13 @@ impl Project {
     /// The kinds of the diagrams `branch` holds that are not among `known`, each once and in byte
     /// order, at most [`MOST_UNKNOWN_KINDS`] of them: a kind left empty reads as `""`, and one is
     /// compared as UTF-8 text byte for byte, whatever the column's character set, then given cut to
-    /// [`KIND_BYTES`]; the kinds given are in byte order as given. Only `diagram_diagram.kind` is
-    /// read, raw and at most one character past [`KIND_READ`] of each, and only a kind read whole
+    /// `KIND_BYTES`; the kinds given are in byte order as given. Only `diagram_diagram.kind` is
+    /// read, raw and at most one character past `KIND_READ` of each, and only a kind read whole
     /// matches a known one, so a longer kind is never taken for one. It works on every shape that table has had, before the project is prepared, and
     /// writes nothing; a branch without that table holds no diagrams, and one whose `kind` is generated,
     /// not stored, is damaged, as the model's shape check finds it. A branch whose rename is
     /// unclear is held as for every other reading ([`Error::BranchUnclear`]). The work is bounded
-    /// as the model's reading is: rows past its limit, or a kind longer than [`KIND_LONGEST`], are
+    /// as the model's reading is: rows past its limit, or a kind longer than `KIND_LONGEST`, are
     /// refused, the kinds are streamed with no sorting on the server, and a long one is not read. A
     /// kind that cannot be read does not stop the reading, and kinds outside the known ones found by
     /// a reading that fails are given: whatever the rows' order, a readable one refuses the branch.

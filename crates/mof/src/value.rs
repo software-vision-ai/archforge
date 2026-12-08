@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::store::Obj;
 
-/// The most characters a string value may hold (CMOF constraint 14.4 [4]).
+/// The most characters a string value may hold (CMOF constraint 14.4 \[4\]).
 pub const MAX_STRING: usize = 65_535;
 
 /// One value of a property: a data value, a reference, or nothing.

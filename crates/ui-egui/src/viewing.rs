@@ -62,7 +62,7 @@ impl Shell {
     }
 
     /// Starts viewing the version `commit`: the project is held while it is read and built, and it
-    /// shows once it has been. Refused while a version shows and as [`Self::clear_to_leave`] says.
+    /// shows once it has been. Refused while a version shows and as `Self::clear_to_leave` says.
     /// A read that fails ends the hold and says why, with the real work as it was.
     pub fn view_version(&mut self, commit: &str) -> Result<(), HoldRefused> {
         if self.viewing.is_some() {

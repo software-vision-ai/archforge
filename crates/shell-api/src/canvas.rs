@@ -235,7 +235,7 @@ pub(crate) fn end_handle_at(points: &[Pos2], mark: EndMark, z: f32) -> Option<Po
 const END_HANDLE_TRIES: usize = 64;
 
 /// Where a selected line's two end handles sit, `points` running from its first end to its
-/// second, `marks` its ends' marks: each as [`end_handle_at`] places it (None, on its end), unless
+/// second, `marks` its ends' marks: each as `end_handle_at` places it (None, on its end), unless
 /// the two hit boxes would meet on screen, as on a short line bent back on itself. Then the pair
 /// is chosen together, each on its own half of the line, so the boxes stay apart: one that clears
 /// both marks if there is one, else one that keeps both pressable, falling short of the marks'
@@ -1094,7 +1094,7 @@ const PACKAGE_TAB_MIN: f32 = 56.0;
 pub const PACKAGE_TAB_EMPTY: f32 = 32.0;
 
 /// The tab over the top left of the package card at `rect` (AR-113): as wide as `name` and its
-/// padding, never narrower than [`PACKAGE_TAB_MIN`] nor wider than the card, with the name laid out to
+/// padding, never narrower than `PACKAGE_TAB_MIN` nor wider than the card, with the name laid out to
 /// fit it (cut with an ellipsis where the card is narrower than the name), and whether it was cut.
 pub fn package_tab(paint: &egui::Painter, rect: Rect, name: &str, z: f32, ink: ux::Colour) -> (Rect, std::sync::Arc<egui::Galley>, bool) {
     let ty = types::SMALL_STRONG.scaled(z);

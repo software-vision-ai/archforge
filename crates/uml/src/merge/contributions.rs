@@ -15,9 +15,9 @@
 //! evaluation's key table ([`Evaluation::keys`]): an element's role, its metatype, its holder's key
 //! and the UUIDs of every authored element it is made of. A package's results and a classifier's nested classifiers are elements, a classifier's other
 //! members members, each keyed under the result that holds it. Operations come after every other
-//! result, matched by their signatures ([`operations`](super::operations)), whose parameter types
+//! result, matched by their signatures ([`operations`]), whose parameter types
 //! are read as the results so far, each followed by its parameters, and then the ends of binary
-//! associations, mapped by their types read the same way ([`associations`](super::associations)). Its
+//! associations, mapped by their types read the same way ([`associations`]). Its
 //! [`Provenance`] has one [`Contribution`] for each of those elements and each merge of the
 //! receiving package it enters by (none for the receiving package's own), with its package (for a
 //! merged one, the merged package its routes end at, however deep it holds it), the revision read

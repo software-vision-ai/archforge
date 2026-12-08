@@ -20,7 +20,7 @@ use crate::{BranchSwitch, SaveState, SavedBy, Shell, VersionRead, chat_panel};
 /// The most seconds reading a job back may take before what happened counts as unknown.
 pub const READ_BACK_LIMIT: u64 = 30;
 
-/// The most seconds a replacement waits for [`compare_off_frame`]'s answer, from when it started;
+/// The most seconds a replacement waits for `compare_off_frame`'s answer, from when it started;
 /// past it the replacement counts as repaired: it reads as unsaved and its rows are written again,
 /// which changes nothing stored.
 pub const COMPARE_LIMIT: u64 = 30;
@@ -172,8 +172,8 @@ impl Replacing {
 impl Shell {
     /// Restores the version `commit`, saved at `saved_at`, as a new version: the version in view
     /// gives way to current work first, and the project is held before the version is read. Unsaved
-    /// work is kept under a name dated now, as the question quotes it ([`crate::restore_ask::asked_at`]). Refused
-    /// as [`Self::clear_to_leave`] says, or without a host, with nothing changed.
+    /// work is kept under a name dated now, as the question quotes it (`crate::restore_ask::asked_at`). Refused
+    /// as `Self::clear_to_leave` says, or without a host, with nothing changed.
     pub fn restore_version(&mut self, commit: &str, saved_at: &str) -> Result<(), HoldRefused> {
         let cleared = self.clear_to_leave(Some(Leaving::Restore { commit: commit.to_string(), saved_at: saved_at.to_string() }))?;
         let (Some(host), Some(path)) = (self.services.projects.clone(), self.project.as_ref().map(|p| p.path.clone())) else {
@@ -191,7 +191,7 @@ impl Shell {
     /// Moves the project to `branch` under the hold: the version in view gives way to current work
     /// first, the check is asked for once the latest rows have gone over, and the branch's model
     /// takes the session's place once the move has finished. Refused as
-    /// [`Self::clear_to_leave`] says, or without a host, with nothing changed.
+    /// `Self::clear_to_leave` says, or without a host, with nothing changed.
     pub fn switch_branch(&mut self, branch: String) -> Result<(), HoldRefused> {
         self.start_switch(branch, false)
     }

@@ -26,7 +26,7 @@
 //!   a property sits is no characteristic, and its constraints are none of its own.
 //! - T3–T7: read-only only when every property is, ordered when any is, a subset of every derived
 //!   union any subsets, with every constraint of any, and unique only when every property is, in the
-//!   result's [`Fields`](super::fields::Fields). T5 speaks of derived unions alone: a subset of any
+//!   result's [`Fields`]. T5 speaks of derived unions alone: a subset of any
 //!   other property is T2's.
 //! - T8: the result's type is C6's, the result of its properties' types where T4 points them.
 //!

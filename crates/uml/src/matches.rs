@@ -10,7 +10,7 @@
 //! A dependency, a package import (AR-602) and a package merge (AR-611) are the kinds matched, each
 //! candidate with its own `detail`.
 //!
-//! [`reuse`] is the step an `.add` command takes before it adds one, for any kind: the choice under
+//! `reuse` is the step an `.add` command takes before it adds one, for any kind: the choice under
 //! `existing`, and, with a diagram and two of its nodes, the line (AR-700): a match the diagram
 //! shows is selected with nothing changed, one it does not show gets its line there and nothing
 //! else, and several each say whether the diagram shows them.

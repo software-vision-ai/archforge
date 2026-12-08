@@ -433,7 +433,7 @@ impl CodexAccount {
         Err(unreadable("model/list", "it has more pages than Archforge reads"))
     }
 
-    /// The next event, reading at most [`LINES_PER_CALL`] lines and never waiting past `timeout`:
+    /// The next event, reading at most `LINES_PER_CALL` lines and never waiting past `timeout`:
     /// with a zero timeout every line already there is read (within that budget) without waiting, so
     /// an event behind lines that mean nothing still comes. `None` when nothing came in time, and for
     /// every call after [`AccountEvent::Ended`].

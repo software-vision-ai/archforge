@@ -56,7 +56,7 @@ pub fn types_package(store: &Store) -> Option<Obj> {
 /// Whether `t` is a built-in type: a primitive type named Integer, String, Boolean, Real or
 /// UnlimitedNatural, exactly, kept in the package Types ([`types_package`]). No primitive type of
 /// the model's own can be one, since those names are kept for the built-in types there
-/// ([`reserved_problem`]) and a package becomes Types only without them ([`types_problem`]).
+/// (`reserved_problem`) and a package becomes Types only without them (`types_problem`).
 pub fn is_built_in(store: &Store, t: Obj) -> bool {
     // The cheap tests first: most elements are no primitive type of a built-in name.
     if store.class_of(t).ok() != Some(PRIMITIVE_TYPE) || !BUILT_IN.contains(&name_of(store, t).as_str()) {

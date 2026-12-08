@@ -731,7 +731,7 @@ pub(crate) fn incident_to_packages(store: &Store, packages: &[Obj], kinds: &[Cla
     out
 }
 
-/// The relationships at the packages that go when `objs` are removed ([`incident_to_packages`]):
+/// The relationships at the packages that go when `objs` are removed (`incident_to_packages`):
 /// each dependency whose client or supplier is such a package (AR-698), each package import such a
 /// package holds or imports (AR-592), and each package merge such a package holds or is merged by
 /// (AR-611), never retargeted. Such a package is one among `objs`, or one that something among them
@@ -768,7 +768,7 @@ pub fn going_along(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     at_packages_going(store, objs).into_iter().chain(going_with(store, &classes)).collect()
 }
 
-/// The relationships of every kind ([`is_relationship_kind`]) that [`remove_elements`] takes along
+/// The relationships of every kind (`is_relationship_kind`) that [`remove_elements`] takes along
 /// when `objs` are removed, beside those among `objs`, each once, worked out on the model as it is:
 /// what it counts among the relationships that went (AR-675), and what the delete dialog says goes
 /// with an element (AR-843). They are those inside what goes, as each element goes with what it
@@ -885,7 +885,7 @@ fn receiver(store: &Store, objs: &[Obj], parent: Obj) -> Option<Obj> {
 
 /// The diagrams the removal of `objs` will hand up, worked out before it runs, as
 /// [`remove_elements`] moves them and counts them in `moved_diagrams` (AR-677): each nested package
-/// among `objs` hands its diagrams to its [`receiver`], and none when the topmost package above goes,
+/// among `objs` hands its diagrams to its `receiver`, and none when the topmost package above goes,
 /// taking everything below along. Each package that takes any once, in the order the first package
 /// handing it some is named, with how many it takes.
 pub fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<(Obj, usize)> {
@@ -921,7 +921,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// nested package hands what it holds up to its parent first, and its diagrams up (owner decision); a
 /// top-level package takes them along. Either takes its default-diagram binding along, with no
 /// replacement, and a top-level one the bindings of what it holds; a parent's stays (AR-577). A
-/// nested package's diagrams go to the first package above all its ancestors that go ([`receiver`]),
+/// nested package's diagrams go to the first package above all its ancestors that go (`receiver`),
 /// its contents to its parent; one that would hand a structure diagram up to a package with no
 /// sound default, unless a package with no parent that goes takes it along, is refused typed as
 /// [`Reason::ParentDefaultUnsound`], before anything moves (AR-673). An
@@ -931,7 +931,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// and an association class among them takes its own ([`going_with`]); a package that goes, named or
 /// taken along, takes the dependencies whose client or supplier it is, with their stereotype
 /// applications, never moving such an end onto another element, while a nested package hands up
-/// those it holds whose ends both stay (AR-698, [`incident_to_packages`]); such a package takes its
+/// those it holds whose ends both stay (AR-698, `incident_to_packages`); such a package takes its
 /// own imports and the imports of it along too, never retargeting one, while a package handed up
 /// keeps its imports and an import removed alone leaves both its packages (AR-592), and so are its
 /// merges and the merges of it (AR-611); a member's type that goes is
@@ -947,7 +947,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
-/// the bindings that went; every relationship that went, of whatever kind ([`is_relationship_kind`]);
+/// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
 /// and how many objects went in all, a default that went with its literal among them.
 pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
     // Every id is checked before anything goes, so a refusal leaves the store as it was.

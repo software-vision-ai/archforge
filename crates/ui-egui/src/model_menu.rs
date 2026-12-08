@@ -2,7 +2,7 @@
 //! arms, so the canvas then makes it through the same commands. Note and Link note are for every
 //! diagram; the other rows are those the open diagram's kind answers, as data
 //! ([`crate::kinds::DiagramKind::menu_rows`]), from which the menu makes its entries: each answers
-//! the table of actions by its id ([`label`], [`available`], [`run`]).
+//! the table of actions by its id (`label`, `available`, `run`).
 
 use crate::Shell;
 use crate::actions::free;

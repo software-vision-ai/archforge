@@ -202,7 +202,7 @@ impl<'s, 'b, 'c> Reader<'s, 'b, 'c> {
     }
 }
 
-/// The store as a card, a row or a line of an effective result reads it ([`Reader::values`]): each
+/// The store as a card, a row or a line of an effective result reads it (`Reader::values`): each
 /// read pays from the request's budget before it is made, as the resolver's do. An element's own
 /// values, its metaclass and whether it is alive are part of reaching it and spend nothing more; a
 /// reference read spends a unit for the element it names, a list a unit for each value it holds,

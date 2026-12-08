@@ -25,7 +25,7 @@ pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)
 }
 
 /// [`arrange`], telling `stop` each unit of work just before it is done: a unit for each box, line
-/// or entry a pass visits, puts in a list or moves, the sorts' included ([`sorted`]); none as soon
+/// or entry a pass visits, puts in a list or moves, the sorts' included (`sorted`); none as soon
 /// as `stop` says to stop. No pass is told in bulk before it runs, so a stop is heard before the
 /// next unit of any of them.
 pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: impl FnMut() -> bool) -> Option<Vec<(f64, f64)>> {

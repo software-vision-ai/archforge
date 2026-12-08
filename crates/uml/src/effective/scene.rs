@@ -1,9 +1,10 @@
 //! An effective result's temporary scene (398-M; design, "Effective result identity, caching and
-//! limits"): its cards and lines ([`render`]), each card as large as an authored node of its kind,
-//! [`Notation::default_size`], grown to its rows ([`Card::height`]), and placed by the pure
-//! arrangement the authored diagrams use ([`arrange`]). The worker arranges it from the store it
-//! resolved over, which it only reads: no authored node, waypoint or revision changes, and no
-//! command runs. More cards or lines than one view draws ([`Limits::canvas_cards`],
+//! limits"): its cards and lines ([`render`](super::render)), each card as large as an authored
+//! node of its kind, [`Notation::default_size`], grown to its rows
+//! ([`Card::height`](archforge_diagram::figure::Card::height)), and placed by the pure arrangement
+//! the authored diagrams use ([`arrange`](archforge_diagram::arrange)). The worker arranges it from
+//! the store it resolved over, which it only reads: no authored node, waypoint or revision
+//! changes, and no command runs. More cards or lines than one view draws ([`Limits::canvas_cards`],
 //! [`Limits::canvas_lines`]) give no scene but their counts, [`Scene::CanvasLimit`], counted before
 //! any is rendered ([`Plan`]); more bytes ([`Limits::canvas_bytes`]) give it as soon as what is
 //! built passes them. The result itself stays whole, its members and findings paged. Planning,

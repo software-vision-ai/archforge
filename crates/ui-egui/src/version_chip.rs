@@ -1,6 +1,6 @@
 //! The version chip in the project bar and its list (`docs/design/versioning.md`, section 2): what
 //! the project shows, the versions to view and the steps between them, both over one history that
-//! reads on a [`PAGE`] at a time.
+//! reads on a `PAGE` at a time.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};

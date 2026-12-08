@@ -124,7 +124,8 @@ pub(crate) fn run(shell: &mut Shell, id: &str, params: serde_json::Value) -> Res
 }
 
 /// Drops a name or description being typed whose element is gone; the notations drop their own
-/// editors ([`crate::notation_ui::NotationState::retain_valid`]).
+/// editors
+/// ([`NotationState::retain_valid`](archforge_shell_api::notation_ui::NotationState::retain_valid)).
 pub fn retain_valid(state: &mut State, store: &Store) {
     if state.name.as_ref().is_some_and(|n| store.by_uuid(n.target).is_none()) {
         state.name = None;

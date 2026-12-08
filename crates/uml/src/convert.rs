@@ -713,7 +713,7 @@ fn carried(store: &Store, original: Obj, target: ClassId, survivor: Option<Obj>)
 /// What converting `original` to a relationship of the class `target`, or to the `survivor` of
 /// that class chosen in its place (402-K3), does to the model's references to it: its comments
 /// after the survivor's; every reference to it but its lines (see [`appearance`]) and its
-/// stereotype applications ([`carried`]) redirected, ordered by the referrer's id and the field,
+/// stereotype applications (`carried`) redirected, ordered by the referrer's id and the field,
 /// where the field takes the new kind, and refused naming the referrer and the field where it does
 /// not, as a dependency's supplier takes no import.
 pub fn references(store: &Store, original: Obj, target: ClassId, survivor: Option<Obj>) -> Result<ReferenceChanges, CommandError> {

@@ -9,7 +9,7 @@
 //! An element's members are what it owns as a namespace: its attributes, operations and literals as
 //! member records, a nested classifier as an element record under it, entered in its turn. Each
 //! record's key is the one structural key, [`LocalKey`], with the role and metatype the merge
-//! results give it ([`crate::merge::classifiers::role`]), its holder's key and its own UUID; its
+//! results give it (`crate::merge::classifiers::role`), its holder's key and its own UUID; its
 //! provenance is one local contribution with no route. Relationships, an association's own ends
 //! among them, are resolved apart (398-F); an association class is also a class, so it is an
 //! element here.
@@ -24,7 +24,7 @@
 //! stable answer fails the request ([`ResolveError::UnresolvedNamespaceResolution`]), never giving
 //! part of a result. A private import passes nothing on, as the imports decide.
 //!
-//! A package that receives merges holds their results (398-E1, [`checked`]): each result of
+//! A package that receives merges holds their results (398-E1, `checked`): each result of
 //! the contribution graph one record under its structural key, whose sources are every element it
 //! is made of, Merged when one of them comes by a merge, with a contribution for each of the
 //! graph's, by its merge and from the merged package its routes end at, at its own display path; a
@@ -47,7 +47,7 @@
 //! unresolved, with the finding `merge.integrity.conflicting-results`.
 //!
 //! Each package whose merges the walk reads has every merge rule checked over them (398-E2,
-//! [`super::merge`]). Each record that is a typed element has its type: a merged result's as the
+//! `super::merge`). Each record that is a typed element has its type: a merged result's as the
 //! check gives it, any other's its authored type. A type reference to no element in what the
 //! result holds, or one any package's merges it holds a result of found, fails the request
 //! ([`ResolveError::DanglingType`]), and the result's status is that of all its findings, the

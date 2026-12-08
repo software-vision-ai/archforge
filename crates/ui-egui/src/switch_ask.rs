@@ -40,7 +40,7 @@ pub(crate) struct Switching {
 
 impl Shell {
     /// Goes to the branch stored as `branch` as a branch row asks to: refused by
-    /// [`Self::clear_to_leave`] with nothing changed, asking first when the work shown is unsaved,
+    /// `Self::clear_to_leave` with nothing changed, asking first when the work shown is unsaved,
     /// and otherwise switching at once. A Chat turn running asks before all of that.
     pub fn ask_switch_branch(&mut self, branch: String) -> Result<(), HoldRefused> {
         let after_chat = self.chat_answered;
