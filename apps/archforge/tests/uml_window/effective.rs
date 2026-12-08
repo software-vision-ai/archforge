@@ -1655,10 +1655,10 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
 }
 
 /// The middle on the screen of the scene's line from the card named `from` to the one named `to`,
-/// routed straight between their borders; panics when there is none.
+/// routed straight between their borders where the canvas shows them; panics when there is none.
 fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
     let (scene, _) = scene(h);
-    let (cards, lines) = (scene.cards(), scene.lines());
+    let (cards, lines) = (cards_shown(h, &scene), scene.lines());
     let line = lines.iter().find(|l| (cards[l.ends[0]].card.name.as_str(), cards[l.ends[1]].card.name.as_str()) == (from, to));
     let line = line.unwrap_or_else(|| panic!("no line from {from} to {to}"));
     let route =
