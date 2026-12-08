@@ -848,6 +848,25 @@ fn an_element_searched_in_effective_contents_brings_the_result_that_holds_it() {
     }
 }
 
+/// An element the search finds while something authored is selected in Effective contents, a
+/// source revealed from Models in the result's place, selects the result that holds it all the
+/// same: what was authored is let go, the result picked stays selected frames after.
+#[test]
+fn an_element_searched_with_something_authored_selected_selects_the_result_that_holds_it() {
+    let (mut h, _) = whole_package(ThemeKind::Light);
+    let invoice = class_in(&h, "Sales", "Invoice");
+    toggle(&mut h);
+    fitted(&mut h);
+    select(&mut h, &[invoice]);
+    assert_eq!((selection(&h), selected(&h)), (vec![invoice], None), "Invoice selected, no result");
+    searched(&mut h, "Order");
+    for _ in 0..5 {
+        h.step();
+    }
+    assert_eq!((selection(&h), selected(&h)), (Vec::new(), Some(card_key(&h, "Order").0)), "Order's card selected, Invoice let go");
+    assert!(said_selected(&h, "Class · Order · Local + Merged"), "Order said selected");
+}
+
 /// How the active tab's request last read, which it keeps.
 fn reading(h: &Harness<'static, Shell>) -> Standing {
     let tab = h.state().canvas.active.unwrap();
