@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use archforge_mof::Uuid;
+use archforge_notations::SnapshotError;
 use archforge_shell_api::effective::{
     Arranged, Checks, Contribution, Drawing, Failed, Fit, Inspection, Key, Showing, Source, Sources, Standing, Verification,
 };
@@ -801,10 +802,12 @@ fn drawn_as(scene: Scene) -> Worker {
 }
 
 /// 399-E1, in light and dark: a failure says what asking again can do (design E5, E6). Time run
-/// out or work that could not run says the calculation stopped and offers Try again; a limit names
-/// what it counts, the count and the cap, and a model the resolver refuses says it gives none,
-/// neither with Try again. The band keeps the heading, and leaving gives back the authored diagram
-/// as it was: its cards where they were, the selection, no undo step and the same revision.
+/// out or work that could not run says the calculation stopped and offers Try again, its findings
+/// unavailable; a limit names what it counts, the count and the cap, a model the resolver refuses
+/// says it gives none, and a model whose copy for the calculation does not build says it could not
+/// be read, none of them with Try again and each not verified. The band keeps the heading, and
+/// leaving gives back the authored diagram as it was: its cards where they were, the selection, no
+/// undo step and the same revision.
 #[test]
 fn each_failure_says_what_asking_again_can_do() {
     let limit = |resource, attempted, cap| LimitReached { resource, attempted, cap };
@@ -830,6 +833,13 @@ fn each_failure_says_what_asking_again_can_do() {
             UNRESOLVABLE.to_string(),
             false,
         ),
+        (
+            Failure::from(SnapshotError::Unbuildable("the rows do not match the project's tables".into())),
+            "Effective contents unavailable".to_string(),
+            "The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged."
+                .to_string(),
+            false,
+        ),
     ];
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         for (failure, heading, sentence, retry) in &cases {
@@ -847,6 +857,7 @@ fn each_failure_says_what_asking_again_can_do() {
             assert!(texts.contains(heading) && texts.contains(sentence), "{case}: said in {texts:?}");
             let want: Vec<&str> = if *retry { vec![UNAVAILABLE, RETRY] } else { vec![UNAVAILABLE] };
             assert_eq!(said(&h), want, "{case}: recorded");
+            verified_said(&h, if *retry { "Update failed · Findings unavailable" } else { "Result unavailable · Not verified" });
             toggle(&mut h);
             assert!(!effective(&h, sales_d), "{case}: left");
             let recorded = ids(&h);
