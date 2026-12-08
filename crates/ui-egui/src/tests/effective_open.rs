@@ -176,3 +176,22 @@ fn a_scene_too_wide_for_the_canvas_keeps_its_place_across_under_the_leave_offer(
     assert!((0.0..=600.0).contains(&end), "the card's right end in view: {end}");
     assert!(shell.canvas.pan.y > 60.0, "moved down from under the offer: {:?}", shell.canvas.pan);
 }
+
+/// AR-892: a scene shrunk to the canvas's width as it moves from under the Leave offer lies between
+/// the canvas's sides wherever the canvas starts, its edges at fractions of a point included, and
+/// moving it never fails.
+#[test]
+fn a_scene_shrunk_to_the_canvas_width_lies_between_its_sides() {
+    let (pan, zoom) = (egui::vec2(-120.0, 60.0), 2.0);
+    let (mut shell, tab) = showing_placed(Placed::new(vec![archforge_diagram::Rect::new(0.0, 0.0, 400.0, 100.0)]), pan, zoom);
+    for i in 0..4096_u16 {
+        let at = egui::pos2(f32::from(i) * 0.37, 0.0);
+        let canvas = egui::Rect::from_min_size(at, egui::vec2(500.0 + f32::from(i % 97) * 0.29, 800.0));
+        (shell.canvas.pan, shell.canvas.zoom) = (pan, zoom);
+        crate::effective_view::make_room(&mut shell, tab, canvas, 150.0);
+        let left = at.x + shell.canvas.pan.x;
+        let right = left + 400.0 * shell.canvas.zoom;
+        assert!(shell.canvas.zoom < zoom, "{canvas:?}: shrunk to the width: {}", shell.canvas.zoom);
+        assert!(canvas.left() <= left && right <= canvas.right() + 0.01, "{canvas:?}: between the sides: {left} to {right}");
+    }
+}

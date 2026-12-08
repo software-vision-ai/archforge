@@ -672,13 +672,14 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
         return;
     }
     let shown = drawn.with_max_y(drawn.bottom().min(foot));
-    let fits = ((foot - top) / shown.height()).min((right - left) / shown.width()).min(1.0);
-    let zoom = (view.zoom * fits).max(crate::canvas::ZOOM_RANGE.0);
+    let across = (right - left) / shown.width();
+    let zoom = (view.zoom * ((foot - top) / shown.height()).min(across).min(1.0)).max(crate::canvas::ZOOM_RANGE.0);
     // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's
-    // middle, then in from a side it would cross, if it fits between them.
+    // middle, then in from a side it would cross, if it fits between them: decided by the zoom, as
+    // the widths may differ by a rounding when it is exactly as wide as the room.
     let k = zoom / view.zoom;
     let (x, wide) = (r.center().x + (shown.left() - r.center().x) * k, shown.width() * k);
-    let x = if wide <= right - left { x.clamp(left, right - wide) } else { x };
+    let x = if zoom <= view.zoom * across { x.clamp(left, (right - wide).max(left)) } else { x };
     shell.canvas.pan = (pos2(x, top) - r.min) + (r.min + view.pan - shown.min) * k;
     shell.canvas.zoom = zoom;
 }
