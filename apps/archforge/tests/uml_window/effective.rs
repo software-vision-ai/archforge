@@ -1772,7 +1772,7 @@ fn the_scenes_lines_and_each_cards_origin_are_drawn() {
 /// Sales's own diagram, open, over a package whose result draws a line of each adornment: Order
 /// bills Invoice, a named association, beside Order's unnamed dependency on Invoice; Customer's
 /// association with Order, qualified at Customer's end by number : Integer; and Sales's packages
-/// Billing, which imports Ledger, and Ledger, which merges Archive.
+/// Billing, which imports Ledger and privately imports Archive, and Ledger, which merges Archive.
 fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, sales, _, _) = sales_open(theme);
     let sales = sales.to_string();
@@ -1786,6 +1786,8 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
         ["Billing", "Ledger", "Archive"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name, "parent": sales })).to_string());
     let import = json!({ "importing_package": billing, "imported_package": ledger, "visibility": "public", "expected_revision": expected(&h) });
     made(&mut h, "uml.package-import.add", import);
+    let access = json!({ "importing_package": billing, "imported_package": archive, "visibility": "private", "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-import.add", access);
     let merge = json!({ "receiving_package": ledger, "merged_package": archive, "expected_revision": expected(&h) });
     made(&mut h, "uml.package-merge.add", merge);
     h.run();
@@ -1806,18 +1808,21 @@ fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
 }
 
 /// In light and dark: a result line is drawn with the adornments an authored line of its
-/// relationship has. The import writes «import» at its middle, the merge «merge», and bills its
-/// name; Customer's association has a qualifier box against Customer's card holding
-/// number : Integer, on the surface and framed in the line's ink. A screen reader names each line
-/// by its kind, its ends and where it comes from, so bills and the dependency, both from Order to
-/// Invoice, read apart.
+/// relationship has. The import writes «import» at its middle, the private import «access», the
+/// merge «merge», and bills its name; Customer's association has a qualifier box against Customer's
+/// card holding number : Integer, on the surface and framed in the line's ink. A screen reader names
+/// each line by its kind, its ends and where it comes from, so bills and the dependency, both from
+/// Order to Invoice, read apart, and the private import is the Package access its line shows, as
+/// the authored canvas names it.
 #[test]
 fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = adorned(theme);
         toggle(&mut h);
         let texts = fitted(&mut h);
-        for (text, from, to) in [("«import»", "Billing", "Ledger"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")] {
+        for (text, from, to) in
+            [("«import»", "Billing", "Ledger"), ("«access»", "Billing", "Archive"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")]
+        {
             let middle = middle_of(&h, from, to);
             assert!(boxed(&texts, text).expand(12.0).contains(middle), "{theme:?}: {text} at the middle {middle:?} of {from} to {to}");
         }
@@ -1841,6 +1846,7 @@ fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
             "Association · Line from Order to Invoice · Local",
             "Dependency · Line from Order to Invoice · Local",
             "Package import · Line from Billing to Ledger · Local",
+            "Package access · Line from Billing to Archive · Local",
             "Package merge · Line from Ledger to Archive · Local",
         ] {
             assert!(said.iter().any(|s| s == line), "{theme:?}: {line} said, in {said:?}");
