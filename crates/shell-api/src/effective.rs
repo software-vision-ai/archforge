@@ -92,6 +92,14 @@ pub trait Arranged: Send + Sync {
     /// counterpart across revisions (Decision 13, 399-F); none when nothing drawn here is, or when
     /// more than one could be.
     fn counterpart(&self, old: &Key) -> Option<Key>;
+    /// The card drawn here whose result holds the authored element `source`, having it among its
+    /// sources or holding a result that has (a member's card), else such a line, each the first in
+    /// drawing order; none when no result drawn here does. What the search finds goes there. A
+    /// scene that does not say holds nothing the search finds.
+    fn holding(&self, source: Uuid) -> Option<Key> {
+        let _ = source;
+        None
+    }
     /// What Properties shows of its card's or line's result `key` (399-D), read from the published
     /// result alone, never from the live model, which it is not given: the paths are those the
     /// result was resolved with. Lists the result's first `pages` pages of sources, at least the

@@ -796,26 +796,77 @@ fn whole_diagram_in_effective_contents_fits_the_result() {
     }
 }
 
-/// 399-C1, in light and dark: an element the search finds while Effective contents show leaves
-/// their view as it is: the search brings an authored node to the centre, and the result draws no
-/// authored node, so neither the effective nor the authored view set aside moves to its place.
+/// Searches for `query` and goes to the first thing found, as Enter in the search does.
+fn searched(h: &mut Harness<'static, Shell>, query: &str) {
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
+    h.run();
+    key(h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(!h.state().home_search.open, "the search went to {query}");
+}
+
+/// In light and dark (the E2 fixture, with Payment in Payments, a package Sales holds): an element
+/// the search finds while Effective contents show brings the result that holds it to the centre of
+/// the canvas, readable, and selects it there, each from a view moved off every card: Order, whose
+/// result combines Sales's and Shared's, Money, imported, and Payment by the Payments card, the
+/// result that holds what holds it. Nothing authored is selected and the authored view set aside,
+/// the authored diagram and the revision stay as they were. Date, the root's own, outside the
+/// result, changes nothing, Payments still selected where it was, and the canvas says it is not
+/// among them, by its path.
 #[test]
-fn an_element_searched_in_effective_contents_leaves_their_view() {
+fn an_element_searched_in_effective_contents_brings_the_result_that_holds_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, _, sales_d, _) = sales_open(theme);
+        let (mut h, sales_d) = whole_package(theme);
+        let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+        let payments = made(&mut h, "uml.package.add", json!({ "name": "Payments", "parent": sales.to_string() }));
+        made(&mut h, "uml.class.add", json!({ "package": payments.to_string(), "name": "Payment" }));
+        h.run();
+        let before = authored(&h);
         toggle(&mut h);
         fitted(&mut h);
-        let moved = (egui::vec2(310.0, -140.0), 0.5);
-        set_view(&mut h, moved);
         let set_aside = aside(&h);
-        archforge_ui_egui::testing::open_home_search(h.state_mut(), "Invoice");
-        h.run();
-        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        h.run();
-        assert!(!h.state().home_search.open && h.state().canvas.centre_on.is_none(), "{theme:?}: the search went to Invoice");
-        assert!(effective(&h, sales_d), "{theme:?}: still Effective contents");
-        assert_eq!((view(&h), aside(&h)), (moved, set_aside), "{theme:?}: neither view moved");
+        let found = [
+            ("Order", "Order", "Class · Order · Local + Merged"),
+            ("Money", "Money", "Class · Money · Imported"),
+            ("Payment", "Payments", "Package · Payments · Local"),
+        ];
+        for (query, card, label) in found {
+            set_view(&mut h, (egui::vec2(-4000.0, -3000.0), 0.3));
+            searched(&mut h, query);
+            assert_eq!(selected(&h), Some(card_key(&h, card).0), "{theme:?}: {query} selects {card}'s card");
+            assert!(said_selected(&h, label), "{theme:?}: {card} said selected");
+            let off = card_on_screen(&h, card).center() - rect_of(&h, "workspace.canvas").center();
+            assert!(off.length() < 1.0 && h.state().canvas.zoom >= 0.75, "{theme:?}: {card} centred, readable, {off:?} off");
+            assert!(selection(&h).is_empty(), "{theme:?}: nothing authored selected");
+        }
+        let shown = view(&h);
+        searched(&mut h, "Date");
+        let said = format!("{}{}Date is not among the effective contents shown.", root_name(&h), archforge_shell_api::panels::PATH_SEP);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(&said[..]), "{theme:?}: says why");
+        assert!(painted(&h).contains(&said), "{theme:?}: said on the canvas");
+        assert_eq!((view(&h), selected(&h)), (shown, Some(card_key(&h, "Payments").0)), "{theme:?}: nothing moved");
+        assert!(selection(&h).is_empty() && effective(&h, sales_d), "{theme:?}: nothing authored selected, still Effective contents");
+        assert_eq!((authored(&h), aside(&h)), (before, set_aside), "{theme:?}: the authored diagram and its view unchanged");
     }
+}
+
+/// An element the search finds while something authored is selected in Effective contents, a
+/// source revealed from Models in the result's place, selects the result that holds it all the
+/// same: what was authored is let go, the result picked stays selected frames after.
+#[test]
+fn an_element_searched_with_something_authored_selected_selects_the_result_that_holds_it() {
+    let (mut h, _) = whole_package(ThemeKind::Light);
+    let invoice = class_in(&h, "Sales", "Invoice");
+    toggle(&mut h);
+    fitted(&mut h);
+    select(&mut h, &[invoice]);
+    assert_eq!((selection(&h), selected(&h)), (vec![invoice], None), "Invoice selected, no result");
+    searched(&mut h, "Order");
+    for _ in 0..5 {
+        h.step();
+    }
+    assert_eq!((selection(&h), selected(&h)), (Vec::new(), Some(card_key(&h, "Order").0)), "Order's card selected, Invoice let go");
+    assert!(said_selected(&h, "Class · Order · Local + Merged"), "Order said selected");
 }
 
 /// How the active tab's request last read, which it keeps.
@@ -1710,7 +1761,7 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
 /// routed straight between their borders; panics when there is none.
 fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
     let (scene, _) = scene(h);
-    let (cards, lines) = (scene.cards(), scene.lines());
+    let (cards, lines) = (cards_shown(h, &scene), scene.lines());
     let line = lines.iter().find(|l| (cards[l.ends[0]].card.name.as_str(), cards[l.ends[1]].card.name.as_str()) == (from, to));
     let line = line.unwrap_or_else(|| panic!("no line from {from} to {to}"));
     let route =

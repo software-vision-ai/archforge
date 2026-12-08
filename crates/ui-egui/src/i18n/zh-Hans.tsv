@@ -626,6 +626,8 @@ str		Undid {step}	已撤销 {step}
 str		Redid {step}: {path}	已重做 {step}：{path}
 str		Redid {step}	已重做 {step}
 str		The selected result changed.	所选结果已更改。
+str		{path} is not among the effective contents shown.	{path} 不在所显示的有效内容中。
+str		That is not among the effective contents shown.	它不在所显示的有效内容中。
 str		Refreshing effective contents…	正在刷新有效内容…
 str		Updating the whole package. You can continue navigating or leave this view.	正在更新整个包。你可以继续浏览或离开此视图。
 str		No effective contents	没有有效内容

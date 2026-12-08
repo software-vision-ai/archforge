@@ -626,6 +626,8 @@ str		Undid {step}	Anulado {step}
 str		Redid {step}: {path}	Refeito {step}: {path}
 str		Redid {step}	Refeito {step}
 str		The selected result changed.	O resultado selecionado mudou.
+str		{path} is not among the effective contents shown.	{path} não está no conteúdo efetivo mostrado.
+str		That is not among the effective contents shown.	Isso não está no conteúdo efetivo mostrado.
 str		Refreshing effective contents…	A atualizar o conteúdo efetivo…
 str		Updating the whole package. You can continue navigating or leave this view.	A atualizar o pacote inteiro. Pode continuar a navegar ou sair desta vista.
 str		No effective contents	Sem conteúdo efetivo
