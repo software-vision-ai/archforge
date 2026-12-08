@@ -64,15 +64,15 @@
 
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
-    Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
-    Verification,
+    Arranged, Aside, Bounded, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing,
+    Standing, Verification,
 };
 use archforge_shell_api::panels::PATH_SEP;
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
 use crate::home::control;
-use crate::i18n::{fmt, tr, trn};
+use crate::i18n::{fmt, number, tr, trn};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -674,8 +674,9 @@ struct Said {
 
 /// What the canvas says of how a request stands; none while a published scene is drawn. Updating,
 /// over the last scene drawn or none, an empty package and no result each have their own words
-/// (design E3 to E6); a limit names what it counts, the count and the cap, and a canvas past its
-/// limits the result's counts. Only a failure that asking again may finish offers Try again.
+/// (design E3 to E6); a limit names what reached it, what it counts, the count and the cap in the
+/// language's digit groups, and a canvas past its limits the result's counts. Only a failure that
+/// asking again may finish offers Try again.
 fn said(reading: &Standing) -> Option<Said> {
     const EMPTY: &str = "workspace.canvas.effective.empty";
     const REFRESHING: &str = "workspace.canvas.effective.refreshing";
@@ -714,10 +715,15 @@ fn said(reading: &Standing) -> Option<Said> {
             tr("The calculation stopped before completion. Try again or return to the authored diagram."),
             true,
         ),
-        Standing::Failed(Failed::Limit { counted, attempted, cap }) => {
+        Standing::Failed(Failed::Limit { of, counted, attempted, cap }) => {
             #[rustfmt::skip]
-            let template = tr("The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.");
-            let sentence = fmt(&template, &[("attempted", &attempted.to_string()), ("counted", counted), ("cap", &cap.to_string())]);
+            let template = match of {
+                Bounded::Read => tr("Reading the model exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Depth => tr("The model nests deeper than supported: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Work => tr("The calculation exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Result => tr("The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+            };
+            let sentence = fmt(&template, &[("attempted", &number(*attempted)), ("counted", counted), ("cap", &number(*cap))]);
             unavailable(tr("Effective contents unavailable"), sentence, false)
         }
         Standing::Failed(Failed::Unresolvable) => unavailable(

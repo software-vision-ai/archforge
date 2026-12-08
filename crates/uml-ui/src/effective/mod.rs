@@ -25,7 +25,7 @@ use archforge_diagram::figure::Row;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
-    Arranged, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
+    Arranged, Bounded, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
     Verification,
 };
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
@@ -422,7 +422,7 @@ fn undecided(open: &[Unresolved]) -> String {
 fn failed(failure: &Failure) -> Failed {
     match failure {
         Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
-            Failed::Limit { counted: counted(l.resource), attempted: l.attempted, cap: l.cap }
+            Failed::Limit { of: bounded(l.resource), counted: counted(l.resource), attempted: l.attempted, cap: l.cap }
         }
         Failure::Limit(_)
         | Failure::Resolve(ResolveError::Stopped(_))
@@ -433,6 +433,23 @@ fn failed(failure: &Failure) -> Failed {
         Failure::InvalidStoredModel(why) => Failed::InvalidModel { found: crate::uml_said::found(why.violations.iter()) },
         Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(open)) => Failed::Undecided { said: undecided(open) },
         Failure::Resolve(_) => Failed::Unresolvable,
+    }
+}
+
+/// What `resource` bounds: reading the model, its ownership or nesting, the calculation's work, or
+/// the result, which a view's caps and drawing time, reached only as its scene is drawn, bound too.
+fn bounded(resource: Resource) -> Bounded {
+    match resource {
+        Resource::SnapshotBytes | Resource::SnapshotRecords | Resource::SnapshotReferences => Bounded::Read,
+        Resource::Depth => Bounded::Depth,
+        Resource::Work => Bounded::Work,
+        Resource::ResultBytes
+        | Resource::ResultRecords
+        | Resource::ResultEdges
+        | Resource::CanvasCards
+        | Resource::CanvasLines
+        | Resource::CanvasBytes
+        | Resource::Deadline => Bounded::Result,
     }
 }
 

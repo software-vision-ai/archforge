@@ -637,6 +637,9 @@ str		The calculation stopped before completion. Try again or return to the autho
 str		Try again	重试
 str		Effective contents unavailable	有效内容不可用
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	结果超出了支持的上限：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
+str		Reading the model exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	读取模型超出了支持的上限：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
+str		The model nests deeper than supported: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	模型的嵌套深度超出了支持的范围：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
+str		The calculation exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	计算超出了支持的上限：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	无法根据模型的当前状态得出此包的有效内容。所创作的图未更改。
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	从 {source} 到 {target} 的线
