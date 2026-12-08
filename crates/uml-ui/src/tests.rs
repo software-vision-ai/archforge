@@ -3238,32 +3238,42 @@ fn an_agents_request_and_the_windows_each_run_and_neither_replaces_the_other() {
     assert!(matches!(w.progress(agent), Progress::Ready(_)), "the agent's answer stays its own");
 }
 
-/// The window and an agent asking for the same result are answered by one resolve: the answer to
-/// the one asked first answers the other too, whose own job is dropped unrun, and each keeps its
-/// own request, so the second asked never waits out a second resolve towards its deadline.
+/// The window and an agent asking for the same result are answered by one resolve: the second
+/// asked waits on the first one's job, with no copy of the model and no job of its own, and each
+/// keeps its own request, so calling off either one, its requester's next request or a cancel,
+/// leaves the job to the other, which its answer still answers.
 #[test]
 fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_resolve() {
-    use crate::effective::worker::Progress;
+    use crate::effective::worker::{Failure, Progress};
     use archforge_uml::limits::Limits;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let resolves = std::sync::Arc::new(AtomicUsize::new(0));
-    let counted = std::sync::Arc::clone(&resolves);
-    let (mut w, jobs, session) = manual_worker(move |job, _| {
-        counted.fetch_add(1, Ordering::Relaxed);
-        worker_result(job.context.clone())
-    });
-    let egui = egui::Context::default();
-    let agent = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
-    let view = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
-    assert_ne!(agent, view, "each its own request");
-    assert!(jobs.run_next(), "the agent's job runs");
-    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
-    let (Progress::Ready(a), Progress::Ready(v)) = (w.progress(agent), w.progress(view)) else {
-        panic!("both answered by the agent's job: {:?}", (w.progress(agent), w.progress(view)))
-    };
-    assert!(std::sync::Arc::ptr_eq(a, v), "by the one result");
-    jobs.run_all();
-    assert_eq!(resolves.load(Ordering::Relaxed), 1, "one resolve");
+    for called_off in [None, Some(Requester::Agent), Some(Requester::View)] {
+        let resolves = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&resolves);
+        let (mut w, jobs, session) = manual_worker(move |job, _| {
+            counted.fetch_add(1, Ordering::Relaxed);
+            worker_result(job.context.clone())
+        });
+        let egui = egui::Context::default();
+        let agent = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        let view = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        assert_ne!(agent, view, "{called_off:?}: each its own request");
+        assert_eq!(w.counts().queued, 1, "{called_off:?}: one copy, one job");
+        let by = |r: Requester| if r == Requester::Agent { agent } else { view };
+        if let Some(r) = called_off {
+            assert!(w.cancel(by(r)), "{called_off:?}: its request was pending");
+            assert_eq!(w.counts().queued, 1, "{called_off:?}: the job the other waits on stays");
+        }
+        jobs.run_all();
+        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+        assert_eq!(resolves.load(Ordering::Relaxed), 1, "{called_off:?}: one resolve");
+        let answered: Vec<_> = Requester::ALL.into_iter().filter(|r| Some(*r) != called_off).map(|r| w.progress(by(r))).collect();
+        let Some(Progress::Ready(first)) = answered.first() else { panic!("{called_off:?}: answered: {answered:?}") };
+        assert!(answered.iter().all(|p| matches!(p, Progress::Ready(p) if std::sync::Arc::ptr_eq(p, first))), "{called_off:?}: {answered:?}");
+        if let Some(r) = called_off {
+            assert_eq!(w.progress(by(r)), Progress::Failed(&Failure::Cancelled), "{called_off:?}: its own cancel");
+        }
+    }
 }
 
 /// The context still pending, asked again in another language, is a new request whose job is in
@@ -4514,7 +4524,8 @@ fn an_agents_result_is_the_in_process_query_of_the_context_it_names() {
 
 /// A version's result is never served for current work (AR-678): with a version's result kept and
 /// current work at the revision it was at, a request for current work, from the view or an agent,
-/// is pending until its own job answers, and what is published is about the working revision.
+/// is pending until a job for current work answers, the agent's, which the view asking alike waits
+/// on too, and what is published is about the working revision.
 #[test]
 fn a_versions_result_is_never_served_for_current_work() {
     use crate::effective::worker::Progress;
@@ -4529,7 +4540,7 @@ fn a_versions_result_is_never_served_for_current_work() {
     assert_eq!((&asked["state"], asked["context"].get("version")), (&serde_json::json!("pending"), None), "{asked}");
     let n = tc.cx(|cx| crate::effective::request(cx, &egui, Requester::View, sales)).unwrap();
     assert_eq!(uml(&tc).effective.progress(n), Progress::Pending, "not the version's result");
-    assert_eq!(jobs.run_all(), 2, "a job of its own each, the agent's and the view's");
+    assert_eq!(jobs.run_all(), 1, "one job for current work, the agent's, which the view waits on too");
     tc.cx(|cx| crate::effective::poll(cx, &egui));
     let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
     assert_eq!(published.result.header.context.inspected, Inspected::from(tc.session.as_ref().unwrap().token()));
