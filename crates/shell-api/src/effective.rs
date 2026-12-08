@@ -37,7 +37,9 @@ pub trait EffectiveContents: Sync {
     /// revision or the version shown; gives the request's number, none without a project. The same
     /// context asked again while it is pending gives the same request.
     fn request(&self, cx: &mut Ctx, egui: &egui::Context, context: Uuid) -> Option<u64>;
-    /// Where `request` stands, once what finished is published.
+    /// Where `request` stands, once what finished is published. A tab reads its request while it
+    /// updates and never once it is answered, so what a reading works out from a result, how far it
+    /// is verified, is worked out once for each result the tab shows.
     fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
     /// Cancels `request` while it is pending; nothing for one answered or not held.
     fn cancel(&self, cx: &mut Ctx, request: u64);

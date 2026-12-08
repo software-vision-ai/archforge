@@ -153,7 +153,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     let select = shell.canvas.tool == Tool::Select;
     let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && select && !dismissing);
     gestures(shell, ui, r, resp, d);
-    let path = read(shell, ui.ctx(), tab);
+    read(shell, ui.ctx(), tab);
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
     if shell.canvas.grid {
         crate::canvas::grid_dots(&ui.painter().with_clip_rect(r), p, r, &view);
@@ -187,11 +187,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         crate::canvas::draw_result(&paint, p, &view, (cards, lines), selected, shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
-    let standing = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
-        Some(Showing::Effective { reading, .. }) => reading.clone(),
-        _ => Standing::Updating { last: None },
-    };
-    let below = band(shell, ui, p, r, d, &standing, path.as_deref(), toggle_left);
+    let below = band(shell, ui, p, r, d, tab, toggle_left);
     if let Some((cards, lines)) = drawn.as_ref().filter(|_| !updating) {
         pick(shell, ui, p, r, clicked, &view, (cards, lines), tab);
     }
@@ -594,71 +590,64 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 }
 
 /// Reads the request of `tab`, which shows Effective contents, as it stands into what the tab
-/// keeps, a result's path among it, and gives the path the band shows: the last published for the
-/// tab's context, or none. Asks for the context's contents when the tab holds no request, as on
-/// entering, holds one asked at another revision than the project shows, as after an edit, an
-/// agent's change, an Undo or a Redo (399-F), or asked before its store changed since, as an edit
-/// made on another tab and undone there leaves it at the same revision (399-K), either never read,
-/// or holds one no longer held while it was updating, as another tab's or an agent's replaces it;
-/// each updates ([`updating`]).
-/// One answered and since followed by another at the same revision is still shown as it read, never
-/// asked for again. Another result published selects what was selected before only as its
-/// counterpart in its scene ([`Arranged::counterpart`]); with none, the canvas says the selected
-/// result changed. A view fitted to the last scene while the tab updated is fitted again to the
-/// next one published, unless it moved since ([`Fit::Stale`]).
-fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<Vec<String>> {
-    let now = shown(shell)?;
+/// keeps, a result's path among it, while the tab updates. Asks for the context's contents when the
+/// tab holds no request, as on entering, holds one asked at another revision than the project
+/// shows, as after an edit, an agent's change, an Undo or a Redo (399-F), or asked before its store
+/// changed since, as an edit made on another tab and undone there leaves it at the same revision
+/// (399-K), either never read, or holds one no longer held while it was updating, as another tab's
+/// or an agent's replaces it; each updates ([`updating`]). One answered at what the project shows,
+/// published or failed, stands as it read and is never read again: nothing the notation works out
+/// from its result alone, how far it is verified among it, is worked out again frame after frame,
+/// and one since followed by another is never asked for again. A result published selects what was
+/// selected before only as its counterpart in its scene ([`Arranged::counterpart`]); with none, the
+/// canvas says the selected result changed. A view fitted to the last scene while the tab updated is
+/// fitted again to the next one published, unless it moved since ([`Fit::Stale`]).
+fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) {
+    let Some(now) = shown(shell) else { return };
     let Some(EffectiveView { showing: Showing::Effective { by, context, request, revision, reading: was, changes, .. }, .. }) =
         shell.canvas.effective.get(&tab)
     else {
-        return None;
+        return;
     };
     let (by, context, pending) = (*by, *context, matches!(was, Standing::Updating { .. }));
     let held = request.filter(|_| (*revision, *changes) == now);
+    if held.is_some() && !pending {
+        return;
+    }
     let reading = held.map(|n| shell.cx(|cx| by.read(cx, egui, n)));
     let held = match reading {
-        None => shell.cx(|cx| by.request(cx, egui, context)),
-        Some(Reading::Gone) if pending => shell.cx(|cx| by.request(cx, egui, context)),
+        None | Some(Reading::Gone) => shell.cx(|cx| by.request(cx, egui, context)),
         _ => held,
     };
     let shown = (shell.canvas.pan, shell.canvas.zoom);
-    let view = shell.canvas.effective.get_mut(&tab)?;
-    let Showing::Effective { request, revision, reading: kept, held: selection, fit, changes, .. } = &mut view.showing else { return None };
+    let Some(view) = shell.canvas.effective.get_mut(&tab) else { return };
+    let Showing::Effective { request, revision, reading: kept, held: selection, fit, changes, .. } = &mut view.showing else { return };
     (*request, (*revision, *changes)) = (held, now);
     let mut lost = false;
     match reading {
+        // It selects what was selected before, held while the tab updated, only as its
+        // counterpart, and says only its own findings.
         Some(Reading::Published { path, drawing, verification }) => {
             view.published = Some((context, path));
-            // The same result read again keeps what is picked in it and how far it is verified;
-            // another selects what was selected before, held or still its, only as its counterpart,
-            // and says only its own findings.
-            let again = matches!((&*kept, &drawing), (Standing::Published { drawing: Drawing::Scene(was), .. }, Drawing::Scene(is)) if was == is);
-            if !again {
-                let before = selection.take().or_else(|| kept.selected().cloned());
-                let selected = before.as_ref().and_then(|before| match &drawing {
-                    Drawing::Scene(scene) => scene.counterpart(before),
-                    Drawing::Empty | Drawing::CanvasLimit { .. } => None,
-                });
-                lost = before.is_some() && selected.is_none();
-                *kept = Standing::Published { drawing, verification, selected };
-                if let Fit::Stale { pan, zoom } = *fit {
-                    *fit = if shown == (pan, zoom) { Fit::Next } else { Fit::Kept };
-                }
+            let before = selection.take();
+            let selected = before.as_ref().and_then(|before| match &drawing {
+                Drawing::Scene(scene) => scene.counterpart(before),
+                Drawing::Empty | Drawing::CanvasLimit { .. } => None,
+            });
+            lost = before.is_some() && selected.is_none();
+            *kept = Standing::Published { drawing, verification, selected };
+            if let Fit::Stale { pan, zoom } = *fit {
+                *fit = if shown == (pan, zoom) { Fit::Next } else { Fit::Kept };
             }
         }
-        Some(Reading::Failed(why)) => {
-            hold(kept, selection);
-            *kept = Standing::Failed(why);
-        }
+        Some(Reading::Failed(why)) => *kept = Standing::Failed(why),
         Some(Reading::Updating) | None => updating(kept, selection),
-        // Replaced while updating, and asked for again; answered and followed by another, as it read.
+        // No longer held while updating, and asked for again.
         Some(Reading::Gone) => {}
     }
-    let path = view.published.as_ref().filter(|(c, _)| *c == context).map(|(_, path)| path.clone());
     if lost {
         shell.canvas.notice = Some(tr("The selected result changed."));
     }
-    path
 }
 
 /// Moves a tab's request standing at `reading` to updating: the scene drawn stays drawn, dimmed,
@@ -945,17 +934,17 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
 }
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
-/// contents as `reading` reads them: what shows, over the owning `path` when a result published
-/// it, by its names joined as every path is ([`PATH_SEP`]), as one status; the scope sentence, `d`
-/// named in it, or which version shows, which the status says too (399-J); then how far the result
-/// is verified ([`verified`]), with the first of what it leaves unsettled and how many more there
-/// are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
+/// contents on `tab` as its request stands there: what shows, over the owning path the last result
+/// published for its context read, by its names joined as every path is ([`PATH_SEP`]), as one
+/// status; the scope sentence, `d` named in it, or which version shows, which the status says too
+/// (399-J); then how far the result is verified ([`verified`]), with the first of what it leaves
+/// unsettled and how many more there are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
 /// a word nor the name it ends with, and a line of what is left unsettled cut at its third row says
 /// itself whole on hover (399-L). The band is the keyboard's stop between the toggle and the results,
 /// named by its status and described by the rest, ringed while it has the focus, and refusing there
 /// the keys that would change the model ([`editing_keys`]). Gives how much room it takes at the
 /// canvas's top.
-fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&[String]>, right: f32) -> f32 {
+fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, tab: Uuid, right: f32) -> f32 {
     let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
     if width <= 24.0 {
         return 0.0;
@@ -963,6 +952,14 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     let name = shell.session.as_ref().map(|s| crate::diagrams::diagram_name(s.doc(), d)).unwrap_or_default();
     let heading = tr("Effective contents · Whole package · Read only");
     let (scope_id, scope) = under_path(shell, &name);
+    // In the frame the toggle left them: updating, under the path last published.
+    let left = Standing::Updating { last: None };
+    let (reading, path) = match shell.canvas.effective.get(&tab) {
+        Some(EffectiveView { showing: Showing::Effective { reading, context, .. }, published }) => {
+            (reading, published.as_ref().filter(|(c, _)| c == context))
+        }
+        view => (&left, view.and_then(|v| v.published.as_ref())),
+    };
     let (checked, ink) = verified(reading, p);
     let (unsettled, total) = match reading {
         Standing::Published { verification: Verification { unsettled, unsettled_total, .. }, .. } => (unsettled.as_slice(), *unsettled_total),
@@ -973,7 +970,7 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     let paint = ui.painter().with_clip_rect(r);
     let room = Some(width - 24.0);
     let heading_g = ux::galley_rows(&paint, &heading, types::UI_STRONG, p.text, room, usize::MAX);
-    let path = path.map(|names| names.join(PATH_SEP));
+    let path = path.map(|(_, names)| names.join(PATH_SEP));
     let path_g = path.as_deref().map(|path| ux::galley_rows(&paint, path, types::UI, p.text_secondary, room, usize::MAX));
     let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
     let checked_g = ux::galley(&paint, &checked, types::UI, ink, room);
