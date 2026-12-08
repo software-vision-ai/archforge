@@ -83,6 +83,9 @@ const EDGE: Vec2 = vec2(16.0, 14.0);
 /// under the band; and its widest.
 const SAID_AT: Vec2 = vec2(68.0, 56.0);
 const SAID_MAX: f32 = 560.0;
+/// The room left between a scene moved from under what opens under the band and that, and between
+/// the scene and the toolbar.
+const ROOM_GAP: f32 = 10.0;
 /// How strongly the last scene is drawn while a newer request updates, so it never reads as current.
 const STALE: f32 = 0.4;
 /// Try again's id.
@@ -640,17 +643,27 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
 }
 
 /// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in view under the band
-/// that ends `below` the canvas's top, lies above `top`: what opens under the band then hides none
-/// of it (399-L). A scene whose top is out of view, or clear of `top`, stays where it is.
-pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, top: f32) {
+/// that ends `below` the canvas's top, lies above what opens under the band, whose foot is at
+/// `opened`: that then hides none of it (399-L). What of the scene showed above the toolbar
+/// stays above it, the scene shrinking about the canvas's middle as far as it must, no further
+/// out than the least zoom (AR-892). A scene whose top is out of view, or clear of what opened,
+/// stays where it is.
+pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let tops = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c)).top()).fold(f32::INFINITY, f32::min);
-    let highest = tops - crate::canvas::ORIGIN_ABOVE * view.zoom;
-    if (r.top() + below..top).contains(&highest) {
-        shell.canvas.pan.y += top - highest;
+    let drawn = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).collect::<Vec<_>>();
+    let highest = drawn.iter().map(|d| d.top()).fold(f32::INFINITY, f32::min) - crate::canvas::ORIGIN_ABOVE * view.zoom;
+    let lowest = drawn.iter().map(|d| d.bottom()).fold(f32::NEG_INFINITY, f32::max);
+    let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
+    if !(r.top() + below..top).contains(&highest) {
+        return;
     }
+    let zoom = (view.zoom * ((foot - top) / (lowest.min(foot) - highest)).min(1.0)).max(crate::canvas::ZOOM_RANGE.0);
+    // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's middle.
+    let (from, to) = (pos2(r.center().x, highest), pos2(r.center().x, top));
+    shell.canvas.pan = (to - r.min) + (r.min + view.pan - from) * (zoom / view.zoom);
+    shell.canvas.zoom = zoom;
 }
 
 /// Asks again for the effective contents `tab` shows, as Try again does: a fresh request for its
