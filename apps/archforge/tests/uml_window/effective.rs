@@ -1205,6 +1205,94 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
     }
 }
 
+/// UML's Effective contents as a tab asks them, each read of a request counted.
+#[derive(Default)]
+struct Counted(std::sync::atomic::AtomicUsize);
+
+impl Counted {
+    fn reads(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl archforge_shell_api::effective::EffectiveContents for Counted {
+    fn context(&self, store: &archforge_mof::Store, d: archforge_mof::Obj) -> Option<Uuid> {
+        archforge_uml_ui::effective::VIEW.context(store, d)
+    }
+
+    fn request(&self, cx: &mut archforge_shell_api::cx::Ctx, egui: &egui::Context, context: Uuid) -> Option<u64> {
+        archforge_uml_ui::effective::VIEW.request(cx, egui, context)
+    }
+
+    fn read(&self, cx: &mut archforge_shell_api::cx::Ctx, egui: &egui::Context, request: u64) -> archforge_shell_api::effective::Reading {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        archforge_uml_ui::effective::VIEW.read(cx, egui, request)
+    }
+
+    fn cancel(&self, cx: &mut archforge_shell_api::cx::Ctx, request: u64) {
+        archforge_uml_ui::effective::VIEW.cancel(cx, request);
+    }
+
+    fn source_path(&self, store: &archforge_mof::Store, touched: archforge_mof::Obj) -> Option<Vec<String>> {
+        archforge_uml_ui::effective::VIEW.source_path(store, touched)
+    }
+}
+
+/// Has the active tab, which shows Effective contents, ask them of a [`Counted`] from here on.
+fn counting(h: &mut Harness<'static, Shell>) -> &'static Counted {
+    let counted: &'static Counted = Box::leak(Box::default());
+    let tab = h.state().canvas.active.unwrap();
+    match &mut h.state_mut().canvas.effective.get_mut(&tab).unwrap().showing {
+        Showing::Effective { by, .. } => *by = counted,
+        Showing::Authored { .. } => panic!("the tab shows the authored diagram"),
+    }
+    counted
+}
+
+/// What Properties last read of the result selected, as it holds it.
+fn listed(h: &Harness<'static, Shell>) -> Arc<Inspection> {
+    h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("Properties read a result")
+}
+
+/// A result published is read once, however many frames draw it: its request is not read again,
+/// so how far it is verified is not worked out again, and Properties lists Order's sources as it
+/// read them (399-D), the band still saying how far it is verified. A change of revision asks
+/// again, and the next result published is read once too.
+#[test]
+fn frames_read_a_published_result_once_until_the_revision_changes() {
+    let (mut h, ..) = merging_sales(ThemeKind::Light, false);
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    toggle(&mut h);
+    let counted = counting(&mut h);
+    fitted(&mut h);
+    pick_card(&mut h, "Order");
+    let (reads, sources) = (counted.reads(), listed(&h));
+    assert!(reads > 0, "the request read until it published");
+    let words = format!("Not fully verified · 1 unresolved check · {}", amount_unresolved(&h));
+    for _ in 0..30 {
+        h.step();
+    }
+    assert_eq!(counted.reads(), reads, "thirty frames read nothing more");
+    assert!(Arc::ptr_eq(&listed(&h), &sources), "Properties read Order's sources once");
+    verified_said(&h, &words);
+    let (shown, _) = scene(&h);
+    let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+    made(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Payment" }));
+    for _ in 0..2000 {
+        h.step();
+        if matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &shown)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let again = counted.reads();
+    assert!(again > reads && !Arc::ptr_eq(&scene(&h).0, &shown), "the next revision asked for and read");
+    for _ in 0..30 {
+        h.step();
+    }
+    assert_eq!(counted.reads(), again, "the next result read once too");
+}
+
 /// 399-E2, in light and dark (design E2, E3): a result with a known violation, the property rule
 /// `id` breaks (the merge's own validity, which only repeats it, not counted), says so in place of
 /// its unresolved checks, and still names the type no rule gives; a result with neither says no
