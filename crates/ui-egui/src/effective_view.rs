@@ -454,7 +454,8 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
 /// shows; refused while an inline edit is open, which must be finished or cancelled first. The
 /// authored pan, zoom and selection are set aside, the effective pan and zoom last left take their
 /// place (on the first entry 100 % from the top left, until the first scene is fitted into view),
-/// nothing is selected and Select is the tool.
+/// nothing is selected, the menus over the canvas close as a press on it closes them, and Select is
+/// the tool.
 fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     let (Some((by, context)), Some((revision, changes))) = (contents(shell, d), shown(shell)) else { return };
     if shell.editing() {
@@ -471,7 +472,8 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     (shell.canvas.pan, shell.canvas.zoom) = left.unwrap_or((Vec2::ZERO, 1.0));
     let (reading, fit) = (Standing::Updating { last: None }, if left.is_some() { Fit::Kept } else { Fit::Next });
     view.showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit, changes };
-    (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
+    (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus, shell.canvas.menu) = (Tool::Select, None, None, None);
+    shell.notation_states.canvas_pressed();
     crate::editing::select(shell, Vec::new());
     read(shell, egui, tab);
 }
