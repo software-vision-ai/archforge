@@ -11,6 +11,7 @@
 //! The geometry is the design's: a section is 16 px in from the panel's edges with a full-width
 //! line over it, a field is 28 px tall and filled, its label 11 px above, a row 36 px.
 
+pub use archforge_diagram::figure::PATH_SEP;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -570,9 +571,6 @@ pub fn path_field_cx(
 
 /// The height of one line of a [`path_field_cx`]'s value.
 const PATH_LINE: f32 = 16.0;
-
-/// What joins the names of a path of nested elements: `Commerce platform › Orders`.
-pub const PATH_SEP: &str = " › ";
 
 /// An editable select: what it shows and offers.
 pub struct Combo<'a> {

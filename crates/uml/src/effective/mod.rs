@@ -94,7 +94,13 @@ impl Path {
 
     /// Its names with `::` between each two, as agents read it, in pieces to be copied as one text.
     pub fn pieces(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().enumerate().flat_map(|(at, name)| [if at == 0 { "" } else { "::" }, &**name])
+        self.joined("::")
+    }
+
+    /// Its names with `sep` between each two, in pieces to be copied as one text: the window's
+    /// ([`archforge_diagram::figure::PATH_SEP`]) where it shows the path.
+    pub fn joined<'a>(&'a self, sep: &'a str) -> impl Iterator<Item = &'a str> {
+        self.0.iter().enumerate().flat_map(move |(at, name)| [if at == 0 { "" } else { sep }, &**name])
     }
 }
 
