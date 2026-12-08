@@ -644,6 +644,7 @@ str		Sources · {n}	Sources · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Open editable source
 str		Open read-only source	Open read-only source
+str		Unresolved checks · {n}	Unresolved checks · {n}
 str		Return to Effective contents · {diagram}	Return to Effective contents · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Editing the authored source. {diagram} remains open in Effective contents.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version of {date} · Read only · {diagram} remains open in Effective contents.

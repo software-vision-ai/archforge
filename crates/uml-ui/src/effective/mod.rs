@@ -358,25 +358,34 @@ fn drawing(published: &Arc<Published>) -> Option<Drawing> {
 }
 
 /// How far `result` is verified, as UML's checks found it (398-E2): its status, with the count of
-/// its unresolved findings, or of its known violations, which dominate them; and the first of its
-/// records whose type no rule gives ([`unsettled`]), each with what its sources give
-/// ([`type_unresolved`]), with how many there are in all. `merge.general.C5`, a merge valid only
-/// when every other rule holds, takes the worst status of the others and says nothing of its own,
-/// so it is not counted: each check that could not be evaluated or found a violation counts once.
+/// its unresolved findings, or of its known violations, which dominate them; the first of the
+/// unresolved ones in the words the Problems section and a merge's Properties say them with, which
+/// Properties lists under the result (FigCraft E2); and the first of its records whose type no
+/// rule gives ([`unsettled`]), each with what its sources give ([`type_unresolved`]), with how many
+/// there are in all. `merge.general.C5`, a merge valid only when every other rule holds, takes the
+/// worst status of the others and says nothing of its own, so it is not counted: each check that
+/// could not be evaluated or found a violation counts once. A result's unresolved findings are its
+/// merges': an import cycle without one stable answer fails the request instead.
 fn verification(result: &EffectiveResult) -> Verification {
     let checks = result.findings.iter().filter(|f| f.rule != Rule::GeneralC5.id());
     let count = |status| u64::try_from(checks.clone().filter(|f| f.status == status).count()).unwrap_or(u64::MAX);
-    let checks = match result.header.status {
-        Status::NotChecked => Checks::NotChecked,
-        Status::NoViolations => Checks::NoViolations,
-        Status::NotFullyVerified => Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) },
-        Status::Violations => Checks::Violations { violations: count(FindingStatus::Violation) },
+    let (checks, unresolved) = match result.header.status {
+        Status::NotChecked => (Checks::NotChecked, Vec::new()),
+        Status::NoViolations => (Checks::NoViolations, Vec::new()),
+        Status::NotFullyVerified => {
+            let said = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS).map(|f| {
+                let paths: Vec<&str> = f.paths.iter().map(|p| &**p).collect();
+                crate::uml_findings::merge_said(f.rule, f.status.word(), &paths)
+            });
+            (Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) }, said.collect())
+        }
+        Status::Violations => (Checks::Violations { violations: count(FindingStatus::Violation) }, Vec::new()),
     };
-    let mut unresolved = unsettled(result);
-    let listed = unresolved.by_ref().take(Verification::LISTED).filter_map(|r| Some(type_unresolved(r, &result.alternatives(r)?)));
+    let mut unsettled = unsettled(result);
+    let listed = unsettled.by_ref().take(Verification::LISTED).filter_map(|r| Some(type_unresolved(r, &result.alternatives(r)?)));
     let listed: Vec<String> = listed.collect();
-    let unsettled_total = u64::try_from(listed.len().saturating_add(unresolved.count())).unwrap_or(u64::MAX);
-    Verification { checks, unsettled: listed, unsettled_total }
+    let unsettled_total = u64::try_from(listed.len().saturating_add(unsettled.count())).unwrap_or(u64::MAX);
+    Verification { checks, unresolved, unsettled: listed, unsettled_total }
 }
 
 /// The records of `result` whose type no rule settles ("Type unresolved",

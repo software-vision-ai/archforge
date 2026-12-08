@@ -645,6 +645,7 @@ str		Sources · {n}	Quellen · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Bearbeitbare Quelle öffnen
 str		Open read-only source	Schreibgeschützte Quelle öffnen
+str		Unresolved checks · {n}	Unaufgelöste Prüfungen · {n}
 str		Return to Effective contents · {diagram}	Zurück zum effektiven Inhalt · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Die erstellte Quelle wird bearbeitet. {diagram} bleibt im effektiven Inhalt geöffnet.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version vom {date} · Schreibgeschützt · {diagram} bleibt im effektiven Inhalt geöffnet.

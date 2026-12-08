@@ -122,7 +122,8 @@ notation's at a time with Show more (`panels::State::sources`, back to the first
 another result is picked), read from the scene once for the result, its pages and the language and
 not again on a frame that changes none of them (`panels::State::inspected`), still paged while a
 version shows; with no result selected, nothing of the authored diagram, only how to see a result's
-sources; Open editable source (`effective_open`, 399-H) goes where `source_destination` says, from
+sources; under either, for a result not fully verified, its unresolved checks in the Problems
+section's words (`workspace.canvas.effective.unresolved`, FigCraft E2); Open editable source (`effective_open`, 399-H) goes where `source_destination` says, from
 the tabs by recency and what the notation reads of the source in the live model
 (`Arranged::source_at`), the tab it is pressed on keeping the result: a tab focused, back on its
 authored diagram first when it shows Effective contents itself, or the diagram opened in a tab of

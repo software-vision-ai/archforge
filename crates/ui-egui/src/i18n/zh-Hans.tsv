@@ -645,6 +645,7 @@ str		Sources · {n}	来源 · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	打开可编辑的来源
 str		Open read-only source	打开只读的来源
+str		Unresolved checks · {n}	未解决的检查 · {n}
 str		Return to Effective contents · {diagram}	返回有效内容 · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	正在编辑所创作的来源。{diagram} 仍在有效内容中打开。
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} 的版本 · 只读 · {diagram} 仍在有效内容中打开。

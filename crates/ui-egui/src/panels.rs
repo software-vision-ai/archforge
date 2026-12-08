@@ -614,10 +614,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     clip.set_clip_rect(body);
     shell.registry.reach_from(top);
     match (panel, &effective) {
-        (Panel::Properties, Some(crate::effective_sources::Shown::Result { key, pages, inspection })) => {
-            crate::effective_sources::body(shell, &mut clip, p, r, top, key, *pages, inspection);
-        }
-        (Panel::Properties, Some(crate::effective_sources::Shown::Nothing)) => {}
+        (Panel::Properties, Some(shown)) => crate::effective_sources::body(shell, &mut clip, p, r, top, shown),
         (Panel::Properties, None) => properties(shell, &mut clip, p, r, top, &s),
         (Panel::Skills, _) => skills(shell, &mut clip, p, r, top, &s),
         _ => {}

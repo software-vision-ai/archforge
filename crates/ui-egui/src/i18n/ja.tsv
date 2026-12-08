@@ -645,6 +645,7 @@ str		Sources · {n}	ソース · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	編集可能なソースを開く
 str		Open read-only source	読み取り専用のソースを開く
+str		Unresolved checks · {n}	未解決のチェック · {n}
 str		Return to Effective contents · {diagram}	実効コンテンツに戻る · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	作成したソースを編集しています。{diagram} は実効コンテンツで開いたままです。
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。

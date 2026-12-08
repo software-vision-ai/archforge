@@ -992,7 +992,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
 
 /// A result checked and finding nothing, nothing left unsettled.
 fn checked() -> Verification {
-    Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 }
+    Verification { checks: Checks::NoViolations, unresolved: Vec::new(), unsettled: Vec::new(), unsettled_total: 0 }
 }
 
 /// The words the band reads out for how far the result is verified, recorded as [`VERIFICATION`].
@@ -1154,6 +1154,11 @@ fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
     )
 }
 
+/// How the check of Order's `amount` in Sales merging Shared ([`merging_sales`]) that could not be
+/// evaluated is worded, as the Problems section words it: the merge rule on matching typed
+/// elements' types, by its clause, before the sources it names.
+const AMOUNT_UNCHECKED: &str = "Package merge rule UML 2.5.1 §12.2.3.3 C6 could not be checked: ";
+
 /// 399-E2, in light and dark (design E2): a result some of whose checks could not be evaluated
 /// says, in its band, that it is not fully verified and how many checks are unresolved, `amount`'s
 /// type one, the merge's own validity, which only repeats it, none; and names each type no rule
@@ -1169,8 +1174,10 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
         let texts = answered(&mut h);
         let amount = amount_unresolved(&h);
         let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
-        let unresolved = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: vec![amount.clone()], unsettled_total: 1 };
-        assert_eq!(verification, unresolved, "{theme:?}");
+        let Verification { checks, unresolved, unsettled, unsettled_total } = verification;
+        assert_eq!((checks, unsettled, unsettled_total), (Checks::NotFullyVerified { unresolved: 1 }, vec![amount.clone()], 1), "{theme:?}");
+        let [check] = &unresolved[..] else { panic!("{theme:?}: one check worded: {unresolved:?}") };
+        assert!(check.starts_with(AMOUNT_UNCHECKED), "{theme:?}: {check}");
         let status = "Not fully verified · 1 unresolved check";
         for want in [status, &amount] {
             assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
@@ -1236,35 +1243,80 @@ fn known_violations_dominate_unresolved_checks() {
     }
 }
 
-/// 399-E2, in light and dark (design E2): Sales merging Shared, whose Orders each hold a constraint
-/// named `positive` with another expression, a check UML cannot evaluate, says through UML's own
-/// resolver that the result is not fully verified with one unresolved check, the merge's own
-/// validity, which only repeats it, not counted, and lists no unresolved type.
+/// Sales merging Shared, whose Orders each hold a constraint named `positive` with another
+/// expression, a check UML cannot evaluate, on Sales's open diagram; gives the check as the
+/// Problems section words it: the merge rule on constraints, by its clause, and the two
+/// constraints by their paths.
+fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
+    let (mut h, sales, _, _) = sales_open(theme);
+    let order = named(&h, archforge_uml::CLASS, "Order");
+    let s = h.state_mut().session.as_mut().unwrap();
+    let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
+    let theirs = id(s.execute("uml.class.add", &json!({ "package": shared.to_string(), "name": "Order" })).unwrap().value);
+    for (class, expression) in [(order, "total > 0"), (theirs, "total >= 1")] {
+        let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
+        s.execute("uml.constraint.add", &p).unwrap();
+    }
+    let at = s.token();
+    let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
+        "expected_revision": { "history": at.history, "revision": at.revision } });
+    s.execute("uml.package-merge.add", &p).unwrap();
+    h.run();
+    let model = root_name(&h);
+    let check = format!(
+        "Package merge rule UML 2.5.1 §12.2.3.10 C1 could not be checked: {model}::Sales::Order::positive · {model}::Shared::Order::positive"
+    );
+    (h, check)
+}
+
+/// 399-E2, in light and dark (design E2): the constraints of [`constraints_merged`] say through
+/// UML's own resolver that the result is not fully verified with one unresolved check, the merge's
+/// own validity, which only repeats it, not counted, worded for Properties, and lists no unresolved
+/// type.
 #[test]
 fn one_constraint_that_cannot_be_evaluated_is_one_unresolved_check() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, sales, _, _) = sales_open(theme);
-        let order = named(&h, archforge_uml::CLASS, "Order");
-        let s = h.state_mut().session.as_mut().unwrap();
-        let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
-        let theirs = id(s.execute("uml.class.add", &json!({ "package": shared.to_string(), "name": "Order" })).unwrap().value);
-        for (class, expression) in [(order, "total > 0"), (theirs, "total >= 1")] {
-            let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
-            s.execute("uml.constraint.add", &p).unwrap();
-        }
-        let at = s.token();
-        let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
-            "expected_revision": { "history": at.history, "revision": at.revision } });
-        s.execute("uml.package-merge.add", &p).unwrap();
-        h.run();
+        let (mut h, check) = constraints_merged(theme);
         toggle(&mut h);
         let texts = answered(&mut h);
         let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
-        let one = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: Vec::new(), unsettled_total: 0 };
+        let checks = Checks::NotFullyVerified { unresolved: 1 };
+        let one = Verification { checks, unresolved: vec![check], unsettled: Vec::new(), unsettled_total: 0 };
         assert_eq!(verification, one, "{theme:?}");
         let status = "Not fully verified · 1 unresolved check";
         assert!(texts.iter().any(|t| t == status), "{theme:?}: {status} in {texts:?}");
         verified_said(&h, status);
+    }
+}
+
+/// FigCraft E2, in light and dark (design "Validation state and edit contract"): while the result
+/// is not fully verified, Properties lists each check that could not be evaluated under a section
+/// counting them, as the Problems section words it, with no result selected and under the sources
+/// of the one selected; a screen reader reads the list by its section, each check in its
+/// description. A result whose checks leave none unresolved lists no such section.
+#[test]
+fn properties_lists_each_unresolved_check_of_a_result_not_fully_verified() {
+    const UNRESOLVED: &str = "workspace.canvas.effective.unresolved";
+    let title = "Unresolved checks · 1";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, check) = constraints_merged(theme);
+        inspecting(&mut h);
+        answered(&mut h);
+        assert!(painted_in_turn(&h, &["Select a result to see its sources.", title, &check]), "{theme:?}: none selected: {:?}", painted(&h));
+        pick_card(&mut h, "Order");
+        let shown = painted(&h);
+        let (sources, listed) = (shown.iter().position(|t| t == "Sources · 2"), shown.iter().position(|t| t == title));
+        assert!(sources.is_some() && listed > sources, "{theme:?}: under Order's sources: {shown:?}");
+        assert!(painted_in_turn(&h, &[title, &check]), "{theme:?}: {shown:?}");
+        assert_eq!(kind_of(&h, UNRESOLVED), "panel", "{theme:?}");
+        assert!(rect_of(&h, UNRESOLVED).top() > rect_of(&h, SOURCES).bottom(), "{theme:?}: the checks under the sources");
+        let said = h.get_by_label(title).accesskit_node().description().map(|d| d.to_string());
+        assert_eq!(said.as_deref(), Some(check.as_str()), "{theme:?}: said whole");
+        let (mut h, _, _, _) = sales_open(theme);
+        inspecting(&mut h);
+        answered(&mut h);
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Unresolved checks")), "{theme:?}: {:?}", painted(&h));
+        assert!(!ids(&h).iter().any(|id| id == UNRESOLVED), "{theme:?}");
     }
 }
 

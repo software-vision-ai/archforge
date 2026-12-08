@@ -645,6 +645,7 @@ str		Sources · {n}	Sources · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Ouvrir la source modifiable
 str		Open read-only source	Ouvrir la source en lecture seule
+str		Unresolved checks · {n}	Vérifications non résolues · {n}
 str		Return to Effective contents · {diagram}	Revenir au contenu effectif · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Modification de la source créée. {diagram} reste ouvert dans le contenu effectif.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version du {date} · Lecture seule · {diagram} reste ouvert dans le contenu effectif.

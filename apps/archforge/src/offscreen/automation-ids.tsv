@@ -2030,6 +2030,7 @@ workspace-effective-whole	row	workspace.canvas.effective.source.019a2bc3-2280-70
 workspace-effective-whole	button	workspace.canvas.effective.source.019a2bc3-2280-7000-8000-00000000000e.open
 workspace-effective-whole	row	workspace.canvas.effective.source.019a2bc3-2280-7000-8000-00000000000e
 workspace-effective-whole	panel	workspace.canvas.effective.sources
+workspace-effective-whole	panel	workspace.canvas.effective.unresolved
 workspace-effective-whole	divider	workspace.panel.resize
 workspace-effective-whole	tab	workspace.panels.agent
 workspace-effective-whole	tab	workspace.panels.appearance
@@ -2277,6 +2278,7 @@ workspace-effective-narrow	row	workspace.canvas.effective.source.019a2bc3-2280-7
 workspace-effective-narrow	button	workspace.canvas.effective.source.019a2bc3-2280-7000-8000-00000000000e.open
 workspace-effective-narrow	row	workspace.canvas.effective.source.019a2bc3-2280-7000-8000-00000000000e
 workspace-effective-narrow	panel	workspace.canvas.effective.sources
+workspace-effective-narrow	panel	workspace.canvas.effective.unresolved
 workspace-effective-narrow	divider	workspace.panel.resize
 workspace-effective-narrow	tab	workspace.panels.agent
 workspace-effective-narrow	tab	workspace.panels.appearance
