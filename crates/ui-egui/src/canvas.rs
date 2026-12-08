@@ -1001,6 +1001,12 @@ pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Opti
     (route.len() >= 2).then_some(route)
 }
 
+/// The card of a scene's `cards` drawn on top at the diagram point (`x`, `y`), its package tab
+/// included.
+pub(crate) fn result_card_at<'a>(cards: &'a [ResultCard<'a>], (x, y): (f64, f64)) -> Option<&'a ResultCard<'a>> {
+    cards.iter().rev().find(|c| result_drawn(c).contains(x, y))
+}
+
 /// What of a scene's `cards` and `lines` lies at the screen point `at`, drawn at `view` by `paint`
 /// in `p`, as a press on the authored canvas finds a node or a line ([`Grid::hit`]): the card drawn
 /// on top there, its package tab and the words written over it included, else the nearest line

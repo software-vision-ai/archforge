@@ -42,15 +42,19 @@ fn frames_until_replaced(h: &mut Harness<'static, Shell>, old: &Arc<dyn Arranged
     panic!("no new scene published");
 }
 
-/// 399-M, in light and dark (Decision 7 journey 2): trying to drag, rename, delete or paste a
-/// result changes nothing in the model, its authored layout or its history. Order dragged with
-/// Select stays where the result put it, and the view with it; a double click on its name, typing
-/// and Enter rename nothing; Delete is refused in a sentence that says why; a paste, by its keys
-/// and as the system sends it, makes nothing. Throughout, the band says the contents are read
-/// only and Properties that the result is. Panning, zooming, picking another result and opening
-/// Shared's Order then returning all still work, and leaving finds the model as it was.
+/// 399-M, in light and dark (Decision 7 journey 2): trying to drag, rename, delete, cut or paste a
+/// result changes nothing in the model, its authored layout or its history, and each try says why
+/// in the one sentence (AR-883). Order dragged with Select stays where the result put it, and the
+/// view with it, the sentence said once as the drag starts; a double click on its name says it, and
+/// the typing and Enter after it rename nothing and say nothing more, nor does a double click on a
+/// row; Delete is refused saying it; ⌘V and ⌘X, by their keys and as the system sends them, make
+/// nothing and say it, while Paste and Cut chosen as a menu chooses them are off and say nothing.
+/// Throughout, the band says the contents are read only and Properties that the result is. A drag
+/// on the empty canvas, panning, zooming and picking another result say nothing; opening Shared's
+/// Order then returning still works, and leaving finds the model as it was.
 #[test]
 fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
+    use archforge_ui_egui::actions::{CUT, PASTE};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, sales_d, shared_d, shared_order) = shared_placed(theme);
         inspecting(&mut h);
@@ -61,34 +65,76 @@ fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
             assert!(painted_in_turn(h, &[HEADING]), "{theme:?}: after {what} the band says the contents are read only");
             assert!(painted_in_turn(h, &["Order", "Effective result · Read only"]), "{theme:?}: after {what} Properties says the result is");
         };
+        // Each try that says why it changed nothing is cleared for the next.
+        let said = |h: &mut Harness<'static, Shell>, what: &str| {
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: {what} says why it changed nothing");
+            h.state_mut().canvas.notice = None;
+        };
+        let silent = |h: &Harness<'static, Shell>, what: &str| assert_eq!(h.state().canvas.notice, None, "{theme:?}: {what} says nothing");
         let (at, shown) = (card_on_screen(&h, "Order"), view(&h));
-        drag(&mut h, at.center(), at.center() + egui::vec2(160.0, 80.0));
+        let (from, primary, none) = (at.center(), egui::PointerButton::Primary, egui::Modifiers::NONE);
+        h.event(egui::Event::PointerMoved(from));
+        h.event(egui::Event::PointerButton { pos: from, button: primary, pressed: true, modifiers: none });
+        h.run();
+        h.event(egui::Event::PointerMoved(from + egui::vec2(80.0, 40.0)));
+        h.run();
+        said(&mut h, "a drag on a card as it starts");
+        let to = from + egui::vec2(160.0, 80.0);
+        h.event(egui::Event::PointerMoved(to));
+        h.run();
+        silent(&h, "the drag going on");
+        h.event(egui::Event::PointerButton { pos: to, button: primary, pressed: false, modifiers: none });
+        h.run();
+        silent(&h, "the drag let go");
         assert_eq!((card_on_screen(&h, "Order"), view(&h)), (at, shown), "{theme:?}: the card and the view stay");
         unchanged(&h, "a drag");
         double_click(&mut h, egui::pos2(at.center().x, at.top() + 24.0));
+        said(&mut h, "a double click on the card's name");
         h.event(egui::Event::Text("Purchase".into()));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(card_key(&h, "Order").0, order, "{theme:?}: Order is still Order");
+        silent(&h, "typing and Enter");
+        double_click(&mut h, egui::pos2(at.center().x, at.bottom() - 12.0));
+        silent(&h, "a double click on a row");
         unchanged(&h, "a rename in place");
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
-        assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: Delete refused, saying why");
+        said(&mut h, "Delete");
         unchanged(&h, "Delete");
         key(&mut h, egui::Key::V, egui::Modifiers::COMMAND);
+        said(&mut h, "⌘V");
         h.event(egui::Event::Paste("Invoice".into()));
         h.run();
+        said(&mut h, "a paste as the system sends it");
+        key(&mut h, egui::Key::X, egui::Modifiers::COMMAND);
+        said(&mut h, "⌘X");
+        h.event(egui::Event::Cut);
+        h.run();
+        said(&mut h, "a cut as the system sends it");
+        for (row, what) in [(PASTE, "Paste chosen"), (CUT, "Cut chosen")] {
+            assert!(!archforge_ui_egui::actions::available(h.state(), row), "{theme:?}: {what} is off");
+            archforge_ui_egui::actions::run(h.state_mut(), row);
+            h.run();
+            silent(&h, what);
+        }
         unchanged(&h, "a paste");
-        let centre = rect_of(&h, "workspace.canvas").center();
+        let canvas = rect_of(&h, "workspace.canvas");
+        drag(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0), egui::pos2(canvas.left() + 104.0, canvas.bottom() - 80.0));
+        silent(&h, "a drag on the empty canvas");
+        let centre = canvas.center();
         h.event(egui::Event::PointerMoved(centre));
         let (unit, delta, modifiers) = (egui::MouseWheelUnit::Point, egui::vec2(0.0, -60.0), egui::Modifiers::NONE);
         h.event(egui::Event::MouseWheel { unit, delta, modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
         h.run();
         assert_ne!(view(&h).0, shown.0, "{theme:?}: the wheel pans");
+        silent(&h, "the wheel");
         let zoom = view(&h).1;
         h.event(egui::Event::Zoom(1.2));
         h.run();
         assert!(view(&h).1 > zoom, "{theme:?}: a pinch zooms");
+        silent(&h, "a pinch");
         pick_card(&mut h, "Invoice");
         pick_card(&mut h, "Order");
+        silent(&h, "picking Invoice and Order");
         open_source(&mut h, shared_order);
         assert_eq!((h.state().canvas.active, selection(&h)), (Some(shared_d), vec![shared_order]), "{theme:?}: the source opened");
         let back = rect_of(&h, RETURN).center();
