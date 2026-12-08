@@ -46,7 +46,7 @@ use archforge_mof::{ClassId, CompositeSlabs, Delta, Obj, Op, Store, Uuid, Value}
 use archforge_uml::effective::{
     EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, Role, RouteKind, Status, pages, resolve,
 };
-use archforge_uml::findings::{Finding, FindingStatus};
+use archforge_uml::findings::{Finding, FindingStatus, Site};
 use archforge_uml::limits::{Budget, Limits, Stopped};
 use archforge_uml::merge::contributions::received;
 use archforge_uml::merge::transformations::Target;
@@ -57,6 +57,11 @@ use archforge_uml::{
     PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, association, class, classifier, dependency, element_import, generalization, interface,
     named_element, namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
+
+/// The site of an element at `path`, its names joined by `::` as agents read them.
+fn site(path: &str) -> Site {
+    Site::Element(path.split("::").collect())
+}
 
 /// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
@@ -864,7 +869,7 @@ fn each_type_case_gives_its_type_and_the_status_a_known_violation_dominates() {
 #[test]
 fn a_dangling_type_fails_the_result_that_holds_it() {
     let dangling = |n: u8, path: &str| {
-        let (subjects, paths) = (Box::new([id(n)]), Box::new([path.into()]));
+        let (subjects, paths) = (Box::new([id(n)]), Box::new([site(path)]));
         let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(1).inspected };
         Err(ResolveError::DanglingType(Box::new([found])))
     };
@@ -1111,7 +1116,7 @@ fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
         resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new())
     };
     let dangling = |n: u8, path: &str| {
-        let (subjects, paths) = (Box::new([id(n)]), Box::new([path.into()]));
+        let (subjects, paths) = (Box::new([id(n)]), Box::new([site(path)]));
         let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(3).inspected };
         Err(ResolveError::DanglingType(Box::new([found])))
     };
@@ -1276,7 +1281,7 @@ fn a_merged_association_the_receiving_package_does_not_own_is_its_own_and_read()
     };
     let result = with(false).unwrap();
     assert_eq!(records(&result.elements), [("link".into(), "R".into(), origins(false, false, true), vec![id(70)])]);
-    let (subjects, paths) = (Box::new([id(72)]), Box::new(["P::link::other".into()]));
+    let (subjects, paths) = (Box::new([id(72)]), Box::new([site("P::link::other")]));
     let found = Finding { rule: "merge.integrity.dangling-type", status: FindingStatus::Violation, subjects, paths, inspected: at(1).inspected };
     assert_eq!(with(true), Err(ResolveError::DanglingType(Box::new([found]))));
 }
@@ -1370,7 +1375,7 @@ fn an_imported_class_nesting_an_association_with_a_dangling_end_type_resolves() 
         rule: "merge.integrity.dangling-type",
         status: FindingStatus::Violation,
         subjects: Box::new([id(93)]),
-        paths: Box::new(["Lib::Holder::nest::other".into()]),
+        paths: Box::new([site("Lib::Holder::nest::other")]),
         inspected: at(3).inspected,
     };
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
@@ -1402,7 +1407,7 @@ fn an_association_at_no_one_record_fails_nothing() {
         rule: "merge.integrity.dangling-type",
         status: FindingStatus::Violation,
         subjects: Box::new([id(62)]),
-        paths: Box::new(["Lib::tie::gone".into()]),
+        paths: Box::new([site("Lib::tie::gone")]),
         inspected: at(7).inspected,
     };
     assert_eq!(resolve(&st, &at(7), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
@@ -1434,7 +1439,7 @@ fn an_association_left_out_for_an_untyped_end_fails_nothing() {
         rule: "merge.integrity.dangling-type",
         status: FindingStatus::Violation,
         subjects: Box::new([id(63)]),
-        paths: Box::new(["Lib::tri::gone".into()]),
+        paths: Box::new([site("Lib::tri::gone")]),
         inspected: at(3).inspected,
     };
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
@@ -1461,7 +1466,7 @@ fn an_imported_association_class_with_a_dangling_end_type_fails() {
             rule: "merge.integrity.dangling-type",
             status: FindingStatus::Violation,
             subjects: Box::new([id(62)]),
-            paths: Box::new(["Lib::Link::gone".into()]),
+            paths: Box::new([site("Lib::Link::gone")]),
             inspected: at(n).inspected,
         };
         assert_eq!(resolve(&st, &at(n), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))), "package {n}");
@@ -1496,7 +1501,7 @@ fn an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved() {
     assert_eq!(type_of(&result, &[12]), Some(unresolved(&[(12, 11)])));
     let conflict = result.findings.iter().find(|f| f.rule == "merge.integrity.conflicting-results").expect("a conflict finding");
     assert_eq!((&*conflict.subjects, conflict.status), (&[id(12), id(1), id(5)][..], FindingStatus::Unresolved));
-    assert_eq!(&*conflict.paths, &["R::B::next".into(), "R".into(), "S".into()][..]);
+    assert_eq!(&*conflict.paths, &[site("R::B::next"), site("R"), site("S")][..]);
     assert_eq!(result.header.status, Status::NotFullyVerified);
 }
 

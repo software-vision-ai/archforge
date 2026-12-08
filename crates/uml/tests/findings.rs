@@ -18,7 +18,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::{Options, Revision, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::Inspected;
-use archforge_uml::findings::{CONTRIBUTORS, Contributor, Finding, FindingStatus, Source, collect, shared_collections};
+use archforge_uml::findings::{CONTRIBUTORS, Contributor, Finding, FindingStatus, Site, Source, collect, shared_collections};
 use archforge_uml::import_findings::findings_within;
 use archforge_uml::limits::{Budget, MAX_WORK};
 use archforge_uml::{
@@ -38,7 +38,7 @@ const HERE: Inspected = Inspected::Working { history: 7, revision: 3 };
 /// A finding of `rule` about the sources `subjects`, at the display path `path`, read at [`HERE`].
 fn finding(rule: &'static str, status: FindingStatus, subjects: &[u8], path: &str) -> Finding {
     let subjects = subjects.iter().map(|n| id(*n)).collect();
-    Finding { rule, status, subjects, paths: Box::new([path.into()]), inspected: HERE }
+    Finding { rule, status, subjects, paths: Box::new([Site::Element(path.split("::").collect())]), inspected: HERE }
 }
 
 /// An empty store of the core, the diagrams and UML, its new ids counted.
@@ -91,7 +91,8 @@ fn classes(store: &Store, at: &Inspected) -> Vec<Finding> {
 
 /// The packages' findings again, as diagnostics under another path: the same keys.
 fn packages_again(store: &Store, at: &Inspected) -> Vec<Finding> {
-    let again = |f: Finding| Finding { status: FindingStatus::Diagnostic, paths: Box::new(["Elsewhere".into()]), ..f };
+    let again =
+        |f: Finding| Finding { status: FindingStatus::Diagnostic, paths: Box::new([Site::Element(["Elsewhere"].into_iter().collect())]), ..f };
     packages(store, at).into_iter().map(again).collect()
 }
 
@@ -325,7 +326,7 @@ fn a_merge_whose_rules_cannot_be_checked_is_unresolved_and_a_package_without_one
     let found = archforge_uml::merge_findings::findings(&st, &HERE);
     let [f] = found.as_slice() else { panic!("one finding: {found:?}") };
     assert_eq!((f.rule, f.status, &f.subjects[..], f.inspected.clone()), ("merge.general.C5", FindingStatus::Unresolved, &[id(0x70)][..], HERE));
-    assert!(f.paths[0].ends_with("::L299 → Shared"), "{:?}", f.paths);
+    assert!(f.paths[0].to_string().ends_with("::L299 → Shared"), "{:?}", f.paths);
 }
 
 /// A and B `41`, `42` import each other, A also C `43` and B also D `44`, each with an Order, `50`
@@ -445,6 +446,7 @@ fn the_listings_give_each_its_findings_at_the_revision_read() {
         "rule": "ns.shadowing", "status": "diagnostic",
         "subjects": subjects,
         "paths": ["Sales", "Shared::Money", "Sales::Money", "Sales → Shared"],
+        "path_names": [[["Sales"]], [["Shared", "Money"]], [["Sales", "Money"]], [["Sales"], ["Shared"]]],
         "inspected": read,
     });
     let by_shared = listed(&mut s, "uml.relationship.list", sales.clone(), "relationships", 0x30);

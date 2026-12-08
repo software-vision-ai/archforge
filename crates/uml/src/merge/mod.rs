@@ -70,7 +70,7 @@ pub mod types;
 use archforge_mof::{Obj, Store, Uuid};
 
 use crate::effective::{Inspected, Keys, Status};
-use crate::findings::{Finding, FindingStatus};
+use crate::findings::{Finding, FindingStatus, Site};
 use crate::limits::{Budget, LimitReached, Stopped, depth};
 use matching::MatchingError;
 use transformations::Transformed;
@@ -394,9 +394,9 @@ impl<'b> Evaluation<'b> {
         limit(&mut *self.budget).map_err(|failed| *self.failed.insert(failed))
     }
 
-    /// Records a finding of `rule` about `subjects`, with their display paths from the same snapshot,
+    /// Records a finding of `rule` about `subjects`, with where each reads in the same snapshot,
     /// read at the evaluation's revision.
-    pub fn find(&mut self, rule: Rule, status: FindingStatus, subjects: Box<[Uuid]>, paths: Box<[Box<str>]>) {
+    pub fn find(&mut self, rule: Rule, status: FindingStatus, subjects: Box<[Uuid]>, paths: Box<[Site]>) {
         self.findings.push(Finding { rule: rule.id(), status, subjects, paths, inspected: self.inspected.clone() });
     }
 

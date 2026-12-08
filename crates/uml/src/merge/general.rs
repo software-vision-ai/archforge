@@ -31,7 +31,8 @@ use super::operations::parameter;
 use super::{Evaluation, Rule};
 use crate::applications::name_or_id;
 use crate::defaults::path_of;
-use crate::findings::FindingStatus;
+use crate::effective::Path;
+use crate::findings::{FindingStatus, Site};
 use crate::{ASSOCIATION, CLASS, CONSTRAINT, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, OPERATION, PACKAGE, PROPERTY};
 
 /// The metatypes whose matches C4 leaves to merge rules of their own, with every kind of them.
@@ -89,19 +90,14 @@ pub(super) fn violation(store: &Store, rule: Rule, first: (bool, Uuid, Obj), sec
 /// kind of Package (a profile, a model), then the names of what holds it below that package, such as
 /// a class holding a member, and its own last. The walk up ends: the store refuses an element that
 /// contains itself.
-pub(super) fn path(store: &Store, element: Obj) -> String {
+pub(super) fn path(store: &Store, element: Obj) -> Path {
     let package = |at: Obj| store.class_of(at).is_ok_and(|class| conforms(store, class, PACKAGE));
     let (mut inner, mut at) = (Vec::new(), element);
     while let Some((holder, _)) = store.container(at).ok().flatten().filter(|_| !package(at)) {
         inner.push(name_or_id(store, at));
         at = holder;
     }
-    let mut path = path_of(store, at);
-    for name in inner.iter().rev() {
-        path.push_str("::");
-        path.push_str(name);
-    }
-    path
+    path_of(store, at).parts().iter().cloned().chain(inner.into_iter().rev().map(Into::into)).collect()
 }
 
 /// Whether `a` and `b` are exact copies, compared as the module says.
@@ -251,7 +247,7 @@ pub fn valid(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> 
     }
     found.sort_unstable_by_key(|(merge, _, _)| *merge);
     let from = path_of(store, receiving);
-    let paths = found.iter().map(|(_, _, merged)| format!("{from} → {}", path_of(store, *merged)).into()).collect();
+    let paths = found.iter().map(|(_, _, merged)| Site::Between([from.clone(), path_of(store, *merged)])).collect();
     evaluation.find(Rule::GeneralC5, worst, found.iter().map(|(merge, _, _)| *merge).collect(), paths);
     Ok(())
 }

@@ -16,7 +16,7 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::{kind_param, name_or_id};
 use crate::commands::{fail, id_of, uuid_of};
-use crate::effective::Inspected;
+use crate::effective::{Inspected, Path};
 use crate::findings::{Finding, FindingStatus};
 use crate::{PACKAGE, PROFILE, STRUCTURE_DIAGRAM};
 
@@ -151,7 +151,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let found = problems(store).into_iter().filter_map(|d| {
         let objs: Vec<Obj> = d.owner.into_iter().chain(d.problem.objects()).collect();
         let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
-        let paths = objs.iter().map(|o| path_of(store, *o).into_boxed_str()).collect();
+        let paths = objs.iter().map(|o| path_of(store, *o).into()).collect();
         Some(Finding { rule: d.problem.code(), status: FindingStatus::Violation, subjects, paths, inspected: at.clone() })
     });
     found.collect()
@@ -159,32 +159,30 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
 
 /// The display path of `o`: a binding's is that of the element it names its owner, a diagram's
 /// that of what it is of followed by its own name, anything else its own name after those of the
-/// packages it sits in, from the top, joined by `::`. Each without a name by its id.
-pub(crate) fn path_of(store: &Store, o: Obj) -> String {
+/// packages it sits in, from the top. Each without a name by its id.
+pub(crate) fn path_of(store: &Store, o: Obj) -> Path {
     let class = store.class_of(o).ok();
     // What a binding or a diagram names, when it is neither: a damaged file can't make it loop.
     let plain = |x: &Obj| ![Some(DEFAULT_DIAGRAM_BINDING), Some(DIAGRAM)].contains(&store.class_of(*x).ok());
     let named = |prop| store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x)).filter(plain);
     if class == Some(DEFAULT_DIAGRAM_BINDING) {
-        named(OWNER_ELEMENT).map_or_else(|| name_or_id(store, o), |x| packages_path(store, x))
+        named(OWNER_ELEMENT).map_or_else(|| [name_or_id(store, o)].into_iter().collect(), |x| packages_path(store, x))
     } else if class == Some(DIAGRAM) {
-        let of = named(diagram::ELEMENT).map(|x| format!("{}::", packages_path(store, x)));
-        format!("{}{}", of.unwrap_or_default(), name_or_id(store, o))
+        named(diagram::ELEMENT).map_or_else(Path::default, |x| packages_path(store, x)).child(&name_or_id(store, o))
     } else {
         packages_path(store, o)
     }
 }
 
-/// The name of `o` after those of the packages it sits in, from the top, joined by `::`. A walk
-/// that comes back to where it has been, as a damaged file could make it, stops there.
-fn packages_path(store: &Store, o: Obj) -> String {
+/// The name of `o` after those of the packages it sits in, from the top. A walk that comes back to
+/// where it has been, as a damaged file could make it, stops there.
+fn packages_path(store: &Store, o: Obj) -> Path {
     let (mut seen, mut names, mut at) = (HashSet::new(), Vec::new(), Some(o));
     while let Some(p) = at.filter(|p| seen.insert(*p)) {
         names.push(name_or_id(store, p));
         at = crate::commands::package_of(store, p);
     }
-    names.reverse();
-    names.join("::")
+    names.into_iter().rev().collect()
 }
 
 /// `uml.package.default.get`: the default diagram of the package or profile under `package`, with

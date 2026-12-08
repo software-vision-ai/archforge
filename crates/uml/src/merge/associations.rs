@@ -48,7 +48,7 @@ use super::matching::{Found, Matched, MatchingError, name, shown};
 use super::operations::result_of;
 use super::transformations::{Scope, Target, Transformed};
 use super::{Evaluation, Rule};
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{ASSOCIATION, AggregationKind, CLASS, association, property, typed_element};
 
 /// What an end is mapped by: its metaclass, its name and its type where T4 points it, none when
@@ -242,7 +242,7 @@ fn copies(store: &Store, elements: &[(bool, Uuid, Obj)], evaluation: &mut Evalua
 
 /// Records T1 as unresolved about `elements`, each by UUID and display path, in their order.
 fn unresolved(store: &Store, elements: impl Iterator<Item = (Uuid, Obj)>, evaluation: &mut Evaluation<'_>) {
-    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.map(|(uuid, o)| (uuid, path(store, o).into())).unzip();
+    let (subjects, paths): (Vec<Uuid>, Vec<Site>) = elements.map(|(uuid, o)| (uuid, path(store, o).into())).unzip();
     evaluation.find(Rule::AssociationT1, FindingStatus::Unresolved, subjects.into(), paths.into());
 }
 

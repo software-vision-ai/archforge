@@ -12,7 +12,7 @@ use archforge_uml::effective::{
     Completeness, Contribution, EffectiveResult, End, Header, Inspected, Keys, LocalKey, Origins, Path, Provenance, Record, Relationship,
     ResultContext, ResultKey, Role, RouteEdge, RouteKind, SourceRef, Status, counterpart,
 };
-use archforge_uml::findings::{Finding, FindingStatus};
+use archforge_uml::findings::{Finding, FindingStatus, Site};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
 
 /// The display path these names, written with `::` between them, make.
@@ -139,7 +139,7 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     let ends = Box::new([End::Result(Arc::clone(&base.elements[0].key)), End::Result(class(&[18])), End::Outside(id(19))]);
     longer.relationships.push(Relationship { key: class(&[13]), ends, origins: Origins::default() });
     longer.provenance.routes.push(RouteEdge { relationship: id(14), kind: RouteKind::Import, from: id(2), to: id(3) });
-    let paths: Box<[Box<str>]> = Box::new(["Sales".into(), "Shared::Order".into()]);
+    let paths: Box<[Site]> = Box::new([at("Sales").into(), at("Shared::Order").into()]);
     longer.findings.push(Finding {
         rule: "ns.shadowing",
         status: FindingStatus::Diagnostic,
@@ -151,9 +151,11 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
     // source's two names and the member's one.
     let name = size_of::<Box<str>>();
     let paths = 2 * (name + 8) + (2 * name + 10);
-    let (strings, sources, one) = (paths + 5 + 4 + 4 + 5 + 13 + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
+    // The finding's two paths: three names and the lists of them.
+    let found = 5 + 6 + 5 + 3 * name;
+    let (strings, sources, one) = (paths + 5 + 4 + 4 + found + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
     let records = size_of::<Record>() + 5 + (name + 5) + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
-    let records = records + size_of::<Finding>() + 2 * size_of::<Box<str>>();
+    let records = records + size_of::<Finding>() + 2 * size_of::<Site>();
     // The second name, "Line", and two more names held: the element's two, the member's one.
     let records = records + 4 + 2 * size_of::<Box<str>>();
     assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 3 * size_of::<End>());

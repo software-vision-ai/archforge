@@ -117,7 +117,7 @@ pub(super) fn conflicting(
     let mut paths = Vec::new();
     for &subject in &subjects {
         let element = read.by_uuid(subject)?.ok_or(ResolveError::Unknown(subject))?;
-        paths.push(package_path(read, element)?.to_string().into());
+        paths.push(package_path(read, element)?.into());
     }
     let status = FindingStatus::Unresolved;
     Ok(Finding { rule: Rule::ConflictingResults.id(), status, subjects, paths: paths.into(), inspected: inspected.clone() })
@@ -154,7 +154,7 @@ pub(super) fn authored(
 /// The integrity error about `uuid`, a typed element at the display path `path` whose type is no
 /// element, read at `inspected`.
 pub(super) fn dangling(uuid: Uuid, path: &Path, inspected: &Inspected) -> Finding {
-    let (subjects, paths) = (Box::new([uuid]), Box::new([path.to_string().into()]));
+    let (subjects, paths) = (Box::new([uuid]), Box::new([path.clone().into()]));
     Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() }
 }
 

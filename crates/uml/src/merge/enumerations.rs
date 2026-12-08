@@ -40,7 +40,7 @@ use super::properties::differs;
 use super::transformations::{Made, Transformed};
 use super::{Evaluation, Rule};
 use crate::effective::LocalKey;
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{ENUMERATION, ENUMERATION_LITERAL, enumeration, named_element};
 
 /// The literal order of each result of `transformed`, by the index of its contributions: for an
@@ -150,6 +150,6 @@ fn ordered(orders: &[Vec<Arc<LocalKey>>], evaluation: &mut Evaluation<'_>) -> Re
 /// Records `merge.enumeration.T1` as unresolved about a result's `elements`, each
 /// `(receiving, uuid, element)`, by UUID and display path, in their order.
 fn unresolved(store: &Store, elements: &[(bool, Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
-    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(_, uuid, o)| (uuid, path(store, o).into())).unzip();
+    let (subjects, paths): (Vec<Uuid>, Vec<Site>) = elements.iter().map(|&(_, uuid, o)| (uuid, path(store, o).into())).unzip();
     evaluation.find(Rule::EnumerationT1, FindingStatus::Unresolved, subjects.into(), paths.into());
 }

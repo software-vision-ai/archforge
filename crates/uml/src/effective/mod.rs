@@ -17,7 +17,7 @@ use std::{collections::HashSet, fmt, iter::successors, sync::Arc};
 
 use archforge_mof::Uuid;
 
-use crate::findings::Finding;
+use crate::findings::{Finding, Site};
 use crate::merge::transformations::Target;
 use crate::merge::types::ResultType;
 
@@ -340,7 +340,7 @@ impl EffectiveResult {
             shared.fold(sum(&[size_of::<Carriers>(), size_of_val(&*c.imports), size_of_val(&*c.merges)]), usize::saturating_add)
         });
         let findings = self.findings.iter().map(|f| {
-            let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
+            let paths = f.paths.iter().map(Site::bytes).fold(size_of_val(&*f.paths), usize::saturating_add);
             sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths, commit(&f.inspected)])
         });
         // A walk up from a key stops at the first allocation already counted, whose parents are too.

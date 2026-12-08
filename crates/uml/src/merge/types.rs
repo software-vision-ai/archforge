@@ -33,10 +33,10 @@ use std::sync::Arc;
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 
 use super::contributions::Contributions;
+use super::general::path;
 use super::matching::{Matched, MatchingError};
 use super::transformations::{Target, Transformed};
 use super::{Evaluation, Rule};
-use crate::defaults::path_of;
 use crate::effective::LocalKey;
 use crate::findings::FindingStatus;
 use crate::relations::generals;
@@ -183,6 +183,6 @@ pub(super) fn above(
 
 /// Records `rule` with `status` about `elements`, each by its display path.
 fn find(store: &Store, rule: Rule, status: FindingStatus, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
-    let paths = elements.iter().map(|&(_, element)| path_of(store, element).into()).collect();
+    let paths = elements.iter().map(|&(_, element)| path(store, element).into()).collect();
     evaluation.find(rule, status, elements.iter().map(|&(uuid, _)| uuid).collect(), paths);
 }

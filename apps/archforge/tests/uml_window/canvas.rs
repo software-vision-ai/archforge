@@ -3967,8 +3967,8 @@ fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems(
     use archforge_mof::Value;
     use archforge_uml::{VisibilityKind, package_import};
     for (theme, language, said, title) in [
-        (ThemeKind::Light, "en", "Commerce platform::Sales → Commerce platform::Shared is neither public nor private", "Problems · 1"),
-        (ThemeKind::Dark, "de", "Commerce platform::Sales → Commerce platform::Shared ist weder öffentlich noch privat", "Probleme · 1"),
+        (ThemeKind::Light, "en", "Commerce platform › Sales → Commerce platform › Shared is neither public nor private", "Problems · 1"),
+        (ThemeKind::Dark, "de", "Commerce platform › Sales → Commerce platform › Shared ist weder öffentlich noch privat", "Probleme · 1"),
     ] {
         let (mut h, _, top) = owning_path_harness(theme);
         let [sales, shared] = ["Sales", "Shared"].map(|n| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": n })));

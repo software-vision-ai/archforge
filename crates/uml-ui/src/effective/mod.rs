@@ -440,10 +440,8 @@ fn verification(result: &EffectiveResult) -> Verification {
         Status::NotChecked => (Checks::NotChecked, Vec::new()),
         Status::NoViolations => (Checks::NoViolations, Vec::new()),
         Status::NotFullyVerified => {
-            let said = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS).map(|f| {
-                let paths: Vec<&str> = f.paths.iter().map(|p| &**p).collect();
-                crate::uml_findings::merge_said(f.rule, f.status.word(), &paths)
-            });
+            let unresolved = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS);
+            let said = unresolved.map(|f| crate::uml_findings::merge_said(f.rule, f.status.word(), &f.paths));
             (Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) }, said.collect())
         }
         Status::Violations => (Checks::Violations { violations: count(FindingStatus::Violation) }, Vec::new()),

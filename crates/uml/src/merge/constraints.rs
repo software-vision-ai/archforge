@@ -43,7 +43,7 @@ use super::operations::parameter;
 use super::properties::{agree, constraints as constraining, differs};
 use super::transformations::{Made, Scope, Target, Transformed};
 use super::{Evaluation, Rule};
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{CONSTRAINT, PROPERTY, named_element};
 
 /// The constraints T1 gives each result of `transformed`, by the index of its contributions: for a
@@ -105,7 +105,7 @@ pub fn constraints(
         if found_by_c3.contains(&subjects) {
             continue;
         }
-        let paths: [Box<str>; 2] = pair.map(|c| path(store, c).into());
+        let paths: [Site; 2] = pair.map(|c| path(store, c).into());
         evaluation.find(Rule::ConstraintC1, FindingStatus::Unresolved, Box::new(subjects), Box::new(paths));
     }
     Ok(out)
