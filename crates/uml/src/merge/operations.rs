@@ -46,7 +46,7 @@ use super::matching::{Found, Matched, MatchingError, name, shown};
 use super::properties::{differs, unsettled};
 use super::transformations::{Scope, Target, Transformed};
 use super::{Evaluation, Rule};
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{
     OPERATION, ParameterDirectionKind, multiplicity_element, named_element, namespace, operation, parameter, redefinable_element, typed_element,
 };
@@ -233,7 +233,7 @@ pub fn operations(store: &Store, transformed: &Transformed, fields: &[Option<Fie
             unsettled(store, result.metatype, &objects, (&transformed.rewrites, &unions), evaluation)?
         };
         if unsettled {
-            let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(_, uuid, o)| (uuid, path(store, o).into())).unzip();
+            let (subjects, paths): (Vec<Uuid>, Vec<Site>) = elements.iter().map(|&(_, uuid, o)| (uuid, path(store, o).into())).unzip();
             evaluation.find(Rule::OperationT2, FindingStatus::Unresolved, subjects.into(), paths.into());
         }
     }

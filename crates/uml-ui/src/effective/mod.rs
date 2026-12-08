@@ -192,7 +192,7 @@ impl Arranged for Published {
                     line: &drawn.line,
                     ends: (*ends)?.into(),
                     name: drawn.name.as_deref(),
-                    kind: line_kind(map.key.local.metatype()),
+                    kind: line_kind(map.key.local.metatype(), drawn.kind),
                     origin: origin_words(map.origins),
                 })
             })
@@ -370,11 +370,13 @@ fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
     })
 }
 
-/// The word for a line's relationship of the metatype `class` in the language shown, as Properties
-/// names an authored one's kind (a package import's "Package import", whatever its visibility); none
-/// for a metatype no line draws.
-fn line_kind(class: ClassId) -> Option<String> {
+/// The word for a line's relationship of the metatype `class` in the language shown, as the authored
+/// canvas and Properties name an authored one's kind: a package import whose line `keyword` (its
+/// kind's, [`NamedLine::kind`](archforge_uml::effective::render::NamedLine::kind)) is «access», a
+/// private one, is a Package access; none for a metatype no line draws.
+fn line_kind(class: ClassId, keyword: Option<&str>) -> Option<String> {
     Some(match class {
+        c if c == archforge_uml::PACKAGE_IMPORT && keyword == Some("«access»") => tr("Package access"),
         c if c == archforge_uml::ASSOCIATION => tr("Association"),
         c if c == archforge_uml::ASSOCIATION_CLASS => tr("Association class"),
         c if c == archforge_uml::GENERALIZATION => tr("Generalization"),
@@ -440,10 +442,8 @@ fn verification(result: &EffectiveResult) -> Verification {
         Status::NotChecked => (Checks::NotChecked, Vec::new()),
         Status::NoViolations => (Checks::NoViolations, Vec::new()),
         Status::NotFullyVerified => {
-            let said = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS).map(|f| {
-                let paths: Vec<&str> = f.paths.iter().map(|p| &**p).collect();
-                crate::uml_findings::merge_said(f.rule, f.status.word(), &paths)
-            });
+            let unresolved = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS);
+            let said = unresolved.map(|f| crate::uml_findings::merge_said(f.rule, f.status.word(), &f.paths));
             (Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) }, said.collect())
         }
         Status::Violations => (Checks::Violations { violations: count(FindingStatus::Violation) }, Vec::new()),

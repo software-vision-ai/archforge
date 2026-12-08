@@ -53,8 +53,7 @@ use super::properties::{constraints, derived_union};
 use super::transformations::{Made, Scope, Target, Transformed};
 use super::{Evaluation, Rule};
 use crate::applications::applied_to;
-use crate::defaults::path_of;
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{
     LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, PROPERTY, VisibilityKind, association, classifier, literal_integer, literal_unlimited_natural,
     multiplicity_element, named_element, property, redefinable_element, structural_feature,
@@ -305,10 +304,8 @@ pub(super) fn unions(graph: &Contributions, fields: &[Option<Fields>]) -> Unions
 }
 
 /// Records `rule` as unresolved about a result's `elements`, each with its UUID and its display
-/// path, in their order: the property rules' and the constraint T1's by its path through its
-/// holders, as they name a member, the others' by its own.
+/// path through its holders, so a member is named by its full path, in their order.
 fn unresolved(store: &Store, rule: Rule, elements: &[(Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
-    let shown = if matches!(rule, Rule::PropertyT5 | Rule::PropertyT6 | Rule::ConstraintT1) { path } else { path_of };
-    let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) = elements.iter().map(|&(uuid, o)| (uuid, shown(store, o).into())).unzip();
+    let (subjects, paths): (Vec<Uuid>, Vec<Site>) = elements.iter().map(|&(uuid, o)| (uuid, path(store, o).into())).unzip();
     evaluation.find(rule, FindingStatus::Unresolved, subjects.into(), paths.into());
 }

@@ -588,8 +588,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **Findings**: `uml_package_list` gives each package, and `uml_relationship_list` each
   relationship, its `findings`: what UML's rule checks found that names it, ordered by the path of
   what each concerns first, then by the ids. Each has its `rule`, its `status` (`violation`,
-  `unresolved` or `diagnostic`), the ids of its `subjects`, the one it concerns first, and their
-  display `paths` read with it, and `inspected`, the revision it was read at, `{history, revision}`
+  `unresolved` or `diagnostic`), the ids of its `subjects`, the one it concerns first, their
+  display `paths` read with it, joined by `::` (an import's or a merge's two ends by ` → `), the
+  same paths name by name as `path_names`, each subject's a list of its paths (one, or an import's
+  or a merge's two ends), each a list of names, so a name holding `::` stays whole, and
+  `inspected`, the revision it was read at, `{history, revision}`
   as the project state gives them; an earlier version's are its own. The import rules:
   `ns.import.endpoint` (an import held by no namespace of the model, of nothing, or, a package
   import, with an end that is no package of the model), `ns.import.self` (a package importing
@@ -905,7 +908,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   evaluated, as a constraint's text, which is never evaluated, leaves `merge.constraint.C1` or
   `merge.property.C3` unresolved; the merge is stored in every case. Each
   finding has its `rule`, its `status` (`violation`, `unresolved` or `diagnostic`), `subjects`,
-  the ids of what it is about, and their `paths`; `merge.general.C5` names the receiving package's
+  the ids of what it is about, and their `paths` and `path_names`; `merge.general.C5` names the receiving package's
   merges, following the worst other finding. A pair of constraints two rules find, matching
   constraints of matching attributes, is listed once, as `merge.property.C3`'s. A merge
   that already makes the receiving package merge the merged package is reused, never repeated, as
@@ -1032,7 +1035,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   them), `sources`, the ids of the model's elements it comes from, never one made up for it, and
   `pages.sources`, the handle of the first page of where those come from.
   `uml_package_effective_findings` gives its findings, each with its `rule`, `status`, `subjects`,
-  `paths` and the revision it was read at. `uml_package_effective_sources`, given a member's
+  `paths`, `path_names` and the revision it was read at. `uml_package_effective_sources`, given a member's
   `pages.sources` as `cursor`, gives each route by which one of its sources reaches the package:
   the source's id as `source`, its `package`'s id, its `path`, the revision it was read at and
   `route`, the ids of the imports and merges from the package asked for to the source's package,

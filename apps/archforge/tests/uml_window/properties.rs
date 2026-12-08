@@ -1783,9 +1783,9 @@ fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
                 // Its words wrap, whole, inside its row, and the list holds the row.
                 let said = finding_words(&h, &import_part("findings.0"));
                 let whole = hidden
-                    .replace("{member}", &format!("{root}::Shared::CurrencyConverter"))
-                    .replace("{namespace}", &format!("{root}::Sales"))
-                    .replace("{others}", &format!("{root}::Sales::CurrencyConverter"));
+                    .replace("{member}", &format!("{root} › Shared › CurrencyConverter"))
+                    .replace("{namespace}", &format!("{root} › Sales"))
+                    .replace("{others}", &format!("{root} › Sales › CurrencyConverter"));
                 assert_eq!(said, [whole], "{language} {theme:?}");
                 assert!(rect_of(&h, &import_part("findings.0")).height() > 28.0, "{language} {theme:?}: on more than one line");
                 assert!(rect_of(&h, &import_part("findings")).bottom() >= rect_of(&h, &import_part("findings.0")).bottom(), "{language} {theme:?}");
@@ -1966,7 +1966,8 @@ fn merge_sample(theme: ThemeKind, panel: f32, language: &str, shared: &str) -> (
 /// narrowest: its Receiving and Merged package by kind and owning path, and its validation in words
 /// with its count, as its status read answers it: no violations for two Orders' totals alike, not
 /// fully verified for one untyped, violations for one static, each count the findings listed, a
-/// broken rule's said by its clause and its sources; nothing refused, so no refusal shows.
+/// broken rule's said by its clause and its sources, each by its full path joined by ` › ` as every
+/// path in the window is, an untyped total's C6 too; nothing refused, so no refusal shows.
 #[test]
 fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
     let words = [
@@ -2015,8 +2016,15 @@ fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
                     assert!(!found.contains(&merge_part(&format!("findings.{total}"))), "{at}: {total} findings in {found:?}");
                     assert_eq!(found.contains(&merge_part("findings")), total > 0, "{at}: the list only with findings");
                     if shared == "static" {
-                        assert!(rows.iter().any(|r| r.starts_with(broken) && r.contains("::Sales::Order::total")), "{at}: {rows:?}");
+                        assert!(rows.iter().any(|r| r.starts_with(broken) && r.contains(" › Sales › Order › total")), "{at}: {rows:?}");
                     }
+                    if shared.is_empty() {
+                        let typed = |r: &String| {
+                            r.contains("§12.2.3.3 C6") && r.contains(" › Sales › Order › total · ") && r.ends_with(" › Shared › Order › total")
+                        };
+                        assert!(rows.iter().any(typed), "{at}: C6 names each total by its full path: {rows:?}");
+                    }
+                    assert!(!rows.iter().any(|r| r.contains("::")), "{at}: each path joined by ` › `: {rows:?}");
                 }
             }
         });
@@ -2136,8 +2144,8 @@ fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde
 /// alike by name in the two Orders, each static in Shared's alone, the merge has 102 findings, more
 /// than a page, which an agent lists every one of through the control channel; the merge's
 /// Validation says the total the query gives, its Properties list the findings one row for one in
-/// the query's order, each in its rule's words with its sources' paths, and Sales's Problems list
-/// every one of those rows.
+/// the query's order, each in its rule's words with its sources' paths, the names the query gives
+/// joined by ` › `, and Sales's Problems list every one of those rows.
 #[test]
 fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() {
     in_both_appearances(|theme| {
@@ -2161,7 +2169,9 @@ fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() 
         let said = listed.iter().map(|f| {
             let rule = archforge_uml::merge::Rule::ALL.iter().find(|r| r.id() == f["rule"]).unwrap().clause();
             let how = if f["status"] == "violation" { "is broken" } else { "could not be checked" };
-            let paths: Vec<&str> = f["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+            let names = |path: &serde_json::Value| path.as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect::<Vec<_>>().join(" › ");
+            let site = |site: &serde_json::Value| site.as_array().unwrap().iter().map(names).collect::<Vec<_>>().join(" → ");
+            let paths: Vec<String> = f["path_names"].as_array().unwrap().iter().map(site).collect();
             squeezed(&format!("Package merge rule {rule} {how}: {}", paths.join(" · ")))
         });
         let rows: Vec<String> = rows_of(&mut h, &merge_part("findings")).iter().map(|r| squeezed(r)).collect();
@@ -2798,11 +2808,11 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
             "Merged package",
             "Sales takes in the contents of Shared.",
             "Violations: 2 merge rule findings. The merge is made with them.",
-            "merge.general.C5 (violation): Commerce platform::Sales → Commerce platform::Shared",
+            "merge.general.C5 (violation): Commerce platform › Sales → Commerce platform › Shared",
         ] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
-        let c7 = |t: &String| t.starts_with("merge.general.C7 (violation): ") && t.ends_with(" · Commerce platform::Shared::CurrencyConverter");
+        let c7 = |t: &String| t.starts_with("merge.general.C7 (violation): ") && t.ends_with(" · Commerce platform › Shared › CurrencyConverter");
         assert!(shown.iter().any(c7), "{theme:?}: Sales's reference into Shared, as the preview finds it: {shown:?}");
         let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
         click(&mut h, at);

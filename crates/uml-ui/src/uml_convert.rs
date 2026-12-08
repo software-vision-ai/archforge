@@ -415,7 +415,8 @@ fn merge_lost(names: [&str; 2]) -> String {
 
 /// What the merge rules found, as the preview's `validation` gives it (AR-871): its status with
 /// the total of its findings, violations or not fully verified, then each finding of its first page
-/// by its rule, its status and its paths; nothing when none is broken and none unresolved.
+/// by its rule, its status and its paths, each joined as the window joins a path; nothing when none
+/// is broken and none unresolved.
 fn merge_findings(validation: &Json) -> Vec<String> {
     let n = validation["total"].as_u64().unwrap_or_default();
     let head = match validation["status"].as_str() {
@@ -430,7 +431,7 @@ fn merge_findings(validation: &Json) -> Vec<String> {
             Some("diagnostic") => tr("diagnostic"),
             other => other.unwrap_or_default().to_string(),
         };
-        let paths: Vec<&str> = f["paths"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
+        let paths: Vec<String> = crate::uml_merges::sites(f).iter().map(crate::uml_findings::shown).collect();
         format!("{} ({status}): {}", f["rule"].as_str().unwrap_or_default(), paths.join(" · "))
     };
     std::iter::once(head).chain(validation["findings"].as_array().into_iter().flatten().map(finding)).collect()

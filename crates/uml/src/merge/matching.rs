@@ -262,7 +262,7 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
     let mut by_name: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
     for member in members {
         if checked(store, member.class) && !member.place.named {
-            evaluation.find(rule, FindingStatus::Violation, Box::new([member.place.uuid]), Box::new([member.place.path.to_string().into()]));
+            evaluation.find(rule, FindingStatus::Violation, Box::new([member.place.uuid]), Box::new([member.place.path.clone().into()]));
         }
         if let Some(name) = &member.name {
             by_name.entry(name).or_default().push(member);
@@ -288,7 +288,7 @@ fn distinguish(store: &Store, rule: Rule, members: &[Member], evaluation: &mut E
         for (found, rule, status) in [(classifiers, rule, FindingStatus::Violation), (packages, Rule::PackageT1, FindingStatus::Unresolved)] {
             let clashing: Vec<&Member> = found.into_iter().filter_map(|i| same.get(i).copied()).collect();
             if !clashing.is_empty() {
-                let paths = clashing.iter().map(|m| m.place.path.to_string().into()).collect();
+                let paths = clashing.iter().map(|m| m.place.path.clone().into()).collect();
                 evaluation.find(rule, status, clashing.iter().map(|m| m.place.uuid).collect(), paths);
             }
         }

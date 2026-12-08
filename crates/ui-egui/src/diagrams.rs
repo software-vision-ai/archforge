@@ -521,11 +521,12 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let tail = if cut { 40.0 } else { 12.0 };
     let wheel = !shell.diagrams.dialog_open();
     // The rows and a group's + take the keyboard, and the tree follows it (AR-478).
-    let ids = rows.iter().map(|row| widgets::egui_id(&row_id(row))).collect::<Vec<_>>();
-    let parts =
-        rows.iter().enumerate().filter_map(|(i, row)| if let Kind::Group(k) = row.kind { Some((widgets::egui_id(&add_id(k)), i)) } else { None });
-    let parts = parts.collect::<Vec<_>>();
-    crate::explorer::follow_keys(ui, &ids, &parts, (tree, r.top() + FIRST_ROW, ROW), &mut shell.diagrams.scroll);
+    let ids = |i: usize| {
+        let row = &rows[i];
+        let add = if let Kind::Group(k) = row.kind { Some(widgets::egui_id(&add_id(k))) } else { None };
+        std::iter::once(widgets::egui_id(&row_id(row))).chain(add).collect()
+    };
+    crate::explorer::follow_keys(ui, rows.len(), ids, (tree, r.top() + FIRST_ROW, ROW), &mut shell.diagrams.scroll);
     let offset = crate::explorer::scroll_tree(ui, p, tree, r.top() + FIRST_ROW, rows.len(), ROW, tail, wheel, follow, &mut shell.diagrams.scroll);
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(tree));
     clip.set_clip_rect(tree);

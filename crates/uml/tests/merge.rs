@@ -123,7 +123,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use archforge_uml::effective::{Contribution, Inspected, LocalKey, Role, RouteEdge, RouteKind, SourceRef, Status};
-use archforge_uml::findings::{Finding, FindingStatus};
+use archforge_uml::findings::{Finding, FindingStatus, Site};
 use archforge_uml::imports::ImportRoute;
 use archforge_uml::limits::{Budget, LimitReached, MAX_DEPTH, MAX_WORK, Resource};
 use archforge_uml::merge::associations::navigability;
@@ -156,9 +156,19 @@ use archforge_uml::{
 /// The revision the tests' evaluations read.
 const HERE: Inspected = Inspected::Working { history: 7, revision: 3 };
 
+/// The site at `text` as agents read it: an import's or a merge's two ends, `Sales → Shared`, or an
+/// element's path, each of its names before a `::`.
+fn site(text: &str) -> Site {
+    let path = |p: &str| p.split("::").collect();
+    match text.split_once(" → ") {
+        Some((from, to)) => Site::Between([path(from), path(to)]),
+        None => Site::Element(path(text)),
+    }
+}
+
 /// A finding of a merge rule with `status`, about one source.
 fn finding(status: FindingStatus) -> Finding {
-    Finding { rule: Rule::GeneralC6.id(), status, subjects: Box::new([Uuid([1; 16])]), paths: Box::new(["Sales".into()]), inspected: HERE }
+    Finding { rule: Rule::GeneralC6.id(), status, subjects: Box::new([Uuid([1; 16])]), paths: Box::new([site("Sales")]), inspected: HERE }
 }
 
 /// The catalogue is every numbered item of the merge clauses, in order, each id with its clause,
@@ -214,13 +224,13 @@ fn a_finished_evaluation_gives_its_findings_and_their_outcome() {
     let mut budget = Budget::new();
     let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
     evaluation.spend(2).unwrap();
-    evaluation.find(Rule::ConstraintC1, FindingStatus::Unresolved, Box::new([Uuid([2; 16])]), Box::new(["Sales::Order".into()]));
+    evaluation.find(Rule::ConstraintC1, FindingStatus::Unresolved, Box::new([Uuid([2; 16])]), Box::new([site("Sales::Order")]));
     let checked = evaluation.finish().unwrap();
     let found = Finding {
         rule: "merge.constraint.C1",
         status: FindingStatus::Unresolved,
         subjects: Box::new([Uuid([2; 16])]),
-        paths: Box::new(["Sales::Order".into()]),
+        paths: Box::new([site("Sales::Order")]),
         inspected: HERE,
     };
     assert_eq!(checked, Checked { outcome: Outcome::NotFullyVerified, findings: vec![found] });
@@ -256,7 +266,7 @@ fn a_reached_cap_is_a_failed_evaluation_never_a_waiver() {
         budget.spend(MAX_WORK).unwrap();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         if let Some(status) = status {
-            evaluation.find(Rule::GeneralC1, status, Box::new([Uuid([3; 16])]), Box::new(["Sales".into()]));
+            evaluation.find(Rule::GeneralC1, status, Box::new([Uuid([3; 16])]), Box::new([site("Sales")]));
         }
         assert_eq!(evaluation.spend(1), Err(reached));
         assert_eq!(evaluation.finish(), Err(reached));
@@ -340,7 +350,7 @@ fn run(st: &Store, n: u8) -> (Vec<Matched>, Checked, u64) {
 
 /// A finding of `rule` with `status` about the elements `[n; 16]` at `paths`, read at [`HERE`].
 fn found(rule: Rule, status: FindingStatus, subjects: &[u8], paths: &[&str]) -> Finding {
-    let (subjects, paths) = (subjects.iter().copied().map(id).collect(), paths.iter().map(|p| Box::from(*p)).collect());
+    let (subjects, paths) = (subjects.iter().copied().map(id).collect(), paths.iter().map(|p| site(p)).collect());
     Finding { rule: rule.id(), status, subjects, paths, inspected: HERE }
 }
 
@@ -879,7 +889,7 @@ fn matches_that_are_not_exact_copies_violate_c4_and_c5() {
         rule: Rule::GeneralC5.id(),
         status: FindingStatus::Violation,
         subjects: Box::new([id(40)]),
-        paths: Box::new(["Sales → Shared".into()]),
+        paths: Box::new([site("Sales → Shared")]),
         inspected: HERE,
     };
     let expected = vec![
@@ -1066,7 +1076,7 @@ fn c5_follows_the_worst_finding_of_the_other_rules() {
             let mut budget = Budget::new();
             let mut evaluation = Evaluation::new(Checking::StoredModel, HERE, &mut budget);
             for &status in &statuses {
-                evaluation.find(Rule::GeneralC6, status, Box::new([id(9)]), Box::new(["X".into()]));
+                evaluation.find(Rule::GeneralC6, status, Box::new([id(9)]), Box::new([site("X")]));
             }
             valid(&st, obj(&st, package), &mut evaluation).unwrap();
             let c5: Vec<Finding> = evaluation.finish().unwrap().findings.into_iter().filter(|f| f.rule == Rule::GeneralC5.id()).collect();
@@ -2532,11 +2542,11 @@ fn c8(status: FindingStatus, (by, of): (u8, u8)) -> Finding {
     found(Rule::GeneralC8, status, &[by, of], &[path(by), path(of)])
 }
 
-/// T12's unresolved finding about the result Order's amount in [`redefined`]: Sales's amount
-/// redefines Port's, which has no rewrite, being part of Port, a result that does not merge its
-/// members.
+/// T12's unresolved finding about the result Order's amount in [`redefined`], each amount by its
+/// full path: Sales's amount redefines Port's, which has no rewrite, being part of Port, a result
+/// that does not merge its members.
 fn t12() -> Finding {
-    found(Rule::GeneralT12, FindingStatus::Unresolved, &[61, 71], &["amount", "amount"])
+    found(Rule::GeneralT12, FindingStatus::Unresolved, &[61, 71], &["Sales::Order::amount", "Shared::Order::amount"])
 }
 
 /// The findings of [`redefined`] with `change` made: T12's ([`t12`]), then C8's: the Lines'
@@ -2691,7 +2701,7 @@ fn c8_is_unresolved_where_no_formula_settles_it() {
     };
     c8_after(untyped, Some(FindingStatus::Unresolved));
     for (ty, c6) in [(51, FindingStatus::Unresolved), (52, FindingStatus::Violation)] {
-        let c6 = found(Rule::GeneralC6, c6, &[61, 71], &["amount", "amount"]);
+        let c6 = found(Rule::GeneralC6, c6, &[61, 71], &["Sales::Order::amount", "Shared::Order::amount"]);
         c8_after_c6(|st| st.set(obj(st, 71), typed_element::TYPE, Value::Ref(obj(st, ty))).unwrap(), Some(c6), Some(FindingStatus::Unresolved));
     }
     let composite = |st: &mut Store| {
@@ -3661,7 +3671,7 @@ fn operation_c2_compares_a_receiving_operation_with_a_merged_one_only() {
 /// Operation C1: matching parameters conform as properties do. Both a's not unique find nothing;
 /// Shared's a alone not unique violates C1, naming both parameters; totals returning Money and
 /// Text, which do not conform, violate C6 about their return parameters, which C6 names as it names
-/// a property, by its own name; C5 refuses.
+/// a property, by its full path; C5 refuses.
 #[test]
 fn operation_c1_refuses_parameters_differing_in_unique_or_in_a_type_that_does_not_conform() {
     let mut st = operated(false);
@@ -3672,7 +3682,7 @@ fn operation_c1_refuses_parameters_differing_in_unique_or_in_a_type_that_does_no
     st.set(obj(&st, 61), multiplicity_element::IS_UNIQUE, Value::Bool(true)).unwrap();
     st.set(obj(&st, 77), typed_element::TYPE, Value::Ref(obj(&st, 31))).unwrap();
     let expected = vec![
-        found(Rule::GeneralC6, FindingStatus::Violation, &[66, 77], &["result", "result"]),
+        found(Rule::GeneralC6, FindingStatus::Violation, &[66, 77], &["Sales::Order::total::result", "Shared::Order::total::result"]),
         pair(Rule::OperationC1, FindingStatus::Violation, (61, 71), "pay::a"),
         c5(FindingStatus::Violation),
     ];
@@ -3749,14 +3759,14 @@ fn an_operation_whose_parameter_type_points_nowhere_matches_nothing_unresolved()
             assert_eq!(made(&result, &operation_key(&[n])), Some(how));
         }
         let unsettled = |n, path| found(Rule::OperationT1, FindingStatus::Unresolved, &[n], &[path]);
-        let typed = |n| found(Rule::GeneralC6, FindingStatus::Unresolved, &[n], &["h"]);
+        let typed = |n, path| found(Rule::GeneralC6, FindingStatus::Unresolved, &[n], &[path]);
         let expected = vec![
             unsettled(67, "Sales::Order::hook"),
             unsettled(78, "Shared::Order::hook"),
             unsettled(81, "Shared::Order::lost"),
             found(Rule::DanglingType, FindingStatus::Violation, &[82], &["Shared::Order::lost::g"]),
-            typed(68),
-            typed(79),
+            typed(68, "Sales::Order::hook::h"),
+            typed(79, "Shared::Order::hook::h"),
             c5(FindingStatus::Violation),
         ];
         assert_eq!(checked.findings, expected);
@@ -4676,7 +4686,7 @@ fn the_pair_once_step_spends_one_unit_a_conflict_whatever_was_found_before() {
         let mut budget = Budget::new();
         let mut evaluation = Evaluation::new(Checking::ProposedEdit, HERE, &mut budget);
         for &(rule, [a, b]) in earlier {
-            evaluation.find(rule, FindingStatus::Unresolved, Box::new([id(a), id(b)]), Box::new(["a".into(), "b".into()]));
+            evaluation.find(rule, FindingStatus::Unresolved, Box::new([id(a), id(b)]), Box::new([site("a"), site("b")]));
         }
         let result = transform(st, obj(st, 1), &mut evaluation).unwrap();
         constraints(st, &result, &mut evaluation).unwrap();
