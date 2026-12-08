@@ -1348,7 +1348,9 @@ fn listed(h: &Harness<'static, Shell>) -> Arc<Inspection> {
 /// A result published is read once, however many frames draw it: its request is not read again,
 /// so how far it is verified is not worked out again, and Properties lists Order's sources as it
 /// read them (399-D), the band still saying how far it is verified. A change of revision asks
-/// again, and the next result published is read once too.
+/// again, read until the next result publishes, and that one is read once too. The counter goes in
+/// after the toggle asked, whose own frames may already have read the first result, so only the
+/// revision asked after it must be read.
 #[test]
 fn frames_read_a_published_result_once_until_the_revision_changes() {
     let (mut h, ..) = merging_sales(ThemeKind::Light, false);
@@ -1358,7 +1360,6 @@ fn frames_read_a_published_result_once_until_the_revision_changes() {
     fitted(&mut h);
     pick_card(&mut h, "Order");
     let (reads, sources) = (counted.reads(), listed(&h));
-    assert!(reads > 0, "the request read until it published");
     let words = format!("Not fully verified · 1 unresolved check · {}", amount_unresolved(&h));
     for _ in 0..30 {
         h.step();
@@ -1377,7 +1378,7 @@ fn frames_read_a_published_result_once_until_the_revision_changes() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let again = counted.reads();
-    assert!(again > reads && !Arc::ptr_eq(&scene(&h).0, &shown), "the next revision asked for and read");
+    assert!(again > reads && !Arc::ptr_eq(&scene(&h).0, &shown), "the next revision asked for and read until it published");
     for _ in 0..30 {
         h.step();
     }
