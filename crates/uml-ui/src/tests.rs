@@ -3276,6 +3276,48 @@ fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_re
     }
 }
 
+/// A scene the shared job stopped at its deadline ran out of the time of the request that
+/// submitted it, not of the one that joined it later: that one stays pending and is drawn again,
+/// from the same copy, in its own time, whether the first still waits, answered by the scene out of
+/// time, or was called off.
+#[test]
+fn a_scene_out_of_time_answers_only_the_request_whose_time_it_ran_out_of() {
+    use crate::effective::worker::{Failure, Progress};
+    use archforge_uml::effective::scene::Scene;
+    use archforge_uml::limits::{Limits, Resource};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for first_called_off in [false, true] {
+        let resolves = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&resolves);
+        let (mut w, jobs, session) = manual_worker(move |job, _| {
+            let answer = worker_result(job.context.clone());
+            if counted.fetch_add(1, Ordering::Relaxed) > 0 {
+                return answer;
+            }
+            let late = Scene::CanvasLimit { resource: Resource::Deadline, cards: 0, lines: 0, bytes: 0 };
+            answer.map(|r| crate::effective::cache::Resolved::new(r.result, late))
+        });
+        let egui = egui::Context::default();
+        let first = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        let joined = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        if first_called_off {
+            assert!(w.cancel(first));
+        }
+        assert_eq!(jobs.run_all(), 1, "{first_called_off}: one job, out of time");
+        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+        assert_eq!(w.progress(joined), Progress::Pending, "{first_called_off}: the one joined later is drawn again");
+        match w.progress(first) {
+            Progress::Ready(p) => assert!(!first_called_off && p.out_of_time(), "{first_called_off}: its own time ran out"),
+            progress => assert_eq!((first_called_off, progress), (true, Progress::Failed(&Failure::Cancelled))),
+        }
+        assert_eq!(jobs.run_all(), 1, "{first_called_off}: drawn again");
+        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+        let Progress::Ready(published) = w.progress(joined) else { panic!("{first_called_off}: {:?}", w.progress(joined)) };
+        assert!(!published.out_of_time(), "{first_called_off}: in its own time");
+        assert_eq!(resolves.load(Ordering::Relaxed), 2, "{first_called_off}");
+    }
+}
+
 /// The context still pending, asked again in another language, is a new request whose job is in
 /// that language (398-M), not the one pending, whose scene would say the words of the other.
 #[test]
@@ -4353,7 +4395,7 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
     let resolve = |job: &crate::effective::worker::Job, cancel: &std::sync::atomic::AtomicBool| {
         let limits = Limits { result_bytes: 1, ..job.limits };
         let mut budget = Budget::cancellable(&limits, cancel);
-        let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen, &limits, &mut budget)?;
+        let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen.lock().unwrap(), &limits, &mut budget)?;
         let result = archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?;
         Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
     };
