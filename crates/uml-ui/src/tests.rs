@@ -3212,6 +3212,32 @@ fn an_effective_request_pending_is_replaced_never_queued() {
     }
 }
 
+/// An agent's request and the window's are kept apart: a newer request of the window's replaces
+/// only its own, each requester has one job, the one asked first runs first, and each answer is
+/// its own requester's, so a window asking again never keeps an agent's request waiting behind it.
+#[test]
+fn an_agents_request_and_the_windows_each_run_and_neither_replaces_the_other() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::limits::Limits;
+    let (mut w, jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
+    let egui = egui::Context::default();
+    let agent = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    let replaced = w.request(&egui, Requester::View, worker_at(2, 1), session.doc(), Limits::DESIGN);
+    let view = w.request(&egui, Requester::View, worker_at(3, 1), session.doc(), Limits::DESIGN);
+    assert_eq!((w.progress(agent), w.progress(replaced), w.progress(view)), (Progress::Pending, Progress::Unknown, Progress::Pending));
+    assert_eq!(w.counts().queued, 2, "a job each");
+    assert!(jobs.run_next(), "one job runs");
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    let Progress::Ready(published) = w.progress(agent) else { panic!("the agent's, asked first, runs first: {:?}", w.progress(agent)) };
+    assert_eq!(published.result.header.context, worker_at(1, 1));
+    assert_eq!(w.progress(view), Progress::Pending);
+    jobs.run_all();
+    w.poll(&egui, WORKER_PROJECT, &worker_at(3, 1).inspected);
+    let Progress::Ready(published) = w.progress(view) else { panic!("{:?}", w.progress(view)) };
+    assert_eq!(published.result.header.context, worker_at(3, 1));
+    assert!(matches!(w.progress(agent), Progress::Ready(_)), "the agent's answer stays its own");
+}
+
 /// The context still pending, asked again in another language, is a new request whose job is in
 /// that language (398-M), not the one pending, whose scene would say the words of the other.
 #[test]
