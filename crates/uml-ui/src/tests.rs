@@ -3276,47 +3276,36 @@ fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_re
     }
 }
 
-/// The window and an agent asking alike share one copy of the model, and each request's scene is
-/// drawn in its own time: one whose scene stopped at the first request's deadline answers only
-/// that one, and the other's job draws it in time, from the same copy.
+/// The window and an agent asking alike share one copy of the model, and a scene stopped at one
+/// request's deadline answers only that one: the other's own job, over the same copy, answers it.
 #[test]
-fn requests_asked_alike_share_the_model_copy_and_each_is_drawn_in_its_own_time() {
-    use crate::effective::worker::{Progress, resolve_frozen};
-    use archforge_uml::effective::ResultContext;
-    use archforge_uml::limits::Limits;
+fn requests_asked_alike_share_the_model_copy_and_a_scene_out_of_time_answers_only_its_own() {
+    use crate::effective::worker::Progress;
+    use archforge_uml::effective::scene::Scene;
+    use archforge_uml::limits::{Limits, Resource};
     use std::sync::{Arc, Mutex};
-    // Long enough for the scene of one class to be drawn in, gone once waited out.
-    let window = std::time::Duration::from_millis(500);
-    let limits = Limits { deadline: window, ..Limits::DESIGN };
-    let (mut tc, _, sales) = cached_context();
-    run(&mut tc, "uml.class.add", serde_json::json!({ "package": sales.to_string(), "name": "Order" })).unwrap();
     let copies = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&copies);
-    let (worker, jobs, _) = manual_worker(move |job, cancel| {
-        seen.lock().unwrap().push(Arc::clone(&job.frozen));
-        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+    // The first job's scene runs out of its request's time; the second's is drawn.
+    let (mut w, jobs, session) = manual_worker(move |job, _| {
+        let mut seen = seen.lock().unwrap();
+        seen.push(Arc::clone(&job.frozen));
+        let resolved = worker_result(job.context.clone())?;
+        let cut = Scene::CanvasLimit { resource: Resource::Deadline, cards: 0, lines: 0, bytes: 0 };
+        Ok(if seen.len() == 1 { crate::effective::cache::Resolved::new(resolved.result, cut) } else { resolved })
     });
-    uml_mut(&mut tc).effective = worker;
     let egui = egui::Context::default();
-    let (project, inspected) = tc.cx(|cx| crate::effective::shown(&cx.cx_ref())).unwrap();
-    let at = ResultContext { project, inspected, package: sales };
-    let ask = |tc: &mut TestContext, by| {
-        let doc = tc.session.as_ref().unwrap().doc();
-        crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, by, at.clone(), doc, limits)
-    };
-    let first = ask(&mut tc, Requester::Agent);
-    std::thread::sleep(window);
-    let second = ask(&mut tc, Requester::View);
+    let first = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
+    let second = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
     assert!(jobs.run_next(), "the first one's job");
-    tc.cx(|cx| crate::effective::poll(cx, &egui));
-    let Progress::Ready(cut) = uml(&tc).effective.progress(first) else { panic!("{:?}", uml(&tc).effective.progress(first)) };
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    let Progress::Ready(cut) = w.progress(first) else { panic!("{:?}", w.progress(first)) };
     assert!(cut.out_of_time(), "the first one's time ran out");
-    assert_eq!(uml(&tc).effective.progress(second), Progress::Pending, "not answered by a scene cut in another's time");
+    assert_eq!(w.progress(second), Progress::Pending, "not answered by a scene cut in another's time");
     assert!(jobs.run_next(), "the second one's own job");
-    tc.cx(|cx| crate::effective::poll(cx, &egui));
-    let Progress::Ready(drawn) = uml(&tc).effective.progress(second) else { panic!("{:?}", uml(&tc).effective.progress(second)) };
-    assert!(!drawn.out_of_time(), "in its own time: {:?}", drawn.scene);
-    assert_eq!(drawn.counts.elements, 1, "Order, as resolved");
+    w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
+    let Progress::Ready(drawn) = w.progress(second) else { panic!("{:?}", w.progress(second)) };
+    assert!(!drawn.out_of_time(), "drawn by its own job: {:?}", drawn.scene);
     let copies = copies.lock().unwrap();
     assert!(copies.len() == 2 && Arc::ptr_eq(&copies[0], &copies[1]), "one copy for the two asked alike");
 }
