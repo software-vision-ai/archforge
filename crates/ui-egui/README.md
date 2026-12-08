@@ -135,8 +135,8 @@ it first shows (399-L); a source several diagrams show, none open or the default
 opens the chooser among them at the canvas's right, under the band (`canvas::State::source_choice`,
 399-I, FigCraft E12): the shared headed menu (`workspace.canvas.effective.chooser`), titled, the
 source and its path, a note, then a row per diagram by its name and, at its end, its owning path (`.row.<diagram
-id>`) and Cancel (`.cancel`); as it first opens for a source, the scene's selected card it would
-cover moves left out from under it (`effective_view::clear_of`). It takes the arrows, Enter and Escape before the canvas and
+id>`) and Cancel (`.cancel`); each time it opens, the scene's selected card it would cover moves
+left out from under it (`effective_view::clear_of`). It takes the arrows, Enter and Escape before the canvas and
 Properties, its arrows never moving the keyboard's focus; Cancel, Escape or a press outside closes
 it with the view and the selection as they were, the press selecting nothing on the canvas. Its rows
 are read anew each frame (`source_destination::offered`), so a diagram that no longer shows the
