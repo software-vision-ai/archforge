@@ -63,7 +63,9 @@ fn cargo_step(args: &'static [&'static str]) -> Box<dyn Fn() -> Result<(), Strin
 /// none of them writes `Cargo.lock`; `cargo fmt` reads no lock file.
 ///
 /// The lint step first checks that every member takes the workspace's lints (`lints`), where the
-/// never-crash deny list lives: clippy's verdict says nothing about a crate without them.
+/// never-crash deny list lives: clippy's verdict says nothing about a crate without them. The
+/// docs step builds the workspace's documentation with rustdoc's warnings denied, so a broken or
+/// ambiguous link fails the gate.
 fn steps() -> Vec<Step> {
     let mut s: Vec<Step> = vec![
         ("format", cargo_step(&["fmt", "--all", "--", "--check"])),
@@ -72,6 +74,14 @@ fn steps() -> Vec<Step> {
             Box::new(|| {
                 lints::run()
                     .and_then(|()| cargo_step(&["clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"])())
+            }),
+        ),
+        (
+            "docs",
+            Box::new(|| {
+                let mut cmd = util::cargo();
+                cmd.args(["doc", "--locked", "--workspace", "--no-deps"]).env("RUSTDOCFLAGS", "-D warnings");
+                util::run(cmd)
             }),
         ),
         ("test", cargo_step(&["test", "--locked", "--workspace"])),
