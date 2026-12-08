@@ -652,6 +652,8 @@ str		Editing the authored source. {diagram} remains open in Effective contents.	
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} 的版本 · 只读 · {diagram} 仍在有效内容中打开。
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	较早的版本 · 只读 · {diagram} 仍在有效内容中打开。
 str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	此处的更改会更新所创作的模型。返回 {diagram} 以查看刷新后的有效内容。
+str		{kind} · Version of {date} · Read only	{kind} · {date} 的版本 · 只读
+str		{kind} · An earlier version · Read only	{kind} · 较早的版本 · 只读
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	选择来源图
 str		No suitable diagram is already open.	没有合适的图已打开。

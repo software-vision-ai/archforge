@@ -652,6 +652,8 @@ str		Editing the authored source. {diagram} remains open in Effective contents.	
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	以前のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
 str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	ここでの変更は作成したモデルを更新します。更新された実効コンテンツを確認するには {diagram} に戻ってください。
+str		{kind} · Version of {date} · Read only	{kind} · {date} のバージョン · 読み取り専用
+str		{kind} · An earlier version · Read only	{kind} · 以前のバージョン · 読み取り専用
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	ソースの図を選択
 str		No suitable diagram is already open.	適切な図はまだ開かれていません。

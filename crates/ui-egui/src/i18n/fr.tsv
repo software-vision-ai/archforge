@@ -652,6 +652,8 @@ str		Editing the authored source. {diagram} remains open in Effective contents.	
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version du {date} · Lecture seule · {diagram} reste ouvert dans le contenu effectif.
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	Une version antérieure · Lecture seule · {diagram} reste ouvert dans le contenu effectif.
 str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	Les modifications ici mettent à jour le modèle créé. Revenez à {diagram} pour inspecter le contenu effectif actualisé.
+str		{kind} · Version of {date} · Read only	{kind} · Version du {date} · Lecture seule
+str		{kind} · An earlier version · Read only	{kind} · Une version antérieure · Lecture seule
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Choisir le diagramme source
 str		No suitable diagram is already open.	Aucun diagramme adapté n’est déjà ouvert.

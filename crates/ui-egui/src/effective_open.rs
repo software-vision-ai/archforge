@@ -31,7 +31,8 @@
 //!
 //! While a version shows, all of it stays in that version (399-J, FigCraft E11): the tabs a source
 //! opens, focuses, returns to or leaves on are the version's, which current work never sees, its
-//! sources open read only, and the sentence under a source's path names the version.
+//! sources open read only, and the sentence under a source's path and Properties' caption under its
+//! name ([`caption`]) name the version.
 
 use archforge_diagram::NODE;
 use archforge_mof::{Obj, Uuid};
@@ -273,6 +274,18 @@ pub(crate) fn note(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) -
     let said = ui.interact(area, ui.scope_id().with(RETAINED).with("note"), egui::Sense::hover());
     said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.as_str()));
     16.0 + area.height() + 16.0
+}
+
+/// The caption under Properties' heading on a tab a source was opened on ([`origin`]) while a
+/// version shows: what the selection is, `word`, which version, by the date the version chip names
+/// it with, and that it is read only (FigCraft E11); none elsewhere.
+pub(crate) fn caption(shell: &Shell, word: &str) -> Option<String> {
+    origin(shell)?;
+    shell.viewing()?;
+    Some(match crate::version_chip::shown(shell) {
+        Some(date) => fmt(&tr("{kind} · Version of {date} · Read only"), &[("kind", word), ("date", date)]),
+        None => fmt(&tr("{kind} · An earlier version · Read only"), &[("kind", word)]),
+    })
 }
 
 /// Under the path at the canvas `r`'s top left, `below` its top, on a tab a source was opened on:

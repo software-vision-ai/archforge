@@ -3819,6 +3819,30 @@ fn a_versions_sources_open_read_only_in_the_version() {
     }
 }
 
+/// 399-J, in light and dark (FigCraft E11): on a version shown, Properties on the tab a source
+/// opened in says under the source's name what it is, which version and that it is read only, and
+/// nothing of where edits go, as none do; the sentence under the path stays the one that names the
+/// tab Return goes back to. Back on the result, Properties' caption is the result's again.
+#[test]
+fn a_versions_source_says_in_properties_which_version_it_is_read_from() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, order) = viewing_shared_placed(theme);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let caption = format!("Class · Version of {DATE} · Read only");
+        assert!(painted_in_turn(&h, &["Order", &caption]), "{theme:?}: {:?}", painted(&h));
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Changes here update")), "{theme:?}: no edits go anywhere");
+        let said = format!("Version of {DATE} · Read only · Sales remains open in Effective contents.");
+        assert!(painted(&h).contains(&said), "{theme:?}: the sentence naming the tab Return goes back to");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: {:?}", painted(&h));
+    }
+}
+
 /// 399-J with 399-I, in light and dark (FigCraft E11, E12): on a version shown, the chooser offers
 /// the diagrams of that version alone. The E12 fixture is kept as the version c1; current work then
 /// places Shared's Order on a third diagram, Later detail. In the version, Open read-only source on
