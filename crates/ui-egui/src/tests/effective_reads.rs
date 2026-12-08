@@ -99,12 +99,12 @@ fn properties_reads_a_result_once_until_what_it_lists_changes() {
     publish(&mut shell, tab, &scene, &order);
     frames(&mut shell, 10);
     assert_eq!(scene.reads(), 1, "read once over ten frames");
-    shell.panels.sources = Some((order.clone(), 2));
+    shell.panels.sources = Some((tab, order.clone(), 2));
     frames(&mut shell, 10);
     assert_eq!(scene.reads(), 2, "another page");
     publish(&mut shell, tab, &scene, &invoice);
     frames(&mut shell, 10);
-    assert_eq!((scene.reads(), shell.panels.sources.clone()), (3, Some((invoice.clone(), 1))), "another result, from its first page");
+    assert_eq!((scene.reads(), shell.panels.sources.clone()), (3, Some((tab, invoice.clone(), 1))), "another result, from its first page");
     shell.state.language = "fr".to_string();
     frames(&mut shell, 10);
     assert_eq!(scene.reads(), 4, "another language");

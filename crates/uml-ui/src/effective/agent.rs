@@ -366,6 +366,9 @@ fn failed(failure: &Failure) -> (Option<Reason>, String) {
                 why.total
             ),
         ),
+        Failure::Unbuildable(why) => {
+            (None, format!("the model copied for the request could not be built again: {why}; asking again unchanged fails the same way"))
+        }
         Failure::Unavailable(why) => (None, format!("the work could not run: {why}")),
     }
 }

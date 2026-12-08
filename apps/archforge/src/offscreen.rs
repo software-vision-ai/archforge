@@ -174,6 +174,10 @@ screens! {
     /// FigCraft E13 (399-M): the chooser's screen after Shared details is picked: Shared details
     /// in a tab of its own, Order selected, Return to Effective contents offered.
     "workspace-effective-source-chosen" => WorkspaceEffectiveSourceChosen,
+    /// FigCraft E13b (399-M): the chooser's screen after Integration detail is picked: Integration
+    /// detail, the model root's, in a tab of its own, Order selected, Return to Effective contents
+    /// offered.
+    "workspace-effective-source-chosen-integration" => WorkspaceEffectiveSourceChosenIntegration,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -606,6 +610,7 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
         Screen::WorkspaceEffectiveSourceChosen,
+        Screen::WorkspaceEffectiveSourceChosenIntegration,
         Screen::WorkspaceEffectiveWhole,
         Screen::WorkspaceEffectiveRefreshing,
         Screen::WorkspaceEffectiveReturned,
@@ -620,11 +625,14 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if matches!(screen, Screen::WorkspaceEffectiveEmpty | Screen::WorkspaceEffectiveLimit | Screen::WorkspaceEffectiveFailed) {
         effective_answered(&mut harness)?;
     }
-    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
+    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose) || CHOSEN.contains(&screen) {
         source_opened(&mut harness, "Shared")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceChosen {
         source_chosen(&mut harness, "Shared details")?;
+    }
+    if screen == Screen::WorkspaceEffectiveSourceChosenIntegration {
+        source_chosen(&mut harness, "Integration detail")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceLeave {
         source_opened(&mut harness, "Sales")?;
@@ -1059,6 +1067,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
         Screen::WorkspaceEffectiveSourceChosen,
+        Screen::WorkspaceEffectiveSourceChosenIntegration,
     ];
     if screen == Screen::WorkspaceEffective || effective.contains(&screen) {
         testing::adopt_project(&mut shell);
@@ -1066,11 +1075,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if screen != Screen::WorkspaceEffective {
             sample_merged_order(&mut shell, screen == Screen::WorkspaceEffectiveSourceOpened)?;
         }
-        if matches!(screen, Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
+        if screen == Screen::WorkspaceEffectiveSourceChoose || CHOSEN.contains(&screen) {
             sample_several_show(&mut shell)?;
         }
-        // Models folded, as FigCraft's E13 has it.
-        shell.state.explorer_collapsed |= screen == Screen::WorkspaceEffectiveSourceChosen;
+        // Models folded, as FigCraft's E13 and E13b have it.
+        shell.state.explorer_collapsed |= CHOSEN.contains(&screen);
         sample_effective(&mut shell)?;
     }
     // FigCraft's E2 to E9 on the E2 fixture, Models folded as the frames have it (399-M).
@@ -2608,6 +2617,9 @@ fn class_in(shell: &Shell, package: &str, name: &str) -> Result<archforge_mof::U
     store.alive().find(|o| class(o) && held(o)).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {package}'s {name}"))
 }
 
+/// The chooser's screens after a row is picked (FigCraft E13 and E13b).
+const CHOSEN: [Screen; 2] = [Screen::WorkspaceEffectiveSourceChosen, Screen::WorkspaceEffectiveSourceChosenIntegration];
+
 /// Picks the chooser's row of the diagram named `diagram` (399-I), and draws the frames that show
 /// where it went: that diagram, active.
 fn source_chosen(harness: &mut egui_kittest::Harness<'static, Shell>, diagram: &str) -> Result<(), String> {
@@ -4105,5 +4117,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each Effective contents screen that draws a result records every card and line of its scene
+    /// as a control of its own, each by an id the fixture lists under that screen, so agents and
+    /// tests reach a result by its id, not only by what a screen reader says of it.
+    #[test]
+    fn every_result_drawn_has_an_automation_id_listed() {
+        use archforge_shell_api::effective::{Drawing, Showing, Standing};
+        const RESULT: &str = "workspace.canvas.effective.result.";
+        let mut drew = 0;
+        for (name, screen) in SCREENS.iter().copied().filter(|(name, _)| name.starts_with("workspace-effective")) {
+            let h = drawn(1440.0, 900.0, 1.0, ThemeKind::Light, screen).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let shell = h.state();
+            let showing = shell.canvas.active.and_then(|tab| shell.canvas.effective.get(&tab)).map(|v| &v.showing);
+            let Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), .. }, .. }) = showing else { continue };
+            drew += 1;
+            let listed: std::collections::BTreeSet<&str> = include_str!("offscreen/automation-ids.tsv")
+                .lines()
+                .filter_map(|l| l.strip_prefix(name)?.strip_prefix('\t')?.split('\t').nth(1))
+                .filter(|id| id.starts_with(RESULT))
+                .collect();
+            let recorded: Vec<&str> = shell.widgets().iter().map(|w| w.id.as_str()).filter(|id| id.starts_with(RESULT)).collect();
+            assert_eq!(recorded.len(), scene.cards().len() + scene.lines().len(), "{name}: each card and line recorded, {recorded:?}");
+            assert_eq!(recorded.iter().copied().collect::<std::collections::BTreeSet<_>>(), listed, "{name}: each listed, each its own");
+            assert_eq!(listed.len(), recorded.len(), "{name}: no id recorded twice");
+        }
+        assert!(drew > 0, "a screen draws a result");
     }
 }
