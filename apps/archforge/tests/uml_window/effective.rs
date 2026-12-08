@@ -2188,6 +2188,46 @@ fn the_sources_come_a_hundred_at_a_time() {
     assert!(ids(&h).contains(&format!("{SOURCES}.more")), "the rest to show again");
 }
 
+/// 399-D: the pages Show more lists belong to the tab they were listed on. Hub holds Order and
+/// merges a hundred packages, each with an Order, and Sales and Billing each import Hub, so the
+/// Order each one's tab selects is one result by its key, with 101 sources. Billing's Order picked,
+/// then Sales's, listed to its end: back on Billing's tab, Properties lists Billing's first page.
+#[test]
+fn another_tab_lists_its_first_page_of_a_result_with_the_same_key() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let (_, _, sales, sales_d) = first_and_sales(&mut h);
+    let hub = made(&mut h, "uml.package.add", json!({ "name": "Hub" }));
+    made(&mut h, "uml.class.add", json!({ "package": hub.to_string(), "name": "Order" }));
+    merge_orders(&mut h, hub, 1..=100);
+    let billing = made(&mut h, "uml.package.add", json!({ "name": "Billing" }));
+    for importing in [sales, billing] {
+        let import = json!({
+            "importing_package": importing.to_string(), "imported_package": hub.to_string(), "visibility": "public", "expected_revision": expected(&h)
+        });
+        made(&mut h, "uml.package-import.add", import);
+    }
+    let billing_d = own_diagram(h.state_mut().session.as_mut().unwrap(), billing);
+    let mut orders = Vec::new();
+    for d in [billing_d, sales_d] {
+        archforge_ui_egui::canvas::open(h.state_mut(), d);
+        h.run();
+        inspecting(&mut h);
+        orders.push(pick_card(&mut h, "Order"));
+    }
+    assert_eq!(orders[0], orders[1], "one key on both tabs");
+    to_the_end(&mut h);
+    let more = rect_of(&h, &format!("{SOURCES}.more")).center();
+    click(&mut h, more);
+    to_the_end(&mut h);
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "Sales's Order listed to its end");
+    let at = rect_of(&h, &format!("workspace.tabs.{billing_d}")).center();
+    click(&mut h, at);
+    assert_eq!((h.state().canvas.active, scene(&h).1), (Some(billing_d), Some(orders[0].clone())), "Billing's tab, its Order still selected");
+    to_the_end(&mut h);
+    assert!(painted(&h).contains(&"Sources · 101".to_string()), "{:?}", painted(&h));
+    assert!(ids(&h).contains(&format!("{SOURCES}.more")), "Billing's first page, the rest to show");
+}
+
 /// The sources Properties listed in the last frame, by their rows' automation ids.
 fn rows_listed(h: &Harness<'static, Shell>) -> usize {
     ids(h).iter().filter(|id| id.starts_with(&format!("{SOURCE}.")) && !id.ends_with(".open")).count()
