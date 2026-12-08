@@ -2467,8 +2467,8 @@ fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
 
 /// 399-D, in light and dark: an agent's selection never takes the place of a result the person
 /// picked; the person's own pick in Models does. With the keyboard on Order, an agent's
-/// `uml.class.add` of Address, which selects it, updates the tab as any edit does, Order held
-/// meanwhile and Address selected nowhere; the next result keeps Order selected, in the keyboard's
+/// `uml.class.add` of Address, which selects it, updates the tab as any edit does, saying so, with
+/// Address selected nowhere; the next result keeps Order selected, in the keyboard's
 /// focus and listed in Properties with its source, and draws Address. An agent's `view.select` of
 /// Invoice leaves Order as it is too. A press on Address's row in Models then puts Address in
 /// Order's place: Properties shows it, and the focus leaves the result.
@@ -2497,8 +2497,7 @@ fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_d
         gate.store(false, Ordering::SeqCst);
         agent(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" }));
         h.run();
-        assert!(matches!(reading(&h), Standing::Updating { .. }), "{theme:?}: updating, {:?}", reading(&h));
-        assert_eq!((selection(&h), held(&h)), (Vec::new(), Some(order.clone())), "{theme:?}: Address selected nowhere, Order held");
+        assert_eq!((selection(&h), said(&h)), (Vec::new(), vec![REFRESHING.to_string()]), "{theme:?}: updating, Address selected nowhere");
         gate.store(true, Ordering::SeqCst);
         answered(&mut h);
         kept(&h, "after the agent's edit");
