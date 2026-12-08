@@ -640,6 +640,9 @@ str		The calculation stopped before completion. Try again or return to the autho
 str		Try again	もう一度試す
 str		Effective contents unavailable	実効コンテンツを利用できません
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	結果がサポートされる上限を超えています: {counted} {attempted}（上限 {cap}）。変更せずにもう一度試しても同じ上限に達します。作成した図は変更されていません。
+str		Reading the model exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	モデルの読み込みがサポートされる上限を超えています: {counted} {attempted}（上限 {cap}）。変更せずにもう一度試しても同じ上限に達します。作成した図は変更されていません。
+str		The model nests deeper than supported: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	モデルの入れ子がサポートされる深さを超えています: {counted} {attempted}（上限 {cap}）。変更せずにもう一度試しても同じ上限に達します。作成した図は変更されていません。
+str		The calculation exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	計算がサポートされる上限を超えています: {counted} {attempted}（上限 {cap}）。変更せずにもう一度試しても同じ上限に達します。作成した図は変更されていません。
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	このパッケージの実効コンテンツは、現在のモデルからは求められません。作成した図は変更されていません。
 str		The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.	現在のモデルを計算のために読み込めませんでした。変更せずにもう一度試しても同じように失敗します。作成した図は変更されていません。
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}

@@ -363,8 +363,9 @@ pub enum Failed {
     /// rather than the model's. Asking again may finish.
     Transient,
     /// It would reach `attempted` of what `counted` names, in the notation's words in the language
-    /// shown, after a number, past the cap of `cap`. Asking again unchanged reaches it again.
-    Limit { counted: String, attempted: u64, cap: u64 },
+    /// shown, after a number, past the cap of `cap`, a limit `of` what it names. Asking again
+    /// unchanged reaches it again.
+    Limit { of: Bounded, counted: String, attempted: u64, cap: u64 },
     /// The model as it is gives the context no effective contents. Asking again unchanged gives
     /// none either.
     Unresolvable,
@@ -382,6 +383,19 @@ pub enum Failed {
     /// says what it leaves unsettled, in its words in the language shown. Asking again unchanged
     /// gives none either.
     Undecided { said: String },
+}
+
+/// What a limit a request reached bounds, which the canvas says reached it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bounded {
+    /// Reading the model for the request: how much of it is read.
+    Read,
+    /// How deep the model's ownership or nesting goes.
+    Depth,
+    /// The work the calculation spends.
+    Work,
+    /// The result: how much it holds.
+    Result,
 }
 
 /// How the request of a tab showing Effective contents stands, as the tab keeps it from frame to

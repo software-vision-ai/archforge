@@ -340,7 +340,7 @@ fn disconnected_and_cyclic_results_are_arranged_and_no_outcome_alters_the_author
         toggle(&mut h);
         let texts = answered(&mut h);
         assert!(matches!(reading(&h), Standing::Failed(_)), "{theme:?}: {:?}", reading(&h));
-        let named = "The result exceeds a supported limit: 50001 records of the result, at most 50000 allowed.";
+        let named = "The result exceeds a supported limit: 50,001 records of the result, at most 50,000 allowed.";
         assert!(texts.iter().any(|t| t.starts_with(named)), "{theme:?}: the limit said in {texts:?}");
         kept(&h, "past the limit");
         toggle(&mut h);

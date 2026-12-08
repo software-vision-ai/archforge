@@ -71,15 +71,15 @@
 use archforge_diagram::figure::Tone;
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
-    Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
-    Verification,
+    Arranged, Aside, Bounded, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing,
+    Standing, Verification,
 };
 use archforge_shell_api::panels::PATH_SEP;
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::canvas::Tool;
 use crate::home::control;
-use crate::i18n::{fmt, tr, trn};
+use crate::i18n::{fmt, number, tr, trn};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -909,8 +909,9 @@ struct Said {
 
 /// What the canvas says of how a request stands; none while a published scene is drawn. Updating,
 /// over the last scene drawn or none, an empty package and no result each have their own words
-/// (design E3 to E6); a limit names what it counts, the count and the cap, and a canvas past its
-/// limits the result's counts. Only a failure that asking again may finish offers Try again.
+/// (design E3 to E6); a limit names what reached it, what it counts, the count and the cap in the
+/// language's digit groups, and a canvas past its limits the result's counts. Only a failure that
+/// asking again may finish offers Try again.
 fn said(reading: &Standing) -> Option<Said> {
     const EMPTY: &str = "workspace.canvas.effective.empty";
     const REFRESHING: &str = "workspace.canvas.effective.refreshing";
@@ -949,10 +950,15 @@ fn said(reading: &Standing) -> Option<Said> {
             tr("The calculation stopped before completion. Try again or return to the authored diagram."),
             true,
         ),
-        Standing::Failed(Failed::Limit { counted, attempted, cap }) => {
+        Standing::Failed(Failed::Limit { of, counted, attempted, cap }) => {
             #[rustfmt::skip]
-            let template = tr("The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.");
-            let sentence = fmt(&template, &[("attempted", &attempted.to_string()), ("counted", counted), ("cap", &cap.to_string())]);
+            let template = match of {
+                Bounded::Read => tr("Reading the model exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Depth => tr("The model nests deeper than supported: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Work => tr("The calculation exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+                Bounded::Result => tr("The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged."),
+            };
+            let sentence = fmt(&template, &[("attempted", &number(*attempted)), ("counted", counted), ("cap", &number(*cap))]);
             unavailable(tr("Effective contents unavailable"), sentence, false)
         }
         Standing::Failed(Failed::Unresolvable) => unavailable(
@@ -1137,5 +1143,35 @@ fn under_path(shell: &Shell, diagram: &str) -> (&'static str, String) {
         (None, _) => ("workspace.canvas.effective.scope", fmt(&tr("Includes available elements not placed on {diagram}"), &[("diagram", diagram)])),
         (Some(_), Some(date)) => (REVISION, fmt(&tr("Version of {date} · Read only · Sources stay in this version."), &[("date", date)])),
         (Some(_), None) => (REVISION, tr("An earlier version · Read only · Sources stay in this version.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{LANGUAGES, set_language};
+
+    /// A limit says what reached it in every language: reading the model, its nesting, the
+    /// calculation and the result each give a sentence of their own, and in every complete language
+    /// but English that sentence is translated, never English's. The rows are the shell's
+    /// catalogues (`src/i18n/<code>.tsv`); their screen proves each English row has one in every
+    /// language, not that it is translated or that two limits' rows differ.
+    #[test]
+    fn a_limit_says_what_reached_it_in_every_language() {
+        const OF: [Bounded; 4] = [Bounded::Read, Bounded::Depth, Bounded::Work, Bounded::Result];
+        let sentences = |code: &str| -> Vec<String> {
+            set_language(code);
+            let limit = |of| Standing::Failed(Failed::Limit { of, counted: "items".into(), attempted: 2, cap: 1 });
+            OF.iter().map(|&of| said(&limit(of)).expect("a limit says why").sentence).collect()
+        };
+        let english = sentences("en");
+        for lang in LANGUAGES.iter().filter(|l| l.complete) {
+            let own = sentences(lang.code);
+            for (i, of) in OF.iter().enumerate() {
+                assert!(!own[..i].contains(&own[i]), "{}: {of:?} reads as another limit: {:?}", lang.code, own[i]);
+                assert!(lang.code == "en" || own[i] != english[i], "{}: {of:?} is not translated: {:?}", lang.code, own[i]);
+            }
+        }
+        set_language("en");
     }
 }
