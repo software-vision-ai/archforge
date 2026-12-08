@@ -5863,9 +5863,14 @@ fn an_empty_models_explorer_says_the_model_holds_nothing_yet_in_the_language_sho
     });
 }
 
+/// AR-879: at 1024 wide the explorer narrows and the panel shows beside it; at 860 the panel gives
+/// way, then the explorer.
 #[test]
-fn a_narrow_window_keeps_the_rails_and_drops_the_panel_then_the_explorer() {
-    let h = workspace_harness(ThemeKind::Light, egui::vec2(900.0, 700.0));
+fn a_narrow_window_keeps_the_rails_and_narrows_the_columns_then_drops_the_panel_then_the_explorer() {
+    let h = workspace_harness(ThemeKind::Light, egui::vec2(1024.0, 700.0));
+    let found = ids(&h);
+    assert!(found.iter().any(|i| i == "workspace.explorer.filter") && found.iter().any(|i| i == "workspace.panel.collapse"), "both show");
+    let h = workspace_harness(ThemeKind::Light, egui::vec2(860.0, 700.0));
     let found = ids(&h);
     assert!(found.iter().any(|i| i == "workspace.explorer.filter"));
     assert!(!found.iter().any(|i| i == "workspace.panel.collapse"), "the panel gives way first");
@@ -5895,6 +5900,37 @@ fn the_dividers_resize_within_their_ranges_and_the_state_keeps_the_widths() {
     let json = serde_json::to_string(&h.state().state).unwrap();
     let back: crate::UiState = serde_json::from_str(&json).unwrap();
     assert_eq!(back.explorer_width, after);
+}
+
+/// AR-879: in a window of 1024 the explorer is narrowed so the panel keeps its width beside it. Its
+/// divider drags from where it shows: 20 to the right finds no room, and the width kept stays; 20
+/// to the left narrows it by 20 at once, and that is the width kept, which a wider window shows.
+#[test]
+fn a_narrowed_column_drags_from_the_width_it_shows() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1024.0, 768.0));
+    let divider = "workspace.explorer.resize";
+    let edge = |h: &Harness<'static, Shell>| rect_of(h, divider).center().x;
+    let drag = |h: &mut Harness<'static, Shell>, dx: f32| {
+        let from = rect_of(h, divider).center();
+        h.event(egui::Event::PointerMoved(from));
+        h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+        h.run();
+        let to = from + egui::vec2(dx, 0.0);
+        h.event(egui::Event::PointerMoved(to));
+        h.run();
+        h.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.run();
+    };
+    assert!(ids(&h).iter().any(|i| i == "workspace.panel.collapse"), "the panel shows beside the explorer");
+    let (before, kept) = (edge(&h), h.state().state.explorer_width);
+    drag(&mut h, 20.0);
+    assert_eq!((edge(&h), h.state().state.explorer_width), (before, kept), "no room to widen it; the width kept stays");
+    drag(&mut h, -20.0);
+    assert_eq!(edge(&h), before - 20.0, "narrowed at once");
+    assert!(h.state().state.explorer_width < kept);
+    h.set_size(egui::vec2(1600.0, 768.0));
+    h.run();
+    assert_eq!(edge(&h), before - 20.0, "the width kept is the one it showed");
 }
 
 /// The saved interface state names the left side's explorer and the right side's panel by each
