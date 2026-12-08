@@ -6,14 +6,16 @@
 //! leaves unsettled with what it alone gives it (399-E2). The notation answers all of it from the
 //! published result ([`Arranged::inspect`]), a page of sources at a time, and Show more lists the
 //! next page under them. With no result selected, Properties shows nothing of the authored diagram
-//! to edit, only how to see a result's sources. A source revealed from Models or an agent shows and
-//! edits as anywhere (399-B); one revealed from Models takes a picked result's place, and a result
-//! picked takes its place back, but one an agent selects never does (`crate::effective_view`).
+//! to edit, only how to see a result's sources. Under either, while the result is not fully
+//! verified, it lists each check that could not be evaluated, as the Problems section words it
+//! (FigCraft E2). A source revealed from Models or an agent shows and edits as anywhere (399-B); one
+//! revealed from Models takes a picked result's place, and a result picked takes its place back,
+//! but one an agent selects never does (`crate::effective_view`).
 
 use std::sync::Arc;
 
 use archforge_mof::Uuid;
-use archforge_shell_api::effective::{Arranged, Inspected, Inspection, Key, Showing, Source};
+use archforge_shell_api::effective::{Arranged, Checks, Inspected, Inspection, Key, Showing, Source, Standing, Verification};
 use archforge_shell_api::panels::PATH_SEP;
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
@@ -28,6 +30,8 @@ use crate::widgets;
 /// The automation id of the list of sources, and the stem of each source's.
 const LIST: &str = "workspace.canvas.effective.sources";
 const SOURCE: &str = "workspace.canvas.effective.source";
+/// The automation id of the list of checks the result could not evaluate.
+const UNRESOLVED: &str = "workspace.canvas.effective.unresolved";
 
 /// What Properties shows in the selection's place while the active tab shows Effective contents.
 pub(crate) enum Shown {
@@ -102,11 +106,23 @@ pub(crate) fn heading(ui: &egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown
     }
 }
 
+/// Draws what Properties shows under its heading, `shown`, from `y` in the panel `r`: the sources
+/// of the result selected ([`sources`]), then the checks the result could not evaluate
+/// ([`unresolved`]), which show with no result selected too.
+pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown) {
+    let below = match shown {
+        Shown::Result { tab, key, pages, inspection } => sources(shell, ui, p, r, y, *tab, key, *pages, inspection),
+        Shown::Nothing => y,
+    };
+    unresolved(shell, ui, p, r, below);
+}
+
 /// Draws the sources of the result `key` on the tab `tab`, listed to the end of its `pages`th page
 /// as `inspection` holds them, from `y` in the panel `r`: the section with their count, then each
-/// source, then Show more while a page follows, which lists it too.
+/// source, then Show more while a page follows, which lists it too. Gives where the next section
+/// goes.
 #[allow(clippy::too_many_arguments, reason = "the list is drawn at its place for its tab, result and pages")]
-pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, tab: Uuid, key: &Key, pages: usize, inspection: &Inspection) {
+fn sources(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, tab: Uuid, key: &Key, pages: usize, inspection: &Inspection) -> f32 {
     let sources = &inspection.sources;
     let title = fmt(&tr("Sources · {n}"), &[("n", &sources.total.to_string())]);
     let top = section(shell, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
@@ -119,12 +135,55 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     let list = Rect::from_min_max(pos2(r.left() + PAD, top), pos2(r.right() - PAD, below));
     widgets::record_visible(ui, &mut shell.registry, LIST, "panel", list);
     let more = pos2(r.left() + PAD, below + 24.0);
-    if sources.more && button(shell, ui, p, &format!("{LIST}.more"), more, &tr("Show more"), Look::Secondary, true, None).1.clicked() {
-        shell.panels.sources = Some((tab, key.clone(), pages + 1));
+    let mut next = below + 24.0;
+    if sources.more {
+        let (area, resp) = button(shell, ui, p, &format!("{LIST}.more"), more, &tr("Show more"), Look::Secondary, true, None);
+        if resp.clicked() {
+            shell.panels.sources = Some((tab, key.clone(), pages + 1));
+        }
+        next = area.bottom() + 24.0;
     }
     if let Some(source) = opened {
         crate::effective_open::open(shell, source);
     }
+    next
+}
+
+/// Draws, from `y` in the panel `r`, the checks the result the active tab published could not
+/// evaluate, while it is not fully verified (FigCraft E2, design "Validation state and edit
+/// contract"): the section with how many there are, then each as the notation words it, whole, and
+/// how many more past those it words. A screen reader reads the list as one, named by its section.
+/// Nothing for a result verified as far as its checks go, or one with known violations, which the
+/// band says.
+fn unresolved(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) {
+    let Some(tab) = shell.canvas.active else { return };
+    let Some(Showing::Effective { reading: Standing::Published { verification, .. }, .. }) = shell.canvas.effective.get(&tab).map(|v| &v.showing)
+    else {
+        return;
+    };
+    let Verification { checks: Checks::NotFullyVerified { unresolved: n }, unresolved: said, .. } = verification else { return };
+    let (n, said) = (*n, said.clone());
+    let title = fmt(&tr("Unresolved checks · {n}"), &[("n", &n.to_string())]);
+    let top = section(shell, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
+    let more = n.saturating_sub(u64::try_from(said.len()).unwrap_or(u64::MAX));
+    let more = (more > 0).then(|| fmt(&tr("… and {n} more"), &[("n", &more.to_string())]));
+    let paint = ui.painter();
+    let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
+    let mut below = top;
+    for (i, line) in said.iter().chain(&more).enumerate() {
+        let g = ux::galley_rows(paint, line, types::SMALL, p.text, Some(width), usize::MAX);
+        let at = pos2(left, below + if i == 0 { 0.0 } else { 8.0 });
+        below = at.y + g.size().y;
+        paint.galley(at, g, p.text.into());
+    }
+    let area = Rect::from_min_max(pos2(left, top), pos2(left + width, below));
+    widgets::record_visible(ui, &mut shell.registry, UNRESOLVED, "panel", area);
+    let list = ui.interact(area, widgets::egui_id(UNRESOLVED), Sense::hover());
+    ui.ctx().accesskit_node_builder(list.id, |node| {
+        node.set_role(egui::accesskit::Role::List);
+        node.set_label(title);
+        node.set_description(said.iter().chain(&more).map(String::as_str).collect::<Vec<_>>().join("\n"));
+    });
 }
 
 /// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many

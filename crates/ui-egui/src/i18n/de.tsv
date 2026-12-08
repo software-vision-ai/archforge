@@ -615,6 +615,7 @@ str		Arrange diagram	Diagramm anordnen
 str		Effective contents	Effektiver Inhalt
 str		Show the whole package's effective contents, read only	Den effektiven Inhalt des ganzen Pakets anzeigen, schreibgeschützt
 str		Back to the authored diagram	Zurück zum erstellten Diagramm
+str		{diagram} · Effective	{diagram} · Effektiv
 str		Effective contents · Whole package · Read only	Effektiver Inhalt · Ganzes Paket · Schreibgeschützt
 str		Includes available elements not placed on {diagram}	Enthält verfügbare Elemente, die nicht auf {diagram} platziert sind
 str		Version of {date} · Read only · Sources stay in this version.	Version vom {date} · Schreibgeschützt · Die Quellen bleiben in dieser Version.
@@ -648,10 +649,14 @@ str		Sources · {n}	Quellen · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Bearbeitbare Quelle öffnen
 str		Open read-only source	Schreibgeschützte Quelle öffnen
+str		Unresolved checks · {n}	Unaufgelöste Prüfungen · {n}
 str		Return to Effective contents · {diagram}	Zurück zum effektiven Inhalt · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	Die erstellte Quelle wird bearbeitet. {diagram} bleibt im effektiven Inhalt geöffnet.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version vom {date} · Schreibgeschützt · {diagram} bleibt im effektiven Inhalt geöffnet.
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	Eine frühere Version · Schreibgeschützt · {diagram} bleibt im effektiven Inhalt geöffnet.
+str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	Änderungen hier aktualisieren das erstellte Modell. Kehren Sie zu {diagram} zurück, um den aktualisierten effektiven Inhalt zu prüfen.
+str		{kind} · Version of {date} · Read only	{kind} · Version vom {date} · Schreibgeschützt
+str		{kind} · An earlier version · Read only	{kind} · Eine frühere Version · Schreibgeschützt
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Quelldiagramm wählen
 str		No suitable diagram is already open.	Kein passendes Diagramm ist bereits geöffnet.

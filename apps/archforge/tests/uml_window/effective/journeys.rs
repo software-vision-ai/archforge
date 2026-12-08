@@ -678,8 +678,9 @@ fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
 /// on its card and under each source in Properties, where each source names its own owner. Sales
 /// merging Shared, whose Orders each hold `positive`, draws one `positive` on Order's card under
 /// Sales's Order, the result's owner; Properties lists it under Sales's Order as Sales's and under
-/// Shared's Order as Shared's, never Sales's. An agent reads the same member and its sources with
-/// `::`.
+/// Shared's Order as Shared's, never Sales's. The two `positive`s are one check that could not be
+/// evaluated, which Properties lists as the Problems section words it, with `::`; nothing else in
+/// the window joins a path by `::`. An agent reads the same member and its sources with `::`.
 #[test]
 fn a_constraints_row_joins_its_path_as_the_window_does_and_each_source_names_its_own_owner() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -707,7 +708,9 @@ fn a_constraints_row_joins_its_path_as_the_window_does_and_each_source_names_its
         let (local, merged) =
             ([&in_sales[..], "placedAt : Date", "total() : Money", &row(&in_sales)], [&in_shared[..], "id : Integer", &row(&in_shared)]);
         assert!(painted_in_turn(&h, &local) && painted_in_turn(&h, &merged), "{theme:?}: each under its own path: {:?}", painted(&h));
-        assert!(!painted(&h).iter().any(|t| t.contains("::")), "{theme:?}: no path joined by `::` in the window: {:?}", painted(&h));
+        let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
+        let elsewhere: Vec<String> = painted(&h).into_iter().filter(|t| !verification.unresolved.contains(t)).collect();
+        assert!(!elsewhere.iter().any(|t| t.contains("::")), "{theme:?}: no path joined by `::` but the unresolved check's: {elsewhere:?}");
 
         let asked = call(&mut h, "uml.package.effective.request", json!({ "package": sales.to_string() }));
         let ready = settled(&mut h, &asked["request"]);

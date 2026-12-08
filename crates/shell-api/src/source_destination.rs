@@ -71,6 +71,9 @@ pub struct Choice {
     /// Whether a diagram offered since the choice opened no longer shows the source, and so is
     /// offered no more.
     pub dropped: bool,
+    /// Whether the scene has moved its selected card out from under the chooser, which it does
+    /// once, as this choice first shows (FigCraft E12).
+    pub room: bool,
 }
 
 /// Where a source action taken on `origin` goes, from what is read as it is taken: the tabs open,

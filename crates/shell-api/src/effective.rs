@@ -317,14 +317,18 @@ pub enum Drawing {
 }
 
 /// How far a published result is verified (Decision 6, "Validation state and edit contract"): what
-/// its rule checks found, and the first of what it leaves unsettled, each in the notation's words
-/// in the language shown (a type no rule gives, with what each source gives), with how many there
-/// are in all. Part of the result it is published with, so a newer request updating or failed
-/// never shows it as current.
+/// its rule checks found, with the first of the checks it could not evaluate, and the first of what
+/// it leaves unsettled, each in the notation's words in the language shown (a type no rule gives,
+/// with what each source gives), with how many there are in all. Part of the result it is
+/// published with, so a newer request updating or failed never shows it as current.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verification {
     /// What the rule checks found.
     pub checks: Checks,
+    /// The first of the checks counted by [`Checks::NotFullyVerified`], at most
+    /// [`Verification::CHECKS`], as the notation words its findings elsewhere; Properties lists them
+    /// (FigCraft E2). None while the checks found anything else.
+    pub unresolved: Vec<String>,
     /// The first of what the result leaves unsettled, at most [`Verification::LISTED`].
     pub unsettled: Vec<String>,
     /// How many things it leaves unsettled in all.
@@ -334,6 +338,8 @@ pub struct Verification {
 impl Verification {
     /// The most of what a result leaves unsettled that a reading says; the band says how many more.
     pub const LISTED: usize = 3;
+    /// The most of its unresolved checks that a reading words; Properties says how many more.
+    pub const CHECKS: usize = 100;
 }
 
 /// What a result's rule checks found. Known violations dominate unresolved checks: a result with
@@ -559,7 +565,7 @@ mod tests {
     fn a_result_is_selected_only_in_a_scene_published() {
         let key = Key::new(Arc::new(7_u32));
         let scene: Arc<dyn Arranged> = Arc::new(Bare);
-        let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
+        let verification = Verification { checks: Checks::NoViolations, unresolved: Vec::new(), unsettled: Vec::new(), unsettled_total: 0 };
         let published = |drawing| Standing::Published { drawing, verification: verification.clone(), selected: Some(key.clone()) };
         let limit = Drawing::CanvasLimit { counts: None, counted: "cards in one view".into(), cap: 5000 };
         assert_eq!(published(Drawing::Empty).selected(), None, "empty");
