@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Uuid};
+use archforge_uml::effective::Path;
+use archforge_uml::findings::Site;
 use egui::{Rect, pos2, vec2};
 use serde_json::{Value as Json, json};
 
@@ -48,13 +50,13 @@ pub struct Validation {
 }
 
 /// One finding as `uml.package-merge.findings` lists it: its rule, its status, the source it
-/// concerns first and the display paths of its sources.
+/// concerns first and where its sources read, name by name ([`sites`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub rule: String,
     pub status: String,
     pub first: Option<Uuid>,
-    pub paths: Vec<String>,
+    pub paths: Vec<Site>,
 }
 
 /// The merge `o`'s panel at `y`: its two packages, Change kind, its validation, a refused read and
@@ -76,7 +78,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     let read = validation(cx, id, receiving_id);
     y = status(cx, ui, p, (r.left() + PAD, width), y, &read);
     let found: Vec<(Option<Uuid>, String)> = match &*read {
-        Ok(v) => v.findings.iter().map(|f| (f.first, crate::uml_findings::merge_said(&f.rule, &f.status, &paths(f)))).collect(),
+        Ok(v) => v.findings.iter().map(|f| (f.first, crate::uml_findings::merge_said(&f.rule, &f.status, &f.paths))).collect(),
         Err(why) => {
             y = crate::uml_stereotypes::refusal(cx, ui, p, r.left() + PAD, y, width, why, &format!("{ID}.refusal"));
             unread(cx, o, id)
@@ -103,11 +105,6 @@ fn unread(cx: &Ctx, o: Obj, id: Uuid) -> Vec<(Option<Uuid>, String)> {
     let store = session.doc();
     let found = crate::uml_ui::findings_at(store, session.token());
     found.iter().filter(|f| f.names(id)).filter_map(|f| Some((f.subjects.first().copied(), crate::uml_findings::said(store, f, o)?))).collect()
-}
-
-/// The display paths of the finding `f`.
-fn paths(f: &Listed) -> Vec<&str> {
-    f.paths.iter().map(String::as_str).collect()
 }
 
 /// The validation of the merge `id`, received by the package `receiving`, kept for the state
@@ -166,8 +163,24 @@ pub(crate) fn pages(mut page: impl FnMut(Json) -> Result<Json, String>) -> Resul
 fn listed_of(f: &Json) -> Listed {
     let text = |key: &str| f[key].as_str().unwrap_or_default().to_string();
     let first = f["subjects"][0].as_str().and_then(Uuid::parse);
-    let paths = f["paths"].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_string).collect();
-    Listed { rule: text("rule"), status: text("status"), first, paths }
+    Listed { rule: text("rule"), status: text("status"), first, paths: sites(f) }
+}
+
+/// Where the sources of the finding `f` read, from its `path_names` as agents read it: each
+/// source's paths, an element's one or an import's or a merge's two ends, each a list of names, kept
+/// apart so the window joins them its own way.
+pub(crate) fn sites(f: &Json) -> Vec<Site> {
+    let path = |names: &Json| names.as_array().map(|names| names.iter().filter_map(Json::as_str).collect::<Path>());
+    let site = |paths: &Json| -> Option<Site> {
+        let mut paths = paths.as_array()?.iter().map(path).collect::<Option<Vec<Path>>>()?;
+        let last = paths.pop()?;
+        match paths.pop() {
+            None => Some(Site::Element(last)),
+            Some(first) if paths.is_empty() => Some(Site::Between([first, last])),
+            Some(_) => None,
+        }
+    };
+    f["path_names"].as_array().into_iter().flatten().filter_map(site).collect()
 }
 
 /// The merge's validation in the user's words, under its label at `y`, a warning mark before any

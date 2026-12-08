@@ -140,8 +140,9 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
         assert_eq!(generic.compartments, vec![vec![row("P".into(), false)]], "{name}: its path");
         assert_eq!(rendered.map.cards[at].card.sources.iter().map(|s| s.source).collect::<Vec<_>>(), [id(n)], "{name}");
     }
-    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.to_vec())).collect();
-    let about = |n: u8| ("unsupportedRendering", FindingStatus::Diagnostic, vec![id(n)], vec!["P".into()]);
+    let found: Vec<_> =
+        rendered.findings.iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(ToString::to_string).collect())).collect();
+    let about = |n: u8| ("unsupportedRendering", FindingStatus::Diagnostic, vec![id(n)], vec!["P".to_string()]);
     assert_eq!(found, [about(10), about(12)]);
     assert!(rendered.lines.is_empty() && rendered.map.lines.is_empty(), "a relationship with an end outside is not drawn");
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
@@ -169,8 +170,8 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     let (at, a) = card(&rendered, &[20]);
     assert_eq!(a.compartments, vec![vec![], vec![], vec![row("Reception · ping · R › P › A".into(), false)]]);
     assert_eq!(rendered.map.cards[at].rows[2][0].key.local.sources(), [id(21)], "the generic row is mapped to the reception");
-    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec(), f.paths.to_vec())).collect();
-    let about = |n: u8, path: &str| ("unsupportedRendering", vec![id(n)], vec![path.into()]);
+    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec(), f.paths.iter().map(ToString::to_string).collect())).collect();
+    let about = |n: u8, path: &str| ("unsupportedRendering", vec![id(n)], vec![path.to_string()]);
     assert_eq!(found, [about(10, "R::P"), about(21, "R::P::A")]);
 }
 

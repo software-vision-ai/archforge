@@ -332,7 +332,7 @@ impl Renderer<'_> {
     fn unsupported(&self, built: &mut Built<'_, '_, '_>, key: &LocalKey, path: &Path, out: &mut Rendered) -> Result<(), Stopped> {
         // Its subjects and its path are copied only once the canvas has room for both.
         built.room(sum(&[size_of_val(key.sources()), path.bytes()]))?;
-        let (subjects, paths) = (key.sources().into(), Box::new([path.to_string().into()]));
+        let (subjects, paths) = (key.sources().into(), Box::new([path.clone().into()]));
         let inspected = self.result.header.context.inspected.clone();
         let finding = Finding { rule: UNSUPPORTED_RENDERING, status: FindingStatus::Diagnostic, subjects, paths, inspected };
         built.finding(&finding)?;

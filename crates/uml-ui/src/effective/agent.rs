@@ -342,12 +342,16 @@ fn failed(failure: &Failure) -> (Option<Reason>, String) {
             (None, format!("the merges in the model copied for the request name an element {id} it does not hold"))
         }
         Failure::Resolve(ResolveError::DanglingType(found)) => {
-            let first = found.first().and_then(|f| f.paths.first()).map_or("", |path| &**path);
+            let first = found.first().and_then(|f| f.paths.first()).map(ToString::to_string).unwrap_or_default();
             let said = format!(
                 "{} typed elements of the model copied for the request refer to a type it does not hold, the first {first} (merge.integrity.dangling-type), so it has no effective contents; give each a type that exists, or none",
                 found.len()
             );
-            let violations = found.iter().take(InvalidStoredModel::KEPT).map(|f| MergeViolation { rule: f.rule, route: f.paths.clone(), omitted: 0 });
+            let violations = found.iter().take(InvalidStoredModel::KEPT).map(|f| MergeViolation {
+                rule: f.rule,
+                route: f.paths.iter().map(|p| p.to_string().into()).collect(),
+                omitted: 0,
+            });
             (Some(Reason::InvalidStoredModel(Box::new(InvalidStoredModel { violations: violations.collect(), total: found.len() }))), said)
         }
         Failure::DeadlineExceeded => (

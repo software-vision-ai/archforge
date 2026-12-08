@@ -29,7 +29,7 @@ use archforge_mof::{ClassId, Obj, PropId, Store, Uuid, Value};
 
 use crate::defaults::path_of;
 use crate::effective::Inspected;
-use crate::findings::{Finding, FindingStatus};
+use crate::findings::{Finding, FindingStatus, Site};
 use crate::imports::{Excluded, Members, Unresolved, members};
 use crate::limits::{Budget, Stopped};
 use crate::{ELEMENT_IMPORT, PACKAGE, PACKAGE_IMPORT, VisibilityKind, element_import, namespace, package, package_import, packageable_element};
@@ -116,7 +116,7 @@ pub(crate) fn of_members(store: &Store, at: &Inspected, ns: Obj, found: &Members
     let mut out = Vec::new();
     for (rule, status, objs) in excluded.chain(unsettled) {
         let Some(made) = finding(store, at, rule, status, &objs) else { continue };
-        let names = made.paths.iter().flat_map(|p| p.split(" → ")).map(|p| p.split("::").count()).fold(1usize, usize::saturating_add);
+        let names = made.paths.iter().map(Site::names).fold(1usize, usize::saturating_add);
         budget.tick(u64::try_from(names).unwrap_or(u64::MAX))?;
         out.push(made);
     }
@@ -127,7 +127,7 @@ pub(crate) fn of_members(store: &Store, at: &Inspected, ns: Obj, found: &Members
 /// in that order; none when one of them has no UUID.
 fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingStatus, objs: &[Obj]) -> Option<Finding> {
     let subjects = objs.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<[Uuid]>>>()?;
-    let paths = objs.iter().map(|o| path(store, *o).into_boxed_str()).collect();
+    let paths = objs.iter().map(|o| path(store, *o)).collect();
     Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
 }
 
@@ -181,12 +181,12 @@ fn public_or_private(store: &Store, o: Obj, prop: PropId) -> bool {
     store.get(o, prop).is_ok_and(|v| allowed.contains(&v))
 }
 
-/// The display path of `o`: an import's runs from its namespace's path to its target's, as its
-/// line does, `Model::Sales → Model::Shared`; anything else's is [`path_of`]'s.
-fn path(store: &Store, o: Obj) -> String {
+/// Where `o` reads: an import between its namespace's path and its target's, as its line runs,
+/// `Model::Sales → Model::Shared`; anything else at [`path_of`]'s.
+fn path(store: &Store, o: Obj) -> Site {
     let kind = store.class_of(o).ok().and_then(|c| IMPORT_KINDS.iter().find(|k| k.class == c));
     match kind.map(|k| ends(store, o, k)) {
-        Some((Some(holder), Some(target))) => format!("{} → {}", path_of(store, holder), path_of(store, target)),
-        _ => path_of(store, o),
+        Some((Some(holder), Some(target))) => Site::Between([path_of(store, holder), path_of(store, target)]),
+        _ => path_of(store, o).into(),
     }
 }
