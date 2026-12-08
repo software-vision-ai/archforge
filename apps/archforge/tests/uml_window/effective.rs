@@ -2359,37 +2359,40 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
     }
 }
 
-/// 399-D: while the tab updates nothing is selected, so Properties shows nothing of the result
-/// selected before: Order's sources give way to how to see a result's sources, with nothing to
-/// edit. Once the next result is published, a click lists them again.
+/// 399-D, in light and dark (design E4): while the tab updates over its last scene, dimmed, nothing
+/// is selected, so Properties shows nothing of the result selected before: Order's sources give way
+/// to how to see a result's sources, with nothing to edit. Once the next result is published, a
+/// click lists them again.
 #[test]
 fn properties_shows_no_result_while_the_tab_updates() {
-    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
-    inspecting(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "Order's sources");
-    // From here UML's own resolver, held until told to answer.
-    let held = Arc::new(AtomicU8::new(1));
-    let told = Arc::clone(&held);
-    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
-        let started = std::time::Instant::now();
-        while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
-            std::thread::yield_now();
-        }
-        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
-    });
-    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
-    h.run();
-    assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "updating over the last scene, {:?}", reading(&h));
-    let hint = "Select a result to see its sources.".to_string();
-    assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "the hint, nothing to edit");
-    assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "no sources: {:?}", painted(&h));
-    assert!(!ids(&h).contains(&SOURCES.to_string()), "no list of them");
-    held.store(0, Ordering::SeqCst);
-    answered(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "listed again");
-    assert!(ids(&h).contains(&SOURCES.to_string()), "under their list");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "{theme:?}: Order's sources");
+        // From here UML's own resolver, held until told to answer.
+        let held = Arc::new(AtomicU8::new(1));
+        let told = Arc::clone(&held);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+        });
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let hint = "Select a result to see its sources.".to_string();
+        assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the hint, nothing to edit");
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "{theme:?}: no sources: {:?}", painted(&h));
+        assert!(!ids(&h).contains(&SOURCES.to_string()), "{theme:?}: no list of them");
+        held.store(0, Ordering::SeqCst);
+        answered(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: listed again");
+        assert!(ids(&h).contains(&SOURCES.to_string()), "{theme:?}: under their list");
+    }
 }
 
 /// 399-D: over repaints with nothing changed, Properties keeps what it read of the result it lists
