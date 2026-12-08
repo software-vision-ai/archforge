@@ -426,9 +426,9 @@ fn undecided(open: &[Unresolved]) -> String {
 }
 
 /// What asking again after `failure` can do: a limit reached is reached again unchanged, and so is
-/// a model the resolver refuses, saying which when the import cycles leave no stable answer, or a
-/// model invalid as stored, saying what it breaks; time run out, a cancel, another revision shown
-/// or work that could not run may finish when asked again.
+/// a model the resolver refuses, saying which when the import cycles leave no stable answer, a
+/// model invalid as stored, saying what it breaks, or a model whose copy did not build; time run
+/// out, a cancel, another revision shown or work that could not run may finish when asked again.
 fn failed(failure: &Failure) -> Failed {
     match failure {
         Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
@@ -440,6 +440,7 @@ fn failed(failure: &Failure) -> Failed {
         | Failure::Cancelled
         | Failure::Expired
         | Failure::Unavailable(_) => Failed::Transient,
+        Failure::Unbuildable(_) => Failed::Unbuildable,
         Failure::InvalidStoredModel(why) => Failed::InvalidModel { found: crate::uml_said::found(why.violations.iter()) },
         Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(open)) => Failed::Undecided { said: undecided(open) },
         Failure::Resolve(_) => Failed::Unresolvable,
