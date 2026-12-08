@@ -8,7 +8,9 @@
 //!
 //! The geometry is the design's at 1600 px: the activity rail 52 wide, the explorer 368, the tab
 //! strip 36 tall, the right rail 40, the panel 280, the status bar 40. In a narrower window the
-//! panel, then the explorer, give way so the centre keeps at least `CENTRE_MIN`.
+//! explorer, then the panel, narrow to their least widths, so at E9's 1024 Models and Properties
+//! both show; narrower still the panel, then the explorer, give way. The centre keeps at least
+//! `CENTRE_MIN` throughout.
 
 use egui::{Rect, Sense, Vec2, pos2, vec2};
 
@@ -27,7 +29,7 @@ pub(crate) const EXPLORER_DEFAULT: f32 = 368.0;
 pub(crate) const PANEL_DEFAULT: f32 = 280.0;
 const EXPLORER_RANGE: (f32, f32) = (240.0, 560.0);
 const PANEL_RANGE: (f32, f32) = (240.0, 480.0);
-/// The least width the centre keeps before the panel, then the explorer, are hidden.
+/// The least width the centre keeps as the explorer and the panel narrow, then give way.
 const CENTRE_MIN: f32 = 320.0;
 /// A divider's hit area, centred on the column edge.
 const DIVIDER: f32 = 12.0;
@@ -81,12 +83,17 @@ fn columns(body: Rect, explorer: Option<f32>, panel: Option<f32>) -> Columns {
     let explorer_w = explorer.map(|w| finite(w, EXPLORER_DEFAULT).clamp(EXPLORER_RANGE.0, EXPLORER_RANGE.1));
     let panel_w = panel.map(|w| finite(w, PANEL_DEFAULT).clamp(PANEL_RANGE.0, PANEL_RANGE.1));
     let mut cols = Columns { explorer: None, centre: Rect::NOTHING, panel: None, rail: Rect::NOTHING };
-    // What fits beside a centre of the least width; the panel gives way first, then the explorer.
-    let fits = |w: f32| right - left - RAIL - w >= CENTRE_MIN;
+    // The width beside a centre of the least width. The columns narrow to their least widths
+    // before either gives way, the explorer first, so Properties keeps its width beside Models
+    // longest (AR-879); then the panel gives way, then the explorer.
+    let spare = right - left - RAIL - CENTRE_MIN;
     let (show_explorer, show_panel) = match (explorer_w, panel_w) {
-        (Some(e), Some(p)) if fits(e + p) => (Some(e), Some(p)),
-        (Some(e), _) if fits(e) => (Some(e), None),
-        (None, Some(p)) if fits(p) => (None, Some(p)),
+        (Some(e), Some(p)) if spare >= EXPLORER_RANGE.0 + PANEL_RANGE.0 => {
+            let p = p.min(spare - EXPLORER_RANGE.0);
+            (Some(e.min(spare - p)), Some(p))
+        }
+        (Some(e), _) if spare >= EXPLORER_RANGE.0 => (Some(e.min(spare)), None),
+        (None, Some(p)) if spare >= PANEL_RANGE.0 => (None, Some(p.min(spare))),
         _ => (None, None),
     };
     if let Some(w) = show_explorer {
@@ -147,14 +154,14 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         }
         if let Some(r) = cols.explorer {
             explorer(shell, ui, &p, r);
-            resize(shell, ui, &p, r.right(), body, "workspace.explorer.resize", true);
+            resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
         }
         centre(shell, ui, &p, cols.centre);
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
-            resize(shell, ui, &p, r.left(), body, "workspace.panel.resize", false);
+            resize(shell, ui, &p, r, body, "workspace.panel.resize", false);
         }
         right_rail(shell, ui, &p, cols.rail);
         status_bar(shell, ui, &p, status);
@@ -372,25 +379,29 @@ fn explorer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// A column divider: dragging it changes the column's width within its range. A screen reader
-/// names it by the column it resizes, "Resize Models" or "Resize Properties".
-fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, body: Rect, id: &str, explorer: bool) {
+/// The divider of the column drawn in `column`, the explorer's or the panel's: dragging it changes
+/// the column's width within its range, from the width it shows, which a narrow window may have
+/// narrowed. A drag that widens it never narrows the width kept, so one the window still holds
+/// narrower comes back wider when there is room. A screen reader names it by the column it
+/// resizes, "Resize Models" or "Resize Properties".
+fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rect, id: &str, explorer: bool) {
+    let x = if explorer { column.right() } else { column.left() };
     let hit = Rect::from_min_max(pos2(x - DIVIDER / 2.0, body.top()), pos2(x + DIVIDER / 2.0, body.bottom()));
     widgets::record_visible(ui, &mut shell.registry, id, "divider", hit);
-    let column = if explorer {
+    let title = if explorer {
         EXPLORERS.iter().find(|(_, which, _, _)| *which == shell.state.explorer).map(|(_, _, _, title)| *title)
     } else {
         PANELS.iter().find(|(_, which, _, _)| *which == shell.state.panel).map(|(_, _, _, title)| *title)
     };
-    let name = crate::i18n::fmt(&tr("Resize {name}"), &[("name", &column.map(tr).unwrap_or_default())]);
+    let name = crate::i18n::fmt(&tr("Resize {name}"), &[("name", &title.map(tr).unwrap_or_default())]);
     let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal).accessible_name(name);
-    if resp.dragged() {
-        let dx = resp.drag_delta().x;
-        if explorer {
-            shell.state.explorer_width = (shell.state.explorer_width + dx).clamp(EXPLORER_RANGE.0, EXPLORER_RANGE.1);
-        } else {
-            shell.state.panel_width = (shell.state.panel_width - dx).clamp(PANEL_RANGE.0, PANEL_RANGE.1);
-        }
+    let dx = resp.drag_delta().x;
+    if resp.dragged() && dx != 0.0 {
+        let (kept, range, wider) =
+            if explorer { (&mut shell.state.explorer_width, EXPLORER_RANGE, dx) } else { (&mut shell.state.panel_width, PANEL_RANGE, -dx) };
+        let shown = column.width();
+        let asked = (shown + wider).clamp(range.0, range.1);
+        *kept = if asked > shown { kept.max(asked) } else { asked };
     }
     if resp.hovered() || resp.dragged() {
         ui.painter().rect_filled(Rect::from_min_max(pos2(x - 1.0, body.top()), pos2(x + 1.0, body.bottom())), 0.0, p.focus);
@@ -644,7 +655,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_columns_give_way_from_the_right_as_the_window_narrows() {
+    fn the_columns_narrow_then_give_way_from_the_right_as_the_window_narrows() {
         let body = |w: f32| Rect::from_min_size(egui::Pos2::ZERO, vec2(w, 1000.0));
         let wide = columns(body(1600.0), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
         assert!(wide.explorer.is_some() && wide.panel.is_some());
@@ -653,8 +664,25 @@ mod tests {
         assert_eq!(wide.rail.left(), wide.centre.right());
         assert_eq!(wide.panel.map(|r| r.left()), Some(wide.rail.right()));
         assert_eq!(wide.panel.map(|r| r.right()), Some(1600.0));
-        let medium = columns(body(900.0), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
-        assert!(medium.explorer.is_some() && medium.panel.is_none());
+        // Narrower, the explorer narrows first, so the panel keeps its width beside it, and the
+        // centre keeps its least width: at 1024, E9's window, Models and Properties both show.
+        let squeezed = columns(body(1024.0), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
+        let width = |r: Option<Rect>| r.map(|r| r.width());
+        assert_eq!(
+            (width(squeezed.explorer), width(squeezed.panel)),
+            (Some(1024.0 - ACTIVITY - RAIL - CENTRE_MIN - PANEL_DEFAULT), Some(PANEL_DEFAULT))
+        );
+        assert_eq!(squeezed.centre.width(), CENTRE_MIN);
+        // Then the panel narrows too, down to its least width beside the explorer's.
+        let least = ACTIVITY + EXPLORER_RANGE.0 + CENTRE_MIN + RAIL + PANEL_RANGE.0;
+        let medium = columns(body(least), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
+        assert_eq!((width(medium.explorer), width(medium.panel)), (Some(EXPLORER_RANGE.0), Some(PANEL_RANGE.0)));
+        assert_eq!(medium.centre.width(), CENTRE_MIN);
+        // Narrower still, the panel gives way, and the explorer alone narrows to what is left.
+        let explorer_alone = columns(body(least - 1.0), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
+        assert_eq!((width(explorer_alone.explorer), width(explorer_alone.panel)), (Some(EXPLORER_DEFAULT), None));
+        let explorer_narrowed = columns(body(ACTIVITY + 300.0 + CENTRE_MIN + RAIL), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
+        assert_eq!(width(explorer_narrowed.explorer), Some(300.0));
         let narrow = columns(body(500.0), Some(EXPLORER_DEFAULT), Some(PANEL_DEFAULT));
         assert!(narrow.explorer.is_none() && narrow.panel.is_none());
         assert_eq!(narrow.centre.width(), 500.0 - ACTIVITY - RAIL);
@@ -668,6 +696,8 @@ mod tests {
         assert_eq!(folded.centre.width(), 1600.0 - ACTIVITY - PANEL_DEFAULT - RAIL);
         let panel_alone = columns(body(900.0), None, Some(PANEL_DEFAULT));
         assert!(panel_alone.panel.is_some());
+        let panel_narrowed = columns(body(ACTIVITY + CENTRE_MIN + RAIL + 250.0), None, Some(PANEL_DEFAULT));
+        assert_eq!(width(panel_narrowed.panel), Some(250.0));
         let none = columns(body(1600.0), None, None);
         assert_eq!(none.centre.width(), 1600.0 - ACTIVITY - RAIL);
     }
