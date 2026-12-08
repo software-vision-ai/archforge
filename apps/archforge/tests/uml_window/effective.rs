@@ -4149,6 +4149,38 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
     }
 }
 
+/// AR-893, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away and
+/// Properties shown as E9 has them, the whole package's cards wrap into rows as wide as the canvas
+/// lets them and are fitted at 100 % or more: Order and Invoice side by side, Money under them,
+/// every card's name painted whole in view, under the band and above the toolbar. At 1440 × 900
+/// they keep the one row they were arranged in, at 100 %.
+#[test]
+fn at_1024_by_768_the_cards_wrap_into_rows_at_a_readable_zoom() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (size, wrapped) in [(egui::vec2(1024.0, 768.0), true), (egui::vec2(1440.0, 900.0), false)] {
+            let (mut h, _) = whole_package(theme);
+            sized(&mut h, size, true);
+            inspecting(&mut h);
+            assert!(view(&h).1 >= 1.0, "{size:?} {theme:?}: fitted at {}", view(&h).1);
+            let canvas = rect_of(&h, "workspace.canvas");
+            let band = rect_of(&h, STATUS).union(rect_of(&h, SCOPE)).bottom();
+            let foot = rect_of(&h, "workspace.tools.select").top();
+            let texts = text_boxes(&h);
+            let [order, invoice, money] = ["Order", "Invoice", "Money"].map(|name| *boxed(&texts, name));
+            for (name, at) in [("Order", order), ("Invoice", invoice), ("Money", money)] {
+                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {name} in view: {at:?} {canvas:?}");
+                assert!(at.top() > band && at.bottom() < foot, "{size:?} {theme:?}: {name} between the band and the toolbar: {at:?}");
+            }
+            assert!((order.top() - invoice.top()).abs() < 0.5 && order.right() < invoice.left(), "{size:?} {theme:?}: Order, then Invoice");
+            if wrapped {
+                assert!(money.top() > order.bottom() && money.left() < invoice.left(), "{size:?} {theme:?}: Money on the next row");
+            } else {
+                assert!((money.top() - order.top()).abs() < 0.5 && invoice.right() < money.left(), "{size:?} {theme:?}: one row");
+            }
+        }
+    }
+}
+
 /// 399-L, in light and dark: the keyboard's way through Effective contents, each stop named. Tab
 /// goes from the tab's header to the toggle, then to the band, named by what it shows and over
 /// which path, then to each result in the scene in turn, never to the canvas itself, then on
