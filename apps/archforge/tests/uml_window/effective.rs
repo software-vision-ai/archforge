@@ -3241,7 +3241,9 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
 /// AR-892, in light and dark, at 1440 × 900 and at 1024 × 768: a scene fitted as tall as the canvas
 /// lets it, Sales's Order holding thirty more attributes, moves down from under the Leave offer
 /// and shrinks as far as it must to stay above the toolbar. Every card stays in view, and no card
-/// or what it says lies under the offer or reaches the toolbar.
+/// or what it says lies under the offer or reaches the toolbar. At 1024 × 768 opening the source
+/// unfolds Models beside Properties, so the canvas narrows under a band that wraps taller, over the
+/// scene's top.
 #[test]
 fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
     for (size, folded) in [(egui::vec2(1440.0, 900.0), false), (egui::vec2(1024.0, 768.0), true)] {
@@ -3259,6 +3261,9 @@ fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
             open_source(&mut h, order);
             h.run();
             assert_eq!(kind_of(&h, LEAVE), "button", "{size:?} {theme:?}: Leave Effective contents offered");
+            let found = ids(&h);
+            assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{size:?} {theme:?}: Models shows");
+            assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{size:?} {theme:?}: Properties shows beside it");
             let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
             let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
             for card in scene(&h).0.cards() {
