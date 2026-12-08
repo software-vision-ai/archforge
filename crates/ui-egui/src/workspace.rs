@@ -154,14 +154,14 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         }
         if let Some(r) = cols.explorer {
             explorer(shell, ui, &p, r);
-            resize(shell, ui, &p, r.right(), body, "workspace.explorer.resize", true);
+            resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
         }
         centre(shell, ui, &p, cols.centre);
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
-            resize(shell, ui, &p, r.left(), body, "workspace.panel.resize", false);
+            resize(shell, ui, &p, r, body, "workspace.panel.resize", false);
         }
         right_rail(shell, ui, &p, cols.rail);
         status_bar(shell, ui, &p, status);
@@ -379,18 +379,22 @@ fn explorer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// A column divider: dragging it changes the column's width within its range.
-fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, body: Rect, id: &str, explorer: bool) {
+/// The divider of the column drawn in `column`, the explorer's or the panel's: dragging it changes
+/// the column's width within its range, from the width it shows, which a narrow window may have
+/// narrowed. A drag that widens it never narrows the width kept, so one the window still holds
+/// narrower comes back wider when there is room.
+fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rect, id: &str, explorer: bool) {
+    let x = if explorer { column.right() } else { column.left() };
     let hit = Rect::from_min_max(pos2(x - DIVIDER / 2.0, body.top()), pos2(x + DIVIDER / 2.0, body.bottom()));
     widgets::record_visible(ui, &mut shell.registry, id, "divider", hit);
     let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    if resp.dragged() {
-        let dx = resp.drag_delta().x;
-        if explorer {
-            shell.state.explorer_width = (shell.state.explorer_width + dx).clamp(EXPLORER_RANGE.0, EXPLORER_RANGE.1);
-        } else {
-            shell.state.panel_width = (shell.state.panel_width - dx).clamp(PANEL_RANGE.0, PANEL_RANGE.1);
-        }
+    let dx = resp.drag_delta().x;
+    if resp.dragged() && dx != 0.0 {
+        let (kept, range, wider) =
+            if explorer { (&mut shell.state.explorer_width, EXPLORER_RANGE, dx) } else { (&mut shell.state.panel_width, PANEL_RANGE, -dx) };
+        let shown = column.width();
+        let asked = (shown + wider).clamp(range.0, range.1);
+        *kept = if asked > shown { kept.max(asked) } else { asked };
     }
     if resp.hovered() || resp.dragged() {
         ui.painter().rect_filled(Rect::from_min_max(pos2(x - 1.0, body.top()), pos2(x + 1.0, body.bottom())), 0.0, p.focus);
