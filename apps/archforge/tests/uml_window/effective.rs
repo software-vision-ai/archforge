@@ -2559,7 +2559,7 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
         let hint = "Select a result to see its sources.".to_string();
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: nothing selected");
         toggle(&mut h);
-        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: left with no result, the diagram's fields back");
+        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: left with none, its fields back");
         inspecting(&mut h);
         select(&mut h, &[sales_d]);
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the tab's diagram selected");
