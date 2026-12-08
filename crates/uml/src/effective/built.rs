@@ -133,7 +133,7 @@ pub(super) fn card_map_bytes(c: &CardMap) -> usize {
 }
 
 /// A line's bytes: itself, its keyword, its name, its ends' strings and its note.
-pub(super) fn line_bytes(NamedLine { line: l, name }: &NamedLine) -> usize {
+pub(super) fn line_bytes(NamedLine { line: l, name, .. }: &NamedLine) -> usize {
     let ends = l.ends.iter().map(|e| sum(&[optional(&e.text), optional(&e.role), strings(&e.qualifiers)]));
     let note = l.note.iter().flatten().map(|t| sum(&[size_of::<Text>(), text(t)]));
     ends.chain(note).fold(sum(&[size_of::<NamedLine>(), optional(&l.keyword), optional(name)]), usize::saturating_add)

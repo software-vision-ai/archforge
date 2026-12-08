@@ -82,11 +82,14 @@ pub struct Rendered {
 
 /// A drawn relationship's line, as the authored line of its source is described, its keywords and
 /// its ends' qualifiers among it, and the name it writes at its middle, which an authored line takes
-/// from its diagram's name label; none when it has none.
+/// from its diagram's name label; none when it has none. `kind` is the keyword its kind generates,
+/// first among its keywords: a package import's `«import»`, or `«access»` when private, and a
+/// merge's `«merge»`; none for a line of any other kind.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedLine {
     pub line: Line,
     pub name: Option<String>,
+    pub kind: Option<&'static str>,
 }
 
 /// Which compartment a member's row goes in, by its metatype.
@@ -248,9 +251,10 @@ impl<'a> Plan<'a> {
             match words {
                 Some((words, name)) => {
                     // Its keyword, roles and name, which no cut bounds, are paid for before they are copied.
+                    let kind = words.kind;
                     let line = words.written(|parts| built.text(parts))?;
                     let name = name.filter(|n| !n.is_empty()).map(|n| built.text(&[&n])).transpose()?;
-                    let line = NamedLine { line, name };
+                    let line = NamedLine { line, name, kind };
                     let shown = renderer.shown(built, &relationship.key, relationship.origins)?;
                     built.line(&line, &shown)?;
                     out.lines.push(line);
