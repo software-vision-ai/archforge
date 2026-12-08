@@ -513,8 +513,9 @@ fn two_orders_are_findings_and_a_private_import_passes_nothing_on() {
     // and for its status, a unit each.
     assert_eq!(budget.spent(), 30 + 2 * 8 + 2 * 2);
     assert_eq!(names(&sales.elements), ["Money", "Total"]);
-    let found: Vec<_> = sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(|p| &**p))).collect();
-    let diagnostic = |n, path| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path));
+    let found: Vec<_> =
+        sales.findings.iter().map(|f| (f.rule, f.status, f.subjects.get(1).copied(), f.paths.get(1).map(ToString::to_string))).collect();
+    let diagnostic = |n, path: &str| ("ns.members-distinguishable", FindingStatus::Diagnostic, Some(id(n)), Some(path.to_string()));
     assert_eq!(found, [diagnostic(10, "A::Order"), diagnostic(11, "B::Order")]);
     assert!(sales.findings.iter().all(|f| f.inspected == sales.header.context.inspected));
     let reports = of(&st, 2);

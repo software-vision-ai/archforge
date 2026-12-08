@@ -122,7 +122,7 @@ fn the_order_is_the_same_for_any_insertion_order() {
         rule: "merge.property.C1",
         status: FindingStatus::Violation,
         subjects: [id(subject)].into(),
-        paths: [path.into()].into(),
+        paths: [archforge_uml::findings::Site::Element(path.split("::").collect())].into(),
         inspected: context(1).inspected,
     };
     let mut r = result(context(1));

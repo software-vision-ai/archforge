@@ -12,7 +12,7 @@ use archforge_diagram::figure::{Card, Row, Text};
 use super::read::Reader;
 use super::render::{CardMap, NamedLine, Shown};
 use super::sum;
-use crate::findings::Finding;
+use crate::findings::{Finding, Site};
 use crate::limits::{LimitReached, Limits, Resource, Stopped};
 
 /// The bytes one more unit of work is spent for, past an item's own unit.
@@ -141,7 +141,7 @@ pub(super) fn line_bytes(NamedLine { line: l, name, .. }: &NamedLine) -> usize {
 
 /// A finding's bytes: itself, its subjects and its paths.
 pub(super) fn finding_bytes(f: &Finding) -> usize {
-    let paths = f.paths.iter().map(|p| p.len()).fold(size_of_val(&*f.paths), usize::saturating_add);
+    let paths = f.paths.iter().map(Site::bytes).fold(size_of_val(&*f.paths), usize::saturating_add);
     sum(&[size_of::<Finding>(), size_of_val(&*f.subjects), paths])
 }
 

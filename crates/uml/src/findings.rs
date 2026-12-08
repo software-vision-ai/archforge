@@ -5,13 +5,13 @@
 //! criterion 5): the source gives every contributor the one it collects at, so no contributor names
 //! another.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, fmt, sync::Arc};
 
 use archforge_engine::Revision;
 use archforge_mof::{Store, Uuid};
 use serde_json::{Value as Json, json};
 
-use crate::effective::Inspected;
+use crate::effective::{Inspected, Path};
 
 /// What a finding says of its rule: broken, not checkable (the app cannot evaluate it), or worth
 /// telling without being either.
@@ -33,15 +33,85 @@ impl FindingStatus {
     }
 }
 
+/// Where a finding names one of its sources, read from the snapshot: an element by its display
+/// path, or an import or a merge by the paths of the two packages it joins, as its line runs, from
+/// its namespace or receiving package to its target or merged one. Its names are kept apart, so
+/// each screen joins them its own way: agents by `::` ([`fmt::Display`]), the window by ` › `, and
+/// the two ends of a relationship by ` → ` in both ([`Self::joined`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Site {
+    Element(Path),
+    Between([Path; 2]),
+}
+
+/// What a site writes between the two ends of a relationship.
+const BETWEEN: &str = " → ";
+
+impl Site {
+    /// Its paths: the element's, or the two ends' in the order its line runs.
+    pub fn paths(&self) -> &[Path] {
+        match self {
+            Site::Element(path) => std::slice::from_ref(path),
+            Site::Between(ends) => ends,
+        }
+    }
+
+    /// Its paths, each with `sep` between each two of its names and ` → ` between the two ends of a
+    /// relationship, in pieces to be copied as one text: `::` as agents read it, the window's
+    /// ([`archforge_diagram::figure::PATH_SEP`]) where it shows it.
+    pub fn joined<'a>(&'a self, sep: &'a str) -> impl Iterator<Item = &'a str> {
+        let paths = self.paths().iter().enumerate();
+        paths.flat_map(move |(at, path)| std::iter::once(if at == 0 { "" } else { BETWEEN }).chain(path.joined(sep)))
+    }
+
+    /// How many names its paths hold together.
+    pub fn names(&self) -> usize {
+        self.paths().iter().map(|p| p.parts().len()).fold(0, usize::saturating_add)
+    }
+
+    /// The bytes it holds beyond itself, for an account: its paths' ([`Path::bytes`]).
+    pub fn bytes(&self) -> usize {
+        self.paths().iter().map(Path::bytes).fold(0, usize::saturating_add)
+    }
+}
+
+/// An element's site, at `path`.
+impl From<Path> for Site {
+    fn from(path: Path) -> Site {
+        Site::Element(path)
+    }
+}
+
+/// In the order of its text as agents read it (`Model::Sales → Model::Shared`), then by its paths.
+impl Ord for Site {
+    fn cmp(&self, other: &Site) -> std::cmp::Ordering {
+        self.joined("::").flat_map(str::bytes).cmp(other.joined("::").flat_map(str::bytes)).then_with(|| self.paths().cmp(other.paths()))
+    }
+}
+
+impl PartialOrd for Site {
+    fn partial_cmp(&self, other: &Site) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Its paths' names joined by `::`, as agents read it: `Model::Sales::Order`, or
+/// `Model::Sales → Model::Shared` for an import or a merge.
+impl fmt::Display for Site {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.joined("::").try_for_each(|piece| f.write_str(piece))
+    }
+}
+
 /// One finding: its rule's id, its status, the authored sources it is about (the one it concerns
-/// first), their display paths from the same snapshot (the owning path first) and the revision
-/// that snapshot is of.
+/// first), where each reads in the same snapshot (the owning path first) and the revision that
+/// snapshot is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub rule: &'static str,
     pub status: FindingStatus,
     pub subjects: Box<[Uuid]>,
-    pub paths: Box<[Box<str>]>,
+    pub paths: Box<[Site]>,
     pub inspected: Inspected,
 }
 
@@ -60,16 +130,21 @@ impl Finding {
         self.subjects.contains(&id)
     }
 
-    /// The finding as agents read it: `rule`, `status`, `subjects` (the sources' ids), `paths` and
-    /// `inspected`, the revision it was read at, `{history, revision}` as the project state gives
-    /// them or a saved version's `{commit}`.
+    /// The finding as agents read it: `rule`, `status`, `subjects` (the sources' ids), `paths`,
+    /// each joined by `::`, `path_names`, the same paths name by name, each source's a list of its
+    /// paths (one, or an import's or a merge's two ends), each a list of names, so a name holding
+    /// `::` stays whole, and `inspected`, the revision it was read at, `{history, revision}` as the
+    /// project state gives them or a saved version's `{commit}`.
     pub fn json(&self) -> Json {
         let inspected = match &self.inspected {
             Inspected::Working { history, revision } => json!({ "history": history, "revision": revision }),
             Inspected::Version { commit } => json!({ "commit": &**commit }),
         };
         let subjects: Vec<String> = self.subjects.iter().map(ToString::to_string).collect();
-        json!({ "rule": self.rule, "status": self.status.word(), "subjects": subjects, "paths": &*self.paths, "inspected": inspected })
+        let paths: Vec<String> = self.paths.iter().map(ToString::to_string).collect();
+        let names: Vec<Vec<&[Box<str>]>> = self.paths.iter().map(|p| p.paths().iter().map(Path::parts).collect()).collect();
+        let status = self.status.word();
+        json!({ "rule": self.rule, "status": status, "subjects": subjects, "paths": paths, "path_names": names, "inspected": inspected })
     }
 }
 

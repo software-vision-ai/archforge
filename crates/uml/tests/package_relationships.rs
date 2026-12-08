@@ -1994,9 +1994,9 @@ fn a_stored_merge_in_violation_does_not_stop_another_merge_of_its_package() {
 /// A merge whose rules leave checks unresolved is stored, not fully verified (AR-627): a hundred
 /// attributes typed in Sales's Order and untyped in Shared's leave a hundred C6 checks and C5
 /// unresolved, so the answer gives the total, 101, and the first page of 100 findings in the
-/// findings' order, by path, then by their sources, each with its rule, status, subjects and paths;
-/// the last in that order is left to the full listing. The merge is one undo step. Changed onto
-/// Shared, a merge is answered alike.
+/// findings' order, by path, then by their sources, each with its rule, status, subjects, paths and
+/// the paths' names; the last in that order is left to the full listing. The merge is one undo
+/// step. Changed onto Shared, a merge is answered alike.
 #[test]
 fn a_not_fully_verified_merge_is_stored_with_its_total_and_first_page() {
     let mut s = session();
@@ -2017,12 +2017,12 @@ fn a_not_fully_verified_merge_is_stored_with_its_total_and_first_page() {
     sorted.sort_by_key(key);
     assert_eq!(page, &sorted, "in the findings' order");
     let fields = |f: &Json| f.as_object().unwrap().keys().cloned().collect::<Vec<String>>();
-    assert!(page.iter().all(|f| fields(f) == ["paths", "rule", "status", "subjects"]), "{}", page[0]);
+    assert!(page.iter().all(|f| fields(f) == ["path_names", "paths", "rule", "status", "subjects"]), "{}", page[0]);
     let c6 = page.iter().filter(|f| f["rule"] == "merge.general.C6" && f["status"] == "unresolved").count();
     let c5: Vec<&Json> = page.iter().filter(|f| f["rule"] == "merge.general.C5").collect();
     assert_eq!((c6, c5.len()), (99, 1), "99 of the C6 findings and C5 on the page");
     assert_eq!((&c5[0]["status"], &c5[0]["subjects"]), (&json!("unresolved"), &json!([out["id"]])));
-    assert!(page.iter().all(|f| key(f) < ("a99".into(), String::new())), "a99 last, left off the page");
+    assert!(page.iter().all(|f| key(f) < ("Sales::Order::a99".into(), String::new())), "a99 last, left off the page");
     assert_eq!(s.undo_label(), Some("Add package merge"), "stored as one undo step");
     s.undo().unwrap();
     let m = merge(&mut s, &sales, &billing);

@@ -101,3 +101,23 @@ fn a_frame_of_a_large_result_with_its_sources_listed() {
     pick(&mut h, tab, None);
     println!("none selected frame {}", frames(&mut h));
 }
+
+/// What a frame of the same large result costs with Models listing the model's 500 packages and
+/// more beside it, Order picked, and how many of their rows a frame lays out (AR-900).
+#[test]
+#[ignore = "a measurement"]
+fn a_frame_beside_models_listing_a_large_model() {
+    let mut h = large();
+    inspecting(&mut h);
+    let tab = h.state().canvas.active.unwrap();
+    let (order, _) = card_key(&h, "Order");
+    pick(&mut h, tab, Some(order));
+    let rows = ids(&h).iter().filter(|id| id.starts_with("workspace.explorer.row.") && id.matches('.').count() == 3).count();
+    println!("rows laid out {rows}");
+    let n = std::env::var("AR900_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(FRAMES);
+    for _ in 0..5 {
+        h.step();
+    }
+    let (median, low, high) = timed(n, || h.step());
+    println!("frame {median:?} ({low:?}..{high:?}) of {n}");
+}

@@ -41,7 +41,7 @@ use super::contributions::{Contributions, contributions};
 use super::general::combined;
 use super::matching::{MatchingError, name, shown};
 use super::{Evaluation, Rule};
-use crate::effective::LocalKey;
+use crate::effective::{LocalKey, Path};
 use crate::findings::FindingStatus;
 use crate::{namespace, typed_element};
 
@@ -211,14 +211,13 @@ impl Rewrite<'_> {
 }
 
 /// The display path of `element`: the names of the elements holding it, from the top, and its own,
-/// joined by `::`, each without a name by its UUID. Each step up costs one unit.
-fn held_path(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<String, MatchingError> {
+/// each without a name by its UUID. Each step up costs one unit.
+fn held_path(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Path, MatchingError> {
     let (mut names, mut at) = (vec![shown(store, element, name(store, element)?)?], element);
     while let Some((holder, _)) = store.container(at)? {
         evaluation.spend(1)?;
         names.push(shown(store, holder, name(store, holder)?)?);
         at = holder;
     }
-    names.reverse();
-    Ok(names.join("::"))
+    Ok(names.into_iter().rev().collect())
 }

@@ -45,7 +45,7 @@ use super::general::{exact_copy, path, same_values, violation};
 use super::matching::MatchingError;
 use super::transformations::{Made, Target, Transformed};
 use super::{Evaluation, Rule};
-use crate::findings::FindingStatus;
+use crate::findings::{FindingStatus, Site};
 use crate::{PROPERTY, constraint, feature, multiplicity_element, named_element, property, redefinable_element, structural_feature, typed_element};
 
 /// The characteristics of a property a rule settles, each with those that subset or redefine it
@@ -105,7 +105,7 @@ pub fn properties(store: &Store, transformed: &Transformed, fields: &[Option<Fie
         }
         let properties: Vec<Obj> = elements.iter().map(|((_, _, element), _)| *element).collect();
         if unsettled(store, result.metatype, &properties, (&transformed.rewrites, &unions), evaluation)? {
-            let (subjects, paths): (Vec<Uuid>, Vec<Box<str>>) =
+            let (subjects, paths): (Vec<Uuid>, Vec<Site>) =
                 elements.iter().map(|((_, uuid, element), _)| (*uuid, path(store, *element).into())).unzip();
             evaluation.find(Rule::PropertyT2, FindingStatus::Unresolved, subjects.into(), paths.into());
         }

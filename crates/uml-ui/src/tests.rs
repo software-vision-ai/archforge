@@ -753,12 +753,17 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
 }
 
 /// A package merge's finding is said in the chosen language by its rule's clause and its sources
-/// (401-20): broken, not checkable, or told; a rule the merge rules do not hold, by its id.
+/// (401-20): broken, not checkable, or told; a rule the merge rules do not hold, by its id. Each
+/// source's path joins its names by ` › ` as every path in the window does, so a name holding `::`
+/// stays whole, and a merge's two ends by ` → `.
 #[test]
 fn a_merge_finding_is_said_by_its_rules_clause_in_the_chosen_language() {
+    use archforge_uml::findings::Site;
     let _ = context();
-    let said = |status| crate::uml_findings::merge_said("merge.property.C1", status, &["Sales::Order::total", "Shared::Order::total"]);
-    let sources = "Sales::Order::total · Shared::Order::total";
+    let site = |names: &[&str]| Site::Element(names.iter().copied().collect());
+    let totals = [site(&["Sales", "Order", "total"]), site(&["Shared", "Order", "total"])];
+    let said = |status| crate::uml_findings::merge_said("merge.property.C1", status, &totals);
+    let sources = "Sales › Order › total · Shared › Order › total";
     assert_eq!(
         [said("violation"), said("unresolved"), said("diagnostic")],
         [
@@ -767,7 +772,15 @@ fn a_merge_finding_is_said_by_its_rules_clause_in_the_chosen_language() {
             format!("Package merge rule UML 2.5.1 §12.2.3.6 C1: {sources}"),
         ]
     );
-    assert_eq!(crate::uml_findings::merge_said("merge.retired.C9", "violation", &["Sales"]), "Package merge rule merge.retired.C9 is broken: Sales");
+    assert_eq!(
+        crate::uml_findings::merge_said("merge.retired.C9", "violation", &[site(&["Sales"])]),
+        "Package merge rule merge.retired.C9 is broken: Sales"
+    );
+    let between = Site::Between([["Model", "Sales"].into_iter().collect(), ["Model", "A::B"].into_iter().collect()]);
+    assert_eq!(
+        crate::uml_findings::merge_said("merge.general.C5", "unresolved", &[between]),
+        "Package merge rule UML 2.5.1 §12.2.3.3 C5 could not be checked: Model › Sales → Model › A::B"
+    );
     set_language("de");
     assert_eq!(
         [said("violation"), said("unresolved")],
@@ -805,7 +818,7 @@ fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
 /// its next cursor the offset after it while findings follow, or always with `endless`.
 fn findings_page(total: u64, offset: u64, size: u64, endless: bool) -> serde_json::Value {
     let findings: Vec<_> = (offset..(offset + size).min(total))
-        .map(|i| serde_json::json!({ "rule": "merge.property.C1", "status": "violation", "subjects": [], "paths": [format!("p{i}")] }))
+        .map(|i| serde_json::json!({ "rule": "merge.property.C1", "status": "violation", "subjects": [], "paths": [format!("p{i}")], "path_names": [[[format!("p{i}")]]] }))
         .collect();
     let mut page = serde_json::json!({ "total": total, "findings": findings });
     if endless || offset + size < total {
@@ -826,7 +839,7 @@ fn a_merge_with_thousands_of_findings_lists_every_page() {
     })
     .unwrap();
     assert_eq!((total, found.len(), omitted, asked.len()), (2_500, 2_500, 0, 25));
-    assert_eq!(found.last().unwrap().paths, ["p2499"]);
+    assert_eq!(found.last().unwrap().paths, [archforge_uml::findings::Site::Element(["p2499"].into_iter().collect())]);
     assert_eq!(asked[..2], [serde_json::Value::Null, serde_json::json!("100")]);
 }
 
@@ -1839,7 +1852,7 @@ fn imports_model() -> (archforge_mof::Store, std::collections::BTreeMap<&'static
 /// Every import rule's finding is a problem in its words, on the element it concerns first: a
 /// stored import's on the import, whose line the canvas badges, a packaged element's visibility on
 /// the element, and an imported member a namespace leaves out or cannot settle on the namespace,
-/// each source named by its path; in English and in German (400-10b).
+/// each source named by its path joined by ` › `; in English and in German (400-10b).
 #[test]
 fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
     let (st, by) = imports_model();
@@ -1853,7 +1866,7 @@ fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
     };
     let element_import = st.list(by["Reports"], archforge_uml::namespace::ELEMENT_IMPORT).unwrap()[0].as_ref().unwrap();
     let secret = st.alive().find(|o| archforge_core::name_of(&st, *o) == "Secret").unwrap();
-    let nothing = format!("Reports::{}", st.uuid(element_import).unwrap());
+    let nothing = format!("Reports › {}", st.uuid(element_import).unwrap());
     let expected = |de: bool| -> Vec<(archforge_mof::Obj, String)> {
         let pick = |en: &str, de_text: &str| if de { de_text.to_string() } else { en.to_string() };
         let mut v = vec![
@@ -1873,31 +1886,31 @@ fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
                 import_of("Reports", Some("Billing")),
                 pick("Reports → Billing is neither public nor private", "Reports → Billing ist weder öffentlich noch privat"),
             ),
-            (secret, pick("Sales::Secret is neither public nor private", "Sales::Secret ist weder öffentlich noch privat")),
+            (secret, pick("Sales › Secret is neither public nor private", "Sales › Secret ist weder öffentlich noch privat")),
             (
                 by["Sales"],
                 pick(
-                    "Shared::Order is not imported into Sales: it cannot be told apart from Billing::Order",
-                    "Shared::Order wird nicht in Sales importiert: Es ist von Billing::Order nicht zu unterscheiden",
+                    "Shared › Order is not imported into Sales: it cannot be told apart from Billing › Order",
+                    "Shared › Order wird nicht in Sales importiert: Es ist von Billing › Order nicht zu unterscheiden",
                 ),
             ),
             (
                 by["Sales"],
                 pick(
-                    "Billing::Order is not imported into Sales: it cannot be told apart from Shared::Order",
-                    "Billing::Order wird nicht in Sales importiert: Es ist von Shared::Order nicht zu unterscheiden",
+                    "Billing › Order is not imported into Sales: it cannot be told apart from Shared › Order",
+                    "Billing › Order wird nicht in Sales importiert: Es ist von Shared › Order nicht zu unterscheiden",
                 ),
             ),
             (
                 by["Sales"],
                 pick(
-                    "Shared::Money is not imported into Sales: it is hidden by Sales::Money",
-                    "Shared::Money wird nicht in Sales importiert: Es wird von Sales::Money verdeckt",
+                    "Shared › Money is not imported into Sales: it is hidden by Sales › Money",
+                    "Shared › Money wird nicht in Sales importiert: Es wird von Sales › Money verdeckt",
                 ),
             ),
         ];
         for ns in ["A", "B"] {
-            for order in ["C::Order", "D::Order"] {
+            for order in ["C › Order", "D › Order"] {
                 let en = format!("Whether {order} is imported into {ns} cannot be decided: the imports of A, B go round in a cycle");
                 let de_text = format!("Ob {order} in {ns} importiert wird, lässt sich nicht entscheiden: Die Importe von A, B bilden einen Zyklus");
                 v.push((by[ns], pick(&en, &de_text)));
@@ -1931,7 +1944,7 @@ fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_noth
         rule,
         status,
         subjects: Box::new([sales]),
-        paths: Box::new(["Sales".into()]),
+        paths: Box::new([archforge_uml::findings::Site::Element(["Sales"].into_iter().collect())]),
         inspected: archforge_uml::effective::Inspected::Working { history: 1, revision: 1 },
     };
     let said = |rule, status| crate::uml_findings::said(&st, &finding(rule, status), by["Sales"]);
@@ -2916,14 +2929,18 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
 
 /// The conversion review says what the merge rules found as the preview gives it (AR-871): its
 /// status with the total of its findings, then each finding of the page by its rule, its status
-/// and its paths, in English and in German; nothing for no violations or a dependency's validation.
+/// and its paths, each joined as every path in the window is, in English and in German; nothing for
+/// no violations or a dependency's validation.
 #[test]
 fn the_conversion_review_says_what_the_merge_rules_found() {
     use crate::uml_convert::effects;
     use serde_json::{Value as Json, json};
     let merge = archforge_uml::PACKAGE_MERGE;
-    let c1 = json!({ "rule": "merge.property.C1", "status": "violation", "subjects": ["a", "b"], "paths": ["Model::Sales::Order::id", "Model::Shared::Order::id"] });
-    let c5 = json!({ "rule": "merge.general.C5", "status": "unresolved", "subjects": ["m"], "paths": ["Model::Sales → Model::Shared"] });
+    let (sales_id, shared_id) = (["Model", "Sales", "Order", "id"], ["Model", "Shared", "Order", "id"]);
+    let paths = ["Model::Sales::Order::id", "Model::Shared::Order::id"];
+    let c1 = json!({ "rule": "merge.property.C1", "status": "violation", "subjects": ["a", "b"], "paths": paths, "path_names": [[sales_id], [shared_id]] });
+    let (sales, shared) = (["Model", "Sales"], ["Model", "Shared"]);
+    let c5 = json!({ "rule": "merge.general.C5", "status": "unresolved", "subjects": ["m"], "paths": ["Model::Sales → Model::Shared"], "path_names": [[sales, shared]] });
     let body =
         |status: &str, total: u64, findings: Json| json!({ "changes": [], "validation": { "status": status, "total": total, "findings": findings } });
     let found = |b: &Json| effects(merge, ["Sales", "Shared"], b, None).into_iter().skip(1).collect::<Vec<String>>();
@@ -2944,16 +2961,16 @@ fn the_conversion_review_says_what_the_merge_rules_found() {
         ),
     ] {
         set_language(language);
-        let c1_said = format!("merge.property.C1 ({}): Model::Sales::Order::id · Model::Shared::Order::id", words[0]);
-        let c5_said = format!("merge.general.C5 ({}): Model::Sales → Model::Shared", words[1]);
+        let c1_said = format!("merge.property.C1 ({}): Model › Sales › Order › id · Model › Shared › Order › id", words[0]);
+        let c5_said = format!("merge.general.C5 ({}): Model › Sales → Model › Shared", words[1]);
         assert_eq!(found(&body("violations", 2, json!([c5, c1]))), [broken.to_string(), c5_said.clone(), c1_said], "{language}");
         assert_eq!(found(&body("notFullyVerified", 1, json!([c5]))), [unverified.to_string(), c5_said], "{language}");
         assert_eq!(found(&body("violations", 1, json!([]))), [one.to_string()], "{language}: one");
-        let other = |status: &str| json!({ "rule": "merge.general.T1", "status": status, "subjects": [], "paths": ["Model::Sales"] });
+        let other = |status: &str| json!({ "rule": "merge.general.T1", "status": status, "subjects": [], "paths": ["Model::Sales"], "path_names": [[sales]] });
         let said = found(&body("notFullyVerified", 2, json!([other("diagnostic"), other("later")])));
         assert_eq!(
             said[1..],
-            [format!("merge.general.T1 ({}): Model::Sales", words[2]), "merge.general.T1 (later): Model::Sales".to_string()],
+            [format!("merge.general.T1 ({}): Model › Sales", words[2]), "merge.general.T1 (later): Model › Sales".to_string()],
             "{language}"
         );
         assert_eq!(found(&body("noViolations", 0, json!([]))), Vec::<String>::new(), "{language}: nothing found, nothing said");
@@ -4219,7 +4236,7 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
         rule: "merge.property.C1",
         status: FindingStatus::Violation,
         subjects: [ordered(subject)].into(),
-        paths: [path.into()].into(),
+        paths: [archforge_uml::findings::Site::Element(path.split("::").collect())].into(),
         inspected: context.inspected.clone(),
     };
     let source = |source, package, route, path: &str| SourceRef {

@@ -1512,7 +1512,7 @@ fn known_violations_dominate_unresolved_checks() {
 /// Sales merging Shared, whose Orders each hold a constraint named `positive` with another
 /// expression, a check UML cannot evaluate, on Sales's open diagram; gives the check as the
 /// Problems section words it: the merge rule on constraints, by its clause, and the two
-/// constraints by their paths.
+/// constraints by their paths, joined by ` › `.
 fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     let (mut h, sales, _, _) = sales_open(theme);
     let order = named(&h, archforge_uml::CLASS, "Order");
@@ -1530,7 +1530,7 @@ fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     h.run();
     let model = root_name(&h);
     let check = format!(
-        "Package merge rule UML 2.5.1 §12.2.3.10 C1 could not be checked: {model}::Sales::Order::positive · {model}::Shared::Order::positive"
+        "Package merge rule UML 2.5.1 §12.2.3.10 C1 could not be checked: {model} › Sales › Order › positive · {model} › Shared › Order › positive"
     );
     (h, check)
 }

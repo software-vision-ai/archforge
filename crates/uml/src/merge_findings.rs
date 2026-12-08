@@ -11,8 +11,8 @@
 use archforge_mof::{Obj, Store, Value};
 
 use crate::defaults::path_of;
-use crate::effective::Inspected;
-use crate::findings::{Finding, FindingStatus};
+use crate::effective::{Inspected, Path};
+use crate::findings::{Finding, FindingStatus, Site};
 use crate::merge::Rule;
 use crate::package_relationships::{UNKEPT, validated};
 use crate::{PACKAGE, package};
@@ -45,7 +45,7 @@ fn held(store: &Store, pkg: Obj) -> Vec<Obj> {
 fn unchecked(store: &Store, receiving: Obj, merges: &[Obj], at: &Inspected) -> Option<Finding> {
     let subjects = merges.iter().map(|m| store.uuid(*m).ok()).collect::<Option<Box<_>>>()?;
     let from = path_of(store, receiving);
-    let merged = |m: &Obj| crate::figures::ends(store, *m).map_or_else(String::new, |(_, merged)| path_of(store, merged));
-    let paths = merges.iter().map(|m| format!("{from} → {}", merged(m)).into_boxed_str()).collect();
+    let merged = |m: &Obj| crate::figures::ends(store, *m).map_or_else(Path::default, |(_, merged)| path_of(store, merged));
+    let paths = merges.iter().map(|m| Site::Between([from.clone(), merged(m)])).collect();
     Some(Finding { rule: Rule::GeneralC5.id(), status: FindingStatus::Unresolved, subjects, paths, inspected: at.clone() })
 }
