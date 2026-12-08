@@ -1582,6 +1582,10 @@ workspace-effective	toggle	workspace.canvas.effective.toggle
 workspace-effective	status	workspace.canvas.effective.status
 workspace-effective	text	workspace.canvas.effective.scope
 workspace-effective	status	workspace.canvas.effective.verification
+workspace-effective	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000013
+workspace-effective	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000017
+workspace-effective	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-00000000001d
+workspace-effective	edge	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.relationship.019a2bc3-2280-7000-8000-00000000001a
 workspace-effective	button	workspace.tools.select
 workspace-effective	button	workspace.tools.pan
 workspace-effective	button	workspace.tools.note
@@ -1634,6 +1638,10 @@ workspace-effective-sources	toggle	workspace.canvas.effective.toggle
 workspace-effective-sources	status	workspace.canvas.effective.status
 workspace-effective-sources	text	workspace.canvas.effective.scope
 workspace-effective-sources	status	workspace.canvas.effective.verification
+workspace-effective-sources	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000013+019a2bc3-2280-7000-8000-000000000026
+workspace-effective-sources	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000017
+workspace-effective-sources	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-00000000001d
+workspace-effective-sources	edge	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.relationship.019a2bc3-2280-7000-8000-00000000001a
 workspace-effective-sources	button	workspace.tools.select
 workspace-effective-sources	button	workspace.tools.pan
 workspace-effective-sources	button	workspace.tools.note
@@ -1771,6 +1779,10 @@ workspace-effective-source-leave	toggle	workspace.canvas.effective.toggle
 workspace-effective-source-leave	status	workspace.canvas.effective.status
 workspace-effective-source-leave	text	workspace.canvas.effective.scope
 workspace-effective-source-leave	status	workspace.canvas.effective.verification
+workspace-effective-source-leave	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000013+019a2bc3-2280-7000-8000-000000000026
+workspace-effective-source-leave	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000017
+workspace-effective-source-leave	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-00000000001d
+workspace-effective-source-leave	edge	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.relationship.019a2bc3-2280-7000-8000-00000000001a
 workspace-effective-source-leave	button	workspace.tools.select
 workspace-effective-source-leave	button	workspace.tools.pan
 workspace-effective-source-leave	button	workspace.tools.note
@@ -1831,6 +1843,10 @@ workspace-effective-source-choose	toggle	workspace.canvas.effective.toggle
 workspace-effective-source-choose	status	workspace.canvas.effective.status
 workspace-effective-source-choose	text	workspace.canvas.effective.scope
 workspace-effective-source-choose	status	workspace.canvas.effective.verification
+workspace-effective-source-choose	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000013+019a2bc3-2280-7000-8000-000000000026
+workspace-effective-source-choose	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000017
+workspace-effective-source-choose	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-00000000001d
+workspace-effective-source-choose	edge	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.relationship.019a2bc3-2280-7000-8000-00000000001a
 workspace-effective-source-choose	button	workspace.tools.select
 workspace-effective-source-choose	button	workspace.tools.pan
 workspace-effective-source-choose	button	workspace.tools.note
@@ -1890,6 +1906,10 @@ workspace-effective-version	toggle	workspace.canvas.effective.toggle
 workspace-effective-version	status	workspace.canvas.effective.status
 workspace-effective-version	text	workspace.canvas.effective.revision
 workspace-effective-version	status	workspace.canvas.effective.verification
+workspace-effective-version	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000013+019a2bc3-2280-7000-8000-000000000026
+workspace-effective-version	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-000000000017
+workspace-effective-version	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.element.019a2bc3-2280-7000-8000-00000000001d
+workspace-effective-version	edge	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-00000000000b.relationship.019a2bc3-2280-7000-8000-00000000001a
 workspace-effective-version	button	workspace.tools.select
 workspace-effective-version	button	workspace.tools.pan
 workspace-effective-version	button	workspace.tools.note
@@ -2013,6 +2033,9 @@ workspace-effective-whole	toggle	workspace.canvas.effective.toggle
 workspace-effective-whole	status	workspace.canvas.effective.status
 workspace-effective-whole	text	workspace.canvas.effective.scope
 workspace-effective-whole	status	workspace.canvas.effective.verification
+workspace-effective-whole	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-000000000008+019a2bc3-2280-7000-8000-00000000000e
+workspace-effective-whole	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-00000000000a
+workspace-effective-whole	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-00000000000f
 workspace-effective-whole	button	workspace.tools.select
 workspace-effective-whole	button	workspace.tools.pan
 workspace-effective-whole	button	workspace.tools.note
@@ -2260,6 +2283,9 @@ workspace-effective-narrow	toggle	workspace.canvas.effective.toggle
 workspace-effective-narrow	status	workspace.canvas.effective.status
 workspace-effective-narrow	text	workspace.canvas.effective.scope
 workspace-effective-narrow	status	workspace.canvas.effective.verification
+workspace-effective-narrow	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-000000000008+019a2bc3-2280-7000-8000-00000000000e
+workspace-effective-narrow	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-00000000000a
+workspace-effective-narrow	node	workspace.canvas.effective.result.019a2bc3-2280-7000-8000-000000000005.element.019a2bc3-2280-7000-8000-00000000000f
 workspace-effective-narrow	button	workspace.tools.select
 workspace-effective-narrow	button	workspace.tools.pan
 workspace-effective-narrow	button	workspace.tools.note

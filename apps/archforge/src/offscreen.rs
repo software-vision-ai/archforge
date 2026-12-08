@@ -4106,4 +4106,31 @@ mod tests {
             }
         }
     }
+
+    /// Each Effective contents screen that draws a result records every card and line of its scene
+    /// as a control of its own, each by an id the fixture lists under that screen, so agents and
+    /// tests reach a result by its id, not only by what a screen reader says of it.
+    #[test]
+    fn every_result_drawn_has_an_automation_id_listed() {
+        use archforge_shell_api::effective::{Drawing, Showing, Standing};
+        const RESULT: &str = "workspace.canvas.effective.result.";
+        let mut drew = 0;
+        for (name, screen) in SCREENS.iter().copied().filter(|(name, _)| name.starts_with("workspace-effective")) {
+            let h = drawn(1440.0, 900.0, 1.0, ThemeKind::Light, screen).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let shell = h.state();
+            let showing = shell.canvas.active.and_then(|tab| shell.canvas.effective.get(&tab)).map(|v| &v.showing);
+            let Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), .. }, .. }) = showing else { continue };
+            drew += 1;
+            let listed: std::collections::BTreeSet<&str> = include_str!("offscreen/automation-ids.tsv")
+                .lines()
+                .filter_map(|l| l.strip_prefix(name)?.strip_prefix('\t')?.split('\t').nth(1))
+                .filter(|id| id.starts_with(RESULT))
+                .collect();
+            let recorded: Vec<&str> = shell.widgets().iter().map(|w| w.id.as_str()).filter(|id| id.starts_with(RESULT)).collect();
+            assert_eq!(recorded.len(), scene.cards().len() + scene.lines().len(), "{name}: each card and line recorded, {recorded:?}");
+            assert_eq!(recorded.iter().copied().collect::<std::collections::BTreeSet<_>>(), listed, "{name}: each listed, each its own");
+            assert_eq!(listed.len(), recorded.len(), "{name}: no id recorded twice");
+        }
+        assert!(drew > 0, "a screen draws a result");
+    }
 }

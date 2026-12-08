@@ -160,9 +160,10 @@ impl EffectiveContents for View {
 /// A published result's temporary scene as UML's worker arranged it (398-M), none past the
 /// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
-/// the package; each card with its place and the words of its result's origins, and each line
-/// between the cards its first and last ends are, none for a line with an end that has no card. A
-/// result of an earlier scene is followed into this one by its counterpart in the result
+/// the package; each card with its result's metatype, its place and the words of its result's
+/// origins, and each line between the cards its first and last ends are, none for a line with an
+/// end that has no card. A result of an earlier scene is followed into this one by its counterpart
+/// in the result
 /// ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent chain and
 /// sources), once that is drawn here (399-F).
 impl Arranged for Published {
@@ -172,6 +173,7 @@ impl Arranged for Published {
         cards
             .map(|((card, map), p)| ResultCard {
                 key: Key::new(Arc::clone(&map.card.key.local)),
+                class: map.card.key.local.metatype(),
                 card,
                 place: archforge_diagram::Rect::new(p.x, p.y, p.width, p.height),
                 origin: origin_words(map.card.origins),
