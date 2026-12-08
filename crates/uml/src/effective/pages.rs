@@ -6,7 +6,7 @@
 //! refused as expired, never answered from another result. A result's sources expand the
 //! provenance graph lazily, page by page: routes are counted, never listed, to find where a page
 //! starts, all within a [`Budget`], and a list the budget or the depth cap cut short is never said
-//! to be complete.
+//! to be complete. Pages read in turn through one [`Routes`] resume each where the last ended.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -206,19 +206,7 @@ pub struct SourceRoute<'a> {
 }
 
 /// A page of the routes by which each source of the result `of` contributes to it, in `result`
-/// resolved for `request`. The sources come by owning path, then UUID; each one's routes are the
-/// paths from the import or merge it enters by to its package that pass no package twice, each
-/// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
-/// cycle they are counted: a source before or after the page by the routes from where it enters to
-/// every package, counted once for all the sources entering there, and a source the page lists by
-/// the routes to its own package, each edge leading there walked by the page and no other, so a
-/// page and the total cost as much as the graph's edges once for each way in and for each source
-/// the page lists, and the page's routes, however many routes or sources come before (AR-878);
-/// else the routes are walked. An imported or merged result, or a member of one, reads and follows
-/// only the edges that carry its root result ([`super::Provenance::carriers`]), a unit of `budget`
-/// each, so no route it did not come by is listed. Each edge read spends a unit of `budget`; a walk
-/// the budget or the depth cap cuts short answers what it found, not complete. The budget is one
-/// never cancelled (what `Budget::new` makes): a page reads no cancel flag.
+/// resolved for `request`, read as [`Routes::page`] reads one.
 pub fn sources<'a>(
     result: &'a EffectiveResult,
     request: u64,
@@ -227,41 +215,122 @@ pub fn sources<'a>(
     size: usize,
     budget: &mut Budget<'static>,
 ) -> Result<Page<SourceRoute<'a>>, Refusal> {
-    let subject = result.keys().position(|key| **key == *of).and_then(|at| u64::try_from(at).ok()).unwrap_or(u64::MAX);
-    let listing = Listing { result, request, list: List::Sources, subject };
-    let offset = listing.start(cursor, size)?;
-    let mut sources: Vec<&SourceRef> = result.provenance.contributions.iter().filter(|c| *c.result == *of).map(|c| &c.source).collect();
-    sources.sort_by(|a, b| (&a.path, a.source, a.route, a.package, &a.inspected).cmp(&(&b.path, b.source, b.route, b.package, &b.inspected)));
-    // An imported or merged result, or a member of one, comes only by the edges that carry its root:
-    // the imports that bring it and the edges of the merges that make it.
-    let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last();
-    let carriers = &result.provenance.carriers;
-    let entry = root.and_then(|root| carriers.binary_search_by(|c| (*c.result).cmp(root)).ok()).and_then(|at| carriers.get(at));
-    let carried: Option<Vec<usize>> = entry.map(|c| c.imports.iter().chain(c.merges.iter().flat_map(|edges| edges.iter())).copied().collect());
-    // It reads just those edges, by their places, a unit each; any other result reads every edge.
-    let read = carried.as_ref().map_or(Ok(()), |edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)));
-    let mut graph: Vec<&RouteEdge> = match carried {
-        Some(_) if read.is_err() => Vec::new(),
-        Some(edges) => edges.iter().filter_map(|&at| result.provenance.routes.get(at)).collect(),
-        None => result.provenance.routes.iter().collect(),
-    };
-    graph.sort_by_key(|edge| edge.relationship);
-    // Two lists of merge edges can share one, as a package's and that of a package it merges do.
-    graph.dedup_by_key(|edge| edge.relationship);
-    let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
-    for &edge in &graph {
-        out.entry(edge.from).or_default().push(edge);
+    Routes::new(result, request, of, budget).page(cursor, size, budget)
+}
+
+/// The routes by which each source of one result contributes to it, read a page at a time: the
+/// sources in order, the edges they come by, the routes counted, the total and where the last page
+/// ended are kept from one page to the next, so a page that starts where the last one ended resumes
+/// there and costs its own routes and the sources it lists, however many come before (AR-878).
+pub struct Routes<'a> {
+    listing: Listing<'a>,
+    sources: Vec<&'a SourceRef>,
+    /// The edges the routes follow, by relationship, each once.
+    graph: Vec<&'a RouteEdge>,
+    /// The edges out of each package, by relationship.
+    out: BTreeMap<Uuid, Vec<&'a RouteEdge>>,
+    /// Whether the edges that carry the result were read within the budget.
+    read: bool,
+    counts: HashMap<(Uuid, Uuid), Counted<'a>>,
+    reached: HashMap<(Uuid, Uuid), Option<HashMap<Uuid, usize>>>,
+    /// The routes of all the sources, once a page has counted them all.
+    total: Option<usize>,
+    /// Where the page after the last one starts, and the source it starts in.
+    resume: Option<Resume>,
+}
+
+/// Where a page starts, in the list and among the sources: its offset, the place of the source its
+/// first route is of, and the routes of the sources before that one.
+#[derive(Clone, Copy)]
+struct Resume {
+    offset: usize,
+    source: usize,
+    before: usize,
+}
+
+impl<'a> Routes<'a> {
+    /// The routes of the sources of the result `of` in `result`, resolved for `request`. An
+    /// imported or merged result, or a member of one, reads and follows only the edges that carry
+    /// its root result ([`super::Provenance::carriers`]), a unit of `budget` each, so no route it did
+    /// not come by is listed.
+    pub fn new(result: &'a EffectiveResult, request: u64, of: &LocalKey, budget: &mut Budget<'static>) -> Routes<'a> {
+        let subject = result.keys().position(|key| **key == *of).and_then(|at| u64::try_from(at).ok()).unwrap_or(u64::MAX);
+        let listing = Listing { result, request, list: List::Sources, subject };
+        let mut sources: Vec<&SourceRef> = result.provenance.contributions.iter().filter(|c| *c.result == *of).map(|c| &c.source).collect();
+        sources.sort_by(|a, b| (&a.path, a.source, a.route, a.package, &a.inspected).cmp(&(&b.path, b.source, b.route, b.package, &b.inspected)));
+        // An imported or merged result, or a member of one, comes only by the edges that carry its
+        // root: the imports that bring it and the edges of the merges that make it.
+        let root = std::iter::successors(Some(of), |key| key.parent().map(|parent| &**parent)).last();
+        let carriers = &result.provenance.carriers;
+        let entry = root.and_then(|root| carriers.binary_search_by(|c| (*c.result).cmp(root)).ok()).and_then(|at| carriers.get(at));
+        let carried: Option<Vec<usize>> = entry.map(|c| c.imports.iter().chain(c.merges.iter().flat_map(|edges| edges.iter())).copied().collect());
+        // It reads just those edges, by their places, a unit each; any other result reads every edge.
+        let read = carried.as_ref().is_none_or(|edges| budget.spend(u64::try_from(edges.len()).unwrap_or(u64::MAX)).is_ok());
+        let mut graph: Vec<&RouteEdge> = match carried {
+            Some(_) if !read => Vec::new(),
+            Some(edges) => edges.iter().filter_map(|&at| result.provenance.routes.get(at)).collect(),
+            None => result.provenance.routes.iter().collect(),
+        };
+        graph.sort_by_key(|edge| edge.relationship);
+        // Two lists of merge edges can share one, as a package's and that of a package it merges do.
+        graph.dedup_by_key(|edge| edge.relationship);
+        let mut out: BTreeMap<Uuid, Vec<&RouteEdge>> = BTreeMap::new();
+        for &edge in &graph {
+            out.entry(edge.from).or_default().push(edge);
+        }
+        out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
+        Routes { listing, sources, graph, out, read, counts: HashMap::new(), reached: HashMap::new(), total: None, resume: None }
     }
-    out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
-    let found = Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 };
-    let mut walk = Walk { out: &out, counts: &mut HashMap::new(), reached: &mut HashMap::new(), budget, found };
-    let complete = read.is_ok() && sources.into_iter().try_for_each(|source| walk.source(source, &graph)).is_ok();
-    let Progress { routes: entries, seen: total, .. } = walk.found;
-    if complete && offset > 0 && offset >= total {
-        return Err(Refusal::ExpiredResult);
+
+    /// The page of `size` routes at `cursor`, or the first. The sources come by owning path, then
+    /// UUID; each one's routes are the paths from the import or merge it enters by to its package
+    /// that pass no package twice, each package's routes in the order of their relationships'
+    /// UUIDs. Where the routes reached hold no cycle they are counted: a source before or after
+    /// the page by the routes from where it enters to every package, counted once for all the
+    /// sources entering there, and a source the page lists by the routes to its own package, each
+    /// edge leading there walked by the page and no other, so a page and the total cost as much as
+    /// the graph's edges once for each way in and for each source the page lists, and the page's
+    /// routes, however many routes or sources come before; else the routes are walked. A page that
+    /// starts where the last one ended starts in the source that one ended in, and, once the total
+    /// is known, ends with the page full. Each edge read spends a unit of `budget`; a walk the
+    /// budget or the depth cap cuts short answers what it found, not complete. The budget is one
+    /// never cancelled (what `Budget::new` makes): a page reads no cancel flag.
+    pub fn page(&mut self, cursor: Option<&str>, size: usize, budget: &mut Budget<'static>) -> Result<Page<SourceRoute<'a>>, Refusal> {
+        let offset = self.listing.start(cursor, size)?;
+        let from = self.resume.filter(|r| r.offset == offset).unwrap_or(Resume { offset, source: 0, before: 0 });
+        let found = Progress { skip: offset - from.before, want: size, routes: Vec::new(), seen: from.before };
+        let mut walk = Walk { out: &self.out, counts: &mut self.counts, reached: &mut self.reached, budget, found };
+        let (mut complete, mut resume) = (self.read, None);
+        let unread: &[&SourceRef] = if self.read { self.sources.get(from.source..).unwrap_or_default() } else { &[] };
+        for (at, &source) in (from.source..).zip(unread) {
+            let full = walk.found.routes.len() == size;
+            if full && self.total.is_some() {
+                break;
+            }
+            let before = walk.found.seen;
+            if walk.source(source, &self.graph).is_err() {
+                complete = false;
+                break;
+            }
+            if !full && walk.found.routes.len() == size {
+                resume = Some(Resume { offset: offset.saturating_add(size), source: at, before });
+            }
+        }
+        let Progress { routes: entries, seen, .. } = walk.found;
+        let total = match (complete, self.total) {
+            (true, Some(total)) => total,
+            _ => seen,
+        };
+        if complete {
+            self.total = Some(total);
+        }
+        self.resume = resume;
+        if complete && offset > 0 && offset >= total {
+            return Err(Refusal::ExpiredResult);
+        }
+        let reached = offset.saturating_add(entries.len());
+        Ok(Page { offset, size, total, complete, entries, next: (!complete || reached < total).then(|| self.listing.cursor(reached)) })
     }
-    let reached = offset.saturating_add(entries.len());
-    Ok(Page { offset, size, total, complete, entries, next: (!complete || reached < total).then(|| listing.cursor(reached)) })
 }
 
 /// The budget or the depth cap cut a walk short.

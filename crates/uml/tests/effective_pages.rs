@@ -3,7 +3,8 @@
 //! that does not read, refused; a 24-level merge diamond paged within the budget, its first and
 //! last page alike; routes through a cycle walked once each; a list the budget cut short never
 //! complete; a merge edge in two carrier lists one edge (AR-873); paths ordered as agents read them
-//! (399-L); a deep merge lattice's pages each costing their own routes (AR-878).
+//! (399-L); a deep merge lattice's pages each costing their own routes, asked alone or read in turn
+//! (AR-878).
 
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -362,6 +363,48 @@ fn every_page_of_a_deep_lattices_routes_costs_its_own_routes() {
     assert!(spent.iter().all(|units| *units < 100 * 15), "{spent:?}");
 }
 
+/// Up to `pages` pages of the routes of `member`'s sources in `r`, `size` at a time from `cursor`,
+/// read in turn through one `Routes`, each the same as that page asked alone: the units each spent
+/// read in turn and asked alone.
+fn in_turn(r: &EffectiveResult, member: &LocalKey, mut cursor: Option<String>, size: usize, pages: usize) -> Vec<(u64, u64)> {
+    let mut routes = pages::Routes::new(r, 7, member, &mut Budget::new());
+    let mut spent = Vec::new();
+    while spent.len() < pages {
+        let (mut read, mut alone) = (Budget::new(), Budget::new());
+        let page = routes.page(cursor.as_deref(), size, &mut read).unwrap();
+        assert_eq!(page, pages::sources(r, 7, member, cursor.as_deref(), size, &mut alone).unwrap(), "{cursor:?}");
+        spent.push((read.spent(), alone.spent()));
+        cursor = page.next.as_ref().map(ResultCursor::word);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    spent
+}
+
+/// Read in turn through one `Routes`, each page is the one asked alone, and each after the first
+/// resumes in the source the one before it ended in and costs less than asking alone: the routes of
+/// 101 sources each coming by 128 ways, the last two pages of the 24-level diamond chain's 2^24,
+/// and routes walked past a cycle one at a time. A cursor of another place reads its own page.
+#[test]
+fn routes_read_in_turn_resume_where_the_last_page_ended() {
+    let (r, member) = lattice(7, 101);
+    let spent = in_turn(&r, &member, None, 100, usize::MAX);
+    assert_eq!(spent.len(), 130);
+    assert!(spent[1..].iter().all(|(read, alone)| read < alone), "{spent:?}");
+    let mut routes = pages::Routes::new(&r, 7, &member, &mut Budget::new());
+    let mut far = routes.page(None, 100, &mut Budget::new()).unwrap().next.unwrap();
+    far.offset = 101 * 128 - 50;
+    let alone = pages::sources(&r, 7, &member, Some(&far.word()), 100, &mut Budget::new()).unwrap();
+    assert_eq!((alone.entries.len(), alone.next.clone()), (50, None));
+    assert_eq!(routes.page(Some(&far.word()), 100, &mut Budget::new()).unwrap(), alone, "a cursor of another place");
+    let (deep, u) = diamond(24);
+    let mut near = pages::sources(&deep, 7, &u, None, 100, &mut Budget::new()).unwrap().next.unwrap();
+    near.offset = (1 << 24) - 150;
+    let spent = in_turn(&deep, &u, Some(near.word()), 100, usize::MAX);
+    assert!(spent.len() == 2 && spent[1].0 < spent[1].1, "{spent:?}");
+}
+
 /// Routes through a cycle are each walked once, passing no package twice, and their total is
 /// exact: Sales merges X, X and Y merge each other, and both merge T, where the source is.
 #[test]
@@ -382,6 +425,7 @@ fn routes_through_a_cycle_pass_no_package_twice() {
     let first = pages::sources(&r, 7, &member, None, 1, &mut Budget::new()).unwrap();
     let rest = pages::sources(&r, 7, &member, Some(&first.next.unwrap().word()), 1, &mut Budget::new()).unwrap();
     assert_eq!((rest.offset, rest.entries[0].route.clone(), rest.total, rest.next), (1, vec![id(31), id(34)], 2, None));
+    assert_eq!(in_turn(&r, &member, None, 1, usize::MAX).len(), 2, "read in turn, one at a time");
 }
 
 /// A route deeper than the depth cap is cut short, never counted or walked past it: a chain of
