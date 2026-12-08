@@ -658,27 +658,36 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
     }
 }
 
-/// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in view under the band
-/// that ends `below` the canvas's top, lies above what opens under the band, whose foot is at
-/// `opened`: that then hides none of it (399-L). What of the scene showed above the toolbar
-/// stays above it, the scene shrinking about the canvas's middle as far as it must, no further
-/// out than the least zoom (AR-892). A scene whose top is out of view, or clear of what opened,
-/// stays where it is.
-pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, opened: f32) {
+/// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in the canvas, lies above
+/// what opens under the band, whose foot is at `opened`: then neither that nor the band hides any
+/// of it (399-L), the band included when Models and Properties opening beside a narrow canvas make
+/// it taller over the scene's top (AR-892). What of the scene showed above the toolbar stays above
+/// it, and the whole of it between the canvas's sides: the scene shrinks about the canvas's middle
+/// as far as it must, no further out than the least zoom, and moves in from a side it would cross.
+/// One still wider than the canvas keeps its place across. A scene whose top is above the canvas,
+/// or clear of what opened, stays where it is, as does one on a canvas with no room left between
+/// what opened and the toolbar.
+pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let drawn = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).collect::<Vec<_>>();
-    let highest = drawn.iter().map(|d| d.top()).fold(f32::INFINITY, f32::min) - crate::canvas::ORIGIN_ABOVE * view.zoom;
-    let lowest = drawn.iter().map(|d| d.bottom()).fold(f32::NEG_INFINITY, f32::max);
+    let Some(drawn) = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else { return };
+    let drawn = drawn.with_min_y(drawn.top() - crate::canvas::ORIGIN_ABOVE * view.zoom);
     let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
-    if !(r.top() + below..top).contains(&highest) {
+    let (left, right) = (r.left() + EDGE.x, r.right() - EDGE.x);
+    if !(r.top()..top).contains(&drawn.top()) || top >= foot {
         return;
     }
-    let zoom = (view.zoom * ((foot - top) / (lowest.min(foot) - highest)).min(1.0)).max(crate::canvas::ZOOM_RANGE.0);
-    // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's middle.
-    let (from, to) = (pos2(r.center().x, highest), pos2(r.center().x, top));
-    shell.canvas.pan = (to - r.min) + (r.min + view.pan - from) * (zoom / view.zoom);
+    let shown = drawn.with_max_y(drawn.bottom().min(foot));
+    let across = (right - left) / shown.width();
+    let zoom = (view.zoom * ((foot - top) / shown.height()).min(across).min(1.0)).max(crate::canvas::ZOOM_RANGE.0);
+    // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's
+    // middle, then in from a side it would cross, if it fits between them: decided by the zoom, as
+    // the widths may differ by a rounding when it is exactly as wide as the room.
+    let k = zoom / view.zoom;
+    let (x, wide) = (r.center().x + (shown.left() - r.center().x) * k, shown.width() * k);
+    let x = if zoom <= view.zoom * across { x.clamp(left, (right - wide).max(left)) } else { x };
+    shell.canvas.pan = (pos2(x, top) - r.min) + (r.min + view.pan - shown.min) * k;
     shell.canvas.zoom = zoom;
 }
 
