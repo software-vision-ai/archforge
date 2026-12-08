@@ -725,6 +725,11 @@ fn said(reading: &Standing) -> Option<Said> {
             tr("This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged."),
             false,
         ),
+        Standing::Failed(Failed::Unbuildable) => {
+            #[rustfmt::skip]
+            let sentence = tr("The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.");
+            unavailable(tr("Effective contents unavailable"), sentence, false)
+        }
         Standing::Failed(Failed::InvalidModel { found }) => {
             let template = tr("{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.");
             unavailable(tr("Invalid model"), fmt(&template, &[("found", found)]), false)
