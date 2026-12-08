@@ -1966,7 +1966,8 @@ fn merge_sample(theme: ThemeKind, panel: f32, language: &str, shared: &str) -> (
 /// narrowest: its Receiving and Merged package by kind and owning path, and its validation in words
 /// with its count, as its status read answers it: no violations for two Orders' totals alike, not
 /// fully verified for one untyped, violations for one static, each count the findings listed, a
-/// broken rule's said by its clause and its sources; nothing refused, so no refusal shows.
+/// broken rule's said by its clause and its sources, each by its full path joined by ` › ` as every
+/// path in the window is, an untyped total's C6 too; nothing refused, so no refusal shows.
 #[test]
 fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
     let words = [
@@ -2015,8 +2016,15 @@ fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
                     assert!(!found.contains(&merge_part(&format!("findings.{total}"))), "{at}: {total} findings in {found:?}");
                     assert_eq!(found.contains(&merge_part("findings")), total > 0, "{at}: the list only with findings");
                     if shared == "static" {
-                        assert!(rows.iter().any(|r| r.starts_with(broken) && r.contains("::Sales::Order::total")), "{at}: {rows:?}");
+                        assert!(rows.iter().any(|r| r.starts_with(broken) && r.contains(" › Sales › Order › total")), "{at}: {rows:?}");
                     }
+                    if shared.is_empty() {
+                        let typed = |r: &String| {
+                            r.contains("§12.2.3.3 C6") && r.contains(" › Sales › Order › total · ") && r.ends_with(" › Shared › Order › total")
+                        };
+                        assert!(rows.iter().any(typed), "{at}: C6 names each total by its full path: {rows:?}");
+                    }
+                    assert!(!rows.iter().any(|r| r.contains("::")), "{at}: each path joined by ` › `: {rows:?}");
                 }
             }
         });
