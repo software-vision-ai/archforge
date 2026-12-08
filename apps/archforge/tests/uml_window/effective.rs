@@ -2335,8 +2335,8 @@ fn a_long_path_wraps_whole_in_a_narrow_panel() {
 /// nothing of the authored diagram to edit, with nothing selected or with the tab's own diagram
 /// selected, as Diagrams selects it; it says how to see a result's sources. A result picked takes
 /// the place of what was selected; a source revealed from Models takes the result's, and shows and
-/// edits as anywhere (399-B). Leaving brings back the diagram the tab's opening selected, its Name
-/// and Package with it.
+/// edits as anywhere (399-B). Leaving, with a result selected or none, brings back the diagram the
+/// tab's opening selected, its Name and Package with it.
 #[test]
 fn with_no_result_selected_properties_offers_nothing_to_edit() {
     let diagram_fields = ["workspace.properties.name", "workspace.properties.schema"].map(String::from).to_vec();
@@ -2349,6 +2349,9 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
         inspecting(&mut h);
         let hint = "Select a result to see its sources.".to_string();
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: nothing selected");
+        toggle(&mut h);
+        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: left with no result, the diagram's fields back");
+        inspecting(&mut h);
         select(&mut h, &[sales_d]);
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the tab's diagram selected");
         let key = pick_card(&mut h, "Order");
