@@ -46,6 +46,8 @@ const REFRESHING: &str = "workspace.canvas.effective.refreshing";
 const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
 const RETRY: &str = "workspace.canvas.effective.retry";
 const VERIFICATION: &str = "workspace.canvas.effective.verification";
+/// What the id of a result's card or line starts with, the tab's id and the result's word following.
+const RESULT: &str = "workspace.canvas.effective.result";
 /// What a model the resolver refuses says (399-E1), which neither an invalid model nor an
 /// unsettled resolution says.
 const UNRESOLVABLE: &str = "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.";
@@ -1766,7 +1768,6 @@ fn the_origin_words_agree_in_french() {
 /// it.
 #[test]
 fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
-    const RESULT: &str = "workspace.canvas.effective.result";
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, sales, sales_d, _) = sales_open(theme);
         let shipping = made(&mut h, "uml.interface.add", json!({ "package": sales.to_string(), "name": "Shipping" }));
@@ -4110,14 +4111,14 @@ fn sized(h: &mut Harness<'static, Shell>, size: egui::Vec2, folded: bool) {
     }
 }
 
-/// The automation id, or for a result in the scene the name a screen reader gives it, of what has
-/// the keyboard's focus, with the name a screen reader gives that; none with nothing in focus.
+/// The automation id of what has the keyboard's focus, or what a screen reader names it for a stop
+/// recorded under none, with the name a screen reader gives it; none with nothing in focus.
 fn in_focus(h: &Harness<'static, Shell>) -> Option<(String, String)> {
     let focused = h.ctx.memory(|m| m.focused())?;
     let node = h.query_by(|n| n.is_focused())?;
     let name = node.accesskit_node().label().unwrap_or_default().to_string();
     let id = h.state().widgets().iter().find(|w| archforge_shell_api::widgets::egui_id(&w.id) == focused).map(|w| w.id.clone());
-    Some((id.unwrap_or_else(|| format!("result: {name}")), name))
+    Some((id.unwrap_or_else(|| format!("unrecorded: {name}")), name))
 }
 
 /// Presses Tab until `stop` says the keyboard's focus is where it should be, at most `most` times;
@@ -4228,7 +4229,7 @@ fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_bac
         let status = format!("{HEADING} · {}", sales_path(&h));
         let first = [(TOGGLE.to_string(), "Effective contents".to_string()), (STATUS.to_string(), status)];
         assert_eq!(reached[..2], first, "{theme:?}: from the tab's header to the toggle, then the band");
-        let stops: Vec<(String, String)> = results.iter().map(|(_, name)| (format!("result: {name}"), name.clone())).collect();
+        let stops: Vec<(String, String)> = results.iter().map(|(key, name)| (format!("{RESULT}.{sales_d}.{key}"), name.clone())).collect();
         assert_eq!(reached[2..2 + stops.len()], stops[..], "{theme:?}: then each result in turn");
         assert!(reached.iter().all(|(id, name)| id != "workspace.canvas" && !name.is_empty()), "{theme:?}: each named: {reached:?}");
         assert_eq!(reached.last().unwrap().1, "Open editable source", "{theme:?}");

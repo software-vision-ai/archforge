@@ -37,10 +37,11 @@
 //! the result had it and nothing else took it meanwhile, and with none the canvas says the selected
 //! result changed. The keyboard's stops are known by their tab and their results' keys, so the
 //! focus never carries into another tab, and a result that outlasts a change is the same stop in the
-//! next scene. Properties shows one or the other (399-D): a result
-//! picked clears the authored selection, and anything but the tab's own diagram selected since,
-//! from Models or an agent, goes in its place, taking the keyboard's focus off the result; the
-//! diagram a tab's opening or a switch back to it selects keeps it.
+//! next scene; each is a control for automation by the same, a card's a node and a line's an edge,
+//! `workspace.canvas.effective.result.<tab>.<key>` (AR-889). Properties shows one or the other
+//! (399-D): a result picked clears the authored selection, and anything but the tab's own diagram
+//! selected since, from Models or an agent, goes in its place, taking the keyboard's focus off the
+//! result; the diagram a tab's opening or a switch back to it selects keeps it.
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
@@ -89,6 +90,9 @@ const STALE: f32 = 0.4;
 const RETRY: &str = "workspace.canvas.effective.retry";
 /// The band's status, its id the band's own as the keyboard's stop.
 const STATUS: &str = "workspace.canvas.effective.status";
+/// What the id of each card's and line's stop starts with, the tab's id and its result's word
+/// following ([`Key`], AR-889).
+const RESULT: &str = "workspace.canvas.effective.result";
 
 /// What diagram `d` shows Effective contents of, by its context's id, with what its kind answers
 /// about them; none for a diagram that shows none.
@@ -238,9 +242,10 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
 /// nothing for a click on neither, or the result in the keyboard's focus. Each card and line in
 /// view is a stop of the keyboard's, the cards first, in drawing order, known by its tab and its
 /// result's key, so the focus never carries into another tab showing the same result, and a result
-/// that outlasts a change of revision is the same stop in the next scene, and named for
-/// a screen reader as what it shows and whether it is picked. Tab, a screen reader's focus and the
-/// arrows bring a stop into focus, and the selection follows the stop in focus: the arrows move
+/// that outlasts a change of revision is the same stop in the next scene, recorded for automation
+/// by its id ([`RESULT`]), and named for a screen reader as what it shows and whether it is picked.
+/// Tab, a screen reader's focus and the arrows bring a stop into focus, and the selection follows
+/// the stop in focus: the arrows move
 /// among the stops in the order Tab takes, Down and Right on, Up and Left back, stop at the ends and
 /// never leave the scene. A click picks over the stop in focus. A key that would edit the result in
 /// focus is refused ([`refused`]), as the canvas refuses it. The stop in focus is remembered with
@@ -281,11 +286,13 @@ fn pick(
     let mut stops: Vec<(egui::Id, &Key, usize)> = Vec::new();
     let mut focused = None;
     for (i, key, rect) in card_at.chain(line_at).flatten().filter(|(_, _, rect)| rect.intersects(r)) {
-        let id = ui.scope_id().with(("workspace.canvas.effective.result", tab, key));
+        let (name, at) = (format!("{RESULT}.{tab}.{key}"), rect.intersect(r));
+        widgets::record_visible(ui, &mut shell.registry, &name, if i < cards.len() { "node" } else { "edge" }, at);
+        let id = widgets::egui_id(&name);
         if refocus.as_ref() == Some(key) {
             ui.memory_mut(|m| m.request_focus(id));
         }
-        if ui.interact(rect.intersect(r), id, Sense::focusable_noninteractive()).has_focus() {
+        if ui.interact(at, id, Sense::focusable_noninteractive()).has_focus() {
             focused = Some(stops.len());
         }
         stops.push((id, key, i));
@@ -320,7 +327,7 @@ fn pick(
     let now = picked.clone().unwrap_or(selected);
     for &(id, key, i) in &stops {
         let name = match i.checked_sub(cards.len()) {
-            None => card_name(&cards[i]),
+            None => card_name(shell, &cards[i]),
             Some(l) => line_name(cards, &lines[l]),
         };
         ui.ctx().accesskit_node_builder(id, |node| {
@@ -399,10 +406,12 @@ pub(crate) fn selected_instead(shell: &Shell, tab: Uuid) -> bool {
     session.view().selection.iter().any(|o| session.doc().uuid(*o).ok() != Some(tab))
 }
 
-/// What a screen reader says for a scene's card `c`: its kind and its name, then where its result
-/// comes from.
-fn card_name(c: &ResultCard<'_>) -> String {
-    let (kind, name) = (crate::canvas::say(&c.card.eyebrow), c.card.name.as_str());
+/// What a screen reader says for a scene's card `c`: its kind as Models words it, never its eyebrow,
+/// whose keyword it would read with its guillemets, and its name, then where its result comes from.
+fn card_name(shell: &Shell, c: &ResultCard<'_>) -> String {
+    let universe = shell.session.as_ref().map(|s| s.doc().universe());
+    let kind = universe.map(|u| crate::model_words::kind_label(shell.notation_uis, u, c.class)).unwrap_or_default();
+    let name = c.card.name.as_str();
     match c.origin.as_ref() {
         Some(origin) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", &kind), ("name", name), ("origin", origin)]),
         None => fmt(&tr("{kind} · {name}"), &[("kind", &kind), ("name", name)]),
