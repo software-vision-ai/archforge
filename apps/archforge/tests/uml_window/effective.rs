@@ -2506,37 +2506,40 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
     }
 }
 
-/// 399-D: while the tab updates nothing is selected, so Properties shows nothing of the result
-/// selected before: Order's sources give way to how to see a result's sources, with nothing to
-/// edit. Once the next result is published, a click lists them again.
+/// 399-D, in light and dark (design E4): while the tab updates over its last scene, dimmed, nothing
+/// is selected, so Properties shows nothing of the result selected before: Order's sources give way
+/// to how to see a result's sources, with nothing to edit. Once the next result is published, a
+/// click lists them again.
 #[test]
 fn properties_shows_no_result_while_the_tab_updates() {
-    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
-    inspecting(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "Order's sources");
-    // From here UML's own resolver, held until told to answer.
-    let held = Arc::new(AtomicU8::new(1));
-    let told = Arc::clone(&held);
-    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
-        let started = std::time::Instant::now();
-        while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
-            std::thread::yield_now();
-        }
-        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
-    });
-    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
-    h.run();
-    assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "updating over the last scene, {:?}", reading(&h));
-    let hint = "Select a result to see its sources.".to_string();
-    assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "the hint, nothing to edit");
-    assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "no sources: {:?}", painted(&h));
-    assert!(!ids(&h).contains(&SOURCES.to_string()), "no list of them");
-    held.store(0, Ordering::SeqCst);
-    answered(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "listed again");
-    assert!(ids(&h).contains(&SOURCES.to_string()), "under their list");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "{theme:?}: Order's sources");
+        // From here UML's own resolver, held until told to answer.
+        let held = Arc::new(AtomicU8::new(1));
+        let told = Arc::clone(&held);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+        });
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let hint = "Select a result to see its sources.".to_string();
+        assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the hint, nothing to edit");
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "{theme:?}: no sources: {:?}", painted(&h));
+        assert!(!ids(&h).contains(&SOURCES.to_string()), "{theme:?}: no list of them");
+        held.store(0, Ordering::SeqCst);
+        answered(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: listed again");
+        assert!(ids(&h).contains(&SOURCES.to_string()), "{theme:?}: under their list");
+    }
 }
 
 /// 399-D: over repaints with nothing changed, Properties keeps what it read of the result it lists
@@ -3597,7 +3600,8 @@ fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
 /// 399-E1 with 399-F, in light and dark (design E4): while a change updates the tab, the last scene
 /// stays drawn at 40 %, its cards' fill and its line alike, and the words that say it is refreshing
 /// sit on a panel of their own over it, in the canvas's full surface, so they never read as part
-/// of the scene. Words said with no scene under them, as on entering, have no panel.
+/// of the scene. Words said with no scene under them, as on entering, have no panel. Once the next
+/// result is published, its scene is drawn at full strength, with nothing said over it.
 #[test]
 fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3631,6 +3635,12 @@ fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
         gate.store(true, Ordering::SeqCst);
         answered(&mut h);
         assert!(said(&h).is_empty() && !painted(&h).iter().any(|t| t == UPDATING[0]), "{theme:?}: nothing said over the result published");
+        let invoice = card_on_screen(&h, "Invoice");
+        let (_, [_, middle, _]) = line_on_screen(&h);
+        let full = rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface && (r.center() - invoice.center()).length() < 1.0);
+        assert!(full, "{theme:?}: Invoice's card at full strength once published");
+        assert!(stroked_at(&h, middle, Some(ink)).contains(&false), "{theme:?}: the line at its full ink");
+        assert!(stroked_at(&h, middle, Some(ink.gamma_multiply(0.4))).is_empty(), "{theme:?}: and no longer at 40 %");
     }
 }
 
