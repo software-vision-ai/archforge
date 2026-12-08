@@ -5242,6 +5242,45 @@ fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties(
     }
 }
 
+/// AR-903, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models and Properties
+/// both open, the canvas at its least width, the band says all it says at full width. Sales merging
+/// Shared leaves `amount`'s type unsettled: the scope sentence, how far the result is verified and
+/// that line are each painted whole in the canvas, wrapped onto as many rows as they take, none cut.
+/// The band grows to hold them and the room it makes grows with it: the scene is fitted under it,
+/// and with Sales's Order opened as a source the Leave offer shows under it and the scene under the
+/// offer.
+#[test]
+fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, false);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert!(canvas.width() <= 330.0, "{theme:?}: the canvas at its least width: {canvas:?}");
+        let (texts, cut) = (text_boxes(&h), cut_short(&h));
+        let amount = amount_unresolved(&h);
+        let said = ["Includes available elements not placed on ", "Not fully verified · 1 unresolved check", &amount];
+        for want in said {
+            let (text, at) = texts.iter().find(|(t, _)| t.starts_with(want)).unwrap_or_else(|| panic!("{theme:?}: {want} painted"));
+            assert!(!cut.contains(text), "{theme:?}: {text} cut short: {cut:?}");
+            assert!(canvas.contains_rect(*at), "{theme:?}: {text} in the canvas: {at:?} {canvas:?}");
+        }
+        let band = |h: &Harness<'static, Shell>| [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+        let below = band(&h);
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        assert!(cards.iter().all(|c| c.top() > below), "{theme:?}: the scene fitted under the band: {cards:?} {below}");
+        pick_card(&mut h, "Order");
+        let order = class_in(&h, "Sales", "Order");
+        open_source(&mut h, order);
+        h.run();
+        let (offer, below) = (rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)), band(&h));
+        assert!(offer.top() > below, "{theme:?}: the Leave offer under the band: {offer:?} {below}");
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        assert!(cards.iter().all(|c| c.top() > offer.bottom()), "{theme:?}: the scene under the offer: {cards:?} {offer:?}");
+    }
+}
+
 /// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
 /// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
 /// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,
