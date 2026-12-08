@@ -640,6 +640,7 @@ str		Try again	Erneut versuchen
 str		Effective contents unavailable	Effektiver Inhalt nicht verfügbar
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	Das Ergebnis überschreitet eine unterstützte Grenze: {attempted} {counted}, höchstens {cap} erlaubt. Ein erneuter Versuch ohne Änderung erreicht dieselbe Grenze. Das erstellte Diagramm ist unverändert.
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Der effektive Inhalt dieses Pakets lässt sich aus dem Modell, wie es ist, nicht ermitteln. Das erstellte Diagramm ist unverändert.
+str		The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.	Das Modell, wie es ist, konnte für die Berechnung nicht gelesen werden. Ein erneuter Versuch ohne Änderung scheitert auf dieselbe Weise. Das erstellte Diagramm ist unverändert.
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	Linie von {source} zu {target}
 str		Select a result to see its sources.	Wählen Sie ein Ergebnis aus, um seine Quellen zu sehen.
@@ -658,9 +659,9 @@ str		Already open	Bereits geöffnet
 str		A diagram no longer shows this source and is no longer offered.	Ein Diagramm zeigt diese Quelle nicht mehr und wird nicht mehr angeboten.
 str		This result is updating. Choose a diagram once it shows.	Dieses Ergebnis wird aktualisiert. Wählen Sie ein Diagramm, sobald es angezeigt wird.
 str		Cancel source selection	Quellauswahl abbrechen
-str		No diagram shows this source, so it is shown in Models and Properties.	Kein Diagramm zeigt diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.
+str		No diagram shows this source, so it is shown in Models and Properties.	Kein Diagramm zeigt diese Quelle, daher wird sie in den Modellen und Eigenschaften angezeigt.
 str		This result was worked out before the latest change. It is updating; open the source again once it shows.	Dieses Ergebnis wurde vor der letzten Änderung ermittelt. Es wird aktualisiert; öffnen Sie die Quelle erneut, sobald es angezeigt wird.
-str		Only this diagram shows this source, so it is shown in Models and Properties.	Nur dieses Diagramm zeigt diese Quelle, daher wird sie in Modelle und Eigenschaften angezeigt.
+str		Only this diagram shows this source, so it is shown in Models and Properties.	Nur dieses Diagramm zeigt diese Quelle, daher wird sie in den Modellen und Eigenschaften angezeigt.
 str		Leave Effective contents	Effektiven Inhalt verlassen
 str		Invalid model	Ungültiges Modell
 str		{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.	{found} Der effektive Inhalt ist nicht verfügbar, bis das Modell korrigiert ist. Die erstellten Inhalte bleiben verfügbar.

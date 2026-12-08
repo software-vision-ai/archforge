@@ -310,7 +310,7 @@ pub(crate) fn offer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, belo
     // next frame draws it there.
     if ui.ctx().data(|d| d.get_temp::<Option<(Uuid, Uuid)>>(made)).flatten() != Some((tab, source)) {
         ui.ctx().data_mut(|d| d.insert_temp(made, Some((tab, source))));
-        crate::effective_view::make_room(shell, tab, r, below.max(0.0), panel.bottom() + 10.0);
+        crate::effective_view::make_room(shell, tab, r, below.max(0.0), panel.bottom());
         ui.ctx().request_repaint();
     }
     ux::shadow(&paint, panel, 8.0, p.shadow);

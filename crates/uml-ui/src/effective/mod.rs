@@ -33,7 +33,7 @@ use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::panels::PATH_SEP;
 use archforge_shell_api::source_destination::SourceAt;
 use archforge_uml::defaults::DefaultDiagram;
-use archforge_uml::effective::pages::{self, ResultCursor, SourceRoute};
+use archforge_uml::effective::pages::{ResultCursor, Routes, SourceRoute};
 use archforge_uml::effective::render::{Shown, has_kind};
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{
@@ -160,9 +160,10 @@ impl EffectiveContents for View {
 /// A published result's temporary scene as UML's worker arranged it (398-M), none past the
 /// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
-/// the package; each card with its place and the words of its result's origins, and each line
-/// between the cards its first and last ends are, none for a line with an end that has no card. A
-/// result of an earlier scene is followed into this one by its counterpart in the result
+/// the package; each card with its result's metatype, its place and the words of its result's
+/// origins, and each line between the cards its first and last ends are, none for a line with an
+/// end that has no card. A result of an earlier scene is followed into this one by its counterpart
+/// in the result
 /// ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent chain and
 /// sources), once that is drawn here (399-F).
 impl Arranged for Published {
@@ -172,6 +173,7 @@ impl Arranged for Published {
         cards
             .map(|((card, map), p)| ResultCard {
                 key: Key::new(Arc::clone(&map.card.key.local)),
+                class: map.card.key.local.metatype(),
                 card,
                 place: archforge_diagram::Rect::new(p.x, p.y, p.width, p.height),
                 origin: origin_words(map.card.origins),
@@ -203,8 +205,9 @@ impl Arranged for Published {
     /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
     /// the names of its line's cards, "Effective result · Read only", after its metatype when its
     /// card is generic, and its first `pages` hundreds of sources (`PAGE_MAX` each) of the
-    /// `LocalKey::sources` it counts. 398-G's pages of routes are read, each the most it holds, by
-    /// the cursor the page before gives, until a source past those begins or none follows; a
+    /// `LocalKey::sources` it counts. 398-G's pages of routes are read in turn through one
+    /// `Routes`, each the most it holds, by the cursor the page before gives, so each resumes where
+    /// that one ended (AR-878), until a source past those begins or none follows; a
     /// source's routes are consecutive there and make one row, by where they come from, its path as
     /// resolved and the card's rows it gives the result, each without the visibility written
     /// before it, and with the type the source alone gives a row whose type no rule settles, or
@@ -233,13 +236,22 @@ impl Arranged for Published {
             }
         };
         let wanted = pages.max(1).saturating_mul(PAGE_MAX);
+        // The relationships of the result's imports and of its merges, sorted, so a route's origins
+        // cost a search of each for each of its edges, not a scan of every edge (AR-878).
+        let edges = |kind: RouteKind| {
+            let mut edges: Vec<Uuid> = self.result.provenance.routes.iter().filter(|e| e.kind == kind).map(|e| e.relationship).collect();
+            edges.sort_unstable();
+            edges
+        };
+        let (imports, merges) = (edges(RouteKind::Import), edges(RouteKind::Merge));
         let (mut sources, mut cursor): (Vec<(Origins, Vec<&SourceRef>)>, _) = (Vec::new(), None);
+        let mut routes = Routes::new(&self.result, OWN_PAGES, local, &mut Budget::new());
         loop {
-            let page = pages::sources(&self.result, OWN_PAGES, local, cursor.as_deref(), PAGE_MAX, &mut Budget::new()).ok()?;
+            let page = routes.page(cursor.as_deref(), PAGE_MAX, &mut Budget::new()).ok()?;
             let read = !page.entries.is_empty();
             for SourceRoute { source, route } in page.entries {
-                let by = |kind: RouteKind| route.iter().any(|r| self.result.provenance.routes.iter().any(|e| e.relationship == *r && e.kind == kind));
-                let origins = Origins { local: route.is_empty(), imported: by(RouteKind::Import), merged: by(RouteKind::Merge) };
+                let by = |edges: &[Uuid]| route.iter().any(|r| edges.binary_search(r).is_ok());
+                let origins = Origins { local: route.is_empty(), imported: by(&imports), merged: by(&merges) };
                 match sources.last_mut() {
                     Some((was, refs)) if refs.first().is_some_and(|r| r.source == source.source) => {
                         *was = Origins {
@@ -425,9 +437,9 @@ fn undecided(open: &[Unresolved]) -> String {
 }
 
 /// What asking again after `failure` can do: a limit reached is reached again unchanged, and so is
-/// a model the resolver refuses, saying which when the import cycles leave no stable answer, or a
-/// model invalid as stored, saying what it breaks; time run out, a cancel, another revision shown
-/// or work that could not run may finish when asked again.
+/// a model the resolver refuses, saying which when the import cycles leave no stable answer, a
+/// model invalid as stored, saying what it breaks, or a model whose copy did not build; time run
+/// out, a cancel, another revision shown or work that could not run may finish when asked again.
 fn failed(failure: &Failure) -> Failed {
     match failure {
         Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
@@ -439,6 +451,7 @@ fn failed(failure: &Failure) -> Failed {
         | Failure::Cancelled
         | Failure::Expired
         | Failure::Unavailable(_) => Failed::Transient,
+        Failure::Unbuildable(_) => Failed::Unbuildable,
         Failure::InvalidStoredModel(why) => Failed::InvalidModel { found: crate::uml_said::found(why.violations.iter()) },
         Failure::Resolve(ResolveError::UnresolvedNamespaceResolution(open)) => Failed::Undecided { said: undecided(open) },
         Failure::Resolve(_) => Failed::Unresolvable,

@@ -4,6 +4,7 @@
 //! One result's keys are made through one [`Keys`] table, so equal keys are one allocation.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -100,6 +101,29 @@ impl LocalKey {
     /// The bytes this key holds itself, its record and sources; its parent is a key of its own.
     pub fn accounted_bytes(&self) -> usize {
         size_of::<LocalKey>().saturating_add(self.sources.len().saturating_mul(size_of::<Uuid>()))
+    }
+}
+
+/// The key as one word, the canvas's automation id of its card or line (AR-889): its parent's word
+/// and a dot first when it has one, then its role and its sources joined by `+`, as `element.<id>`,
+/// `element.<id>+<id>` for a merged one, or `element.<id>.member.<id>`. The metatype is left out:
+/// an authored source is one element of one metaclass, and a merge matches it into one result, so
+/// the role, the parent and the sources tell one key from another.
+impl fmt::Display for LocalKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(parent) = &self.parent {
+            write!(f, "{parent}.")?;
+        }
+        f.write_str(match self.role {
+            Role::Element => "element",
+            Role::Member => "member",
+            Role::Relationship => "relationship",
+            Role::End => "end",
+        })?;
+        for (at, source) in self.sources.iter().enumerate() {
+            write!(f, "{}{source}", if at == 0 { '.' } else { '+' })?;
+        }
+        Ok(())
     }
 }
 
