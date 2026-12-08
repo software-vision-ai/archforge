@@ -1772,7 +1772,7 @@ fn the_scenes_lines_and_each_cards_origin_are_drawn() {
 /// Sales's own diagram, open, over a package whose result draws a line of each adornment: Order
 /// bills Invoice, a named association, beside Order's unnamed dependency on Invoice; Customer's
 /// association with Order, qualified at Customer's end by number : Integer; and Sales's packages
-/// Billing, which imports Ledger, and Ledger, which merges Archive.
+/// Billing, which imports Ledger and privately imports Archive, and Ledger, which merges Archive.
 fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, sales, _, _) = sales_open(theme);
     let sales = sales.to_string();
@@ -1786,6 +1786,8 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
         ["Billing", "Ledger", "Archive"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name, "parent": sales })).to_string());
     let import = json!({ "importing_package": billing, "imported_package": ledger, "visibility": "public", "expected_revision": expected(&h) });
     made(&mut h, "uml.package-import.add", import);
+    let access = json!({ "importing_package": billing, "imported_package": archive, "visibility": "private", "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-import.add", access);
     let merge = json!({ "receiving_package": ledger, "merged_package": archive, "expected_revision": expected(&h) });
     made(&mut h, "uml.package-merge.add", merge);
     h.run();
@@ -1806,18 +1808,21 @@ fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
 }
 
 /// In light and dark: a result line is drawn with the adornments an authored line of its
-/// relationship has. The import writes «import» at its middle, the merge «merge», and bills its
-/// name; Customer's association has a qualifier box against Customer's card holding
-/// number : Integer, on the surface and framed in the line's ink. A screen reader names each line
-/// by its kind, its ends and where it comes from, so bills and the dependency, both from Order to
-/// Invoice, read apart.
+/// relationship has. The import writes «import» at its middle, the private import «access», the
+/// merge «merge», and bills its name; Customer's association has a qualifier box against Customer's
+/// card holding number : Integer, on the surface and framed in the line's ink. A screen reader names
+/// each line by its kind, its ends and where it comes from, so bills and the dependency, both from
+/// Order to Invoice, read apart, and the private import is the Package access its line shows, as
+/// the authored canvas names it.
 #[test]
 fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = adorned(theme);
         toggle(&mut h);
         let texts = fitted(&mut h);
-        for (text, from, to) in [("«import»", "Billing", "Ledger"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")] {
+        for (text, from, to) in
+            [("«import»", "Billing", "Ledger"), ("«access»", "Billing", "Archive"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")]
+        {
             let middle = middle_of(&h, from, to);
             assert!(boxed(&texts, text).expand(12.0).contains(middle), "{theme:?}: {text} at the middle {middle:?} of {from} to {to}");
         }
@@ -1841,6 +1846,7 @@ fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
             "Association · Line from Order to Invoice · Local",
             "Dependency · Line from Order to Invoice · Local",
             "Package import · Line from Billing to Ledger · Local",
+            "Package access · Line from Billing to Archive · Local",
             "Package merge · Line from Ledger to Archive · Local",
         ] {
             assert!(said.iter().any(|s| s == line), "{theme:?}: {line} said, in {said:?}");
@@ -5242,6 +5248,49 @@ fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties(
     }
 }
 
+/// AR-903, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models and Properties
+/// both open, the canvas at its least width, the band says all it says at full width. Sales merging
+/// Shared leaves `amount`'s type unsettled: the scope sentence, how far the result is verified and
+/// that line are each painted whole in the canvas, wrapped onto as many rows as they take, none cut.
+/// The band grows to hold them and the room it makes grows with it: the scene is fitted under it,
+/// and with Sales's Order opened as a source the Leave offer shows under it and the scene under the
+/// offer.
+#[test]
+fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _) = merging_sales(theme, false);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert!(canvas.width() <= 330.0, "{theme:?}: the canvas at its least width: {canvas:?}");
+        let (texts, cut) = (text_boxes(&h), cut_short(&h));
+        let amount = amount_unresolved(&h);
+        let said = ["Includes available elements not placed on ", "Not fully verified · 1 unresolved check", &amount];
+        for want in said {
+            let (text, at) = texts.iter().find(|(t, _)| t.starts_with(want)).unwrap_or_else(|| panic!("{theme:?}: {want} painted"));
+            assert!(!cut.contains(text), "{theme:?}: {text} cut short: {cut:?}");
+            assert!(canvas.contains_rect(*at), "{theme:?}: {text} in the canvas: {at:?} {canvas:?}");
+        }
+        let band = |h: &Harness<'static, Shell>| [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+        let below = band(&h);
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        assert!(cards.iter().all(|c| c.top() > below), "{theme:?}: the scene fitted under the band: {cards:?} {below}");
+        // Order picked by its header, which shows at 100 % where its middle may lie under the
+        // toolbar.
+        let head = card_on_screen(&h, "Order");
+        click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+        assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: Order selected");
+        let order = class_in(&h, "Sales", "Order");
+        open_source(&mut h, order);
+        h.run();
+        let (offer, below) = (rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)), band(&h));
+        assert!(offer.top() > below, "{theme:?}: the Leave offer under the band: {offer:?} {below}");
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        assert!(cards.iter().all(|c| c.top() > offer.bottom()), "{theme:?}: the scene under the offer: {cards:?} {offer:?}");
+    }
+}
+
 /// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
 /// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
 /// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,
@@ -5382,7 +5431,7 @@ fn a_notations_own_chord_is_refused_on_effective_contents() {
 }
 
 /// 399-L, in light and dark: a line of what the result leaves unsettled too long for its three rows
-/// in the band is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
+/// in the band at its widest is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
 /// named at length, leaves `amount`'s type unsettled.
 #[test]
 fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
@@ -5394,8 +5443,10 @@ fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
             let package = named(&h, archforge_uml::PACKAGE, was);
             made(&mut h, "uml.package.rename", json!({ "package": package.to_string(), "name": name }));
         }
+        sized(&mut h, egui::vec2(1600.0, 900.0), true);
         toggle(&mut h);
         answered(&mut h);
+        assert_eq!(rect_of(&h, STATUS).width(), 520.0 - 24.0, "{theme:?}: the band at its widest");
         let model = root_name(&h);
         let line = format!(
             "Type unresolved for {model} › Sales › Order › amount: none in {model} › Sales › Order; {model} › {lib} › Money in {model} › {shared} › Order"
