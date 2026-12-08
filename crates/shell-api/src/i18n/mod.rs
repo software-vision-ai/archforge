@@ -62,7 +62,7 @@ const NO_BREAK_SPACE: &str = "\u{A0}";
 /// The language registry; English first, the source every catalogue is keyed by. The other
 /// catalogues were written from the meaning of the English source; their provenance is in
 /// each catalogue's header. Each groups a number's digits as CLDR has it, but French with the
-/// wider no-break space ([`NO_BREAK_SPACE`]).
+/// wider no-break space, U+00A0.
 #[rustfmt::skip]
 pub static LANGUAGES: &[Language] = &[
     Language { code: "en", native_name: "English", plural: plural_one_other, complete: true, group: ",", grouped_from: 1000 },
