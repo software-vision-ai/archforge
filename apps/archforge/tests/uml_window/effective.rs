@@ -16,12 +16,14 @@
 //! the selection and the keyboard's focus following a result that outlasts it, and the alternatives
 //! Properties shows with it, and a result that comes too late shows nowhere (399-F). While a version
 //! shows, the band names it and says it is read only, its sources open read only in the version's
-//! own tabs, and its result is kept by its commit apart from current work's (399-J).
+//! own tabs, its result is kept by its commit apart from current work's, and leaving it calls off
+//! what its tabs asked for (399-J).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use archforge_mof::Uuid;
+use archforge_notations::SnapshotError;
 use archforge_shell_api::effective::{
     Arranged, Checks, Contribution, Drawing, Failed, Fit, Inspection, Key, Showing, Source, Sources, Standing, Verification,
 };
@@ -46,6 +48,8 @@ const REFRESHING: &str = "workspace.canvas.effective.refreshing";
 const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
 const RETRY: &str = "workspace.canvas.effective.retry";
 const VERIFICATION: &str = "workspace.canvas.effective.verification";
+/// What the id of a result's card or line starts with, the tab's id and the result's word following.
+const RESULT: &str = "workspace.canvas.effective.result";
 /// What a model the resolver refuses says (399-E1), which neither an invalid model nor an
 /// unsettled resolution says.
 const UNRESOLVABLE: &str = "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.";
@@ -322,6 +326,55 @@ fn entering_effective_contents_with_a_name_typed_in_place_is_refused() {
         h.event(egui::Event::Text("s".into()));
         h.run();
         assert_eq!(typed(&h).as_deref(), Some("Purchases"), "{theme:?}: the keyboard back in the field");
+    }
+}
+
+/// Presses the toggle from the keyboard, focused and Enter pressed: no press on the canvas comes
+/// with it.
+fn toggle_by_keys(h: &mut Harness<'static, Shell>) {
+    h.get_by_label("Effective contents").focus();
+    h.run();
+    key(h, egui::Key::Enter, egui::Modifiers::NONE);
+}
+
+/// In light and dark: entering Effective contents closes the canvas's context menus, as a press on
+/// the canvas does. Entered from the keyboard, so that no press closes them first, neither a card's
+/// menu nor UML's menu of generalization lines is open or marked open while the result shows, the
+/// next press on a result's card selects it, and leaving brings neither menu back.
+#[test]
+fn entering_effective_contents_closes_the_canvas_context_menus() {
+    let menu_rows = |h: &Harness<'static, Shell>| {
+        ids(h).into_iter().filter(|i| i.starts_with("workspace.canvas.menu.") || i.starts_with("workspace.canvas.contextMenu.")).collect::<Vec<_>>()
+    };
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, cards) = sales_open(theme);
+        let (order, invoice) = (shown_by(&h, cards[0]).0, shown_by(&h, cards[1]).0);
+        let s = h.state_mut().session.as_mut().unwrap();
+        let g = id(s.execute("uml.generalization.add", &json!({ "specific": order.to_string(), "general": invoice.to_string() })).unwrap().value);
+        s.execute("diagram.connect-all", &json!({ "diagram": sales_d.to_string() })).unwrap();
+        h.run();
+        let card = rect_of(&h, &format!("workspace.canvas.node.{}", cards[0])).center();
+        right_click(&mut h, card);
+        assert!(h.state().canvas.menu.is_some(), "{theme:?}: Order's menu open");
+        toggle_by_keys(&mut h);
+        assert!(effective(&h, sales_d), "{theme:?}: entered");
+        assert!(h.state().canvas.menu.is_none(), "{theme:?}: Order's menu closed on entering");
+        fitted(&mut h);
+        let result = card_on_screen(&h, "Order").center();
+        click(&mut h, result);
+        assert_eq!(selected(&h), Some(card_key(&h, "Order").0), "{theme:?}: the next press selects Order's result");
+        toggle_by_keys(&mut h);
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!(menu_rows(&h), Vec::<String>::new(), "{theme:?}: Order's menu not back");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let line = st.uuid(archforge_diagram::views_of(st, st.by_uuid(g).unwrap()).1[0]).unwrap();
+        let at = point_on_edge(&h, line);
+        right_click(&mut h, at);
+        assert!(uml_of(h.state()).line_menu.is_some(), "{theme:?}: the line's menu open");
+        toggle_by_keys(&mut h);
+        assert!(uml_of(h.state()).line_menu.is_none(), "{theme:?}: the line's menu closed on entering");
+        toggle_by_keys(&mut h);
+        assert_eq!(menu_rows(&h), Vec::<String>::new(), "{theme:?}: the line's menu not back");
     }
 }
 
@@ -801,10 +854,12 @@ fn drawn_as(scene: Scene) -> Worker {
 }
 
 /// 399-E1, in light and dark: a failure says what asking again can do (design E5, E6). Time run
-/// out or work that could not run says the calculation stopped and offers Try again; a limit names
-/// what it counts, the count and the cap, and a model the resolver refuses says it gives none,
-/// neither with Try again. The band keeps the heading, and leaving gives back the authored diagram
-/// as it was: its cards where they were, the selection, no undo step and the same revision.
+/// out or work that could not run says the calculation stopped and offers Try again, its findings
+/// unavailable; a limit names what it counts, the count and the cap, a model the resolver refuses
+/// says it gives none, and a model whose copy for the calculation does not build says it could not
+/// be read, none of them with Try again and each not verified. The band keeps the heading, and
+/// leaving gives back the authored diagram as it was: its cards where they were, the selection, no
+/// undo step and the same revision.
 #[test]
 fn each_failure_says_what_asking_again_can_do() {
     let limit = |resource, attempted, cap| LimitReached { resource, attempted, cap };
@@ -830,6 +885,13 @@ fn each_failure_says_what_asking_again_can_do() {
             UNRESOLVABLE.to_string(),
             false,
         ),
+        (
+            Failure::from(SnapshotError::Unbuildable("the rows do not match the project's tables".into())),
+            "Effective contents unavailable".to_string(),
+            "The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged."
+                .to_string(),
+            false,
+        ),
     ];
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         for (failure, heading, sentence, retry) in &cases {
@@ -847,6 +909,7 @@ fn each_failure_says_what_asking_again_can_do() {
             assert!(texts.contains(heading) && texts.contains(sentence), "{case}: said in {texts:?}");
             let want: Vec<&str> = if *retry { vec![UNAVAILABLE, RETRY] } else { vec![UNAVAILABLE] };
             assert_eq!(said(&h), want, "{case}: recorded");
+            verified_said(&h, if *retry { "Update failed · Findings unavailable" } else { "Result unavailable · Not verified" });
             toggle(&mut h);
             assert!(!effective(&h, sales_d), "{case}: left");
             let recorded = ids(&h);
@@ -856,6 +919,32 @@ fn each_failure_says_what_asking_again_can_do() {
             let after = (revision(&h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string));
             assert_eq!(after, before, "{case}: no undo step, the revision unchanged");
             assert!(said(&h).is_empty(), "{case}: nothing said on the authored diagram");
+        }
+    }
+}
+
+/// 399-E1 in French, in light and dark (design E5): a limit's sentence agrees with what it counts,
+/// whatever its gender, the units of work (feminine) as the levels of nesting (masculine).
+#[test]
+fn a_limit_reads_right_in_french_whatever_it_counts() {
+    let cases = [
+        (Resource::Work, 1_000_001, 1_000_000, "1000001 unités de travail, pour un maximum autorisé de 1000000."),
+        (Resource::Depth, 257, 256, "257 niveaux de possession ou d’imbrication, pour un maximum autorisé de 256."),
+    ];
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (resource, attempted, cap, named) in cases {
+            let (mut h, ..) = sales_open(theme);
+            h.state_mut().state.language = "fr".into();
+            h.run();
+            let failure = Failure::Limit(LimitReached { resource, attempted, cap });
+            uml_of_mut(h.state_mut()).effective = Worker::new(move |_, _| Err(failure.clone()));
+            toggle(&mut h);
+            let texts = answered(&mut h);
+            let want = format!(
+                "Le résultat dépasse une limite prise en charge : {named} Réessayer sans changement atteint la même limite. Le diagramme créé est inchangé."
+            );
+            assert!(texts.contains(&want), "{theme:?}, {resource:?}: {want:?} in {texts:?}");
+            archforge_ui_egui::i18n::set_language("en");
         }
     }
 }
@@ -1737,6 +1826,37 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
     }
 }
 
+/// AR-890, in light and dark: the words over a card that say where its result comes from are the
+/// card's to click. A click on "Local + Merged" over Order's card, clear of the card itself,
+/// selects Order as a click on the card does, and Properties lists Order's sources. Only the words
+/// are the card's: the line where it comes into Document, level with Document's "Local" and beside
+/// it, is still the line's.
+#[test]
+fn a_click_on_a_cards_origin_selects_its_result() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        let origin_over = |t: &str, name: &str| {
+            let card = card_on_screen(&h, name);
+            let over = |r: &egui::Rect| r.bottom() <= card.top() && r.bottom() > card.top() - 40.0 && (r.left() - card.left()).abs() < 1.0;
+            texts.iter().find(|(s, r)| s == t && over(r)).map(|(_, r)| *r).unwrap_or_else(|| panic!("{theme:?}: no {t} over {name}'s card"))
+        };
+        let (origin, words) = (origin_over("Local + Merged", "Order").center(), origin_over("Local", "Document"));
+        assert!(!card_on_screen(&h, "Order").contains(origin), "{theme:?}: the origin clear of the card");
+        click(&mut h, origin);
+        assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: Order selected");
+        assert_eq!(inspected(&h, 1).name, "Order", "{theme:?}");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2", "Local"]), "{theme:?}: Order's sources in Properties");
+        let (line, [_, middle, end]) = line_on_screen(&h);
+        let at = end + (middle - end).normalized() * 20.0 * h.state().canvas.zoom;
+        assert!(words.y_range().contains(at.y) && at.x > words.right(), "{theme:?}: level with Document's origin, beside it");
+        click(&mut h, at);
+        assert_eq!(scene(&h).1, Some(line), "{theme:?}: the line selected");
+    }
+}
+
 /// 399-C2: the words over each card that say where its result comes from read alike in French,
 /// one gender for all: Invoice, Sales's own, is "Local", as Order is "Local + Fusionné", never the
 /// metamodel's "Locale"; Money is "Importé".
@@ -1756,6 +1876,55 @@ fn the_origin_words_agree_in_french() {
     }
     assert!(!texts.iter().any(|(t, _)| t == "Locale"), "no feminine Local");
     archforge_ui_egui::i18n::set_language("en");
+}
+
+/// In light and dark: a screen reader names each result card by its kind as Models words it, never
+/// by its eyebrow, so an interface's and an enumeration's cards read "Interface" and "Enumeration",
+/// with no guillemets, as a class's reads "Class". Each card and line is a control of its own for
+/// automation, at the card's place or along the line, its id the tab's and its result's: a card's
+/// result by its source, a line's by its relationship, and its accessible node is the one named for
+/// it.
+#[test]
+fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, sales_d, _) = sales_open(theme);
+        let shipping = made(&mut h, "uml.interface.add", json!({ "package": sales.to_string(), "name": "Shipping" }));
+        let status = made(&mut h, "uml.enumeration.add", json!({ "package": sales.to_string(), "name": "Status" }));
+        let (order, invoice) = (class_in(&h, "Sales", "Order"), class_in(&h, "Sales", "Invoice"));
+        let general = made(&mut h, "uml.generalization.add", json!({ "specific": invoice.to_string(), "general": order.to_string() }));
+        h.run();
+        toggle(&mut h);
+        fitted(&mut h);
+        let said: Vec<String> = stops_said(&h).into_iter().map(|(name, ..)| name).collect();
+        for name in ["Interface · Shipping · Local", "Enumeration · Status · Local", "Class · Order · Local"] {
+            assert!(said.iter().any(|s| s == name), "{theme:?}: {name} said, among {said:?}");
+        }
+        assert!(!said.iter().any(|s| s.contains(['«', '»'])), "{theme:?}: no guillemets in {said:?}");
+        let element = |of: Uuid| ("node", format!("{RESULT}.{sales_d}.element.{of}"));
+        let mut want = vec![
+            element(order),
+            element(invoice),
+            element(shipping),
+            element(status),
+            ("edge", format!("{RESULT}.{sales_d}.relationship.{general}")),
+        ];
+        let mut recorded: Vec<(&str, String)> =
+            h.state().widgets().iter().filter(|w| w.id.starts_with(RESULT)).map(|w| (w.kind, w.id.clone())).collect();
+        want.sort();
+        recorded.sort();
+        assert_eq!(recorded, want, "{theme:?}: each card and line by its result");
+        let canvas = rect_of(&h, "workspace.canvas");
+        for (name, of) in [("Shipping", shipping), ("Status", status), ("Order", order), ("Invoice", invoice)] {
+            let at = rect_of(&h, &element(of).1);
+            assert!(at.contains_rect(card_on_screen(&h, name).intersect(canvas)), "{theme:?}: {name}'s id at its card, {at:?}");
+        }
+        let line = format!("{RESULT}.{sales_d}.relationship.{general}");
+        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Line from Invoice to Order")] {
+            let node = archforge_ui_egui::widgets::egui_id(&id).accesskit_id();
+            let found = h.query_all_by_label(name).any(|n| n.accesskit_node().locate().0 == node);
+            assert!(found, "{theme:?}: {id} is the node named {name:?}");
+        }
+    }
 }
 
 /// What a screen reader finds of the scene's results, in order: each stop's name, whether it says
@@ -2145,7 +2314,7 @@ fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops:
 /// again after another while Properties was hidden, it lists its first page again.
 #[test]
 fn the_sources_come_a_hundred_at_a_time() {
-    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
     let (own, path) = (class_in(&h, "Sales", "Order"), format!("{} › Sales › Order", root_name(&h)));
     merge_orders(&mut h, sales, 1..=99);
     inspecting(&mut h);
@@ -2170,7 +2339,7 @@ fn the_sources_come_a_hundred_at_a_time() {
     assert!(!painted(&h).contains(&path), "not listed yet");
     let more = rect_of(&h, &format!("{SOURCES}.more")).center();
     click(&mut h, more);
-    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order.clone(), 2)), "two pages listed");
     to_the_end(&mut h);
     assert!(painted_in_turn(&h, &["Local", &path]), "Sales's own listed under the first page");
     assert_eq!(kind_of(&h, &format!("{SOURCE}.{own}")), "row");
@@ -2183,9 +2352,49 @@ fn the_sources_come_a_hundred_at_a_time() {
     pick_card(&mut h, "Order");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order, 1)), "picked again while Properties was hidden: the first page");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "picked again while Properties was hidden: the first page");
     to_the_end(&mut h);
     assert!(ids(&h).contains(&format!("{SOURCES}.more")), "the rest to show again");
+}
+
+/// 399-D: the pages Show more lists belong to the tab they were listed on. Hub holds Order and
+/// merges a hundred packages, each with an Order, and Sales and Billing each import Hub, so the
+/// Order each one's tab selects is one result by its key, with 101 sources. Billing's Order picked,
+/// then Sales's, listed to its end: back on Billing's tab, Properties lists Billing's first page.
+#[test]
+fn another_tab_lists_its_first_page_of_a_result_with_the_same_key() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let (_, _, sales, sales_d) = first_and_sales(&mut h);
+    let hub = made(&mut h, "uml.package.add", json!({ "name": "Hub" }));
+    made(&mut h, "uml.class.add", json!({ "package": hub.to_string(), "name": "Order" }));
+    merge_orders(&mut h, hub, 1..=100);
+    let billing = made(&mut h, "uml.package.add", json!({ "name": "Billing" }));
+    for importing in [sales, billing] {
+        let import = json!({
+            "importing_package": importing.to_string(), "imported_package": hub.to_string(), "visibility": "public", "expected_revision": expected(&h)
+        });
+        made(&mut h, "uml.package-import.add", import);
+    }
+    let billing_d = own_diagram(h.state_mut().session.as_mut().unwrap(), billing);
+    let mut orders = Vec::new();
+    for d in [billing_d, sales_d] {
+        archforge_ui_egui::canvas::open(h.state_mut(), d);
+        h.run();
+        inspecting(&mut h);
+        orders.push(pick_card(&mut h, "Order"));
+    }
+    assert_eq!(orders[0], orders[1], "one key on both tabs");
+    to_the_end(&mut h);
+    let more = rect_of(&h, &format!("{SOURCES}.more")).center();
+    click(&mut h, more);
+    to_the_end(&mut h);
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "Sales's Order listed to its end");
+    let at = rect_of(&h, &format!("workspace.tabs.{billing_d}")).center();
+    click(&mut h, at);
+    assert_eq!((h.state().canvas.active, scene(&h).1), (Some(billing_d), Some(orders[0].clone())), "Billing's tab, its Order still selected");
+    to_the_end(&mut h);
+    assert!(painted(&h).contains(&"Sources · 101".to_string()), "{:?}", painted(&h));
+    assert!(ids(&h).contains(&format!("{SOURCES}.more")), "Billing's first page, the rest to show");
 }
 
 /// The sources Properties listed in the last frame, by their rows' automation ids.
@@ -2359,37 +2568,40 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
     }
 }
 
-/// 399-D: while the tab updates nothing is selected, so Properties shows nothing of the result
-/// selected before: Order's sources give way to how to see a result's sources, with nothing to
-/// edit. Once the next result is published, a click lists them again.
+/// 399-D, in light and dark (design E4): while the tab updates over its last scene, dimmed, nothing
+/// is selected, so Properties shows nothing of the result selected before: Order's sources give way
+/// to how to see a result's sources, with nothing to edit. Once the next result is published, a
+/// click lists them again.
 #[test]
 fn properties_shows_no_result_while_the_tab_updates() {
-    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
-    inspecting(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "Order's sources");
-    // From here UML's own resolver, held until told to answer.
-    let held = Arc::new(AtomicU8::new(1));
-    let told = Arc::clone(&held);
-    uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
-        let started = std::time::Instant::now();
-        while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
-            std::thread::yield_now();
-        }
-        resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
-    });
-    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
-    h.run();
-    assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "updating over the last scene, {:?}", reading(&h));
-    let hint = "Select a result to see its sources.".to_string();
-    assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "the hint, nothing to edit");
-    assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "no sources: {:?}", painted(&h));
-    assert!(!ids(&h).contains(&SOURCES.to_string()), "no list of them");
-    held.store(0, Ordering::SeqCst);
-    answered(&mut h);
-    pick_card(&mut h, "Order");
-    assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "listed again");
-    assert!(ids(&h).contains(&SOURCES.to_string()), "under their list");
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "{theme:?}: Order's sources");
+        // From here UML's own resolver, held until told to answer.
+        let held = Arc::new(AtomicU8::new(1));
+        let told = Arc::clone(&held);
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
+            let started = std::time::Instant::now();
+            while told.load(Ordering::SeqCst) == 1 && !cancel.load(Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)
+        });
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+        h.run();
+        assert!(matches!(reading(&h), Standing::Updating { last: Some(_) }), "{theme:?}: updating over the last scene, {:?}", reading(&h));
+        let hint = "Select a result to see its sources.".to_string();
+        assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the hint, nothing to edit");
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Sources")), "{theme:?}: no sources: {:?}", painted(&h));
+        assert!(!ids(&h).contains(&SOURCES.to_string()), "{theme:?}: no list of them");
+        held.store(0, Ordering::SeqCst);
+        answered(&mut h);
+        pick_card(&mut h, "Order");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: listed again");
+        assert!(ids(&h).contains(&SOURCES.to_string()), "{theme:?}: under their list");
+    }
 }
 
 /// 399-D: over repaints with nothing changed, Properties keeps what it read of the result it lists
@@ -2397,7 +2609,7 @@ fn properties_shows_no_result_while_the_tab_updates() {
 /// page reads it again.
 #[test]
 fn properties_keeps_what_it_read_of_a_result_over_repaints() {
-    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
+    let (mut h, sales_d) = invoice_is_a_document(ThemeKind::Light);
     inspecting(&mut h);
     let order = pick_card(&mut h, "Order");
     let read = |h: &Harness<'static, Shell>| h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("a result read");
@@ -2408,7 +2620,7 @@ fn properties_keeps_what_it_read_of_a_result_over_repaints() {
     h.run();
     assert!(Arc::ptr_eq(&first, &read(&h)), "repaints read nothing");
     assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "still listed");
-    h.state_mut().panels.sources = Some((order, 2));
+    h.state_mut().panels.sources = Some((sales_d, order, 2));
     h.run();
     assert!(!Arc::ptr_eq(&first, &read(&h)), "another page reads it again");
 }
@@ -2418,7 +2630,7 @@ fn properties_keeps_what_it_read_of_a_result_over_repaints() {
 /// the next result and one back pick Order again, and Properties lists its first page.
 #[test]
 fn a_result_the_keyboard_picks_lists_its_first_page() {
-    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
     merge_orders(&mut h, sales, 1..=100);
     inspecting(&mut h);
     tab_into_the_scene(&mut h, ThemeKind::Light);
@@ -2433,9 +2645,9 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     }
     assert_eq!(selected(&h), Some(order.clone()), "Order reached");
-    h.state_mut().panels.sources = Some((order.clone(), 2));
+    h.state_mut().panels.sources = Some((sales_d, order.clone(), 2));
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order.clone(), 2)), "two pages listed");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
     h.run();
     key(&mut h, there, egui::Modifiers::NONE);
@@ -2444,7 +2656,7 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
     assert_eq!(selected(&h), Some(order.clone()), "Order picked again");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order, 1)), "its first page");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "its first page");
 }
 
 /// 399-D: with the keyboard's focus on a result, an element an agent selects takes the result's
@@ -2583,6 +2795,30 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
     }
 }
 
+/// 399-H, in light and dark: Open editable source brings the source's own card to the centre, not
+/// the middle of its diagram. Shared's Order shares Shared's diagram with four other cards, at the
+/// top left of them: opened from the result, its card is at the canvas's centre, where fitting the
+/// diagram into view would put the middle of all five.
+#[test]
+fn open_editable_source_centres_its_card_among_several() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, shared_d, order) = shared_placed(theme);
+        let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+        for (name, x, y) in [("Customer", 520, 160), ("Shipment", 920, 160), ("Payment", 120, 560), ("Refund", 920, 560)] {
+            let class = made(&mut h, "uml.class.add", json!({ "package": shared.to_string(), "name": name }));
+            let at = json!({ "diagram": shared_d.to_string(), "element": class.to_string(), "x": x, "y": y, "width": 200, "height": 120 });
+            made(&mut h, "diagram.place", at);
+        }
+        h.run();
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: Shared's diagram opened");
+        h.run();
+        assert!(centred(&h, order), "{theme:?}: Order's card at the centre, not the middle of the five");
+    }
+}
+
 /// 399-H (Decision 23): a tab whose diagram shows the source while it shows Effective contents
 /// itself is focused back on its authored diagram first, the source selected there. Shared's
 /// diagram, open on its own Effective contents, then Sales's: Open editable source on Shared's
@@ -2627,6 +2863,29 @@ fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
         assert_eq!(h.state().canvas.notice.as_deref(), Some(NO_DIAGRAM), "{theme:?}");
         assert!(painted(&h).contains(&NO_DIAGRAM.to_string()), "{theme:?}: said on the canvas");
         assert_eq!(history_now(&h), before, "{theme:?}: nothing placed for it");
+    }
+}
+
+/// 399-H in German, in light and dark: the sentences that say a source is shown in Models and
+/// Properties name the two places in the dative, "in den Modellen und Eigenschaften": for Shared's
+/// Order, which no diagram shows, and for Sales's Order, which only this diagram shows.
+#[test]
+fn the_sentences_naming_models_and_properties_read_right_in_german() {
+    let shown = "daher wird sie in den Modellen und Eigenschaften angezeigt.";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (package, said) in [("Shared", "Kein Diagramm zeigt diese Quelle"), ("Sales", "Nur dieses Diagramm zeigt diese Quelle")] {
+            let (mut h, _) = whole_package(theme);
+            h.state_mut().state.language = "de".into();
+            h.run();
+            let order = class_in(&h, package, "Order");
+            inspecting(&mut h);
+            pick_card(&mut h, "Order");
+            open_source(&mut h, order);
+            h.run();
+            let want = format!("{said}, {shown}");
+            assert!(painted(&h).contains(&want), "{theme:?}, {package}: {want:?} in {:?}", painted(&h));
+            archforge_ui_egui::i18n::set_language("en");
+        }
     }
 }
 
@@ -2967,6 +3226,53 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         assert!(!ids(&h).contains(&LEAVE.to_string()), "{theme:?}: the offer goes");
         assert_eq!(history_now(&h), before, "{theme:?}");
     }
+}
+
+/// AR-892, in light and dark, at 1440 × 900 and at 1024 × 768: a scene fitted as tall as the canvas
+/// lets it, Sales's Order holding thirty more attributes, moves down from under the Leave offer
+/// and shrinks as far as it must to stay above the toolbar. Every card stays in view, and no card
+/// or what it says lies under the offer or reaches the toolbar.
+#[test]
+fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
+    for (size, folded) in [(egui::vec2(1440.0, 900.0), false), (egui::vec2(1024.0, 768.0), true)] {
+        for theme in [ThemeKind::Light, ThemeKind::Dark] {
+            let (mut h, _) = whole_package(theme);
+            let order = class_in(&h, "Sales", "Order");
+            for i in 1..=30 {
+                made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": format!("line{i}"), "type": "String" }));
+            }
+            h.run();
+            sized(&mut h, size, folded);
+            inspecting(&mut h);
+            let zoom = view(&h).1;
+            pick_card(&mut h, "Order");
+            open_source(&mut h, order);
+            h.run();
+            assert_eq!(kind_of(&h, LEAVE), "button", "{size:?} {theme:?}: Leave Effective contents offered");
+            let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
+            let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
+            for card in scene(&h).0.cards() {
+                let at = card_on_screen(&h, &card.card.name);
+                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {} in view: {at:?} {canvas:?}", card.card.name);
+                assert!(!at.intersects(offer), "{size:?} {theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
+                assert!(at.bottom() < toolbar.top(), "{size:?} {theme:?}: {} reaches the toolbar: {at:?} {toolbar:?}", card.card.name);
+            }
+            let under: Vec<_> = text_boxes(&h)
+                .into_iter()
+                .filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r) && (r.intersects(offer) || r.bottom() > toolbar.top()))
+                .collect();
+            assert!(under.is_empty(), "{size:?} {theme:?}: nothing of the scene under the offer or the toolbar: {under:?}");
+            assert!(view(&h).1 < zoom, "{size:?} {theme:?}: moving alone would not fit, so the scene shrinks");
+        }
+    }
+}
+
+/// The canvas toolbar's pill as painted in `theme`: the smallest rectangle on the theme's surface
+/// around its Select tool that is wider than a few tools.
+fn toolbar(h: &Harness<'static, Shell>, theme: ThemeKind) -> egui::Rect {
+    let (select, surface) = (rect_of(h, "workspace.tools.select"), archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).surface.into());
+    let pills = rect_shapes(h).into_iter().filter(|(r, fill, _)| *fill == surface && r.contains_rect(select) && r.width() > 4.0 * select.width());
+    pills.map(|(r, _, _)| r).min_by(|a, b| a.area().total_cmp(&b.area())).expect("the toolbar painted")
 }
 
 /// 399-H with 399-F: a source removed since the result was read goes nowhere and selects nothing:
@@ -3427,7 +3733,8 @@ fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
 /// 399-E1 with 399-F, in light and dark (design E4): while a change updates the tab, the last scene
 /// stays drawn at 40 %, its cards' fill and its line alike, and the words that say it is refreshing
 /// sit on a panel of their own over it, in the canvas's full surface, so they never read as part
-/// of the scene. Words said with no scene under them, as on entering, have no panel.
+/// of the scene. Words said with no scene under them, as on entering, have no panel. Once the next
+/// result is published, its scene is drawn at full strength, with nothing said over it.
 #[test]
 fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3461,6 +3768,12 @@ fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
         gate.store(true, Ordering::SeqCst);
         answered(&mut h);
         assert!(said(&h).is_empty() && !painted(&h).iter().any(|t| t == UPDATING[0]), "{theme:?}: nothing said over the result published");
+        let invoice = card_on_screen(&h, "Invoice");
+        let (_, [_, middle, _]) = line_on_screen(&h);
+        let full = rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface && (r.center() - invoice.center()).length() < 1.0);
+        assert!(full, "{theme:?}: Invoice's card at full strength once published");
+        assert!(stroked_at(&h, middle, Some(ink)).contains(&false), "{theme:?}: the line at its full ink");
+        assert!(stroked_at(&h, middle, Some(ink.gamma_multiply(0.4))).is_empty(), "{theme:?}: and no longer at 40 %");
     }
 }
 
@@ -3867,6 +4180,66 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     assert!(Arc::ptr_eq(&scene(&h).0, &version) && jobs.load(Ordering::SeqCst) == 2, "still the commit's result");
 }
 
+/// 399-J ("Background calculation": obsolete work is cancelled after leaving the view): a version
+/// left while its tab updates calls off the tab's request within the frames leaving it draws, and
+/// its job stops, freeing the worker's lane, though nothing shown next shows Effective contents.
+/// Stepping from c1 to c2 calls off c1's; Back to current work calls off c2's, current work showing
+/// Sales's authored diagram; c1 shown again asks again on entering, and publishes.
+#[test]
+fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
+    let (mut h, sales_d, _, _) = shared_placed(ThemeKind::Light);
+    let host = Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let rows = rows_now(&h);
+    let (gate, _) = gated(&mut h, true);
+    let show = |h: &mut Harness<'static, Shell>, commit: &str| {
+        assert!(archforge_ui_egui::testing::view_version(h.state_mut(), commit.into(), DATE.into()));
+        h.run_steps(3);
+        // A version read before is built again from the copy the project keeps, with no read of the host.
+        if !host.reads.lock().unwrap().is_empty() {
+            answer_read(h, &host, Ok(rows.clone()));
+        }
+        until(h, "the version shown", |h| h.state().viewing() == Some(commit));
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{commit} opens on Sales's diagram");
+        assert!(!effective(h, sales_d), "{commit} opens on the authored diagram");
+    };
+    let enter = |h: &mut Harness<'static, Shell>| {
+        toggle(h);
+        let request = request_held(h);
+        picked_up(h);
+        request
+    };
+    let called_off = |h: &Harness<'static, Shell>, request: u64, what: &str| {
+        let progress = uml_of(h.state()).effective.progress(request);
+        assert!(matches!(progress, Progress::Failed(Failure::Cancelled | Failure::Expired)), "{what}: called off, not {progress:?}");
+        // With no frame drawn: the gate is shut, so only the job's cancel flag ends it.
+        for _ in 0..2000 {
+            let counts = uml_of(h.state()).effective.counts();
+            if counts.queued + counts.running == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{what}: the job kept the worker's lane");
+    };
+    show(&mut h, "c1");
+    let first = enter(&mut h);
+    show(&mut h, "c2");
+    called_off(&h, first, "stepped from c1 to c2");
+    let second = enter(&mut h);
+    let at = rect_of(&h, "workspace.banner.back").center();
+    click(&mut h, at);
+    assert_eq!(h.state().viewing(), None, "back on current work");
+    called_off(&h, second, "left c2");
+    assert!(!effective(&h, sales_d), "current work shows Sales's authored diagram");
+    show(&mut h, "c1");
+    let again = enter(&mut h);
+    assert_ne!(again, first, "c1 asks again");
+    assert_eq!(uml_of(h.state()).effective.progress(again), Progress::Pending, "its own request pending");
+    gate.store(true, Ordering::SeqCst);
+    published(&mut h);
+}
+
 /// The rows of the card named `name` in `scene`, in the card's order.
 fn rows_on(scene: &Arc<dyn Arranged>, name: &str) -> Vec<String> {
     let cards = scene.cards();
@@ -4060,14 +4433,14 @@ fn sized(h: &mut Harness<'static, Shell>, size: egui::Vec2, folded: bool) {
     }
 }
 
-/// The automation id, or for a result in the scene the name a screen reader gives it, of what has
-/// the keyboard's focus, with the name a screen reader gives that; none with nothing in focus.
+/// The automation id of what has the keyboard's focus, or what a screen reader names it for a stop
+/// recorded under none, with the name a screen reader gives it; none with nothing in focus.
 fn in_focus(h: &Harness<'static, Shell>) -> Option<(String, String)> {
     let focused = h.ctx.memory(|m| m.focused())?;
     let node = h.query_by(|n| n.is_focused())?;
     let name = node.accesskit_node().label().unwrap_or_default().to_string();
     let id = h.state().widgets().iter().find(|w| archforge_shell_api::widgets::egui_id(&w.id) == focused).map(|w| w.id.clone());
-    Some((id.unwrap_or_else(|| format!("result: {name}")), name))
+    Some((id.unwrap_or_else(|| format!("unrecorded: {name}")), name))
 }
 
 /// Presses Tab until `stop` says the keyboard's focus is where it should be, at most `most` times;
@@ -4149,6 +4522,60 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
     }
 }
 
+/// AR-879, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models open, Properties
+/// keeps its place beside it. Order's result selected, each of its two sources has its Open
+/// editable source on screen in Properties' body, right of the canvas, with Models' tree left of it.
+#[test]
+fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let found = ids(&h);
+        assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{theme:?}: Models shows");
+        assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{theme:?}: Properties shows beside it");
+        let opens: Vec<String> = found.into_iter().filter(|i| i.starts_with(SOURCE) && i.ends_with(".open")).collect();
+        assert_eq!(opens.len(), inspected(&h, 1).sources.total, "{theme:?}: an Open editable source for each source: {opens:?}");
+        let (body, window, canvas) = (h.state().panels.body.unwrap(), h.ctx.content_rect(), rect_of(&h, "workspace.canvas"));
+        let filter = rect_of(&h, "workspace.explorer.filter");
+        assert!(filter.right() <= canvas.left(), "{theme:?}: Models left of the canvas: {filter:?} {canvas:?}");
+        for open in &opens {
+            let at = rect_of(&h, open);
+            assert!(body.contains_rect(at) && window.contains_rect(at), "{theme:?}: {open} on screen: {at:?} in {body:?}");
+            assert!(canvas.right() <= at.left(), "{theme:?}: right of the canvas");
+        }
+    }
+}
+
+/// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
+/// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
+/// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,
+/// both on screen, and the canvas says why.
+#[test]
+fn at_1024_by_768_a_source_no_diagram_shows_ends_in_models_and_properties_both() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        let order = class_in(&h, "Shared", "Order");
+        sized(&mut h, egui::vec2(1024.0, 768.0), true);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        let found = ids(&h);
+        let row = format!("workspace.explorer.row.{order}");
+        assert!(found.contains(&row), "{theme:?}: its row shown in Models");
+        assert!(found.iter().any(|i| i == "workspace.properties.name"), "{theme:?}: its own Properties shown");
+        let (window, canvas) = (h.ctx.content_rect(), rect_of(&h, "workspace.canvas"));
+        let (row, name) = (rect_of(&h, &row), rect_of(&h, "workspace.properties.name"));
+        assert!(window.contains_rect(row) && window.contains_rect(name), "{theme:?}: both on screen: {row:?} {name:?}");
+        assert!(row.right() <= canvas.left() && canvas.right() <= name.left(), "{theme:?}: Models, the canvas, Properties");
+        assert!(painted(&h).contains(&NO_DIAGRAM.to_string()), "{theme:?}: the canvas says why");
+    }
+}
+
 /// 399-L, in light and dark: the keyboard's way through Effective contents, each stop named. Tab
 /// goes from the tab's header to the toggle, then to the band, named by what it shows and over
 /// which path, then to each result in the scene in turn, never to the canvas itself, then on
@@ -4178,7 +4605,7 @@ fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_bac
         let status = format!("{HEADING} · {}", sales_path(&h));
         let first = [(TOGGLE.to_string(), "Effective contents".to_string()), (STATUS.to_string(), status)];
         assert_eq!(reached[..2], first, "{theme:?}: from the tab's header to the toggle, then the band");
-        let stops: Vec<(String, String)> = results.iter().map(|(_, name)| (format!("result: {name}"), name.clone())).collect();
+        let stops: Vec<(String, String)> = results.iter().map(|(key, name)| (format!("{RESULT}.{sales_d}.{key}"), name.clone())).collect();
         assert_eq!(reached[2..2 + stops.len()], stops[..], "{theme:?}: then each result in turn");
         assert!(reached.iter().all(|(id, name)| id != "workspace.canvas" && !name.is_empty()), "{theme:?}: each named: {reached:?}");
         assert_eq!(reached.last().unwrap().1, "Open editable source", "{theme:?}");
@@ -4224,7 +4651,8 @@ fn escape_lets_go_of_the_result_selected() {
 /// 399-L, in light and dark: ⌥⌘G, which groups generalizations into a set on an authored diagram,
 /// is refused on Effective contents in the read-only sentence, as every other key that would change
 /// the model is, with a result selected or none, and with a result's stop or the band in the
-/// keyboard's focus, where Delete is refused too; none of it changes anything.
+/// keyboard's focus, where Delete, Backspace, ⌘Enter and ⇧⌘Enter are refused too; none of it
+/// changes anything.
 #[test]
 fn a_notations_own_chord_is_refused_on_effective_contents() {
     use egui::{Key, Modifiers as M};
@@ -4242,11 +4670,14 @@ fn a_notations_own_chord_is_refused_on_effective_contents() {
         tab_into_the_scene(&mut h, theme);
         let stop = h.ctx.memory(|m| m.focused()).expect("a result's stop in focus");
         let band = archforge_shell_api::widgets::egui_id(STATUS);
-        for (what, focus, k, m) in [
-            ("a result's stop", stop, Key::G, M::COMMAND | M::ALT),
-            ("the band", band, Key::G, M::COMMAND | M::ALT),
-            ("the band", band, Key::Delete, M::NONE),
-        ] {
+        let keys = [
+            (Key::G, M::COMMAND | M::ALT),
+            (Key::Delete, M::NONE),
+            (Key::Backspace, M::NONE),
+            (Key::Enter, M::COMMAND),
+            (Key::Enter, M::COMMAND | M::SHIFT),
+        ];
+        for ((what, focus), (k, m)) in [("a result's stop", stop), ("the band", band)].into_iter().flat_map(|stop| keys.map(|key| (stop, key))) {
             h.ctx.memory_mut(|mem| mem.request_focus(focus));
             h.run();
             key(&mut h, k, m);

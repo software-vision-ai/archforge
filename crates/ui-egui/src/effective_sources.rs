@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use archforge_mof::Uuid;
 use archforge_shell_api::effective::{Arranged, Inspected, Inspection, Key, Showing, Source};
 use archforge_shell_api::panels::PATH_SEP;
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -30,27 +31,27 @@ const SOURCE: &str = "workspace.canvas.effective.source";
 
 /// What Properties shows in the selection's place while the active tab shows Effective contents.
 pub(crate) enum Shown {
-    /// The result selected there, its sources listed to the end of the `pages`th page.
-    Result { key: Key, pages: usize, inspection: Arc<Inspection> },
+    /// The result selected on the tab `tab`, its sources listed to the end of the `pages`th page.
+    Result { tab: Uuid, key: Key, pages: usize, inspection: Arc<Inspection> },
     /// No result: nothing of the authored diagram.
     Nothing,
 }
 
 /// What Properties shows in place of the selection's while the active tab shows Effective
 /// contents and nothing is selected but the tab's own diagram; none otherwise, so the selection
-/// shows as anywhere. Another result than the last lists its first page from the top. The result
-/// is read from its scene only when the scene, the result, its pages or the language changed since
-/// the last frame read it (`panels::State::inspected`).
+/// shows as anywhere. Another result than the last, or one on another tab, lists its first page
+/// from the top. The result is read from its scene only when the scene, the result, its pages or
+/// the language changed since the last frame read it (`panels::State::inspected`).
 pub(crate) fn shown(shell: &mut Shell) -> Option<Shown> {
     let side = side(shell);
-    let Some(Some((scene, key))) = side else {
+    let Some(Some((tab, scene, key))) = side else {
         (shell.panels.sources, shell.panels.inspected) = (None, None);
         return side.map(|_| Shown::Nothing);
     };
     let pages = match &shell.panels.sources {
-        Some((listed, pages)) if *listed == key => *pages,
+        Some((on, listed, pages)) if *on == tab && *listed == key => *pages,
         _ => {
-            (shell.panels.sources, shell.panels.scroll) = (Some((key.clone(), 1)), 0.0);
+            (shell.panels.sources, shell.panels.scroll) = (Some((tab, key.clone(), 1)), 0.0);
             1
         }
     };
@@ -65,7 +66,7 @@ pub(crate) fn shown(shell: &mut Shell) -> Option<Shown> {
             inspection
         }
     };
-    Some(inspection.map_or(Shown::Nothing, |inspection| Shown::Result { key, pages, inspection }))
+    Some(inspection.map_or(Shown::Nothing, |inspection| Shown::Result { tab, key, pages, inspection }))
 }
 
 /// Whether Properties lists the sources of a result selected on the active tab: it is read only
@@ -75,13 +76,14 @@ pub(crate) fn lists(shell: &Shell) -> bool {
 }
 
 /// The active tab's side of Properties while it shows Effective contents and nothing but its own
-/// diagram is selected: the scene published and the result selected in it, or none selected, as
-/// while the tab updates, when nothing is; none while it shows the authored diagram or something
-/// else is selected.
-fn side(shell: &Shell) -> Option<Option<(Arc<dyn Arranged>, Key)>> {
+/// diagram is selected: the tab, the scene published and the result selected in it, or none
+/// selected, as while the tab updates, when nothing is; none while it shows the authored diagram or
+/// something else is selected.
+fn side(shell: &Shell) -> Option<Option<(Uuid, Arc<dyn Arranged>, Key)>> {
     let tab = shell.canvas.active?;
     let Some(Showing::Effective { reading, .. }) = shell.canvas.effective.get(&tab).map(|v| &v.showing) else { return None };
-    (!crate::effective_view::selected_instead(shell, tab)).then(|| reading.scene().cloned().zip(reading.selected().cloned()))
+    let selected = || reading.scene().cloned().zip(reading.selected().cloned()).map(|(scene, key)| (tab, scene, key));
+    (!crate::effective_view::selected_instead(shell, tab)).then(selected)
 }
 
 /// Draws the heading of what Properties shows at `y` in the panel `r`: the result's name and what
@@ -100,11 +102,11 @@ pub(crate) fn heading(ui: &egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown
     }
 }
 
-/// Draws the result `key`'s sources, listed to the end of its `pages`th page as `inspection`
-/// holds them, from `y` in the panel `r`: the section with their count, then each source, then
-/// Show more while a page follows, which lists it too.
-#[allow(clippy::too_many_arguments, reason = "the list is drawn at its place for its result and pages")]
-pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, key: &Key, pages: usize, inspection: &Inspection) {
+/// Draws the sources of the result `key` on the tab `tab`, listed to the end of its `pages`th page
+/// as `inspection` holds them, from `y` in the panel `r`: the section with their count, then each
+/// source, then Show more while a page follows, which lists it too.
+#[allow(clippy::too_many_arguments, reason = "the list is drawn at its place for its tab, result and pages")]
+pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, tab: Uuid, key: &Key, pages: usize, inspection: &Inspection) {
     let sources = &inspection.sources;
     let title = fmt(&tr("Sources · {n}"), &[("n", &sources.total.to_string())]);
     let top = section(shell, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
@@ -118,7 +120,7 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     widgets::record_visible(ui, &mut shell.registry, LIST, "panel", list);
     let more = pos2(r.left() + PAD, below + 24.0);
     if sources.more && button(shell, ui, p, &format!("{LIST}.more"), more, &tr("Show more"), Look::Secondary, true, None).1.clicked() {
-        shell.panels.sources = Some((key.clone(), pages + 1));
+        shell.panels.sources = Some((tab, key.clone(), pages + 1));
     }
     if let Some(source) = opened {
         crate::effective_open::open(shell, source);

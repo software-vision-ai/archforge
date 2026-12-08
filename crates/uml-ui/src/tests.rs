@@ -3589,6 +3589,106 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
 }
 
+/// A deep merge lattice, resolved and arranged by UML's worker: Sales merges A1 and B1, both
+/// merging M1, which merges A2 and B2, and so on to M`levels`, which merges `orders` packages each
+/// holding an Order. Sales's Order has those `orders` sources, each coming by 2^`levels` routes.
+/// Gives the published result and the key of Order's card.
+fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effective::cache::Published>, archforge_shell_api::effective::Key) {
+    use crate::effective::worker::Progress;
+    use archforge_shell_api::effective::Arranged;
+    use serde_json::json;
+    let mut tc = context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let merge = |tc: &mut TestContext, receiving: &str, merged: &str| {
+        let at = tc.session.as_ref().unwrap().token();
+        let token = json!({ "history": at.history, "revision": at.revision });
+        run(tc, "uml.package-merge.add", json!({ "receiving_package": receiving, "merged_package": merged, "expected_revision": token })).unwrap();
+    };
+    let sales = id(&mut tc, "uml.package.add", json!({ "name": "Sales" }));
+    let mut top = sales.clone();
+    for level in 1..=levels {
+        let [a, b, m] = ["A", "B", "M"].map(|name| id(&mut tc, "uml.package.add", json!({ "name": format!("{name}{level}") })));
+        for (receiving, merged) in [(&top, &a), (&top, &b), (&a, &m), (&b, &m)] {
+            merge(&mut tc, receiving, merged);
+        }
+        top = m;
+    }
+    for n in 0..orders {
+        let package = id(&mut tc, "uml.package.add", json!({ "name": format!("Orders{n:03}") }));
+        id(&mut tc, "uml.class.add", json!({ "package": package, "name": "Order" }));
+        merge(&mut tc, &top, &package);
+    }
+    let signal = std::sync::Arc::new(craft_testkit::deadline::Signal::new());
+    let egui = egui::Context::default();
+    let raised = std::sync::Arc::clone(&signal);
+    egui.set_request_repaint_callback(move |_| raised.raise());
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, Requester::View, Uuid::parse(&sales).unwrap())).unwrap();
+    craft_testkit::deadline::wait_until(std::time::Duration::from_secs(120), "the result", &signal, || {
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        uml(&tc).effective.progress(n) != Progress::Pending
+    });
+    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
+    let published = std::sync::Arc::clone(published);
+    let key = published.cards().into_iter().find(|c| c.card.name == "Order").map(|c| c.key).expect("Order's card");
+    (published, key)
+}
+
+/// Release only (AR-878): how long Properties takes to read Order's sources in a deep merge
+/// lattice of 101 sources, each coming by 2, 8 and 128 routes: once when the result is picked (its
+/// first hundred sources) and once on Show more (two hundreds), and how long every page of its
+/// routes takes asked alone, as an agent asks for them. Each is timed 9 times, alternating, and
+/// given as its median and range, with the pages and the work units the first and the last of them
+/// spend asked alone. Picking and Show more each take less than a frame at 60 Hz. Run with
+/// `cargo test -p archforge-uml-ui --release --lib -- --ignored --nocapture deep_merge_lattice`.
+#[test]
+#[ignore = "run with --release for the numbers"]
+fn reading_a_deep_merge_lattices_sources() {
+    use archforge_shell_api::effective::Arranged;
+    use archforge_uml::effective::LocalKey;
+    use archforge_uml::effective::pages::{self, ResultCursor};
+    use archforge_uml::limits::Budget;
+    let millis = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    for levels in [1, 3, 7] {
+        let (published, key) = merge_lattice(levels, 101);
+        let local = key.of::<LocalKey>().unwrap();
+        let every_page = || {
+            let (mut spent, mut cursor) = (Vec::new(), None::<String>);
+            loop {
+                let mut budget = Budget::new();
+                let page = pages::sources(&published.result, 0, local, cursor.as_deref(), 100, &mut budget).unwrap();
+                assert!(page.complete);
+                spent.push(budget.spent());
+                cursor = page.next.as_ref().map(ResultCursor::word);
+                if cursor.is_none() {
+                    return spent;
+                }
+            }
+        };
+        let (mut routes, mut pick, mut more) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..9 {
+            let started = std::time::Instant::now();
+            assert_eq!(every_page().len(), (101usize << levels).div_ceil(100));
+            routes.push(millis(started.elapsed()));
+            for (pages, times) in [(1, &mut pick), (2, &mut more)] {
+                let started = std::time::Instant::now();
+                let read = published.inspect(&key, pages).unwrap();
+                times.push(millis(started.elapsed()));
+                let listed = if pages == 1 { (101, true, 100) } else { (101, false, 101) };
+                assert_eq!((read.sources.total, read.sources.more, read.sources.sources.len()), listed, "{levels} levels, {pages} pages");
+            }
+        }
+        for (name, times) in [("every page asked alone", &mut routes), ("pick", &mut pick), ("show more", &mut more)] {
+            times.sort_by(f64::total_cmp);
+            let (median, low, high) = (times[times.len() / 2], times[0], times[times.len() - 1]);
+            println!("{} routes each, {name}: median {median:.3} ms, range {low:.3} to {high:.3} ms", 1 << levels);
+        }
+        assert!(pick[pick.len() / 2] < 1000.0 / 60.0 && more[more.len() / 2] < 1000.0 / 60.0, "{levels} levels: within a frame");
+        let spent = every_page();
+        let (first, last, most) = (spent[0], spent[spent.len() - 1], spent.iter().max().unwrap());
+        println!("{} routes each: {} pages of routes, units {first} on the first, {last} on the last, {most} at most", 1 << levels, spent.len());
+    }
+}
+
 /// The cache key of package `package` at working revision 1 of the worker tests' project.
 fn cache_key(package: u8) -> crate::effective::cache::Key {
     use archforge_uml::effective::keys::RESOLVER_VERSION;

@@ -3,7 +3,8 @@
 //! that does not read, refused; a 24-level merge diamond paged within the budget, its first and
 //! last page alike; routes through a cycle walked once each; a list the budget cut short never
 //! complete; a merge edge in two carrier lists one edge (AR-873); paths ordered as agents read them
-//! (399-L).
+//! (399-L); a deep merge lattice's pages each costing their own routes, asked alone or read in turn
+//! (AR-878).
 
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -296,6 +297,114 @@ fn a_list_cut_short_by_the_budget_is_not_complete() {
     }
 }
 
+/// The merge chain of `levels` diamonds below package 100, as [`diamond`] builds it, whose last
+/// package merges `sources` packages, each holding a source of Order's member u, which comes by
+/// both of the top's merges: u has `sources` sources, each by 2^levels routes (AR-878).
+fn lattice(levels: u64, sources: u64) -> (EffectiveResult, Arc<LocalKey>) {
+    let mut r = result(ResultContext { package: id(100), ..context(1) });
+    let level = |i: u64| id(100 + 10 * i);
+    let mut edge = |relationship: u64, from: Uuid, to: Uuid| {
+        r.provenance.routes.push(RouteEdge { relationship: id(relationship), kind: RouteKind::Merge, from, to });
+        id(relationship)
+    };
+    let mut top = Vec::new();
+    for i in 0..levels {
+        let (a, b) = (id(100 + 10 * i + 1), id(100 + 10 * i + 2));
+        top.push(edge(1_000_000 + 10 * i + 1, level(i), a));
+        top.push(edge(1_000_000 + 10 * i + 2, level(i), b));
+        edge(1_000_000 + 10 * i + 3, a, level(i + 1));
+        edge(1_000_000 + 10 * i + 4, b, level(i + 1));
+    }
+    let packages: Vec<Uuid> = (0..sources).map(|n| id(10_000 + n)).collect();
+    for (n, &package) in (0..).zip(&packages) {
+        edge(2_000_000 + n, level(levels), package);
+    }
+    let member = Arc::new(LocalKey::new(Role::Member, PROPERTY, Some(order()), (0..sources).map(|n| id(20_000 + n))));
+    for (n, &package) in (0..).zip(&packages) {
+        for &route in &top[..2] {
+            let path = at(&format!("Model::Orders{n:03}::Order::u"));
+            let source = SourceRef { source: id(20_000 + n), package, inspected: context(1).inspected, route: Some(route), path };
+            r.provenance.contributions.push(Contribution { result: Arc::clone(&member), source });
+        }
+    }
+    r.members.push(Record {
+        key: Arc::clone(&member),
+        names: ["u".into()].into(),
+        path: at("Model::Sales::Order"),
+        origins: Origins::default(),
+        ty: None,
+    });
+    (r, member)
+}
+
+/// The routes of 101 sources, each coming by 128 ways, page 100 at a time: each page asked alone
+/// costs less than the edges of its 100 whole routes of 15 merges, wherever it is, reading the
+/// edges once for each of the two ways in, for each source it lists and for its routes, never the
+/// routes or sources before it (AR-878). Counting every source again for each page cost each over
+/// 23,000 units.
+#[test]
+fn every_page_of_a_deep_lattices_routes_costs_its_own_routes() {
+    let (r, member) = lattice(7, 101);
+    let (mut cursor, mut spent, mut listed) = (None::<String>, Vec::new(), Vec::new());
+    loop {
+        let mut budget = Budget::new();
+        let page = pages::sources(&r, 7, &member, cursor.as_deref(), 100, &mut budget).unwrap();
+        assert_eq!((page.total, page.complete), (101 * 128, true));
+        spent.push(budget.spent());
+        listed.extend(page.entries.iter().map(|e| (e.source.source, e.route.clone())));
+        cursor = page.next.as_ref().map(ResultCursor::word);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!((spent.len(), listed.len()), (130, 101 * 128));
+    assert!(listed.iter().all(|(_, route)| route.len() == 15), "each a whole path of 15 merges");
+    assert!(listed.windows(2).all(|w| w[0] < w[1]), "each once, by source, then route");
+    assert!(spent.iter().all(|units| *units < 100 * 15), "{spent:?}");
+}
+
+/// Up to `pages` pages of the routes of `member`'s sources in `r`, `size` at a time from `cursor`,
+/// read in turn through one `Routes`, each the same as that page asked alone: the units each spent
+/// read in turn and asked alone.
+fn in_turn(r: &EffectiveResult, member: &LocalKey, mut cursor: Option<String>, size: usize, pages: usize) -> Vec<(u64, u64)> {
+    let mut routes = pages::Routes::new(r, 7, member, &mut Budget::new());
+    let mut spent = Vec::new();
+    while spent.len() < pages {
+        let (mut read, mut alone) = (Budget::new(), Budget::new());
+        let page = routes.page(cursor.as_deref(), size, &mut read).unwrap();
+        assert_eq!(page, pages::sources(r, 7, member, cursor.as_deref(), size, &mut alone).unwrap(), "{cursor:?}");
+        spent.push((read.spent(), alone.spent()));
+        cursor = page.next.as_ref().map(ResultCursor::word);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    spent
+}
+
+/// Read in turn through one `Routes`, each page is the one asked alone, and each after the first
+/// resumes in the source the one before it ended in and costs less than asking alone: the routes of
+/// 101 sources each coming by 128 ways, the last two pages of the 24-level diamond chain's 2^24,
+/// and routes walked past a cycle one at a time. A cursor of another place reads its own page.
+#[test]
+fn routes_read_in_turn_resume_where_the_last_page_ended() {
+    let (r, member) = lattice(7, 101);
+    let spent = in_turn(&r, &member, None, 100, usize::MAX);
+    assert_eq!(spent.len(), 130);
+    assert!(spent[1..].iter().all(|(read, alone)| read < alone), "{spent:?}");
+    let mut routes = pages::Routes::new(&r, 7, &member, &mut Budget::new());
+    let mut far = routes.page(None, 100, &mut Budget::new()).unwrap().next.unwrap();
+    far.offset = 101 * 128 - 50;
+    let alone = pages::sources(&r, 7, &member, Some(&far.word()), 100, &mut Budget::new()).unwrap();
+    assert_eq!((alone.entries.len(), alone.next.clone()), (50, None));
+    assert_eq!(routes.page(Some(&far.word()), 100, &mut Budget::new()).unwrap(), alone, "a cursor of another place");
+    let (deep, u) = diamond(24);
+    let mut near = pages::sources(&deep, 7, &u, None, 100, &mut Budget::new()).unwrap().next.unwrap();
+    near.offset = (1 << 24) - 150;
+    let spent = in_turn(&deep, &u, Some(near.word()), 100, usize::MAX);
+    assert!(spent.len() == 2 && spent[1].0 < spent[1].1, "{spent:?}");
+}
+
 /// Routes through a cycle are each walked once, passing no package twice, and their total is
 /// exact: Sales merges X, X and Y merge each other, and both merge T, where the source is.
 #[test]
@@ -316,6 +425,7 @@ fn routes_through_a_cycle_pass_no_package_twice() {
     let first = pages::sources(&r, 7, &member, None, 1, &mut Budget::new()).unwrap();
     let rest = pages::sources(&r, 7, &member, Some(&first.next.unwrap().word()), 1, &mut Budget::new()).unwrap();
     assert_eq!((rest.offset, rest.entries[0].route.clone(), rest.total, rest.next), (1, vec![id(31), id(34)], 2, None));
+    assert_eq!(in_turn(&r, &member, None, 1, usize::MAX).len(), 2, "read in turn, one at a time");
 }
 
 /// A route deeper than the depth cap is cut short, never counted or walked past it: a chain of
