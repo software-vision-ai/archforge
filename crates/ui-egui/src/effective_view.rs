@@ -68,6 +68,8 @@
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
+use std::sync::{Arc, Weak};
+
 use archforge_diagram::figure::Tone;
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
@@ -183,7 +185,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
         _ => (None, Fit::Kept, false),
     };
-    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (flowed(scene.as_ref(), r), scene.lines()));
+    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (flowed(&mut shell.flowed, scene, r), scene.lines()));
     if let Some((cards, lines)) = &drawn {
         if select {
             card_gestures(shell, ui, resp, &view, cards);
@@ -201,7 +203,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         pick(shell, ui, p, r, clicked, &view, (cards, lines), tab);
     }
     if let (Some(scene), Fit::Next) = (scene, fit) {
-        fit_scene(shell, tab, r, below, scene.as_ref(), updating);
+        fit_scene(shell, tab, r, below, &scene, updating);
         ui.ctx().request_repaint();
     }
     if outcome(shell, ui, p, r, tab, below) {
@@ -316,7 +318,7 @@ fn pick(
     // picked in, given the focus back in a scene published since when it is the one selected there
     // and the focus went nowhere else.
     let shown = match showing {
-        Some(Showing::Effective { reading, .. }) => reading.scene().map_or(0, |scene| std::sync::Arc::as_ptr(scene).cast::<()>() as usize),
+        Some(Showing::Effective { reading, .. }) => reading.scene().map_or(0, |scene| Arc::as_ptr(scene).cast::<()>() as usize),
         _ => 0,
     };
     let had_focus = ui.scope_id().with(("workspace.canvas.effective.focus", tab));
@@ -474,7 +476,7 @@ pub(crate) fn go_to(shell: &mut Shell, element: Obj) -> bool {
     };
     // Where it is drawn, in diagram units: its card's place as the canvas shows it ([`flowed`]), or
     // its line's route.
-    let (cards, lines) = (flowed(scene.as_ref(), Rect::from_min_size(Pos2::ZERO, shell.canvas.size)), scene.lines());
+    let (cards, lines) = (flowed(&mut shell.flowed, &scene, Rect::from_min_size(Pos2::ZERO, shell.canvas.size)), scene.lines());
     let card = cards.iter().find(|c| c.key == key).map(|c| vec![(c.place.x, c.place.y), (c.place.x + c.place.width, c.place.y + c.place.height)]);
     let drawn = card.or_else(|| lines.iter().find(|l| l.key == key).and_then(|l| crate::canvas::result_route(&cards, l)));
     let centre = drawn.map(|points| Rect::from_points(&points.into_iter().map(|(x, y)| pos2(x as f32, y as f32)).collect::<Vec<_>>()).center());
@@ -764,10 +766,10 @@ fn hold(reading: &Standing, held: &mut Option<Key>) {
 /// rest is a pan away. A scene `updating`, the last one drawn while a newer request updates, leaves
 /// the fit to be taken again by the next one published, unless the view moves first
 /// ([`Fit::Stale`]).
-fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &dyn Arranged, updating: bool) {
+fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &Arc<dyn Arranged>, updating: bool) {
     // Each card with its tab and where its result comes from, written over it.
     let above = crate::canvas::ORIGIN_ABOVE;
-    let drawn = flowed(scene, r).iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
+    let drawn = flowed(&mut shell.flowed, scene, r).iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
     let bounds = drawn.iter().map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32 - above), vec2(b.width as f32, b.height as f32 + above)));
     let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
     let below = below.clamp(0.0, r.height());
@@ -789,17 +791,46 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &dyn Arra
     }
 }
 
-/// The cards of `scene` as the canvas `r` shows them (AR-893): the notation's arrangement wrapped
-/// into rows as wide as the canvas between the band's margins at [`READABLE`]. The cards the
-/// scene's lines join make one block, and a card no line joins one of its own; each block keeps its
-/// arrangement and moves whole. The blocks, in the arrangement's order, by where each starts, top
+/// The cards of `scene` as the canvas `r` shows them ([`wrap`]), wrapped once for each scene and
+/// width of the canvas: the places last wrapped are `kept` ([`Flowed`]), and only another scene or
+/// another width wraps it again.
+pub(crate) fn flowed<'a>(kept: &mut Option<Flowed>, scene: &'a Arc<dyn Arranged>, r: Rect) -> Vec<ResultCard<'a>> {
+    let mut cards = scene.cards();
+    match kept {
+        Some(k) if std::ptr::addr_eq(k.scene.as_ptr(), Arc::as_ptr(scene)) && k.width == r.width() => {
+            for (card, place) in cards.iter_mut().zip(&k.places) {
+                card.place = *place;
+            }
+        }
+        _ => {
+            wrap(&mut cards, &scene.lines(), r.width());
+            let places = cards.iter().map(|c| c.place).collect();
+            *kept = Some(Flowed { scene: Arc::downgrade(scene), width: r.width(), places });
+        }
+    }
+    cards
+}
+
+/// The places of the cards of the scene last wrapped ([`flowed`]), in its drawing order, with what
+/// they were wrapped for: the scene, held weakly, by identity alone, so a scene no tab shows any
+/// more is not kept, and the canvas's width. A scene never changes, and another result published
+/// is another scene.
+pub(crate) struct Flowed {
+    scene: Weak<dyn Arranged>,
+    width: f32,
+    places: Vec<archforge_diagram::Rect>,
+}
+
+/// Moves the scene's `cards`, joined by its `lines`, to where a canvas `width` wide shows them
+/// (AR-893): the notation's arrangement wrapped into rows as wide as the canvas between the band's
+/// margins at [`READABLE`]. The cards the scene's lines join make one block, and a card no line
+/// joins one of its own; each block keeps its arrangement and moves whole. The blocks, in the arrangement's order, by where each starts, top
 /// to bottom and then left to right, fill each row from the left [`FLOW_GAP`] apart, a block wider
 /// than a row on one of its own, and each row starts [`FLOW_GAP`] under the tallest block of the
 /// row before. The scene's top left stays where it is, and one row of cards no line joins, as the
 /// arrangement sets them, stays as it is.
-pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>> {
-    let mut cards = scene.cards();
-    let row = f64::from((r.width() - 2.0 * EDGE.x) / READABLE);
+fn wrap(cards: &mut [ResultCard<'_>], lines: &[ResultLine<'_>], width: f32) {
+    let row = f64::from((width - 2.0 * EDGE.x) / READABLE);
     let left = cards.iter().map(|c| c.place.x).fold(f64::INFINITY, f64::min);
     // Each card's block, by the card that stands for it, its lines' ends joined.
     let mut joined: Vec<usize> = (0..cards.len()).collect();
@@ -810,7 +841,7 @@ pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>
         }
         i
     };
-    for l in scene.lines().iter().filter(|l| l.ends.iter().all(|&e| e < cards.len())) {
+    for l in lines.iter().filter(|l| l.ends.iter().all(|&e| e < cards.len())) {
         let (a, b) = (root(&mut joined, l.ends[0]), root(&mut joined, l.ends[1]));
         joined[a] = b;
     }
@@ -837,7 +868,6 @@ pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>
         x += at.width + FLOW_GAP;
         tallest = tallest.max(at.height);
     }
-    cards
 }
 
 /// Moves the scene `tab` shows down on the canvas `r`, its cards where the canvas shows them
@@ -854,7 +884,9 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let Some(drawn) = flowed(scene.as_ref(), r).iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else { return };
+    let Some(drawn) = flowed(&mut shell.flowed, scene, r).iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else {
+        return;
+    };
     let drawn = drawn.with_min_y(drawn.top() - crate::canvas::ORIGIN_ABOVE * view.zoom);
     let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
     let (left, right) = (r.left() + EDGE.x, r.right() - EDGE.x);
@@ -883,7 +915,9 @@ pub(crate) fn clear_of(shell: &mut Shell, tab: Uuid, r: Rect, over: Rect) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let (Some(scene), Some(key)) = (reading.scene(), reading.selected()) else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let Some(card) = flowed(scene.as_ref(), r).iter().find(|c| c.key == *key).map(|c| view.rect(&crate::canvas::result_drawn(c))) else { return };
+    let Some(card) = flowed(&mut shell.flowed, scene, r).iter().find(|c| c.key == *key).map(|c| view.rect(&crate::canvas::result_drawn(c))) else {
+        return;
+    };
     let card = Rect::from_min_max(pos2(card.left(), card.top() - crate::canvas::ORIGIN_ABOVE * view.zoom), card.max);
     if card.intersects(over) {
         shell.canvas.pan.x -= (card.right() + EDGE.x - over.left()).min(card.left() - r.left() - EDGE.x).max(0.0);
