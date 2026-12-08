@@ -8,8 +8,9 @@
 //! next page under them. With no result selected, Properties shows nothing of the authored diagram
 //! to edit, only how to see a result's sources. Under either, while the result is not fully
 //! verified, it lists each check that could not be evaluated, as the Problems section words it
-//! (FigCraft E2). A source revealed from Models or an agent shows and edits as anywhere (399-B); it
-//! takes the result's place, and a result picked takes its place back (`crate::effective_view`).
+//! (FigCraft E2). A source revealed from Models or an agent shows and edits as anywhere (399-B); one
+//! revealed from Models takes a picked result's place, and a result picked takes its place back,
+//! but one an agent selects never does (`crate::effective_view`).
 
 use std::sync::Arc;
 

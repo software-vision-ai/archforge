@@ -2949,9 +2949,9 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
     assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "its first page");
 }
 
-/// 399-D: with the keyboard's focus on a result, an element an agent selects takes the result's
-/// place and keeps it: the focus leaves the result, which is not picked again, and Properties
-/// shows the element.
+/// 399-D: with the keyboard's focus on a result, an element the person selects, as Models does,
+/// takes the result's place and keeps it: the focus leaves the result, which is not picked again,
+/// and Properties shows the element.
 #[test]
 fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -2965,6 +2965,100 @@ fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     assert_eq!((selected(&h), selection(&h)), (None, vec![order]), "the element in the result's place");
     assert!(stops_said(&h).iter().all(|s| !s.2), "no result keeps the focus");
     assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "the element's Properties");
+}
+
+/// 399-D, in light and dark: an agent's selection never takes the place of a result the person
+/// picked; the person's own pick in Models does. With the keyboard on Order, an agent's
+/// `uml.class.add` of Address, which selects it, updates the tab as any edit does, saying so, with
+/// Address selected nowhere; the next result keeps Order selected, in the keyboard's
+/// focus and listed in Properties with its source, and draws Address. An agent's `view.select` of
+/// Invoice leaves Order as it is too. A press on Address's row in Models then puts Address in
+/// Order's place: Properties shows it, and the focus leaves the result.
+#[test]
+fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_does() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        inspecting(&mut h);
+        let (order, _) = card_key(&h, "Order");
+        let mut tabs = 0;
+        while scene(&h).1.as_ref() != Some(&order) {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+            assert!(tabs < 400, "{theme:?}: Tab never reached Order");
+        }
+        let (order_said, listed) = ("Class · Order · Local", ["Order", "Effective result · Read only", "Sources · 1"]);
+        let kept = |h: &Harness<'static, Shell>, what: &str| {
+            assert_eq!((selection(h), scene(h).1), (Vec::new(), Some(order.clone())), "{theme:?}, {what}: Order selected, nothing authored");
+            assert!(h.get_by_label(order_said).is_focused(), "{theme:?}, {what}: Order in the keyboard's focus");
+            assert!(painted_in_turn(h, &listed), "{theme:?}, {what}: Order's source listed in {:?}", painted(h));
+            assert_eq!(properties_fields(h), Vec::<String>::new(), "{theme:?}, {what}: nothing to edit");
+        };
+        kept(&h, "picked");
+        gate.store(false, Ordering::SeqCst);
+        agent(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" }));
+        h.run();
+        assert_eq!((selection(&h), said(&h)), (Vec::new(), vec![REFRESHING.to_string()]), "{theme:?}: updating, Address selected nowhere");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        kept(&h, "after the agent's edit");
+        assert!(scene(&h).0.cards().iter().any(|c| c.card.name == "Address"), "{theme:?}: the agent's Address in the result");
+        let invoice = class_in(&h, "Sales", "Invoice");
+        agent(&mut h, "view.select", json!({ "ids": [invoice.to_string()] }));
+        for _ in 0..3 {
+            h.run();
+        }
+        kept(&h, "after the agent's view.select");
+        let address = class_in(&h, "Sales", "Address");
+        // Models opened down to Address, as presses on its folds open it.
+        let folds: Vec<Uuid> = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let mut at = st.by_uuid(address).unwrap();
+            std::iter::from_fn(|| {
+                at = st.container(at).ok().flatten()?.0;
+                st.uuid(at).ok()
+            })
+            .collect()
+        };
+        h.state_mut().explorer.expanded.extend(folds);
+        h.run();
+        let row = rect_of(&h, &format!("workspace.explorer.row.{address}")).center();
+        click(&mut h, row);
+        for _ in 0..3 {
+            h.run();
+        }
+        assert_eq!((selection(&h), scene(&h).1), (vec![address], None), "{theme:?}: Address in Order's place");
+        assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: no result keeps the focus");
+        assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "{theme:?}: Address's Properties");
+    }
+}
+
+/// 399-D: an agent's request that opens or adds another diagram never switches the tab, so the
+/// result the person picked stays selected there. With Order picked on Sales's Effective tab, an
+/// agent's `view.open-diagram` of First, then its `diagram.add` of Shipping, which selects
+/// Shipping, leave Sales's tab active with Order selected, nothing authored, and Order's source
+/// listed in Properties.
+#[test]
+fn an_agent_opening_another_diagram_keeps_the_picked_result_on_its_tab() {
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
+    inspecting(&mut h);
+    let order = pick_card(&mut h, "Order");
+    let listed = ["Order", "Effective result · Read only", "Sources · 1"];
+    let kept = |h: &Harness<'static, Shell>, what: &str| {
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{what}: Sales's tab still active");
+        assert_eq!((selection(h), scene(h).1), (Vec::new(), Some(order.clone())), "{what}: Order selected, nothing authored");
+        assert!(painted_in_turn(h, &listed), "{what}: Order's source listed in {:?}", painted(h));
+    };
+    let first = named(&h, archforge_diagram::DIAGRAM, "First");
+    agent(&mut h, "view.open-diagram", json!({ "diagram": first.to_string() }));
+    for _ in 0..3 {
+        h.run();
+    }
+    kept(&h, "after the agent's view.open-diagram");
+    agent(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Shipping" }));
+    answered(&mut h);
+    kept(&h, "after the agent's diagram.add");
 }
 
 /// 399-D: a result shown generically shows its metatype and its sources. Sales's Order depends on
