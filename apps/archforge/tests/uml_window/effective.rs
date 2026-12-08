@@ -36,6 +36,8 @@ use serde_json::json;
 
 use super::*;
 
+// What a frame of a large result costs, measured (not run by default).
+mod frames;
 // The story's acceptance journeys, end to end over these helpers (399-M).
 mod journeys;
 
@@ -707,7 +709,7 @@ fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
                 assert!(r.top() > at.bottom() && (r.left() - at.left()).abs() < 40.0, "{theme:?}: {row} on {name}'s card");
                 assert!(r.bottom() < foot, "{theme:?}: {row} above the toolbar");
             }
-            drawn = drawn.union(at);
+            drawn = drawn.union(card_on_screen(&h, name));
         }
         let middle = (canvas.center().x - drawn.center().x).abs();
         assert!(middle < 60.0, "{theme:?}: the cards centred across the canvas, {middle} off");
@@ -1294,6 +1296,95 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
     }
 }
 
+/// UML's Effective contents as a tab asks them, each read of a request counted.
+#[derive(Default)]
+struct Counted(std::sync::atomic::AtomicUsize);
+
+impl Counted {
+    fn reads(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl archforge_shell_api::effective::EffectiveContents for Counted {
+    fn context(&self, store: &archforge_mof::Store, d: archforge_mof::Obj) -> Option<Uuid> {
+        archforge_uml_ui::effective::VIEW.context(store, d)
+    }
+
+    fn request(&self, cx: &mut archforge_shell_api::cx::Ctx, egui: &egui::Context, context: Uuid) -> Option<u64> {
+        archforge_uml_ui::effective::VIEW.request(cx, egui, context)
+    }
+
+    fn read(&self, cx: &mut archforge_shell_api::cx::Ctx, egui: &egui::Context, request: u64) -> archforge_shell_api::effective::Reading {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        archforge_uml_ui::effective::VIEW.read(cx, egui, request)
+    }
+
+    fn cancel(&self, cx: &mut archforge_shell_api::cx::Ctx, request: u64) {
+        archforge_uml_ui::effective::VIEW.cancel(cx, request);
+    }
+
+    fn source_path(&self, store: &archforge_mof::Store, touched: archforge_mof::Obj) -> Option<Vec<String>> {
+        archforge_uml_ui::effective::VIEW.source_path(store, touched)
+    }
+}
+
+/// Has the active tab, which shows Effective contents, ask them of a [`Counted`] from here on.
+fn counting(h: &mut Harness<'static, Shell>) -> &'static Counted {
+    let counted: &'static Counted = Box::leak(Box::default());
+    let tab = h.state().canvas.active.unwrap();
+    match &mut h.state_mut().canvas.effective.get_mut(&tab).unwrap().showing {
+        Showing::Effective { by, .. } => *by = counted,
+        Showing::Authored { .. } => panic!("the tab shows the authored diagram"),
+    }
+    counted
+}
+
+/// What Properties last read of the result selected, as it holds it.
+fn listed(h: &Harness<'static, Shell>) -> Arc<Inspection> {
+    h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("Properties read a result")
+}
+
+/// A result published is read once, however many frames draw it: its request is not read again,
+/// so how far it is verified is not worked out again, and Properties lists Order's sources as it
+/// read them (399-D), the band still saying how far it is verified. A change of revision asks
+/// again, read until the next result publishes, and that one is read once too. The counter goes in
+/// after the toggle asked, whose own frames may already have read the first result, so only the
+/// revision asked after it must be read.
+#[test]
+fn frames_read_a_published_result_once_until_the_revision_changes() {
+    let (mut h, ..) = merging_sales(ThemeKind::Light, false);
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    toggle(&mut h);
+    let counted = counting(&mut h);
+    fitted(&mut h);
+    pick_card(&mut h, "Order");
+    let (reads, sources) = (counted.reads(), listed(&h));
+    let words = format!("Not fully verified · 1 unresolved check · {}", amount_unresolved(&h));
+    for _ in 0..30 {
+        h.step();
+    }
+    assert_eq!(counted.reads(), reads, "thirty frames read nothing more");
+    assert!(Arc::ptr_eq(&listed(&h), &sources), "Properties read Order's sources once");
+    verified_said(&h, &words);
+    let (shown, _) = scene(&h);
+    let sales = named(&h, archforge_uml::PACKAGE, "Sales");
+    made(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Payment" }));
+    for _ in 0..2000 {
+        h.step();
+        if matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(ref s), .. } if !Arc::ptr_eq(s, &shown)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let again = counted.reads();
+    assert!(again > reads && !Arc::ptr_eq(&scene(&h).0, &shown), "the next revision asked for and read until it published");
+    for _ in 0..30 {
+        h.step();
+    }
+    assert_eq!(counted.reads(), again, "the next result read once too");
+}
+
 /// 399-E2, in light and dark (design E2, E3): a result with a known violation, the property rule
 /// `id` breaks (the merge's own validity, which only repeats it, not counted), says so in place of
 /// its unresolved checks, and still names the type no rule gives; a result with neither says no
@@ -1435,6 +1526,12 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     (cards[at].key.clone(), at)
 }
 
+/// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
+/// the canvas (AR-893).
+fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+    archforge_ui_egui::testing::effective_cards(scene.as_ref(), rect_of(h, "workspace.canvas"))
+}
+
 /// How the canvas maps the scene's diagram units to the screen.
 fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
     archforge_shell_api::canvas::View { origin: rect_of(h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom }
@@ -1443,7 +1540,7 @@ fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
 /// The scene's card named `name` on the screen.
 fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
     let (scene, _) = scene(h);
-    let place = scene.cards().into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
+    let place = cards_shown(h, &scene).into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
     screen(h).rect(&place)
 }
 
@@ -1451,7 +1548,7 @@ fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
 /// target, routed straight between its cards' borders.
 fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
     let (scene, _) = scene(h);
-    let (cards, lines) = (scene.cards(), scene.lines());
+    let (cards, lines) = (cards_shown(h, &scene), scene.lines());
     assert_eq!(lines.len(), 1, "one line in the scene");
     let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
     let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
@@ -1534,6 +1631,85 @@ fn the_scenes_lines_and_each_cards_origin_are_drawn() {
     }
 }
 
+/// Sales's own diagram, open, over a package whose result draws a line of each adornment: Order
+/// bills Invoice, a named association, beside Order's unnamed dependency on Invoice; Customer's
+/// association with Order, qualified at Customer's end by number : Integer; and Sales's packages
+/// Billing, which imports Ledger, and Ledger, which merges Archive.
+fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
+    let (mut h, sales, _, _) = sales_open(theme);
+    let sales = sales.to_string();
+    let [order, invoice] = ["Order", "Invoice"].map(|name| class_in(&h, "Sales", name).to_string());
+    let customer = made(&mut h, "uml.class.add", json!({ "package": sales, "name": "Customer" })).to_string();
+    made(&mut h, "uml.association.add", json!({ "from": order, "to": invoice, "name": "bills" }));
+    made(&mut h, "uml.dependency.add", json!({ "client": order, "supplier": invoice }));
+    let places = made(&mut h, "uml.association.add", json!({ "from": customer, "to": order }));
+    made(&mut h, "uml.qualifier.add", json!({ "association": places.to_string(), "end": 0, "name": "number", "type": "Integer" }));
+    let [billing, ledger, archive] =
+        ["Billing", "Ledger", "Archive"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name, "parent": sales })).to_string());
+    let import = json!({ "importing_package": billing, "imported_package": ledger, "visibility": "public", "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-import.add", import);
+    let merge = json!({ "receiving_package": ledger, "merged_package": archive, "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-merge.add", merge);
+    h.run();
+    h
+}
+
+/// The middle on the screen of the scene's line from the card named `from` to the one named `to`,
+/// routed straight between their borders; panics when there is none.
+fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
+    let (scene, _) = scene(h);
+    let (cards, lines) = (scene.cards(), scene.lines());
+    let line = lines.iter().find(|l| (cards[l.ends[0]].card.name.as_str(), cards[l.ends[1]].card.name.as_str()) == (from, to));
+    let line = line.unwrap_or_else(|| panic!("no line from {from} to {to}"));
+    let route =
+        archforge_diagram::route(archforge_diagram::Way::Straight, &cards[line.ends[0]].place, &cards[line.ends[1]].place, (0.5, 0.5), &[], &[]);
+    let [first, last] = [route[0], route[route.len() - 1]].map(|(x, y)| screen(h).to_screen(x, y));
+    first.lerp(last, 0.5)
+}
+
+/// In light and dark: a result line is drawn with the adornments an authored line of its
+/// relationship has. The import writes «import» at its middle, the merge «merge», and bills its
+/// name; Customer's association has a qualifier box against Customer's card holding
+/// number : Integer, on the surface and framed in the line's ink. A screen reader names each line
+/// by its kind, its ends and where it comes from, so bills and the dependency, both from Order to
+/// Invoice, read apart.
+#[test]
+fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = adorned(theme);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        for (text, from, to) in [("«import»", "Billing", "Ledger"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")] {
+            let middle = middle_of(&h, from, to);
+            assert!(boxed(&texts, text).expand(12.0).contains(middle), "{theme:?}: {text} at the middle {middle:?} of {from} to {to}");
+        }
+        let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (surface, ink) = (egui::Color32::from(p.surface), egui::Color32::from(p.text_secondary));
+        let row = *boxed(&texts, "number : Integer");
+        let rects = rect_shapes(&h);
+        let framed = rects.iter().find(|(r, _, stroke)| *stroke == ink && r.contains_rect(row) && r.width() < row.width() + 40.0);
+        let (qualifier, _, _) = *framed.unwrap_or_else(|| panic!("{theme:?}: no box framed in the line's ink around number : Integer"));
+        assert!(rects.iter().any(|(r, fill, _)| *r == qualifier && *fill == surface), "{theme:?}: the box on the surface");
+        let customer = card_on_screen(&h, "Customer");
+        let against = [
+            qualifier.right() - customer.left(),
+            qualifier.left() - customer.right(),
+            qualifier.bottom() - customer.top(),
+            qualifier.top() - customer.bottom(),
+        ];
+        assert!(against.iter().any(|gap| gap.abs() < 1.0), "{theme:?}: the box {qualifier:?} against Customer's card {customer:?}");
+        let said: Vec<String> = stops_said(&h).into_iter().map(|(name, ..)| name).collect();
+        for line in [
+            "Association · Line from Order to Invoice · Local",
+            "Dependency · Line from Order to Invoice · Local",
+            "Package import · Line from Billing to Ledger · Local",
+            "Package merge · Line from Ledger to Archive · Local",
+        ] {
+            assert!(said.iter().any(|s| s == line), "{theme:?}: {line} said, in {said:?}");
+        }
+    }
+}
+
 /// 399-C2, in light and dark: a click with Select on Order's card selects Order's result by its
 /// key, the notation's own, which names it to the screen reader as selected with where it comes
 /// from, and rings the card in the accent; a click on Invoice selects Invoice instead, and one
@@ -1569,7 +1745,7 @@ fn clicking_a_card_or_a_line_selects_its_key_and_leaves_the_authored_selection()
         let (line, [_, middle, _]) = line_on_screen(&h);
         click(&mut h, middle);
         assert_eq!(scene(&h).1.as_ref(), Some(&line), "{theme:?}: the line's key selected");
-        assert!(said_selected(&h, "Line from Invoice to Document"), "{theme:?}: the line said selected");
+        assert!(said_selected(&h, "Generalization · Line from Invoice to Document · Local"), "{theme:?}: the line said selected");
         assert!(!stroked_at(&h, middle, Some(accent)).is_empty(), "{theme:?}: the line drawn in the accent");
         assert_eq!(authored_selection(&h), during, "{theme:?}: the authored selection untouched");
         let canvas = rect_of(&h, "workspace.canvas");
@@ -1728,7 +1904,7 @@ fn only_the_scene_published_is_picked_in() {
         let dimmed =
             rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface.gamma_multiply(0.4) && (r.center() - order_card.center()).length() < 1.0);
         assert!(dimmed, "{theme:?}: Order's card dimmed to the same 40 %");
-        for label in ["Class · Order · Local + Merged", "Class · Invoice · Local", "Line from Invoice to Document"] {
+        for label in ["Class · Order · Local + Merged", "Class · Invoice · Local", "Generalization · Line from Invoice to Document · Local"] {
             assert!(h.query_by_label(label).is_none(), "{theme:?}: a screen reader finds no {label}");
         }
         click(&mut h, invoice_at);
@@ -1808,7 +1984,7 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
         toggle(&mut h);
         fitted(&mut h);
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (invoice, line) = (card_key(&h, "Invoice").0, lines[0].key.clone());
         assert_eq!(cards[lines[0].ends[0]].key, invoice, "{theme:?}: the line starts at Invoice");
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
@@ -1919,7 +2095,7 @@ fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
             assert!(at.contains_rect(card_on_screen(&h, name).intersect(canvas)), "{theme:?}: {name}'s id at its card, {at:?}");
         }
         let line = format!("{RESULT}.{sales_d}.relationship.{general}");
-        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Line from Invoice to Order")] {
+        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Generalization · Line from Invoice to Order · Local")] {
             let node = archforge_ui_egui::widgets::egui_id(&id).accesskit_id();
             let found = h.query_all_by_label(name).any(|n| n.accesskit_node().locate().0 == node);
             assert!(found, "{theme:?}: {id} is the node named {name:?}");
@@ -1949,7 +2125,8 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
         (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
     };
     let line = |l: &archforge_shell_api::effective::ResultLine<'_>| {
-        (l.key.clone(), format!("Line from {} to {}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
+        let (kind, origin) = (l.kind.as_deref().unwrap_or_default(), l.origin.as_deref().unwrap_or_default());
+        (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
     };
     cards.iter().map(card).chain(lines.iter().map(line)).collect()
 }
@@ -2084,7 +2261,7 @@ fn a_click_picks_over_the_result_in_focus() {
         focused_and_selected(&h, &results, at_line, &format!("{theme:?}: the line in focus"));
         assert_eq!(selected(&h), Some(line), "{theme:?}: the line");
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
         let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
         let (end, next) = (route[0], route[1]);
@@ -2544,15 +2721,23 @@ fn a_long_path_wraps_whole_in_a_narrow_panel() {
 /// nothing of the authored diagram to edit, with nothing selected or with the tab's own diagram
 /// selected, as Diagrams selects it; it says how to see a result's sources. A result picked takes
 /// the place of what was selected; a source revealed from Models takes the result's, and shows and
-/// edits as anywhere (399-B).
+/// edits as anywhere (399-B). Leaving, with a result selected or none, brings back the diagram the
+/// tab's opening selected, its Name and Package with it.
 #[test]
 fn with_no_result_selected_properties_offers_nothing_to_edit() {
+    let diagram_fields = ["workspace.properties.name", "workspace.properties.schema"].map(String::from).to_vec();
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, sales_d, _) = sales_open(theme);
         let order = class_in(&h, "Sales", "Order");
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: the diagram's Name and Package");
         inspecting(&mut h);
         let hint = "Select a result to see its sources.".to_string();
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: nothing selected");
+        toggle(&mut h);
+        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: left with none, its fields back");
+        inspecting(&mut h);
         select(&mut h, &[sales_d]);
         assert_eq!((properties_fields(&h), painted(&h).contains(&hint)), (Vec::new(), true), "{theme:?}: the tab's diagram selected");
         let key = pick_card(&mut h, "Order");
@@ -2565,6 +2750,8 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
         pick_card(&mut h, "Order");
         assert_eq!((selection(&h), scene(&h).1), (Vec::new(), Some(key)), "{theme:?}: the result back");
         assert_eq!(properties_fields(&h), Vec::<String>::new(), "{theme:?}");
+        toggle(&mut h);
+        assert_eq!((selection(&h), properties_fields(&h)), (vec![sales_d], diagram_fields.clone()), "{theme:?}: left, the diagram's fields back");
     }
 }
 
@@ -3196,8 +3383,10 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         inspecting(&mut h);
         pick_card(&mut h, "Order");
         // The scene moved up to just under the band, where the offer will show.
+        let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+        let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
         let (pan, zoom) = view(&h);
-        set_view(&mut h, (pan - egui::vec2(0.0, 190.0), zoom));
+        set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoom));
         let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
         open_source(&mut h, order);
         h.run();
@@ -3228,46 +3417,80 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     }
 }
 
-/// AR-892, in light and dark, at 1440 × 900 and at 1024 × 768: a scene fitted as tall as the canvas
-/// lets it, Sales's Order holding thirty more attributes, moves down from under the Leave offer
-/// and shrinks as far as it must to stay above the toolbar. Every card stays in view, and no card
-/// or what it says lies under the offer or reaches the toolbar. At 1024 × 768 opening the source
-/// unfolds Models beside Properties, so the canvas narrows under a band that wraps taller, over the
-/// scene's top.
+/// AR-892 with AR-893, in light and dark: a scene moved up to just under the band moves down from
+/// under the Leave offer and never shrinks below 100 %, and no card or what it says lies under the
+/// offer. The whole package at 1440 × 1000 fits between the offer and the toolbar at 100 %, its rows
+/// wrapped again to the narrower canvas Models leaves as opening the source unfolds it: every card
+/// stays in view and nothing reaches the toolbar, and zoomed in to 125 % it shrinks only as far as
+/// its rows, as the canvas shows them, need. Sales's Order holding thirty more attributes does not
+/// fit there at 100 %, at 1440 × 900 nor at 1024 × 768, where Models unfolds beside Properties and
+/// so narrows the canvas under a band that wraps taller: the scene shows from its top left, just
+/// under the offer, and the rest is a pan away.
 #[test]
-fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
-    for (size, folded) in [(egui::vec2(1440.0, 900.0), false), (egui::vec2(1024.0, 768.0), true)] {
+fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
+    let cases = [
+        (egui::vec2(1440.0, 1000.0), 0, 1.0),
+        (egui::vec2(1440.0, 1000.0), 0, 1.25),
+        (egui::vec2(1440.0, 900.0), 30, 1.0),
+        (egui::vec2(1024.0, 768.0), 30, 1.0),
+    ];
+    for (size, more, zoomed) in cases {
         for theme in [ThemeKind::Light, ThemeKind::Dark] {
             let (mut h, _) = whole_package(theme);
             let order = class_in(&h, "Sales", "Order");
-            for i in 1..=30 {
+            for i in 1..=more {
                 made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": format!("line{i}"), "type": "String" }));
             }
             h.run();
-            sized(&mut h, size, folded);
+            sized(&mut h, size, true);
             inspecting(&mut h);
-            let zoom = view(&h).1;
-            pick_card(&mut h, "Order");
+            let case = format!("{size:?} {more} more at {zoomed} {theme:?}");
+            // Order picked by its header, which shows at 100 % where its middle may lie under the
+            // toolbar.
+            let head = card_on_screen(&h, "Order");
+            click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+            assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{case}: Order selected");
+            let pan = view(&h).0;
+            set_view(&mut h, (pan, zoomed));
+            let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+            let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
+            set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoomed));
             open_source(&mut h, order);
             h.run();
-            assert_eq!(kind_of(&h, LEAVE), "button", "{size:?} {theme:?}: Leave Effective contents offered");
+            assert_eq!(kind_of(&h, LEAVE), "button", "{case}: Leave Effective contents offered");
             let found = ids(&h);
-            assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{size:?} {theme:?}: Models shows");
-            assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{size:?} {theme:?}: Properties shows beside it");
+            assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{case}: Models shows");
+            assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{case}: Properties shows beside it");
+            let zoom = view(&h).1;
+            assert!(zoom >= 1.0 && zoom <= zoomed, "{case}: never below 100 %, nor zoomed in: {zoom}");
             let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
             let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
-            for card in scene(&h).0.cards() {
-                let at = card_on_screen(&h, &card.card.name);
-                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {} in view: {at:?} {canvas:?}", card.card.name);
-                assert!(!at.intersects(offer), "{size:?} {theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
-                assert!(at.bottom() < toolbar.top(), "{size:?} {theme:?}: {} reaches the toolbar: {at:?} {toolbar:?}", card.card.name);
+            let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| (c.card.name.to_string(), card_on_screen(&h, &c.card.name))).collect();
+            for (name, at) in &cards {
+                assert!(!at.intersects(offer), "{case}: {name} under the offer: {at:?} {offer:?}");
             }
-            let under: Vec<_> = text_boxes(&h)
-                .into_iter()
-                .filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r) && (r.intersects(offer) || r.bottom() > toolbar.top()))
-                .collect();
-            assert!(under.is_empty(), "{size:?} {theme:?}: nothing of the scene under the offer or the toolbar: {under:?}");
-            assert!(view(&h).1 < zoom, "{size:?} {theme:?}: moving alone would not fit, so the scene shrinks");
+            let texts: Vec<_> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r)).collect();
+            let under: Vec<_> = texts.iter().filter(|(_, r)| r.intersects(offer)).collect();
+            assert!(under.is_empty(), "{case}: nothing of the scene under the offer: {under:?}");
+            let whole = cards.iter().map(|(_, at)| *at).reduce(egui::Rect::union).expect("cards drawn");
+            if more == 0 {
+                for (name, at) in &cards {
+                    assert!(canvas.contains_rect(*at), "{case}: {name} in view: {at:?} {canvas:?}");
+                    assert!(at.bottom() < toolbar.top(), "{case}: {name} reaches the toolbar: {at:?} {toolbar:?}");
+                }
+                let low: Vec<_> = texts.iter().filter(|(_, r)| r.bottom() > toolbar.top()).collect();
+                assert!(low.is_empty(), "{case}: nothing of the scene under the toolbar: {low:?}");
+                if zoomed > 1.0 {
+                    assert!(zoom > 1.0 && zoom < zoomed, "{case}: shrunk only as far as its rows need: {zoom}");
+                }
+            } else {
+                assert!(whole.height() > toolbar.top() - offer.bottom(), "{case}: taller at 100 % than the room: {whole:?} {offer:?} {toolbar:?}");
+                assert!(
+                    whole.top() > offer.bottom() && whole.top() < offer.bottom() + 60.0,
+                    "{case}: its top just under the offer: {whole:?} {offer:?}"
+                );
+                assert!(canvas.contains(whole.left_top()), "{case}: its top left in view: {whole:?} {canvas:?}");
+            }
         }
     }
 }
@@ -3825,7 +4048,7 @@ fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
                 assert_eq!(view(&h), left, "{theme:?}: the view moved after the fit stays");
             } else {
                 assert_ne!(view(&h), stale, "{theme:?}: fitted again to the result published");
-                boxed(&texts, "Parcel");
+                boxed(&texts, "Address");
                 let now = view(&h);
                 archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
                 fitted(&mut h);
@@ -4524,6 +4747,38 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
         let (_, heading) = texts.iter().find(|(t, _)| t == HEADING).unwrap_or_else(|| panic!("{theme:?}: the heading painted"));
         assert!(rect_of(&h, STATUS).contains_rect(*heading), "{theme:?}: 900 wide, the heading in the band");
         assert!(!cut_short(&h).iter().any(|t| t == HEADING), "{theme:?}: 900 wide, the heading whole");
+    }
+}
+
+/// AR-893, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away and
+/// Properties shown as E9 has them, the whole package's cards wrap into rows as wide as the canvas
+/// lets them and are fitted at 100 % or more: Order and Invoice side by side, Money under them,
+/// every card's name painted whole in view, under the band and above the toolbar. At 1440 × 900
+/// they keep the one row they were arranged in, at 100 %.
+#[test]
+fn at_1024_by_768_the_cards_wrap_into_rows_at_a_readable_zoom() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (size, wrapped) in [(egui::vec2(1024.0, 768.0), true), (egui::vec2(1440.0, 900.0), false)] {
+            let (mut h, _) = whole_package(theme);
+            sized(&mut h, size, true);
+            inspecting(&mut h);
+            assert!(view(&h).1 >= 1.0, "{size:?} {theme:?}: fitted at {}", view(&h).1);
+            let canvas = rect_of(&h, "workspace.canvas");
+            let band = rect_of(&h, STATUS).union(rect_of(&h, SCOPE)).bottom();
+            let foot = rect_of(&h, "workspace.tools.select").top();
+            let texts = text_boxes(&h);
+            let [order, invoice, money] = ["Order", "Invoice", "Money"].map(|name| *boxed(&texts, name));
+            for (name, at) in [("Order", order), ("Invoice", invoice), ("Money", money)] {
+                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {name} in view: {at:?} {canvas:?}");
+                assert!(at.top() > band && at.bottom() < foot, "{size:?} {theme:?}: {name} between the band and the toolbar: {at:?}");
+            }
+            assert!((order.top() - invoice.top()).abs() < 0.5 && order.right() < invoice.left(), "{size:?} {theme:?}: Order, then Invoice");
+            if wrapped {
+                assert!(money.top() > order.bottom() && money.left() < invoice.left(), "{size:?} {theme:?}: Money on the next row");
+            } else {
+                assert!((money.top() - order.top()).abs() < 0.5 && invoice.right() < money.left(), "{size:?} {theme:?}: one row");
+            }
+        }
     }
 }
 

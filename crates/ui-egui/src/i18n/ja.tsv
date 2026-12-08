@@ -807,6 +807,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	完了
 str		Already on this diagram	この図にはすでにあります
 str		Resize	サイズ変更
+str		Resize {name}	{name} のサイズを変更
 str		Arrange	整列
 str		Connect	接続
 str		Align left	左揃え

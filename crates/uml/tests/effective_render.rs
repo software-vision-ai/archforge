@@ -147,14 +147,16 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
 }
 
-/// P's signal S, a kind with no card, keeps its attribute `x` as a row under its path, written as an
-/// attribute is; P's class A keeps its reception `ping`, a member with no row of its own, as a
-/// generic row of its metatype, name and path. Each row is mapped to its member, and each generic
-/// one is found: nothing a generic card holds disappears.
+/// R's package P's signal S, a kind with no card, keeps its attribute `x` as a row under its path,
+/// written as an attribute is; P's class A keeps its reception `ping`, a member with no row of its
+/// own, as a generic row of its metatype, name and path. Each path the window shows joins its names
+/// with ` › `; the findings agents read join them with `::`. Each row is mapped to its member, and
+/// each generic one is found: nothing a generic card holds disappears.
 #[test]
 fn a_generic_card_and_a_generic_row_keep_their_members() {
     let mut st = store();
-    let p = element(&mut st, PACKAGE, 1, "P", None);
+    let r = element(&mut st, PACKAGE, 2, "R", None);
+    let p = element(&mut st, PACKAGE, 1, "P", Some((r, package::PACKAGED_ELEMENT)));
     let s = element(&mut st, SIGNAL, 10, "S", Some((p, package::PACKAGED_ELEMENT)));
     let x = element(&mut st, PROPERTY, 11, "x", Some((s, signal::OWNED_ATTRIBUTE)));
     let a = element(&mut st, CLASS, 20, "A", Some((p, package::PACKAGED_ELEMENT)));
@@ -162,13 +164,14 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     let result = of(&st, 1);
     let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
     let (at, generic) = card(&rendered, &[10]);
-    assert_eq!(generic.compartments, vec![vec![row("P".into(), false)], vec![row(member_text(&st, x), false)]]);
+    assert_eq!(generic.compartments, vec![vec![row("R › P".into(), false)], vec![row(member_text(&st, x), false)]]);
     assert_eq!(rendered.map.cards[at].rows[1][0].key.local.sources(), [id(11)], "the attribute's row is mapped to it");
     let (at, a) = card(&rendered, &[20]);
-    assert_eq!(a.compartments, vec![vec![], vec![], vec![row("Reception · ping · P::A".into(), false)]]);
+    assert_eq!(a.compartments, vec![vec![], vec![], vec![row("Reception · ping · R › P › A".into(), false)]]);
     assert_eq!(rendered.map.cards[at].rows[2][0].key.local.sources(), [id(21)], "the generic row is mapped to the reception");
-    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec())).collect();
-    assert_eq!(found, [("unsupportedRendering", vec![id(10)]), ("unsupportedRendering", vec![id(21)])]);
+    let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec(), f.paths.to_vec())).collect();
+    let about = |n: u8, path: &str| ("unsupportedRendering", vec![id(n)], vec![path.into()]);
+    assert_eq!(found, [about(10, "R::P"), about(21, "R::P::A")]);
 }
 
 /// P's classes A, B and C, a binary association of A and B with an end A owns and an end the
