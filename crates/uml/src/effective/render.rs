@@ -9,15 +9,17 @@
 //! every source of it, never by text or [`Row::linked`]. A metatype with no card here, and a
 //! relationship the package owns with an end outside (a generic member, 398-F), is a generic
 //! read-only card of its metatype, name and path, listing its members as any card does, and a
-//! member with no row a generic row, each with an [`UNSUPPORTED_RENDERING`] finding: nothing
-//! disappears. A relationship with an end outside that
-//! the package does not own is listed on the records it touches, not drawn. An unresolved type
-//! reads [`TYPE_UNRESOLVED`] in the shell's words, never as no type; an absent one shows none.
+//! member with no row a generic row of its metatype, name and owner's path, each with an
+//! [`UNSUPPORTED_RENDERING`] finding: nothing disappears. Their paths join their names as every
+//! path the window shows does ([`PATH_SEP`]); the finding's, which agents read, by `::`. A
+//! relationship with an end outside that the package does not own is listed on the records it
+//! touches, not drawn. An unresolved type reads [`TYPE_UNRESOLVED`] in the shell's words, never as
+//! no type; an absent one shows none.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line, Row, Text, Tone};
+use archforge_diagram::figure::{Card, Line, PATH_SEP, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
@@ -116,6 +118,12 @@ fn kind(class: ClassId) -> Option<Kind> {
 /// Whether the result `key` is drawn as the card of its kind, not a generic one.
 pub fn has_kind(key: &LocalKey) -> bool {
     key.role() == Role::Element && kind(key.metatype()).is_some()
+}
+
+/// Whether the member result `key` is the row of its kind, not a generic one, which ends with the
+/// path of what owns it.
+pub fn has_row(key: &LocalKey) -> bool {
+    slot(key.metatype()) != Slot::Other
 }
 
 /// The slot of a member of the metatype `class`.
@@ -374,7 +382,7 @@ impl Renderer<'_> {
             lists.pop();
         }
         if generic {
-            let path: Vec<&str> = path.pieces().collect();
+            let path: Vec<&str> = path.joined(PATH_SEP).collect();
             let (row, shown) = (plain(built.text(&path)?), self.shown(built, key, origins)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
@@ -414,7 +422,7 @@ impl Renderer<'_> {
         let name = first_name(member);
         if slot == Slot::Other {
             let metaclass = built.read().metaclass_name(member.key.metatype());
-            let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.pieces()).collect();
+            let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.joined(PATH_SEP)).collect();
             return Ok(plain(built.text(&parts)?));
         }
         let read = built.read();
