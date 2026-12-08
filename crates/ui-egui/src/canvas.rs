@@ -257,7 +257,8 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill.
+/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill, which a
+/// screen reader names by the diagram's or the skill's name.
 fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.page);
@@ -297,7 +298,7 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         }
         let is_active = active == Some(*id);
         let tab_id = format!("workspace.tabs.{id}");
-        let resp = control(shell, &clip, &tab_id, "tab", tab, true);
+        let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(name.as_str());
         if is_active {
             paint.rect_filled(tab, 6.0, p.surface);
             paint.rect_stroke(tab, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -919,7 +920,9 @@ pub(crate) const ORIGIN_ABOVE: f32 = 30.0;
 
 /// Draws a temporary scene at `view` (399-C1, 399-C2): the result Effective contents show, which no
 /// store holds, so no node's look applies. Its `lines` go under its `cards`, each drawn as an
-/// authored line is along its route ([`result_route`]), with its marks and its ends' words. Each card
+/// authored line is along its route ([`result_route`]), through the same painting: its qualifier
+/// boxes against its cards, which its ends move out to, its marks and its ends' words, its name at
+/// its middle as an authored line's name label sits by default, and its keywords above it. Each card
 /// is drawn as an authored card is, in their order, with where its result comes from written over
 /// it. A tabbed card is a package's, a nested scope never opened here: its name in its body under
 /// the short empty tab of a package shown by its name alone, as an authored package without its
@@ -936,15 +939,23 @@ pub(crate) fn draw_result(
     let z = view.zoom;
     for l in lines {
         let Some(route) = result_route(cards, l) else { continue };
-        let points: Vec<Pos2> = route.into_iter().map(|(x, y)| view.to_screen(x, y)).collect();
+        let mut points: Vec<Pos2> = route.into_iter().map(|(x, y)| view.to_screen(x, y)).collect();
         // Its ends' words reach past its bounds.
         if points.iter().any(|q| !q.is_finite()) || !Rect::from_points(&points).expand(60.0 * z).intersects(paint.clip_rect()) {
             continue;
         }
         let stroke = line_stroke(p, l.line, Look::default(), selected == Some(&l.key), false, key_status, z);
+        // A line from a card to itself has no qualifier box, as an authored one has none.
+        let nodes = l.ends.map(|at| cards.get(at).filter(|_| l.ends[0] != l.ends[1]).map(|c| view.rect(&c.place)));
+        let (boxes, _) = archforge_shell_api::canvas::qualifier_boxes(paint, p, l.line, nodes, &mut points, stroke.color, z);
         paint_route(paint, l.line, &points, stroke, z);
+        paint.extend(boxes);
         paint_ends(paint, p, l.line, &points, stroke, z);
         paint_end_words(paint, p, l.line, &points, z, |_, _, _| None);
+        let name = l.name.filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, 0.5, Vec2::ZERO, z));
+        if let Some(keyword) = l.line.keyword.as_deref() {
+            archforge_shell_api::canvas::line_keyword(paint, p, keyword, &points, name, z);
+        }
     }
     for c in cards {
         let (card, rect, drawn) = (c.card, view.rect(&c.place), view.rect(&result_drawn(c)));
@@ -964,8 +975,8 @@ pub(crate) fn draw_result(
         } else {
             paint_card(paint, &look, border, card, rect, z, key_status, false);
         }
-        if let Some(origin) = c.origin.as_ref() {
-            ux::text(paint, pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), origin, types::SMALL.scaled(z), look.text, Some(drawn.width()));
+        if let Some((at, origin)) = origin_written(paint, view, c, look.text) {
+            paint.galley(at, origin, look.text.into());
         }
         if selected == Some(&c.key) {
             selection_ring(paint, p, drawn, true);
@@ -977,6 +988,15 @@ pub(crate) fn draw_result(
 pub(crate) fn result_drawn(c: &ResultCard<'_>) -> archforge_diagram::Rect {
     let tab = if c.card.tone == Tone::Tabbed { f64::from(PACKAGE_TAB_HEIGHT) } else { 0.0 };
     archforge_diagram::Rect::new(c.place.x, c.place.y - tab, c.place.width, c.place.height + tab)
+}
+
+/// The words over a scene's card `c` that say where its result comes from: where they are written
+/// on the screen at `view`, and their layout by `paint` in `colour` (FigCraft E2), `ORIGIN_ABOVE`
+/// over the card's top, its tab's included, on one line no wider than the card; none for no origin.
+fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard<'_>, colour: ux::Colour) -> Option<(Pos2, std::sync::Arc<egui::Galley>)> {
+    let origin = c.origin.as_ref()?;
+    let (drawn, z) = (view.rect(&result_drawn(c)), view.zoom);
+    Some((pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), ux::galley(paint, origin, types::SMALL.scaled(z), colour, Some(drawn.width()))))
 }
 
 /// The route of a scene's line `l` between the `cards` at its ends, in diagram units: straight from
@@ -992,11 +1012,27 @@ pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Opti
     (route.len() >= 2).then_some(route)
 }
 
-/// What of a scene's `cards` and `lines` lies at the diagram point (`x`, `y`), as a press on the
-/// authored canvas finds a node or a line ([`Grid::hit`]): the card drawn on top there, its package
-/// tab included, else the nearest line within reach.
-pub(crate) fn result_at((cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]), (x, y): (f64, f64)) -> Option<Key> {
-    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y)) {
+/// The card of a scene's `cards` drawn on top at the diagram point (`x`, `y`), its package tab
+/// included.
+pub(crate) fn result_card_at<'a>(cards: &'a [ResultCard<'a>], (x, y): (f64, f64)) -> Option<&'a ResultCard<'a>> {
+    cards.iter().rev().find(|c| result_drawn(c).contains(x, y))
+}
+
+/// What of a scene's `cards` and `lines` lies at the screen point `at`, drawn at `view` by `paint`
+/// in `p`, as a press on the authored canvas finds a node or a line ([`Grid::hit`]): the card drawn
+/// on top there, its package tab and the words written over it included, else the nearest line
+/// within reach.
+pub(crate) fn result_at(
+    paint: &egui::Painter,
+    p: &Palette,
+    view: &View,
+    (cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]),
+    at: Pos2,
+) -> Option<Key> {
+    let (x, y) = view.to_canvas(at);
+    let origin_at =
+        |c: &ResultCard<'_>| origin_written(paint, view, c, p.text).is_some_and(|(min, g)| Rect::from_min_size(min, g.size()).contains(at));
+    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y) || origin_at(c)) {
         return Some(c.key.clone());
     }
     let off = |l: &ResultLine<'_>| {
@@ -1216,22 +1252,11 @@ fn draw_edge(
                 },
                 _ => 0.5,
             };
-            let at = along(&points, t) + vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z;
-            let g = ux::galley(paint, &text, types::SMALL.scaled(z), p.text_secondary, None);
-            // A middle label sits above a level stretch of the line, right of an upright one.
-            let upright = {
-                let d = along(&points, 0.51) - along(&points, 0.49);
-                d.y.abs() > d.x.abs()
-            };
-            let offset = match (t == 0.5, upright) {
-                (true, true) => vec2(8.0 * z, -g.size().y / 2.0),
-                (true, false) => vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z),
-                (false, _) => vec2(-g.size().x / 2.0, 6.0 * z),
-            };
+            let moved = vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z;
+            let at = line_label(paint, p, &points, &text, t, moved, z);
             if kind == "name" {
-                name_at = Some(Rect::from_min_size(at + offset, g.size()));
+                name_at = Some(at);
             }
-            paint.galley(at + offset, g, p.text_secondary.into());
         }
         if selected {
             // A square at each end, but where the end's round handle moved past its mark: the
@@ -1354,6 +1379,28 @@ fn paint_end_words(
         paint.galley(at, g, p.text_secondary.into());
     }
     drawn
+}
+
+/// Writes a line's label `text` at `t` along `points`, its route on screen, `moved` from there as
+/// the user put it, at zoom `z`: one at the middle (½) above a level stretch of the line and right
+/// of an upright one, one at an end under it. Gives where it is. The authored canvas
+/// ([`draw_edge`]) writes each label of a line through it, and the temporary scene of Effective
+/// contents ([`draw_result`]) its line's name.
+fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t: f32, moved: Vec2, z: f32) -> Rect {
+    let at = along(points, t) + moved;
+    let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
+    let upright = {
+        let d = along(points, 0.51) - along(points, 0.49);
+        d.y.abs() > d.x.abs()
+    };
+    let offset = match (t == 0.5, upright) {
+        (true, true) => vec2(8.0 * z, -g.size().y / 2.0),
+        (true, false) => vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z),
+        (false, _) => vec2(-g.size().x / 2.0, 6.0 * z),
+    };
+    let rect = Rect::from_min_size(at + offset, g.size());
+    paint.galley(rect.min, g, p.text_secondary.into());
+    rect
 }
 
 /// A soft band under a line's whole route, so the line under the pointer stands out.

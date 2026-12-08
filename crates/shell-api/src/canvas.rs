@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use archforge_diagram::figure::EndMark;
+use archforge_diagram::figure::{EndMark, Line};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{Grid, diagram, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -402,6 +402,88 @@ pub fn beside_pair(ends: [(Pos2, Pos2, Vec2, EndMark); 2], z: f32) -> [Pos2; 2] 
         return first;
     }
     [capped[0].0, capped[1].1]
+}
+
+/// Moves each end of `line` that holds qualifiers out to its qualifier box (AR-127) in `points`, on
+/// screen from its source to its target, and gives the boxes to paint over the line, with where
+/// each end was and its box, none for an end without one: a box sits against the side of its end's
+/// node, `nodes`, where the line leaves it, centred on the line, its rows in model order, framed in
+/// the line's `ink`, and the line's end moves to the box's outer side, so the end's mark, role and
+/// text sit there. An end with no node has none. UML's diagram kind draws an authored line's boxes
+/// through it, and the canvas those of a line of Effective contents.
+pub fn qualifier_boxes(
+    paint: &egui::Painter,
+    p: &Palette,
+    line: &Line,
+    nodes: [Option<Rect>; 2],
+    points: &mut [Pos2],
+    ink: egui::Color32,
+    z: f32,
+) -> (Vec<egui::Shape>, [Option<(Pos2, Rect)>; 2]) {
+    let n = points.len();
+    let (mut shapes, mut boxes) = (Vec::new(), [None, None]);
+    if n < 2 {
+        return (shapes, boxes);
+    }
+    let stroke = Stroke::new((1.0 * z).clamp(1.0, 2.0), ink);
+    for (i, end) in line.ends.iter().enumerate() {
+        let (Some(node), false) = (nodes[i], end.qualifiers.is_empty()) else { continue };
+        let k = if i == 0 { 0 } else { n - 1 };
+        let rows: Vec<_> = end.qualifiers.iter().map(|t| ux::galley(paint, t, types::SMALL.scaled(z), p.text, None)).collect();
+        let width = rows.iter().map(|g| g.size().x).fold(0.0_f32, f32::max) + 16.0 * z;
+        let height = rows.iter().map(|g| g.size().y).sum::<f32>() + 8.0 * z;
+        let (rect, outer) = qualifier_place(node, points[k], vec2(width, height));
+        boxes[i] = Some((points[k], rect));
+        points[k] = outer;
+        shapes.push(egui::Shape::rect_filled(rect, 1.0, p.surface));
+        shapes.push(egui::Shape::rect_stroke(rect, 1.0, stroke, egui::StrokeKind::Inside));
+        let mut y = rect.top() + 4.0 * z;
+        for g in rows {
+            let h = g.size().y;
+            if !g.is_empty() {
+                shapes.push(egui::Shape::galley(pos2(rect.left() + 8.0 * z, y), g, p.text.into()));
+            }
+            y += h;
+        }
+    }
+    (shapes, boxes)
+}
+
+/// Where a qualifier box of `size` sits against `node` for a line leaving it at `tip`: on the side
+/// `tip` is nearest, centred on it, and the point on its outer side the line starts from.
+fn qualifier_place(node: Rect, tip: Pos2, size: Vec2) -> (Rect, Pos2) {
+    let gaps = [(tip.x - node.left()).abs(), (tip.x - node.right()).abs(), (tip.y - node.top()).abs(), (tip.y - node.bottom()).abs()];
+    let side = (0..4).min_by(|a, b| gaps[*a].total_cmp(&gaps[*b])).unwrap_or(1);
+    let (w, h) = (size.x, size.y);
+    match side {
+        0 => (Rect::from_min_size(pos2(node.left() - w, tip.y - h / 2.0), size), pos2(node.left() - w, tip.y)),
+        1 => (Rect::from_min_size(pos2(node.right(), tip.y - h / 2.0), size), pos2(node.right() + w, tip.y)),
+        2 => (Rect::from_min_size(pos2(tip.x - w / 2.0, node.top() - h), size), pos2(tip.x, node.top() - h)),
+        _ => (Rect::from_min_size(pos2(tip.x - w / 2.0, node.bottom()), size), pos2(tip.x, node.bottom() + h)),
+    }
+}
+
+/// Writes a line's keywords `keyword` (AR-135, F3), its stereotypes after the keyword its kind
+/// generates, `«import, Reference»` (AR-591), in the caption style: just above its name, `name`,
+/// where it shows one, else at the middle of `points` where a name would sit. Gives where they are.
+/// UML's diagram kind writes an authored line's through it, and the canvas those of a line of
+/// Effective contents.
+pub fn line_keyword(paint: &egui::Painter, p: &Palette, keyword: &str, points: &[Pos2], name: Option<Rect>, z: f32) -> Rect {
+    let g = ux::galley(paint, keyword, types::CAPTION.scaled(z), p.text_secondary, None);
+    let at = match name {
+        Some(r) => pos2(r.center().x - g.size().x / 2.0, r.top() - g.size().y - 1.0 * z),
+        None => {
+            let upright = {
+                let v = along(points, 0.51) - along(points, 0.49);
+                v.y.abs() > v.x.abs()
+            };
+            let offset = if upright { vec2(8.0 * z, -g.size().y / 2.0) } else { vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z) };
+            along(points, 0.5) + offset
+        }
+    };
+    let rect = Rect::from_min_size(at, g.size());
+    paint.galley(at, g, p.text_secondary.into());
+    rect
 }
 
 /// The canvas tools.

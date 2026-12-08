@@ -463,7 +463,9 @@ names, outermost first, joined by `::` as agents read it, 399-L), element and me
 by, display path) and the `RouteEdge`s between packages, never an enumeration of paths. Every display
 path is a value worked out from the same snapshot, never an identity. `LocalKey` is the one
 structural key of a result: role, metatype (`metatype()`), parent key and the sorted, unique UUIDs of its authored
-sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it.
+sources, compared, ordered and hashed as the whole tuple; merge results (AR-615) reuse it. Written, it is one
+word, its parent's and a dot first, then its role and its sources joined by `+` (`element.<id>+<id>`), the canvas's
+automation id of its card or line; the metatype is left out, as a source is one element of one metaclass (AR-889).
 `ResultKey` adds the `ResultContext` (project, the working revision by history and revision or a
 version by commit, receiving package). `keys::RESOLVER_VERSION` is raised with every change to what
 the resolver gives for the same model (5 since records' types and results' status, AR-653); the screens' result cache keys on it (398-J). Neither converts to a `Uuid` or an `Obj`, so no key reaches a

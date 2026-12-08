@@ -19,6 +19,10 @@ impl Text {
     }
 }
 
+/// What joins the names of a path of nested elements wherever the window shows one, on a figure or
+/// beside it: `Commerce platform › Orders`. Agents read paths joined by `::`.
+pub const PATH_SEP: &str = " › ";
+
 /// A node's card: its eyebrow (what kind of element it is), its name and its compartments, each a
 /// run of rows under a dividing line.
 #[derive(Debug, Clone, PartialEq)]

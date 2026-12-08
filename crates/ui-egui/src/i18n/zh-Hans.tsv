@@ -638,6 +638,7 @@ str		Try again	重试
 str		Effective contents unavailable	有效内容不可用
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	结果超出了支持的上限：{counted} {attempted}，最多允许 {cap}。不做更改再次尝试会达到同一上限。所创作的图未更改。
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	无法根据模型的当前状态得出此包的有效内容。所创作的图未更改。
+str		The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.	无法为计算读取模型的当前状态。不做更改再次尝试会以同样的方式失败。所创作的图未更改。
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	从 {source} 到 {target} 的线
 str		Select a result to see its sources.	选择一个结果以查看其来源。
@@ -806,6 +807,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	完成
 str		Already on this diagram	已在此图中
 str		Resize	调整大小
+str		Resize {name}	调整 {name} 的大小
 str		Arrange	排列
 str		Connect	连接
 str		Align left	左对齐

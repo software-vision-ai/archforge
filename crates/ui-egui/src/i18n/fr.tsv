@@ -636,8 +636,9 @@ str		Could not update effective contents	Impossible de mettre à jour le contenu
 str		The calculation stopped before completion. Try again or return to the authored diagram.	Le calcul s’est arrêté avant la fin. Réessayez ou revenez au diagramme créé.
 str		Try again	Réessayer
 str		Effective contents unavailable	Contenu effectif indisponible
-str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	Le résultat dépasse une limite prise en charge : {attempted} {counted}, au plus {cap} autorisés. Réessayer sans changement atteint la même limite. Le diagramme créé est inchangé.
+str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	Le résultat dépasse une limite prise en charge : {attempted} {counted}, pour un maximum autorisé de {cap}. Réessayer sans changement atteint la même limite. Le diagramme créé est inchangé.
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Le contenu effectif de ce paquetage ne peut pas être déterminé à partir du modèle tel qu’il est. Le diagramme créé est inchangé.
+str		The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.	Le modèle tel qu’il est n’a pas pu être lu pour le calcul. Réessayer sans changement échoue de la même façon. Le diagramme créé est inchangé.
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	Ligne de {source} à {target}
 str		Select a result to see its sources.	Sélectionnez un résultat pour voir ses sources.
@@ -806,6 +807,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Terminé
 str		Already on this diagram	Déjà dans ce diagramme
 str		Resize	Redimensionner
+str		Resize {name}	Redimensionner {name}
 str		Arrange	Disposer
 str		Connect	Relier
 str		Align left	Aligner à gauche

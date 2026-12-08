@@ -37,20 +37,22 @@
 //! the result had it and nothing else took it meanwhile, and with none the canvas says the selected
 //! result changed. The keyboard's stops are known by their tab and their results' keys, so the
 //! focus never carries into another tab, and a result that outlasts a change is the same stop in the
-//! next scene. Properties shows one or the other (399-D): a result
-//! picked clears the authored selection, and anything but the tab's own diagram the person selects
-//! since, from Models, the canvas, Diagrams or the search, goes in its place, taking the keyboard's
-//! focus off the result; the diagram a tab's opening or a switch back to it selects keeps it. An
-//! agent's selection never does: what an agent's request selects while a result is selected or
-//! held is let go, and the result keeps Properties and the focus while it updates as for any edit
-//! ([`agent_request`]).
+//! next scene; each is a control for automation by the same, a card's a node and a line's an edge,
+//! `workspace.canvas.effective.result.<tab>.<key>` (AR-889). Properties shows one or the other
+//! (399-D): a result picked clears the authored selection, and anything but the tab's own diagram
+//! the person selects since, from Models, the canvas, Diagrams or the search, goes in its place,
+//! taking the keyboard's focus off the result; the diagram a tab's opening or a switch back to it
+//! selects keeps it. An agent's selection never does: what an agent's request selects while a
+//! result is selected or held is let go, and the result keeps Properties and the focus while it
+//! updates as for any edit ([`agent_request`]).
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
 //! never applied by it. Entering sets the authored pan, zoom and selection aside and asks for the
 //! context's contents. The first entry fits the first scene published into the canvas under the
-//! band, as View ▸ Whole diagram does while they show; a later entry shows the effective pan and
-//! zoom last left. The authored diagram's geometry never moves this view: a node the search brings
+//! band, as View ▸ Whole diagram does while they show, its rows wrapped to the canvas's width and
+//! never smaller than its cards read at 100 %, what does not fit then a pan away (AR-893); a later
+//! entry shows the effective pan and zoom last left. The authored diagram's geometry never moves this view: a node the search brings
 //! to the centre leaves it as it is. Leaving puts the authored pan and zoom back, with what of the
 //! selection the model still has. Only the active tab asks, and a tab that leaves or closes, is put
 //! in place of another or goes with its diagram cancels its request only when no other tab shows
@@ -65,6 +67,7 @@
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
+use archforge_diagram::figure::Tone;
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
     Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
@@ -86,12 +89,24 @@ const EDGE: Vec2 = vec2(16.0, 14.0);
 /// under the band; and its widest.
 const SAID_AT: Vec2 = vec2(68.0, 56.0);
 const SAID_MAX: f32 = 560.0;
+/// The least zoom a scene is fitted at, its cards' words as large as an authored card's (AR-893).
+const READABLE: f32 = 1.0;
+/// How far apart a scene wrapped to the canvas's width sets its blocks, along a row and from one row
+/// to the next, where what each card's result comes from is written: as far as the arrangement sets
+/// apart the cards of a row.
+const FLOW_GAP: f64 = 80.0;
+/// The room left between a scene moved from under what opens under the band and that, and between
+/// the scene and the toolbar.
+const ROOM_GAP: f32 = 10.0;
 /// How strongly the last scene is drawn while a newer request updates, so it never reads as current.
 const STALE: f32 = 0.4;
 /// Try again's id.
 const RETRY: &str = "workspace.canvas.effective.retry";
 /// The band's status, its id the band's own as the keyboard's stop.
 const STATUS: &str = "workspace.canvas.effective.status";
+/// What the id of each card's and line's stop starts with, the tab's id and its result's word
+/// following ([`Key`], AR-889).
+const RESULT: &str = "workspace.canvas.effective.result";
 
 /// What diagram `d` shows Effective contents of, by its context's id, with what its kind answers
 /// about them; none for a diagram that shows none.
@@ -114,8 +129,8 @@ pub(crate) fn read_only_words() -> String {
 }
 
 /// Refuses what would change the model from the active tab while it shows Effective contents,
-/// saying why; gives whether it did. The canvas's gestures, keys, menus and drops ask it, and so
-/// does whatever targets a result shown there.
+/// saying why; gives whether it did. The canvas's gestures ([`gestures`], [`card_gestures`]), keys
+/// ([`editing_keys`]), menus and drops ask it, and so does whatever targets a result shown there.
 pub(crate) fn refused(shell: &mut Shell) -> bool {
     let inspecting = shell.canvas.inspecting_effective();
     if inspecting {
@@ -125,21 +140,23 @@ pub(crate) fn refused(shell: &mut Shell) -> bool {
 }
 
 /// The canvas `r` of the active tab, diagram `d`'s, while it shows Effective contents, with the
-/// pointer's `resp` on it ([`gestures`]): the grid, the scene and what is picked in it ([`pick`]),
-/// the band, the toggle, the toast and the toolbar, whose tools that change the model are off.
-/// Gives how much room the band takes at the canvas's top.
+/// pointer's `resp` on it ([`gestures`], [`card_gestures`]): the grid, the scene and what is picked
+/// in it ([`pick`]), the band, the toggle, the toast and the toolbar, whose tools that change the
+/// model are off. Gives how much room the band takes at the canvas's top.
 pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, resp: &egui::Response, d: Obj) -> f32 {
     let Some(tab) = shell.canvas.active else { return 0.0 };
     if contents(shell, d).is_none() {
         leave(shell, tab);
         return 0.0;
     }
-    // A click picks with Select as the press found it: one with a tool that makes things is refused,
-    // which hands back Select, and picks nothing; nor does the press that closed a menu over it.
+    // A click picks, and a drag or a double click on a card says why it changes nothing, with Select
+    // as the press found it: one with a tool that makes things is refused, which hands back Select,
+    // and picks nothing; nor does the press that closed a menu over it.
     let dismissing = crate::editing::dismissing(shell, ui);
-    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && shell.canvas.tool == Tool::Select && !dismissing);
+    let select = shell.canvas.tool == Tool::Select;
+    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && select && !dismissing);
     gestures(shell, ui, r, resp, d);
-    let path = read(shell, ui.ctx(), tab);
+    read(shell, ui.ctx(), tab);
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
     if shell.canvas.grid {
         crate::canvas::grid_dots(&ui.painter().with_clip_rect(r), p, r, &view);
@@ -152,15 +169,19 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     }
     // The scene, once it is in view: the first is fitted under the band before it is drawn. A
     // published one is picked in; the last one, while a newer request updates, is dimmed, its cards
-    // and lines alike, and offers nothing to pick. It is drawn under the toggle and the band, as
-    // selected when the frame began, and picked in after them, so Tab goes from the toggle to the
-    // band and then to the results (399-L); a pick shows on the next frame, which it asks for.
+    // and lines alike, and offers nothing to pick, though its cards still say why a drag or a double
+    // click changes nothing. It is drawn under the toggle and the band, as selected when the frame
+    // began, and picked in after them, so Tab goes from the toggle to the band and then to the
+    // results (399-L); a pick shows on the next frame, which it asks for.
     let (scene, fit, updating) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
         Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
         _ => (None, Fit::Kept, false),
     };
-    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (scene.cards(), scene.lines()));
+    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (flowed(scene.as_ref(), r), scene.lines()));
     if let Some((cards, lines)) = &drawn {
+        if select {
+            card_gestures(shell, ui, resp, &view, cards);
+        }
         let mut paint = ui.painter().with_clip_rect(r);
         if updating {
             paint.multiply_opacity(STALE);
@@ -169,16 +190,12 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         crate::canvas::draw_result(&paint, p, &view, (cards, lines), selected, shell.canvas.key_status);
     }
     let toggle_left = toggle(shell, ui, p, r, d);
-    let standing = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
-        Some(Showing::Effective { reading, .. }) => reading.clone(),
-        _ => Standing::Updating { last: None },
-    };
-    let below = band(shell, ui, p, r, d, &standing, path.as_deref(), toggle_left);
+    let below = band(shell, ui, p, r, d, tab, toggle_left);
     if let Some((cards, lines)) = drawn.as_ref().filter(|_| !updating) {
-        pick(shell, ui, r, clicked, &view, (cards, lines), tab);
+        pick(shell, ui, p, r, clicked, &view, (cards, lines), tab);
     }
     if let (Some(scene), Fit::Next) = (scene, fit) {
-        fit_scene(shell, tab, r.size(), below, scene.as_ref(), updating);
+        fit_scene(shell, tab, r, below, scene.as_ref(), updating);
         ui.ctx().request_repaint();
     }
     if outcome(shell, ui, p, r, tab, below) {
@@ -192,8 +209,9 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
 /// What the pointer's `resp`, the keys and a drop ask of the canvas `r`, diagram `d`'s, while it
 /// shows Effective contents. A press gives the canvas the keys, as on the authored diagram. What
 /// would make or change something is refused ([`refused`]): a press or a drag with a tool that
-/// makes things, an element let go from Models, and the keys that edit ([`crate::editing::keyboard`]);
-/// Select is the tool again. Pan and zoom stay the canvas's.
+/// makes things and an element let go from Models, after which Select is the tool again, and the
+/// keys that edit ([`crate::editing::keyboard`]). A drag or a double click with Select on a card is
+/// refused with the scene drawn ([`card_gestures`]). Pan and zoom stay the canvas's.
 fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d: Obj) {
     let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
     if pressed || resp.secondary_clicked() {
@@ -206,6 +224,22 @@ fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d:
         shell.canvas.tool = Tool::Select;
     }
     crate::editing::keyboard(shell, ui, d);
+}
+
+/// Says why what the pointer's `resp` tries with Select on a card of the scene's `cards`, drawn at
+/// `view`, changes nothing ([`refused`], AR-883): a drag from a card, once as it starts, and a double
+/// click where an authored card renames in place, on a card's header or anywhere on a package's.
+/// The card stays where the result put it. A drag or a double click on a line, a row or the empty
+/// canvas says nothing.
+fn card_gestures(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: &crate::canvas::View, cards: &[ResultCard<'_>]) {
+    // The card under a point on the screen, and how far down the scene the point is.
+    let on = |at: Option<Pos2>| at.map(|at| view.to_canvas(at)).and_then(|(x, y)| Some((crate::canvas::result_card_at(cards, (x, y))?, y)));
+    let dragged = resp.drag_started_by(egui::PointerButton::Primary) && on(ui.input(|i| i.pointer.press_origin())).is_some();
+    let renamed = (resp.double_clicked() || resp.triple_clicked())
+        && on(resp.interact_pointer_pos()).is_some_and(|(c, y)| c.card.tone == Tone::Tabbed || y < c.place.y + f64::from(crate::canvas::CARD_HEADER));
+    if dragged || renamed {
+        refused(shell);
+    }
 }
 
 /// The objects the step on top of the project's history changed.
@@ -236,14 +270,15 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
     });
 }
 
-/// Picks the result meant in the scene's `cards` and `lines` published to `tab`, drawn at `view`
+/// Picks the result meant in the scene's `cards` and `lines` published to `tab`, drawn in `p` at `view`
 /// on the canvas `r`: what the pointer `clicked` with Select lies on ([`crate::canvas::result_at`]),
 /// nothing for a click on neither, or the result in the keyboard's focus. Each card and line in
 /// view is a stop of the keyboard's, the cards first, in drawing order, known by its tab and its
 /// result's key, so the focus never carries into another tab showing the same result, and a result
-/// that outlasts a change of revision is the same stop in the next scene, and named for
-/// a screen reader as what it shows and whether it is picked. Tab, a screen reader's focus and the
-/// arrows bring a stop into focus, and the selection follows the stop in focus: the arrows move
+/// that outlasts a change of revision is the same stop in the next scene, recorded for automation
+/// by its id ([`RESULT`]), and named for a screen reader as what it shows and whether it is picked.
+/// Tab, a screen reader's focus and the arrows bring a stop into focus, and the selection follows
+/// the stop in focus: the arrows move
 /// among the stops in the order Tab takes, Down and Right on, Up and Left back, stop at the ends and
 /// never leave the scene. A click picks over the stop in focus. A key that would edit the result in
 /// focus is refused ([`refused`]), as the canvas refuses it. The stop in focus is remembered with
@@ -254,6 +289,7 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
 fn pick(
     shell: &mut Shell,
     ui: &egui::Ui,
+    p: &Palette,
     r: Rect,
     clicked: Option<Pos2>,
     view: &crate::canvas::View,
@@ -284,18 +320,20 @@ fn pick(
     let mut stops: Vec<(egui::Id, &Key, usize)> = Vec::new();
     let mut focused = None;
     for (i, key, rect) in card_at.chain(line_at).flatten().filter(|(_, _, rect)| rect.intersects(r)) {
-        let id = ui.scope_id().with(("workspace.canvas.effective.result", tab, key));
+        let (name, at) = (format!("{RESULT}.{tab}.{key}"), rect.intersect(r));
+        widgets::record_visible(ui, &mut shell.registry, &name, if i < cards.len() { "node" } else { "edge" }, at);
+        let id = widgets::egui_id(&name);
         if refocus.as_ref() == Some(key) {
             ui.memory_mut(|m| m.request_focus(id));
         }
-        if ui.interact(rect.intersect(r), id, Sense::focusable_noninteractive()).has_focus() {
+        if ui.interact(at, id, Sense::focusable_noninteractive()).has_focus() {
             focused = Some(stops.len());
         }
         stops.push((id, key, i));
     }
     let picked = match (clicked, focused) {
         // egui takes the focus from a stop on a click anywhere but on it.
-        (Some(at), _) => Some(crate::canvas::result_at((cards, lines), view.to_canvas(at))),
+        (Some(at), _) => Some(crate::canvas::result_at(ui.painter(), p, view, (cards, lines), at)),
         (None, Some(at)) => {
             // egui's own move by an arrow, to whatever widget lies that way, is called off.
             let (on, back) = ui.input_mut(|i| {
@@ -323,7 +361,7 @@ fn pick(
     let now = picked.clone().unwrap_or(selected);
     for &(id, key, i) in &stops {
         let name = match i.checked_sub(cards.len()) {
-            None => card_name(&cards[i]),
+            None => card_name(shell, &cards[i]),
             Some(l) => line_name(cards, &lines[l]),
         };
         ui.ctx().accesskit_node_builder(id, |node| {
@@ -364,17 +402,26 @@ fn pick(
     }
 }
 
+/// The Edit menu's actions that edit, available only while a text field has the keyboard (AR-883).
+const EDITING: [&str; 2] = [crate::actions::CUT, crate::actions::PASTE];
+
 /// Whether a key that would change the model is pressed this frame: one that would delete what is
-/// selected or add a row to it, or a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L). A
-/// stop in the keyboard's focus, a result's or the band's, refuses it, as the canvas does
-/// ([`crate::editing::keyboard`]), which those keys pass by.
-fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
+/// selected or add a row to it, a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L),
+/// or the chord of an Edit menu action that edits ([`EDITING`], AR-883), as its keys or as the
+/// clipboard event the system makes of them. The field that makes such an action available reads
+/// its keys itself, so a chord that comes here is one whose action is off. The canvas refuses such
+/// a key ([`crate::editing::keyboard`]), and so does a stop in the keyboard's focus, a result's or
+/// the band's, which those keys pass by.
+pub(crate) fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
     let command = egui::Modifiers::COMMAND;
     let keys = ui.input(|i| {
+        let chord = |keys: &crate::actions::Keys| crate::actions::chord_press(i, keys.key, keys.modifiers);
         i.key_pressed(egui::Key::Delete)
             || i.key_pressed(egui::Key::Backspace)
             || crate::actions::chord_press(i, egui::Key::Enter, command)
             || crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT)
+            || EDITING.iter().filter_map(|id| crate::actions::keys(id)).any(chord)
+            || i.events.iter().any(|e| matches!(e, egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_)))
     });
     keys || shell.notation_uis.iter().any(|u| u.canvas_chord(ui))
 }
@@ -403,19 +450,28 @@ pub(crate) fn selected_instead(shell: &Shell, tab: Uuid) -> bool {
     session.view().selection.iter().any(|o| session.doc().uuid(*o).ok() != Some(tab))
 }
 
-/// What a screen reader says for a scene's card `c`: its kind and its name, then where its result
-/// comes from.
-fn card_name(c: &ResultCard<'_>) -> String {
-    let (kind, name) = (crate::canvas::say(&c.card.eyebrow), c.card.name.as_str());
+/// What a screen reader says for a scene's card `c`: its kind as Models words it, never its eyebrow,
+/// whose keyword it would read with its guillemets, and its name, then where its result comes from.
+fn card_name(shell: &Shell, c: &ResultCard<'_>) -> String {
+    let universe = shell.session.as_ref().map(|s| s.doc().universe());
+    let kind = universe.map(|u| crate::model_words::kind_label(shell.notation_uis, u, c.class)).unwrap_or_default();
+    let name = c.card.name.as_str();
     match c.origin.as_ref() {
         Some(origin) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", &kind), ("name", name), ("origin", origin)]),
         None => fmt(&tr("{kind} · {name}"), &[("kind", &kind), ("name", name)]),
     }
 }
 
-/// What a screen reader says for a scene's line `l` among its `cards`: the cards it runs between.
+/// What a screen reader says for a scene's line `l` among its `cards`: its kind, the cards it runs
+/// between and where its result comes from, as a card's name says them; the cards alone for a line
+/// whose notation gives no kind.
 fn line_name(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> String {
-    fmt(&tr("Line from {source} to {target}"), &[("source", &end_name(cards, l.ends[0])), ("target", &end_name(cards, l.ends[1]))])
+    let name = fmt(&tr("Line from {source} to {target}"), &[("source", &end_name(cards, l.ends[0])), ("target", &end_name(cards, l.ends[1]))]);
+    match (l.kind.as_ref(), l.origin.as_ref()) {
+        (Some(kind), Some(origin)) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", kind), ("name", &name), ("origin", origin)]),
+        (Some(kind), None) => fmt(&tr("{kind} · {name}"), &[("kind", kind), ("name", &name)]),
+        (None, _) => name,
+    }
 }
 
 /// The name of the card at `at` in a scene's `cards`, a line's end.
@@ -458,7 +514,8 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
 /// shows; refused while an inline edit is open, which must be finished or cancelled first. The
 /// authored pan, zoom and selection are set aside, the effective pan and zoom last left take their
 /// place (on the first entry 100 % from the top left, until the first scene is fitted into view),
-/// nothing is selected and Select is the tool.
+/// nothing is selected, the menus over the canvas close as a press on it closes them, and Select is
+/// the tool.
 fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     let (Some((by, context)), Some((revision, changes))) = (contents(shell, d), shown(shell)) else { return };
     if shell.editing() {
@@ -474,7 +531,8 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     (shell.canvas.pan, shell.canvas.zoom) = left.unwrap_or((Vec2::ZERO, 1.0));
     let (reading, fit) = (Standing::Updating { last: None }, if left.is_some() { Fit::Kept } else { Fit::Next });
     view.showing = Showing::Effective { by, context, request: None, revision, reading, held: None, authored, fit, changes };
-    (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus) = (Tool::Select, None, None);
+    (shell.canvas.tool, shell.canvas.popover, shell.canvas.menu_focus, shell.canvas.menu) = (Tool::Select, None, None, None);
+    shell.notation_states.canvas_pressed();
     crate::editing::select(shell, Vec::new());
     read(shell, egui, tab);
 }
@@ -564,71 +622,64 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 }
 
 /// Reads the request of `tab`, which shows Effective contents, as it stands into what the tab
-/// keeps, a result's path among it, and gives the path the band shows: the last published for the
-/// tab's context, or none. Asks for the context's contents when the tab holds no request, as on
-/// entering, holds one asked at another revision than the project shows, as after an edit, an
-/// agent's change, an Undo or a Redo (399-F), or asked before its store changed since, as an edit
-/// made on another tab and undone there leaves it at the same revision (399-K), either never read,
-/// or holds one no longer held while it was updating, as another tab's or an agent's replaces it;
-/// each updates ([`updating`]).
-/// One answered and since followed by another at the same revision is still shown as it read, never
-/// asked for again. Another result published selects what was selected before only as its
-/// counterpart in its scene ([`Arranged::counterpart`]); with none, the canvas says the selected
-/// result changed. A view fitted to the last scene while the tab updated is fitted again to the
-/// next one published, unless it moved since ([`Fit::Stale`]).
-fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) -> Option<Vec<String>> {
-    let now = shown(shell)?;
+/// keeps, a result's path among it, while the tab updates. Asks for the context's contents when the
+/// tab holds no request, as on entering, holds one asked at another revision than the project
+/// shows, as after an edit, an agent's change, an Undo or a Redo (399-F), or asked before its store
+/// changed since, as an edit made on another tab and undone there leaves it at the same revision
+/// (399-K), either never read, or holds one no longer held while it was updating, as another tab's
+/// or an agent's replaces it; each updates ([`updating`]). One answered at what the project shows,
+/// published or failed, stands as it read and is never read again: nothing the notation works out
+/// from its result alone, how far it is verified among it, is worked out again frame after frame,
+/// and one since followed by another is never asked for again. A result published selects what was
+/// selected before only as its counterpart in its scene ([`Arranged::counterpart`]); with none, the
+/// canvas says the selected result changed. A view fitted to the last scene while the tab updated is
+/// fitted again to the next one published, unless it moved since ([`Fit::Stale`]).
+fn read(shell: &mut Shell, egui: &egui::Context, tab: Uuid) {
+    let Some(now) = shown(shell) else { return };
     let Some(EffectiveView { showing: Showing::Effective { by, context, request, revision, reading: was, changes, .. }, .. }) =
         shell.canvas.effective.get(&tab)
     else {
-        return None;
+        return;
     };
     let (by, context, pending) = (*by, *context, matches!(was, Standing::Updating { .. }));
     let held = request.filter(|_| (*revision, *changes) == now);
+    if held.is_some() && !pending {
+        return;
+    }
     let reading = held.map(|n| shell.cx(|cx| by.read(cx, egui, n)));
     let held = match reading {
-        None => shell.cx(|cx| by.request(cx, egui, context)),
-        Some(Reading::Gone) if pending => shell.cx(|cx| by.request(cx, egui, context)),
+        None | Some(Reading::Gone) => shell.cx(|cx| by.request(cx, egui, context)),
         _ => held,
     };
     let shown = (shell.canvas.pan, shell.canvas.zoom);
-    let view = shell.canvas.effective.get_mut(&tab)?;
-    let Showing::Effective { request, revision, reading: kept, held: selection, fit, changes, .. } = &mut view.showing else { return None };
+    let Some(view) = shell.canvas.effective.get_mut(&tab) else { return };
+    let Showing::Effective { request, revision, reading: kept, held: selection, fit, changes, .. } = &mut view.showing else { return };
     (*request, (*revision, *changes)) = (held, now);
     let mut lost = false;
     match reading {
+        // It selects what was selected before, held while the tab updated, only as its
+        // counterpart, and says only its own findings.
         Some(Reading::Published { path, drawing, verification }) => {
             view.published = Some((context, path));
-            // The same result read again keeps what is picked in it and how far it is verified;
-            // another selects what was selected before, held or still its, only as its counterpart,
-            // and says only its own findings.
-            let again = matches!((&*kept, &drawing), (Standing::Published { drawing: Drawing::Scene(was), .. }, Drawing::Scene(is)) if was == is);
-            if !again {
-                let before = selection.take().or_else(|| kept.selected().cloned());
-                let selected = before.as_ref().and_then(|before| match &drawing {
-                    Drawing::Scene(scene) => scene.counterpart(before),
-                    Drawing::Empty | Drawing::CanvasLimit { .. } => None,
-                });
-                lost = before.is_some() && selected.is_none();
-                *kept = Standing::Published { drawing, verification, selected };
-                if let Fit::Stale { pan, zoom } = *fit {
-                    *fit = if shown == (pan, zoom) { Fit::Next } else { Fit::Kept };
-                }
+            let before = selection.take();
+            let selected = before.as_ref().and_then(|before| match &drawing {
+                Drawing::Scene(scene) => scene.counterpart(before),
+                Drawing::Empty | Drawing::CanvasLimit { .. } => None,
+            });
+            lost = before.is_some() && selected.is_none();
+            *kept = Standing::Published { drawing, verification, selected };
+            if let Fit::Stale { pan, zoom } = *fit {
+                *fit = if shown == (pan, zoom) { Fit::Next } else { Fit::Kept };
             }
         }
-        Some(Reading::Failed(why)) => {
-            hold(kept, selection);
-            *kept = Standing::Failed(why);
-        }
+        Some(Reading::Failed(why)) => *kept = Standing::Failed(why),
         Some(Reading::Updating) | None => updating(kept, selection),
-        // Replaced while updating, and asked for again; answered and followed by another, as it read.
+        // No longer held while updating, and asked for again.
         Some(Reading::Gone) => {}
     }
-    let path = view.published.as_ref().filter(|(c, _)| *c == context).map(|(_, path)| path.clone());
     if lost {
         shell.canvas.notice = Some(tr("The selected result changed."));
     }
-    path
 }
 
 /// Moves a tab's request standing at `reading` to updating: the scene drawn stays drawn, dimmed,
@@ -646,21 +697,32 @@ fn hold(reading: &Standing, held: &mut Option<Key>) {
     }
 }
 
-/// Fits the view of `tab`, a canvas `size` large, to show the whole of `scene` between the `below`
-/// the band takes at its top and the toolbar at its foot, as a diagram's first opening fits it, no
-/// further out than the least zoom: the first scene published to the tab since it first entered
-/// Effective contents, or since View ▸ Whole diagram asked for a fit. A scene `updating`, the last
-/// one drawn while a newer request updates, leaves the fit to be taken again by the next one
-/// published, unless the view moves first ([`Fit::Stale`]).
-fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn Arranged, updating: bool) {
+/// Fits the view of `tab`, on the canvas `r`, to show `scene` as the canvas shows it ([`flowed`])
+/// between the `below` the band takes at its top and the toolbar at its foot, as a diagram's first
+/// opening fits it, but no further out than [`READABLE`]: the first scene published to the tab
+/// since it first entered Effective contents, or since View ▸ Whole diagram asked for a fit. What
+/// does not fit at that zoom shows from its top and its left, under the band's margins, and the
+/// rest is a pan away. A scene `updating`, the last one drawn while a newer request updates, leaves
+/// the fit to be taken again by the next one published, unless the view moves first
+/// ([`Fit::Stale`]).
+fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &dyn Arranged, updating: bool) {
     // Each card with its tab and where its result comes from, written over it.
     let above = crate::canvas::ORIGIN_ABOVE;
-    let drawn = scene.cards().iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
+    let drawn = flowed(scene, r).iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
     let bounds = drawn.iter().map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32 - above), vec2(b.width as f32, b.height as f32 + above)));
     let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
-    let below = below.clamp(0.0, size.y);
-    let room = vec2(size.x, (size.y - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
-    crate::canvas::fit(&mut shell.canvas, room, bounds, crate::canvas::ZOOM_RANGE.0);
+    let below = below.clamp(0.0, r.height());
+    let room = vec2(r.width(), (r.height() - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
+    crate::canvas::fit(&mut shell.canvas, room, bounds, READABLE);
+    if let Some(b) = bounds {
+        let (z, pan) = (shell.canvas.zoom, &mut shell.canvas.pan);
+        if b.width() * z > room.x {
+            pan.x = EDGE.x - b.min.x * z;
+        }
+        if b.height() * z > room.y {
+            pan.y = EDGE.y - b.min.y * z;
+        }
+    }
     shell.canvas.pan.y += below;
     let (pan, zoom) = (shell.canvas.pan, shell.canvas.zoom);
     if let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
@@ -668,18 +730,89 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
     }
 }
 
-/// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in view under the band
-/// that ends `below` the canvas's top, lies above `top`: what opens under the band then hides none
-/// of it (399-L). A scene whose top is out of view, or clear of `top`, stays where it is.
-pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, top: f32) {
+/// The cards of `scene` as the canvas `r` shows them (AR-893): the notation's arrangement wrapped
+/// into rows as wide as the canvas between the band's margins at [`READABLE`]. The cards the
+/// scene's lines join make one block, and a card no line joins one of its own; each block keeps its
+/// arrangement and moves whole. The blocks, in the arrangement's order, by where each starts, top
+/// to bottom and then left to right, fill each row from the left [`FLOW_GAP`] apart, a block wider
+/// than a row on one of its own, and each row starts [`FLOW_GAP`] under the tallest block of the
+/// row before. The scene's top left stays where it is, and one row of cards no line joins, as the
+/// arrangement sets them, stays as it is.
+pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>> {
+    let mut cards = scene.cards();
+    let row = f64::from((r.width() - 2.0 * EDGE.x) / READABLE);
+    let left = cards.iter().map(|c| c.place.x).fold(f64::INFINITY, f64::min);
+    // Each card's block, by the card that stands for it, its lines' ends joined.
+    let mut joined: Vec<usize> = (0..cards.len()).collect();
+    let root = |joined: &mut [usize], mut i: usize| {
+        while joined[i] != i {
+            joined[i] = joined[joined[i]];
+            i = joined[i];
+        }
+        i
+    };
+    for l in scene.lines().iter().filter(|l| l.ends.iter().all(|&e| e < cards.len())) {
+        let (a, b) = (root(&mut joined, l.ends[0]), root(&mut joined, l.ends[1]));
+        joined[a] = b;
+    }
+    let mut blocks: std::collections::BTreeMap<usize, (archforge_diagram::Rect, Vec<usize>)> = Default::default();
+    for (i, c) in cards.iter().enumerate() {
+        let (at, members) = blocks.entry(root(&mut joined, i)).or_insert((c.place, Vec::new()));
+        let (x, y) = (at.x.min(c.place.x), at.y.min(c.place.y));
+        let (far, foot) = ((at.x + at.width).max(c.place.x + c.place.width), (at.y + at.height).max(c.place.y + c.place.height));
+        *at = archforge_diagram::Rect::new(x, y, far - x, foot - y);
+        members.push(i);
+    }
+    let mut blocks: Vec<_> = blocks.into_values().collect();
+    blocks.sort_by(|(a, _), (b, _)| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let top = blocks.first().map_or(0.0, |(at, _)| at.y);
+    let (mut x, mut y, mut tallest) = (left, top, 0.0_f64);
+    for (at, members) in blocks {
+        if x > left && x + at.width > left + row {
+            (x, y, tallest) = (left, y + tallest + FLOW_GAP, 0.0);
+        }
+        for i in members {
+            cards[i].place.x += x - at.x;
+            cards[i].place.y += y - at.y;
+        }
+        x += at.width + FLOW_GAP;
+        tallest = tallest.max(at.height);
+    }
+    cards
+}
+
+/// Moves the scene `tab` shows down on the canvas `r`, its cards where the canvas shows them
+/// ([`flowed`]), as far as its top, in the canvas, lies above what opens under the band, whose foot
+/// is at `opened`: then neither that nor the band hides any of it (399-L), the band included when
+/// Models and Properties opening beside a narrow canvas make it taller over the scene's top
+/// (AR-892). What of the scene showed above the toolbar stays above it, and the whole of it between
+/// the canvas's sides: the scene shrinks about the canvas's middle as far as it must, but never past
+/// [`READABLE`], and moves in from a side it would cross. What then does not fit above the toolbar
+/// is a pan away, and one still wider than the canvas keeps its place across (AR-893). A scene
+/// whose top is above the canvas, or clear of what opened, stays where it is, as does one on a
+/// canvas with no room left between what opened and the toolbar.
+pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let tops = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c)).top()).fold(f32::INFINITY, f32::min);
-    let highest = tops - crate::canvas::ORIGIN_ABOVE * view.zoom;
-    if (r.top() + below..top).contains(&highest) {
-        shell.canvas.pan.y += top - highest;
+    let Some(drawn) = flowed(scene.as_ref(), r).iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else { return };
+    let drawn = drawn.with_min_y(drawn.top() - crate::canvas::ORIGIN_ABOVE * view.zoom);
+    let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
+    let (left, right) = (r.left() + EDGE.x, r.right() - EDGE.x);
+    if !(r.top()..top).contains(&drawn.top()) || top >= foot {
+        return;
     }
+    let shown = drawn.with_max_y(drawn.bottom().min(foot));
+    let across = (right - left) / shown.width();
+    let zoom = (view.zoom * ((foot - top) / shown.height()).min(across).min(1.0)).max(READABLE.min(view.zoom));
+    // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's
+    // middle, then in from a side it would cross, if it fits between them: decided by the zoom, as
+    // the widths may differ by a rounding when it is exactly as wide as the room.
+    let k = zoom / view.zoom;
+    let (x, wide) = (r.center().x + (shown.left() - r.center().x) * k, shown.width() * k);
+    let x = if zoom <= view.zoom * across { x.clamp(left, (right - wide).max(left)) } else { x };
+    shell.canvas.pan = (pos2(x, top) - r.min) + (r.min + view.pan - shown.min) * k;
+    shell.canvas.zoom = zoom;
 }
 
 /// Asks again for the effective contents `tab` shows, as Try again does: a fresh request for its
@@ -757,6 +890,11 @@ fn said(reading: &Standing) -> Option<Said> {
             tr("This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged."),
             false,
         ),
+        Standing::Failed(Failed::Unbuildable) => {
+            #[rustfmt::skip]
+            let sentence = tr("The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.");
+            unavailable(tr("Effective contents unavailable"), sentence, false)
+        }
         Standing::Failed(Failed::InvalidModel { found }) => {
             let template = tr("{found} Effective contents are unavailable until the model is corrected. Authored contents remain available.");
             unavailable(tr("Invalid model"), fmt(&template, &[("found", found)]), false)
@@ -828,17 +966,17 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
 }
 
 /// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
-/// contents as `reading` reads them: what shows, over the owning `path` when a result published
-/// it, by its names joined as every path is ([`PATH_SEP`]), as one status; the scope sentence, `d`
-/// named in it, or which version shows, which the status says too (399-J); then how far the result
-/// is verified ([`verified`]), with the first of what it leaves unsettled and how many more there
-/// are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
+/// contents on `tab` as its request stands there: what shows, over the owning path the last result
+/// published for its context read, by its names joined as every path is ([`PATH_SEP`]), as one
+/// status; the scope sentence, `d` named in it, or which version shows, which the status says too
+/// (399-J); then how far the result is verified ([`verified`]), with the first of what it leaves
+/// unsettled and how many more there are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
 /// a word nor the name it ends with, and a line of what is left unsettled cut at its third row says
 /// itself whole on hover (399-L). The band is the keyboard's stop between the toggle and the results,
 /// named by its status and described by the rest, ringed while it has the focus, and refusing there
 /// the keys that would change the model ([`editing_keys`]). Gives how much room it takes at the
 /// canvas's top.
-fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading: &Standing, path: Option<&[String]>, right: f32) -> f32 {
+fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, tab: Uuid, right: f32) -> f32 {
     let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
     if width <= 24.0 {
         return 0.0;
@@ -846,6 +984,14 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     let name = shell.session.as_ref().map(|s| crate::diagrams::diagram_name(s.doc(), d)).unwrap_or_default();
     let heading = tr("Effective contents · Whole package · Read only");
     let (scope_id, scope) = under_path(shell, &name);
+    // In the frame the toggle left them: updating, under the path last published.
+    let left = Standing::Updating { last: None };
+    let (reading, path) = match shell.canvas.effective.get(&tab) {
+        Some(EffectiveView { showing: Showing::Effective { reading, context, .. }, published }) => {
+            (reading, published.as_ref().filter(|(c, _)| c == context))
+        }
+        view => (&left, view.and_then(|v| v.published.as_ref())),
+    };
     let (checked, ink) = verified(reading, p);
     let (unsettled, total) = match reading {
         Standing::Published { verification: Verification { unsettled, unsettled_total, .. }, .. } => (unsettled.as_slice(), *unsettled_total),
@@ -856,7 +1002,7 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, reading:
     let paint = ui.painter().with_clip_rect(r);
     let room = Some(width - 24.0);
     let heading_g = ux::galley_rows(&paint, &heading, types::UI_STRONG, p.text, room, usize::MAX);
-    let path = path.map(|names| names.join(PATH_SEP));
+    let path = path.map(|(_, names)| names.join(PATH_SEP));
     let path_g = path.as_deref().map(|path| ux::galley_rows(&paint, path, types::UI, p.text_secondary, room, usize::MAX));
     let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
     let checked_g = ux::galley(&paint, &checked, types::UI, ink, room);

@@ -220,6 +220,15 @@ pub fn models_rows(uis: &[&'static dyn NotationUi], store: &Store, state: &crate
     crate::explorer::rows(uis, store, state)
 }
 
+/// The cards of an Effective contents `scene` where the canvas `canvas` shows them, its
+/// arrangement wrapped into rows as wide as the canvas (AR-893).
+pub fn effective_cards<'a>(
+    scene: &'a dyn archforge_shell_api::effective::Arranged,
+    canvas: egui::Rect,
+) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+    crate::effective_view::flowed(scene, canvas)
+}
+
 /// Takes the nodes `nodes` off the diagram shown, their elements kept in the model.
 pub fn unplace(shell: &mut Shell, nodes: Vec<Uuid>) {
     crate::editing::unplace(shell, nodes);

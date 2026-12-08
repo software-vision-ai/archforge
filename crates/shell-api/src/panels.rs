@@ -11,6 +11,7 @@
 //! The geometry is the design's: a section is 16 px in from the panel's edges with a full-width
 //! line over it, a field is 28 px tall and filled, its label 11 px above, a row 36 px.
 
+pub use archforge_diagram::figure::PATH_SEP;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -90,10 +91,10 @@ pub struct State {
     pub drawn: f32,
     pub body: Option<Rect>,
     pub held: Option<egui::Id>,
-    /// The result of Effective contents whose sources Properties lists, and how many of their
-    /// pages it lists (399-D): none once another is picked, so each result picked lists its first,
-    /// from the top.
-    pub sources: Option<(crate::effective::Key, usize)>,
+    /// The tab and the result of Effective contents whose sources Properties lists, and how many
+    /// of their pages it lists (399-D): none once another is picked, so each result picked lists
+    /// its first, from the top, and so does a result with the same key on another tab.
+    pub sources: Option<(Uuid, crate::effective::Key, usize)>,
     /// What Properties last read of the result it lists, so a frame that changes none of what it
     /// was read for draws it again without reading it (399-D).
     pub inspected: Option<crate::effective::Inspected>,
@@ -570,9 +571,6 @@ pub fn path_field_cx(
 
 /// The height of one line of a [`path_field_cx`]'s value.
 const PATH_LINE: f32 = 16.0;
-
-/// What joins the names of a path of nested elements: `Commerce platform › Orders`.
-pub const PATH_SEP: &str = " › ";
 
 /// An editable select: what it shows and offers.
 pub struct Combo<'a> {
