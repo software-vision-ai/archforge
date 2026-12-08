@@ -707,7 +707,7 @@ fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
                 assert!(r.top() > at.bottom() && (r.left() - at.left()).abs() < 40.0, "{theme:?}: {row} on {name}'s card");
                 assert!(r.bottom() < foot, "{theme:?}: {row} above the toolbar");
             }
-            drawn = drawn.union(at);
+            drawn = drawn.union(card_on_screen(&h, name));
         }
         let middle = (canvas.center().x - drawn.center().x).abs();
         assert!(middle < 60.0, "{theme:?}: the cards centred across the canvas, {middle} off");
@@ -1435,6 +1435,12 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     (cards[at].key.clone(), at)
 }
 
+/// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
+/// the canvas (AR-893).
+fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+    archforge_ui_egui::testing::effective_cards(scene.as_ref(), rect_of(h, "workspace.canvas"))
+}
+
 /// How the canvas maps the scene's diagram units to the screen.
 fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
     archforge_shell_api::canvas::View { origin: rect_of(h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom }
@@ -1443,7 +1449,7 @@ fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
 /// The scene's card named `name` on the screen.
 fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
     let (scene, _) = scene(h);
-    let place = scene.cards().into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
+    let place = cards_shown(h, &scene).into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
     screen(h).rect(&place)
 }
 
@@ -1451,7 +1457,7 @@ fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
 /// target, routed straight between its cards' borders.
 fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
     let (scene, _) = scene(h);
-    let (cards, lines) = (scene.cards(), scene.lines());
+    let (cards, lines) = (cards_shown(h, &scene), scene.lines());
     assert_eq!(lines.len(), 1, "one line in the scene");
     let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
     let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
@@ -1808,7 +1814,7 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
         toggle(&mut h);
         fitted(&mut h);
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (invoice, line) = (card_key(&h, "Invoice").0, lines[0].key.clone());
         assert_eq!(cards[lines[0].ends[0]].key, invoice, "{theme:?}: the line starts at Invoice");
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
@@ -2084,7 +2090,7 @@ fn a_click_picks_over_the_result_in_focus() {
         focused_and_selected(&h, &results, at_line, &format!("{theme:?}: the line in focus"));
         assert_eq!(selected(&h), Some(line), "{theme:?}: the line");
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
         let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
         let (end, next) = (route[0], route[1]);
@@ -3196,8 +3202,10 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         inspecting(&mut h);
         pick_card(&mut h, "Order");
         // The scene moved up to just under the band, where the offer will show.
+        let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+        let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
         let (pan, zoom) = view(&h);
-        set_view(&mut h, (pan - egui::vec2(0.0, 190.0), zoom));
+        set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoom));
         let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
         open_source(&mut h, order);
         h.run();
@@ -3228,46 +3236,80 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     }
 }
 
-/// AR-892, in light and dark, at 1440 × 900 and at 1024 × 768: a scene fitted as tall as the canvas
-/// lets it, Sales's Order holding thirty more attributes, moves down from under the Leave offer
-/// and shrinks as far as it must to stay above the toolbar. Every card stays in view, and no card
-/// or what it says lies under the offer or reaches the toolbar. At 1024 × 768 opening the source
-/// unfolds Models beside Properties, so the canvas narrows under a band that wraps taller, over the
-/// scene's top.
+/// AR-892 with AR-893, in light and dark: a scene moved up to just under the band moves down from
+/// under the Leave offer and never shrinks below 100 %, and no card or what it says lies under the
+/// offer. The whole package at 1440 × 1000 fits between the offer and the toolbar at 100 %, its rows
+/// wrapped again to the narrower canvas Models leaves as opening the source unfolds it: every card
+/// stays in view and nothing reaches the toolbar, and zoomed in to 125 % it shrinks only as far as
+/// its rows, as the canvas shows them, need. Sales's Order holding thirty more attributes does not
+/// fit there at 100 %, at 1440 × 900 nor at 1024 × 768, where Models unfolds beside Properties and
+/// so narrows the canvas under a band that wraps taller: the scene shows from its top left, just
+/// under the offer, and the rest is a pan away.
 #[test]
-fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
-    for (size, folded) in [(egui::vec2(1440.0, 900.0), false), (egui::vec2(1024.0, 768.0), true)] {
+fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
+    let cases = [
+        (egui::vec2(1440.0, 1000.0), 0, 1.0),
+        (egui::vec2(1440.0, 1000.0), 0, 1.25),
+        (egui::vec2(1440.0, 900.0), 30, 1.0),
+        (egui::vec2(1024.0, 768.0), 30, 1.0),
+    ];
+    for (size, more, zoomed) in cases {
         for theme in [ThemeKind::Light, ThemeKind::Dark] {
             let (mut h, _) = whole_package(theme);
             let order = class_in(&h, "Sales", "Order");
-            for i in 1..=30 {
+            for i in 1..=more {
                 made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": format!("line{i}"), "type": "String" }));
             }
             h.run();
-            sized(&mut h, size, folded);
+            sized(&mut h, size, true);
             inspecting(&mut h);
-            let zoom = view(&h).1;
-            pick_card(&mut h, "Order");
+            let case = format!("{size:?} {more} more at {zoomed} {theme:?}");
+            // Order picked by its header, which shows at 100 % where its middle may lie under the
+            // toolbar.
+            let head = card_on_screen(&h, "Order");
+            click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+            assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{case}: Order selected");
+            let pan = view(&h).0;
+            set_view(&mut h, (pan, zoomed));
+            let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+            let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
+            set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoomed));
             open_source(&mut h, order);
             h.run();
-            assert_eq!(kind_of(&h, LEAVE), "button", "{size:?} {theme:?}: Leave Effective contents offered");
+            assert_eq!(kind_of(&h, LEAVE), "button", "{case}: Leave Effective contents offered");
             let found = ids(&h);
-            assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{size:?} {theme:?}: Models shows");
-            assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{size:?} {theme:?}: Properties shows beside it");
+            assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{case}: Models shows");
+            assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{case}: Properties shows beside it");
+            let zoom = view(&h).1;
+            assert!(zoom >= 1.0 && zoom <= zoomed, "{case}: never below 100 %, nor zoomed in: {zoom}");
             let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
             let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
-            for card in scene(&h).0.cards() {
-                let at = card_on_screen(&h, &card.card.name);
-                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {} in view: {at:?} {canvas:?}", card.card.name);
-                assert!(!at.intersects(offer), "{size:?} {theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
-                assert!(at.bottom() < toolbar.top(), "{size:?} {theme:?}: {} reaches the toolbar: {at:?} {toolbar:?}", card.card.name);
+            let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| (c.card.name.to_string(), card_on_screen(&h, &c.card.name))).collect();
+            for (name, at) in &cards {
+                assert!(!at.intersects(offer), "{case}: {name} under the offer: {at:?} {offer:?}");
             }
-            let under: Vec<_> = text_boxes(&h)
-                .into_iter()
-                .filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r) && (r.intersects(offer) || r.bottom() > toolbar.top()))
-                .collect();
-            assert!(under.is_empty(), "{size:?} {theme:?}: nothing of the scene under the offer or the toolbar: {under:?}");
-            assert!(view(&h).1 < zoom, "{size:?} {theme:?}: moving alone would not fit, so the scene shrinks");
+            let texts: Vec<_> = text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r)).collect();
+            let under: Vec<_> = texts.iter().filter(|(_, r)| r.intersects(offer)).collect();
+            assert!(under.is_empty(), "{case}: nothing of the scene under the offer: {under:?}");
+            let whole = cards.iter().map(|(_, at)| *at).reduce(egui::Rect::union).expect("cards drawn");
+            if more == 0 {
+                for (name, at) in &cards {
+                    assert!(canvas.contains_rect(*at), "{case}: {name} in view: {at:?} {canvas:?}");
+                    assert!(at.bottom() < toolbar.top(), "{case}: {name} reaches the toolbar: {at:?} {toolbar:?}");
+                }
+                let low: Vec<_> = texts.iter().filter(|(_, r)| r.bottom() > toolbar.top()).collect();
+                assert!(low.is_empty(), "{case}: nothing of the scene under the toolbar: {low:?}");
+                if zoomed > 1.0 {
+                    assert!(zoom > 1.0 && zoom < zoomed, "{case}: shrunk only as far as its rows need: {zoom}");
+                }
+            } else {
+                assert!(whole.height() > toolbar.top() - offer.bottom(), "{case}: taller at 100 % than the room: {whole:?} {offer:?} {toolbar:?}");
+                assert!(
+                    whole.top() > offer.bottom() && whole.top() < offer.bottom() + 60.0,
+                    "{case}: its top just under the offer: {whole:?} {offer:?}"
+                );
+                assert!(canvas.contains(whole.left_top()), "{case}: its top left in view: {whole:?} {canvas:?}");
+            }
         }
     }
 }
@@ -3825,7 +3867,7 @@ fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
                 assert_eq!(view(&h), left, "{theme:?}: the view moved after the fit stays");
             } else {
                 assert_ne!(view(&h), stale, "{theme:?}: fitted again to the result published");
-                boxed(&texts, "Parcel");
+                boxed(&texts, "Address");
                 let now = view(&h);
                 archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
                 fitted(&mut h);
@@ -4524,6 +4566,38 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
         let (_, heading) = texts.iter().find(|(t, _)| t == HEADING).unwrap_or_else(|| panic!("{theme:?}: the heading painted"));
         assert!(rect_of(&h, STATUS).contains_rect(*heading), "{theme:?}: 900 wide, the heading in the band");
         assert!(!cut_short(&h).iter().any(|t| t == HEADING), "{theme:?}: 900 wide, the heading whole");
+    }
+}
+
+/// AR-893, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away and
+/// Properties shown as E9 has them, the whole package's cards wrap into rows as wide as the canvas
+/// lets them and are fitted at 100 % or more: Order and Invoice side by side, Money under them,
+/// every card's name painted whole in view, under the band and above the toolbar. At 1440 × 900
+/// they keep the one row they were arranged in, at 100 %.
+#[test]
+fn at_1024_by_768_the_cards_wrap_into_rows_at_a_readable_zoom() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (size, wrapped) in [(egui::vec2(1024.0, 768.0), true), (egui::vec2(1440.0, 900.0), false)] {
+            let (mut h, _) = whole_package(theme);
+            sized(&mut h, size, true);
+            inspecting(&mut h);
+            assert!(view(&h).1 >= 1.0, "{size:?} {theme:?}: fitted at {}", view(&h).1);
+            let canvas = rect_of(&h, "workspace.canvas");
+            let band = rect_of(&h, STATUS).union(rect_of(&h, SCOPE)).bottom();
+            let foot = rect_of(&h, "workspace.tools.select").top();
+            let texts = text_boxes(&h);
+            let [order, invoice, money] = ["Order", "Invoice", "Money"].map(|name| *boxed(&texts, name));
+            for (name, at) in [("Order", order), ("Invoice", invoice), ("Money", money)] {
+                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {name} in view: {at:?} {canvas:?}");
+                assert!(at.top() > band && at.bottom() < foot, "{size:?} {theme:?}: {name} between the band and the toolbar: {at:?}");
+            }
+            assert!((order.top() - invoice.top()).abs() < 0.5 && order.right() < invoice.left(), "{size:?} {theme:?}: Order, then Invoice");
+            if wrapped {
+                assert!(money.top() > order.bottom() && money.left() < invoice.left(), "{size:?} {theme:?}: Money on the next row");
+            } else {
+                assert!((money.top() - order.top()).abs() < 0.5 && invoice.right() < money.left(), "{size:?} {theme:?}: one row");
+            }
+        }
     }
 }
 
