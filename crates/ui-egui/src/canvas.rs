@@ -964,8 +964,8 @@ pub(crate) fn draw_result(
         } else {
             paint_card(paint, &look, border, card, rect, z, key_status, false);
         }
-        if let Some(origin) = c.origin.as_ref() {
-            ux::text(paint, pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), origin, types::SMALL.scaled(z), look.text, Some(drawn.width()));
+        if let Some((at, origin)) = origin_written(paint, view, c, look.text) {
+            paint.galley(at, origin, look.text.into());
         }
         if selected == Some(&c.key) {
             selection_ring(paint, p, drawn, true);
@@ -977,6 +977,15 @@ pub(crate) fn draw_result(
 pub(crate) fn result_drawn(c: &ResultCard<'_>) -> archforge_diagram::Rect {
     let tab = if c.card.tone == Tone::Tabbed { f64::from(PACKAGE_TAB_HEIGHT) } else { 0.0 };
     archforge_diagram::Rect::new(c.place.x, c.place.y - tab, c.place.width, c.place.height + tab)
+}
+
+/// The words over a scene's card `c` that say where its result comes from: where they are written
+/// on the screen at `view`, and their layout by `paint` in `colour` (FigCraft E2), `ORIGIN_ABOVE`
+/// over the card's top, its tab's included, on one line no wider than the card; none for no origin.
+fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard<'_>, colour: ux::Colour) -> Option<(Pos2, std::sync::Arc<egui::Galley>)> {
+    let origin = c.origin.as_ref()?;
+    let (drawn, z) = (view.rect(&result_drawn(c)), view.zoom);
+    Some((pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), ux::galley(paint, origin, types::SMALL.scaled(z), colour, Some(drawn.width()))))
 }
 
 /// The route of a scene's line `l` between the `cards` at its ends, in diagram units: straight from
@@ -992,11 +1001,21 @@ pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Opti
     (route.len() >= 2).then_some(route)
 }
 
-/// What of a scene's `cards` and `lines` lies at the diagram point (`x`, `y`), as a press on the
-/// authored canvas finds a node or a line ([`Grid::hit`]): the card drawn on top there, its package
-/// tab included, else the nearest line within reach.
-pub(crate) fn result_at((cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]), (x, y): (f64, f64)) -> Option<Key> {
-    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y)) {
+/// What of a scene's `cards` and `lines` lies at the screen point `at`, drawn at `view` by `paint`
+/// in `p`, as a press on the authored canvas finds a node or a line ([`Grid::hit`]): the card drawn
+/// on top there, its package tab and the words written over it included, else the nearest line
+/// within reach.
+pub(crate) fn result_at(
+    paint: &egui::Painter,
+    p: &Palette,
+    view: &View,
+    (cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]),
+    at: Pos2,
+) -> Option<Key> {
+    let (x, y) = view.to_canvas(at);
+    let origin_at =
+        |c: &ResultCard<'_>| origin_written(paint, view, c, p.text).is_some_and(|(min, g)| Rect::from_min_size(min, g.size()).contains(at));
+    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y) || origin_at(c)) {
         return Some(c.key.clone());
     }
     let off = |l: &ResultLine<'_>| {
