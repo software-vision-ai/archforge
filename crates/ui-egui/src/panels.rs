@@ -566,7 +566,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
         Some(shown) => crate::effective_sources::heading(ui, p, r, y, shown),
         None => {
             ux::text(&paint, r.min + vec2(PAD, y), &s.name, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
-            ux::text(&paint, r.min + vec2(PAD, y + 26.0), &s.kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
+            // A source opened from a version's Effective contents names the version (FigCraft E11).
+            let kind = if panel == Panel::Properties { crate::effective_open::caption(shell, &s.word) } else { None };
+            let kind = kind.as_deref().unwrap_or(&s.kind);
+            ux::text(&paint, r.min + vec2(PAD, y + 26.0), kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
         }
     }
     // Every element of the model takes a description, which its notation keeps its own way
@@ -614,11 +617,12 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     clip.set_clip_rect(body);
     shell.registry.reach_from(top);
     match (panel, &effective) {
-        (Panel::Properties, Some(crate::effective_sources::Shown::Result { tab, key, pages, inspection })) => {
-            crate::effective_sources::body(shell, &mut clip, p, r, top, *tab, key, *pages, inspection);
+        (Panel::Properties, Some(shown)) => crate::effective_sources::body(shell, &mut clip, p, r, top, shown),
+        (Panel::Properties, None) => {
+            // On a tab a source was opened on, where its edits go (FigCraft E7).
+            let top = top + crate::effective_open::note(shell, &clip, p, r, top);
+            properties(shell, &mut clip, p, r, top, &s);
         }
-        (Panel::Properties, Some(crate::effective_sources::Shown::Nothing)) => {}
-        (Panel::Properties, None) => properties(shell, &mut clip, p, r, top, &s),
         (Panel::Skills, _) => skills(shell, &mut clip, p, r, top, &s),
         _ => {}
     }

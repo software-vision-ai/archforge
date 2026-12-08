@@ -1134,7 +1134,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
 
 /// A result checked and finding nothing, nothing left unsettled.
 fn checked() -> Verification {
-    Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 }
+    Verification { checks: Checks::NoViolations, unresolved: Vec::new(), unsettled: Vec::new(), unsettled_total: 0 }
 }
 
 /// The words the band reads out for how far the result is verified, recorded as [`VERIFICATION`].
@@ -1296,6 +1296,11 @@ fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
     )
 }
 
+/// How the check of Order's `amount` in Sales merging Shared ([`merging_sales`]) that could not be
+/// evaluated is worded, as the Problems section words it: the merge rule on matching typed
+/// elements' types, by its clause, before the sources it names.
+const AMOUNT_UNCHECKED: &str = "Package merge rule UML 2.5.1 §12.2.3.3 C6 could not be checked: ";
+
 /// 399-E2, in light and dark (design E2): a result some of whose checks could not be evaluated
 /// says, in its band, that it is not fully verified and how many checks are unresolved, `amount`'s
 /// type one, the merge's own validity, which only repeats it, none; and names each type no rule
@@ -1311,8 +1316,10 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
         let texts = answered(&mut h);
         let amount = amount_unresolved(&h);
         let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
-        let unresolved = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: vec![amount.clone()], unsettled_total: 1 };
-        assert_eq!(verification, unresolved, "{theme:?}");
+        let Verification { checks, unresolved, unsettled, unsettled_total } = verification;
+        assert_eq!((checks, unsettled, unsettled_total), (Checks::NotFullyVerified { unresolved: 1 }, vec![amount.clone()], 1), "{theme:?}");
+        let [check] = &unresolved[..] else { panic!("{theme:?}: one check worded: {unresolved:?}") };
+        assert!(check.starts_with(AMOUNT_UNCHECKED), "{theme:?}: {check}");
         let status = "Not fully verified · 1 unresolved check";
         for want in [status, &amount] {
             assert!(texts.iter().any(|t| t == want), "{theme:?}: {want} in {texts:?}");
@@ -1467,35 +1474,80 @@ fn known_violations_dominate_unresolved_checks() {
     }
 }
 
-/// 399-E2, in light and dark (design E2): Sales merging Shared, whose Orders each hold a constraint
-/// named `positive` with another expression, a check UML cannot evaluate, says through UML's own
-/// resolver that the result is not fully verified with one unresolved check, the merge's own
-/// validity, which only repeats it, not counted, and lists no unresolved type.
+/// Sales merging Shared, whose Orders each hold a constraint named `positive` with another
+/// expression, a check UML cannot evaluate, on Sales's open diagram; gives the check as the
+/// Problems section words it: the merge rule on constraints, by its clause, and the two
+/// constraints by their paths.
+fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
+    let (mut h, sales, _, _) = sales_open(theme);
+    let order = named(&h, archforge_uml::CLASS, "Order");
+    let s = h.state_mut().session.as_mut().unwrap();
+    let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
+    let theirs = id(s.execute("uml.class.add", &json!({ "package": shared.to_string(), "name": "Order" })).unwrap().value);
+    for (class, expression) in [(order, "total > 0"), (theirs, "total >= 1")] {
+        let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
+        s.execute("uml.constraint.add", &p).unwrap();
+    }
+    let at = s.token();
+    let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
+        "expected_revision": { "history": at.history, "revision": at.revision } });
+    s.execute("uml.package-merge.add", &p).unwrap();
+    h.run();
+    let model = root_name(&h);
+    let check = format!(
+        "Package merge rule UML 2.5.1 §12.2.3.10 C1 could not be checked: {model}::Sales::Order::positive · {model}::Shared::Order::positive"
+    );
+    (h, check)
+}
+
+/// 399-E2, in light and dark (design E2): the constraints of [`constraints_merged`] say through
+/// UML's own resolver that the result is not fully verified with one unresolved check, the merge's
+/// own validity, which only repeats it, not counted, worded for Properties, and lists no unresolved
+/// type.
 #[test]
 fn one_constraint_that_cannot_be_evaluated_is_one_unresolved_check() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (mut h, sales, _, _) = sales_open(theme);
-        let order = named(&h, archforge_uml::CLASS, "Order");
-        let s = h.state_mut().session.as_mut().unwrap();
-        let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
-        let theirs = id(s.execute("uml.class.add", &json!({ "package": shared.to_string(), "name": "Order" })).unwrap().value);
-        for (class, expression) in [(order, "total > 0"), (theirs, "total >= 1")] {
-            let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
-            s.execute("uml.constraint.add", &p).unwrap();
-        }
-        let at = s.token();
-        let p = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
-            "expected_revision": { "history": at.history, "revision": at.revision } });
-        s.execute("uml.package-merge.add", &p).unwrap();
-        h.run();
+        let (mut h, check) = constraints_merged(theme);
         toggle(&mut h);
         let texts = answered(&mut h);
         let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
-        let one = Verification { checks: Checks::NotFullyVerified { unresolved: 1 }, unsettled: Vec::new(), unsettled_total: 0 };
+        let checks = Checks::NotFullyVerified { unresolved: 1 };
+        let one = Verification { checks, unresolved: vec![check], unsettled: Vec::new(), unsettled_total: 0 };
         assert_eq!(verification, one, "{theme:?}");
         let status = "Not fully verified · 1 unresolved check";
         assert!(texts.iter().any(|t| t == status), "{theme:?}: {status} in {texts:?}");
         verified_said(&h, status);
+    }
+}
+
+/// FigCraft E2, in light and dark (design "Validation state and edit contract"): while the result
+/// is not fully verified, Properties lists each check that could not be evaluated under a section
+/// counting them, as the Problems section words it, with no result selected and under the sources
+/// of the one selected; a screen reader reads the list by its section, each check in its
+/// description. A result whose checks leave none unresolved lists no such section.
+#[test]
+fn properties_lists_each_unresolved_check_of_a_result_not_fully_verified() {
+    const UNRESOLVED: &str = "workspace.canvas.effective.unresolved";
+    let title = "Unresolved checks · 1";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, check) = constraints_merged(theme);
+        inspecting(&mut h);
+        answered(&mut h);
+        assert!(painted_in_turn(&h, &["Select a result to see its sources.", title, &check]), "{theme:?}: none selected: {:?}", painted(&h));
+        pick_card(&mut h, "Order");
+        let shown = painted(&h);
+        let (sources, listed) = (shown.iter().position(|t| t == "Sources · 2"), shown.iter().position(|t| t == title));
+        assert!(sources.is_some() && listed > sources, "{theme:?}: under Order's sources: {shown:?}");
+        assert!(painted_in_turn(&h, &[title, &check]), "{theme:?}: {shown:?}");
+        assert_eq!(kind_of(&h, UNRESOLVED), "panel", "{theme:?}");
+        assert!(rect_of(&h, UNRESOLVED).top() > rect_of(&h, SOURCES).bottom(), "{theme:?}: the checks under the sources");
+        let said = h.get_by_label(title).accesskit_node().description().map(|d| d.to_string());
+        assert_eq!(said.as_deref(), Some(check.as_str()), "{theme:?}: said whole");
+        let (mut h, _, _, _) = sales_open(theme);
+        inspecting(&mut h);
+        answered(&mut h);
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Unresolved checks")), "{theme:?}: {:?}", painted(&h));
+        assert!(!ids(&h).iter().any(|id| id == UNRESOLVED), "{theme:?}");
     }
 }
 
@@ -2897,9 +2949,9 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
     assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "its first page");
 }
 
-/// 399-D: with the keyboard's focus on a result, an element an agent selects takes the result's
-/// place and keeps it: the focus leaves the result, which is not picked again, and Properties
-/// shows the element.
+/// 399-D: with the keyboard's focus on a result, an element the person selects, as Models does,
+/// takes the result's place and keeps it: the focus leaves the result, which is not picked again,
+/// and Properties shows the element.
 #[test]
 fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -2913,6 +2965,100 @@ fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     assert_eq!((selected(&h), selection(&h)), (None, vec![order]), "the element in the result's place");
     assert!(stops_said(&h).iter().all(|s| !s.2), "no result keeps the focus");
     assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "the element's Properties");
+}
+
+/// 399-D, in light and dark: an agent's selection never takes the place of a result the person
+/// picked; the person's own pick in Models does. With the keyboard on Order, an agent's
+/// `uml.class.add` of Address, which selects it, updates the tab as any edit does, saying so, with
+/// Address selected nowhere; the next result keeps Order selected, in the keyboard's
+/// focus and listed in Properties with its source, and draws Address. An agent's `view.select` of
+/// Invoice leaves Order as it is too. A press on Address's row in Models then puts Address in
+/// Order's place: Properties shows it, and the focus leaves the result.
+#[test]
+fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_does() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, _, _) = sales_open(theme);
+        let (gate, _) = gated(&mut h, true);
+        gate.store(true, Ordering::SeqCst);
+        inspecting(&mut h);
+        let (order, _) = card_key(&h, "Order");
+        let mut tabs = 0;
+        while scene(&h).1.as_ref() != Some(&order) {
+            key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            tabs += 1;
+            assert!(tabs < 400, "{theme:?}: Tab never reached Order");
+        }
+        let (order_said, listed) = ("Class · Order · Local", ["Order", "Effective result · Read only", "Sources · 1"]);
+        let kept = |h: &Harness<'static, Shell>, what: &str| {
+            assert_eq!((selection(h), scene(h).1), (Vec::new(), Some(order.clone())), "{theme:?}, {what}: Order selected, nothing authored");
+            assert!(h.get_by_label(order_said).is_focused(), "{theme:?}, {what}: Order in the keyboard's focus");
+            assert!(painted_in_turn(h, &listed), "{theme:?}, {what}: Order's source listed in {:?}", painted(h));
+            assert_eq!(properties_fields(h), Vec::<String>::new(), "{theme:?}, {what}: nothing to edit");
+        };
+        kept(&h, "picked");
+        gate.store(false, Ordering::SeqCst);
+        agent(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": "Address" }));
+        h.run();
+        assert_eq!((selection(&h), said(&h)), (Vec::new(), vec![REFRESHING.to_string()]), "{theme:?}: updating, Address selected nowhere");
+        gate.store(true, Ordering::SeqCst);
+        answered(&mut h);
+        kept(&h, "after the agent's edit");
+        assert!(scene(&h).0.cards().iter().any(|c| c.card.name == "Address"), "{theme:?}: the agent's Address in the result");
+        let invoice = class_in(&h, "Sales", "Invoice");
+        agent(&mut h, "view.select", json!({ "ids": [invoice.to_string()] }));
+        for _ in 0..3 {
+            h.run();
+        }
+        kept(&h, "after the agent's view.select");
+        let address = class_in(&h, "Sales", "Address");
+        // Models opened down to Address, as presses on its folds open it.
+        let folds: Vec<Uuid> = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let mut at = st.by_uuid(address).unwrap();
+            std::iter::from_fn(|| {
+                at = st.container(at).ok().flatten()?.0;
+                st.uuid(at).ok()
+            })
+            .collect()
+        };
+        h.state_mut().explorer.expanded.extend(folds);
+        h.run();
+        let row = rect_of(&h, &format!("workspace.explorer.row.{address}")).center();
+        click(&mut h, row);
+        for _ in 0..3 {
+            h.run();
+        }
+        assert_eq!((selection(&h), scene(&h).1), (vec![address], None), "{theme:?}: Address in Order's place");
+        assert!(stops_said(&h).iter().all(|s| !s.2), "{theme:?}: no result keeps the focus");
+        assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "{theme:?}: Address's Properties");
+    }
+}
+
+/// 399-D: an agent's request that opens or adds another diagram never switches the tab, so the
+/// result the person picked stays selected there. With Order picked on Sales's Effective tab, an
+/// agent's `view.open-diagram` of First, then its `diagram.add` of Shipping, which selects
+/// Shipping, leave Sales's tab active with Order selected, nothing authored, and Order's source
+/// listed in Properties.
+#[test]
+fn an_agent_opening_another_diagram_keeps_the_picked_result_on_its_tab() {
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
+    inspecting(&mut h);
+    let order = pick_card(&mut h, "Order");
+    let listed = ["Order", "Effective result · Read only", "Sources · 1"];
+    let kept = |h: &Harness<'static, Shell>, what: &str| {
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{what}: Sales's tab still active");
+        assert_eq!((selection(h), scene(h).1), (Vec::new(), Some(order.clone())), "{what}: Order selected, nothing authored");
+        assert!(painted_in_turn(h, &listed), "{what}: Order's source listed in {:?}", painted(h));
+    };
+    let first = named(&h, archforge_diagram::DIAGRAM, "First");
+    agent(&mut h, "view.open-diagram", json!({ "diagram": first.to_string() }));
+    for _ in 0..3 {
+        h.run();
+    }
+    kept(&h, "after the agent's view.open-diagram");
+    agent(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales.to_string(), "name": "Shipping" }));
+    answered(&mut h);
+    kept(&h, "after the agent's diagram.add");
 }
 
 /// 399-D: a result shown generically shows its metatype and its sources. Sales's Order depends on
@@ -3079,6 +3225,48 @@ fn a_tab_showing_effective_contents_is_focused_on_its_authored_diagram() {
     assert!(effective(&h, sales_d), "Sales's tab still shows the result");
 }
 
+/// The words the tab of the diagram `d` shows, its pieces in the order they are drawn.
+fn tab_said(h: &Harness<'static, Shell>, d: Uuid) -> String {
+    texts_in(h, rect_of(h, &format!("workspace.tabs.{d}"))).into_iter().map(|(t, _)| t).collect()
+}
+
+/// What Properties says on Shared's tab, opened from Sales's Effective contents, of where its edits go.
+const EDITS_GO: &str = "Changes here update the authored model. Return to Sales to inspect the refreshed effective contents.";
+
+/// 399-H, in light and dark (FigCraft E7): a tab showing Effective contents says so after its
+/// diagram's name, to the eye and to a screen reader, whether it is the active tab or not. The tab
+/// a source opens on says its name alone, and Properties there says, above the source's fields,
+/// that its changes update the authored model and that Sales's tab shows them refreshed. Back on
+/// Sales's tab the note goes, and once Sales's tab leaves Effective contents it is its name alone.
+#[test]
+fn a_tab_showing_effective_contents_says_so_and_its_sources_tab_says_where_edits_go() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        assert_eq!(tab_said(&h, sales_d), "Sales", "{theme:?}: its name alone on the authored diagram");
+        inspecting(&mut h);
+        assert_eq!(tab_said(&h, sales_d), "Sales · Effective", "{theme:?}");
+        h.get_by_label("Sales · Effective");
+        pick_card(&mut h, "Order");
+        assert!(!painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}: nothing to edit on the result's tab");
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}");
+        assert_eq!((tab_said(&h, sales_d), tab_said(&h, shared_d)), ("Sales · Effective".into(), "Shared".into()), "{theme:?}");
+        h.get_by_label("Sales · Effective");
+        let note = h.get_by_label(EDITS_GO).rect();
+        assert!(note.bottom() < rect_of(&h, "workspace.properties.name").top(), "{theme:?}: above the source's fields");
+        assert!(painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert!(!painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}: gone back on the result");
+        toggle(&mut h);
+        h.run();
+        assert_eq!(tab_said(&h, sales_d), "Sales", "{theme:?}: out of Effective contents, its name alone");
+        assert!(h.query_by_label("Sales · Effective").is_none(), "{theme:?}");
+    }
+}
+
 /// 399-H, in light and dark: a source no diagram shows is selected in Models and Properties, both
 /// shown, and the canvas says why; no tab opens and nothing is placed for it. Shared's Order is
 /// placed nowhere.
@@ -3212,6 +3400,141 @@ fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
         assert!(effective(&h, sales_d), "{theme:?}: Sales's tab still shows the result");
         assert_eq!(kind_of(&h, RETURN), "button", "{theme:?}: the way back offered");
         assert_eq!(history_now(&h), before, "{theme:?}: no undo step, no revision");
+    }
+}
+
+/// Where the chooser stands: its parts, with its card's margin.
+fn chooser_at(h: &Harness<'static, Shell>) -> egui::Rect {
+    let parts: Vec<egui::Rect> = ids(h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(h, i)).collect();
+    parts.iter().fold(parts[0], |all, r| all.union(*r)).expand(8.0)
+}
+
+/// Pans the scene so the card of the result named `name` stands at the middle of `at`.
+fn card_to(h: &mut Harness<'static, Shell>, name: &str, at: egui::Rect) {
+    let view = (h.state().canvas.pan + (at.center() - card_on_screen(h, name).center()), h.state().canvas.zoom);
+    set_view(h, view);
+}
+
+/// 399-I, in light and dark, at 1440 × 900 (FigCraft E12 126712, 127165): the chooser covers
+/// neither the result selected nor the words over its card saying where it comes from. Order's
+/// card, panned to where the chooser opened, moves left clear of it as it opens again.
+/// Each row holds its diagram's name at its left and the path of what that is of at its right.
+#[test]
+fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_path() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, [(details, _), (integration, _)], order) = several_show(theme);
+        open_source(&mut h, order);
+        h.run();
+        let opens = chooser_at(&h);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        card_to(&mut h, "Order", opens);
+        let under = card_on_screen(&h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Order");
+        let boxes = text_boxes(&h);
+        let (_, origin) = boxes
+            .iter()
+            .find(|(t, r)| t == "Local + Merged" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Order's origin over its card at {card:?}"));
+        assert!(!chooser.intersects(card) && !chooser.intersects(*origin), "{theme:?}: {card:?} and {origin:?} clear of {chooser:?}");
+        let root = root_name(&h);
+        for (d, name, path) in [(details, "Shared details", format!("{root} › Shared")), (integration, "Integration detail", root.clone())] {
+            let row = rect_of(&h, &choice_row(d));
+            let at = |want: &str| boxes.iter().find(|(t, r)| t == want && row.contains(r.min)).map(|(_, r)| *r);
+            let (Some(name), Some(path)) = (at(name), at(&path)) else { panic!("{theme:?}: {name} and {path} in {row:?}") };
+            assert!((name.left() - row.left() - 10.0).abs() < 1.0, "{theme:?}: {name:?} at {row:?}'s left");
+            assert!((row.right() - 10.0 - path.right()).abs() < 1.0, "{theme:?}: {path:?} at {row:?}'s right");
+        }
+    }
+}
+
+/// 399-I, in light and dark, at 1024 × 768 with Models folded away (FigCraft E12, AR-893): the
+/// chooser makes room for the result selected where the canvas draws it, wrapped to another row.
+/// Money, shown on two diagrams, wraps under Order; panned to where the chooser opened, its card
+/// and the words over it move left as the chooser opens again, clear of it or, on a canvas with
+/// less room beside the chooser than the card takes, as far as the band's margin inside the
+/// canvas's left.
+#[test]
+fn the_chooser_keeps_clear_of_a_result_the_canvas_wraps_to_another_row() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let (money, finance) = (class_in(&h, "Finance", "Money"), named(&h, archforge_uml::PACKAGE, "Finance"));
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+        };
+        own_diagram(h.state_mut().session.as_mut().unwrap(), finance);
+        for (of, name) in [(finance, "Finance details"), (root, "Integration detail")] {
+            let d = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of.to_string(), "name": name }));
+            place(&mut h, d, money);
+        }
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        sized(&mut h, egui::vec2(1024.0, 768.0), true);
+        inspecting(&mut h);
+        let (scene, _) = scene(&h);
+        let arranged = scene.cards().into_iter().find(|c| c.card.name == "Money").unwrap().place;
+        let shown = cards_shown(&h, &scene).into_iter().find(|c| c.card.name == "Money").unwrap().place;
+        assert_ne!((arranged.x, arranged.y), (shown.x, shown.y), "{theme:?}: Money wrapped to another row");
+        pick_card(&mut h, "Money");
+        open_source(&mut h, money);
+        h.run();
+        let opens = chooser_at(&h);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        card_to(&mut h, "Money", opens);
+        let under = card_on_screen(&h, "Money");
+        open_source(&mut h, money);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Money");
+        let (_, origin) = text_boxes(&h)
+            .into_iter()
+            .find(|(t, r)| t == "Imported" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Money's origin over its card at {card:?}"));
+        let clear = !chooser.intersects(card) && !chooser.intersects(origin);
+        let at_margin = card.left() < under.left() && (card.left() - rect_of(&h, "workspace.canvas").left() - 16.0).abs() < 1.0;
+        assert!(clear || at_margin, "{theme:?}: {card:?} and {origin:?} moved from {under:?} for {chooser:?}");
+    }
+}
+
+/// 399-I, in light and dark (FigCraft E12): the chooser makes room each time it opens, however it
+/// last closed. Opened on Order's merged source, Shared details is picked, which opens it in a tab
+/// of its own; Return goes back to Sales's tab and Shared details' tab is closed. With Order panned
+/// to where the chooser stood, the chooser opens again and Order's card and its origin move clear of
+/// it again.
+#[test]
+fn the_chooser_makes_room_each_time_it_opens_however_it_last_closed() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, [(details, _), _], order) = several_show(theme);
+        open_source(&mut h, order);
+        h.run();
+        let opens = chooser_at(&h);
+        for (at, what) in [(choice_row(details), "Shared details picked"), (RETURN.to_string(), "back on Sales")] {
+            let at = rect_of(&h, &at).center();
+            click(&mut h, at);
+            h.run();
+            assert!(!choosing(&h), "{theme:?}: {what}");
+        }
+        let at = rect_of(&h, &format!("workspace.tabs.{details}.close")).center();
+        click(&mut h, at);
+        h.run();
+        let s = h.state();
+        assert_eq!((s.canvas.active, s.canvas.tabs.contains(&details)), (Some(sales_d), false), "{theme:?}: Shared details closed");
+        card_to(&mut h, "Order", opens);
+        let under = card_on_screen(&h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Order");
+        let (_, origin) = text_boxes(&h)
+            .into_iter()
+            .find(|(t, r)| t == "Local + Merged" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Order's origin over its card at {card:?}"));
+        assert!(!chooser.intersects(card) && !chooser.intersects(origin), "{theme:?}: {card:?} and {origin:?} clear of {chooser:?}");
     }
 }
 
@@ -4314,6 +4637,30 @@ fn a_versions_sources_open_read_only_in_the_version() {
         let s = h.state();
         assert_eq!((s.canvas.active, s.canvas.tabs.contains(&shared_d)), (Some(sales_d), false), "{theme:?}: current work's tabs");
         assert!(!effective(&h, sales_d) && !ids(&h).contains(&RETURN.to_string()), "{theme:?}");
+    }
+}
+
+/// 399-J, in light and dark (FigCraft E11): on a version shown, Properties on the tab a source
+/// opened in says under the source's name what it is, which version and that it is read only, and
+/// nothing of where edits go, as none do; the sentence under the path stays the one that names the
+/// tab Return goes back to. Back on the result, Properties' caption is the result's again.
+#[test]
+fn a_versions_source_says_in_properties_which_version_it_is_read_from() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, order) = viewing_shared_placed(theme);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let caption = format!("Class · Version of {DATE} · Read only");
+        assert!(painted_in_turn(&h, &["Order", &caption]), "{theme:?}: {:?}", painted(&h));
+        assert!(!painted(&h).iter().any(|t| t.starts_with("Changes here update")), "{theme:?}: no edits go anywhere");
+        let said = format!("Version of {DATE} · Read only · Sales remains open in Effective contents.");
+        assert!(painted(&h).contains(&said), "{theme:?}: the sentence naming the tab Return goes back to");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only"]), "{theme:?}: {:?}", painted(&h));
     }
 }
 

@@ -22,14 +22,17 @@
 //!
 //! A tab a source went to keeps the way back while the tab it came from shows Effective contents:
 //! Return to Effective contents at the canvas's top right, named for that tab, and a sentence under
-//! the path that says it is still open (FigCraft E7). That tab's own header is a way back too.
+//! the path that says it is still open (FigCraft E7), and Properties above the source's fields
+//! saying that edits here update the authored model ([`note`]). That tab's own header, which says
+//! it shows Effective contents after its name, is a way back too.
 //! Either shows the result at the pan and zoom it was left with (`canvas::State::views`). Nothing
 //! here makes an undo step or changes the revision: diagrams open and the source is selected by
 //! `view.open-diagram` and `view.select`.
 //!
 //! While a version shows, all of it stays in that version (399-J, FigCraft E11): the tabs a source
 //! opens, focuses, returns to or leaves on are the version's, which current work never sees, its
-//! sources open read only, and the sentence under a source's path names the version.
+//! sources open read only, and the sentence under a source's path and Properties' caption under its
+//! name ([`caption`]) name the version.
 
 use archforge_diagram::NODE;
 use archforge_mof::{Obj, Uuid};
@@ -95,7 +98,7 @@ fn go(shell: &mut Shell, tab: Uuid, source: Uuid, to: Destination) {
             show_on(shell, d, source);
             shell.canvas.returns.insert(d, tab);
         }
-        Destination::Choose(diagrams) => shell.canvas.source_choice = Some(Choice { tab, source, diagrams, dropped: false }),
+        Destination::Choose(diagrams) => shell.canvas.source_choice = Some(Choice { tab, source, diagrams, dropped: false, room: false }),
         Destination::Reveal { leave: false } => {
             reveal(shell, source, Some(tr("No diagram shows this source, so it is shown in Models and Properties.")))
         }
@@ -117,8 +120,10 @@ fn go(shell: &mut Shell, tab: Uuid, source: Uuid, to: Destination) {
 /// top, under the band and what it offers, while its tab is the active one and shows a scene of
 /// Effective contents, and closes it otherwise: titled for the source as the model has it now, its
 /// name and the path of what holds it; each diagram that shows the source a row of the shared menu,
-/// by its name and the path of what it is of, marked Already open where it has a tab, and, with no
-/// such row, the sentence that no suitable diagram is already open. The rows are read anew each
+/// by its name and, at the row's end, the path of what it is of, marked Already open where it has a
+/// tab, and, with no such row, the sentence that no suitable diagram is already open. Each time it
+/// opens, as it first shows, the scene's selected card it would cover moves out from under it
+/// ([`crate::effective_view::clear_of`], FigCraft E12). The rows are read anew each
 /// frame ([`offered`]), so a
 /// pick is checked against the diagrams that show the source as it is made, and goes where
 /// [`source_destination`] sends that diagram alone. A diagram offered that no longer shows the
@@ -182,7 +187,16 @@ pub(crate) fn chooser(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, be
         [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowLeft, egui::Key::ArrowRight].iter().any(|k| crate::actions::plain_press(i, *k))
     });
     let at = pos2(bounds.right(), r.top() + below.max(0.0) + 12.0);
-    let headed = shell.cx(|cx| menu_headed_cx(cx, ui, p, bounds, at, CHOOSER, &head, &items, &keys, &details));
+    let (headed, card) = shell.cx(|cx| menu_headed_cx(cx, ui, p, bounds, at, CHOOSER, &head, &items, &keys, &details));
+    // The scene's selected card it would cover moves out from under it the first frame this choice
+    // shows, however the last one closed; the next frame draws it there.
+    if !choice.room {
+        crate::effective_view::clear_of(shell, choice.tab, r, card);
+        if let Some(open) = shell.canvas.source_choice.as_mut() {
+            open.room = true;
+        }
+        ui.ctx().request_repaint();
+    }
     // The arrows are the chooser's: the keyboard's focus stays where it was.
     if arrows {
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
@@ -253,6 +267,36 @@ pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Re
     if resp.clicked() {
         crate::canvas::open(shell, from);
     }
+}
+
+/// What Properties says on a tab a source was opened on ([`origin`]) at the top of its body, at
+/// `y` in the panel `r`, while current work shows: that changes here update the authored model and
+/// that the tab it came from, named, shows them refreshed (FigCraft E7). A screen reader reads it
+/// as text. Gives the room it takes, with the gap under it; none elsewhere, and while a version
+/// shows, whose caption says it is read only instead ([`caption`]).
+pub(crate) fn note(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let Some((_, name)) = origin(shell).filter(|_| shell.viewing().is_none()) else { return 0.0 };
+    let words =
+        fmt(&tr("Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents."), &[("diagram", &name)]);
+    let at = pos2(r.left() + crate::panels::PAD, y + 16.0);
+    let g = ux::galley_rows(ui.painter(), &words, types::SMALL, p.text_secondary, Some((r.width() - 2.0 * crate::panels::PAD).max(0.0)), usize::MAX);
+    let area = Rect::from_min_size(at, g.size());
+    ui.painter().galley(at, g, p.text_secondary.into());
+    let said = ui.interact(area, ui.scope_id().with(RETAINED).with("note"), egui::Sense::hover());
+    said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.as_str()));
+    16.0 + area.height() + 16.0
+}
+
+/// The caption under Properties' heading on a tab a source was opened on ([`origin`]) while a
+/// version shows: what the selection is, `word`, which version, by the date the version chip names
+/// it with, and that it is read only (FigCraft E11); none elsewhere.
+pub(crate) fn caption(shell: &Shell, word: &str) -> Option<String> {
+    origin(shell)?;
+    shell.viewing()?;
+    Some(match crate::version_chip::shown(shell) {
+        Some(date) => fmt(&tr("{kind} · Version of {date} · Read only"), &[("kind", word), ("date", date)]),
+        None => fmt(&tr("{kind} · An earlier version · Read only"), &[("kind", word)]),
+    })
 }
 
 /// Under the path at the canvas `r`'s top left, `below` its top, on a tab a source was opened on:

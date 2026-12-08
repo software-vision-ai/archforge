@@ -40,8 +40,11 @@
 //! next scene; each is a control for automation by the same, a card's a node and a line's an edge,
 //! `workspace.canvas.effective.result.<tab>.<key>` (AR-889). Properties shows one or the other
 //! (399-D): a result picked clears the authored selection, and anything but the tab's own diagram
-//! selected since, from Models or an agent, goes in its place, taking the keyboard's focus off the
-//! result; the diagram a tab's opening or a switch back to it selects keeps it.
+//! the person selects since, from Models, the canvas, Diagrams or the search, goes in its place,
+//! taking the keyboard's focus off the result; the diagram a tab's opening or a switch back to it
+//! selects keeps it. An agent's selection never does: what an agent's request selects while a
+//! result is selected or held is let go, and the result keeps Properties and the focus while it
+//! updates as for any edit ([`agent_request`]).
 //!
 //! Entering is refused while an edit is open, which must be finished or cancelled first: a name
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
@@ -495,6 +498,7 @@ pub(crate) fn go_to(shell: &mut Shell, element: Obj) -> bool {
 
 /// Whether the authored selection holds anything but the tab `tab`'s own diagram, which a tab's
 /// opening and a switch back to it select: what Properties then shows in place of a result (399-D).
+/// Only the person's own selections get there while a result is picked ([`agent_request`]).
 pub(crate) fn selected_instead(shell: &Shell, tab: Uuid) -> bool {
     let Some(session) = shell.session.as_ref() else { return false };
     session.view().selection.iter().any(|o| session.doc().uuid(*o).ok() != Some(tab))
@@ -572,8 +576,7 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
         shell.canvas.say_refused_step(Some(tr("Finish or cancel your edit first.")));
         return;
     }
-    let selection = shell.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default();
-    let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection };
+    let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: authored_selection(shell) };
     let view = shell.canvas.effective.entry(tab).or_insert(EffectiveView { showing: Showing::Authored { effective: None }, published: None });
     let left = match view.showing {
         Showing::Authored { effective } => effective,
@@ -598,10 +601,39 @@ pub(crate) fn leave(shell: &mut Shell, tab: Uuid) {
     let Showing::Effective { by, context, request, authored, fit, .. } = view.showing.clone() else { return };
     view.showing = Showing::Authored { effective: (fit != Fit::Next).then_some(shown) };
     (shell.canvas.pan, shell.canvas.zoom) = (authored.pan, authored.zoom);
-    let alive = |id: &Uuid| shell.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some_and(|o| s.doc().is_alive(o)));
-    let selection = authored.selection.into_iter().filter(alive).collect();
-    crate::editing::select(shell, selection);
+    select_still_there(shell, authored.selection);
     release(shell, by, tab, context, request);
+}
+
+/// The authored selection, by ids.
+fn authored_selection(shell: &Shell) -> Vec<Uuid> {
+    shell.session.as_ref().map(|s| s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()).unwrap_or_default()
+}
+
+/// Selects of `ids` what the model still has.
+fn select_still_there(shell: &mut Shell, ids: Vec<Uuid>) {
+    let alive = |id: &Uuid| shell.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some_and(|o| s.doc().is_alive(o)));
+    let selection = ids.into_iter().filter(alive).collect();
+    crate::editing::select(shell, selection);
+}
+
+/// Answers an agent's request from the control channel with `answer`, so that what it selects never
+/// takes the place of a result the person picked (399-D): while the active tab shows Effective
+/// contents with a result selected, or held while it updates, the authored selection is put back as
+/// it was, of what the model still has. The result keeps Properties and the keyboard's focus, and an
+/// edit in the request updates the tab as any edit does. Only the person's own selections take a
+/// result's place ([`selected_instead`]).
+pub(crate) fn agent_request<T>(shell: &mut Shell, answer: impl FnOnce(&mut Shell) -> T) -> T {
+    let picked = shell.canvas.active.and_then(|tab| shell.canvas.effective.get(&tab)).is_some_and(|v| match &v.showing {
+        Showing::Effective { reading, held, .. } => reading.selected().or(held.as_ref()).is_some(),
+        Showing::Authored { .. } => false,
+    });
+    let kept = picked.then(|| authored_selection(shell));
+    let answered = answer(shell);
+    if let Some(kept) = kept.filter(|kept| *kept != authored_selection(shell)) {
+        select_still_there(shell, kept);
+    }
+    answered
 }
 
 /// A tab closed, or put in place of another: what it kept of Effective contents goes, and its
@@ -835,6 +867,22 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let x = if zoom <= view.zoom * across { x.clamp(left, (right - wide).max(left)) } else { x };
     shell.canvas.pan = (pos2(x, top) - r.min) + (r.min + view.pan - shown.min) * k;
     shell.canvas.zoom = zoom;
+}
+
+/// Moves the scene `tab` shows left on the canvas `r` until the card of the result selected in it,
+/// where the canvas draws it ([`flowed`]), with where it comes from written over it, is clear of `over`, the chooser at the canvas's right,
+/// by the band's margin from the canvas's edges, and no further than keeps that card the same
+/// margin inside the canvas's left: what opens there then hides none of it (FigCraft E12). A scene with no card
+/// selected, or whose selected card is clear of `over`, stays where it is.
+pub(crate) fn clear_of(shell: &mut Shell, tab: Uuid, r: Rect, over: Rect) {
+    let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
+    let (Some(scene), Some(key)) = (reading.scene(), reading.selected()) else { return };
+    let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+    let Some(card) = flowed(scene.as_ref(), r).iter().find(|c| c.key == *key).map(|c| view.rect(&crate::canvas::result_drawn(c))) else { return };
+    let card = Rect::from_min_max(pos2(card.left(), card.top() - crate::canvas::ORIGIN_ABOVE * view.zoom), card.max);
+    if card.intersects(over) {
+        shell.canvas.pan.x -= (card.right() + EDGE.x - over.left()).min(card.left() - r.left() - EDGE.x).max(0.0);
+    }
 }
 
 /// Asks again for the effective contents `tab` shows, as Try again does: a fresh request for its
