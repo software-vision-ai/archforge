@@ -325,6 +325,55 @@ fn entering_effective_contents_with_a_name_typed_in_place_is_refused() {
     }
 }
 
+/// Presses the toggle from the keyboard, focused and Enter pressed: no press on the canvas comes
+/// with it.
+fn toggle_by_keys(h: &mut Harness<'static, Shell>) {
+    h.get_by_label("Effective contents").focus();
+    h.run();
+    key(h, egui::Key::Enter, egui::Modifiers::NONE);
+}
+
+/// In light and dark: entering Effective contents closes the canvas's context menus, as a press on
+/// the canvas does. Entered from the keyboard, so that no press closes them first, neither a card's
+/// menu nor UML's menu of generalization lines is open or marked open while the result shows, the
+/// next press on a result's card selects it, and leaving brings neither menu back.
+#[test]
+fn entering_effective_contents_closes_the_canvas_context_menus() {
+    let menu_rows = |h: &Harness<'static, Shell>| {
+        ids(h).into_iter().filter(|i| i.starts_with("workspace.canvas.menu.") || i.starts_with("workspace.canvas.contextMenu.")).collect::<Vec<_>>()
+    };
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, sales_d, cards) = sales_open(theme);
+        let (order, invoice) = (shown_by(&h, cards[0]).0, shown_by(&h, cards[1]).0);
+        let s = h.state_mut().session.as_mut().unwrap();
+        let g = id(s.execute("uml.generalization.add", &json!({ "specific": order.to_string(), "general": invoice.to_string() })).unwrap().value);
+        s.execute("diagram.connect-all", &json!({ "diagram": sales_d.to_string() })).unwrap();
+        h.run();
+        let card = rect_of(&h, &format!("workspace.canvas.node.{}", cards[0])).center();
+        right_click(&mut h, card);
+        assert!(h.state().canvas.menu.is_some(), "{theme:?}: Order's menu open");
+        toggle_by_keys(&mut h);
+        assert!(effective(&h, sales_d), "{theme:?}: entered");
+        assert!(h.state().canvas.menu.is_none(), "{theme:?}: Order's menu closed on entering");
+        fitted(&mut h);
+        let result = card_on_screen(&h, "Order").center();
+        click(&mut h, result);
+        assert_eq!(selected(&h), Some(card_key(&h, "Order").0), "{theme:?}: the next press selects Order's result");
+        toggle_by_keys(&mut h);
+        assert!(!effective(&h, sales_d), "{theme:?}: left");
+        assert_eq!(menu_rows(&h), Vec::<String>::new(), "{theme:?}: Order's menu not back");
+        let st = h.state().session.as_ref().unwrap().doc();
+        let line = st.uuid(archforge_diagram::views_of(st, st.by_uuid(g).unwrap()).1[0]).unwrap();
+        let at = point_on_edge(&h, line);
+        right_click(&mut h, at);
+        assert!(uml_of(h.state()).line_menu.is_some(), "{theme:?}: the line's menu open");
+        toggle_by_keys(&mut h);
+        assert!(uml_of(h.state()).line_menu.is_none(), "{theme:?}: the line's menu closed on entering");
+        toggle_by_keys(&mut h);
+        assert_eq!(menu_rows(&h), Vec::<String>::new(), "{theme:?}: the line's menu not back");
+    }
+}
+
 /// 399-A (Q9): each tab keeps its own Effective contents and only the active tab asks for them, so
 /// the worker's pending request is always the active tab's package. A tab that leaves cancels its
 /// request only when no other tab shows the same package: two diagrams of Sales share one request.
