@@ -3,7 +3,8 @@
 //! it lives. The index is made once the list opens and again only when the model changes, so typing
 //! stays quick in a large model. A diagram opens in its tab; an element is selected, its row shows
 //! in the Models tree, and the canvas brings it into view on the open diagram, or on the first
-//! diagram that shows it.
+//! diagram that shows it. On a tab drawing a scene of Effective contents the result that holds it
+//! is brought into view and selected instead, or the canvas says it is not among them.
 
 use archforge_diagram::{DIAGRAM, NODE, diagram, node};
 use archforge_mof::{Obj, Store, Uuid};
@@ -130,13 +131,17 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 }
 
 /// Goes to what a row found: a diagram opens in its tab; an element is selected and shown on the
-/// open diagram, or on the first diagram that draws it, which then opens.
+/// open diagram, or on the first diagram that draws it, which then opens. A tab drawing a scene of
+/// Effective contents shows the result that holds the element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
         Found::Element(id) => {
+            let Some(o) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(id)) else { return };
+            if crate::effective_view::go_to(shell, o) {
+                return;
+            }
             let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-            let Some(o) = store.by_uuid(id) else { return };
             // What the canvas draws for it: the element a part belongs to, the first end of a
             // line's element, a note's own node.
             let shown = match crate::notation_ui::of(shell.notation_uis, store, o) {
@@ -155,8 +160,12 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
                 Some((store.uuid(d).ok()?, store.uuid(n).ok()?))
             });
             if let Some((d, n)) = target {
+                // The tab gone to may draw a scene of Effective contents itself.
                 if shell.canvas.active != Some(d) {
                     crate::canvas::open(shell, d);
+                    if crate::effective_view::go_to(shell, o) {
+                        return;
+                    }
                 }
                 shell.canvas.centre_on = Some(n);
             }
