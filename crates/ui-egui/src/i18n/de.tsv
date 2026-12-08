@@ -625,6 +625,8 @@ str		Undid {step}	{step} rückgängig gemacht
 str		Redid {step}: {path}	{step} wiederhergestellt: {path}
 str		Redid {step}	{step} wiederhergestellt
 str		The selected result changed.	Das ausgewählte Ergebnis hat sich geändert.
+str		{path} is not among the effective contents shown.	{path} ist nicht im angezeigten effektiven Inhalt.
+str		That is not among the effective contents shown.	Das ist nicht im angezeigten effektiven Inhalt.
 str		Refreshing effective contents…	Effektiver Inhalt wird aktualisiert…
 str		Updating the whole package. You can continue navigating or leave this view.	Das ganze Paket wird aktualisiert. Sie können weiter navigieren oder diese Ansicht verlassen.
 str		No effective contents	Kein effektiver Inhalt

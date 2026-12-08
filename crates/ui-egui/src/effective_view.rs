@@ -47,13 +47,14 @@
 //! never applied by it. Entering sets the authored pan, zoom and selection aside and asks for the
 //! context's contents. The first entry fits the first scene published into the canvas under the
 //! band, as View ▸ Whole diagram does while they show; a later entry shows the effective pan and
-//! zoom last left. The authored diagram's geometry never moves this view: a node the search brings
-//! to the centre leaves it as it is. Leaving puts the authored pan and zoom back, with what of the
-//! selection the model still has. Only the active tab asks, and a tab that leaves or closes, is put
-//! in place of another or goes with its diagram cancels its request only when no other tab shows
-//! the same context. A result that comes once its tab left, closed or went with its project opens
-//! nothing and takes no focus. Neither entering nor leaving makes an undo step or changes the
-//! revision: the selection moves by `view.select`.
+//! zoom last left. The authored diagram's geometry never moves this view: what the search finds
+//! brings the result that holds it in the scene drawn to the centre instead, selected
+//! ([`go_to`]), and with none the canvas says so. Leaving puts the authored pan and zoom back, with
+//! what of the selection the model still has. Only the active tab asks, and a tab that leaves or
+//! closes, is put in place of another or goes with its diagram cancels its request only when no
+//! other tab shows the same context. A result that comes once its tab left, closed or went with its
+//! project opens nothing and takes no focus. Neither entering nor leaving makes an undo step or
+//! changes the revision: the selection moves by `view.select`.
 //!
 //! While a version shows, the band says which, that it is read only and that its sources stay in it,
 //! in the scope sentence's place (399-J, FigCraft E10). Its tabs and what they keep are the
@@ -390,6 +391,58 @@ pub(crate) fn deselect(shell: &mut Shell) {
     if selected.or(held.take()).is_some() {
         shell.panels.sources = None;
     }
+}
+
+/// Goes to the authored `element` the search found on the active tab while it draws a scene of
+/// Effective contents, published or, while it updates, the last: the card, else the line, whose
+/// result holds it, or holds what holds it in the model ([`Arranged::holding`]), comes to the
+/// canvas's centre, readable, and is selected, as a click on it would select it; in the last scene
+/// it is held for the next result published to select as its counterpart. With none, nothing
+/// changes and the canvas says that it is not among the effective contents shown, by its path where
+/// it has one. Gives whether it went: a tab that draws no scene leaves the element to the search.
+pub(crate) fn go_to(shell: &mut Shell, element: Obj) -> bool {
+    let Some(tab) = shell.canvas.active else { return false };
+    let scene = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
+        Some(Showing::Effective { reading, .. }) => reading.scene().cloned(),
+        _ => None,
+    };
+    let (Some(scene), Some(session)) = (scene, shell.session.as_ref()) else { return false };
+    let store = session.doc();
+    let up = |o: &Obj| store.container(*o).ok().flatten().map(|(holder, _)| holder);
+    let Some(key) = std::iter::successors(Some(element), up).filter_map(|o| store.uuid(o).ok()).find_map(|id| scene.holding(id)) else {
+        let path = crate::canvas::active_diagram(shell).and_then(|d| contents(shell, d)).and_then(|(by, _)| by.source_path(store, element));
+        shell.canvas.notice = Some(match path {
+            Some(path) => fmt(&tr("{path} is not among the effective contents shown."), &[("path", &path.join(PATH_SEP))]),
+            None => tr("That is not among the effective contents shown."),
+        });
+        return true;
+    };
+    // Where it is drawn, in diagram units: its card's place, or its line's route.
+    let (cards, lines) = (scene.cards(), scene.lines());
+    let card = cards.iter().find(|c| c.key == key).map(|c| vec![(c.place.x, c.place.y), (c.place.x + c.place.width, c.place.y + c.place.height)]);
+    let drawn = card.or_else(|| lines.iter().find(|l| l.key == key).and_then(|l| crate::canvas::result_route(&cards, l)));
+    let centre = drawn.map(|points| Rect::from_points(&points.into_iter().map(|(x, y)| pos2(x as f32, y as f32)).collect::<Vec<_>>()).center());
+    if let Some(centre) = centre {
+        shell.canvas.zoom = shell.canvas.zoom.max(0.75);
+        let pan = shell.canvas.size / 2.0 - centre.to_vec2() * shell.canvas.zoom;
+        if pan.is_finite() {
+            shell.canvas.pan = pan;
+        }
+    }
+    let authored = !session.view().selection.is_empty();
+    if let Some(EffectiveView { showing: Showing::Effective { reading, held, fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
+        // The view is the user's now: the next scene is fitted into it no more.
+        *fit = Fit::Kept;
+        match reading {
+            Standing::Published { selected, .. } => *selected = Some(key),
+            _ => *held = Some(key),
+        }
+    }
+    shell.panels.sources = None;
+    if authored {
+        crate::editing::select(shell, Vec::new());
+    }
+    true
 }
 
 /// Whether the authored selection holds anything but the tab `tab`'s own diagram, which a tab's

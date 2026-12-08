@@ -625,6 +625,8 @@ str		Undid {step}	{step} を取り消し
 str		Redid {step}: {path}	{step} をやり直し: {path}
 str		Redid {step}	{step} をやり直し
 str		The selected result changed.	選択した結果が変更されました。
+str		{path} is not among the effective contents shown.	{path} は表示中の実効コンテンツに含まれていません。
+str		That is not among the effective contents shown.	それは表示中の実効コンテンツに含まれていません。
 str		Refreshing effective contents…	実効コンテンツを更新しています…
 str		Updating the whole package. You can continue navigating or leave this view.	パッケージ全体を更新しています。このまま移動を続けるか、このビューを離れることができます。
 str		No effective contents	実効コンテンツはありません
