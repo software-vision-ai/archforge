@@ -132,10 +132,12 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         leave(shell, tab);
         return 0.0;
     }
-    // A click picks with Select as the press found it: one with a tool that makes things is refused,
-    // which hands back Select, and picks nothing; nor does the press that closed a menu over it.
+    // A click picks, and a drag or a double click on a card says why it changes nothing, with Select
+    // as the press found it: one with a tool that makes things is refused, which hands back Select,
+    // and picks nothing; nor does the press that closed a menu over it.
     let dismissing = crate::editing::dismissing(shell, ui);
-    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && shell.canvas.tool == Tool::Select && !dismissing);
+    let select = shell.canvas.tool == Tool::Select;
+    let clicked = resp.interact_pointer_pos().filter(|_| resp.clicked() && select && !dismissing);
     gestures(shell, ui, r, resp, d);
     let path = read(shell, ui.ctx(), tab);
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
@@ -160,7 +162,9 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     };
     let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (scene.cards(), scene.lines()));
     if let Some((cards, lines)) = &drawn {
-        card_gestures(shell, ui, resp, &view, cards);
+        if select {
+            card_gestures(shell, ui, resp, &view, cards);
+        }
         let mut paint = ui.painter().with_clip_rect(r);
         if updating {
             paint.multiply_opacity(STALE);
@@ -215,9 +219,6 @@ fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d:
 /// The card stays where the result put it. A drag or a double click on a line, a row or the empty
 /// canvas says nothing.
 fn card_gestures(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: &crate::canvas::View, cards: &[ResultCard<'_>]) {
-    if shell.canvas.tool != Tool::Select {
-        return;
-    }
     // The card under a point on the screen, and how far down the scene the point is.
     let on = |at: Option<Pos2>| at.map(|at| view.to_canvas(at)).and_then(|(x, y)| Some((crate::canvas::result_card_at(cards, (x, y))?, y)));
     let dragged = resp.drag_started_by(egui::PointerButton::Primary) && on(ui.input(|i| i.pointer.press_origin())).is_some();
