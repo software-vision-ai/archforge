@@ -1667,7 +1667,7 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
 /// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
 /// the canvas (AR-893).
 fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
-    archforge_ui_egui::testing::effective_cards(scene.as_ref(), rect_of(h, "workspace.canvas"))
+    archforge_ui_egui::testing::effective_cards(scene, rect_of(h, "workspace.canvas"))
 }
 
 /// How the canvas maps the scene's diagram units to the screen.

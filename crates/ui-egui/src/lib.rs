@@ -972,6 +972,9 @@ pub struct Shell {
     pub versions: versions::State,
     /// The centre's own state: the open tabs, the view, the tool and the toggles.
     pub canvas: canvas::State,
+    /// Where the scene of Effective contents last drawn shows its cards, kept until another scene
+    /// or another width of the canvas wraps them again ([`effective_view::flowed`]).
+    pub(crate) flowed: Option<effective_view::Flowed>,
     /// The right panels' own state: the open menu, the body's scroll and the last refusal.
     pub panels: panels::State,
     /// Each notation's own state: its editors, menus, drawings and tools, one per notation of
@@ -1080,6 +1083,7 @@ impl Shell {
             panels: panels::State::default(),
             notation_states: notation_ui::NotationStates::new(notation_uis),
             markdown: Default::default(),
+            flowed: None,
             problems: Default::default(),
             invalid_model: None,
             quit_requested: false,
