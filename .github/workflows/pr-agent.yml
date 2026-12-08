@@ -5,9 +5,10 @@
 #
 # PR-Agent runs only its review tool: describe and improve are off, it adds no labels, and it
 # leaves the title and the description alone. It posts or updates one review comment and nothing
-# else. Non-code files are left out of the review (IGNORE.GLOB below, beside PR-Agent's own list
-# of lockfile, image, tsv, Markdown and text extensions). A pull request with no code file left
-# after that gets no review and no comment.
+# else. Non-code files are left out of the review (IGNORE.GLOB and IGNORE.REGEX below, and
+# PR-Agent's own list of lockfile, image, font and archive extensions, BAD_EXTENSIONS.DEFAULT
+# below). The translation catalogues stay in, so PR-Agent sees the rows that go with a new string.
+# A pull request with no code file left after that gets no review and no comment.
 #
 # The model is chosen per pull request: a number divisible by 3 runs on OpenAI, every other on
 # Anthropic. That makes two Anthropic reviews for each OpenAI review, needs no stored state, and a
@@ -90,8 +91,7 @@ jobs:
         Report bugs, security problems and incorrect behaviour; do not comment on code the diff
         does not change.
       # Non-code files of this repository: documentation and Markdown, licences, the lockfile,
-      # generated code, build output, assets, recorded test data and translations. `*` matches
-      # across `/` here.
+      # generated code, build output, assets and recorded test data. `*` matches across `/` here.
       IGNORE.GLOB: >-
         ["*.md", "docs/**", "licenses/**", "LICENSE-*", "NOTICE", "ATTRIBUTION.*",
         ".github/ISSUE_TEMPLATE/**", ".github/FUNDING.yml",
@@ -100,7 +100,20 @@ jobs:
         "target/**", "target-*/**", "dist/**", "plan/**",
         "assets/**", "*.png", "*.ico", "*.icns", "*.svg", "*.rtf", "*.ttf", "*.otf",
         "crates/agents/tests/fixtures/**", "crates/agents/schema/**", "*.jsonl",
-        "crates/ui-egui/src/i18n/*.tsv", "*.txt"]
+        "*.txt"]
+      # Every tsv file except the translation catalogues (crates/*/src/i18n/**/*.tsv), which stay
+      # in so PR-Agent can check the rows a pull request adds for its new strings. A glob cannot
+      # leave a folder out, so this is a regex; PR-Agent matches it from the start of the path.
+      IGNORE.REGEX: '["^(?!crates/[^/]+/src/i18n/).*[.]tsv$"]'
+      # PR-Agent 0.50.0's own list of extensions it never reviews (`default` of [bad_extensions] in
+      # pr_agent/settings/language_extensions.toml) without tsv, so the catalogues reach it. This
+      # replaces the whole list: compare it with the new image's list when the image changes.
+      BAD_EXTENSIONS.DEFAULT: >-
+        ["app", "bin", "bmp", "bz2", "class", "csv", "dat", "db", "dll", "dylib", "egg", "eot",
+        "exe", "gif", "gitignore", "glif", "gz", "ico", "jar", "jpeg", "jpg", "lo", "lock", "log",
+        "mp3", "mp4", "nar", "o", "ogg", "otf", "p", "pdf", "png", "pickle", "pkl", "pyc", "pyd",
+        "pyo", "rkt", "so", "ss", "svg", "tar", "tgz", "ttf", "war", "webm", "woff", "woff2", "xz",
+        "zip", "zst", "snap", "lockb"]
     steps:
       # A comment's event does not say where the pull request comes from; the API does.
       - name: Stop for a pull request from a fork
