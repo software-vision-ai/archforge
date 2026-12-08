@@ -537,8 +537,8 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 /// entering, holds one asked at another revision than the project shows, as after an edit, an
 /// agent's change, an Undo or a Redo (399-F), or asked before its store changed since, as an edit
 /// made on another tab and undone there leaves it at the same revision (399-K), either never read,
-/// or holds one no longer held while it was updating, as another tab's or an agent's replaces it;
-/// each updates ([`updating`]).
+/// or holds one no longer held while it was updating, as another tab's replaces it; each updates
+/// ([`updating`]).
 /// One answered and since followed by another at the same revision is still shown as it read, never
 /// asked for again. Another result published selects what was selected before only as its
 /// counterpart in its scene ([`Arranged::counterpart`]); with none, the canvas says the selected

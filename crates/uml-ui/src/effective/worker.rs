@@ -1,15 +1,17 @@
 //! One background worker per open project for its packages' effective results (design, "Effective
 //! result identity, caching and limits": "one resolver worker per open project with one active
-//! job and one replaceable newest pending request"). UML's state holds it, so it is parked with
-//! its project and dropped with it.
+//! job and, for the window and for agents each, one replaceable newest pending request"). UML's
+//! state holds it, so it is parked with its project and dropped with it.
 //!
 //! A request copies the model on the interface thread, refused before the copy past the snapshot
 //! records ([`freeze_within`]), and hands the copy to a job on craft-host's [`JobQueue`], one lane,
-//! whose thread starts with the first request. A newer request for another context cancels the
-//! job that runs and replaces the one that waits, so at most one job runs and one waits; the same
-//! context asked again is the request already pending. A result is published only when it answers
-//! the request still wanted: the same request number, and the same project, inspected revision and
-//! package as that request and as the project shows now. The deadline is measured on the
+//! whose thread starts with the first request. Who asks keeps its requests apart ([`Requester`]):
+//! the window's tabs, which share one, and the agents. A newer request for another context cancels
+//! its own requester's job, running or waiting, and never the other's, so one job runs at a time
+//! and each requester has at most one; the same context asked again by the same requester is its
+//! request already pending. A result is published only when it answers a request still wanted:
+//! the same request number, and the same project, inspected revision and package as that request
+//! and as the project shows now. The deadline is measured on the
 //! interface thread from egui's input time, and while a request is pending a repaint is asked for
 //! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
 //! and the request fails as `DeadlineExceeded`, and asking again is a new request. A job stops
@@ -150,8 +152,24 @@ pub enum Progress<'a> {
     /// Answered: the result as published, shared with those who draw it.
     Ready(&'a Arc<Published>),
     Failed(&'a Failure),
-    /// The worker holds no such request: never made, replaced, or answered and followed by another.
+    /// The worker holds no such request: never made, replaced, or answered and followed by another
+    /// of its requester's.
     Unknown,
+}
+
+/// Who asks the worker: the window's tabs, which share one request among them, or the agents.
+/// Each one's requests are kept apart from the other's: only its own next request replaces its
+/// request pending or answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Requester {
+    /// The tabs showing Effective contents, of which only the active one asks.
+    View,
+    /// The agents, through the control channel's `uml.package.effective.request`.
+    Agent,
+}
+
+impl Requester {
+    pub const ALL: [Requester; 2] = [Requester::View, Requester::Agent];
 }
 
 /// The request still wanted: its number, the key its result is kept by (its context among it), the
@@ -162,6 +180,36 @@ struct Asked {
     at: f64,
     limits: Limits,
     language: &'static str,
+}
+
+/// One requester's requests: the one still wanted, and the last answered, its context, and how.
+#[derive(Default)]
+struct Requests {
+    wanted: Option<Asked>,
+    answered: Option<(u64, ResultContext, Result<Arc<Published>, Failure>)>,
+}
+
+impl Requests {
+    /// Where `request` stands, while these hold it.
+    fn progress(&self, request: u64) -> Option<Progress<'_>> {
+        if self.wanted.as_ref().is_some_and(|a| a.request == request) {
+            return Some(Progress::Pending);
+        }
+        match &self.answered {
+            Some((number, _, Ok(published))) if *number == request => Some(Progress::Ready(published)),
+            Some((number, _, Err(failure))) if *number == request => Some(Progress::Failed(failure)),
+            _ => None,
+        }
+    }
+
+    /// The context of `request`, while these hold it.
+    fn context(&self, request: u64) -> Option<&ResultContext> {
+        match (&self.wanted, &self.answered) {
+            (Some(asked), _) if asked.request == request => Some(&asked.key.context),
+            (_, Some((number, context, _))) if *number == request => Some(context),
+            _ => None,
+        }
+    }
 }
 
 /// The threads a worker's lane runs on, one per run; a thread the system refuses is noted in
@@ -187,11 +235,10 @@ pub struct Worker {
     refused: Arc<AtomicBool>,
     /// None until the first request.
     queue: Option<JobQueue<u64, Answer>>,
-    /// The number of the last request made.
+    /// The number of the last request made, by either requester.
     last: u64,
-    wanted: Option<Asked>,
-    /// The last request answered, its context, and how.
-    answered: Option<(u64, ResultContext, Result<Arc<Published>, Failure>)>,
+    /// Each requester's requests, by [`Requester`] in its order.
+    requests: [Requests; 2],
     /// The results published for the project.
     cache: Cache,
     /// What the model the project showed breaks as stored, by what it showed, as last checked
@@ -208,10 +255,11 @@ impl Default for Worker {
 }
 
 impl fmt::Debug for Worker {
-    /// The request pending and the last answered, by number.
+    /// Each requester's request pending and last answered, by number.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let pending = self.wanted.as_ref().map(|a| a.request);
-        f.debug_struct("Worker").field("pending", &pending).field("answered", &self.answered.as_ref().map(|(n, ..)| *n)).finish()
+        let numbers = |r: &Requests| (r.wanted.as_ref().map(|a| a.request), r.answered.as_ref().map(|(n, ..)| *n));
+        let [view, agent] = self.requests.each_ref().map(numbers);
+        f.debug_struct("Worker").field("view", &view).field("agent", &agent).finish()
     }
 }
 
@@ -231,28 +279,28 @@ impl Worker {
             refused,
             queue: None,
             last: 0,
-            wanted: None,
-            answered: None,
+            requests: Default::default(),
             cache: Cache::default(),
             stored: None,
         }
     }
 
-    /// Asks for the result of `context`, the model copied from `store` within `limits`, at egui's
-    /// input time; gives the request's number. The same context in the same language under the same
-    /// limits while it is pending gives the request pending. Any other request pending is dropped,
-    /// its job cancelled. A result the cache holds in this thread's language, built under the same
-    /// limits, answers the request at once and starts no job
-    /// ([`Cache::observe`] first drops the working results of another working state). A model past
-    /// the snapshot records, or a thread refused, fails the request at once.
-    pub fn request(&mut self, egui: &egui::Context, context: ResultContext, store: &Store, limits: Limits) -> u64 {
+    /// Asks for the result of `context` for `by`, the model copied from `store` within `limits`, at
+    /// egui's input time; gives the request's number. The same context in the same language under
+    /// the same limits while `by`'s request for it is pending gives that request. Any other request
+    /// of `by`'s pending is dropped, its job cancelled; the other requester's goes on. A result the
+    /// cache holds in this thread's language, built under the same limits, answers the request at
+    /// once and starts no job ([`Cache::observe`] first drops the working results of another working
+    /// state). A model past the snapshot records, or a thread refused, fails the request at once.
+    pub fn request(&mut self, egui: &egui::Context, by: Requester, context: ResultContext, store: &Store, limits: Limits) -> u64 {
         // Read first, before the model is copied, as the deadline's input time was.
         let asked = super::clock::started();
         let language = i18n::language();
-        if let Some(asked) = self.wanted.as_ref().filter(|a| a.key.context == context && a.language == language && a.limits == limits) {
+        let wanted = self.requests[by as usize].wanted.as_ref();
+        if let Some(asked) = wanted.filter(|a| a.key.context == context && a.language == language && a.limits == limits) {
             return asked.request;
         }
-        self.call_off();
+        self.call_off(by);
         self.last = self.last.saturating_add(1);
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
@@ -261,13 +309,13 @@ impl Worker {
         // then, not the model's. Its records stay kept for the pages of the request it answered.
         let reused = |kept: &Published| kept.language == language && kept.limits == limits && !kept.out_of_time();
         if let Some(kept) = self.cache.get(&key).filter(|kept| reused(kept)) {
-            self.answered = Some((request, context, Ok(kept)));
+            self.requests[by as usize].answered = Some((request, context, Ok(kept)));
             return request;
         }
         let frozen = match freeze_within(store, &limits) {
             Ok(frozen) => frozen,
             Err(limit) => {
-                self.answered = Some((request, context, Err(Failure::Limit(limit))));
+                self.requests[by as usize].answered = Some((request, context, Err(Failure::Limit(limit))));
                 return request;
             }
         };
@@ -280,9 +328,9 @@ impl Worker {
         let resolve = Arc::clone(&self.resolve);
         let job = Job { context, request, frozen, limits, language, asked };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
-        self.wanted = Some(Asked { request, key, at: egui.input(|i| i.time), limits, language });
+        self.requests[by as usize].wanted = Some(Asked { request, key, at: egui.input(|i| i.time), limits, language });
         if self.refused.swap(false, Ordering::Relaxed) {
-            self.fail(Failure::Unavailable("no thread could start".into()));
+            self.fail(by, Failure::Unavailable("no thread could start".into()));
         }
         request
     }
@@ -299,99 +347,84 @@ impl Worker {
         self.stored.as_ref().and_then(|(_, found)| found.clone())
     }
 
-    /// Fails a request for `context` at once as `failure`, with no copy and no job, as the project
-    /// cannot be asked for it as it is (a model invalid as stored); gives the request's number. The
-    /// request pending is dropped, its job cancelled, as any other request drops it.
-    pub fn refuse(&mut self, context: ResultContext, failure: Failure) -> u64 {
-        self.call_off();
+    /// Fails a request of `by`'s for `context` at once as `failure`, with no copy and no job, as the
+    /// project cannot be asked for it as it is (a model invalid as stored); gives the request's
+    /// number. `by`'s request pending is dropped, its job cancelled, as any other request of `by`'s
+    /// drops it.
+    pub fn refuse(&mut self, by: Requester, context: ResultContext, failure: Failure) -> u64 {
+        self.call_off(by);
         self.last = self.last.saturating_add(1);
-        self.answered = Some((self.last, context, Err(failure)));
+        self.requests[by as usize].answered = Some((self.last, context, Err(failure)));
         self.last
     }
 
     /// Cancels `request` while it is pending: its job's cancel flag is set and it fails as
     /// cancelled. False, changing nothing, for a request not pending.
     pub fn cancel(&mut self, request: u64) -> bool {
-        if self.wanted.as_ref().is_none_or(|a| a.request != request) {
+        let Some(by) = Requester::ALL.into_iter().find(|by| self.pending(*by).is_some_and(|(n, _)| n == request)) else {
             return false;
-        }
-        self.fail(Failure::Cancelled);
+        };
+        self.fail(by, Failure::Cancelled);
         true
     }
 
-    /// Takes what the jobs have finished and publishes the answer of the request still wanted, a
-    /// result into the cache too, while the project shows `project` at `inspected`; checks the
-    /// deadline at egui's input time, and asks for a repaint by then while the request is still
+    /// Takes what the jobs have finished and publishes the answer of each request still wanted, a
+    /// result into the cache too, while the project shows `project` at `inspected`; checks each
+    /// one's deadline at egui's input time, and asks for a repaint by then while it is still
     /// pending. Called each frame the worker's answers are read in.
     pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
-        let Some(asked) = &self.wanted else {
-            self.drain();
-            return;
-        };
-        if asked.key.context.project != project || asked.key.context.inspected != *inspected {
-            self.fail(Failure::Expired);
-            return;
-        }
-        if self.refused.swap(false, Ordering::Relaxed) {
-            self.fail(Failure::Unavailable("no thread could start".into()));
-            return;
+        let refused = self.refused.swap(false, Ordering::Relaxed);
+        for by in Requester::ALL {
+            let Some((_, context)) = self.pending(by) else { continue };
+            if context.project != project || context.inspected != *inspected {
+                self.fail(by, Failure::Expired);
+            } else if refused {
+                self.fail(by, Failure::Unavailable("no thread could start".into()));
+            }
         }
         // Read before the answers: a job's answer is filed as it leaves the queue, so a job gone
         // here has filed whatever it answered.
-        let running = self.queue.as_ref().is_some_and(|q| q.contains(&asked.request));
-        let (request, key, at, limits, language) = (asked.request, asked.key.clone(), asked.at, asked.limits, asked.language);
-        let deadline = limits.deadline;
+        let running = Requester::ALL.map(|by| self.pending(by).is_some_and(|(n, _)| self.queue.as_ref().is_some_and(|q| q.contains(&n))));
         for (number, answer) in self.drain() {
-            let same = answer.as_ref().map_or(true, |resolved| resolved.result.header.context == key.context);
-            if number == request && same {
-                let answer = answer.map(|resolved| Arc::new(Published::new(resolved, language, limits)));
-                if let Ok(published) = &answer {
-                    self.cache.put(key.clone(), Arc::clone(published));
-                }
-                self.wanted = None;
-                self.answered = Some((number, key.context.clone(), answer));
+            let Some(held) = self.requests.iter_mut().find(|r| r.wanted.as_ref().is_some_and(|a| a.request == number)) else { continue };
+            let Some(asked) = held.wanted.take_if(|asked| answer.as_ref().map_or(true, |r| r.result.header.context == asked.key.context)) else {
+                continue;
+            };
+            let answer = answer.map(|resolved| Arc::new(Published::new(resolved, asked.language, asked.limits)));
+            if let Ok(published) = &answer {
+                self.cache.put(asked.key.clone(), Arc::clone(published));
+            }
+            held.answered = Some((number, asked.key.context, answer));
+        }
+        let now = egui.input(|i| i.time);
+        for (by, running) in Requester::ALL.into_iter().zip(running) {
+            let Some(asked) = &self.requests[by as usize].wanted else { continue };
+            let deadline = asked.limits.deadline;
+            let left = deadline.as_secs_f64() - (now - asked.at);
+            if !running {
+                self.fail(by, Failure::Unavailable("the job ended without an answer for its request".into()));
+            } else if left <= 0.0 {
+                self.fail(by, Failure::DeadlineExceeded);
+            } else {
+                egui.request_repaint_after(Duration::try_from_secs_f64(left).unwrap_or(deadline));
             }
         }
-        if self.wanted.is_none() {
-            return;
-        }
-        if !running {
-            self.fail(Failure::Unavailable("the job ended without an answer for its request".into()));
-            return;
-        }
-        let left = deadline.as_secs_f64() - (egui.input(|i| i.time) - at);
-        if left <= 0.0 {
-            self.fail(Failure::DeadlineExceeded);
-            return;
-        }
-        egui.request_repaint_after(Duration::try_from_secs_f64(left).unwrap_or(deadline));
     }
 
     /// Where `request` stands.
     pub fn progress(&self, request: u64) -> Progress<'_> {
-        if self.wanted.as_ref().is_some_and(|a| a.request == request) {
-            return Progress::Pending;
-        }
-        match &self.answered {
-            Some((number, _, Ok(published))) if *number == request => Progress::Ready(published),
-            Some((number, _, Err(failure))) if *number == request => Progress::Failed(failure),
-            _ => Progress::Unknown,
-        }
+        self.requests.iter().find_map(|r| r.progress(request)).unwrap_or(Progress::Unknown)
     }
 
-    /// The context of `request` while the worker holds it, pending or the last answered; none for
-    /// a request it does not hold ([`Progress::Unknown`]).
+    /// The context of `request` while the worker holds it, pending or the last answered of its
+    /// requester's; none for a request it does not hold ([`Progress::Unknown`]).
     pub fn context(&self, request: u64) -> Option<&ResultContext> {
-        match (&self.wanted, &self.answered) {
-            (Some(asked), _) if asked.request == request => Some(&asked.key.context),
-            (_, Some((number, context, _))) if *number == request => Some(context),
-            _ => None,
-        }
+        self.requests.iter().find_map(|r| r.context(request))
     }
 
-    /// The request pending, by its number and context.
-    pub fn pending(&self) -> Option<(u64, &ResultContext)> {
-        self.wanted.as_ref().map(|a| (a.request, &a.key.context))
+    /// The request of `by`'s pending, by its number and context.
+    pub fn pending(&self, by: Requester) -> Option<(u64, &ResultContext)> {
+        self.requests[by as usize].wanted.as_ref().map(|a| (a.request, &a.key.context))
     }
 
     /// The results published for the project.
@@ -408,18 +441,22 @@ impl Worker {
         self.cache.get(&Key::new(context.clone(), store))
     }
 
-    /// The project is parked: the request pending fails as cancelled, its job called off, and the
+    /// The project is parked: each request pending fails as cancelled, its job called off, and the
     /// cache stays (breakdown decision: "Parking a project cancels its pending job and keeps its
     /// cache").
     pub fn park(&mut self) {
-        self.fail(Failure::Cancelled);
+        for by in Requester::ALL {
+            self.fail(by, Failure::Cancelled);
+        }
     }
 
-    /// A new session generation of the project: the request pending is called off, and every
+    /// A new session generation of the project: each request pending is called off, and every
     /// request answered, result kept and check of the model as stored is dropped.
     pub fn clear(&mut self) {
-        self.call_off();
-        self.answered = None;
+        for by in Requester::ALL {
+            self.call_off(by);
+            self.requests[by as usize].answered = None;
+        }
         self.cache.clear();
         self.stored = None;
     }
@@ -435,19 +472,20 @@ impl Worker {
         std::iter::from_fn(|| queue.try_recv()).map(|f| (f.key, f.result)).collect()
     }
 
-    /// Cancels the job that runs and drops the one waiting; nothing is pending after.
-    fn call_off(&mut self) {
+    /// Cancels the job of `by`'s request pending, running or waiting, and gives that request;
+    /// nothing of `by`'s is pending after, and the other requester's job goes on.
+    fn call_off(&mut self, by: Requester) -> Option<Asked> {
+        let asked = self.requests[by as usize].wanted.take()?;
         if let Some(queue) = &self.queue {
-            queue.reprioritize(|_, _| None);
+            queue.reprioritize(|request, priority| (*request != asked.request).then_some(priority));
         }
-        self.wanted = None;
+        Some(asked)
     }
 
-    /// Fails the request pending as `failure`, its job called off.
-    fn fail(&mut self, failure: Failure) {
-        if let Some(asked) = self.wanted.take() {
-            self.answered = Some((asked.request, asked.key.context, Err(failure)));
+    /// Fails `by`'s request pending as `failure`, its job called off.
+    fn fail(&mut self, by: Requester, failure: Failure) {
+        if let Some(asked) = self.call_off(by) {
+            self.requests[by as usize].answered = Some((asked.request, asked.key.context, Err(failure)));
         }
-        self.call_off();
     }
 }

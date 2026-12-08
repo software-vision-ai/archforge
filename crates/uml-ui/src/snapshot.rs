@@ -130,7 +130,7 @@ pub mod uml_nav_route {
 /// them, and what a job answers.
 pub mod effective {
     pub use crate::effective::cache::Resolved;
-    pub use crate::effective::worker::{Failure, Progress, Worker, resolve_frozen};
+    pub use crate::effective::worker::{Failure, Progress, Requester, Worker, resolve_frozen};
 }
 
 /// The icons only UML draws that the classifier tool's faces and the Models tree show.
