@@ -46,8 +46,9 @@
 //! typed in place stays open through the toggle's press, with its text and its keyboard, and is
 //! never applied by it. Entering sets the authored pan, zoom and selection aside and asks for the
 //! context's contents. The first entry fits the first scene published into the canvas under the
-//! band, as View ▸ Whole diagram does while they show; a later entry shows the effective pan and
-//! zoom last left. The authored diagram's geometry never moves this view: a node the search brings
+//! band, as View ▸ Whole diagram does while they show, its rows wrapped to the canvas's width and
+//! never smaller than its cards read at 100 %, what does not fit then a pan away (AR-893); a later
+//! entry shows the effective pan and zoom last left. The authored diagram's geometry never moves this view: a node the search brings
 //! to the centre leaves it as it is. Leaving puts the authored pan and zoom back, with what of the
 //! selection the model still has. Only the active tab asks, and a tab that leaves or closes, is put
 //! in place of another or goes with its diagram cancels its request only when no other tab shows
@@ -83,6 +84,12 @@ const EDGE: Vec2 = vec2(16.0, 14.0);
 /// under the band; and its widest.
 const SAID_AT: Vec2 = vec2(68.0, 56.0);
 const SAID_MAX: f32 = 560.0;
+/// The least zoom a scene is fitted at, its cards' words as large as an authored card's (AR-893).
+const READABLE: f32 = 1.0;
+/// How far apart a scene wrapped to the canvas's width sets its blocks, along a row and from one row
+/// to the next, where what each card's result comes from is written: as far as the arrangement sets
+/// apart the cards of a row.
+const FLOW_GAP: f64 = 80.0;
 /// How strongly the last scene is drawn while a newer request updates, so it never reads as current.
 const STALE: f32 = 0.4;
 /// Try again's id.
@@ -156,7 +163,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
         _ => (None, Fit::Kept, false),
     };
-    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (scene.cards(), scene.lines()));
+    let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (flowed(scene.as_ref(), r), scene.lines()));
     if let Some((cards, lines)) = &drawn {
         let mut paint = ui.painter().with_clip_rect(r);
         if updating {
@@ -175,7 +182,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
         pick(shell, ui, r, clicked, &view, (cards, lines), tab);
     }
     if let (Some(scene), Fit::Next) = (scene, fit) {
-        fit_scene(shell, tab, r.size(), below, scene.as_ref(), updating);
+        fit_scene(shell, tab, r, below, scene.as_ref(), updating);
         ui.ctx().request_repaint();
     }
     if outcome(shell, ui, p, r, tab, below) {
@@ -614,26 +621,88 @@ fn hold(reading: &Standing, held: &mut Option<Key>) {
     }
 }
 
-/// Fits the view of `tab`, a canvas `size` large, to show the whole of `scene` between the `below`
-/// the band takes at its top and the toolbar at its foot, as a diagram's first opening fits it, no
-/// further out than the least zoom: the first scene published to the tab since it first entered
-/// Effective contents, or since View ▸ Whole diagram asked for a fit. A scene `updating`, the last
-/// one drawn while a newer request updates, leaves the fit to be taken again by the next one
-/// published, unless the view moves first ([`Fit::Stale`]).
-fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn Arranged, updating: bool) {
+/// Fits the view of `tab`, on the canvas `r`, to show `scene` as the canvas shows it ([`flowed`])
+/// between the `below` the band takes at its top and the toolbar at its foot, as a diagram's first
+/// opening fits it, but no further out than [`READABLE`]: the first scene published to the tab
+/// since it first entered Effective contents, or since View ▸ Whole diagram asked for a fit. What
+/// does not fit at that zoom shows from its top and its left, under the band's margins, and the
+/// rest is a pan away. A scene `updating`, the last one drawn while a newer request updates, leaves
+/// the fit to be taken again by the next one published, unless the view moves first
+/// ([`Fit::Stale`]).
+fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &dyn Arranged, updating: bool) {
     // Each card with its tab and where its result comes from, written over it.
     let above = crate::canvas::ORIGIN_ABOVE;
-    let drawn = scene.cards().iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
+    let drawn = flowed(scene, r).iter().map(crate::canvas::result_drawn).collect::<Vec<_>>();
     let bounds = drawn.iter().map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32 - above), vec2(b.width as f32, b.height as f32 + above)));
     let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
-    let below = below.clamp(0.0, size.y);
-    let room = vec2(size.x, (size.y - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
-    crate::canvas::fit(&mut shell.canvas, room, bounds, crate::canvas::ZOOM_RANGE.0);
+    let below = below.clamp(0.0, r.height());
+    let room = vec2(r.width(), (r.height() - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
+    crate::canvas::fit(&mut shell.canvas, room, bounds, READABLE);
+    if let Some(b) = bounds {
+        let (z, pan) = (shell.canvas.zoom, &mut shell.canvas.pan);
+        if b.width() * z > room.x {
+            pan.x = EDGE.x - b.min.x * z;
+        }
+        if b.height() * z > room.y {
+            pan.y = EDGE.y - b.min.y * z;
+        }
+    }
     shell.canvas.pan.y += below;
     let (pan, zoom) = (shell.canvas.pan, shell.canvas.zoom);
     if let Some(EffectiveView { showing: Showing::Effective { fit, .. }, .. }) = shell.canvas.effective.get_mut(&tab) {
         *fit = if updating { Fit::Stale { pan, zoom } } else { Fit::Kept };
     }
+}
+
+/// The cards of `scene` as the canvas `r` shows them (AR-893): the notation's arrangement wrapped
+/// into rows as wide as the canvas between the band's margins at [`READABLE`]. The cards the
+/// scene's lines join make one block, and a card no line joins one of its own; each block keeps its
+/// arrangement and moves whole. The blocks, in the arrangement's order, by where each starts, top
+/// to bottom and then left to right, fill each row from the left [`FLOW_GAP`] apart, a block wider
+/// than a row on one of its own, and each row starts [`FLOW_GAP`] under the tallest block of the
+/// row before. The scene's top left stays where it is, and one row of cards no line joins, as the
+/// arrangement sets them, stays as it is.
+pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>> {
+    let mut cards = scene.cards();
+    let row = f64::from((r.width() - 2.0 * EDGE.x) / READABLE);
+    let left = cards.iter().map(|c| c.place.x).fold(f64::INFINITY, f64::min);
+    // Each card's block, by the card that stands for it, its lines' ends joined.
+    let mut joined: Vec<usize> = (0..cards.len()).collect();
+    let root = |joined: &mut [usize], mut i: usize| {
+        while joined[i] != i {
+            joined[i] = joined[joined[i]];
+            i = joined[i];
+        }
+        i
+    };
+    for l in scene.lines().iter().filter(|l| l.ends.iter().all(|&e| e < cards.len())) {
+        let (a, b) = (root(&mut joined, l.ends[0]), root(&mut joined, l.ends[1]));
+        joined[a] = b;
+    }
+    let mut blocks: std::collections::BTreeMap<usize, (archforge_diagram::Rect, Vec<usize>)> = Default::default();
+    for (i, c) in cards.iter().enumerate() {
+        let (at, members) = blocks.entry(root(&mut joined, i)).or_insert((c.place, Vec::new()));
+        let (x, y) = (at.x.min(c.place.x), at.y.min(c.place.y));
+        let (far, foot) = ((at.x + at.width).max(c.place.x + c.place.width), (at.y + at.height).max(c.place.y + c.place.height));
+        *at = archforge_diagram::Rect::new(x, y, far - x, foot - y);
+        members.push(i);
+    }
+    let mut blocks: Vec<_> = blocks.into_values().collect();
+    blocks.sort_by(|(a, _), (b, _)| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let top = blocks.first().map_or(0.0, |(at, _)| at.y);
+    let (mut x, mut y, mut tallest) = (left, top, 0.0_f64);
+    for (at, members) in blocks {
+        if x > left && x + at.width > left + row {
+            (x, y, tallest) = (left, y + tallest + FLOW_GAP, 0.0);
+        }
+        for i in members {
+            cards[i].place.x += x - at.x;
+            cards[i].place.y += y - at.y;
+        }
+        x += at.width + FLOW_GAP;
+        tallest = tallest.max(at.height);
+    }
+    cards
 }
 
 /// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in view under the band
@@ -643,7 +712,7 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, top: 
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let tops = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c)).top()).fold(f32::INFINITY, f32::min);
+    let tops = flowed(scene.as_ref(), r).iter().map(|c| view.rect(&crate::canvas::result_drawn(c)).top()).fold(f32::INFINITY, f32::min);
     let highest = tops - crate::canvas::ORIGIN_ABOVE * view.zoom;
     if (r.top() + below..top).contains(&highest) {
         shell.canvas.pan.y += top - highest;

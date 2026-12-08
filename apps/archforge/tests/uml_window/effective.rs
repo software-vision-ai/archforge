@@ -654,7 +654,7 @@ fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
                 assert!(r.top() > at.bottom() && (r.left() - at.left()).abs() < 40.0, "{theme:?}: {row} on {name}'s card");
                 assert!(r.bottom() < foot, "{theme:?}: {row} above the toolbar");
             }
-            drawn = drawn.union(at);
+            drawn = drawn.union(card_on_screen(&h, name));
         }
         let middle = (canvas.center().x - drawn.center().x).abs();
         assert!(middle < 60.0, "{theme:?}: the cards centred across the canvas, {middle} off");
@@ -1346,6 +1346,12 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     (cards[at].key.clone(), at)
 }
 
+/// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
+/// the canvas (AR-893).
+fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+    archforge_ui_egui::testing::effective_cards(scene.as_ref(), rect_of(h, "workspace.canvas"))
+}
+
 /// How the canvas maps the scene's diagram units to the screen.
 fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
     archforge_shell_api::canvas::View { origin: rect_of(h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom }
@@ -1354,7 +1360,7 @@ fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
 /// The scene's card named `name` on the screen.
 fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
     let (scene, _) = scene(h);
-    let place = scene.cards().into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
+    let place = cards_shown(h, &scene).into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
     screen(h).rect(&place)
 }
 
@@ -1362,7 +1368,7 @@ fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
 /// target, routed straight between its cards' borders.
 fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
     let (scene, _) = scene(h);
-    let (cards, lines) = (scene.cards(), scene.lines());
+    let (cards, lines) = (cards_shown(h, &scene), scene.lines());
     assert_eq!(lines.len(), 1, "one line in the scene");
     let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
     let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
@@ -1719,7 +1725,7 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
         toggle(&mut h);
         fitted(&mut h);
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (invoice, line) = (card_key(&h, "Invoice").0, lines[0].key.clone());
         assert_eq!(cards[lines[0].ends[0]].key, invoice, "{theme:?}: the line starts at Invoice");
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
@@ -1915,7 +1921,7 @@ fn a_click_picks_over_the_result_in_focus() {
         focused_and_selected(&h, &results, at_line, &format!("{theme:?}: the line in focus"));
         assert_eq!(selected(&h), Some(line), "{theme:?}: the line");
         let (scene_now, _) = scene(&h);
-        let (cards, lines) = (scene_now.cards(), scene_now.lines());
+        let (cards, lines) = (cards_shown(&h, &scene_now), scene_now.lines());
         let (from, to) = (&cards[lines[0].ends[0]].place, &cards[lines[0].ends[1]].place);
         let route = archforge_diagram::route(archforge_diagram::Way::Straight, from, to, (0.5, 0.5), &[], &[]);
         let (end, next) = (route[0], route[1]);
@@ -2937,8 +2943,10 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         inspecting(&mut h);
         pick_card(&mut h, "Order");
         // The scene moved up to just under the band, where the offer will show.
+        let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
+        let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
         let (pan, zoom) = view(&h);
-        set_view(&mut h, (pan - egui::vec2(0.0, 190.0), zoom));
+        set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoom));
         let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
         open_source(&mut h, order);
         h.run();
@@ -3507,7 +3515,7 @@ fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
                 assert_eq!(view(&h), left, "{theme:?}: the view moved after the fit stays");
             } else {
                 assert_ne!(view(&h), stale, "{theme:?}: fitted again to the result published");
-                boxed(&texts, "Parcel");
+                boxed(&texts, "Address");
                 let now = view(&h);
                 archforge_ui_egui::actions::run(h.state_mut(), "view.whole");
                 fitted(&mut h);
