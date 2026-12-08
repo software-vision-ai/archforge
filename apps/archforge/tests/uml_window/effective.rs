@@ -2812,6 +2812,18 @@ fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
     }
 }
 
+/// Where the chooser stands: its parts, with its card's margin.
+fn chooser_at(h: &Harness<'static, Shell>) -> egui::Rect {
+    let parts: Vec<egui::Rect> = ids(h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(h, i)).collect();
+    parts.iter().fold(parts[0], |all, r| all.union(*r)).expand(8.0)
+}
+
+/// Pans the scene so the card of the result named `name` stands at the middle of `at`.
+fn card_to(h: &mut Harness<'static, Shell>, name: &str, at: egui::Rect) {
+    let view = (h.state().canvas.pan + (at.center() - card_on_screen(h, name).center()), h.state().canvas.zoom);
+    set_view(h, view);
+}
+
 /// 399-I, in light and dark, at 1440 × 900 (FigCraft E12 126712, 127165): the chooser covers
 /// neither the result selected nor the words over its card saying where it comes from. Order's
 /// card, panned to where the chooser opened, moves left clear of it as it opens again.
@@ -2820,17 +2832,11 @@ fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
 fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_path() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, [(details, _), (integration, _)], order) = several_show(theme);
-        // Where the chooser stands: its parts, with the card's margin.
-        let chooser_at = |h: &Harness<'static, Shell>| {
-            let parts: Vec<egui::Rect> = ids(h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(h, i)).collect();
-            parts.iter().fold(parts[0], |all, r| all.union(*r)).expand(8.0)
-        };
         open_source(&mut h, order);
         h.run();
         let opens = chooser_at(&h);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        let view = (h.state().canvas.pan + (opens.center() - card_on_screen(&h, "Order").center()), h.state().canvas.zoom);
-        set_view(&mut h, view);
+        card_to(&mut h, "Order", opens);
         let under = card_on_screen(&h, "Order");
         open_source(&mut h, order);
         h.run();
@@ -2851,6 +2857,44 @@ fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_pat
             assert!((name.left() - row.left() - 10.0).abs() < 1.0, "{theme:?}: {name:?} at {row:?}'s left");
             assert!((row.right() - 10.0 - path.right()).abs() < 1.0, "{theme:?}: {path:?} at {row:?}'s right");
         }
+    }
+}
+
+/// 399-I, in light and dark (FigCraft E12): the chooser makes room each time it opens, however it
+/// last closed. Opened on Order's merged source, Shared details is picked, which opens it in a tab
+/// of its own; Return goes back to Sales's tab and Shared details' tab is closed. With Order panned
+/// to where the chooser stood, the chooser opens again and Order's card and its origin move clear of
+/// it again.
+#[test]
+fn the_chooser_makes_room_each_time_it_opens_however_it_last_closed() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, [(details, _), _], order) = several_show(theme);
+        open_source(&mut h, order);
+        h.run();
+        let opens = chooser_at(&h);
+        for (at, what) in [(choice_row(details), "Shared details picked"), (RETURN.to_string(), "back on Sales")] {
+            let at = rect_of(&h, &at).center();
+            click(&mut h, at);
+            h.run();
+            assert!(!choosing(&h), "{theme:?}: {what}");
+        }
+        let at = rect_of(&h, &format!("workspace.tabs.{details}.close")).center();
+        click(&mut h, at);
+        h.run();
+        let s = h.state();
+        assert_eq!((s.canvas.active, s.canvas.tabs.contains(&details)), (Some(sales_d), false), "{theme:?}: Shared details closed");
+        card_to(&mut h, "Order", opens);
+        let under = card_on_screen(&h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Order");
+        let (_, origin) = text_boxes(&h)
+            .into_iter()
+            .find(|(t, r)| t == "Local + Merged" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Order's origin over its card at {card:?}"));
+        assert!(!chooser.intersects(card) && !chooser.intersects(origin), "{theme:?}: {card:?} and {origin:?} clear of {chooser:?}");
     }
 }
 

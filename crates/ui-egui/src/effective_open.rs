@@ -98,7 +98,7 @@ fn go(shell: &mut Shell, tab: Uuid, source: Uuid, to: Destination) {
             show_on(shell, d, source);
             shell.canvas.returns.insert(d, tab);
         }
-        Destination::Choose(diagrams) => shell.canvas.source_choice = Some(Choice { tab, source, diagrams, dropped: false }),
+        Destination::Choose(diagrams) => shell.canvas.source_choice = Some(Choice { tab, source, diagrams, dropped: false, room: false }),
         Destination::Reveal { leave: false } => {
             reveal(shell, source, Some(tr("No diagram shows this source, so it is shown in Models and Properties.")))
         }
@@ -121,8 +121,8 @@ fn go(shell: &mut Shell, tab: Uuid, source: Uuid, to: Destination) {
 /// Effective contents, and closes it otherwise: titled for the source as the model has it now, its
 /// name and the path of what holds it; each diagram that shows the source a row of the shared menu,
 /// by its name and, at the row's end, the path of what it is of, marked Already open where it has a
-/// tab, and, with no such row, the sentence that no suitable diagram is already open. When it first
-/// shows for a source, the scene's selected card it would cover moves out from under it
+/// tab, and, with no such row, the sentence that no suitable diagram is already open. Each time it
+/// opens, as it first shows, the scene's selected card it would cover moves out from under it
 /// ([`crate::effective_view::clear_of`], FigCraft E12). The rows are read anew each
 /// frame ([`offered`]), so a
 /// pick is checked against the diagrams that show the source as it is made, and goes where
@@ -188,12 +188,13 @@ pub(crate) fn chooser(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, be
     });
     let at = pos2(bounds.right(), r.top() + below.max(0.0) + 12.0);
     let (headed, card) = shell.cx(|cx| menu_headed_cx(cx, ui, p, bounds, at, CHOOSER, &head, &items, &keys, &details));
-    // The scene's selected card it would cover moves out from under it the first frame it shows for
-    // this source; the next frame draws it there.
-    let made = egui::Id::unique("workspace.canvas.effective.chooser.room");
-    if ui.ctx().data(|d| d.get_temp::<Option<(Uuid, Uuid)>>(made)).flatten() != Some((choice.tab, choice.source)) {
-        ui.ctx().data_mut(|d| d.insert_temp(made, Some((choice.tab, choice.source))));
+    // The scene's selected card it would cover moves out from under it the first frame this choice
+    // shows, however the last one closed; the next frame draws it there.
+    if !choice.room {
         crate::effective_view::clear_of(shell, choice.tab, r, card);
+        if let Some(open) = shell.canvas.source_choice.as_mut() {
+            open.room = true;
+        }
         ui.ctx().request_repaint();
     }
     // The arrows are the chooser's: the keyboard's focus stays where it was.
@@ -208,7 +209,6 @@ pub(crate) fn chooser(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, be
         }
         Headed::Closed { outside } => {
             shell.canvas.source_choice = None;
-            ui.ctx().data_mut(|d| d.insert_temp::<Option<(Uuid, Uuid)>>(made, None));
             // The press that closed it only closes it, and Escape goes no further.
             shell.canvas.dismissing |= outside;
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
