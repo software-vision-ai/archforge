@@ -2969,6 +2969,53 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     }
 }
 
+/// AR-892, in light and dark, at 1440 × 900 and at 1024 × 768: a scene fitted as tall as the canvas
+/// lets it, Sales's Order holding thirty more attributes, moves down from under the Leave offer
+/// and shrinks as far as it must to stay above the toolbar. Every card stays in view, and no card
+/// or what it says lies under the offer or reaches the toolbar.
+#[test]
+fn a_scene_moved_from_under_the_leave_offer_stays_above_the_toolbar() {
+    for (size, folded) in [(egui::vec2(1440.0, 900.0), false), (egui::vec2(1024.0, 768.0), true)] {
+        for theme in [ThemeKind::Light, ThemeKind::Dark] {
+            let (mut h, _) = whole_package(theme);
+            let order = class_in(&h, "Sales", "Order");
+            for i in 1..=30 {
+                made(&mut h, "uml.attribute.add", json!({ "class": order.to_string(), "name": format!("line{i}"), "type": "String" }));
+            }
+            h.run();
+            sized(&mut h, size, folded);
+            inspecting(&mut h);
+            let zoom = view(&h).1;
+            pick_card(&mut h, "Order");
+            open_source(&mut h, order);
+            h.run();
+            assert_eq!(kind_of(&h, LEAVE), "button", "{size:?} {theme:?}: Leave Effective contents offered");
+            let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
+            let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
+            for card in scene(&h).0.cards() {
+                let at = card_on_screen(&h, &card.card.name);
+                assert!(canvas.contains_rect(at), "{size:?} {theme:?}: {} in view: {at:?} {canvas:?}", card.card.name);
+                assert!(!at.intersects(offer), "{size:?} {theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
+                assert!(at.bottom() < toolbar.top(), "{size:?} {theme:?}: {} reaches the toolbar: {at:?} {toolbar:?}", card.card.name);
+            }
+            let under: Vec<_> = text_boxes(&h)
+                .into_iter()
+                .filter(|(_, r)| canvas.contains_rect(*r) && !offer.contains_rect(*r) && (r.intersects(offer) || r.bottom() > toolbar.top()))
+                .collect();
+            assert!(under.is_empty(), "{size:?} {theme:?}: nothing of the scene under the offer or the toolbar: {under:?}");
+            assert!(view(&h).1 < zoom, "{size:?} {theme:?}: moving alone would not fit, so the scene shrinks");
+        }
+    }
+}
+
+/// The canvas toolbar's pill as painted in `theme`: the smallest rectangle on the theme's surface
+/// around its Select tool that is wider than a few tools.
+fn toolbar(h: &Harness<'static, Shell>, theme: ThemeKind) -> egui::Rect {
+    let (select, surface) = (rect_of(h, "workspace.tools.select"), archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).surface.into());
+    let pills = rect_shapes(h).into_iter().filter(|(r, fill, _)| *fill == surface && r.contains_rect(select) && r.width() > 4.0 * select.width());
+    pills.map(|(r, _, _)| r).min_by(|a, b| a.area().total_cmp(&b.area())).expect("the toolbar painted")
+}
+
 /// 399-H with 399-F: a source removed since the result was read goes nowhere and selects nothing:
 /// the result updates first. Shared's Order, on Shared's diagram, is removed while Sales's tab shows
 /// the result that lists it; the tab asks for the result again in the next frame, before Properties
