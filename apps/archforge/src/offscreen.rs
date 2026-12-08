@@ -174,6 +174,10 @@ screens! {
     /// FigCraft E13 (399-M): the chooser's screen after Shared details is picked: Shared details
     /// in a tab of its own, Order selected, Return to Effective contents offered.
     "workspace-effective-source-chosen" => WorkspaceEffectiveSourceChosen,
+    /// FigCraft E13b (399-M): the chooser's screen after Integration detail is picked: Integration
+    /// detail, the model root's, in a tab of its own, Order selected, Return to Effective contents
+    /// offered.
+    "workspace-effective-source-chosen-integration" => WorkspaceEffectiveSourceChosenIntegration,
     /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
     /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
@@ -606,6 +610,7 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
         Screen::WorkspaceEffectiveSourceChosen,
+        Screen::WorkspaceEffectiveSourceChosenIntegration,
         Screen::WorkspaceEffectiveWhole,
         Screen::WorkspaceEffectiveRefreshing,
         Screen::WorkspaceEffectiveReturned,
@@ -620,11 +625,14 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if matches!(screen, Screen::WorkspaceEffectiveEmpty | Screen::WorkspaceEffectiveLimit | Screen::WorkspaceEffectiveFailed) {
         effective_answered(&mut harness)?;
     }
-    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
+    if matches!(screen, Screen::WorkspaceEffectiveSourceOpened | Screen::WorkspaceEffectiveSourceChoose) || CHOSEN.contains(&screen) {
         source_opened(&mut harness, "Shared")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceChosen {
         source_chosen(&mut harness, "Shared details")?;
+    }
+    if screen == Screen::WorkspaceEffectiveSourceChosenIntegration {
+        source_chosen(&mut harness, "Integration detail")?;
     }
     if screen == Screen::WorkspaceEffectiveSourceLeave {
         source_opened(&mut harness, "Sales")?;
@@ -1059,6 +1067,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         Screen::WorkspaceEffectiveSourceLeave,
         Screen::WorkspaceEffectiveSourceChoose,
         Screen::WorkspaceEffectiveSourceChosen,
+        Screen::WorkspaceEffectiveSourceChosenIntegration,
     ];
     if screen == Screen::WorkspaceEffective || effective.contains(&screen) {
         testing::adopt_project(&mut shell);
@@ -1066,11 +1075,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if screen != Screen::WorkspaceEffective {
             sample_merged_order(&mut shell, screen == Screen::WorkspaceEffectiveSourceOpened)?;
         }
-        if matches!(screen, Screen::WorkspaceEffectiveSourceChoose | Screen::WorkspaceEffectiveSourceChosen) {
+        if screen == Screen::WorkspaceEffectiveSourceChoose || CHOSEN.contains(&screen) {
             sample_several_show(&mut shell)?;
         }
-        // Models folded, as FigCraft's E13 has it.
-        shell.state.explorer_collapsed |= screen == Screen::WorkspaceEffectiveSourceChosen;
+        // Models folded, as FigCraft's E13 and E13b have it.
+        shell.state.explorer_collapsed |= CHOSEN.contains(&screen);
         sample_effective(&mut shell)?;
     }
     // FigCraft's E2 to E9 on the E2 fixture, Models folded as the frames have it (399-M).
@@ -2607,6 +2616,9 @@ fn class_in(shell: &Shell, package: &str, name: &str) -> Result<archforge_mof::U
     let class = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(store, *o) == name;
     store.alive().find(|o| class(o) && held(o)).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {package}'s {name}"))
 }
+
+/// The chooser's screens after a row is picked (FigCraft E13 and E13b).
+const CHOSEN: [Screen; 2] = [Screen::WorkspaceEffectiveSourceChosen, Screen::WorkspaceEffectiveSourceChosenIntegration];
 
 /// Picks the chooser's row of the diagram named `diagram` (399-I), and draws the frames that show
 /// where it went: that diagram, active.
