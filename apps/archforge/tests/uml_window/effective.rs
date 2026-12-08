@@ -800,11 +800,33 @@ fn drawn_as(scene: Scene) -> Worker {
     })
 }
 
+/// 399-E1 in German, in light and dark (design E5): a limit writes its count and its cap with the
+/// language's digit grouping, 50.001 and 50.000.
+#[test]
+fn a_limit_groups_its_numbers_as_the_language_does() {
+    let failure = Failure::Limit(LimitReached { resource: Resource::ResultRecords, attempted: 50_001, cap: 50_000 });
+    #[rustfmt::skip]
+    let want = "Das Ergebnis überschreitet eine unterstützte Grenze: 50.001 Datensätze des Ergebnisses, höchstens 50.000 erlaubt. Ein erneuter Versuch ohne Änderung erreicht dieselbe Grenze. Das erstellte Diagramm ist unverändert.";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ..) = sales_open(theme);
+        h.state_mut().state.language = "de".into();
+        h.run();
+        let failure = failure.clone();
+        uml_of_mut(h.state_mut()).effective = Worker::new(move |_, _| Err(failure.clone()));
+        toggle(&mut h);
+        let texts = answered(&mut h);
+        assert!(texts.iter().any(|t| t == want), "{theme:?}: {want:?} in {texts:?}");
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
+
 /// 399-E1, in light and dark: a failure says what asking again can do (design E5, E6). Time run
 /// out or work that could not run says the calculation stopped and offers Try again; a limit names
-/// what it counts, the count and the cap, and a model the resolver refuses says it gives none,
-/// neither with Try again. The band keeps the heading, and leaving gives back the authored diagram
-/// as it was: its cards where they were, the selection, no undo step and the same revision.
+/// what reached it, reading the model, its nesting, the calculation or the result, then what it
+/// counts, the count and the cap in the language's digit groups; a model the resolver refuses says
+/// it gives none, neither with Try again. The band keeps the heading, and leaving gives back the
+/// authored diagram as it was: its cards where they were, the selection, no undo step and the same
+/// revision.
 #[test]
 fn each_failure_says_what_asking_again_can_do() {
     let limit = |resource, attempted, cap| LimitReached { resource, attempted, cap };
@@ -813,15 +835,27 @@ fn each_failure_says_what_asking_again_can_do() {
         (Failure::DeadlineExceeded, STOPPED[0].to_string(), STOPPED[1].to_string(), true),
         (Failure::Unavailable("no thread could start".into()), STOPPED[0].to_string(), STOPPED[1].to_string(), true),
         (
-            Failure::Limit(limit(Resource::ResultRecords, 50_001, 50_000)),
+            Failure::Limit(limit(Resource::SnapshotRecords, 100_001, 100_000)),
             "Effective contents unavailable".to_string(),
-            format!("The result exceeds a supported limit: 50001 records of the result, at most 50000 allowed. {unchanged}"),
+            format!("Reading the model exceeds a supported limit: 100,001 records of the model read, at most 100,000 allowed. {unchanged}"),
             false,
         ),
         (
             Failure::Resolve(ResolveError::Stopped(Stopped::Limit(limit(Resource::Depth, 257, 256)))),
             "Effective contents unavailable".to_string(),
-            format!("The result exceeds a supported limit: 257 levels of ownership or nesting, at most 256 allowed. {unchanged}"),
+            format!("The model nests deeper than supported: 257 levels of ownership or nesting, at most 256 allowed. {unchanged}"),
+            false,
+        ),
+        (
+            Failure::Resolve(ResolveError::Stopped(Stopped::Limit(limit(Resource::Work, 2_000_001, 2_000_000)))),
+            "Effective contents unavailable".to_string(),
+            format!("The calculation exceeds a supported limit: 2,000,001 units of work, at most 2,000,000 allowed. {unchanged}"),
+            false,
+        ),
+        (
+            Failure::Limit(limit(Resource::ResultRecords, 50_001, 50_000)),
+            "Effective contents unavailable".to_string(),
+            format!("The result exceeds a supported limit: 50,001 records of the result, at most 50,000 allowed. {unchanged}"),
             false,
         ),
         (
