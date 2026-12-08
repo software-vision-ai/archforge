@@ -132,5 +132,8 @@ fn a_frame_of_5000_cards_and_their_wrapping() {
     let (flowed, ..) = timed(FRAMES, || drop(std::hint::black_box(archforge_ui_egui::testing::effective_cards(&scene, canvas))));
     let (cards, ..) = timed(FRAMES, || drop(std::hint::black_box(scene.cards())));
     let (lines, ..) = timed(FRAMES, || drop(std::hint::black_box(scene.lines())));
-    println!("flowed {flowed:?}: of it cards() {cards:?}, lines() {lines:?}, the wrap itself {:?}", flowed.saturating_sub(cards + lines));
+    println!(
+        "flowed {flowed:?}: of it cards() {cards:?}, lines() {lines:?}, the wrap and keeping its places {:?}",
+        flowed.saturating_sub(cards + lines)
+    );
 }

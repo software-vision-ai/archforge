@@ -147,7 +147,7 @@ fn wrapping_5000_cards_into_rows_costs_little_of_a_frame() {
         let wrap = wrapped.saturating_sub(cards + lines);
         let share = |d: Duration| 100.0 * d.as_secs_f64() / FRAME.as_secs_f64();
         println!(
-            "{what}: wrapped {wrapped:?} ({low:?}..{high:?}), {:.2}% of a 60 Hz frame, of it cards() {cards:?}, lines() {lines:?}, the wrap {wrap:?}; kept {shown:?}, {:.2}%",
+            "{what}: wrapped {wrapped:?} ({low:?}..{high:?}), {:.2}% of a 60 Hz frame, of it cards() {cards:?}, lines() {lines:?}, the wrap and keeping its places {wrap:?}; kept {shown:?}, {:.2}%",
             share(wrapped),
             share(shown)
         );
