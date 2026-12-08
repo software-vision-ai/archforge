@@ -187,13 +187,21 @@ pub struct ResultCard<'a> {
     pub origin: Option<String>,
 }
 
-/// A line of a published scene: the result it shows, described as an authored line is, and the
-/// cards it runs between, from its source to its target, by their places in the same scene's
-/// [`Arranged::cards`], which join it to them within that scene and name nothing past it.
+/// A line of a published scene: the result it shows, described as an authored line is, its
+/// keywords and its ends' qualifiers among it, and the cards it runs between, from its source to
+/// its target, by their places in the same scene's [`Arranged::cards`], which join it to them
+/// within that scene and name nothing past it. Beside it what an authored line takes from its
+/// diagram and its element instead: the name written at its middle, as an authored line's name
+/// label is, none when it has none; and, in the notation's words in the language shown, what kind
+/// of relationship it is and where its result comes from, as a card's origin is, which the shell
+/// says with it ("Association", "Local"), none for what the notation does not say.
 pub struct ResultLine<'a> {
     pub key: Key,
     pub line: &'a Line,
     pub ends: [usize; 2],
+    pub name: Option<&'a str>,
+    pub kind: Option<String>,
+    pub origin: Option<String>,
 }
 
 /// A result as the notation that published it keys it (Decision 13), opaque to the shell, which

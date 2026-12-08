@@ -7,10 +7,10 @@
 //! shows. The bytes are counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
 //! running total and the account cannot drift.
 
-use archforge_diagram::figure::{Card, Line, Row, Text};
+use archforge_diagram::figure::{Card, Row, Text};
 
 use super::read::Reader;
-use super::render::{CardMap, Shown};
+use super::render::{CardMap, NamedLine, Shown};
 use super::sum;
 use crate::findings::Finding;
 use crate::limits::{LimitReached, Limits, Resource, Stopped};
@@ -95,7 +95,7 @@ impl<'s, 'b, 'c> Built<'s, 'b, 'c> {
     }
 
     /// A line and its map entry.
-    pub(super) fn line(&mut self, line: &Line, shown: &Shown) -> Result<(), Stopped> {
+    pub(super) fn line(&mut self, line: &NamedLine, shown: &Shown) -> Result<(), Stopped> {
         self.item(sum(&[line_bytes(line), shown_bytes(shown)]))
     }
 
@@ -132,11 +132,11 @@ pub(super) fn card_map_bytes(c: &CardMap) -> usize {
     sum(&[size_of::<CardMap>(), sources(&c.card), c.rows.len().saturating_mul(size_of::<Vec<Shown>>())])
 }
 
-/// A line's bytes: itself, its keyword, its ends' strings and its note.
-pub(super) fn line_bytes(l: &Line) -> usize {
+/// A line's bytes: itself, its keyword, its name, its ends' strings and its note.
+pub(super) fn line_bytes(NamedLine { line: l, name }: &NamedLine) -> usize {
     let ends = l.ends.iter().map(|e| sum(&[optional(&e.text), optional(&e.role), strings(&e.qualifiers)]));
     let note = l.note.iter().flatten().map(|t| sum(&[size_of::<Text>(), text(t)]));
-    ends.chain(note).fold(sum(&[size_of::<Line>(), optional(&l.keyword)]), usize::saturating_add)
+    ends.chain(note).fold(sum(&[size_of::<NamedLine>(), optional(&l.keyword), optional(name)]), usize::saturating_add)
 }
 
 /// A finding's bytes: itself, its subjects and its paths.

@@ -462,9 +462,16 @@ fn card_name(shell: &Shell, c: &ResultCard<'_>) -> String {
     }
 }
 
-/// What a screen reader says for a scene's line `l` among its `cards`: the cards it runs between.
+/// What a screen reader says for a scene's line `l` among its `cards`: its kind, the cards it runs
+/// between and where its result comes from, as a card's name says them; the cards alone for a line
+/// whose notation gives no kind.
 fn line_name(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> String {
-    fmt(&tr("Line from {source} to {target}"), &[("source", &end_name(cards, l.ends[0])), ("target", &end_name(cards, l.ends[1]))])
+    let name = fmt(&tr("Line from {source} to {target}"), &[("source", &end_name(cards, l.ends[0])), ("target", &end_name(cards, l.ends[1]))]);
+    match (l.kind.as_ref(), l.origin.as_ref()) {
+        (Some(kind), Some(origin)) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", kind), ("name", &name), ("origin", origin)]),
+        (Some(kind), None) => fmt(&tr("{kind} · {name}"), &[("kind", kind), ("name", &name)]),
+        (None, _) => name,
+    }
 }
 
 /// The name of the card at `at` in a scene's `cards`, a line's end.

@@ -1540,6 +1540,85 @@ fn the_scenes_lines_and_each_cards_origin_are_drawn() {
     }
 }
 
+/// Sales's own diagram, open, over a package whose result draws a line of each adornment: Order
+/// bills Invoice, a named association, beside Order's unnamed dependency on Invoice; Customer's
+/// association with Order, qualified at Customer's end by number : Integer; and Sales's packages
+/// Billing, which imports Ledger, and Ledger, which merges Archive.
+fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
+    let (mut h, sales, _, _) = sales_open(theme);
+    let sales = sales.to_string();
+    let [order, invoice] = ["Order", "Invoice"].map(|name| class_in(&h, "Sales", name).to_string());
+    let customer = made(&mut h, "uml.class.add", json!({ "package": sales, "name": "Customer" })).to_string();
+    made(&mut h, "uml.association.add", json!({ "from": order, "to": invoice, "name": "bills" }));
+    made(&mut h, "uml.dependency.add", json!({ "client": order, "supplier": invoice }));
+    let places = made(&mut h, "uml.association.add", json!({ "from": customer, "to": order }));
+    made(&mut h, "uml.qualifier.add", json!({ "association": places.to_string(), "end": 0, "name": "number", "type": "Integer" }));
+    let [billing, ledger, archive] =
+        ["Billing", "Ledger", "Archive"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name, "parent": sales })).to_string());
+    let import = json!({ "importing_package": billing, "imported_package": ledger, "visibility": "public", "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-import.add", import);
+    let merge = json!({ "receiving_package": ledger, "merged_package": archive, "expected_revision": expected(&h) });
+    made(&mut h, "uml.package-merge.add", merge);
+    h.run();
+    h
+}
+
+/// The middle on the screen of the scene's line from the card named `from` to the one named `to`,
+/// routed straight between their borders; panics when there is none.
+fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
+    let (scene, _) = scene(h);
+    let (cards, lines) = (scene.cards(), scene.lines());
+    let line = lines.iter().find(|l| (cards[l.ends[0]].card.name.as_str(), cards[l.ends[1]].card.name.as_str()) == (from, to));
+    let line = line.unwrap_or_else(|| panic!("no line from {from} to {to}"));
+    let route =
+        archforge_diagram::route(archforge_diagram::Way::Straight, &cards[line.ends[0]].place, &cards[line.ends[1]].place, (0.5, 0.5), &[], &[]);
+    let [first, last] = [route[0], route[route.len() - 1]].map(|(x, y)| screen(h).to_screen(x, y));
+    first.lerp(last, 0.5)
+}
+
+/// In light and dark: a result line is drawn with the adornments an authored line of its
+/// relationship has. The import writes «import» at its middle, the merge «merge», and bills its
+/// name; Customer's association has a qualifier box against Customer's card holding
+/// number : Integer, on the surface and framed in the line's ink. A screen reader names each line
+/// by its kind, its ends and where it comes from, so bills and the dependency, both from Order to
+/// Invoice, read apart.
+#[test]
+fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = adorned(theme);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        for (text, from, to) in [("«import»", "Billing", "Ledger"), ("«merge»", "Ledger", "Archive"), ("bills", "Order", "Invoice")] {
+            let middle = middle_of(&h, from, to);
+            assert!(boxed(&texts, text).expand(12.0).contains(middle), "{theme:?}: {text} at the middle {middle:?} of {from} to {to}");
+        }
+        let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
+        let (surface, ink) = (egui::Color32::from(p.surface), egui::Color32::from(p.text_secondary));
+        let row = *boxed(&texts, "number : Integer");
+        let rects = rect_shapes(&h);
+        let framed = rects.iter().find(|(r, _, stroke)| *stroke == ink && r.contains_rect(row) && r.width() < row.width() + 40.0);
+        let (qualifier, _, _) = *framed.unwrap_or_else(|| panic!("{theme:?}: no box framed in the line's ink around number : Integer"));
+        assert!(rects.iter().any(|(r, fill, _)| *r == qualifier && *fill == surface), "{theme:?}: the box on the surface");
+        let customer = card_on_screen(&h, "Customer");
+        let against = [
+            qualifier.right() - customer.left(),
+            qualifier.left() - customer.right(),
+            qualifier.bottom() - customer.top(),
+            qualifier.top() - customer.bottom(),
+        ];
+        assert!(against.iter().any(|gap| gap.abs() < 1.0), "{theme:?}: the box {qualifier:?} against Customer's card {customer:?}");
+        let said: Vec<String> = stops_said(&h).into_iter().map(|(name, ..)| name).collect();
+        for line in [
+            "Association · Line from Order to Invoice · Local",
+            "Dependency · Line from Order to Invoice · Local",
+            "Package import · Line from Billing to Ledger · Local",
+            "Package merge · Line from Ledger to Archive · Local",
+        ] {
+            assert!(said.iter().any(|s| s == line), "{theme:?}: {line} said, in {said:?}");
+        }
+    }
+}
+
 /// 399-C2, in light and dark: a click with Select on Order's card selects Order's result by its
 /// key, the notation's own, which names it to the screen reader as selected with where it comes
 /// from, and rings the card in the accent; a click on Invoice selects Invoice instead, and one
@@ -1575,7 +1654,7 @@ fn clicking_a_card_or_a_line_selects_its_key_and_leaves_the_authored_selection()
         let (line, [_, middle, _]) = line_on_screen(&h);
         click(&mut h, middle);
         assert_eq!(scene(&h).1.as_ref(), Some(&line), "{theme:?}: the line's key selected");
-        assert!(said_selected(&h, "Line from Invoice to Document"), "{theme:?}: the line said selected");
+        assert!(said_selected(&h, "Generalization · Line from Invoice to Document · Local"), "{theme:?}: the line said selected");
         assert!(!stroked_at(&h, middle, Some(accent)).is_empty(), "{theme:?}: the line drawn in the accent");
         assert_eq!(authored_selection(&h), during, "{theme:?}: the authored selection untouched");
         let canvas = rect_of(&h, "workspace.canvas");
@@ -1734,7 +1813,7 @@ fn only_the_scene_published_is_picked_in() {
         let dimmed =
             rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface.gamma_multiply(0.4) && (r.center() - order_card.center()).length() < 1.0);
         assert!(dimmed, "{theme:?}: Order's card dimmed to the same 40 %");
-        for label in ["Class · Order · Local + Merged", "Class · Invoice · Local", "Line from Invoice to Document"] {
+        for label in ["Class · Order · Local + Merged", "Class · Invoice · Local", "Generalization · Line from Invoice to Document · Local"] {
             assert!(h.query_by_label(label).is_none(), "{theme:?}: a screen reader finds no {label}");
         }
         click(&mut h, invoice_at);
@@ -1925,7 +2004,7 @@ fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
             assert!(at.contains_rect(card_on_screen(&h, name).intersect(canvas)), "{theme:?}: {name}'s id at its card, {at:?}");
         }
         let line = format!("{RESULT}.{sales_d}.relationship.{general}");
-        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Line from Invoice to Order")] {
+        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Generalization · Line from Invoice to Order · Local")] {
             let node = archforge_ui_egui::widgets::egui_id(&id).accesskit_id();
             let found = h.query_all_by_label(name).any(|n| n.accesskit_node().locate().0 == node);
             assert!(found, "{theme:?}: {id} is the node named {name:?}");
@@ -1955,7 +2034,8 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
         (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
     };
     let line = |l: &archforge_shell_api::effective::ResultLine<'_>| {
-        (l.key.clone(), format!("Line from {} to {}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
+        let (kind, origin) = (l.kind.as_deref().unwrap_or_default(), l.origin.as_deref().unwrap_or_default());
+        (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
     };
     cards.iter().map(card).chain(lines.iter().map(line)).collect()
 }
