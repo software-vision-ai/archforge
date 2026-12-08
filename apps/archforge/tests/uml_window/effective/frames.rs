@@ -101,3 +101,36 @@ fn a_frame_of_a_large_result_with_its_sources_listed() {
     pick(&mut h, tab, None);
     println!("none selected frame {}", frames(&mut h));
 }
+
+/// How many classes Sales holds in the scene of [`a_frame_of_5000_cards_and_their_wrapping`]: as
+/// many cards as one view draws.
+const CARDS: usize = 5_000;
+
+/// What a frame of Effective contents costs on a scene of `CARDS` cards, each fourth starting a
+/// chain of three generalizations, and, of it, wrapping the scene into rows as wide as the canvas,
+/// which the frame does once, beside reading its cards and lines alone.
+#[test]
+#[ignore = "a measurement"]
+fn a_frame_of_5000_cards_and_their_wrapping() {
+    let t = Instant::now();
+    let (mut h, sales, ..) = sales_open(ThemeKind::Light);
+    let mut last = class_in(&h, "Sales", "Invoice");
+    for i in 2..CARDS {
+        let class = made(&mut h, "uml.class.add", json!({ "package": sales.to_string(), "name": format!("C{i}") }));
+        if i % 4 != 0 {
+            made(&mut h, "uml.generalization.add", json!({ "specific": class.to_string(), "general": last.to_string() }));
+        }
+        last = class;
+    }
+    h.run();
+    println!("fixture {:?}", t.elapsed());
+    inspecting(&mut h);
+    let (scene, _) = scene(&h);
+    let canvas = rect_of(&h, "workspace.canvas");
+    println!("cards {} lines {} on a canvas {canvas:?}", scene.cards().len(), scene.lines().len());
+    println!("frame {}", frames(&mut h));
+    let (flowed, ..) = timed(FRAMES, || drop(std::hint::black_box(archforge_ui_egui::testing::effective_cards(&scene, canvas))));
+    let (cards, ..) = timed(FRAMES, || drop(std::hint::black_box(scene.cards())));
+    let (lines, ..) = timed(FRAMES, || drop(std::hint::black_box(scene.lines())));
+    println!("flowed {flowed:?}: of it cards() {cards:?}, lines() {lines:?}, the wrap itself {:?}", flowed.saturating_sub(cards + lines));
+}
