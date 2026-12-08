@@ -65,7 +65,7 @@ fn cut(text: String) -> String {
     if text.chars().count() <= MAX_ROW { text } else { text.chars().take(MAX_ROW - 1).chain(['…']).collect() }
 }
 
-/// A part of a row as it is read: at most one character more than a row shows, so a row [`cut`]
+/// A part of a row as it is read: at most one character more than a row shows, so a row `cut`
 /// from it writes the same text as from the whole, and a read never holds more of it than that.
 pub fn clip(part: &str) -> String {
     part.chars().take(MAX_ROW.saturating_add(1)).collect()
@@ -825,7 +825,7 @@ fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Sha
     })
 }
 
-/// Whether `element` draws a line, read without drawing it: [`line`] gives one exactly when it does.
+/// Whether `element` draws a line, read without drawing it: [`line()`] gives one exactly when it does.
 pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> bool {
     shape(store, element).is_some()
 }
@@ -859,7 +859,7 @@ impl Role {
     }
 }
 
-/// A line as [`line`] draws it, but for the words no cut bounds, held as the store holds them,
+/// A line as [`line()`] draws it, but for the words no cut bounds, held as the store holds them,
 /// shared, for a caller that pays for them before it copies them ([`LineWords::written`]): the
 /// keyword it writes at its middle, a package relationship's own (`«import»`) and the names of the
 /// stereotypes applied to it, and each end's role.
@@ -903,7 +903,7 @@ impl LineWords {
     }
 }
 
-/// The line `element` draws ([`line`]), its keyword and roles held apart ([`LineWords`]).
+/// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]).
 pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
     let kind = matches!(shape, Shape::Package).then(|| package_keyword(store, element));

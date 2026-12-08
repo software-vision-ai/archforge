@@ -144,7 +144,7 @@ pub fn problems(store: &Store) -> Vec<Diagnosis> {
 }
 
 /// The default-diagram bindings' findings for the one findings source (396-K): each of
-/// [`problems`] a violation of its problem's rule ([`BindingProblem::code`]), the design's
+/// [`problems`] a violation of its problem's rule (`BindingProblem::code`), the design's
 /// validation failures, about the element it concerns first, then the bindings and the diagram it
 /// names, each with its display path, read at `at`.
 pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {

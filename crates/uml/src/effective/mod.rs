@@ -153,7 +153,7 @@ pub struct Record {
     pub origins: Origins,
     /// Its type when it is a typed element, as an attribute is: absent, resolved, or unresolved
     /// with each source's own ("Type unresolved"), never read as one another; none for a record
-    /// that is no typed element ([`merge`]).
+    /// that is no typed element (`merge`).
     pub ty: Option<ResultType>,
 }
 

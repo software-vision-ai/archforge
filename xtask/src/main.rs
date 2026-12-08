@@ -59,11 +59,22 @@ fn cargo_step(args: &'static [&'static str]) -> Box<dyn Fn() -> Result<(), Strin
     })
 }
 
+/// The docs step's command: rustdoc over the workspace with its warnings denied.
+/// `CARGO_ENCODED_RUSTDOCFLAGS` would take precedence over `RUSTDOCFLAGS`, so the step drops it
+/// and no flags inherited from the caller lift the deny.
+fn docs() -> std::process::Command {
+    let mut cmd = util::cargo();
+    cmd.args(["doc", "--locked", "--workspace", "--no-deps"]).env("RUSTDOCFLAGS", "-D warnings").env_remove("CARGO_ENCODED_RUSTDOCFLAGS");
+    cmd
+}
+
 /// The gate's steps in order. Each cargo command that resolves dependencies takes `--locked`, so
 /// none of them writes `Cargo.lock`; `cargo fmt` reads no lock file.
 ///
 /// The lint step first checks that every member takes the workspace's lints (`lints`), where the
-/// never-crash deny list lives: clippy's verdict says nothing about a crate without them.
+/// never-crash deny list lives: clippy's verdict says nothing about a crate without them. The
+/// docs step builds the workspace's documentation with rustdoc's warnings denied, so a broken or
+/// ambiguous link fails the gate.
 fn steps() -> Vec<Step> {
     let mut s: Vec<Step> = vec![
         ("format", cargo_step(&["fmt", "--all", "--", "--check"])),
@@ -74,6 +85,7 @@ fn steps() -> Vec<Step> {
                     .and_then(|()| cargo_step(&["clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"])())
             }),
         ),
+        ("docs", Box::new(|| util::run(docs()))),
         ("test", cargo_step(&["test", "--locked", "--workspace"])),
         ("assets", Box::new(|| assets::run(true))),
         ("layers", Box::new(layers::run)),
@@ -167,5 +179,18 @@ fn main() {
     if let Err(e) = result {
         eprintln!("xtask: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    #[test]
+    fn the_docs_step_denies_rustdoc_warnings_whatever_flags_the_caller_has() {
+        let cmd = super::docs();
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs.contains(&(OsStr::new("RUSTDOCFLAGS"), Some(OsStr::new("-D warnings")))), "{envs:?}");
+        assert!(envs.contains(&(OsStr::new("CARGO_ENCODED_RUSTDOCFLAGS"), None)), "{envs:?}");
     }
 }

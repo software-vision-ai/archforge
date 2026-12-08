@@ -3341,7 +3341,7 @@ fn relationship_remove(ctx: &mut C<'_>, p: &Params) -> R {
 /// missing; what an earlier removal already took is skipped. How many went. An element of another
 /// kind, removed where it is edited, is refused as such ([`Reason::RemovedWhereEdited`]), and a
 /// part of a subtype's key without its subtype as that part ([`Reason::SubtypeKeyPart`]); a
-/// refusal found inside a cascade keeps its reason ([`refused_as`]).
+/// refusal found inside a cascade keeps its reason (`refused_as`).
 pub fn remove_elements(store: &mut Store, ids: &[Obj]) -> Result<usize, CommandError> {
     let mut by_class: Vec<(ClassId, Obj)> = Vec::new();
     for o in ids {

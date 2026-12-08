@@ -19,7 +19,7 @@
 //!
 //! A ready request's members, findings and sources are read a page at a time (398-K2), with the
 //! cursors of `archforge_uml::effective::pages` (398-G), from its result as the project's cache
-//! keeps it ([`kept`]): never from another result, and refused as `expiredResult` once the project
+//! keeps it (`kept`): never from another result, and refused as `expiredResult` once the project
 //! no longer holds the request, shows another revision or version, or keeps the result no more.
 
 use std::collections::HashMap;

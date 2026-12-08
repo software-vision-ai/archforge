@@ -112,8 +112,8 @@ impl EffectiveContents for View {
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
     /// receiving package's path as the result read it, never as the model has it now, what its
-    /// scene draws ([`drawing`]): the cards and lines the worker arranged for it, shared, and how
-    /// far it is verified ([`verification`]); a failure by what asking again can do ([`failed`]).
+    /// scene draws (`drawing`): the cards and lines the worker arranged for it, shared, and how
+    /// far it is verified (`verification`); a failure by what asking again can do (`failed`).
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
@@ -163,7 +163,7 @@ impl EffectiveContents for View {
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
 /// the package; each card with its result's metatype, its place and the words of its result's
 /// origins, and each line between the cards its first and last ends are, none for a line with an
-/// end that has no card, with its name, its relationship's kind ([`line_kind`]) and the words of
+/// end that has no card, with its name, its relationship's kind (`line_kind`) and the words of
 /// its origins. A result of an earlier scene is followed into this one by its counterpart in the
 /// result ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent
 /// chain and sources), once that is drawn here (399-F).
@@ -222,7 +222,7 @@ impl Arranged for Published {
     /// that one ended (AR-878), until a source past those begins or none follows; a
     /// source's routes are consecutive there and make one row, by where they come from, its path as
     /// resolved and the card's rows it gives the result, each without the visibility written
-    /// before it, a generic one naming the source's own owner ([`contributed`]), and with the type
+    /// before it, a generic one naming the source's own owner (`contributed`), and with the type
     /// the source alone gives a row whose type no rule settles, or none, said apart from a row that
     /// has no type (399-E2); none for a line's.
     fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection> {

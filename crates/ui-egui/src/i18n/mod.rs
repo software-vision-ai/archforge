@@ -5,8 +5,8 @@
 //! notation's screens crate hands over its own
 //! ([`NotationUi::catalogues`](crate::notation_ui::NotationUi::catalogues)). They are embedded; the
 //! shell's own is registered with the machinery before the first lookup through this module
-//! ([`registered`]), and a shell registers those of the notations it is given as it sets them up
-//! ([`register_notations`]); the build script refuses a malformed row in the shell's with the
+//! (`registered`), and a shell registers those of the notations it is given as it sets them up
+//! (`register_notations`); the build script refuses a malformed row in the shell's with the
 //! machinery's row check. Each row has four columns: kind (`str` or `plural`), context, key, text,
 //! as the machinery describes them. A row only one notation's screens name is in that notation's
 //! catalogue, and a row only the shell's interfaces' code says is in theirs

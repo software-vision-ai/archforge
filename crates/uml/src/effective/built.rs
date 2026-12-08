@@ -2,7 +2,7 @@
 //! entry, finding, place and line end goes through a [`Built`] as it is built, which spends a unit
 //! of the request's budget for it and one more for each whole KiB it holds, and adds its bytes to
 //! the scene's running total, refused past [`Limits::canvas_bytes`] as it grows. A string a card or
-//! a line shows whole enters it only through [`Built::text`], which checks and pays for it from
+//! a line shows whole enters it only through `Built::text`, which checks and pays for it from
 //! its parts' lengths before it copies them; what a row shows is cut, and is read only as far as it
 //! shows. The bytes are counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
 //! running total and the account cannot drift.

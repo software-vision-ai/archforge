@@ -2,7 +2,7 @@
 //! never touches a project's database; it asks [`ChatStore`] and takes the answer on a channel, as
 //! it does for the model's rows. The application runs every write on the project's writer thread,
 //! in order with the model's writes, and checks a question (and a title made from it) against the
-//! API keys in the system's secure store before anything is written; [`fake::Memory`] keeps
+//! API keys in the system's secure store before anything is written; `fake::Memory` keeps
 //! conversations in memory for the tests and the offscreen screens, by the same rules.
 //!
 //! What a conversation holds is the schema's (`docs/design/chat-storage.md`): a turn per question,

@@ -170,7 +170,7 @@ pub struct Change {
 }
 
 /// A rendered reply, kept for its width, appearance and fonts (`look`: dark and
-/// [`crate::fonts::FontState::drawn`]): its layout to lay out again while it shows (no galley is
+/// `crate::fonts::FontState::drawn`): its layout to lay out again while it shows (no galley is
 /// kept, as the fonts' atlas may change), its height, and its links' places and addresses.
 pub struct Laid {
     pub width: f32,

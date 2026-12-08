@@ -1444,7 +1444,7 @@ impl AgentSession for CodexSession {
     }
 
     /// The next event, never waiting past `timeout` (an exit wait is at most the smaller of half a
-    /// second and the time left) and reading at most [`rpc::LINES_PER_CALL`] lines: with a zero
+    /// second and the time left) and reading at most `rpc::LINES_PER_CALL` lines: with a zero
     /// timeout every line already there is read within that budget, without waiting, so an event
     /// behind lines that mean nothing still comes. Requests past their timeout are handled on the
     /// way. Once Codex has ended it is collected here without waiting. The one thing a timeout does

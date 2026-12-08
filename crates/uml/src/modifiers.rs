@@ -1045,7 +1045,7 @@ pub fn json(store: &Store, p: Obj) -> Json {
     })
 }
 
-/// Merges the modifiers of `p` ([`json`]) into the object `out`.
+/// Merges the modifiers of `p` ([`json()`]) into the object `out`.
 pub fn merge_into(store: &Store, p: Obj, out: &mut Json) {
     if let (Some(fields), Json::Object(m)) = (out.as_object_mut(), json(store, p)) {
         fields.extend(m);

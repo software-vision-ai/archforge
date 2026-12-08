@@ -20,7 +20,7 @@
 //! interface thread from egui's input time, and while a request is pending a repaint is asked for
 //! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
 //! and the request fails as `DeadlineExceeded`, and asking again is a new request. A job stops
-//! drawing its scene a tenth of the deadline before it ([`drawing_time`]), so the records it
+//! drawing its scene a tenth of the deadline before it (`drawing_time`), so the records it
 //! resolved are published with a scene that names the deadline as its limit; such a scene is drawn
 //! again when it is asked for again, not read from the cache, as its time ran out on the machine's
 //! load, not on the model. Dropping the
@@ -139,7 +139,7 @@ type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 /// spending one budget that the job's cancel flag stops; their bytes are counted there too. A cap
 /// the scene reaches, the work's and its time's among them, is the scene's own
 /// (`Scene::CanvasLimit`): the result resolved is still answered. The scene's time is
-/// [`drawing_time`] from when the request was made (`Job::asked`).
+/// `drawing_time` from when the request was made (`Job::asked`).
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
     let mut budget = Budget::cancellable(&job.limits, cancel);
     // The copy is only read, so one left behind by a job that panicked is whole.

@@ -336,7 +336,7 @@ impl<D: Document, V: View<D>> Session<D, V> {
     /// behalf of `origin` joins one undo step labelled `<origin>: <label>`, while that step is on
     /// top of the history. A change of anyone else in between ends the step there, so undoing the
     /// group's step never takes another's change with it. A group already open for `origin` is
-    /// ended first. Refused for an empty origin, a label over [`MAX_LABEL`] bytes, or past
+    /// ended first. Refused for an empty origin, a label over `MAX_LABEL` bytes, or past
     /// [`MAX_GROUPS`] open groups.
     pub fn begin_group(&mut self, origin: &str, label: &str) -> Result<(), EngineError> {
         if label.len() > MAX_LABEL {

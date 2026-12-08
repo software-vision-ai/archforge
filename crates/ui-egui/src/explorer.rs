@@ -407,7 +407,7 @@ fn renames(shell: &Shell, obj: Obj) -> bool {
 /// after the dialog, which counts the diagrams that show it as the canvas's Delete from the model
 /// does ([`crate::editing::diagrams_showing`]). An element that hands what it holds up goes at once
 /// when nothing goes with it, its toast saying where and counting what moved and went
-/// ([`handed_up_text`]).
+/// (`handed_up_text`).
 pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;

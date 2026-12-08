@@ -20,7 +20,7 @@
 //!   conversation never takes the deleted one's label.
 //! - **The private folder** of the conversation's program is removed only once its toast has
 //!   closed without Undo, when an Undo failed, when its project closes or when Archforge quits
-//!   ([`settle`]): the host ends the program first and waits a bounded time, and refuses to start
+//!   (`settle`): the host ends the program first and waits a bounded time, and refuses to start
 //!   the conversation until it is done. A folder of a conversation a project open here still shows
 //!   (a copy of the project) stays.
 //! - **A branch deleted** lets go of the folders of the conversations that were only on it, the

@@ -1,5 +1,5 @@
 //! JSON-RPC with `codex app-server` over its standard input and output, as the AR-196 spike
-//! observed it in 0.166.0: one JSON object a line, without the `"jsonrpc"` field. [`Conn`] owns the
+//! observed it in 0.166.0: one JSON object a line, without the `"jsonrpc"` field. `Conn` owns the
 //! runtime process, numbers the requests, sorts each line into an answer, a notification or a
 //! request of Codex's own, and carries the end of the process: the exit status and the error
 //! stream's tail when Codex ends, and a bounded end when Archforge ends it.

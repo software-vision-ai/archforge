@@ -158,7 +158,7 @@ pub fn refusal(uis: &[&'static dyn NotationUi], e: &archforge_engine::EngineErro
 /// notations give (a name or a text refused, an id of no element or none given, an item's key no
 /// list takes, an expression or a description refused, a coordinate, a default that is none of an
 /// enumeration's literals), then the one notation of `uis` whose commands give it
-/// ([`NotationUi::said`](crate::notation_ui::NotationUi::said)); none for a reason or a kind of
+/// ([`NotationUi::said`]); none for a reason or a kind of
 /// element the catalogues don't name, which the engine's sentence then says.
 pub fn said(uis: &[&'static dyn NotationUi], reason: &archforge_engine::Reason) -> Option<String> {
     use archforge_engine::{DefaultKind, Reason};
@@ -290,7 +290,7 @@ fn not_one_of_said(no: &archforge_engine::NotOneOf) -> Option<String> {
 /// A kind of element as a refusal names it, with its article where the language has one: the
 /// shell's own for the kinds the core, the diagrams or both notations name (an element, a
 /// constraint, a skill), then the one notation of `uis` whose commands alone name it
-/// ([`NotationUi::a_kind`](crate::notation_ui::NotationUi::a_kind)); none for a kind the
+/// ([`NotationUi::a_kind`]); none for a kind the
 /// catalogues don't name.
 pub fn a_kind(uis: &[&'static dyn NotationUi], kind: &str) -> Option<String> {
     Some(match kind {
@@ -1472,7 +1472,7 @@ pub fn problems_section_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
 /// A Problems section of `problems`, each the element a click selects and its words, as
 /// [`problems_section_cx`] draws a selection's: nothing when there are none. Row `i` is the
 /// control `{stem}.{i}`; a row of `own`, the selection itself, or of no element selects nothing.
-/// A problem's words wrap onto as many lines as they take, up to [`PROBLEM_LINES`]. Gives the y
+/// A problem's words wrap onto as many lines as they take, up to `PROBLEM_LINES`. Gives the y
 /// under it.
 #[allow(clippy::too_many_arguments, reason = "the section is drawn at its place with its rows' ids")]
 pub fn problems_list_cx(
@@ -1523,7 +1523,7 @@ const PROBLEM_LINES: usize = 6;
 /// Refuses a name of nothing but spaces for an element that needs one, before anything is sent:
 /// the panel says so in plain words, and the name as written stays. A diagram may be left without a
 /// name, as may what the rename command `cmd` of a notation the context holds leaves unnamed
-/// ([`NotationUi::may_be_unnamed`](crate::notation_ui::NotationUi::may_be_unnamed)). Gives whether
+/// ([`NotationUi::may_be_unnamed`]). Gives whether
 /// it refused.
 pub fn refuse_empty_name_cx(cx: &mut Ctx, cmd: &str, name: &str) -> bool {
     let may_be_unnamed = cmd == "diagram.rename" || cx.notation_uis.iter().any(|ui| ui.may_be_unnamed(cmd));
@@ -1598,7 +1598,7 @@ pub fn selected_id_cx(cx: &CtxRef) -> Option<Uuid> {
 
 /// Selects an element a Properties row lists, so the Models tree and the canvas mark it as they
 /// would for a click there; the rows it sits under open in the tree, as its notation says
-/// ([`NotationUi::parents`](crate::notation_ui::NotationUi::parents)), so its row shows: the shell
+/// ([`NotationUi::parents`]), so its row shows: the shell
 /// opens them once the call returns ([`Request::ExpandRows`]).
 pub fn select_element_cx(cx: &mut Ctx, id: Uuid) {
     if let Some(store) = cx.session.as_ref().map(|s| s.doc())

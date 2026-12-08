@@ -1,7 +1,7 @@
 //! Chat's words that are made rather than written: times as the history and the cards say them,
 //! the provider badge, and a tool row's words from what the control channel answered.
 //!
-//! Times use the local UTC offset the host gives ([`crate::Clock`]); the window has no time zone of
+//! Times use the local UTC offset the host gives ([`Clock`]); the window has no time zone of
 //! its own, so without one a time is said in UTC and marked so. Months are short and translated.
 //! A tool row is worded from its kept facts (the control method, the command, the elements it was
 //! about and those its answer named), so a row read back from the project shows in the language of

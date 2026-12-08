@@ -1574,7 +1574,7 @@ impl Shell {
     }
 
     /// What an opening does to a model with the shell's notations
-    /// ([`notation_ui::open_repair`]), for the threads that open, restore and compare models and
+    /// (`notation_ui::open_repair`), for the threads that open, restore and compare models and
     /// for the host's restore.
     pub fn open_repair(&self) -> impl Fn(&mut archforge_mof::Store) + Copy + Send + use<> {
         notation_ui::open_repair(self.notation_uis)

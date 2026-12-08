@@ -220,7 +220,7 @@ impl History {
     }
 
     /// Reads the copy at `path`: a missing copy is an empty history; a damaged one (not a regular
-    /// file, longer than [`MAX_COPY_FILE_BYTES`], or unreadable as [`History::from_json`] says) is
+    /// file, longer than [`MAX_COPY_FILE_BYTES`], or unreadable as `History::from_json` says) is
     /// set aside whole under a free `.damaged-<n>` name, whose path is answered beside an empty
     /// history. Fails only when the copy can be neither read nor set aside.
     pub fn load(path: &Path) -> Result<(History, Option<PathBuf>), AgentError> {

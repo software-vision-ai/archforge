@@ -36,7 +36,7 @@
 //! holding it in the old one's place, checked as a new merge is, the merge itself left out of the
 //! cycle it is checked for. A merge between two packages that one joins already is reused rather
 //! than repeated, matched as an import is ([`crate::matches`]), each candidate with its stored
-//! validation status ([`merge_status`]). Given a diagram and two of its nodes, the merge new or
+//! validation status (`merge_status`). Given a diagram and two of its nodes, the merge new or
 //! reused gets its line there unless the diagram shows it already, as an import does (AR-870).
 //!
 //! A merge's answer lists the first page of its findings; every finding is listed by
@@ -585,11 +585,11 @@ pub fn invalid_stored(store: &Store) -> Option<Box<InvalidStoredModel>> {
 /// ([`crate::revalidation`]), as a project from an earlier version or edited by hand may hold: a
 /// merge in a cycle of merges (C1), or one between two packages of which either holds the other
 /// (C2, C3). The first `kept` of them, in the order of their ids, each with the rule it breaks as
-/// [`merge_problem`] refuses it with the merge itself left out, as [`merge_status`] reads it, and
+/// `merge_problem` refuses it with the merge itself left out, as `merge_status` reads it, and
 /// how many in all, so the invalid-model banner reaches each merge (AR-632) by the one check
 /// [`invalid_stored`] marks a model with. A merge that joins no two packages is not checked, as its
-/// status is not. The cycles are found in one walk of the merges ([`components`]), and which
-/// package holds which in one walk of the packages and their owners ([`Holding`]).
+/// status is not. The cycles are found in one walk of the merges (`components`), and which
+/// package holds which in one walk of the packages and their owners (`Holding`).
 pub fn broken_stored(store: &Store, kept: usize) -> (Vec<(Obj, MergeViolation)>, usize) {
     let merges = store.alive().filter(|m| store.class_of(*m).ok() == Some(PACKAGE_MERGE));
     let merges: Vec<(Obj, (Obj, Obj))> = merges.filter_map(|m| Some((m, crate::figures::ends(store, m)?))).collect();
