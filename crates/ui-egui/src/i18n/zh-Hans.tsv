@@ -615,6 +615,7 @@ str		Arrange diagram	整理图
 str		Effective contents	有效内容
 str		Show the whole package's effective contents, read only	以只读方式显示整个包的有效内容
 str		Back to the authored diagram	返回所创作的图
+str		{diagram} · Effective	{diagram} · 有效
 str		Effective contents · Whole package · Read only	有效内容 · 整个包 · 只读
 str		Includes available elements not placed on {diagram}	包括未放置在 {diagram} 上的可用元素
 str		Version of {date} · Read only · Sources stay in this version.	{date} 的版本 · 只读 · 来源保留在此版本中。
@@ -650,6 +651,7 @@ str		Return to Effective contents · {diagram}	返回有效内容 · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	正在编辑所创作的来源。{diagram} 仍在有效内容中打开。
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} 的版本 · 只读 · {diagram} 仍在有效内容中打开。
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	较早的版本 · 只读 · {diagram} 仍在有效内容中打开。
+str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	此处的更改会更新所创作的模型。返回 {diagram} 以查看刷新后的有效内容。
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	选择来源图
 str		No suitable diagram is already open.	没有合适的图已打开。

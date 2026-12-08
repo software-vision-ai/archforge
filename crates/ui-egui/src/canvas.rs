@@ -27,7 +27,7 @@ pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag,
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
 use archforge_shell_api::canvas::{PACKAGE_TAB_EMPTY, PACKAGE_TAB_HEIGHT, look_palette, package_frame, package_tab};
 use archforge_shell_api::canvas::{Slot, beside, beside_pair, keep_left_view, mark_shape, model_rect, settle_view, slots, string};
-use archforge_shell_api::effective::{Key, ResultCard, ResultLine};
+use archforge_shell_api::effective::{Key, ResultCard, ResultLine, Showing};
 pub use archforge_shell_api::kinds::ExtraLabel;
 pub(crate) use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
 
@@ -257,7 +257,8 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill.
+/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill, a diagram
+/// whose tab shows Effective contents saying so after its name ([`tab_label`]).
 fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.page);
@@ -269,17 +270,18 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         crate::diagrams::open_new(shell);
     }
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    let tabs: Vec<(Uuid, String, &ux::Icon)> = shell
+    let tabs: Vec<(Uuid, String, &ux::Icon, bool)> = shell
         .canvas
         .tabs
         .iter()
         .filter_map(|id| {
             let d = store.by_uuid(*id)?;
             if crate::skill_tab::is_skill(store, *id) {
-                return Some((*id, archforge_core::skills::name_of(store, d), &icons::SKILL));
+                return Some((*id, archforge_core::skills::name_of(store, d), &icons::SKILL, false));
             }
             let name = crate::diagrams::diagram_name(store, d);
-            Some((*id, if name.is_empty() { tr("Unnamed diagram") } else { name }, crate::kinds::diagram_icon(shell.kinds, store, d)))
+            let effective = shell.canvas.effective.get(id).is_some_and(|v| matches!(v.showing, Showing::Effective { .. }));
+            Some((*id, if name.is_empty() { tr("Unnamed diagram") } else { name }, crate::kinds::diagram_icon(shell.kinds, store, d), effective))
         })
         .collect();
     let active = shell.canvas.active;
@@ -288,16 +290,16 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     clip.set_clip_rect(strip);
     let mut x = strip.left();
     let mut action: Option<(Uuid, bool)> = None;
-    for (id, name, icon) in &tabs {
-        let g = ux::galley(&paint, name, types::UI, p.text, Some(TAB_TEXT_MAX));
-        let width = 34.0 + g.size().x.min(TAB_TEXT_MAX) + 29.0;
+    for (id, plain, icon, effective) in &tabs {
+        let (name, label) = tab_label(&paint, p, plain, *effective);
+        let width = 34.0 + label.iter().map(|g| g.size().x).sum::<f32>() + 29.0;
         let tab = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(width, TAB_HEIGHT));
         if tab.left() > strip.right() {
             break;
         }
         let is_active = active == Some(*id);
         let tab_id = format!("workspace.tabs.{id}");
-        let resp = control(shell, &clip, &tab_id, "tab", tab, true);
+        let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(name.as_str());
         if is_active {
             paint.rect_filled(tab, 6.0, p.surface);
             paint.rect_stroke(tab, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -306,7 +308,12 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         }
         let ink = if is_active { p.text } else { p.text_secondary };
         ux::icon_in(&paint, Rect::from_min_size(pos2(tab.left() + 11.0, tab.top() + 9.0), Vec2::splat(15.0)), icon, p.text_secondary);
-        paint.galley(pos2(tab.left() + 34.0, tab.top() + (TAB_HEIGHT - g.size().y) / 2.0), g, ink.into());
+        let mut at = tab.left() + 34.0;
+        for g in label {
+            let next = at + g.size().x;
+            paint.galley(pos2(at, tab.top() + (TAB_HEIGHT - g.size().y) / 2.0), g, ink.into());
+            at = next;
+        }
         let close = Rect::from_center_size(pos2(tab.right() - 15.0, tab.center().y), Vec2::splat(16.0));
         let close_resp = control(shell, &clip, &format!("{tab_id}.close"), "button", close, true).on_hover_text(tr("Close"));
         ux::icon_in(
@@ -327,6 +334,21 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         Some((id, false)) => open(shell, id),
         None => {}
     }
+}
+
+/// A tab's label, its diagram's `plain` name cut short past [`TAB_TEXT_MAX`] and, while the tab
+/// shows Effective contents, the words around it that say so, which are never cut (FigCraft E7):
+/// the name keeps the room it has on any tab and the words add theirs. Gives the label's words
+/// whole, as a screen reader says them, and its pieces in the order they are drawn.
+fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -> (String, Vec<std::sync::Arc<egui::Galley>>) {
+    let name = ux::galley(paint, plain, types::UI, p.text, Some(TAB_TEXT_MAX));
+    if !effective {
+        return (plain.to_string(), vec![name]);
+    }
+    let words = tr("{diagram} · Effective");
+    let (before, after) = words.split_once("{diagram}").unwrap_or(("", &words));
+    let around = |t: &str| ux::galley(paint, t, types::UI, p.text, None);
+    (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the

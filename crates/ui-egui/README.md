@@ -150,7 +150,9 @@ revision before Properties draws (399-F). A tab a source went to
 keeps the way back (`canvas::State::returns`) while the tab it came from shows Effective contents:
 Return to Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the
 toggle, and the sentence under the path that it remains open (`workspace.canvas.effective.retained`,
-FigCraft E7, a polite status, 399-L); it and the tab's header show the result at the pan and zoom it was left with, an edit
+FigCraft E7, a polite status, 399-L), the tab it came from saying "· Effective" after its name, to a
+screen reader too, and Properties on the source's tab saying above its fields where its edits go; it
+and the tab's header show the result at the pan and zoom it was left with, an edit
 made meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
 step; while a version shows (399-J), the band names it and says it is read only and that its
 sources stay in it (`workspace.canvas.effective.revision`, FigCraft E10) in the scope sentence's

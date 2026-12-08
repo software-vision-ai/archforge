@@ -22,7 +22,9 @@
 //!
 //! A tab a source went to keeps the way back while the tab it came from shows Effective contents:
 //! Return to Effective contents at the canvas's top right, named for that tab, and a sentence under
-//! the path that says it is still open (FigCraft E7). That tab's own header is a way back too.
+//! the path that says it is still open (FigCraft E7), and Properties above the source's fields
+//! saying that edits here update the authored model ([`note`]). That tab's own header, which says
+//! it shows Effective contents after its name, is a way back too.
 //! Either shows the result at the pan and zoom it was left with (`canvas::State::views`). Nothing
 //! here makes an undo step or changes the revision: diagrams open and the source is selected by
 //! `view.open-diagram` and `view.select`.
@@ -253,6 +255,24 @@ pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Re
     if resp.clicked() {
         crate::canvas::open(shell, from);
     }
+}
+
+/// What Properties says on a tab a source was opened on ([`origin`]) at the top of its body, at
+/// `y` in the panel `r`, while current work shows: that changes here update the authored model and
+/// that the tab it came from, named, shows them refreshed (FigCraft E7). A screen reader reads it
+/// as text. Gives the room it takes, with the gap under it; none elsewhere, and while a version
+/// shows, whose caption says it is read only instead ([`caption`]).
+pub(crate) fn note(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let Some((_, name)) = origin(shell).filter(|_| shell.viewing().is_none()) else { return 0.0 };
+    let words =
+        fmt(&tr("Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents."), &[("diagram", &name)]);
+    let at = pos2(r.left() + crate::panels::PAD, y + 16.0);
+    let g = ux::galley_rows(ui.painter(), &words, types::SMALL, p.text_secondary, Some((r.width() - 2.0 * crate::panels::PAD).max(0.0)), usize::MAX);
+    let area = Rect::from_min_size(at, g.size());
+    ui.painter().galley(at, g, p.text_secondary.into());
+    let said = ui.interact(area, ui.scope_id().with(RETAINED).with("note"), egui::Sense::hover());
+    said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.as_str()));
+    16.0 + area.height() + 16.0
 }
 
 /// Under the path at the canvas `r`'s top left, `below` its top, on a tab a source was opened on:

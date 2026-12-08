@@ -2657,6 +2657,48 @@ fn a_tab_showing_effective_contents_is_focused_on_its_authored_diagram() {
     assert!(effective(&h, sales_d), "Sales's tab still shows the result");
 }
 
+/// The words the tab of the diagram `d` shows, its pieces in the order they are drawn.
+fn tab_said(h: &Harness<'static, Shell>, d: Uuid) -> String {
+    texts_in(h, rect_of(h, &format!("workspace.tabs.{d}"))).into_iter().map(|(t, _)| t).collect()
+}
+
+/// What Properties says on Shared's tab, opened from Sales's Effective contents, of where its edits go.
+const EDITS_GO: &str = "Changes here update the authored model. Return to Sales to inspect the refreshed effective contents.";
+
+/// 399-H, in light and dark (FigCraft E7): a tab showing Effective contents says so after its
+/// diagram's name, to the eye and to a screen reader, whether it is the active tab or not. The tab
+/// a source opens on says its name alone, and Properties there says, above the source's fields,
+/// that its changes update the authored model and that Sales's tab shows them refreshed. Back on
+/// Sales's tab the note goes, and once Sales's tab leaves Effective contents it is its name alone.
+#[test]
+fn a_tab_showing_effective_contents_says_so_and_its_sources_tab_says_where_edits_go() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        assert_eq!(tab_said(&h, sales_d), "Sales", "{theme:?}: its name alone on the authored diagram");
+        inspecting(&mut h);
+        assert_eq!(tab_said(&h, sales_d), "Sales · Effective", "{theme:?}");
+        h.get_by_label("Sales · Effective");
+        pick_card(&mut h, "Order");
+        assert!(!painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}: nothing to edit on the result's tab");
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}");
+        assert_eq!((tab_said(&h, sales_d), tab_said(&h, shared_d)), ("Sales · Effective".into(), "Shared".into()), "{theme:?}");
+        h.get_by_label("Sales · Effective");
+        let note = h.get_by_label(EDITS_GO).rect();
+        assert!(note.bottom() < rect_of(&h, "workspace.properties.name").top(), "{theme:?}: above the source's fields");
+        assert!(painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}");
+        let at = rect_of(&h, RETURN).center();
+        click(&mut h, at);
+        h.run();
+        assert!(!painted(&h).contains(&EDITS_GO.to_string()), "{theme:?}: gone back on the result");
+        toggle(&mut h);
+        h.run();
+        assert_eq!(tab_said(&h, sales_d), "Sales", "{theme:?}: out of Effective contents, its name alone");
+        assert!(h.query_by_label("Sales · Effective").is_none(), "{theme:?}");
+    }
+}
+
 /// 399-H, in light and dark: a source no diagram shows is selected in Models and Properties, both
 /// shown, and the canvas says why; no tab opens and nothing is placed for it. Shared's Order is
 /// placed nowhere.

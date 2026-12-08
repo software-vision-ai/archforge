@@ -1729,8 +1729,6 @@ workspace-effective-source-opened	button	workspace.properties.class.nested.add
 workspace-effective-source-opened	button	workspace.properties.class.templateParameters.add
 workspace-effective-source-opened	button	workspace.properties.attributes.add
 workspace-effective-source-opened	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-000000000029
-workspace-effective-source-opened	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-000000000029.edit
-workspace-effective-source-opened	button	workspace.properties.operations.add
 workspace-effective-source-opened	divider	workspace.panel.resize
 workspace-effective-source-opened	tab	workspace.panels.agent
 workspace-effective-source-opened	tab	workspace.panels.appearance
@@ -2343,8 +2341,6 @@ workspace-effective-source-chosen	button	workspace.properties.class.nested.add
 workspace-effective-source-chosen	button	workspace.properties.class.templateParameters.add
 workspace-effective-source-chosen	button	workspace.properties.attributes.add
 workspace-effective-source-chosen	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-000000000029
-workspace-effective-source-chosen	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-000000000029.edit
-workspace-effective-source-chosen	button	workspace.properties.operations.add
 workspace-effective-source-chosen	divider	workspace.panel.resize
 workspace-effective-source-chosen	tab	workspace.panels.agent
 workspace-effective-source-chosen	tab	workspace.panels.appearance

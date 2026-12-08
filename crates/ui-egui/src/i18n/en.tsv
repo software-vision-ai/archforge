@@ -614,6 +614,7 @@ str		Arrange diagram	Arrange diagram
 str		Effective contents	Effective contents
 str		Show the whole package's effective contents, read only	Show the whole package's effective contents, read only
 str		Back to the authored diagram	Back to the authored diagram
+str		{diagram} · Effective	{diagram} · Effective
 str		Effective contents · Whole package · Read only	Effective contents · Whole package · Read only
 str		Includes available elements not placed on {diagram}	Includes available elements not placed on {diagram}
 str		Version of {date} · Read only · Sources stay in this version.	Version of {date} · Read only · Sources stay in this version.
@@ -649,6 +650,7 @@ str		Return to Effective contents · {diagram}	Return to Effective contents · {
 str		Editing the authored source. {diagram} remains open in Effective contents.	Editing the authored source. {diagram} remains open in Effective contents.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Version of {date} · Read only · {diagram} remains open in Effective contents.
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	An earlier version · Read only · {diagram} remains open in Effective contents.
+str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Choose source diagram
 str		No suitable diagram is already open.	No suitable diagram is already open.

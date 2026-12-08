@@ -615,7 +615,11 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     shell.registry.reach_from(top);
     match (panel, &effective) {
         (Panel::Properties, Some(shown)) => crate::effective_sources::body(shell, &mut clip, p, r, top, shown),
-        (Panel::Properties, None) => properties(shell, &mut clip, p, r, top, &s),
+        (Panel::Properties, None) => {
+            // On a tab a source was opened on, where its edits go (FigCraft E7).
+            let top = top + crate::effective_open::note(shell, &clip, p, r, top);
+            properties(shell, &mut clip, p, r, top, &s);
+        }
         (Panel::Skills, _) => skills(shell, &mut clip, p, r, top, &s),
         _ => {}
     }
