@@ -14,7 +14,8 @@
 //! it is a request of its own that waits on that request's job, with no copy and no job of its
 //! own, so the two asking alike wait on one resolve, and calling off either leaves the job to the
 //! other. A scene the job stopped at its deadline ran out of the time of the request that submitted
-//! it, so the request that joined later is drawn again from the same copy in its own. A result is
+//! it, so the request that joined later is drawn again in its own, from the store the job rebuilt
+//! and the result it resolved ([`Work`]), neither rebuilt nor resolved again. A result is
 //! published only when it answers a request still wanted: the same job, and the same project,
 //! inspected revision and package as that request and as the project shows now. The deadline is
 //! measured on the interface thread from egui's input time, and while a request is pending a
@@ -45,30 +46,39 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::cache::{Cache, Key, Published, Resolved};
+use super::cache::{Cache, Key, Published, Resolved, out_of_time};
 use archforge_engine::InvalidStoredModel;
 use archforge_mof::{Frozen, Store, Uuid};
 use archforge_notations::{Notations, SnapshotError, freeze_within};
 use archforge_shell_api::i18n;
-use archforge_uml::effective::scene::scene;
-use archforge_uml::effective::{Inspected, ResolveError, ResultContext, resolve};
+use archforge_uml::effective::scene::{Scene, scene};
+use archforge_uml::effective::{EffectiveResult, Inspected, ResolveError, ResultContext, resolve};
 use archforge_uml::limits::{Budget, LimitReached, Limits, Stopped};
 use archforge_uml::package_relationships::invalid_stored;
 use craft_host::queue::{JobQueue, Priority, QueueCounts, QueueOptions, QueueOrder};
 use craft_host::{Jobs, Wake};
 
-/// What a job resolves: the context and number of its request, the model copied for it, shared with
-/// a request that waits on it and may be drawn again from it (locked only so it may be sent: one
-/// lane, so one job reads it at a time), the limits it runs under, the language its scene's words
-/// are in, by its code, and when the request was made, by the clock, which its deadline counts from
-/// (none on the web, which reads none).
+/// What a job resolves: the context and number of its request, the work it starts from ([`Work`]),
+/// shared with a request that waits on it (locked only so it may be sent: one lane, so one job
+/// reads it at a time), the limits it runs under, the language its scene's words are in, by its
+/// code, and when the request was made, by the clock, which its deadline counts from (none on the
+/// web, which reads none).
 pub struct Job {
     pub context: ResultContext,
     pub request: u64,
-    pub frozen: Arc<Mutex<Frozen>>,
+    pub work: Arc<Mutex<Work>>,
     pub limits: Limits,
     pub language: &'static str,
     pub asked: Option<Instant>,
+}
+
+/// What the requests waiting on one job share of it: the model copied for the first, and, once a
+/// job over it drew a scene that stopped at its deadline, the store it rebuilt, the result it
+/// resolved and the work both took, so a request that joined later only draws the scene again, in
+/// its own time, spending that work again.
+pub enum Work {
+    Copied(Frozen),
+    Resolved { store: Store, result: Box<EffectiveResult>, spent: u64 },
 }
 
 /// Why a request gave no result.
@@ -136,17 +146,39 @@ type Resolve = dyn Fn(&Job, &AtomicBool) -> Answer + Send + Sync;
 /// spending one budget that the job's cancel flag stops; their bytes are counted there too. A cap
 /// the scene reaches, the work's and its time's among them, is the scene's own
 /// (`Scene::CanvasLimit`): the result resolved is still answered. The scene's time is
-/// [`drawing_time`] from when the request was made (`Job::asked`).
+/// [`drawing_time`] from when the request was made (`Job::asked`). A scene stopped at that time
+/// leaves the store and the result in the job's [`Work`], and a job that finds them there only
+/// draws the scene, the work they took spent first.
 pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> Answer {
     let mut budget = Budget::cancellable(&job.limits, cancel);
-    let store = notations.store_from_frozen(&job.frozen.lock().unwrap_or_else(PoisonError::into_inner), &job.limits, &mut budget)?;
-    let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
+    let mut work = job.work.lock().unwrap_or_else(PoisonError::into_inner);
+    match &*work {
+        Work::Copied(frozen) => {
+            let store = notations.store_from_frozen(frozen, &job.limits, &mut budget)?;
+            let result = resolve(&store, &job.context, &job.limits, &mut budget)?;
+            let spent = budget.spent();
+            let scene = draw(job, &store, &result, &mut budget)?;
+            if out_of_time(&scene) {
+                *work = Work::Resolved { store, result: Box::new(result.clone()), spent };
+            }
+            Ok(Resolved::new(result, scene))
+        }
+        Work::Resolved { store, result, spent } => {
+            budget.spend(*spent).map_err(Failure::Limit)?;
+            let scene = draw(job, store, result, &mut budget)?;
+            Ok(Resolved::new(EffectiveResult::clone(result), scene))
+        }
+    }
+}
+
+/// The scene of `result` over `store`, in the job's language, within [`drawing_time`] from when its
+/// request was made.
+fn draw(job: &Job, store: &Store, result: &EffectiveResult, budget: &mut Budget<'_>) -> Result<Scene, Stopped> {
     if let Some(started) = job.asked {
         budget.until(started, drawing_time(job.limits.deadline));
     }
     i18n::set_language(job.language);
-    let scene = scene(&store, &result, &job.limits, &mut budget, &|word| i18n::tr(word))?;
-    Ok(Resolved::new(result, scene))
+    scene(store, result, &job.limits, budget, &|word| i18n::tr(word))
 }
 
 /// The part of a request's `deadline` its job may take before it stops drawing the scene: nine
@@ -186,15 +218,15 @@ impl Requester {
 
 /// The request still wanted: its number, the job it waits on, by the number of the request that
 /// submitted it (its own, or the other requester's asked alike before it), the key its result is
-/// kept by (its context among it), the input time it was made at and when, by the clock, the model
-/// copied for it, the limits it runs under, its deadline among them, and its language.
+/// kept by (its context among it), the input time it was made at and when, by the clock, the work
+/// its job starts from, the limits it runs under, its deadline among them, and its language.
 struct Asked {
     request: u64,
     job: u64,
     key: Key,
     at: f64,
     started: Option<Instant>,
-    frozen: Arc<Mutex<Frozen>>,
+    work: Arc<Mutex<Work>>,
     limits: Limits,
     language: &'static str,
 }
@@ -333,18 +365,18 @@ impl Worker {
         }
         let at = egui.input(|i| i.time);
         let alike = self.requests.iter().filter_map(|r| r.wanted.as_ref()).find(|a| a.key == key && a.language == language && a.limits == limits);
-        if let Some((job, frozen)) = alike.map(|a| (a.job, Arc::clone(&a.frozen))) {
-            self.requests[by as usize].wanted = Some(Asked { request, job, key, at, started: asked, frozen, limits, language });
+        if let Some((job, work)) = alike.map(|a| (a.job, Arc::clone(&a.work))) {
+            self.requests[by as usize].wanted = Some(Asked { request, job, key, at, started: asked, work, limits, language });
             return request;
         }
-        let frozen = match freeze_within(store, &limits) {
-            Ok(frozen) => Arc::new(Mutex::new(frozen)),
+        let work = match freeze_within(store, &limits) {
+            Ok(frozen) => Arc::new(Mutex::new(Work::Copied(frozen))),
             Err(limit) => {
                 self.requests[by as usize].answered = Some((request, context, Err(Failure::Limit(limit))));
                 return request;
             }
         };
-        let wanted = Asked { request, job: request, key, at, started: asked, frozen, limits, language };
+        let wanted = Asked { request, job: request, key, at, started: asked, work, limits, language };
         self.submit(egui, &wanted);
         self.requests[by as usize].wanted = Some(wanted);
         if self.refused.swap(false, Ordering::Relaxed) {
@@ -390,9 +422,9 @@ impl Worker {
     /// Takes what the jobs have finished and publishes the answer of each to every request still
     /// wanted that waits on it, a result into the cache too, while the project shows `project` at
     /// `inspected`, save a scene stopped at the job's deadline to a request that joined the job
-    /// later, which is drawn again in its own time; checks each one's deadline at egui's input
-    /// time, and asks for a repaint by then while it is still pending. Called each frame the
-    /// worker's answers are read in.
+    /// later, whose scene alone is drawn again, in its own time; checks each one's deadline at
+    /// egui's input time, and asks for a repaint by then while it is still pending. Called each
+    /// frame the worker's answers are read in.
     pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
         let refused = self.refused.swap(false, Ordering::Relaxed);
         for by in Requester::ALL {
@@ -509,8 +541,8 @@ impl Worker {
             JobQueue::new(Arc::clone(&self.jobs), Wake::new(move || egui.request_repaint()), options)
         });
         let resolve = Arc::clone(&self.resolve);
-        let Asked { request, ref key, started, ref frozen, limits, language, .. } = *asked;
-        let job = Job { context: key.context.clone(), request, frozen: Arc::clone(frozen), limits, language, asked: started };
+        let Asked { request, ref key, started, ref work, limits, language, .. } = *asked;
+        let job = Job { context: key.context.clone(), request, work: Arc::clone(work), limits, language, asked: started };
         queue.submit(request, Priority::VISIBLE, move |cancel| resolve(&job, cancel.flag()));
     }
 

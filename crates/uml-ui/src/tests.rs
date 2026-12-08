@@ -3277,44 +3277,59 @@ fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_re
 }
 
 /// A scene the shared job stopped at its deadline ran out of the time of the request that
-/// submitted it, not of the one that joined it later: that one stays pending and is drawn again,
-/// from the same copy, in its own time, whether the first still waits, answered by the scene out of
-/// time, or was called off.
+/// submitted it, not of the one that joined it later: that one stays pending and only its scene is
+/// drawn again, in its own time, from the store the job rebuilt and the result it resolved, whether
+/// the first still waits, answered by the scene out of time, or was called off. The model is
+/// rebuilt and resolved once.
 #[test]
 fn a_scene_out_of_time_answers_only_the_request_whose_time_it_ran_out_of() {
-    use crate::effective::worker::{Failure, Progress};
-    use archforge_uml::effective::scene::Scene;
-    use archforge_uml::limits::{Limits, Resource};
+    use crate::effective::worker::{Failure, Job, Progress, Work, resolve_frozen};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     for first_called_off in [false, true] {
-        let resolves = std::sync::Arc::new(AtomicUsize::new(0));
-        let counted = std::sync::Arc::clone(&resolves);
-        let (mut w, jobs, session) = manual_worker(move |job, _| {
-            let answer = worker_result(job.context.clone());
-            if counted.fetch_add(1, Ordering::Relaxed) > 0 {
-                return answer;
+        let (mut tc, _, sales) = cached_context();
+        run(&mut tc, "uml.class.add", serde_json::json!({ "package": sales.to_string(), "name": "Order" })).unwrap();
+        let (ran, resolved) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (counted, rebuilt) = (Arc::clone(&ran), Arc::clone(&resolved));
+        let (worker, jobs, _) = manual_worker(move |job, cancel| {
+            if matches!(*job.work.lock().unwrap(), Work::Copied(_)) {
+                rebuilt.fetch_add(1, Ordering::Relaxed);
             }
-            let late = Scene::CanvasLimit { resource: Resource::Deadline, cards: 0, lines: 0, bytes: 0 };
-            answer.map(|r| crate::effective::cache::Resolved::new(r.result, late))
+            // The first job's request was made a deadline ago: its time is gone before it draws.
+            let first = counted.fetch_add(1, Ordering::Relaxed) == 0;
+            let asked = job.asked.map(|at| if first { at.checked_sub(job.limits.deadline).unwrap_or(at) } else { at });
+            let job = Job {
+                context: job.context.clone(),
+                request: job.request,
+                work: Arc::clone(&job.work),
+                limits: job.limits,
+                language: job.language,
+                asked,
+            };
+            resolve_frozen(&archforge_notations::NOTATIONS, &job, cancel)
         });
+        uml_mut(&mut tc).effective = worker;
         let egui = egui::Context::default();
-        let first = w.request(&egui, Requester::Agent, worker_at(1, 1), session.doc(), Limits::DESIGN);
-        let joined = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
+        let first = agent_request(&mut tc, &egui, sales)["request"].as_u64().unwrap();
+        let joined = tc.cx(|cx| crate::effective::request(cx, &egui, Requester::View, sales)).unwrap();
         if first_called_off {
-            assert!(w.cancel(first));
+            assert!(uml_mut(&mut tc).effective.cancel(first));
         }
         assert_eq!(jobs.run_all(), 1, "{first_called_off}: one job, out of time");
-        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
-        assert_eq!(w.progress(joined), Progress::Pending, "{first_called_off}: the one joined later is drawn again");
-        match w.progress(first) {
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        assert_eq!(uml(&tc).effective.progress(joined), Progress::Pending, "{first_called_off}: the one joined later is drawn again");
+        match uml(&tc).effective.progress(first) {
             Progress::Ready(p) => assert!(!first_called_off && p.out_of_time(), "{first_called_off}: its own time ran out"),
             progress => assert_eq!((first_called_off, progress), (true, Progress::Failed(&Failure::Cancelled))),
         }
         assert_eq!(jobs.run_all(), 1, "{first_called_off}: drawn again");
-        w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
-        let Progress::Ready(published) = w.progress(joined) else { panic!("{first_called_off}: {:?}", w.progress(joined)) };
-        assert!(!published.out_of_time(), "{first_called_off}: in its own time");
-        assert_eq!(resolves.load(Ordering::Relaxed), 2, "{first_called_off}");
+        tc.cx(|cx| crate::effective::poll(cx, &egui));
+        let Progress::Ready(published) = uml(&tc).effective.progress(joined) else {
+            panic!("{first_called_off}: {:?}", uml(&tc).effective.progress(joined))
+        };
+        assert!(!published.out_of_time(), "{first_called_off}: in its own time: {:?}", published.scene);
+        assert_eq!(published.counts.elements, 1, "{first_called_off}: Order, as resolved");
+        assert_eq!(resolved.load(Ordering::Relaxed), 1, "{first_called_off}: the model rebuilt and resolved once");
     }
 }
 
@@ -4395,7 +4410,9 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
     let resolve = |job: &crate::effective::worker::Job, cancel: &std::sync::atomic::AtomicBool| {
         let limits = Limits { result_bytes: 1, ..job.limits };
         let mut budget = Budget::cancellable(&limits, cancel);
-        let store = archforge_notations::NOTATIONS.store_from_frozen(&job.frozen.lock().unwrap(), &limits, &mut budget)?;
+        let work = job.work.lock().unwrap();
+        let crate::effective::worker::Work::Copied(frozen) = &*work else { panic!("a job asked once starts from the copy") };
+        let store = archforge_notations::NOTATIONS.store_from_frozen(frozen, &limits, &mut budget)?;
         let result = archforge_uml::effective::resolve(&store, &job.context, &limits, &mut budget)?;
         Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
     };

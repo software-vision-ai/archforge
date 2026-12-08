@@ -71,11 +71,17 @@ pub struct Published {
     pub limits: Limits,
 }
 
+/// Whether `scene` stopped at the request's deadline (`Resource::Deadline`), which asking again may
+/// not reach.
+pub(super) fn out_of_time(scene: &Scene) -> bool {
+    matches!(scene, Scene::CanvasLimit { resource: Resource::Deadline, .. })
+}
+
 impl Published {
     /// Whether its scene stopped at the request's deadline (`Resource::Deadline`), which asking
     /// again may not reach.
     pub fn out_of_time(&self) -> bool {
-        matches!(self.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. })
+        out_of_time(&self.scene)
     }
 
     /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
