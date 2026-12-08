@@ -4436,6 +4436,60 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
     }
 }
 
+/// AR-879, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models open, Properties
+/// keeps its place beside it. Order's result selected, each of its two sources has its Open
+/// editable source on screen in Properties' body, right of the canvas, with Models' tree left of it.
+#[test]
+fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        let found = ids(&h);
+        assert!(found.iter().any(|i| i == "workspace.explorer.filter"), "{theme:?}: Models shows");
+        assert!(found.iter().any(|i| i == "workspace.panel.collapse"), "{theme:?}: Properties shows beside it");
+        let opens: Vec<String> = found.into_iter().filter(|i| i.starts_with(SOURCE) && i.ends_with(".open")).collect();
+        assert_eq!(opens.len(), inspected(&h, 1).sources.total, "{theme:?}: an Open editable source for each source: {opens:?}");
+        let (body, window, canvas) = (h.state().panels.body.unwrap(), h.ctx.content_rect(), rect_of(&h, "workspace.canvas"));
+        let filter = rect_of(&h, "workspace.explorer.filter");
+        assert!(filter.right() <= canvas.left(), "{theme:?}: Models left of the canvas: {filter:?} {canvas:?}");
+        for open in &opens {
+            let at = rect_of(&h, open);
+            assert!(body.contains_rect(at) && window.contains_rect(at), "{theme:?}: {open} on screen: {at:?} in {body:?}");
+            assert!(canvas.right() <= at.left(), "{theme:?}: right of the canvas");
+        }
+    }
+}
+
+/// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
+/// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
+/// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,
+/// both on screen, and the canvas says why.
+#[test]
+fn at_1024_by_768_a_source_no_diagram_shows_ends_in_models_and_properties_both() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        let order = class_in(&h, "Shared", "Order");
+        sized(&mut h, egui::vec2(1024.0, 768.0), true);
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(selection(&h), vec![order], "{theme:?}: Shared's Order selected");
+        let found = ids(&h);
+        let row = format!("workspace.explorer.row.{order}");
+        assert!(found.contains(&row), "{theme:?}: its row shown in Models");
+        assert!(found.iter().any(|i| i == "workspace.properties.name"), "{theme:?}: its own Properties shown");
+        let (window, canvas) = (h.ctx.content_rect(), rect_of(&h, "workspace.canvas"));
+        let (row, name) = (rect_of(&h, &row), rect_of(&h, "workspace.properties.name"));
+        assert!(window.contains_rect(row) && window.contains_rect(name), "{theme:?}: both on screen: {row:?} {name:?}");
+        assert!(row.right() <= canvas.left() && canvas.right() <= name.left(), "{theme:?}: Models, the canvas, Properties");
+        assert!(painted(&h).contains(&NO_DIAGRAM.to_string()), "{theme:?}: the canvas says why");
+    }
+}
+
 /// 399-L, in light and dark: the keyboard's way through Effective contents, each stop named. Tab
 /// goes from the tab's header to the toggle, then to the band, named by what it shows and over
 /// which path, then to each result in the scene in turn, never to the canvas itself, then on
