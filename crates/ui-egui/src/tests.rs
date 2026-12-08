@@ -5863,9 +5863,14 @@ fn an_empty_models_explorer_says_the_model_holds_nothing_yet_in_the_language_sho
     });
 }
 
+/// AR-879: at 1024 wide the explorer narrows and the panel shows beside it; at 860 the panel gives
+/// way, then the explorer.
 #[test]
-fn a_narrow_window_keeps_the_rails_and_drops_the_panel_then_the_explorer() {
-    let h = workspace_harness(ThemeKind::Light, egui::vec2(900.0, 700.0));
+fn a_narrow_window_keeps_the_rails_and_narrows_the_columns_then_drops_the_panel_then_the_explorer() {
+    let h = workspace_harness(ThemeKind::Light, egui::vec2(1024.0, 700.0));
+    let found = ids(&h);
+    assert!(found.iter().any(|i| i == "workspace.explorer.filter") && found.iter().any(|i| i == "workspace.panel.collapse"), "both show");
+    let h = workspace_harness(ThemeKind::Light, egui::vec2(860.0, 700.0));
     let found = ids(&h);
     assert!(found.iter().any(|i| i == "workspace.explorer.filter"));
     assert!(!found.iter().any(|i| i == "workspace.panel.collapse"), "the panel gives way first");
