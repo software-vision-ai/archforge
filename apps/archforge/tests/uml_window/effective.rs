@@ -4248,7 +4248,8 @@ fn escape_lets_go_of_the_result_selected() {
 /// 399-L, in light and dark: ⌥⌘G, which groups generalizations into a set on an authored diagram,
 /// is refused on Effective contents in the read-only sentence, as every other key that would change
 /// the model is, with a result selected or none, and with a result's stop or the band in the
-/// keyboard's focus, where Delete is refused too; none of it changes anything.
+/// keyboard's focus, where Delete, Backspace, ⌘Enter and ⇧⌘Enter are refused too; none of it
+/// changes anything.
 #[test]
 fn a_notations_own_chord_is_refused_on_effective_contents() {
     use egui::{Key, Modifiers as M};
@@ -4266,11 +4267,14 @@ fn a_notations_own_chord_is_refused_on_effective_contents() {
         tab_into_the_scene(&mut h, theme);
         let stop = h.ctx.memory(|m| m.focused()).expect("a result's stop in focus");
         let band = archforge_shell_api::widgets::egui_id(STATUS);
-        for (what, focus, k, m) in [
-            ("a result's stop", stop, Key::G, M::COMMAND | M::ALT),
-            ("the band", band, Key::G, M::COMMAND | M::ALT),
-            ("the band", band, Key::Delete, M::NONE),
-        ] {
+        let keys = [
+            (Key::G, M::COMMAND | M::ALT),
+            (Key::Delete, M::NONE),
+            (Key::Backspace, M::NONE),
+            (Key::Enter, M::COMMAND),
+            (Key::Enter, M::COMMAND | M::SHIFT),
+        ];
+        for ((what, focus), (k, m)) in [("a result's stop", stop), ("the band", band)].into_iter().flat_map(|stop| keys.map(|key| (stop, key))) {
             h.ctx.memory_mut(|mem| mem.request_focus(focus));
             h.run();
             key(&mut h, k, m);
