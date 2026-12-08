@@ -806,6 +806,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	完成
 str		Already on this diagram	已在此图中
 str		Resize	调整大小
+str		Resize {name}	调整 {name} 的大小
 str		Arrange	排列
 str		Connect	连接
 str		Align left	左对齐

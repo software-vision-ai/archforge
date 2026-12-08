@@ -257,7 +257,8 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill.
+/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill, which a
+/// screen reader names by the diagram's or the skill's name.
 fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.page);
@@ -297,7 +298,7 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         }
         let is_active = active == Some(*id);
         let tab_id = format!("workspace.tabs.{id}");
-        let resp = control(shell, &clip, &tab_id, "tab", tab, true);
+        let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(name.as_str());
         if is_active {
             paint.rect_filled(tab, 6.0, p.surface);
             paint.rect_stroke(tab, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);

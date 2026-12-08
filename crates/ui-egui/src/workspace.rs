@@ -372,11 +372,18 @@ fn explorer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// A column divider: dragging it changes the column's width within its range.
+/// A column divider: dragging it changes the column's width within its range. A screen reader
+/// names it by the column it resizes, "Resize Models" or "Resize Properties".
 fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, body: Rect, id: &str, explorer: bool) {
     let hit = Rect::from_min_max(pos2(x - DIVIDER / 2.0, body.top()), pos2(x + DIVIDER / 2.0, body.bottom()));
     widgets::record_visible(ui, &mut shell.registry, id, "divider", hit);
-    let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    let column = if explorer {
+        EXPLORERS.iter().find(|(_, which, _, _)| *which == shell.state.explorer).map(|(_, _, _, title)| *title)
+    } else {
+        PANELS.iter().find(|(_, which, _, _)| *which == shell.state.panel).map(|(_, _, _, title)| *title)
+    };
+    let name = crate::i18n::fmt(&tr("Resize {name}"), &[("name", &column.map(tr).unwrap_or_default())]);
+    let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal).accessible_name(name);
     if resp.dragged() {
         let dx = resp.drag_delta().x;
         if explorer {
