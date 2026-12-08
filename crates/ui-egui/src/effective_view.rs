@@ -720,20 +720,21 @@ pub(crate) fn flowed<'a>(scene: &'a dyn Arranged, r: Rect) -> Vec<ResultCard<'a>
     cards
 }
 
-/// Moves the scene `tab` shows down on the canvas `r`, as far as its top, in the canvas, lies above
-/// what opens under the band, whose foot is at `opened`: then neither that nor the band hides any
-/// of it (399-L), the band included when Models and Properties opening beside a narrow canvas make
-/// it taller over the scene's top (AR-892). What of the scene showed above the toolbar stays above
-/// it, and the whole of it between the canvas's sides: the scene shrinks about the canvas's middle
-/// as far as it must, no further out than the least zoom, and moves in from a side it would cross.
-/// One still wider than the canvas keeps its place across. A scene whose top is above the canvas,
-/// or clear of what opened, stays where it is, as does one on a canvas with no room left between
-/// what opened and the toolbar.
+/// Moves the scene `tab` shows down on the canvas `r`, its cards where the canvas shows them
+/// ([`flowed`]), as far as its top, in the canvas, lies above what opens under the band, whose foot
+/// is at `opened`: then neither that nor the band hides any of it (399-L), the band included when
+/// Models and Properties opening beside a narrow canvas make it taller over the scene's top
+/// (AR-892). What of the scene showed above the toolbar stays above it, and the whole of it between
+/// the canvas's sides: the scene shrinks about the canvas's middle as far as it must, but never past
+/// [`READABLE`], and moves in from a side it would cross. What then does not fit above the toolbar
+/// is a pan away, and one still wider than the canvas keeps its place across (AR-893). A scene
+/// whose top is above the canvas, or clear of what opened, stays where it is, as does one on a
+/// canvas with no room left between what opened and the toolbar.
 pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
     let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    let Some(drawn) = scene.cards().iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else { return };
+    let Some(drawn) = flowed(scene.as_ref(), r).iter().map(|c| view.rect(&crate::canvas::result_drawn(c))).reduce(Rect::union) else { return };
     let drawn = drawn.with_min_y(drawn.top() - crate::canvas::ORIGIN_ABOVE * view.zoom);
     let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
     let (left, right) = (r.left() + EDGE.x, r.right() - EDGE.x);
@@ -742,7 +743,7 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     }
     let shown = drawn.with_max_y(drawn.bottom().min(foot));
     let across = (right - left) / shown.width();
-    let zoom = (view.zoom * ((foot - top) / shown.height()).min(across).min(1.0)).max(crate::canvas::ZOOM_RANGE.0);
+    let zoom = (view.zoom * ((foot - top) / shown.height()).min(across).min(1.0)).max(READABLE.min(view.zoom));
     // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's
     // middle, then in from a side it would cross, if it fits between them: decided by the zoom, as
     // the widths may differ by a rounding when it is exactly as wide as the room.
