@@ -2,8 +2,8 @@
 //! boundary"): each element record a [`Card`], its member records its rows, each drawn relationship
 //! a [`Line`], all written by the same formatter as the authored cards ([`crate::figures`]), so
 //! identical values give identical rows. A record's names and type are its own; what it does not
-//! hold (visibility, multiplicity, modifiers, stereotypes, parameters, a line's marks and ends) is
-//! read from its first contribution's source in the store the result was resolved over.
+//! hold (visibility, multiplicity, modifiers, stereotypes, parameters, a line's marks, ends and
+//! name) is read from its first contribution's source in the store the result was resolved over.
 //!
 //! A [`RenderMap`] beside the descriptions names the result each card, row and line shows and
 //! every source of it, never by text or [`Row::linked`]. A metatype with no card here, and a
@@ -73,9 +73,18 @@ pub struct RenderMap {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rendered {
     pub cards: Vec<Card>,
-    pub lines: Vec<Line>,
+    pub lines: Vec<NamedLine>,
     pub map: RenderMap,
     pub findings: Vec<Finding>,
+}
+
+/// A drawn relationship's line, as the authored line of its source is described, its keywords and
+/// its ends' qualifiers among it, and the name it writes at its middle, which an authored line takes
+/// from its diagram's name label; none when it has none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedLine {
+    pub line: Line,
+    pub name: Option<String>,
 }
 
 /// Which compartment a member's row goes in, by its metatype.
@@ -225,13 +234,15 @@ impl<'a> Plan<'a> {
         }
         for (relationship, source) in drawn {
             let words = match source {
-                Some(r) => built.read().values(r, |m, s| line_words(m, s))?,
+                Some(r) => built.read().values(r, |m, s| line_words(m, s).map(|words| (words, shared_name(m, s))))?,
                 None => None,
             };
             match words {
-                Some(words) => {
-                    // Its keyword and roles, which no cut bounds, are paid for before they are copied.
+                Some((words, name)) => {
+                    // Its keyword, roles and name, which no cut bounds, are paid for before they are copied.
                     let line = words.written(|parts| built.text(parts))?;
+                    let name = name.filter(|n| !n.is_empty()).map(|n| built.text(&[&n])).transpose()?;
+                    let line = NamedLine { line, name };
                     let shown = renderer.shown(built, &relationship.key, relationship.origins)?;
                     built.line(&line, &shown)?;
                     out.lines.push(line);

@@ -22,7 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use archforge_diagram::figure::Row;
-use archforge_mof::{Obj, Store, TypeRef, Uuid};
+use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
     Arranged, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
@@ -161,7 +161,8 @@ impl EffectiveContents for View {
 /// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
 /// the package; each card with its place and the words of its result's origins, and each line
-/// between the cards its first and last ends are, none for a line with an end that has no card. A
+/// between the cards its first and last ends are, none for a line with an end that has no card,
+/// with its name, its relationship's kind ([`line_kind`]) and the words of its origins. A
 /// result of an earlier scene is followed into this one by its counterpart in the result
 /// ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent chain and
 /// sources), once that is drawn here (399-F).
@@ -182,7 +183,18 @@ impl Arranged for Published {
     fn lines(&self) -> Vec<ResultLine<'_>> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
-        lines.filter_map(|((line, map), ends)| Some(ResultLine { key: Key::new(Arc::clone(&map.key.local)), line, ends: (*ends)?.into() })).collect()
+        lines
+            .filter_map(|((drawn, map), ends)| {
+                Some(ResultLine {
+                    key: Key::new(Arc::clone(&map.key.local)),
+                    line: &drawn.line,
+                    ends: (*ends)?.into(),
+                    name: drawn.name.as_deref(),
+                    kind: line_kind(map.key.local.metatype()),
+                    origin: origin_words(map.origins),
+                })
+            })
+            .collect()
     }
 
     fn counterpart(&self, old: &Key) -> Option<Key> {
@@ -317,6 +329,22 @@ fn contributed(row: &Row) -> String {
         .find_map(|mark| row.text.strip_prefix(mark)?.strip_prefix(' '))
         .unwrap_or(&row.text)
         .to_string()
+}
+
+/// The word for a line's relationship of the metatype `class` in the language shown, as Properties
+/// names an authored one's kind (a package import's "Package import", whatever its visibility); none
+/// for a metatype no line draws.
+fn line_kind(class: ClassId) -> Option<String> {
+    Some(match class {
+        c if c == archforge_uml::ASSOCIATION => tr("Association"),
+        c if c == archforge_uml::ASSOCIATION_CLASS => tr("Association class"),
+        c if c == archforge_uml::GENERALIZATION => tr("Generalization"),
+        c if c == archforge_uml::DEPENDENCY => tr("Dependency"),
+        c if c == archforge_uml::INTERFACE_REALIZATION => tr("Interface realization"),
+        c if c == archforge_uml::PACKAGE_IMPORT => tr("Package import"),
+        c if c == archforge_uml::PACKAGE_MERGE => tr("Package merge"),
+        _ => return None,
+    })
 }
 
 /// The words that say where a result of `origins` comes from, in the language shown (FigCraft E2's
