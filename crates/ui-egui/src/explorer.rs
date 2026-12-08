@@ -13,6 +13,7 @@
 //! selected row filled from x 8 to the column's right edge.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -66,6 +67,41 @@ pub struct State {
     pub dropped: Option<(Uuid, egui::Pos2)>,
     /// How far the tree is scrolled, and the row it last brought into view.
     pub scroll: TreeScroll,
+    /// The rows last worked out, kept while what they are worked out from reads the same.
+    listed: Option<Arc<Listed>>,
+}
+
+/// The tree's rows and the rows that can open, worked out by the notations (where their list
+/// starts and how many) from the model at one state (the session's revision and how many changes
+/// its store has applied) in a language, with the rows opened and the filter: a frame over the
+/// model as it was builds no row (AR-900).
+#[derive(Debug, PartialEq)]
+struct Listed {
+    at: ((usize, usize), archforge_engine::Revision, u64, &'static str),
+    expanded: BTreeSet<Uuid>,
+    filter: String,
+    rows: Vec<Row>,
+    folds: Vec<Uuid>,
+    /// Whether every row that can open is open.
+    all_open: bool,
+}
+
+/// The rows of the model `shell` shows and the rows that can open, worked out again only when the
+/// model, the language, the rows opened or the filter changed since they last were.
+fn listed(shell: &mut Shell) -> Option<Arc<Listed>> {
+    let s = shell.session.as_ref()?;
+    let (state, uis) = (&shell.explorer, shell.notation_uis);
+    let at = ((uis.as_ptr().addr(), uis.len()), s.token(), s.doc().changes(), crate::i18n::language());
+    if let Some(kept) = state.listed.as_ref().filter(|l| l.at == at && l.expanded == state.expanded && l.filter == state.filter) {
+        return Some(Arc::clone(kept));
+    }
+    let store = s.doc();
+    let folds = foldable(uis, store);
+    let all_open = !folds.is_empty() && folds.iter().all(|id| state.expanded.contains(id));
+    let (expanded, filter) = (state.expanded.clone(), state.filter.clone());
+    let listed = Arc::new(Listed { at, expanded, filter, rows: rows(uis, store, state), folds, all_open });
+    shell.explorer.listed = Some(Arc::clone(&listed));
+    Some(listed)
 }
 
 /// A tree's scroll: how far its rows are moved up, and the row last brought into view, so a row
@@ -123,24 +159,34 @@ fn first_or_last(ui: &egui::Ui, rows: usize) -> Option<usize> {
     (to != 1.0).then_some(if to == f32::MAX { last } else { 0 })
 }
 
-/// A tree whose rows take the keyboard follows it (AR-478), before the rows are drawn: while the
-/// row `rows[i]` has the keyboard, Page Up, Page Down, Home and End move it to another row, and the
-/// row, or a control of it (`parts`, each with its row), that the keyboard has come to since the
-/// tree last drew, by Tab or a screen reader, or that these keys went to, is brought whole into view. A click gives
-/// a row no keyboard. The rows are `pitch` apart, from `first` in `tree`.
-pub(crate) fn follow_keys(ui: &egui::Ui, rows: &[egui::Id], parts: &[(egui::Id, usize)], place: (Rect, f32, f32), state: &mut TreeScroll) {
+/// A tree whose rows take the keyboard follows it (AR-478), before the rows are drawn: while a row
+/// has the keyboard, Page Up, Page Down, Home and End move it to another row, and the row, or a
+/// control of it, that the keyboard has come to since the tree last drew, by Tab or a screen reader,
+/// or that these keys went to, is brought whole into view. A click gives a row no keyboard. The tree
+/// has `rows` rows `pitch` apart, from `first` in `tree`; `ids` gives a row's id, then its controls'.
+/// Only the rows the tree last drew are asked for theirs, as only they keep the keyboard, unless it
+/// moved since: a screen reader may give it to a row it read before (AR-900).
+pub(crate) fn follow_keys(ui: &egui::Ui, rows: usize, ids: impl Fn(usize) -> Vec<egui::Id>, place: (Rect, f32, f32), state: &mut TreeScroll) {
     let ((tree, first, pitch), mut now) = (place, ui.memory(|m| m.focused()));
     let view = tree_view(tree, first, pitch);
-    let to = rows.iter().position(|id| Some(*id) == now).and_then(|at| paged(ui, at, rows.len(), pitch, view));
+    // The row holding the keyboard, and whether the row itself does rather than one of its controls.
+    let holding = |within: std::ops::Range<usize>| {
+        let now = now?;
+        within.into_iter().find_map(|i| ids(i).iter().position(|id| *id == now).map(|part| (i, part == 0)))
+    };
+    // The rows drawn, a few beyond either edge as the rows that Tab and Shift+Tab reach are.
+    let drawn = ((state.offset / pitch).floor() as usize).saturating_sub(3)..(((state.offset + view) / pitch).ceil() as usize + 3).min(rows);
+    let held = holding(drawn).or_else(|| if now == state.held { None } else { holding(0..rows) });
+    let to = held.filter(|(_, row)| *row).and_then(|(at, _)| paged(ui, at, rows, pitch, view));
     if let Some(to) = to {
-        ui.memory_mut(|m| m.request_focus(rows[to]));
-        now = Some(rows[to]);
+        let id = ids(to)[0];
+        ui.memory_mut(|m| m.request_focus(id));
+        now = Some(id);
     }
     // A page key reveals where it went even when the keyboard was there already; the wheel moves
     // nothing, so the tree follows only a move.
     let moved = now != std::mem::replace(&mut state.held, now);
-    let row = rows.iter().position(|id| Some(*id) == now).or_else(|| parts.iter().find(|(id, _)| Some(*id) == now).map(|(_, i)| *i));
-    if let Some(i) = to.or(row.filter(|_| moved)) {
+    if let Some(i) = to.or(held.map(|(i, _)| i).filter(|_| moved)) {
         into_view(state, i, pitch, view);
     }
 }
@@ -512,8 +558,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         shell.explorer.menu_open = !menu_open;
     }
     // Expand all, or Collapse all once every row is open; a filter opens everything it shows.
-    let folds = shell.session.as_ref().map(|s| foldable(shell.notation_uis, s.doc())).unwrap_or_default();
-    let all_open = !folds.is_empty() && folds.iter().all(|id| shell.explorer.expanded.contains(id));
+    let before = listed(shell);
+    let folds = before.as_deref().map_or(&[][..], |l| &l.folds);
+    let all_open = before.as_ref().is_some_and(|l| l.all_open);
     let unfiltered = Typed::trimmed(&shell.explorer.filter).is_empty();
     let fold_all = Rect::from_min_size(pos2(r.right() - 68.0, r.top() + 20.0), Vec2::splat(24.0));
     let can_fold = live && unfiltered && !folds.is_empty();
@@ -524,7 +571,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         if all_open {
             shell.explorer.expanded.clear();
         } else {
-            shell.explorer.expanded.extend(folds);
+            shell.explorer.expanded.extend(folds.iter().copied());
         }
     }
     filter_field(shell, ui, p, Rect::from_min_max(at(16.0, 65.0), pos2(r.right() - 16.0, r.top() + 97.0)));
@@ -532,10 +579,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // must not open the next one.
     let typing_at_start = shell.explorer.rename.is_some();
     let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), r.max);
-    let rows = match &shell.session {
-        Some(s) => rows(shell.notation_uis, s.doc(), &shell.explorer),
-        None => Vec::new(),
-    };
+    // The filter typed and the rows opened or folded this frame show in it.
+    let listed = listed(shell);
+    let rows = listed.as_deref().map_or(&[][..], |l| &l.rows);
     if rows.is_empty() {
         let empty = if Typed::trimmed(&shell.explorer.filter).is_empty() { tr("Nothing in the model yet") } else { tr("Nothing matches the filter") };
         ux::text(&paint, at(36.0, FIRST_ROW), &empty, types::SMALL, p.text_muted, Some((r.width() - 52.0).max(0.0)));
@@ -571,9 +617,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let wheel = !shell.explorer.menu_open && shell.explorer.dragging.is_none();
     // A row, its arrow and its drag handle take the keyboard too, and the tree follows it (AR-478).
     let id = |row: &Row, part: &str| widgets::egui_id(&format!("workspace.explorer.row.{}{part}", row.id));
-    let ids = rows.iter().map(|row| id(row, "")).collect::<Vec<_>>();
-    let parts = rows.iter().enumerate().flat_map(|(i, row)| [(id(row, ".fold"), i), (id(row, ".drag"), i)]).collect::<Vec<_>>();
-    follow_keys(ui, &ids, &parts, (tree, r.top() + FIRST_ROW, ROW), &mut shell.explorer.scroll);
+    let ids = |i: usize| ["", ".fold", ".drag"].map(|part| id(&rows[i], part)).to_vec();
+    follow_keys(ui, rows.len(), ids, (tree, r.top() + FIRST_ROW, ROW), &mut shell.explorer.scroll);
     let offset = scroll_tree(ui, p, tree, r.top() + FIRST_ROW, rows.len(), ROW, tail, wheel, follow, &mut shell.explorer.scroll);
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(tree));
     clip.set_clip_rect(tree);
@@ -668,7 +713,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // A notation's menu that takes typing, Backspace, the arrows and Enter keeps them, as a picker
     // filtered as it is typed does.
     if tree_keys && shell.explorer.context.is_none() && !shell.notation_states.menu_takes_keys(shell.panels.menu) {
-        keyboard(shell, ui, &rows, selected_obj, tree_view(tree, r.top() + FIRST_ROW, ROW));
+        keyboard(shell, ui, rows, selected_obj, tree_view(tree, r.top() + FIRST_ROW, ROW));
     }
     if shell.explorer.menu_open {
         add_menu(shell, ui, p, add);
@@ -676,7 +721,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     if shell.explorer.context.is_some() {
         context_menu(shell, ui, p);
     }
-    drag_ghost(shell, ui, p, &rows);
+    drag_ghost(shell, ui, p, rows);
     // A drag whose row was not drawn when the button went up has ended all the same.
     if shell.explorer.dragging.is_some() && !ui.input(|i| i.pointer.primary_down()) {
         shell.explorer.dragging = None;

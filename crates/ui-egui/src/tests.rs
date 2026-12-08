@@ -6712,6 +6712,57 @@ fn models_follows_the_keyboard() {
     });
 }
 
+/// Models over many packages works out its rows once a change, and lays out the rows that show
+/// (AR-900): a frame over the model as it was asks the notation for no package's rows, and a change
+/// to the model, the filter or the language asks once for each; as many rows are laid out, and
+/// listed to a screen reader, under 300 packages as under 100, the new package's among them, and a
+/// row far out of view that a screen reader gives the keyboard to is brought into view.
+#[test]
+fn models_works_out_its_rows_once_a_change_and_lays_out_what_shows() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    let add = |h: &mut Harness<'static, Shell>, names: std::ops::Range<usize>| {
+        for n in names {
+            crate::panels::run(h.state_mut(), "sketch.package.add", serde_json::json!({ "name": format!("p{n:03}") })).unwrap();
+        }
+        h.run();
+    };
+    let laid_out = |h: &Harness<'static, Shell>| {
+        ids(h).into_iter().filter(|id| id.strip_prefix("workspace.explorer.row.").is_some_and(|u| !u.contains('.'))).collect::<Vec<_>>()
+    };
+    let asked = |h: &mut Harness<'static, Shell>| {
+        SKETCH_TREES.set(0);
+        h.step();
+        SKETCH_TREES.get()
+    };
+    add(&mut h, 0..100);
+    let few = laid_out(&h).len();
+    assert!(few < 40, "the rows that show, of 100: {few}");
+    assert_eq!([asked(&mut h), asked(&mut h)], [0, 0], "a frame over the model as it was");
+    add(&mut h, 100..300);
+    let rows = laid_out(&h);
+    let newest = crate::panels::run(h.state_mut(), "sketch.package.add", serde_json::json!({ "name": "p300" })).unwrap()["id"].clone();
+    assert_eq!(asked(&mut h), 301, "a change to the model asks for each package's rows once");
+    h.run();
+    assert!(laid_out(&h).contains(&format!("workspace.explorer.row.{}", newest.as_str().unwrap())), "the new package's row, followed into view");
+    assert_eq!((rows.len(), laid_out(&h).len()), (few, few), "as many rows of 300 as of 100");
+    h.state_mut().explorer.filter = "p29".into();
+    assert_eq!((asked(&mut h), asked(&mut h)), (301, 0), "a filter asks once");
+    h.state_mut().explorer.filter.clear();
+    crate::i18n::set_language("de");
+    assert_eq!((asked(&mut h), asked(&mut h)), (301, 0), "a language asks once");
+    crate::i18n::set_language("en");
+    h.run();
+    // A screen reader gives the keyboard to a row far below the rows that show.
+    crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+    h.state_mut().explorer.scroll.offset = 0.0;
+    h.run();
+    let top = crate::explorer::rows(h.state().notation_uis, h.state().session.as_ref().unwrap().doc(), &h.state().explorer);
+    let far = format!("workspace.explorer.row.{}", top[250].id);
+    assert!(!laid_out(&h).contains(&far), "row 250 out of view");
+    focus(&mut h, &far);
+    assert!(holds(&h, &far) && laid_out(&h).contains(&far), "row 250 brought into view with the keyboard");
+}
+
 /// A project with the schema Shop and its table Customer (`customer_id`, `email`) selected, in
 /// light: the harness and the table's id.
 fn table_harness() -> (Harness<'static, Shell>, String) {
@@ -11840,6 +11891,8 @@ const SKETCH_BROKEN: &str = "Broken";
 thread_local! {
     /// How often the sketch was asked what its model breaks as stored, on this thread.
     static SKETCH_INVALID_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// How many packages the sketch was asked for the Models rows of, on this thread.
+    static SKETCH_TREES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// The name of a class the sketch hands up to its package when it is removed, as a nested package
@@ -11942,6 +11995,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
     /// The package, its classes under it and each class's attributes under the class; a filter
     /// keeps the rows whose names hold it and the rows they sit under.
     fn tree(&self, store: &archforge_mof::Store, pkg: archforge_mof::Obj, t: &crate::explorer::Tree<'_>) -> Vec<crate::explorer::Row> {
+        SKETCH_TREES.set(SKETCH_TREES.get() + 1);
         let mut under = Vec::new();
         for c in sketch_classes(store, pkg) {
             let label = archforge_core::name_of(store, c);
