@@ -382,12 +382,19 @@ fn explorer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
 /// The divider of the column drawn in `column`, the explorer's or the panel's: dragging it changes
 /// the column's width within its range, from the width it shows, which a narrow window may have
 /// narrowed. A drag that widens it never narrows the width kept, so one the window still holds
-/// narrower comes back wider when there is room.
+/// narrower comes back wider when there is room. A screen reader names it by the column it
+/// resizes, "Resize Models" or "Resize Properties".
 fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rect, id: &str, explorer: bool) {
     let x = if explorer { column.right() } else { column.left() };
     let hit = Rect::from_min_max(pos2(x - DIVIDER / 2.0, body.top()), pos2(x + DIVIDER / 2.0, body.bottom()));
     widgets::record_visible(ui, &mut shell.registry, id, "divider", hit);
-    let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    let title = if explorer {
+        EXPLORERS.iter().find(|(_, which, _, _)| *which == shell.state.explorer).map(|(_, _, _, title)| *title)
+    } else {
+        PANELS.iter().find(|(_, which, _, _)| *which == shell.state.panel).map(|(_, _, _, title)| *title)
+    };
+    let name = crate::i18n::fmt(&tr("Resize {name}"), &[("name", &title.map(tr).unwrap_or_default())]);
+    let resp = ui.interact(hit, widgets::egui_id(id), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal).accessible_name(name);
     let dx = resp.drag_delta().x;
     if resp.dragged() && dx != 0.0 {
         let (kept, range, wider) =

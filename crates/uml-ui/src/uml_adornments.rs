@@ -7,18 +7,17 @@
 
 use archforge_diagram::edge;
 use archforge_diagram::figure::Tone;
-use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 
 use crate::ux::{self, Palette, types};
-use archforge_shell_api::canvas::{DETAIL_ZOOM, Drawing, along, dashed_rect, element_of};
+use archforge_shell_api::canvas::{self, DETAIL_ZOOM, Drawing, dashed_rect, element_of};
 use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
 use archforge_shell_api::widgets::{self, Registry};
 
 /// Moves each end of `line` that holds qualifiers out to its qualifier box (AR-127) in `points`,
-/// writing it in `Drawing::moved_ends`, and gives the boxes to draw over the line: a box sits
-/// against the side of its node where the line leaves it, centred on the line, and the line's end
-/// moves to the box's outer side, so the end's mark, role and text sit there. Records each box in
-/// `registry`. A line from a node to itself has none.
+/// writing it in `Drawing::moved_ends`, and gives the boxes to draw over the line, placed against
+/// the nodes of its ends as the canvas places them ([`canvas::qualifier_boxes`]). Records each box
+/// in `registry`. A line from a node to itself has none.
 pub(crate) fn qualifier_boxes(
     paint: &egui::Painter,
     d: &Drawing<'_>,
@@ -27,23 +26,16 @@ pub(crate) fn qualifier_boxes(
     registry: &mut Registry,
     ui: &egui::Ui,
 ) -> Vec<egui::Shape> {
-    let (store, z, n) = (d.store, d.view.zoom, points.len());
+    let store = d.store;
     let nodes = [element_of(store, line.line, edge::SOURCE), element_of(store, line.line, edge::TARGET)];
-    if n < 2 || nodes[0] == nodes[1] {
+    if nodes[0] == nodes[1] {
         return Vec::new();
     }
-    let stroke = Stroke::new((1.0 * z).clamp(1.0, 2.0), line.stroke.color);
-    let mut shapes = Vec::new();
-    for (i, end) in line.figure.ends.iter().enumerate() {
-        let (Some(node), false) = (nodes[i], end.qualifiers.is_empty()) else { continue };
-        let k = if i == 0 { 0 } else { n - 1 };
-        let rows: Vec<_> = end.qualifiers.iter().map(|t| ux::galley(paint, t, types::SMALL.scaled(z), d.p.text, None)).collect();
-        let width = rows.iter().map(|g| g.size().x).fold(0.0_f32, f32::max) + 16.0 * z;
-        let height = rows.iter().map(|g| g.size().y).sum::<f32>() + 8.0 * z;
-        let (rect, outer) = qualifier_place(d.node_rect(node), points[k], vec2(width, height));
-        d.moved_ends.borrow_mut().push((points[k], outer));
-        points[k] = outer;
-        qualifier_box(&mut shapes, d.p, rect, rows, stroke, z);
+    let rects = nodes.map(|n| n.map(|n| d.node_rect(n)));
+    let (shapes, boxes) = canvas::qualifier_boxes(paint, d.p, line.figure, rects, points, line.stroke.color, d.view.zoom);
+    let last = points.len().saturating_sub(1);
+    for (i, (was, rect)) in boxes.into_iter().enumerate().filter_map(|(i, b)| Some((i, b?))) {
+        d.moved_ends.borrow_mut().push((was, points[if i == 0 { 0 } else { last }]));
         if let Ok(id) = store.uuid(line.line) {
             widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.qualifiers.{i}"), "label", rect);
         }
@@ -51,64 +43,15 @@ pub(crate) fn qualifier_boxes(
     shapes
 }
 
-/// Where a qualifier box of `size` sits against `node` for a line leaving it at `tip`: on the side
-/// `tip` is nearest, centred on it, and the point on its outer side the line starts from.
-fn qualifier_place(node: Rect, tip: Pos2, size: Vec2) -> (Rect, Pos2) {
-    let gaps = [(tip.x - node.left()).abs(), (tip.x - node.right()).abs(), (tip.y - node.top()).abs(), (tip.y - node.bottom()).abs()];
-    let side = (0..4).min_by(|a, b| gaps[*a].total_cmp(&gaps[*b])).unwrap_or(1);
-    let (w, h) = (size.x, size.y);
-    match side {
-        0 => (Rect::from_min_size(pos2(node.left() - w, tip.y - h / 2.0), size), pos2(node.left() - w, tip.y)),
-        1 => (Rect::from_min_size(pos2(node.right(), tip.y - h / 2.0), size), pos2(node.right() + w, tip.y)),
-        2 => (Rect::from_min_size(pos2(tip.x - w / 2.0, node.top() - h), size), pos2(tip.x, node.top() - h)),
-        _ => (Rect::from_min_size(pos2(tip.x - w / 2.0, node.bottom()), size), pos2(tip.x, node.bottom() + h)),
-    }
-}
-
-/// A qualifier box at `rect`, added to `shapes`: the surface, framed in the line's ink, its rows in
-/// model order.
-fn qualifier_box(shapes: &mut Vec<egui::Shape>, p: &Palette, rect: Rect, rows: Vec<std::sync::Arc<egui::Galley>>, stroke: Stroke, z: f32) {
-    shapes.push(egui::Shape::rect_filled(rect, 1.0, p.surface));
-    shapes.push(egui::Shape::rect_stroke(rect, 1.0, stroke, StrokeKind::Inside));
-    let mut y = rect.top() + 4.0 * z;
-    for g in rows {
-        let h = g.size().y;
-        if !g.is_empty() {
-            shapes.push(egui::Shape::galley(pos2(rect.left() + 8.0 * z, y), g, p.text.into()));
-        }
-        y += h;
-    }
-}
-
-/// Draws a line's stereotypes, `«Reference»` (AR-135, F3), after the keyword its kind generates,
-/// `«import»` (AR-591), in the caption style: just above its name `name` where it shows one, else
-/// at its middle where a name would sit. Records them in `registry`; nothing for a line with none.
+/// Draws a line's stereotypes after the keyword its kind generates as the canvas writes them
+/// ([`canvas::line_keyword`]), above its name `name` where it shows one. Records them in `registry`;
+/// nothing for a line with none.
 pub(crate) fn stereotypes(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>, name: Option<Rect>, registry: &mut Registry, ui: &egui::Ui) {
     let Some(keyword) = line.figure.keyword.as_deref() else { return };
-    let at = keyword_text(paint, d, keyword, line.points, name);
+    let at = canvas::line_keyword(paint, d.p, keyword, line.points, name, d.view.zoom);
     if let Ok(id) = d.store.uuid(line.line) {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.stereotypes"), "label", at);
     }
-}
-
-/// A line's stereotypes `keyword` as [`stereotypes`] draws them; gives where they are.
-fn keyword_text(paint: &egui::Painter, d: &Drawing<'_>, keyword: &str, points: &[Pos2], name: Option<Rect>) -> Rect {
-    let (p, z) = (d.p, d.view.zoom);
-    let g = ux::galley(paint, keyword, types::CAPTION.scaled(z), p.text_secondary, None);
-    let at = match name {
-        Some(r) => pos2(r.center().x - g.size().x / 2.0, r.top() - g.size().y - 1.0 * z),
-        None => {
-            let upright = {
-                let v = along(points, 0.51) - along(points, 0.49);
-                v.y.abs() > v.x.abs()
-            };
-            let offset = if upright { vec2(8.0 * z, -g.size().y / 2.0) } else { vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z) };
-            along(points, 0.5) + offset
-        }
-    };
-    let rect = Rect::from_min_size(at, g.size());
-    paint.galley(at, g, p.text_secondary.into());
-    rect
 }
 
 /// How far a template's signature box reaches past its card's right side and above its top, in

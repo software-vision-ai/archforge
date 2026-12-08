@@ -808,6 +808,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Done
 str		Already on this diagram	Already on this diagram
 str		Resize	Resize
+str		Resize {name}	Resize {name}
 str		Arrange	Arrange
 str		Connect	Connect
 str		Align left	Align left
