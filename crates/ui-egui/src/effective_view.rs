@@ -464,8 +464,9 @@ pub(crate) fn go_to(shell: &mut Shell, element: Obj) -> bool {
         });
         return true;
     };
-    // Where it is drawn, in diagram units: its card's place, or its line's route.
-    let (cards, lines) = (scene.cards(), scene.lines());
+    // Where it is drawn, in diagram units: its card's place as the canvas shows it ([`flowed`]), or
+    // its line's route.
+    let (cards, lines) = (flowed(scene.as_ref(), Rect::from_min_size(Pos2::ZERO, shell.canvas.size)), scene.lines());
     let card = cards.iter().find(|c| c.key == key).map(|c| vec![(c.place.x, c.place.y), (c.place.x + c.place.width, c.place.y + c.place.height)]);
     let drawn = card.or_else(|| lines.iter().find(|l| l.key == key).and_then(|l| crate::canvas::result_route(&cards, l)));
     let centre = drawn.map(|points| Rect::from_points(&points.into_iter().map(|(x, y)| pos2(x as f32, y as f32)).collect::<Vec<_>>()).center());
