@@ -2251,7 +2251,7 @@ fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops:
 /// again after another while Properties was hidden, it lists its first page again.
 #[test]
 fn the_sources_come_a_hundred_at_a_time() {
-    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
     let (own, path) = (class_in(&h, "Sales", "Order"), format!("{} › Sales › Order", root_name(&h)));
     merge_orders(&mut h, sales, 1..=99);
     inspecting(&mut h);
@@ -2276,7 +2276,7 @@ fn the_sources_come_a_hundred_at_a_time() {
     assert!(!painted(&h).contains(&path), "not listed yet");
     let more = rect_of(&h, &format!("{SOURCES}.more")).center();
     click(&mut h, more);
-    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order.clone(), 2)), "two pages listed");
     to_the_end(&mut h);
     assert!(painted_in_turn(&h, &["Local", &path]), "Sales's own listed under the first page");
     assert_eq!(kind_of(&h, &format!("{SOURCE}.{own}")), "row");
@@ -2289,9 +2289,49 @@ fn the_sources_come_a_hundred_at_a_time() {
     pick_card(&mut h, "Order");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order, 1)), "picked again while Properties was hidden: the first page");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "picked again while Properties was hidden: the first page");
     to_the_end(&mut h);
     assert!(ids(&h).contains(&format!("{SOURCES}.more")), "the rest to show again");
+}
+
+/// 399-D: the pages Show more lists belong to the tab they were listed on. Hub holds Order and
+/// merges a hundred packages, each with an Order, and Sales and Billing each import Hub, so the
+/// Order each one's tab selects is one result by its key, with 101 sources. Billing's Order picked,
+/// then Sales's, listed to its end: back on Billing's tab, Properties lists Billing's first page.
+#[test]
+fn another_tab_lists_its_first_page_of_a_result_with_the_same_key() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let (_, _, sales, sales_d) = first_and_sales(&mut h);
+    let hub = made(&mut h, "uml.package.add", json!({ "name": "Hub" }));
+    made(&mut h, "uml.class.add", json!({ "package": hub.to_string(), "name": "Order" }));
+    merge_orders(&mut h, hub, 1..=100);
+    let billing = made(&mut h, "uml.package.add", json!({ "name": "Billing" }));
+    for importing in [sales, billing] {
+        let import = json!({
+            "importing_package": importing.to_string(), "imported_package": hub.to_string(), "visibility": "public", "expected_revision": expected(&h)
+        });
+        made(&mut h, "uml.package-import.add", import);
+    }
+    let billing_d = own_diagram(h.state_mut().session.as_mut().unwrap(), billing);
+    let mut orders = Vec::new();
+    for d in [billing_d, sales_d] {
+        archforge_ui_egui::canvas::open(h.state_mut(), d);
+        h.run();
+        inspecting(&mut h);
+        orders.push(pick_card(&mut h, "Order"));
+    }
+    assert_eq!(orders[0], orders[1], "one key on both tabs");
+    to_the_end(&mut h);
+    let more = rect_of(&h, &format!("{SOURCES}.more")).center();
+    click(&mut h, more);
+    to_the_end(&mut h);
+    assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "Sales's Order listed to its end");
+    let at = rect_of(&h, &format!("workspace.tabs.{billing_d}")).center();
+    click(&mut h, at);
+    assert_eq!((h.state().canvas.active, scene(&h).1), (Some(billing_d), Some(orders[0].clone())), "Billing's tab, its Order still selected");
+    to_the_end(&mut h);
+    assert!(painted(&h).contains(&"Sources · 101".to_string()), "{:?}", painted(&h));
+    assert!(ids(&h).contains(&format!("{SOURCES}.more")), "Billing's first page, the rest to show");
 }
 
 /// The sources Properties listed in the last frame, by their rows' automation ids.
@@ -2503,7 +2543,7 @@ fn properties_shows_no_result_while_the_tab_updates() {
 /// page reads it again.
 #[test]
 fn properties_keeps_what_it_read_of_a_result_over_repaints() {
-    let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
+    let (mut h, sales_d) = invoice_is_a_document(ThemeKind::Light);
     inspecting(&mut h);
     let order = pick_card(&mut h, "Order");
     let read = |h: &Harness<'static, Shell>| h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("a result read");
@@ -2514,7 +2554,7 @@ fn properties_keeps_what_it_read_of_a_result_over_repaints() {
     h.run();
     assert!(Arc::ptr_eq(&first, &read(&h)), "repaints read nothing");
     assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "still listed");
-    h.state_mut().panels.sources = Some((order, 2));
+    h.state_mut().panels.sources = Some((sales_d, order, 2));
     h.run();
     assert!(!Arc::ptr_eq(&first, &read(&h)), "another page reads it again");
 }
@@ -2524,7 +2564,7 @@ fn properties_keeps_what_it_read_of_a_result_over_repaints() {
 /// the next result and one back pick Order again, and Properties lists its first page.
 #[test]
 fn a_result_the_keyboard_picks_lists_its_first_page() {
-    let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
+    let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
     merge_orders(&mut h, sales, 1..=100);
     inspecting(&mut h);
     tab_into_the_scene(&mut h, ThemeKind::Light);
@@ -2539,9 +2579,9 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     }
     assert_eq!(selected(&h), Some(order.clone()), "Order reached");
-    h.state_mut().panels.sources = Some((order.clone(), 2));
+    h.state_mut().panels.sources = Some((sales_d, order.clone(), 2));
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order.clone(), 2)), "two pages listed");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order.clone(), 2)), "two pages listed");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
     h.run();
     key(&mut h, there, egui::Modifiers::NONE);
@@ -2550,7 +2590,7 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
     assert_eq!(selected(&h), Some(order.clone()), "Order picked again");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
-    assert_eq!(h.state().panels.sources, Some((order, 1)), "its first page");
+    assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "its first page");
 }
 
 /// 399-D: with the keyboard's focus on a result, an element an agent selects takes the result's
