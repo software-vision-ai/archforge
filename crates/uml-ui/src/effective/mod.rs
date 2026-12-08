@@ -205,6 +205,15 @@ impl Arranged for Published {
         drawn.then_some(found)
     }
 
+    /// The card drawn here whose result has `source` among its sources, or holds one that has, its
+    /// key their parent ([`LocalKey::parent`]: a member's card), else the line whose result has it.
+    fn holding(&self, source: Uuid) -> Option<Key> {
+        let has = self.result.keys().filter(|k| k.sources().binary_search(&source).is_ok());
+        let holders: Vec<&LocalKey> = has.flat_map(|k| std::iter::successors(Some(k), |k| k.parent())).map(|k| &**k).collect();
+        let mut drawn = self.cards().into_iter().map(|c| c.key).chain(self.lines().into_iter().map(|l| l.key));
+        drawn.find(|key| key.of::<LocalKey>().is_some_and(|k| holders.contains(&k)))
+    }
+
     /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
     /// the names of its line's cards, "Effective result · Read only", after its metatype when its
     /// card is generic, and its first `pages` hundreds of sources (`PAGE_MAX` each) of the
