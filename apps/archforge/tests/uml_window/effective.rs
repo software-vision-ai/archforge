@@ -3357,6 +3357,55 @@ fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_pat
     }
 }
 
+/// 399-I, in light and dark, at 1024 × 768 with Models folded away (FigCraft E12, AR-893): the
+/// chooser makes room for the result selected where the canvas draws it, wrapped to another row.
+/// Money, shown on two diagrams, wraps under Order; panned to where the chooser opened, its card
+/// and the words over it move left as the chooser opens again, clear of it or, on a canvas with
+/// less room beside the chooser than the card takes, as far as the band's margin inside the
+/// canvas's left.
+#[test]
+fn the_chooser_keeps_clear_of_a_result_the_canvas_wraps_to_another_row() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d) = whole_package(theme);
+        let (money, finance) = (class_in(&h, "Finance", "Money"), named(&h, archforge_uml::PACKAGE, "Finance"));
+        let root = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
+        };
+        own_diagram(h.state_mut().session.as_mut().unwrap(), finance);
+        for (of, name) in [(finance, "Finance details"), (root, "Integration detail")] {
+            let d = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of.to_string(), "name": name }));
+            place(&mut h, d, money);
+        }
+        archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
+        sized(&mut h, egui::vec2(1024.0, 768.0), true);
+        inspecting(&mut h);
+        let (scene, _) = scene(&h);
+        let arranged = scene.cards().into_iter().find(|c| c.card.name == "Money").unwrap().place;
+        let shown = cards_shown(&h, &scene).into_iter().find(|c| c.card.name == "Money").unwrap().place;
+        assert_ne!((arranged.x, arranged.y), (shown.x, shown.y), "{theme:?}: Money wrapped to another row");
+        pick_card(&mut h, "Money");
+        open_source(&mut h, money);
+        h.run();
+        let opens = chooser_at(&h);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        card_to(&mut h, "Money", opens);
+        let under = card_on_screen(&h, "Money");
+        open_source(&mut h, money);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Money");
+        let (_, origin) = text_boxes(&h)
+            .into_iter()
+            .find(|(t, r)| t == "Imported" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Money's origin over its card at {card:?}"));
+        let clear = !chooser.intersects(card) && !chooser.intersects(origin);
+        let at_margin = card.left() < under.left() && (card.left() - rect_of(&h, "workspace.canvas").left() - 16.0).abs() < 1.0;
+        assert!(clear || at_margin, "{theme:?}: {card:?} and {origin:?} moved from {under:?} for {chooser:?}");
+    }
+}
+
 /// 399-I, in light and dark (FigCraft E12): the chooser makes room each time it opens, however it
 /// last closed. Opened on Order's merged source, Shared details is picked, which opens it in a tab
 /// of its own; Return goes back to Sales's tab and Shared details' tab is closed. With Order panned
