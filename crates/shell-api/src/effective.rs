@@ -334,8 +334,8 @@ pub enum Failed {
     /// none either.
     Unresolvable,
     /// The model as it is could not be read for the calculation: what it holds, or the history of
-    /// the version shown, does not build again, not the moment. Asking again unchanged fails the
-    /// same way.
+    /// the version shown, does not build again. The cause is the model, not the moment, so asking
+    /// again unchanged fails the same way.
     Unbuildable,
     /// The session was opened on a model that breaks, as stored, rules no edit can break, and it
     /// still does: `found` says what, in the notation's words in the language shown, as the
