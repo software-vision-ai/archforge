@@ -172,7 +172,7 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     };
     let below = band(shell, ui, p, r, d, &standing, path.as_deref(), toggle_left);
     if let Some((cards, lines)) = drawn.as_ref().filter(|_| !updating) {
-        pick(shell, ui, r, clicked, &view, (cards, lines), tab);
+        pick(shell, ui, p, r, clicked, &view, (cards, lines), tab);
     }
     if let (Some(scene), Fit::Next) = (scene, fit) {
         fit_scene(shell, tab, r.size(), below, scene.as_ref(), updating);
@@ -233,7 +233,7 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
     });
 }
 
-/// Picks the result meant in the scene's `cards` and `lines` published to `tab`, drawn at `view`
+/// Picks the result meant in the scene's `cards` and `lines` published to `tab`, drawn in `p` at `view`
 /// on the canvas `r`: what the pointer `clicked` with Select lies on ([`crate::canvas::result_at`]),
 /// nothing for a click on neither, or the result in the keyboard's focus. Each card and line in
 /// view is a stop of the keyboard's, the cards first, in drawing order, known by its tab and its
@@ -251,6 +251,7 @@ pub(crate) fn stepped(shell: &mut Shell, undo: bool, done: &serde_json::Value, t
 fn pick(
     shell: &mut Shell,
     ui: &egui::Ui,
+    p: &Palette,
     r: Rect,
     clicked: Option<Pos2>,
     view: &crate::canvas::View,
@@ -292,7 +293,7 @@ fn pick(
     }
     let picked = match (clicked, focused) {
         // egui takes the focus from a stop on a click anywhere but on it.
-        (Some(at), _) => Some(crate::canvas::result_at((cards, lines), view.to_canvas(at))),
+        (Some(at), _) => Some(crate::canvas::result_at(ui.painter(), p, view, (cards, lines), at)),
         (None, Some(at)) => {
             // egui's own move by an arrow, to whatever widget lies that way, is called off.
             let (on, back) = ui.input_mut(|i| {
