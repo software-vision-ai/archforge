@@ -86,6 +86,11 @@ use crate::{Shell, widgets};
 /// The band's widest and the margin of the band and the toggle from the canvas's edges.
 const BAND_MAX: f32 = 520.0;
 const EDGE: Vec2 = vec2(16.0, 14.0);
+/// The narrowest the band is beside the toggle: a canvas that leaves it less there has it under the
+/// toggle, as wide as the canvas between their margins (AR-903).
+const BAND_LEAST: f32 = 240.0;
+/// The toggle's height.
+const TOGGLE_HEIGHT: f32 = 30.0;
 /// Where what the canvas says of the request starts: its left from the canvas's left, its top
 /// under the band; and its widest.
 const SAID_AT: Vec2 = vec2(68.0, 56.0);
@@ -542,7 +547,7 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
     let (label, ink) = (tr("Effective contents"), if on { p.accent } else { p.text_secondary });
     let paint = ui.painter().with_clip_rect(r);
     let g = ux::galley(&paint, &label, types::UI, ink, None);
-    let b = Rect::from_min_size(pos2(r.right() - EDGE.x - g.size().x - 40.0, r.top() + EDGE.y), vec2(g.size().x + 40.0, 30.0));
+    let b = Rect::from_min_size(pos2(r.right() - EDGE.x - g.size().x - 40.0, r.top() + EDGE.y), vec2(g.size().x + 40.0, TOGGLE_HEIGHT));
     let hint = if on { tr("Back to the authored diagram") } else { tr("Show the whole package's effective contents, read only") };
     let id = "workspace.canvas.effective.toggle";
     // A name typed in place stays open through the press, so entering finds it and refuses.
@@ -1041,19 +1046,26 @@ fn outcome(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, tab: Uuid, be
     crate::settings::icon_button(shell, ui, p, RETRY, b, &icons::LOOK_AGAIN, &tr("Try again")).clicked()
 }
 
-/// The band at the canvas `r`'s top left, left of `right`, while diagram `d` shows Effective
-/// contents on `tab` as its request stands there: what shows, over the owning path the last result
-/// published for its context read, by its names joined as every path is ([`PATH_SEP`]), as one
-/// status; the scope sentence, `d` named in it, or which version shows, which the status says too
-/// (399-J); then how far the result is verified ([`verified`]), with the first of what it leaves
-/// unsettled and how many more there are, as another. However narrow the band, the heading and the path wrap whole, so neither loses
-/// a word nor the name it ends with, and a line of what is left unsettled cut at its third row says
-/// itself whole on hover (399-L). The band is the keyboard's stop between the toggle and the results,
+/// The band at the canvas `r`'s top left, left of `right`, or under the toggle when that leaves it
+/// less than [`BAND_LEAST`], while diagram `d` shows Effective contents on `tab` as its request
+/// stands there: what shows, over the owning path the last result published for its context read,
+/// by its names joined as every path is ([`PATH_SEP`]), as one status; the scope sentence, `d` named
+/// in it, or which version shows, which the status says too (399-J); then how far the result is
+/// verified ([`verified`]), with the first of what it leaves unsettled and how many more there are,
+/// as another. However narrow the band, the heading and the path wrap whole, so neither loses a word
+/// nor the name it ends with, and every other line says what it says at the band's widest
+/// ([`as_widest`], AR-903), where a line of what is left unsettled cut at its third row says itself
+/// whole on hover (399-L). The band is the keyboard's stop between the toggle and the results,
 /// named by its status and described by the rest, ringed while it has the focus, and refusing there
 /// the keys that would change the model ([`editing_keys`]). Gives how much room it takes at the
 /// canvas's top.
 fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, tab: Uuid, right: f32) -> f32 {
-    let width = (right - 12.0 - r.left() - EDGE.x).min(BAND_MAX);
+    let beside = right - 12.0 - r.left() - EDGE.x;
+    let (at, width) = if beside >= BAND_LEAST {
+        (r.min + EDGE, beside.min(BAND_MAX))
+    } else {
+        (r.min + EDGE + vec2(0.0, TOGGLE_HEIGHT + 8.0), (r.width() - 2.0 * EDGE.x).min(BAND_MAX))
+    };
     if width <= 24.0 {
         return 0.0;
     }
@@ -1080,12 +1092,11 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, tab: Uui
     let heading_g = ux::galley_rows(&paint, &heading, types::UI_STRONG, p.text, room, usize::MAX);
     let path = path.map(|(_, names)| names.join(PATH_SEP));
     let path_g = path.as_deref().map(|path| ux::galley_rows(&paint, path, types::UI, p.text_secondary, room, usize::MAX));
-    let scope_g = ux::galley_rows(&paint, &scope, types::SMALL, p.text_secondary, room, 2);
-    let checked_g = ux::galley(&paint, &checked, types::UI, ink, room);
-    let listed: Vec<_> = unsettled.iter().chain(&more).map(|line| ux::galley_rows(&paint, line, types::SMALL, p.text_secondary, room, 3)).collect();
+    let scope_g = as_widest(&paint, &scope, types::SMALL, p.text_secondary, width - 24.0, 2);
+    let checked_g = as_widest(&paint, &checked, types::UI, ink, width - 24.0, 1);
+    let listed: Vec<_> = unsettled.iter().chain(&more).map(|line| as_widest(&paint, line, types::SMALL, p.text_secondary, width - 24.0, 3)).collect();
     let status_h = heading_g.size().y + path_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
     let checked_h = listed.iter().fold(checked_g.size().y, |h, g| h + 4.0 + g.size().y);
-    let at = r.min + EDGE;
     let band = Rect::from_min_size(at, vec2(width, 10.0 + status_h + 6.0 + scope_g.size().y + 8.0 + checked_h + 10.0));
     ux::shadow(&paint, band, 8.0, p.shadow);
     paint.rect_filled(band, 8.0, p.surface);
@@ -1131,6 +1142,23 @@ fn band(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, tab: Uui
     ui.ctx().accesskit_node_builder(stop.id, |node| node.set_description(format!("{scope} · {words}")));
     crate::settings::focus_ring(&paint, p, band, 8.0, &stop);
     band.bottom() - r.top()
+}
+
+/// `text` in `ty` wrapped at `room`, the band's text width, onto as many rows as say what the band
+/// at its widest says of it on `rows` rows (AR-903): whole if it fits there, and otherwise cut no
+/// sooner than there. A narrow band so says all a wide one does, on more rows.
+fn as_widest(paint: &egui::Painter, text: &str, ty: ux::Type, ink: ux::Colour, room: f32, rows: usize) -> std::sync::Arc<egui::Galley> {
+    // What a layout shows of `text`, its ellipsis aside.
+    let shown = |g: &egui::Galley| g.rows.iter().map(|r| r.row.glyphs.len()).sum::<usize>().saturating_sub(usize::from(g.elided));
+    let widest = shown(&ux::galley_rows(paint, text, ty, ink, Some(BAND_MAX - 24.0), rows));
+    let mut n = 1;
+    loop {
+        let g = ux::galley_rows(paint, text, ty, ink, Some(room), n);
+        if !g.elided || shown(&g) >= widest {
+            return g;
+        }
+        n += 1;
+    }
 }
 
 /// What the band says under the path, with the id it is recorded by: while a version shows, which
