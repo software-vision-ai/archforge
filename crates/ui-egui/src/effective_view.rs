@@ -650,6 +650,22 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, top: 
     }
 }
 
+/// Moves the scene `tab` shows left on the canvas `r` until the card of the result selected in it,
+/// with where it comes from written over it, is clear of `over`, the chooser at the canvas's right,
+/// by the band's margin from the canvas's edges, and no further than keeps that card the same
+/// margin inside the canvas's left: what opens there then hides none of it (FigCraft E12). A scene with no card
+/// selected, or whose selected card is clear of `over`, stays where it is.
+pub(crate) fn clear_of(shell: &mut Shell, tab: Uuid, r: Rect, over: Rect) {
+    let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
+    let (Some(scene), Some(key)) = (reading.scene(), reading.selected()) else { return };
+    let view = crate::canvas::View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+    let Some(card) = scene.cards().iter().find(|c| c.key == *key).map(|c| view.rect(&crate::canvas::result_drawn(c))) else { return };
+    let card = Rect::from_min_max(pos2(card.left(), card.top() - crate::canvas::ORIGIN_ABOVE * view.zoom), card.max);
+    if card.intersects(over) {
+        shell.canvas.pan.x -= (card.right() + EDGE.x - over.left()).min(card.left() - r.left() - EDGE.x).max(0.0);
+    }
+}
+
 /// Asks again for the effective contents `tab` shows, as Try again does: a fresh request for its
 /// context as the project shows it now, which shows as updating. The same context asked again
 /// while it is pending is the same request, so pressing again starts no other.

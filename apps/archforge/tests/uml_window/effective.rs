@@ -2812,6 +2812,48 @@ fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
     }
 }
 
+/// 399-I, in light and dark, at 1440 × 900 (FigCraft E12 126712, 127165): the chooser covers
+/// neither the result selected nor the words over its card saying where it comes from. Order's
+/// card, panned to where the chooser opened, moves left clear of it as it opens again.
+/// Each row holds its diagram's name at its left and the path of what that is of at its right.
+#[test]
+fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_path() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, [(details, _), (integration, _)], order) = several_show(theme);
+        // Where the chooser stands: its parts, with the card's margin.
+        let chooser_at = |h: &Harness<'static, Shell>| {
+            let parts: Vec<egui::Rect> = ids(h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(h, i)).collect();
+            parts.iter().fold(parts[0], |all, r| all.union(*r)).expand(8.0)
+        };
+        open_source(&mut h, order);
+        h.run();
+        let opens = chooser_at(&h);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        let view = (h.state().canvas.pan + (opens.center() - card_on_screen(&h, "Order").center()), h.state().canvas.zoom);
+        set_view(&mut h, view);
+        let under = card_on_screen(&h, "Order");
+        open_source(&mut h, order);
+        h.run();
+        let chooser = chooser_at(&h);
+        assert!(chooser.intersects(under), "{theme:?}: {under:?} where the chooser {chooser:?} opens");
+        let card = card_on_screen(&h, "Order");
+        let boxes = text_boxes(&h);
+        let (_, origin) = boxes
+            .iter()
+            .find(|(t, r)| t == "Local + Merged" && r.bottom() <= card.top() && (r.left() - card.left()).abs() < 1.0)
+            .unwrap_or_else(|| panic!("{theme:?}: Order's origin over its card at {card:?}"));
+        assert!(!chooser.intersects(card) && !chooser.intersects(*origin), "{theme:?}: {card:?} and {origin:?} clear of {chooser:?}");
+        let root = root_name(&h);
+        for (d, name, path) in [(details, "Shared details", format!("{root} › Shared")), (integration, "Integration detail", root.clone())] {
+            let row = rect_of(&h, &choice_row(d));
+            let at = |want: &str| boxes.iter().find(|(t, r)| t == want && row.contains(r.min)).map(|(_, r)| *r);
+            let (Some(name), Some(path)) = (at(name), at(&path)) else { panic!("{theme:?}: {name} and {path} in {row:?}") };
+            assert!((name.left() - row.left() - 10.0).abs() < 1.0, "{theme:?}: {name:?} at {row:?}'s left");
+            assert!((row.right() - 10.0 - path.right()).abs() < 1.0, "{theme:?}: {path:?} at {row:?}'s right");
+        }
+    }
+}
+
 /// 399-I: the chooser takes the arrows, Enter and Escape before anything else does. Opened by the
 /// pointer, the canvas keeping the keys from the click on Order's card, the canvas takes none of
 /// them: an arrow walks the chooser and is not refused as an edit, and Escape closes the chooser
