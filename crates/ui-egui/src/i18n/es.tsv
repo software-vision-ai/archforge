@@ -625,6 +625,8 @@ str		Undid {step}	Deshecho {step}
 str		Redid {step}: {path}	Rehecho {step}: {path}
 str		Redid {step}	Rehecho {step}
 str		The selected result changed.	El resultado seleccionado ha cambiado.
+str		{path} is not among the effective contents shown.	{path} no está en el contenido efectivo mostrado.
+str		That is not among the effective contents shown.	Eso no está en el contenido efectivo mostrado.
 str		Refreshing effective contents…	Actualizando el contenido efectivo…
 str		Updating the whole package. You can continue navigating or leave this view.	Actualizando el paquete completo. Puede seguir navegando o salir de esta vista.
 str		No effective contents	Sin contenido efectivo
