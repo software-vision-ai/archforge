@@ -5270,7 +5270,11 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
         let below = band(&h);
         let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
         assert!(cards.iter().all(|c| c.top() > below), "{theme:?}: the scene fitted under the band: {cards:?} {below}");
-        pick_card(&mut h, "Order");
+        // Order picked by its header, which shows at 100 % where its middle may lie under the
+        // toolbar.
+        let head = card_on_screen(&h, "Order");
+        click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+        assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: Order selected");
         let order = class_in(&h, "Sales", "Order");
         open_source(&mut h, order);
         h.run();
@@ -5421,7 +5425,7 @@ fn a_notations_own_chord_is_refused_on_effective_contents() {
 }
 
 /// 399-L, in light and dark: a line of what the result leaves unsettled too long for its three rows
-/// in the band is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
+/// in the band at its widest is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
 /// named at length, leaves `amount`'s type unsettled.
 #[test]
 fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
@@ -5433,8 +5437,10 @@ fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
             let package = named(&h, archforge_uml::PACKAGE, was);
             made(&mut h, "uml.package.rename", json!({ "package": package.to_string(), "name": name }));
         }
+        sized(&mut h, egui::vec2(1600.0, 900.0), true);
         toggle(&mut h);
         answered(&mut h);
+        assert_eq!(rect_of(&h, STATUS).width(), 520.0 - 24.0, "{theme:?}: the band at its widest");
         let model = root_name(&h);
         let line = format!(
             "Type unresolved for {model} › Sales › Order › amount: none in {model} › Sales › Order; {model} › {lib} › Money in {model} › {shared} › Order"
