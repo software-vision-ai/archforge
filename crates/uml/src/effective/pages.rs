@@ -9,6 +9,7 @@
 //! to be complete.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use archforge_engine::Reason;
 use archforge_mof::Uuid;
@@ -208,13 +209,16 @@ pub struct SourceRoute<'a> {
 /// resolved for `request`. The sources come by owning path, then UUID; each one's routes are the
 /// paths from the import or merge it enters by to its package that pass no package twice, each
 /// package's routes in the order of their relationships' UUIDs. Where the routes reached hold no
-/// cycle they are counted, so a page and the total cost as much as the graph's edges and the page's
-/// routes, however many routes come before; else the routes are walked. An imported or merged
-/// result, or a member of one, reads and follows only the edges that carry its root result
-/// ([`super::Provenance::carriers`]), a unit of `budget` each, so no route it did not come by is
-/// listed. Each edge spends a unit of
-/// `budget`; a walk the budget or the depth cap cuts short answers what it found, not complete.
-/// The budget is one never cancelled (what `Budget::new` makes): a page reads no cancel flag.
+/// cycle they are counted: a source before or after the page by the routes from where it enters to
+/// every package, counted once for all the sources entering there, and a source the page lists by
+/// the routes to its own package, each edge leading there walked by the page and no other, so a
+/// page and the total cost as much as the graph's edges once for each way in and for each source
+/// the page lists, and the page's routes, however many routes or sources come before (AR-878);
+/// else the routes are walked. An imported or merged result, or a member of one, reads and follows
+/// only the edges that carry its root result ([`super::Provenance::carriers`]), a unit of `budget`
+/// each, so no route it did not come by is listed. Each edge read spends a unit of `budget`; a walk
+/// the budget or the depth cap cuts short answers what it found, not complete. The budget is one
+/// never cancelled (what `Budget::new` makes): a page reads no cancel flag.
 pub fn sources<'a>(
     result: &'a EffectiveResult,
     request: u64,
@@ -249,7 +253,8 @@ pub fn sources<'a>(
         out.entry(edge.from).or_default().push(edge);
     }
     out.values_mut().for_each(|edges| edges.sort_by_key(|edge| (edge.relationship, edge.to)));
-    let mut walk = Walk { out: &out, counts: HashMap::new(), budget, found: Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 } };
+    let found = Progress { skip: offset, want: size, routes: Vec::new(), seen: 0 };
+    let mut walk = Walk { out: &out, counts: &mut HashMap::new(), reached: &mut HashMap::new(), budget, found };
     let complete = read.is_ok() && sources.into_iter().try_for_each(|source| walk.source(source, &graph)).is_ok();
     let Progress { routes: entries, seen: total, .. } = walk.found;
     if complete && offset > 0 && offset >= total {
@@ -290,11 +295,22 @@ impl<'a> Progress<'a> {
     }
 }
 
+/// The routes counted from a package to a target, and the edges out of the package that lead
+/// there, in order, each with its routes: those a counted walk follows.
+struct Counted<'a> {
+    routes: usize,
+    ways: Rc<[(&'a RouteEdge, usize)]>,
+}
+
 /// A walk of the route graph: the edges out of each package, the routes counted from a package to
-/// a target, kept for every source after, the budget and the page so far.
+/// a target, and those from where a route enters to every package, both kept for every source
+/// after, the budget and the page so far.
 struct Walk<'g, 'a> {
     out: &'g BTreeMap<Uuid, Vec<&'a RouteEdge>>,
-    counts: HashMap<(Uuid, Uuid), usize>,
+    counts: &'g mut HashMap<(Uuid, Uuid), Counted<'a>>,
+    /// By the receiving package a route leaves and the package it enters, the routes from there to
+    /// each package they reach; none where they cannot all be counted at once ([`Walk::reach`]).
+    reached: &'g mut HashMap<(Uuid, Uuid), Option<HashMap<Uuid, usize>>>,
     budget: &'g mut Budget<'static>,
     found: Progress<'a>,
 }
@@ -310,6 +326,16 @@ impl<'a> Walk<'_, 'a> {
         };
         // A route edge the graph lacks leads nowhere: no route.
         let Some(&edge) = routes.binary_search_by_key(&first, |edge| edge.relationship).ok().and_then(|at| routes.get(at)) else { return Ok(()) };
+        // A source wholly before the page, or after it, passes by its count from where it enters.
+        let full = self.found.routes.len() == self.found.want;
+        if (self.found.skip > 0 || full)
+            && let Some(n) = self.reach(edge.from, edge.to)?.map(|reached| reached.get(&source.package).copied().unwrap_or(0))
+            && (n <= self.found.skip || full)
+        {
+            self.found.skip -= n.min(self.found.skip);
+            self.found.seen = self.found.seen.saturating_add(n);
+            return Ok(());
+        }
         // The receiving package the route leaves is on its way from the start: no route returns to it.
         let start = || HashSet::from([edge.from]);
         let (on, path) = (&mut start(), &mut vec![first]);
@@ -325,54 +351,119 @@ impl<'a> Walk<'_, 'a> {
         }
     }
 
+    /// The routes from `start`, entered from the receiving package `from`, to each package they
+    /// reach, passing no package twice and never `from` again: the packages reached ordered by a
+    /// walk of their edges, each a unit of the budget, then each one's routes passed on along its
+    /// edges, in that order reversed. None when a package is met again on its own way or the depth
+    /// cap cuts a way short, so each source entering there is counted alone.
+    fn reach(&mut self, from: Uuid, start: Uuid) -> Result<Option<&HashMap<Uuid, usize>>, Cut> {
+        if !self.reached.contains_key(&(from, start)) {
+            let mut order = (Vec::new(), HashSet::new());
+            let reached = match self.order(start, 1, &mut HashSet::from([from]), &mut order) {
+                Ok(()) => {
+                    let mut routes = HashMap::from([(start, 1usize)]);
+                    for at in order.0.iter().rev() {
+                        let n = routes.get(at).copied().unwrap_or(0);
+                        for edge in self.out.get(at).into_iter().flatten() {
+                            let to = routes.entry(edge.to).or_default();
+                            *to = to.saturating_add(n);
+                        }
+                    }
+                    Some(routes)
+                }
+                Err(Uncounted::Cycle) => None,
+                Err(Uncounted::Cut) => return Err(Cut),
+            };
+            self.reached.insert((from, start), reached);
+        }
+        Ok(self.reached.get(&(from, start)).and_then(Option::as_ref))
+    }
+
+    /// Puts `at`, `level` packages down, and every package reached from it that `order` lacks into
+    /// `order`, each after all it reaches, with the set of those put; refused as a cycle when a
+    /// package on the way, `on`, is met again, or the depth cap cuts the way short, and as cut when
+    /// the budget runs out.
+    fn order(&mut self, at: Uuid, level: u64, on: &mut HashSet<Uuid>, order: &mut (Vec<Uuid>, HashSet<Uuid>)) -> Result<(), Uncounted> {
+        depth(level).map_err(|_| Uncounted::Cycle)?;
+        if !on.insert(at) {
+            return Err(Uncounted::Cycle);
+        }
+        for edge in self.out.get(&at).into_iter().flatten() {
+            self.budget.spend(1).map_err(|_| Uncounted::Cut)?;
+            if !order.1.contains(&edge.to) {
+                self.order(edge.to, level.saturating_add(1), on, order)?;
+            }
+        }
+        on.remove(&at);
+        order.0.push(at);
+        order.1.insert(at);
+        Ok(())
+    }
+
     /// The routes from `at` to `target` that pass no package twice, `level` packages down, `on`
-    /// the packages on the way; refused when a package is met again on its own way.
+    /// the packages on the way; refused when a package is met again on its own way. Kept with the
+    /// edges out of `at` that lead to `target`.
     fn count(&mut self, at: Uuid, target: Uuid, level: u64, on: &mut HashSet<Uuid>) -> Result<usize, Uncounted> {
         if at == target {
             return Ok(1);
         }
-        if let Some(n) = self.counts.get(&(at, target)) {
-            return Ok(*n);
+        if let Some(counted) = self.counts.get(&(at, target)) {
+            return Ok(counted.routes);
         }
         depth(level).map_err(|_| Uncounted::Cut)?;
         if !on.insert(at) {
             return Err(Uncounted::Cycle);
         }
-        let mut n = 0usize;
-        for edge in self.out.get(&at).into_iter().flatten() {
+        let (mut routes, mut ways) = (0usize, Vec::new());
+        let out = self.out;
+        for &edge in out.get(&at).into_iter().flatten() {
             self.budget.spend(1).map_err(|_| Uncounted::Cut)?;
-            n = n.saturating_add(self.count(edge.to, target, level.saturating_add(1), on)?);
+            let n = self.count(edge.to, target, level.saturating_add(1), on)?;
+            if n > 0 {
+                routes = routes.saturating_add(n);
+                ways.push((edge, n));
+            }
         }
         on.remove(&at);
-        self.counts.insert((at, target), n);
-        Ok(n)
+        self.counts.insert((at, target), Counted { routes, ways: ways.into() });
+        Ok(routes)
     }
 
-    /// Walks the routes of `source` on from `at`, along `path`, passing no package on `on` again.
-    /// When `counted`, a branch the page skips is skipped by its count and the walk ends with the
-    /// page full; else every route is passed, so the walk counts them.
+    /// Walks the routes of `source` on from `at`, along `path`. When `counted`, only along the
+    /// edges that lead to its package, which pass no package twice, a branch the page skips skipped
+    /// by its count, and the walk ends with the page full; else along every edge, passing no package
+    /// on `on` again, and every route is passed, so the walk counts them.
     fn walk(&mut self, at: Uuid, (source, counted): (&'a SourceRef, bool), path: &mut Vec<Uuid>, on: &mut HashSet<Uuid>) -> Result<(), Cut> {
         if at == source.package {
             self.found.pass(source, path);
             return Ok(());
         }
         depth(u64::try_from(path.len()).unwrap_or(u64::MAX)).map_err(|_| Cut)?;
+        if counted {
+            let ways = self.counts.get(&(at, source.package)).map(|counted| Rc::clone(&counted.ways)).unwrap_or_default();
+            for &(edge, n) in ways.iter() {
+                if self.found.routes.len() == self.found.want {
+                    break;
+                }
+                self.budget.spend(1).map_err(|_| Cut)?;
+                if n <= self.found.skip {
+                    self.found.skip -= n;
+                    continue;
+                }
+                path.push(edge.relationship);
+                self.walk(edge.to, (source, true), path, on)?;
+                path.pop();
+            }
+            return Ok(());
+        }
         if !on.insert(at) {
             return Ok(());
         }
         let out = self.out;
         for edge in out.get(&at).into_iter().flatten() {
-            if counted && self.found.routes.len() == self.found.want {
-                break;
-            }
             self.budget.spend(1).map_err(|_| Cut)?;
-            let known = if edge.to == source.package { Some(1) } else { self.counts.get(&(edge.to, source.package)).copied() };
-            if counted && let Some(n) = known.filter(|n| *n <= self.found.skip) {
-                self.found.skip -= n;
-                continue;
-            }
             path.push(edge.relationship);
-            self.walk(edge.to, (source, counted), path, on)?;
+            self.walk(edge.to, (source, false), path, on)?;
             path.pop();
         }
         on.remove(&at);
