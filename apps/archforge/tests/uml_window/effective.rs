@@ -34,6 +34,8 @@ use serde_json::json;
 
 use super::*;
 
+// What a frame of a large result costs, measured (not run by default).
+mod frames;
 // The story's acceptance journeys, end to end over these helpers (399-M).
 mod journeys;
 
