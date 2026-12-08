@@ -45,6 +45,29 @@ fn every_languages_plural_rule_picks_the_cldr_form_at_the_edge_numbers() {
     }
 }
 
+/// Each language groups a number's digits in threes from the right with its own separator, as CLDR
+/// has it, but from 10,000 in Spanish and European Portuguese, where four digits stay together;
+/// fewer than four digits are never grouped.
+#[test]
+fn every_language_groups_a_numbers_digits_its_own_way() {
+    let nbsp = "\u{A0}";
+    let expected: &[(&str, [&str; 4])] = &[
+        ("en", ["256", "5,000", "50,001", "18,446,744,073,709,551,615"]),
+        ("de", ["256", "5.000", "50.001", "18.446.744.073.709.551.615"]),
+        ("es", ["256", "5000", "50.001", "18.446.744.073.709.551.615"]),
+        ("fr", ["256", &format!("5{nbsp}000"), &format!("50{nbsp}001"), &["18", "446", "744", "073", "709", "551", "615"].join(nbsp)]),
+        ("pt-PT", ["256", "5000", &format!("50{nbsp}001"), &["18", "446", "744", "073", "709", "551", "615"].join(nbsp)]),
+        ("ja", ["256", "5,000", "50,001", "18,446,744,073,709,551,615"]),
+        ("zh-Hans", ["256", "5,000", "50,001", "18,446,744,073,709,551,615"]),
+    ];
+    assert_eq!(expected.len(), LANGUAGES.len(), "every registered language has its expected numbers");
+    for (code, written) in expected {
+        set_language(code);
+        assert_eq!([256, 5000, 50_001, u64::MAX].map(number), *written, "{code}");
+    }
+    set_language("en");
+}
+
 /// A translation may put the placeholders in another order, and each is filled once.
 #[test]
 fn placeholders_can_be_reordered() {

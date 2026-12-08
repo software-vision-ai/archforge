@@ -26,6 +26,11 @@ pub struct Language {
     pub plural: fn(u64) -> usize,
     /// A complete language fails the coverage tests on a missing row; a partial one reports a gap.
     pub complete: bool,
+    /// What separates a whole number's groups of three digits ([`number`]).
+    pub group: &'static str,
+    /// The least whole number written with its digits grouped: 1000, or 10000 where four digits
+    /// stay together (CLDR minimum grouping digits 2).
+    pub grouped_from: u64,
 }
 
 /// `one|other`, one for exactly 1: English, German and Spanish (CLDR `n = 1`), and European
@@ -49,17 +54,24 @@ fn plural_none(_: u64) -> usize {
     0
 }
 
+/// The no-break space, U+00A0, which separates digit groups in French and European Portuguese.
+/// CLDR gives French the narrow one, U+202F, but the canvas may break a line there, splitting a
+/// number; it never breaks one at U+00A0.
+const NO_BREAK_SPACE: &str = "\u{A0}";
+
 /// The language registry; English first, the source every catalogue is keyed by. The other
 /// catalogues were written from the meaning of the English source; their provenance is in
-/// each catalogue's header.
+/// each catalogue's header. Each groups a number's digits as CLDR has it, but French with the
+/// wider no-break space ([`NO_BREAK_SPACE`]).
+#[rustfmt::skip]
 pub static LANGUAGES: &[Language] = &[
-    Language { code: "en", native_name: "English", plural: plural_one_other, complete: true },
-    Language { code: "de", native_name: "Deutsch", plural: plural_one_other, complete: true },
-    Language { code: "es", native_name: "Español", plural: plural_one_other, complete: true },
-    Language { code: "fr", native_name: "Français", plural: plural_french, complete: true },
-    Language { code: "pt-PT", native_name: "Português (Portugal)", plural: plural_one_other, complete: true },
-    Language { code: "ja", native_name: "日本語", plural: plural_none, complete: true },
-    Language { code: "zh-Hans", native_name: "简体中文", plural: plural_none, complete: true },
+    Language { code: "en", native_name: "English", plural: plural_one_other, complete: true, group: ",", grouped_from: 1000 },
+    Language { code: "de", native_name: "Deutsch", plural: plural_one_other, complete: true, group: ".", grouped_from: 1000 },
+    Language { code: "es", native_name: "Español", plural: plural_one_other, complete: true, group: ".", grouped_from: 10_000 },
+    Language { code: "fr", native_name: "Français", plural: plural_french, complete: true, group: NO_BREAK_SPACE, grouped_from: 1000 },
+    Language { code: "pt-PT", native_name: "Português (Portugal)", plural: plural_one_other, complete: true, group: NO_BREAK_SPACE, grouped_from: 10_000 },
+    Language { code: "ja", native_name: "日本語", plural: plural_none, complete: true, group: ",", grouped_from: 1000 },
+    Language { code: "zh-Hans", native_name: "简体中文", plural: plural_none, complete: true, group: ",", grouped_from: 1000 },
 ];
 
 /// How many plural forms a language's catalogue holds: one more than the largest index its plural
@@ -227,6 +239,21 @@ pub fn trn(one: &str, other: &str, n: u64) -> String {
     let form = with_current(|c, lang| c.and_then(|c| c.plurals.get(one)).and_then(|forms| forms.get((lang.plural)(n)).cloned())).flatten();
     let english = if n == 1 { one } else { other };
     form.unwrap_or_else(|| english.to_string()).replace("{n}", &n.to_string())
+}
+
+/// `n` as this thread's language writes a whole number, its digits grouped in threes from the
+/// right: 50,001 in English, 50.001 in German, 5000 but 50.001 in Spanish.
+pub fn number(n: u64) -> String {
+    let digits = n.to_string();
+    let Some(lang) = LANGUAGES.iter().find(|l| l.code == language()).filter(|l| n >= l.grouped_from) else { return digits };
+    let mut out = String::with_capacity(digits.len() * 2);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(lang.group);
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// Fills named placeholders, so a translation may reorder them, in one pass over the template: a
