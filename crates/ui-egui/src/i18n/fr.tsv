@@ -807,6 +807,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Terminé
 str		Already on this diagram	Déjà dans ce diagramme
 str		Resize	Redimensionner
+str		Resize {name}	Redimensionner {name}
 str		Arrange	Disposer
 str		Connect	Relier
 str		Align left	Aligner à gauche

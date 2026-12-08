@@ -807,6 +807,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Fertig
 str		Already on this diagram	Schon in diesem Diagramm
 str		Resize	Größe ändern
+str		Resize {name}	{name}: Größe ändern
 str		Arrange	Anordnen
 str		Connect	Verbinden
 str		Align left	Links ausrichten

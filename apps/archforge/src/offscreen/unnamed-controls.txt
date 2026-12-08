@@ -1,0 +1,63 @@
+# The controls a screen reader finds with no name, by automation id with each element id and each
+# number written `*`, as the screens recorded them at b5f6fc55. They predate the rule that every
+# control a screen reader finds has a name: `every_screen_records_the_automation_ids_listed` in
+# `offscreen.rs` holds every control not listed here to it. A new control is named, never added
+# here; a control named since may leave the list.
+about.done
+close-ask.cancel
+close-ask.discard
+close-ask.save
+generate.close
+generate.copy
+generate.output.ddl
+generate.output.documentation
+home.dolt.install
+home.dolt.look-again
+home.header.search
+home.pin-folder
+home.start.new-project
+new-project.cancel
+new-project.install-dolt
+new-project.location.change
+restore-ask
+workspace.appearance.defaults
+workspace.appearance.key-status
+workspace.appearance.picker.field
+workspace.appearance.picker.hue
+workspace.canvas
+workspace.canvas.node.*.path
+workspace.canvas.node.*.preview
+workspace.canvas.relationship.reuse
+workspace.chat.delete
+workspace.diagrams.group.er
+workspace.diagrams.group.uml.structure
+workspace.explorer.row.*
+workspace.header.search
+workspace.minimap.fit
+workspace.minimap.view
+workspace.new-diagram.back
+workspace.new-diagram.cancel
+workspace.new-diagram.continue
+workspace.new-diagram.create
+workspace.new-diagram.schema
+workspace.properties.check.row.*
+workspace.properties.collapse
+workspace.properties.column.*
+workspace.properties.column.more
+workspace.properties.index.column.*
+workspace.properties.index.column.add
+workspace.properties.index.more
+workspace.properties.index.row.*
+workspace.properties.key.column.add
+workspace.properties.key.row.*
+workspace.properties.member.parameter.*.type
+workspace.properties.member.parameter.add
+workspace.properties.package-import.findings.*
+workspace.properties.package-merge.findings.*
+workspace.properties.pair.*
+workspace.properties.problem.*
+workspace.properties.sequence.row.*
+workspace.properties.subtype.row.*
+workspace.properties.type.row.*
+workspace.properties.view.row.*
+workspace.toast.undo
