@@ -2583,6 +2583,30 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
     }
 }
 
+/// 399-H, in light and dark: Open editable source brings the source's own card to the centre, not
+/// the middle of its diagram. Shared's Order shares Shared's diagram with four other cards, at the
+/// top left of them: opened from the result, its card is at the canvas's centre, where fitting the
+/// diagram into view would put the middle of all five.
+#[test]
+fn open_editable_source_centres_its_card_among_several() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, shared_d, order) = shared_placed(theme);
+        let shared = named(&h, archforge_uml::PACKAGE, "Shared");
+        for (name, x, y) in [("Customer", 520, 160), ("Shipment", 920, 160), ("Payment", 120, 560), ("Refund", 920, 560)] {
+            let class = made(&mut h, "uml.class.add", json!({ "package": shared.to_string(), "name": name }));
+            let at = json!({ "diagram": shared_d.to_string(), "element": class.to_string(), "x": x, "y": y, "width": 200, "height": 120 });
+            made(&mut h, "diagram.place", at);
+        }
+        h.run();
+        inspecting(&mut h);
+        pick_card(&mut h, "Order");
+        open_source(&mut h, order);
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: Shared's diagram opened");
+        h.run();
+        assert!(centred(&h, order), "{theme:?}: Order's card at the centre, not the middle of the five");
+    }
+}
+
 /// 399-H (Decision 23): a tab whose diagram shows the source while it shows Effective contents
 /// itself is focused back on its authored diagram first, the source selected there. Shared's
 /// diagram, open on its own Effective contents, then Sales's: Open editable source on Shared's
