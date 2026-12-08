@@ -30,7 +30,7 @@ use archforge_shell_api::effective::{
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{Inspected, ResolveError};
 use archforge_uml::limits::{LimitReached, Resource, Stopped};
-use archforge_uml_ui::snapshot::effective::{Failure, Progress, Worker, resolve_frozen};
+use archforge_uml_ui::snapshot::effective::{Failure, Progress, Requester, Worker, resolve_frozen};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
@@ -401,7 +401,7 @@ fn only_the_active_tab_asks_and_leaving_cancels_only_what_no_other_tab_shows() {
         let shared = id(s.execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
         (detail, shared, own_diagram(s, shared))
     };
-    let pending = |h: &Harness<'static, Shell>| uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package));
+    let pending = |h: &Harness<'static, Shell>| uml_of(h.state()).effective.pending(Requester::View).map(|(n, c)| (n, c.package));
     let show = |h: &mut Harness<'static, Shell>, d: Uuid| {
         archforge_ui_egui::canvas::open(h.state_mut(), d);
         h.run();
@@ -1136,12 +1136,12 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         assert!(STOPPED.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
         assert_eq!(said(&h), vec![UNAVAILABLE, RETRY], "{theme:?}: Try again offered");
         verified_said(&h, "Update failed · Findings unavailable");
-        let before = uml_of(h.state()).effective.pending();
+        let before = uml_of(h.state()).effective.pending(Requester::View);
         assert_eq!(before, None, "{theme:?}: nothing pending");
         mode.store(HOLD, Ordering::SeqCst);
         let at = rect_of(&h, RETRY).center();
         click(&mut h, at);
-        let asked = uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)).expect("asked again");
+        let asked = uml_of(h.state()).effective.pending(Requester::View).map(|(n, c)| (n, c.package)).expect("asked again");
         assert!(matches!(reading(&h), Standing::Updating { .. }), "{theme:?}: updating, {:?}", reading(&h));
         let texts = painted(&h);
         assert!(UPDATING.iter().all(|want| texts.iter().any(|t| t == want)), "{theme:?}: said in {texts:?}");
@@ -1150,7 +1150,7 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         verified_said(&h, "Refreshing · Findings pending");
         click(&mut h, at);
         click(&mut h, at);
-        assert_eq!(uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
+        assert_eq!(uml_of(h.state()).effective.pending(Requester::View).map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
         // At most one job for the package, queued or already running, never a queue of retries.
         let counts = uml_of(h.state()).effective.counts();
         assert!(counts.queued + counts.running <= 1, "{theme:?}: one job at most: {counts:?}");
@@ -4039,7 +4039,7 @@ fn an_edit_while_a_request_is_pending_stays_updating_until_the_current_result() 
     assert!(matches!(reading(&h), Standing::Updating { .. }), "still updating, not failed: {:?}", reading(&h));
     assert_eq!(said(&h), vec![REFRESHING], "no Try again");
     let second = request_held(&h);
-    let pending = uml_of(h.state()).effective.pending().map(|(n, c)| (n, c.inspected.clone()));
+    let pending = uml_of(h.state()).effective.pending(Requester::View).map(|(n, c)| (n, c.inspected.clone()));
     assert_eq!(pending, Some((second, shown_now(&h))), "asked again at the revision shown");
     assert_ne!(second, first, "a request of its own");
     gate.store(true, Ordering::SeqCst);
@@ -5050,7 +5050,7 @@ fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
         assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?}: back on Sales's tab");
         let updating = matches!(reading(&h), Standing::Updating { last: Some(ref s) } if Arc::ptr_eq(s, &old));
         assert!(updating, "{theme:?}: updating over the result read before the edit, {:?}", reading(&h));
-        let pending = uml_of(h.state()).effective.pending().map(|(_, c)| c.inspected.clone());
+        let pending = uml_of(h.state()).effective.pending(Requester::View).map(|(_, c)| c.inspected.clone());
         assert_eq!(pending, Some(shown_now(&h)), "{theme:?}: asked again, at the revision the Undo left");
         assert_eq!(view(&h), left, "{theme:?}: as it was left while it updates");
         gate.store(true, Ordering::SeqCst);

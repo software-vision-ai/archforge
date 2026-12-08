@@ -48,7 +48,7 @@ use archforge_uml::pages::PAGE_MAX;
 
 use crate::uml_state::{uml, uml_mut};
 use cache::Published;
-use worker::{Failure, Progress};
+use worker::{Failure, Progress, Requester};
 
 /// What the project shows now: its model root's UUID, and the version shown, by its commit, or
 /// else the session's working revision; none without a project or a model root.
@@ -63,13 +63,14 @@ pub fn shown(cx: &CtxRef<'_>) -> Option<(Uuid, Inspected)> {
     Some((project, inspected))
 }
 
-/// Asks UML's worker for the effective contents of `package` as the project shows them now,
-/// within the design's limits; gives the request's number, none without a project or without UML.
+/// Asks UML's worker for the effective contents of `package` as the project shows them now, for
+/// `by`, within the design's limits; gives the request's number, none without a project or without
+/// UML.
 /// While the session was opened on a model invalid as stored and the model still breaks those
 /// rules ([`worker::Worker::invalid_stored`], checked once for each state shown), the request fails
 /// at once as [`Failure::InvalidStoredModel`], naming what it breaks, and nothing runs (ADR 0006;
 /// design E14, "effective results unavailable"); once they are corrected, the next request runs.
-pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, package: Uuid) -> Option<u64> {
+pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, by: Requester, package: Uuid) -> Option<u64> {
     let (project, inspected) = shown(&cx.cx_ref())?;
     let session = cx.session.as_ref()?;
     let store = session.doc();
@@ -77,8 +78,8 @@ pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, package: Uuid) -> Option<
     let invalid = session.invalid().and_then(|_| worker.invalid_stored(&inspected, store));
     let context = ResultContext { project, inspected, package };
     Some(match invalid {
-        Some(why) => worker.refuse(context, Failure::InvalidStoredModel(why)),
-        None => worker.request(egui, context, store, Limits::DESIGN),
+        Some(why) => worker.refuse(by, context, Failure::InvalidStoredModel(why)),
+        None => worker.request(egui, by, context, store, Limits::DESIGN),
     })
 }
 
@@ -104,9 +105,9 @@ impl EffectiveContents for View {
         crate::uml_package_nav::package_of_diagram(store, d).and_then(|package| store.uuid(package).ok())
     }
 
-    /// The package's effective contents asked of the worker ([`request`]).
+    /// The package's effective contents asked of the worker for the window's tabs ([`request`]).
     fn request(&self, cx: &mut Ctx<'_>, egui: &egui::Context, context: Uuid) -> Option<u64> {
-        request(cx, egui, context)
+        request(cx, egui, Requester::View, context)
     }
 
     /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its

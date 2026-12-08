@@ -3,8 +3,10 @@
 //! contents as the project shows them (the version shown, else current work), how it stands, and
 //! its cancel. Each answers at once on the worker the view uses ([`super::worker`]), which it
 //! starts, reads or cancels and never waits for; none changes the model, its revision or its undo
-//! history. Each frame the hook looks after a request pending ([`super::poll`]), so its result is
-//! published and its deadline falls due when only an agent asked and no input comes.
+//! history. The agents' requests are kept apart from the window's ([`Requester::Agent`]), so
+//! neither replaces the other. Each frame the hook looks after a request pending
+//! ([`super::poll`]), so its result is published and its deadline falls due when only an agent
+//! asked and no input comes.
 //!
 //! A request answers pending, ready (from the project's cache at once) or failed. A status or a
 //! cancel of a request the worker no longer holds (never made there, replaced, or dropped with its
@@ -35,19 +37,19 @@ use archforge_uml::pages::PAGE_MAX;
 use serde_json::{Value, json};
 
 use super::cache::Published;
-use super::worker::{Failure, Progress, Worker};
+use super::worker::{Failure, Progress, Requester, Worker};
 use crate::uml_state::{uml, uml_mut};
 
 /// What a call answers.
 type Answer = Result<Value, CommandError>;
 
 /// UML's answer to `agent`: a call of one of its methods answered, none for another method; a
-/// frame publishes what finished and checks the deadline of the request pending, if any, and
+/// frame publishes what finished and checks the deadline of each request pending, if any, and
 /// answers none.
 pub fn answer(cx: &mut Ctx<'_>, egui: &egui::Context, agent: Agent<'_>) -> Option<Answer> {
     let (method, params) = match agent {
         Agent::Frame => {
-            if uml(cx.notation_states).is_some_and(|state| state.effective.pending().is_some()) {
+            if uml(cx.notation_states).is_some_and(|state| Requester::ALL.into_iter().any(|by| state.effective.pending(by).is_some())) {
                 super::poll(cx, egui);
             }
             return None;
@@ -89,7 +91,7 @@ fn request(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value) -> Answer {
         }
         return state(worker, n);
     }
-    let n = super::request(cx, egui, package).ok_or_else(no_uml)?;
+    let n = super::request(cx, egui, Requester::Agent, package).ok_or_else(no_uml)?;
     state(&uml(cx.notation_states).ok_or_else(no_uml)?.effective, n)
 }
 

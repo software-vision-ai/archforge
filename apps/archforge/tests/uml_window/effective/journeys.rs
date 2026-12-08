@@ -673,6 +673,35 @@ fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
     assert_eq!(stored(&h), before, "reading changes nothing");
 }
 
+/// Agent/UI parity: an agent's request and a tab's are kept apart. While Sales's tab updates on a
+/// worker held back, an agent asks for Shared. Each frame the tab draws while it updates leaves the
+/// agent's request pending, and the tab keeps its own. Once the worker is let go, both complete:
+/// the tab publishes Sales, and the agent's status answers Shared, ready.
+#[test]
+fn an_agents_request_for_another_package_completes_beside_a_tab_that_updates() {
+    let (mut h, _, _, _) = sales_open(ThemeKind::Light);
+    let shared = id(h.state_mut().session.as_mut().unwrap().execute("uml.package.add", &json!({ "name": "Shared" })).unwrap().value);
+    h.run();
+    let (gate, _) = gated(&mut h, true);
+    toggle(&mut h);
+    let tab = request_held(&h);
+    let asked = call(&mut h, "uml.package.effective.request", json!({ "package": shared.to_string() }));
+    assert_eq!(asked["state"], "pending", "{asked}");
+    for _ in 0..5 {
+        h.run();
+    }
+    let status = call(&mut h, "uml.package.effective.status", json!({ "request": asked["request"] }));
+    assert_eq!(status["state"], "pending", "the agent's request, still its own: {status}");
+    assert_eq!(request_held(&h), tab, "the tab keeps its request");
+    assert!(matches!(reading(&h), Standing::Updating { .. }), "the tab updates: {:?}", reading(&h));
+    gate.store(true, Ordering::SeqCst);
+    let texts = answered(&mut h);
+    assert_eq!(band_path(&texts), sales_path(&h), "the tab publishes Sales");
+    let ready = settled(&mut h, &asked["request"]);
+    assert_eq!((&ready["state"], &ready["context"]["package"]), (&json!("ready"), &json!(shared.to_string())), "{ready}");
+    assert!(ready["path"].as_str().is_some_and(|path| path.ends_with("::Shared")), "Shared's own result: {ready}");
+}
+
 /// AR-876, in light and dark (Decision 7, 399-L): a constraint, a member with no row of its own, is
 /// a generic row that names its owner by a path joined by ` › `, as every path in the window is,
 /// on its card and under each source in Properties, where each source names its own owner. Sales

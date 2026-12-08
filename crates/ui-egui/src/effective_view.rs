@@ -681,7 +681,7 @@ fn release(shell: &mut Shell, by: &'static dyn EffectiveContents, tab: Uuid, con
 /// shows, as after an edit, an agent's change, an Undo or a Redo (399-F), or asked before its store
 /// changed since, as an edit made on another tab and undone there leaves it at the same revision
 /// (399-K), either never read, or holds one no longer held while it was updating, as another tab's
-/// or an agent's replaces it; each updates ([`updating`]). One answered at what the project shows,
+/// replaces it; each updates ([`updating`]). One answered at what the project shows,
 /// published or failed, stands as it read and is never read again: nothing the notation works out
 /// from its result alone, how far it is verified among it, is worked out again frame after frame,
 /// and one since followed by another is never asked for again. A result published selects what was
