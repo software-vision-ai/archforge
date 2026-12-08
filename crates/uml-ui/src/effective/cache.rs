@@ -14,6 +14,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Instant;
 
 use archforge_mof::Store;
 use archforge_uml::effective::keys::RESOLVER_VERSION;
@@ -43,19 +44,22 @@ pub struct Counts {
 
 /// A result and its scene as the worker answers them, with their accounted bytes, counted on the
 /// worker's thread ([`Resolved::new`]) so that publishing them on the interface thread walks
-/// neither (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`).
+/// neither (`EffectiveResult::accounted_bytes`, `Scene::accounted_bytes`), and when the request
+/// whose time the scene was drawn in was made, by the clock (none with no clock to read).
 #[derive(Debug, PartialEq)]
 pub struct Resolved {
-    pub result: EffectiveResult,
+    pub result: Arc<EffectiveResult>,
     pub scene: Scene,
     pub bytes: usize,
+    pub drawn: Option<Instant>,
 }
 
 impl Resolved {
-    /// `result` and its `scene`, their bytes counted.
-    pub fn new(result: EffectiveResult, scene: Scene) -> Resolved {
+    /// `result` and its `scene`, their bytes counted, drawn with no clock read.
+    pub fn new(result: impl Into<Arc<EffectiveResult>>, scene: Scene) -> Resolved {
+        let result = result.into();
         let bytes = result.accounted_bytes().saturating_add(scene.accounted_bytes());
-        Resolved { result, scene, bytes }
+        Resolved { result, scene, bytes, drawn: None }
     }
 }
 
@@ -64,7 +68,7 @@ impl Resolved {
 /// the limits both were built under, which a request under other limits does not reuse.
 #[derive(Debug, PartialEq)]
 pub struct Published {
-    pub result: EffectiveResult,
+    pub result: Arc<EffectiveResult>,
     pub counts: Counts,
     pub scene: Scene,
     pub language: &'static str,
@@ -87,7 +91,7 @@ impl Published {
     /// What the worker `resolved`, with its counts and the bytes the worker counted, its scene in
     /// `language`, both built under `limits`.
     pub fn new(resolved: Resolved, language: &'static str, limits: Limits) -> Published {
-        let Resolved { result, scene, bytes } = resolved;
+        let Resolved { result, scene, bytes, .. } = resolved;
         let counts = Counts {
             elements: result.elements.len(),
             members: result.members.len(),
