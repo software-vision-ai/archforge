@@ -62,6 +62,7 @@
 //!
 //! [`State::effective`]: archforge_shell_api::canvas::State::effective
 
+use archforge_diagram::figure::Tone;
 use archforge_mof::{Obj, Op, Uuid};
 use archforge_shell_api::effective::{
     Arranged, Aside, Checks, Drawing, EffectiveContents, EffectiveView, Failed, Fit, Key, Reading, ResultCard, ResultLine, Showing, Standing,
@@ -111,8 +112,8 @@ pub(crate) fn read_only_words() -> String {
 }
 
 /// Refuses what would change the model from the active tab while it shows Effective contents,
-/// saying why; gives whether it did. The canvas's gestures, keys, menus and drops ask it, and so
-/// does whatever targets a result shown there.
+/// saying why; gives whether it did. The canvas's gestures ([`gestures`], [`card_gestures`]), keys
+/// ([`editing_keys`]), menus and drops ask it, and so does whatever targets a result shown there.
 pub(crate) fn refused(shell: &mut Shell) -> bool {
     let inspecting = shell.canvas.inspecting_effective();
     if inspecting {
@@ -122,9 +123,9 @@ pub(crate) fn refused(shell: &mut Shell) -> bool {
 }
 
 /// The canvas `r` of the active tab, diagram `d`'s, while it shows Effective contents, with the
-/// pointer's `resp` on it ([`gestures`]): the grid, the scene and what is picked in it ([`pick`]),
-/// the band, the toggle, the toast and the toolbar, whose tools that change the model are off.
-/// Gives how much room the band takes at the canvas's top.
+/// pointer's `resp` on it ([`gestures`], [`card_gestures`]): the grid, the scene and what is picked
+/// in it ([`pick`]), the band, the toggle, the toast and the toolbar, whose tools that change the
+/// model are off. Gives how much room the band takes at the canvas's top.
 pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, resp: &egui::Response, d: Obj) -> f32 {
     let Some(tab) = shell.canvas.active else { return 0.0 };
     if contents(shell, d).is_none() {
@@ -149,15 +150,17 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
     }
     // The scene, once it is in view: the first is fitted under the band before it is drawn. A
     // published one is picked in; the last one, while a newer request updates, is dimmed, its cards
-    // and lines alike, and offers nothing to pick. It is drawn under the toggle and the band, as
-    // selected when the frame began, and picked in after them, so Tab goes from the toggle to the
-    // band and then to the results (399-L); a pick shows on the next frame, which it asks for.
+    // and lines alike, and offers nothing to pick, though its cards still say why a drag or a double
+    // click changes nothing. It is drawn under the toggle and the band, as selected when the frame
+    // began, and picked in after them, so Tab goes from the toggle to the band and then to the
+    // results (399-L); a pick shows on the next frame, which it asks for.
     let (scene, fit, updating) = match shell.canvas.effective.get(&tab).map(|v| &v.showing) {
         Some(Showing::Effective { reading, fit, .. }) => (reading.scene().cloned(), *fit, matches!(reading, Standing::Updating { .. })),
         _ => (None, Fit::Kept, false),
     };
     let drawn = scene.as_ref().filter(|_| fit != Fit::Next).map(|scene| (scene.cards(), scene.lines()));
     if let Some((cards, lines)) = &drawn {
+        card_gestures(shell, ui, resp, &view, cards);
         let mut paint = ui.painter().with_clip_rect(r);
         if updating {
             paint.multiply_opacity(STALE);
@@ -189,8 +192,9 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
 /// What the pointer's `resp`, the keys and a drop ask of the canvas `r`, diagram `d`'s, while it
 /// shows Effective contents. A press gives the canvas the keys, as on the authored diagram. What
 /// would make or change something is refused ([`refused`]): a press or a drag with a tool that
-/// makes things, an element let go from Models, and the keys that edit ([`crate::editing::keyboard`]);
-/// Select is the tool again. Pan and zoom stay the canvas's.
+/// makes things and an element let go from Models, after which Select is the tool again, and the
+/// keys that edit ([`crate::editing::keyboard`]). A drag or a double click with Select on a card is
+/// refused with the scene drawn ([`card_gestures`]). Pan and zoom stay the canvas's.
 fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d: Obj) {
     let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
     if pressed || resp.secondary_clicked() {
@@ -203,6 +207,25 @@ fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d:
         shell.canvas.tool = Tool::Select;
     }
     crate::editing::keyboard(shell, ui, d);
+}
+
+/// Says why what the pointer's `resp` tries with Select on a card of the scene's `cards`, drawn at
+/// `view`, changes nothing ([`refused`], AR-883): a drag from a card, once as it starts, and a double
+/// click where an authored card renames in place, on a card's header or anywhere on a package's.
+/// The card stays where the result put it. A drag or a double click on a line, a row or the empty
+/// canvas says nothing.
+fn card_gestures(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: &crate::canvas::View, cards: &[ResultCard<'_>]) {
+    if shell.canvas.tool != Tool::Select {
+        return;
+    }
+    // The card under a point on the screen, and how far down the scene the point is.
+    let on = |at: Option<Pos2>| at.map(|at| view.to_canvas(at)).and_then(|(x, y)| Some((crate::canvas::result_card_at(cards, (x, y))?, y)));
+    let dragged = resp.drag_started_by(egui::PointerButton::Primary) && on(ui.input(|i| i.pointer.press_origin())).is_some();
+    let renamed = (resp.double_clicked() || resp.triple_clicked())
+        && on(resp.interact_pointer_pos()).is_some_and(|(c, y)| c.card.tone == Tone::Tabbed || y < c.place.y + f64::from(crate::canvas::CARD_HEADER));
+    if dragged || renamed {
+        refused(shell);
+    }
 }
 
 /// The objects the step on top of the project's history changed.
@@ -361,17 +384,26 @@ fn pick(
     }
 }
 
+/// The Edit menu's actions that edit, available only while a text field has the keyboard (AR-883).
+const EDITING: [&str; 2] = [crate::actions::CUT, crate::actions::PASTE];
+
 /// Whether a key that would change the model is pressed this frame: one that would delete what is
-/// selected or add a row to it, or a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L). A
-/// stop in the keyboard's focus, a result's or the band's, refuses it, as the canvas does
-/// ([`crate::editing::keyboard`]), which those keys pass by.
-fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
+/// selected or add a row to it, a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L),
+/// or the chord of an Edit menu action that edits ([`EDITING`], AR-883), as its keys or as the
+/// clipboard event the system makes of them. The field that makes such an action available reads
+/// its keys itself, so a chord that comes here is one whose action is off. The canvas refuses such
+/// a key ([`crate::editing::keyboard`]), and so does a stop in the keyboard's focus, a result's or
+/// the band's, which those keys pass by.
+pub(crate) fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
     let command = egui::Modifiers::COMMAND;
     let keys = ui.input(|i| {
+        let chord = |keys: &crate::actions::Keys| crate::actions::chord_press(i, keys.key, keys.modifiers);
         i.key_pressed(egui::Key::Delete)
             || i.key_pressed(egui::Key::Backspace)
             || crate::actions::chord_press(i, egui::Key::Enter, command)
             || crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT)
+            || EDITING.iter().filter_map(|id| crate::actions::keys(id)).any(chord)
+            || i.events.iter().any(|e| matches!(e, egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_)))
     });
     keys || shell.notation_uis.iter().any(|u| u.canvas_chord(ui))
 }

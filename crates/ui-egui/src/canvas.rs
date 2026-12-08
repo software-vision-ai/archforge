@@ -992,11 +992,17 @@ pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Opti
     (route.len() >= 2).then_some(route)
 }
 
+/// The card of a scene's `cards` drawn on top at the diagram point (`x`, `y`), its package tab
+/// included.
+pub(crate) fn result_card_at<'a>(cards: &'a [ResultCard<'a>], (x, y): (f64, f64)) -> Option<&'a ResultCard<'a>> {
+    cards.iter().rev().find(|c| result_drawn(c).contains(x, y))
+}
+
 /// What of a scene's `cards` and `lines` lies at the diagram point (`x`, `y`), as a press on the
-/// authored canvas finds a node or a line ([`Grid::hit`]): the card drawn on top there, its package
-/// tab included, else the nearest line within reach.
+/// authored canvas finds a node or a line ([`Grid::hit`]): the card drawn on top there
+/// ([`result_card_at`]), else the nearest line within reach.
 pub(crate) fn result_at((cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]), (x, y): (f64, f64)) -> Option<Key> {
-    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y)) {
+    if let Some(c) = result_card_at(cards, (x, y)) {
         return Some(c.key.clone());
     }
     let off = |l: &ResultLine<'_>| {
