@@ -79,8 +79,12 @@ pub enum Failure {
     /// model still breaks them: which, and how many in all. No job ran; once they are corrected,
     /// asking again runs.
     InvalidStoredModel(Box<InvalidStoredModel>),
-    /// No thread could run the job, the job ended without an answer, its answer was for another
-    /// context, or the copy did not build: what went wrong, said for the log.
+    /// The model copied for the request did not build again. The cause is what the model holds, or
+    /// the history of the version shown, not the moment, so asking again unchanged fails the same
+    /// way: what did not build, said for the log.
+    Unbuildable(String),
+    /// No thread could run the job, the job ended without an answer, or its answer was for another
+    /// context: what went wrong, said for the log.
     Unavailable(String),
 }
 
@@ -99,7 +103,7 @@ impl From<SnapshotError> for Failure {
     fn from(error: SnapshotError) -> Failure {
         match error {
             SnapshotError::Stopped(stopped) => stopped.into(),
-            SnapshotError::Unbuildable(why) => Failure::Unavailable(why),
+            SnapshotError::Unbuildable(why) => Failure::Unbuildable(why),
         }
     }
 }

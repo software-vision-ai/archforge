@@ -257,10 +257,10 @@ fn rendering_spends_a_unit_per_card_member_and_line_and_stops_when_cancelled() {
     let planning = records + 10 * 3 + 10 * 2;
     // Rendering: a unit per member and element tabled; a row built, its source found and read and
     // its sources paid for before they are copied, four each; a card five, its name paid for too;
-    // a line read, its sources paid for and built, three; and each element that refers to a card's
-    // class, walked for the stereotypes applied to it: its two attributes, and each dependency's
-    // client and supplier.
-    let rendering = 600 + 300 + 300 * 5 + 600 * 4 + 10 * 3 + 300 * 2 + 10 * 2;
+    // a line read, its sources paid for and built, three, and four with its name, `uses`, paid for
+    // too; and each element that refers to a card's class, walked for the stereotypes applied to
+    // it: its two attributes, and each dependency's client and supplier.
+    let rendering = 600 + 300 + 300 * 5 + 600 * 4 + 10 * 4 + 300 * 2 + 10 * 2;
     assert_eq!(budget.spent(), u64::try_from(planning + rendering).unwrap());
     let cancel = AtomicBool::new(true);
     assert_eq!(render(&st, &result, &mut Budget::cancellable(&Limits::DESIGN, &cancel), &said), Err(Stopped::Cancelled));
@@ -991,7 +991,7 @@ fn a_line_reads_only_the_qualifiers_it_shows() {
     };
     let shown = u32::try_from(archforge_uml::qualifiers::MAX_QUALIFIERS).unwrap();
     let (few, many) = (drawn(shown + 1), drawn(100_000));
-    let boxed: Vec<usize> = few.1.iter().map(|l| l.ends[0].qualifiers.len().max(l.ends[1].qualifiers.len())).collect();
+    let boxed: Vec<usize> = few.1.iter().map(|l| l.line.ends[0].qualifiers.len().max(l.line.ends[1].qualifiers.len())).collect();
     assert!(boxed.contains(&archforge_uml::qualifiers::MAX_QUALIFIERS), "{boxed:?}");
     assert_eq!(many.1, few.1, "the lines drawn");
     assert_eq!(many.0 - few.0, 100_000 - u64::from(shown + 1), "{} then {}", few.0, many.0);

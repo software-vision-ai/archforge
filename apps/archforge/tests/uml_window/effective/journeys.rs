@@ -42,15 +42,19 @@ fn frames_until_replaced(h: &mut Harness<'static, Shell>, old: &Arc<dyn Arranged
     panic!("no new scene published");
 }
 
-/// 399-M, in light and dark (Decision 7 journey 2): trying to drag, rename, delete or paste a
-/// result changes nothing in the model, its authored layout or its history. Order dragged with
-/// Select stays where the result put it, and the view with it; a double click on its name, typing
-/// and Enter rename nothing; Delete is refused in a sentence that says why; a paste, by its keys
-/// and as the system sends it, makes nothing. Throughout, the band says the contents are read
-/// only and Properties that the result is. Panning, zooming, picking another result and opening
-/// Shared's Order then returning all still work, and leaving finds the model as it was.
+/// 399-M, in light and dark (Decision 7 journey 2): trying to drag, rename, delete, cut or paste a
+/// result changes nothing in the model, its authored layout or its history, and each try says why
+/// in the one sentence (AR-883). Order dragged with Select stays where the result put it, and the
+/// view with it, the sentence said once as the drag starts; a double click on its name says it, and
+/// the typing and Enter after it rename nothing and say nothing more, nor does a double click on a
+/// row; Delete is refused saying it; ⌘V and ⌘X, by their keys and as the system sends them, make
+/// nothing and say it, while Paste and Cut chosen as a menu chooses them are off and say nothing.
+/// Throughout, the band says the contents are read only and Properties that the result is. A drag
+/// on the empty canvas, panning, zooming and picking another result say nothing; opening Shared's
+/// Order then returning still works, and leaving finds the model as it was.
 #[test]
 fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
+    use archforge_ui_egui::actions::{CUT, PASTE};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, sales_d, shared_d, shared_order) = shared_placed(theme);
         inspecting(&mut h);
@@ -61,34 +65,76 @@ fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
             assert!(painted_in_turn(h, &[HEADING]), "{theme:?}: after {what} the band says the contents are read only");
             assert!(painted_in_turn(h, &["Order", "Effective result · Read only"]), "{theme:?}: after {what} Properties says the result is");
         };
+        // Each try that says why it changed nothing is cleared for the next.
+        let said = |h: &mut Harness<'static, Shell>, what: &str| {
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: {what} says why it changed nothing");
+            h.state_mut().canvas.notice = None;
+        };
+        let silent = |h: &Harness<'static, Shell>, what: &str| assert_eq!(h.state().canvas.notice, None, "{theme:?}: {what} says nothing");
         let (at, shown) = (card_on_screen(&h, "Order"), view(&h));
-        drag(&mut h, at.center(), at.center() + egui::vec2(160.0, 80.0));
+        let (from, primary, none) = (at.center(), egui::PointerButton::Primary, egui::Modifiers::NONE);
+        h.event(egui::Event::PointerMoved(from));
+        h.event(egui::Event::PointerButton { pos: from, button: primary, pressed: true, modifiers: none });
+        h.run();
+        h.event(egui::Event::PointerMoved(from + egui::vec2(80.0, 40.0)));
+        h.run();
+        said(&mut h, "a drag on a card as it starts");
+        let to = from + egui::vec2(160.0, 80.0);
+        h.event(egui::Event::PointerMoved(to));
+        h.run();
+        silent(&h, "the drag going on");
+        h.event(egui::Event::PointerButton { pos: to, button: primary, pressed: false, modifiers: none });
+        h.run();
+        silent(&h, "the drag let go");
         assert_eq!((card_on_screen(&h, "Order"), view(&h)), (at, shown), "{theme:?}: the card and the view stay");
         unchanged(&h, "a drag");
         double_click(&mut h, egui::pos2(at.center().x, at.top() + 24.0));
+        said(&mut h, "a double click on the card's name");
         h.event(egui::Event::Text("Purchase".into()));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(card_key(&h, "Order").0, order, "{theme:?}: Order is still Order");
+        silent(&h, "typing and Enter");
+        double_click(&mut h, egui::pos2(at.center().x, at.bottom() - 12.0));
+        silent(&h, "a double click on a row");
         unchanged(&h, "a rename in place");
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
-        assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: Delete refused, saying why");
+        said(&mut h, "Delete");
         unchanged(&h, "Delete");
         key(&mut h, egui::Key::V, egui::Modifiers::COMMAND);
+        said(&mut h, "⌘V");
         h.event(egui::Event::Paste("Invoice".into()));
         h.run();
+        said(&mut h, "a paste as the system sends it");
+        key(&mut h, egui::Key::X, egui::Modifiers::COMMAND);
+        said(&mut h, "⌘X");
+        h.event(egui::Event::Cut);
+        h.run();
+        said(&mut h, "a cut as the system sends it");
+        for (row, what) in [(PASTE, "Paste chosen"), (CUT, "Cut chosen")] {
+            assert!(!archforge_ui_egui::actions::available(h.state(), row), "{theme:?}: {what} is off");
+            archforge_ui_egui::actions::run(h.state_mut(), row);
+            h.run();
+            silent(&h, what);
+        }
         unchanged(&h, "a paste");
-        let centre = rect_of(&h, "workspace.canvas").center();
+        let canvas = rect_of(&h, "workspace.canvas");
+        drag(&mut h, egui::pos2(canvas.left() + 24.0, canvas.bottom() - 120.0), egui::pos2(canvas.left() + 104.0, canvas.bottom() - 80.0));
+        silent(&h, "a drag on the empty canvas");
+        let centre = canvas.center();
         h.event(egui::Event::PointerMoved(centre));
         let (unit, delta, modifiers) = (egui::MouseWheelUnit::Point, egui::vec2(0.0, -60.0), egui::Modifiers::NONE);
         h.event(egui::Event::MouseWheel { unit, delta, modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
         h.run();
         assert_ne!(view(&h).0, shown.0, "{theme:?}: the wheel pans");
+        silent(&h, "the wheel");
         let zoom = view(&h).1;
         h.event(egui::Event::Zoom(1.2));
         h.run();
         assert!(view(&h).1 > zoom, "{theme:?}: a pinch zooms");
+        silent(&h, "a pinch");
         pick_card(&mut h, "Invoice");
         pick_card(&mut h, "Order");
+        silent(&h, "picking Invoice and Order");
         open_source(&mut h, shared_order);
         assert_eq!((h.state().canvas.active, selection(&h)), (Some(shared_d), vec![shared_order]), "{theme:?}: the source opened");
         let back = rect_of(&h, RETURN).center();
@@ -625,4 +671,65 @@ fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
     let read_at = json!({ "history": at["history"], "revision": at["revision"] });
     assert!(routes.iter().flat_map(|(.., by)| by).all(|(.., inspected)| *inspected == read_at), "every source at the revision shown");
     assert_eq!(stored(&h), before, "reading changes nothing");
+}
+
+/// AR-876, in light and dark (Decision 7, 399-L): a constraint, a member with no row of its own, is
+/// a generic row that names its owner by a path joined by ` › `, as every path in the window is,
+/// on its card and under each source in Properties, where each source names its own owner. Sales
+/// merging Shared, whose Orders each hold `positive`, draws one `positive` on Order's card under
+/// Sales's Order, the result's owner; Properties lists it under Sales's Order as Sales's and under
+/// Shared's Order as Shared's, never Sales's. The two `positive`s are one check that could not be
+/// evaluated, which Properties lists as the Problems section words it, with `::`; nothing else in
+/// the window joins a path by `::`. An agent reads the same member and its sources with `::`.
+#[test]
+fn a_constraints_row_joins_its_path_as_the_window_does_and_each_source_names_its_own_owner() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _, _, shared_order) = shared_placed(theme);
+        let (root, sales, sales_order) = (root_name(&h), named(&h, archforge_uml::PACKAGE, "Sales"), class_in(&h, "Sales", "Order"));
+        for (class, expression) in [(sales_order, "total > 0"), (shared_order, "total >= 1")] {
+            let p = json!({ "context": class.to_string(), "name": "positive", "expression": expression, "constrained": [] });
+            made(&mut h, "uml.constraint.add", p);
+        }
+        h.run();
+        let (in_sales, in_shared) = (format!("{root} › Sales › Order"), format!("{root} › Shared › Order"));
+        let row = |owner: &str| format!("Constraint · positive · {owner}");
+        inspecting(&mut h);
+        let rows = rows_on(&scene(&h).0, "Order");
+        assert!(rows.contains(&row(&in_sales)), "{theme:?}: on Order's card under the result's owner: {rows:?}");
+        assert!(!rows.iter().any(|r| r.contains("::")), "{theme:?}: no path joined by `::` on the card: {rows:?}");
+        pick_card(&mut h, "Order");
+        let gives = |path: &str| {
+            let source = inspected(&h, 1).sources.sources.into_iter().find(|s| s.path.join(" › ") == path);
+            source.map(|s| s.contributions.into_iter().map(|c| c.text).collect::<Vec<_>>())
+        };
+        let own = vec!["placedAt : Date".to_string(), "total() : Money".to_string(), row(&in_sales)];
+        assert_eq!(gives(&in_sales), Some(own), "{theme:?}: Sales's Order gives Sales's constraint");
+        assert_eq!(gives(&in_shared), Some(vec!["id : Integer".to_string(), row(&in_shared)]), "{theme:?}: Shared's Order gives Shared's");
+        let (local, merged) =
+            ([&in_sales[..], "placedAt : Date", "total() : Money", &row(&in_sales)], [&in_shared[..], "id : Integer", &row(&in_shared)]);
+        assert!(painted_in_turn(&h, &local) && painted_in_turn(&h, &merged), "{theme:?}: each under its own path: {:?}", painted(&h));
+        let Standing::Published { verification, .. } = reading(&h) else { panic!("{theme:?}: {:?}", reading(&h)) };
+        let elsewhere: Vec<String> = painted(&h).into_iter().filter(|t| !verification.unresolved.contains(t)).collect();
+        assert!(!elsewhere.iter().any(|t| t.contains("::")), "{theme:?}: no path joined by `::` but the unresolved check's: {elsewhere:?}");
+
+        let asked = call(&mut h, "uml.package.effective.request", json!({ "package": sales.to_string() }));
+        let ready = settled(&mut h, &asked["request"]);
+        assert_eq!(ready["state"], "ready", "{theme:?}: {ready}");
+        let page = |h: &mut Harness<'static, Shell>, method: &str, cursor: &serde_json::Value| {
+            let page = call(h, method, json!({ "request": ready["request"], "cursor": cursor, "page_size": 100 }));
+            assert_eq!(page["complete"], true, "{theme:?}: {page}");
+            page
+        };
+        let members = page(&mut h, "uml.package.effective.members", &ready["pages"]["members"])["members"].clone();
+        let positive = members.as_array().unwrap().iter().find(|m| m["names"] == json!(["positive"])).expect("the constraint's member");
+        assert_eq!(positive["path"], format!("{root}::Sales::Order"), "{theme:?}: the agent reads its owner with `::`");
+        let sources = page(&mut h, "uml.package.effective.sources", &positive["pages"]["sources"])["sources"].clone();
+        let mut paths: Vec<&str> = sources.as_array().unwrap().iter().map(|s| s["path"].as_str().unwrap()).collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [format!("{root}::Sales::Order::positive"), format!("{root}::Shared::Order::positive")],
+            "{theme:?}: its sources' own paths"
+        );
+    }
 }

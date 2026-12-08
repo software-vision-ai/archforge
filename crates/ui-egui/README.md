@@ -97,7 +97,9 @@ updates asks again once it shows again; View ▸ Whole diagram taken while a tab
 scene and the next one published again unless the view moved (`Fit::Stale`); in the scene published,
 and never in the last one drawn while a newer request updates, a click with Select picks the card or
 line under it (`canvas::result_at`) or nothing, and Tab, Shift+Tab, the arrows and a screen reader's
-focus reach each card and line in view, named with its kind, name and origin, the arrows staying
+focus reach each card and line in view, named with its kind as Models words it (never the card's
+eyebrow), name and origin, each a control for automation by its tab and its result's written `Key`
+(`workspace.canvas.effective.result.<tab>.<key>`, a card a node and a line an edge), the arrows staying
 among them and stopping at the ends, and the one in focus is picked: the tab's effective selection,
 a result's `Key` (`Standing::Published`), ringed in the accent, apart from the authored selection
 set aside, which it never touches, held while the tab updates or after a failure and kept in the

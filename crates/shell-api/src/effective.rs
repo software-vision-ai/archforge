@@ -15,13 +15,13 @@
 //! the results, the worker that resolves and arranges them and their words stay the notation's.
 
 use std::any::Any;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
 
 use archforge_diagram::figure::{Card, Line};
 use archforge_engine::Revision;
-use archforge_mof::{Obj, Store, Uuid};
+use archforge_mof::{ClassId, Obj, Store, Uuid};
 use egui::Vec2;
 
 use crate::cx::{Ctx, CtxRef};
@@ -37,7 +37,9 @@ pub trait EffectiveContents: Sync {
     /// revision or the version shown; gives the request's number, none without a project. The same
     /// context asked again while it is pending gives the same request.
     fn request(&self, cx: &mut Ctx, egui: &egui::Context, context: Uuid) -> Option<u64>;
-    /// Where `request` stands, once what finished is published.
+    /// Where `request` stands, once what finished is published. A tab reads its request while it
+    /// updates and never once it is answered, so what a reading works out from a result, how far it
+    /// is verified, is worked out once for each result the tab shows.
     fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
     /// Cancels `request` while it is pending; nothing for one answered or not held.
     fn cancel(&self, cx: &mut Ctx, request: u64);
@@ -174,37 +176,49 @@ pub struct Contribution {
     pub alternative: Option<String>,
 }
 
-/// A card of a published scene: the result it shows, described as an authored card is and placed
-/// in diagram units, and where that result comes from in the notation's words in the language
-/// shown, which the shell writes over the card and says with it (FigCraft E2: "Local + Merged");
-/// none for no origin.
+/// A card of a published scene: the result it shows, the metaclass of that result, which the shell
+/// says the card's kind by in the words Models uses, never by its eyebrow, described as an authored
+/// card is and placed in diagram units, and where that result comes from in the notation's words in
+/// the language shown, which the shell writes over the card and says with it (FigCraft E2: "Local +
+/// Merged"); none for no origin.
 pub struct ResultCard<'a> {
     pub key: Key,
+    pub class: ClassId,
     pub card: &'a Card,
     pub place: archforge_diagram::Rect,
     pub origin: Option<String>,
 }
 
-/// A line of a published scene: the result it shows, described as an authored line is, and the
-/// cards it runs between, from its source to its target, by their places in the same scene's
-/// [`Arranged::cards`], which join it to them within that scene and name nothing past it.
+/// A line of a published scene: the result it shows, described as an authored line is, its
+/// keywords and its ends' qualifiers among it, and the cards it runs between, from its source to
+/// its target, by their places in the same scene's [`Arranged::cards`], which join it to them
+/// within that scene and name nothing past it. Beside it what an authored line takes from its
+/// diagram and its element instead: the name written at its middle, as an authored line's name
+/// label is, none when it has none; and, in the notation's words in the language shown, what kind
+/// of relationship it is and where its result comes from, as a card's origin is, which the shell
+/// says with it ("Association", "Local"), none for what the notation does not say.
 pub struct ResultLine<'a> {
     pub key: Key,
     pub line: &'a Line,
     pub ends: [usize; 2],
+    pub name: Option<&'a str>,
+    pub kind: Option<String>,
+    pub origin: Option<String>,
 }
 
 /// A result as the notation that published it keys it (Decision 13), opaque to the shell, which
 /// only tells two apart and hashes one as the notation does: never a model element's id, and equal
 /// for the same result in each result published for one context, never for another, so a selection
 /// or the keyboard's stop made by it names the same result in the next (399-F) where a place in the
-/// drawing order would not. The notation reads its own key back ([`Key::of`]).
+/// drawing order would not. The notation reads its own key back ([`Key::of`]). Written, it is the
+/// result's word in the automation id of its card or line on the canvas (AR-889).
 #[derive(Clone)]
 pub struct Key(Arc<dyn Keyed>);
 
 impl Key {
-    /// The notation's own key `key`, shared, not copied.
-    pub fn new<K: Eq + Hash + Debug + Send + Sync + 'static>(key: Arc<K>) -> Key {
+    /// The notation's own key `key`, shared, not copied. Written ([`Display`]), it is one word, the
+    /// same for equal keys and another for any other, with no space.
+    pub fn new<K: Eq + Hash + Debug + Display + Send + Sync + 'static>(key: Arc<K>) -> Key {
         Key(key)
     }
 
@@ -236,8 +250,15 @@ impl Debug for Key {
     }
 }
 
-/// What a notation's key is to the shell: one it can tell from another.
-trait Keyed: Any + Debug + Send + Sync {
+/// A key is written as the notation writes its own.
+impl Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&*self.0, f)
+    }
+}
+
+/// What a notation's key is to the shell: one it can tell from another, and write.
+trait Keyed: Any + Debug + Display + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     /// Whether `other` is this key.
     fn is(&self, other: &dyn Any) -> bool;
@@ -245,7 +266,7 @@ trait Keyed: Any + Debug + Send + Sync {
     fn hash_into(&self, state: &mut dyn Hasher);
 }
 
-impl<K: Eq + Hash + Debug + Send + Sync + 'static> Keyed for K {
+impl<K: Eq + Hash + Debug + Display + Send + Sync + 'static> Keyed for K {
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -339,6 +360,10 @@ pub enum Failed {
     /// The model as it is gives the context no effective contents. Asking again unchanged gives
     /// none either.
     Unresolvable,
+    /// The model as it is could not be read for the calculation: what it holds, or the history of
+    /// the version shown, does not build again. The cause is the model, not the moment, so asking
+    /// again unchanged fails the same way.
+    Unbuildable,
     /// The session was opened on a model that breaks, as stored, rules no edit can break, and it
     /// still does: `found` says what, in the notation's words in the language shown, as the
     /// invalid model's banner says it. None until the model is corrected; the authored contents

@@ -639,6 +639,7 @@ str		Try again	Tentar novamente
 str		Effective contents unavailable	Conteúdo efetivo indisponível
 str		The result exceeds a supported limit: {attempted} {counted}, at most {cap} allowed. Trying again unchanged reaches the same limit. The authored diagram is unchanged.	O resultado excede um limite suportado: {attempted} {counted}, no máximo {cap} permitidos. Tentar novamente sem alterações atinge o mesmo limite. O diagrama criado não foi alterado.
 str		This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.	Não é possível determinar o conteúdo efetivo deste pacote a partir do modelo tal como está. O diagrama criado não foi alterado.
+str		The model as it is could not be read for the calculation. Trying again unchanged fails the same way. The authored diagram is unchanged.	Não foi possível ler o modelo tal como está para o cálculo. Tentar novamente sem alterações falha da mesma forma. O diagrama criado não foi alterado.
 str		{kind} · {name} · {origin}	{kind} · {name} · {origin}
 str		Line from {source} to {target}	Linha de {source} para {target}
 str		Select a result to see its sources.	Selecione um resultado para ver as suas fontes.
@@ -811,6 +812,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Concluído
 str		Already on this diagram	Já está neste diagrama
 str		Resize	Redimensionar
+str		Resize {name}	Redimensionar {name}
 str		Arrange	Organizar
 str		Connect	Ligar
 str		Align left	Alinhar à esquerda

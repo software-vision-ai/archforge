@@ -1577,8 +1577,9 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
 /// removes a notation's selected element its own way or the selected nodes from the diagram (with
 /// Shift, asks before deleting from the model), the arrows nudge (plain or with Shift, never as
 /// part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
-/// the chords are matched exactly. While the tab shows Effective contents only Escape acts, and a
-/// key that would edit is refused (399-B).
+/// the chords are matched exactly. While the tab shows Effective contents only Escape acts, and an
+/// arrow or a key that would edit is refused (399-B), the chords of the Edit menu's actions that
+/// edit included ([`crate::effective_view::editing_keys`], AR-883).
 pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if !shell.canvas.focused
         || shell.generate.is_some()
@@ -1616,12 +1617,11 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     });
     if shell.canvas.inspecting_effective() {
         // Escape lets go of the result selected (399-L), and goes on as on the authored diagram;
-        // any other key that would change the model, a notation's chord too, is refused.
+        // an arrow, which would nudge, and any other key that would change the model are refused.
         if escape {
             crate::effective_view::deselect(shell);
         } else {
-            let chord = shell.notation_uis.iter().any(|u| u.canvas_chord(ui));
-            if delete || add_row || add_second || left || right || up || down || chord {
+            if crate::effective_view::editing_keys(shell, ui) || left || right || up || down {
                 crate::effective_view::refused(shell);
             }
             return;
