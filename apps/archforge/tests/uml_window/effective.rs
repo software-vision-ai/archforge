@@ -16,7 +16,8 @@
 //! the selection and the keyboard's focus following a result that outlasts it, and the alternatives
 //! Properties shows with it, and a result that comes too late shows nowhere (399-F). While a version
 //! shows, the band names it and says it is read only, its sources open read only in the version's
-//! own tabs, and its result is kept by its commit apart from current work's (399-J).
+//! own tabs, its result is kept by its commit apart from current work's, and leaving it calls off
+//! what its tabs asked for (399-J).
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -3865,6 +3866,66 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     h.run_steps(5);
     assert_eq!(asked(&h), (second, request), "and not again");
     assert!(Arc::ptr_eq(&scene(&h).0, &version) && jobs.load(Ordering::SeqCst) == 2, "still the commit's result");
+}
+
+/// 399-J ("Background calculation": obsolete work is cancelled after leaving the view): a version
+/// left while its tab updates calls off the tab's request within the frames leaving it draws, and
+/// its job stops, freeing the worker's lane, though nothing shown next shows Effective contents.
+/// Stepping from c1 to c2 calls off c1's; Back to current work calls off c2's, current work showing
+/// Sales's authored diagram; c1 shown again asks again on entering, and publishes.
+#[test]
+fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
+    let (mut h, sales_d, _, _) = shared_placed(ThemeKind::Light);
+    let host = Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let rows = rows_now(&h);
+    let (gate, _) = gated(&mut h, true);
+    let show = |h: &mut Harness<'static, Shell>, commit: &str| {
+        assert!(archforge_ui_egui::testing::view_version(h.state_mut(), commit.into(), DATE.into()));
+        h.run_steps(3);
+        // A version read before is built again from the copy the project keeps, with no read of the host.
+        if !host.reads.lock().unwrap().is_empty() {
+            answer_read(h, &host, Ok(rows.clone()));
+        }
+        until(h, "the version shown", |h| h.state().viewing() == Some(commit));
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{commit} opens on Sales's diagram");
+        assert!(!effective(h, sales_d), "{commit} opens on the authored diagram");
+    };
+    let enter = |h: &mut Harness<'static, Shell>| {
+        toggle(h);
+        let request = request_held(h);
+        picked_up(h);
+        request
+    };
+    let called_off = |h: &Harness<'static, Shell>, request: u64, what: &str| {
+        let progress = uml_of(h.state()).effective.progress(request);
+        assert!(matches!(progress, Progress::Failed(Failure::Cancelled | Failure::Expired)), "{what}: called off, not {progress:?}");
+        // With no frame drawn: the gate is shut, so only the job's cancel flag ends it.
+        for _ in 0..2000 {
+            let counts = uml_of(h.state()).effective.counts();
+            if counts.queued + counts.running == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{what}: the job kept the worker's lane");
+    };
+    show(&mut h, "c1");
+    let first = enter(&mut h);
+    show(&mut h, "c2");
+    called_off(&h, first, "stepped from c1 to c2");
+    let second = enter(&mut h);
+    let at = rect_of(&h, "workspace.banner.back").center();
+    click(&mut h, at);
+    assert_eq!(h.state().viewing(), None, "back on current work");
+    called_off(&h, second, "left c2");
+    assert!(!effective(&h, sales_d), "current work shows Sales's authored diagram");
+    show(&mut h, "c1");
+    let again = enter(&mut h);
+    assert_ne!(again, first, "c1 asks again");
+    assert_eq!(uml_of(h.state()).effective.progress(again), Progress::Pending, "its own request pending");
+    gate.store(true, Ordering::SeqCst);
+    published(&mut h);
 }
 
 /// The rows of the card named `name` in `scene`, in the card's order.
