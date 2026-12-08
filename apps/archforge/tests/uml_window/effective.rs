@@ -1737,6 +1737,37 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
     }
 }
 
+/// AR-890, in light and dark: the words over a card that say where its result comes from are the
+/// card's to click. A click on "Local + Merged" over Order's card, clear of the card itself,
+/// selects Order as a click on the card does, and Properties lists Order's sources. Only the words
+/// are the card's: the line where it comes into Document, level with Document's "Local" and beside
+/// it, is still the line's.
+#[test]
+fn a_click_on_a_cards_origin_selects_its_result() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = invoice_is_a_document(theme);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        toggle(&mut h);
+        let texts = fitted(&mut h);
+        let origin_over = |t: &str, name: &str| {
+            let card = card_on_screen(&h, name);
+            let over = |r: &egui::Rect| r.bottom() <= card.top() && r.bottom() > card.top() - 40.0 && (r.left() - card.left()).abs() < 1.0;
+            texts.iter().find(|(s, r)| s == t && over(r)).map(|(_, r)| *r).unwrap_or_else(|| panic!("{theme:?}: no {t} over {name}'s card"))
+        };
+        let (origin, words) = (origin_over("Local + Merged", "Order").center(), origin_over("Local", "Document"));
+        assert!(!card_on_screen(&h, "Order").contains(origin), "{theme:?}: the origin clear of the card");
+        click(&mut h, origin);
+        assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: Order selected");
+        assert_eq!(inspected(&h, 1).name, "Order", "{theme:?}");
+        assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2", "Local"]), "{theme:?}: Order's sources in Properties");
+        let (line, [_, middle, end]) = line_on_screen(&h);
+        let at = end + (middle - end).normalized() * 20.0 * h.state().canvas.zoom;
+        assert!(words.y_range().contains(at.y) && at.x > words.right(), "{theme:?}: level with Document's origin, beside it");
+        click(&mut h, at);
+        assert_eq!(scene(&h).1, Some(line), "{theme:?}: the line selected");
+    }
+}
+
 /// 399-C2: the words over each card that say where its result comes from read alike in French,
 /// one gender for all: Invoice, Sales's own, is "Local", as Order is "Local + Fusionné", never the
 /// metamodel's "Locale"; Money is "Importé".
