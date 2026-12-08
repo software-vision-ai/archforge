@@ -909,6 +909,32 @@ fn each_failure_says_what_asking_again_can_do() {
     }
 }
 
+/// 399-E1 in French, in light and dark (design E5): a limit's sentence agrees with what it counts,
+/// whatever its gender, the units of work (feminine) as the levels of nesting (masculine).
+#[test]
+fn a_limit_reads_right_in_french_whatever_it_counts() {
+    let cases = [
+        (Resource::Work, 1_000_001, 1_000_000, "1000001 unités de travail, pour un maximum autorisé de 1000000."),
+        (Resource::Depth, 257, 256, "257 niveaux de possession ou d’imbrication, pour un maximum autorisé de 256."),
+    ];
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (resource, attempted, cap, named) in cases {
+            let (mut h, ..) = sales_open(theme);
+            h.state_mut().state.language = "fr".into();
+            h.run();
+            let failure = Failure::Limit(LimitReached { resource, attempted, cap });
+            uml_of_mut(h.state_mut()).effective = Worker::new(move |_, _| Err(failure.clone()));
+            toggle(&mut h);
+            let texts = answered(&mut h);
+            let want = format!(
+                "Le résultat dépasse une limite prise en charge : {named} Réessayer sans changement atteint la même limite. Le diagramme créé est inchangé."
+            );
+            assert!(texts.contains(&want), "{theme:?}, {resource:?}: {want:?} in {texts:?}");
+            archforge_ui_egui::i18n::set_language("en");
+        }
+    }
+}
+
 /// 399-E1, in light and dark (design E3): a package with no effective contents publishes an empty
 /// result, which says so under its path, offers no Try again and looks like no failure.
 #[test]
@@ -2676,6 +2702,29 @@ fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
         assert_eq!(h.state().canvas.notice.as_deref(), Some(NO_DIAGRAM), "{theme:?}");
         assert!(painted(&h).contains(&NO_DIAGRAM.to_string()), "{theme:?}: said on the canvas");
         assert_eq!(history_now(&h), before, "{theme:?}: nothing placed for it");
+    }
+}
+
+/// 399-H in German, in light and dark: the sentences that say a source is shown in Models and
+/// Properties name the two places in the dative, "in den Modellen und Eigenschaften": for Shared's
+/// Order, which no diagram shows, and for Sales's Order, which only this diagram shows.
+#[test]
+fn the_sentences_naming_models_and_properties_read_right_in_german() {
+    let shown = "daher wird sie in den Modellen und Eigenschaften angezeigt.";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (package, said) in [("Shared", "Kein Diagramm zeigt diese Quelle"), ("Sales", "Nur dieses Diagramm zeigt diese Quelle")] {
+            let (mut h, _) = whole_package(theme);
+            h.state_mut().state.language = "de".into();
+            h.run();
+            let order = class_in(&h, package, "Order");
+            inspecting(&mut h);
+            pick_card(&mut h, "Order");
+            open_source(&mut h, order);
+            h.run();
+            let want = format!("{said}, {shown}");
+            assert!(painted(&h).contains(&want), "{theme:?}, {package}: {want:?} in {:?}", painted(&h));
+            archforge_ui_egui::i18n::set_language("en");
+        }
     }
 }
 
