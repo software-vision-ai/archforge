@@ -657,7 +657,9 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, size: Vec2, below: f32, scene: &dyn A
 /// it taller over the scene's top (AR-892). What of the scene showed above the toolbar stays above
 /// it, and the whole of it between the canvas's sides: the scene shrinks about the canvas's middle
 /// as far as it must, no further out than the least zoom, and moves in from a side it would cross.
-/// A scene whose top is above the canvas, or clear of what opened, stays where it is.
+/// One still wider than the canvas keeps its place across. A scene whose top is above the canvas,
+/// or clear of what opened, stays where it is, as does one on a canvas with no room left between
+/// what opened and the toolbar.
 pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let Some(EffectiveView { showing: Showing::Effective { reading, .. }, .. }) = shell.canvas.effective.get(&tab) else { return };
     let Some(scene) = reading.scene() else { return };
@@ -666,16 +668,17 @@ pub(crate) fn make_room(shell: &mut Shell, tab: Uuid, r: Rect, opened: f32) {
     let drawn = drawn.with_min_y(drawn.top() - crate::canvas::ORIGIN_ABOVE * view.zoom);
     let (top, foot) = (opened + ROOM_GAP, r.bottom() - crate::canvas::TOOLBAR_ROOM - ROOM_GAP);
     let (left, right) = (r.left() + EDGE.x, r.right() - EDGE.x);
-    if !(r.top()..top).contains(&drawn.top()) {
+    if !(r.top()..top).contains(&drawn.top()) || top >= foot {
         return;
     }
     let shown = drawn.with_max_y(drawn.bottom().min(foot));
     let fits = ((foot - top) / shown.height()).min((right - left) / shown.width()).min(1.0);
     let zoom = (view.zoom * fits).max(crate::canvas::ZOOM_RANGE.0);
     // Its top moves to `top` and the rest with it, shrunk by the same ratio about the canvas's
-    // middle, then in from a side it would cross.
+    // middle, then in from a side it would cross, if it fits between them.
     let k = zoom / view.zoom;
-    let x = (r.center().x + (shown.left() - r.center().x) * k).clamp(left, (right - shown.width() * k).max(left));
+    let (x, wide) = (r.center().x + (shown.left() - r.center().x) * k, shown.width() * k);
+    let x = if wide <= right - left { x.clamp(left, right - wide) } else { x };
     shell.canvas.pan = (pos2(x, top) - r.min) + (r.min + view.pan - shown.min) * k;
     shell.canvas.zoom = zoom;
 }
