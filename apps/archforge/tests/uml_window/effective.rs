@@ -1758,6 +1758,56 @@ fn the_origin_words_agree_in_french() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
+/// In light and dark: a screen reader names each result card by its kind as Models words it, never
+/// by its eyebrow, so an interface's and an enumeration's cards read "Interface" and "Enumeration",
+/// with no guillemets, as a class's reads "Class". Each card and line is a control of its own for
+/// automation, at the card's place or along the line, its id the tab's and its result's: a card's
+/// result by its source, a line's by its relationship, and its accessible node is the one named for
+/// it.
+#[test]
+fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
+    const RESULT: &str = "workspace.canvas.effective.result";
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales, sales_d, _) = sales_open(theme);
+        let shipping = made(&mut h, "uml.interface.add", json!({ "package": sales.to_string(), "name": "Shipping" }));
+        let status = made(&mut h, "uml.enumeration.add", json!({ "package": sales.to_string(), "name": "Status" }));
+        let (order, invoice) = (class_in(&h, "Sales", "Order"), class_in(&h, "Sales", "Invoice"));
+        let general = made(&mut h, "uml.generalization.add", json!({ "specific": invoice.to_string(), "general": order.to_string() }));
+        h.run();
+        toggle(&mut h);
+        fitted(&mut h);
+        let said: Vec<String> = stops_said(&h).into_iter().map(|(name, ..)| name).collect();
+        for name in ["Interface · Shipping · Local", "Enumeration · Status · Local", "Class · Order · Local"] {
+            assert!(said.iter().any(|s| s == name), "{theme:?}: {name} said, among {said:?}");
+        }
+        assert!(!said.iter().any(|s| s.contains(['«', '»'])), "{theme:?}: no guillemets in {said:?}");
+        let element = |of: Uuid| ("node", format!("{RESULT}.{sales_d}.element.{of}"));
+        let mut want = vec![
+            element(order),
+            element(invoice),
+            element(shipping),
+            element(status),
+            ("edge", format!("{RESULT}.{sales_d}.relationship.{general}")),
+        ];
+        let mut recorded: Vec<(&str, String)> =
+            h.state().widgets().iter().filter(|w| w.id.starts_with(RESULT)).map(|w| (w.kind, w.id.clone())).collect();
+        want.sort();
+        recorded.sort();
+        assert_eq!(recorded, want, "{theme:?}: each card and line by its result");
+        let canvas = rect_of(&h, "workspace.canvas");
+        for (name, of) in [("Shipping", shipping), ("Status", status), ("Order", order), ("Invoice", invoice)] {
+            let at = rect_of(&h, &element(of).1);
+            assert!(at.contains_rect(card_on_screen(&h, name).intersect(canvas)), "{theme:?}: {name}'s id at its card, {at:?}");
+        }
+        let line = format!("{RESULT}.{sales_d}.relationship.{general}");
+        for (id, name) in [(element(shipping).1, "Interface · Shipping · Local"), (line, "Line from Invoice to Order")] {
+            let node = archforge_ui_egui::widgets::egui_id(&id).accesskit_id();
+            let found = h.query_all_by_label(name).any(|n| n.accesskit_node().locate().0 == node);
+            assert!(found, "{theme:?}: {id} is the node named {name:?}");
+        }
+    }
+}
+
 /// What a screen reader finds of the scene's results, in order: each stop's name, whether it says
 /// it is selected, and whether it has the keyboard's focus.
 fn stops_said(h: &Harness<'static, Shell>) -> Vec<(String, bool, bool)> {
