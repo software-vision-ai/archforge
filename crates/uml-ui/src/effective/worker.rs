@@ -10,9 +10,10 @@
 //! its own requester's job, running or waiting, and never the other's, so one job runs at a time
 //! and each requester has at most one, the one asked first running first: neither waits behind
 //! more than one of the other's. The same context asked again by the same requester is its
-//! request already pending. A result is published only when it answers a request still wanted:
-//! the same request number, and the same project, inspected revision and package as that request
-//! and as the project shows now. The deadline is measured on the
+//! request already pending; a result published answers the other's request for the same result
+//! too, so the two asking alike wait on one resolve. A result is published only when it answers a
+//! request still wanted: the same request number, and the same project, inspected revision and
+//! package as that request and as the project shows now. The deadline is measured on the
 //! interface thread from egui's input time, and while a request is pending a repaint is asked for
 //! by the time it falls due, so it is checked with no input; past it the job's cancel flag is set
 //! and the request fails as `DeadlineExceeded`, and asking again is a new request. A job stops
@@ -148,6 +149,12 @@ pub fn resolve_frozen(notations: &Notations, job: &Job, cancel: &AtomicBool) -> 
 /// the records resolved before the request's own deadline would fail it.
 fn drawing_time(deadline: Duration) -> Duration {
     deadline.saturating_sub(deadline / 10)
+}
+
+/// Whether `kept` answers a request in `language` under `limits`. A scene stopped at its deadline
+/// does not: the time it ran out of was the machine's then, not the model's, so it is drawn again.
+fn answers(kept: &Published, language: &str, limits: Limits) -> bool {
+    kept.language == language && kept.limits == limits && !kept.out_of_time()
 }
 
 /// Where a request stands.
@@ -310,10 +317,8 @@ impl Worker {
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
         let key = Key::new(context.clone(), store);
-        // A scene stopped at its deadline is drawn again: the time it ran out of was the machine's
-        // then, not the model's. Its records stay kept for the pages of the request it answered.
-        let reused = |kept: &Published| kept.language == language && kept.limits == limits && !kept.out_of_time();
-        if let Some(kept) = self.cache.get(&key).filter(|kept| reused(kept)) {
+        // A scene stopped at its deadline stays kept for the pages of the request it answered.
+        if let Some(kept) = self.cache.get(&key).filter(|kept| answers(kept, language, limits)) {
             self.requests[by as usize].answered = Some((request, context, Ok(kept)));
             return request;
         }
@@ -374,9 +379,10 @@ impl Worker {
     }
 
     /// Takes what the jobs have finished and publishes the answer of each request still wanted, a
-    /// result into the cache too, while the project shows `project` at `inspected`; checks each
-    /// one's deadline at egui's input time, and asks for a repaint by then while it is still
-    /// pending. Called each frame the worker's answers are read in.
+    /// result into the cache and to the other requester's request for the same result too, while
+    /// the project shows `project` at `inspected`; checks each one's deadline at egui's input time,
+    /// and asks for a repaint by then while it is still pending. Called each frame the worker's
+    /// answers are read in.
     pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
         let refused = self.refused.swap(false, Ordering::Relaxed);
         for by in Requester::ALL {
@@ -396,10 +402,20 @@ impl Worker {
                 continue;
             };
             let answer = answer.map(|resolved| Arc::new(Published::new(resolved, asked.language, asked.limits)));
-            if let Ok(published) = &answer {
-                self.cache.put(asked.key.clone(), Arc::clone(published));
+            let published = answer.as_ref().ok().map(Arc::clone);
+            held.answered = Some((number, asked.key.context.clone(), answer));
+            let Some(published) = published else { continue };
+            // The other requester's request for the same result is answered by it too, its own job
+            // called off, so the two asking alike wait on one resolve.
+            let alike = |other: &Asked| other.key == asked.key && answers(&published, other.language, other.limits);
+            for by in Requester::ALL {
+                if self.requests[by as usize].wanted.as_ref().is_some_and(alike)
+                    && let Some(other) = self.call_off(by)
+                {
+                    self.requests[by as usize].answered = Some((other.request, other.key.context, Ok(Arc::clone(&published))));
+                }
             }
-            held.answered = Some((number, asked.key.context, answer));
+            self.cache.put(asked.key, published);
         }
         let now = egui.input(|i| i.time);
         for (by, running) in Requester::ALL.into_iter().zip(running) {
