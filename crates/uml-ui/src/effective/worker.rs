@@ -8,7 +8,8 @@
 //! whose thread starts with the first request. Who asks keeps its requests apart ([`Requester`]):
 //! the window's tabs, which share one, and the agents. A newer request for another context cancels
 //! its own requester's job, running or waiting, and never the other's, so one job runs at a time
-//! and each requester has at most one; the same context asked again by the same requester is its
+//! and each requester has at most one, the one asked first running first: neither waits behind
+//! more than one of the other's. The same context asked again by the same requester is its
 //! request already pending. A result is published only when it answers a request still wanted:
 //! the same request number, and the same project, inspected revision and package as that request
 //! and as the project shows now. The deadline is measured on the
@@ -322,7 +323,7 @@ impl Worker {
         let jobs = &self.jobs;
         let queue = self.queue.get_or_insert_with(|| {
             let egui = egui.clone();
-            let options = QueueOptions { lanes: 1, name: "effective-worker", order: QueueOrder::NewestFirst };
+            let options = QueueOptions { lanes: 1, name: "effective-worker", order: QueueOrder::OldestFirst };
             JobQueue::new(Arc::clone(jobs), Wake::new(move || egui.request_repaint()), options)
         });
         let resolve = Arc::clone(&self.resolve);
