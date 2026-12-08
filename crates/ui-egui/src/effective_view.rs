@@ -1145,3 +1145,33 @@ fn under_path(shell: &Shell, diagram: &str) -> (&'static str, String) {
         (Some(_), None) => (REVISION, tr("An earlier version · Read only · Sources stay in this version.")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{LANGUAGES, set_language};
+
+    /// A limit says what reached it in every language: reading the model, its nesting, the
+    /// calculation and the result each give a sentence of their own, and in every complete language
+    /// but English that sentence is translated, never English's. The rows are the shell's
+    /// catalogues (`src/i18n/<code>.tsv`); their screen proves each English row has one in every
+    /// language, not that it is translated or that two limits' rows differ.
+    #[test]
+    fn a_limit_says_what_reached_it_in_every_language() {
+        const OF: [Bounded; 4] = [Bounded::Read, Bounded::Depth, Bounded::Work, Bounded::Result];
+        let sentences = |code: &str| -> Vec<String> {
+            set_language(code);
+            let limit = |of| Standing::Failed(Failed::Limit { of, counted: "items".into(), attempted: 2, cap: 1 });
+            OF.iter().map(|&of| said(&limit(of)).expect("a limit says why").sentence).collect()
+        };
+        let english = sentences("en");
+        for lang in LANGUAGES.iter().filter(|l| l.complete) {
+            let own = sentences(lang.code);
+            for (i, of) in OF.iter().enumerate() {
+                assert!(!own[..i].contains(&own[i]), "{}: {of:?} reads as another limit: {:?}", lang.code, own[i]);
+                assert!(lang.code == "en" || own[i] != english[i], "{}: {of:?} is not translated: {:?}", lang.code, own[i]);
+            }
+        }
+        set_language("en");
+    }
+}
