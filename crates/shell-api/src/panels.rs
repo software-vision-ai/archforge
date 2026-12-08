@@ -90,10 +90,10 @@ pub struct State {
     pub drawn: f32,
     pub body: Option<Rect>,
     pub held: Option<egui::Id>,
-    /// The result of Effective contents whose sources Properties lists, and how many of their
-    /// pages it lists (399-D): none once another is picked, so each result picked lists its first,
-    /// from the top.
-    pub sources: Option<(crate::effective::Key, usize)>,
+    /// The tab and the result of Effective contents whose sources Properties lists, and how many
+    /// of their pages it lists (399-D): none once another is picked, so each result picked lists
+    /// its first, from the top, and so does a result with the same key on another tab.
+    pub sources: Option<(Uuid, crate::effective::Key, usize)>,
     /// What Properties last read of the result it lists, so a frame that changes none of what it
     /// was read for draws it again without reading it (399-D).
     pub inspected: Option<crate::effective::Inspected>,
