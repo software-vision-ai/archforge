@@ -615,6 +615,7 @@ str		Arrange diagram	Organizar o diagrama
 str		Effective contents	Conteúdo efetivo
 str		Show the whole package's effective contents, read only	Mostrar o conteúdo efetivo do pacote inteiro, só de leitura
 str		Back to the authored diagram	Voltar ao diagrama criado
+str		{diagram} · Effective	{diagram} · Efetivo
 str		Effective contents · Whole package · Read only	Conteúdo efetivo · Pacote inteiro · Só de leitura
 str		Includes available elements not placed on {diagram}	Inclui elementos disponíveis que não estão colocados em {diagram}
 str		Version of {date} · Read only · Sources stay in this version.	Versão de {date} · Só de leitura · As fontes ficam nesta versão.
@@ -625,6 +626,8 @@ str		Undid {step}	Anulado {step}
 str		Redid {step}: {path}	Refeito {step}: {path}
 str		Redid {step}	Refeito {step}
 str		The selected result changed.	O resultado selecionado mudou.
+str		{path} is not among the effective contents shown.	{path} não está no conteúdo efetivo mostrado.
+str		That is not among the effective contents shown.	Isso não está no conteúdo efetivo mostrado.
 str		Refreshing effective contents…	A atualizar o conteúdo efetivo…
 str		Updating the whole package. You can continue navigating or leave this view.	A atualizar o pacote inteiro. Pode continuar a navegar ou sair desta vista.
 str		No effective contents	Sem conteúdo efetivo
@@ -649,10 +652,14 @@ str		Sources · {n}	Fontes · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	Abrir a fonte editável
 str		Open read-only source	Abrir a fonte só de leitura
+str		Unresolved checks · {n}	Verificações por resolver · {n}
 str		Return to Effective contents · {diagram}	Voltar ao conteúdo efetivo · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	A editar a fonte criada. {diagram} continua aberto no conteúdo efetivo.
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	Versão de {date} · Só de leitura · {diagram} continua aberto no conteúdo efetivo.
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	Uma versão anterior · Só de leitura · {diagram} continua aberto no conteúdo efetivo.
+str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	As alterações aqui atualizam o modelo criado. Volte a {diagram} para inspecionar o conteúdo efetivo atualizado.
+str		{kind} · Version of {date} · Read only	{kind} · Versão de {date} · Só de leitura
+str		{kind} · An earlier version · Read only	{kind} · Uma versão anterior · Só de leitura
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	Escolher diagrama de origem
 str		No suitable diagram is already open.	Nenhum diagrama adequado está já aberto.
@@ -810,6 +817,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	Concluído
 str		Already on this diagram	Já está neste diagrama
 str		Resize	Redimensionar
+str		Resize {name}	Redimensionar {name}
 str		Arrange	Organizar
 str		Connect	Ligar
 str		Align left	Alinhar à esquerda

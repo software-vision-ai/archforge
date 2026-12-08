@@ -11,6 +11,7 @@
 //! The geometry is the design's: a section is 16 px in from the panel's edges with a full-width
 //! line over it, a field is 28 px tall and filled, its label 11 px above, a row 36 px.
 
+pub use archforge_diagram::figure::PATH_SEP;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -571,9 +572,6 @@ pub fn path_field_cx(
 /// The height of one line of a [`path_field_cx`]'s value.
 const PATH_LINE: f32 = 16.0;
 
-/// What joins the names of a path of nested elements: `Commerce platform › Orders`.
-pub const PATH_SEP: &str = " › ";
-
 /// An editable select: what it shows and offers.
 pub struct Combo<'a> {
     pub id: &'a str,
@@ -790,7 +788,15 @@ fn combo_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, c
 /// A menu under `anchor` with `items`; gives the index picked, closing the menu on a pick or a
 /// click elsewhere.
 pub fn menu_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes: &[], item_parts: &[], note_parts: &[], marks: &[], keys: &[], off: false }, 0.0)
+    menu_frame(
+        cx,
+        ui,
+        p,
+        anchor,
+        id,
+        MenuRows { items, notes: &[], notes_at_end: false, item_parts: &[], note_parts: &[], marks: &[], keys: &[], off: false },
+        0.0,
+    )
 }
 
 /// [`menu_cx`] with a muted note after an item's text where `notes` has one (empty for none), such as
@@ -808,7 +814,15 @@ pub fn menu_noted_cx(
     note_parts: &[Vec<String>],
 ) -> Option<usize> {
     let width = noted_width(ui, p, items, notes);
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, item_parts: &[], note_parts, marks: &[], keys: &[], off: false }, width)
+    menu_frame(
+        cx,
+        ui,
+        p,
+        anchor,
+        id,
+        MenuRows { items, notes, notes_at_end: false, item_parts: &[], note_parts, marks: &[], keys: &[], off: false },
+        width,
+    )
 }
 
 /// [`menu_cx`] of paths of nested elements, each given by its names from the top (`paths`): as wide
@@ -827,19 +841,21 @@ pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id:
         p,
         anchor,
         id,
-        MenuRows { items: &items, notes: &[], item_parts: paths, note_parts: &[], marks: &[], keys: &[], off: false },
+        MenuRows { items: &items, notes: &[], notes_at_end: false, item_parts: paths, note_parts: &[], marks: &[], keys: &[], off: false },
         width,
     )
 }
 
-/// What a menu's rows show: each item, its muted note (empty for none), and, where the item or the
-/// note is a path of nested elements, its parts, which fold from the front when the row is too
-/// narrow; each row's key in its automation id, `{menu}.{key}`, where `keys` has one, else its
-/// place, `{menu}.{n}`; and whether the rows are `off`, shown muted and picked by nothing.
+/// What a menu's rows show: each item, its muted note (empty for none), after the item or, where
+/// `notes_at_end`, at the row's end, and, where the item or the note is a path of nested elements,
+/// its parts, which fold from the front when the row is too narrow; each row's key in its
+/// automation id, `{menu}.{key}`, where `keys` has one, else its place, `{menu}.{n}`; and whether
+/// the rows are `off`, shown muted and picked by nothing.
 #[derive(Clone, Copy)]
 struct MenuRows<'a> {
     items: &'a [String],
     notes: &'a [String],
+    notes_at_end: bool,
     item_parts: &'a [Vec<String>],
     note_parts: &'a [Vec<String>],
     marks: &'a [Option<String>],
@@ -914,7 +930,7 @@ pub enum Headed {
 /// title, then the line naming a path, folded from its front so the path's last names show, the
 /// whole line its tooltip and accessible name, then its note, automation id `{id}.note`), over its
 /// rows, `items`, each with its automation id `{id}.{key}` of `keys` and what `details` gives it, a
-/// path after its text, which folds from its front, and a mark at its end, and which scroll where
+/// path at its end, which folds from its front, and a mark after that, and which scroll where
 /// `bounds` is short.
 /// Where `bounds` has no room for the heading and a row, it shows its rows alone, the card naming
 /// the title and the whole line to a screen reader. Its rows are [`menu_cx`]'s and walked by the
@@ -923,7 +939,7 @@ pub enum Headed {
 /// and the refusal is said under them on the danger's tint with its icon, automation id
 /// `{id}.refusal` (with the rows alone, it joins what the card says). Cancel, where `head` names it,
 /// is an icon at the card's foot, automation id `{id}.cancel`. Escape, Cancel or a press outside it
-/// closes it, which it says.
+/// closes it, which it says, with where its card was drawn.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn at its point, inside its bounds, for its heading and rows")]
 pub fn menu_headed_cx(
     cx: &mut Ctx,
@@ -936,7 +952,7 @@ pub fn menu_headed_cx(
     items: &[String],
     keys: &[&str],
     details: &[RowDetail],
-) -> Headed {
+) -> (Headed, Rect) {
     let width = 380.0_f32.min((bounds.width() - 16.0).max(0.0));
     // The note goes 8 under the line, the rows 13 under it.
     let note = head.note.map(|n| ux::galley_rows(ui.painter(), n, types::SMALL, p.text_secondary, Some((width - 32.0).max(0.0)), 3));
@@ -957,7 +973,8 @@ pub fn menu_headed_cx(
     let paths: Vec<Vec<String>> = details.iter().map(|d| d.path.clone()).collect();
     let notes: Vec<String> = paths.iter().map(|parts| parts.join(PATH_SEP)).collect();
     let marks: Vec<Option<String>> = details.iter().map(|d| d.mark.clone()).collect();
-    let rows = MenuRows { items, notes: &notes, item_parts: &[], note_parts: &paths, marks: &marks, keys, off: head.refusal.is_some() };
+    let rows =
+        MenuRows { items, notes: &notes, notes_at_end: true, item_parts: &[], note_parts: &paths, marks: &marks, keys, off: head.refusal.is_some() };
     let mut cancelled = false;
     let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
         let paint = ui.painter().clone();
@@ -1011,11 +1028,12 @@ pub fn menu_headed_cx(
     if cancelled {
         (cx.panels.menu_reached, cx.panels.menu_reached_rows, cx.panels.menu_unsure) = (None, None, None);
     }
-    match picked {
+    let headed = match picked {
         Some(i) => Headed::Picked(i),
         None if cancelled || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) => Headed::Closed { outside },
         None => Headed::Open,
-    }
+    };
+    (headed, m)
 }
 
 /// A menu row's height.
@@ -1069,7 +1087,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 /// arrow keys scroll, Enter or a click picks, Escape or a press outside `r` and `anchor` closes.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn for its anchor, frame, id, items and notes")]
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, notes, item_parts, note_parts, marks, keys, off } = rows_of;
+    let MenuRows { items, notes, notes_at_end, item_parts, note_parts, marks, keys, off } = rows_of;
     let paint = ui.painter();
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
@@ -1244,7 +1262,10 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id
                 }
                 None => n.clone(),
             };
-            ux::text(&paint, pos2(left, row.top() + 7.5), &n, types::SMALL, p.text_muted, Some(rest));
+            // A headed menu's path stands at the row's end, before its mark (FigCraft E12).
+            let width = ux::galley(&paint, &n, types::SMALL, p.text_muted, Some(rest)).size().x;
+            let at = if notes_at_end { (row.left() + 10.0 + room - width).max(left) } else { left };
+            ux::text(&paint, pos2(at, row.top() + 7.5), &n, types::SMALL, p.text_muted, Some(rest));
         }
         let resp = if folded {
             let whole = match note {

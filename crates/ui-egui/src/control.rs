@@ -303,7 +303,8 @@ pub fn answer_request(shell: &mut Shell, req: &ControlRequest) -> Result<Value, 
         return refused;
     }
     // Every request on the channel is an agent's, with or without a label: the channel decides that.
-    let answer = answer_from(shell, &req.method, &req.params, req.origin.as_deref(), true);
+    // What it selects never takes the place of a result the person picked in Effective contents.
+    let answer = crate::effective_view::agent_request(shell, |shell| answer_from(shell, &req.method, &req.params, req.origin.as_deref(), true));
     if let Some(b) = before {
         crate::chat_panel::after(shell, &req.method, b, &answer, false);
     }

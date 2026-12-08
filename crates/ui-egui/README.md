@@ -124,7 +124,8 @@ notation's at a time with Show more (`panels::State::sources`, back to the first
 another result is picked), read from the scene once for the result, its pages and the language and
 not again on a frame that changes none of them (`panels::State::inspected`), still paged while a
 version shows; with no result selected, nothing of the authored diagram, only how to see a result's
-sources; Open editable source (`effective_open`, 399-H) goes where `source_destination` says, from
+sources; under either, for a result not fully verified, its unresolved checks in the Problems
+section's words (`workspace.canvas.effective.unresolved`, FigCraft E2); Open editable source (`effective_open`, 399-H) goes where `source_destination` says, from
 the tabs by recency and what the notation reads of the source in the live model
 (`Arranged::source_at`), the tab it is pressed on keeping the result: a tab focused, back on its
 authored diagram first when it shows Effective contents itself, or the diagram opened in a tab of
@@ -135,8 +136,9 @@ own diagram shows it, Leave Effective contents offered under the band
 it first shows (399-L); a source several diagrams show, none open or the default,
 opens the chooser among them at the canvas's right, under the band (`canvas::State::source_choice`,
 399-I, FigCraft E12): the shared headed menu (`workspace.canvas.effective.chooser`), titled, the
-source and its path, a note, then a row per diagram by its name and owning path (`.row.<diagram
-id>`) and Cancel (`.cancel`). It takes the arrows, Enter and Escape before the canvas and
+source and its path, a note, then a row per diagram by its name and, at its end, its owning path (`.row.<diagram
+id>`) and Cancel (`.cancel`); each time it opens, the scene's selected card it would cover moves
+left out from under it (`effective_view::clear_of`). It takes the arrows, Enter and Escape before the canvas and
 Properties, its arrows never moving the keyboard's focus; Cancel, Escape or a press outside closes
 it with the view and the selection as they were, the press selecting nothing on the canvas. Its rows
 are read anew each frame (`source_destination::offered`), so a diagram that no longer shows the
@@ -151,12 +153,15 @@ revision before Properties draws (399-F). A tab a source went to
 keeps the way back (`canvas::State::returns`) while the tab it came from shows Effective contents:
 Return to Effective contents (`workspace.canvas.effective.return`), named for that tab, left of the
 toggle, and the sentence under the path that it remains open (`workspace.canvas.effective.retained`,
-FigCraft E7, a polite status, 399-L); it and the tab's header show the result at the pan and zoom it was left with, an edit
+FigCraft E7, a polite status, 399-L), the tab it came from saying "· Effective" after its name, to a
+screen reader too, and Properties on the source's tab saying above its fields where its edits go; it
+and the tab's header show the result at the pan and zoom it was left with, an edit
 made meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
 step; while a version shows (399-J), the band names it and says it is read only and that its
 sources stay in it (`workspace.canvas.effective.revision`, FigCraft E10) in the scope sentence's
 place, its sources open read only in its own tabs, which current work never sees and which go with
-it on leaving, and the sentence under a source's path names the version (FigCraft E11); the
+it on leaving, and the sentence under a source's path and Properties' caption under its name name the version
+(FigCraft E11); the
 notation keeps its results by the version's commit, apart from current work's; entering is refused
 while an edit is open (`Shell::editing`), sets the authored pan, zoom and selection aside and asks
 for the context's contents, leaving restores them from the diagram as it is now, and neither makes

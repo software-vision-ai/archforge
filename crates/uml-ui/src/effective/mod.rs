@@ -22,7 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use archforge_diagram::figure::Row;
-use archforge_mof::{Obj, Store, TypeRef, Uuid};
+use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
     Arranged, Bounded, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
@@ -34,7 +34,7 @@ use archforge_shell_api::panels::PATH_SEP;
 use archforge_shell_api::source_destination::SourceAt;
 use archforge_uml::defaults::DefaultDiagram;
 use archforge_uml::effective::pages::{ResultCursor, Routes, SourceRoute};
-use archforge_uml::effective::render::{Shown, has_kind};
+use archforge_uml::effective::render::{Shown, has_kind, has_row};
 use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{
     EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status,
@@ -162,10 +162,10 @@ impl EffectiveContents for View {
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
 /// the package; each card with its result's metatype, its place and the words of its result's
 /// origins, and each line between the cards its first and last ends are, none for a line with an
-/// end that has no card. A result of an earlier scene is followed into this one by its counterpart
-/// in the result
-/// ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent chain and
-/// sources), once that is drawn here (399-F).
+/// end that has no card, with its name, its relationship's kind ([`line_kind`]) and the words of
+/// its origins. A result of an earlier scene is followed into this one by its counterpart in the
+/// result ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent
+/// chain and sources), once that is drawn here (399-F).
 impl Arranged for Published {
     fn cards(&self) -> Vec<ResultCard<'_>> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
@@ -184,13 +184,33 @@ impl Arranged for Published {
     fn lines(&self) -> Vec<ResultLine<'_>> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
-        lines.filter_map(|((line, map), ends)| Some(ResultLine { key: Key::new(Arc::clone(&map.key.local)), line, ends: (*ends)?.into() })).collect()
+        lines
+            .filter_map(|((drawn, map), ends)| {
+                Some(ResultLine {
+                    key: Key::new(Arc::clone(&map.key.local)),
+                    line: &drawn.line,
+                    ends: (*ends)?.into(),
+                    name: drawn.name.as_deref(),
+                    kind: line_kind(map.key.local.metatype()),
+                    origin: origin_words(map.origins),
+                })
+            })
+            .collect()
     }
 
     fn counterpart(&self, old: &Key) -> Option<Key> {
         let found = Key::new(Arc::clone(archforge_uml::effective::counterpart(old.of::<LocalKey>()?, &self.result)?));
         let drawn = self.cards().iter().any(|c| c.key == found) || self.lines().iter().any(|l| l.key == found);
         drawn.then_some(found)
+    }
+
+    /// The card drawn here whose result has `source` among its sources, or holds one that has, its
+    /// key their parent ([`LocalKey::parent`]: a member's card), else the line whose result has it.
+    fn holding(&self, source: Uuid) -> Option<Key> {
+        let has = self.result.keys().filter(|k| k.sources().binary_search(&source).is_ok());
+        let holders: Vec<&LocalKey> = has.flat_map(|k| std::iter::successors(Some(k), |k| k.parent())).map(|k| &**k).collect();
+        let mut drawn = self.cards().into_iter().map(|c| c.key).chain(self.lines().into_iter().map(|l| l.key));
+        drawn.find(|key| key.of::<LocalKey>().is_some_and(|k| holders.contains(&k)))
     }
 
     /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
@@ -201,8 +221,9 @@ impl Arranged for Published {
     /// that one ended (AR-878), until a source past those begins or none follows; a
     /// source's routes are consecutive there and make one row, by where they come from, its path as
     /// resolved and the card's rows it gives the result, each without the visibility written
-    /// before it, and with the type the source alone gives a row whose type no rule settles, or
-    /// none, said apart from a row that has no type (399-E2); none for a line's.
+    /// before it, a generic one naming the source's own owner ([`contributed`]), and with the type
+    /// the source alone gives a row whose type no rule settles, or none, said apart from a row that
+    /// has no type (399-E2); none for a line's.
     fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection> {
         let Scene::Arranged(scene) = &self.scene else { return None };
         let local = key.of::<LocalKey>()?;
@@ -265,20 +286,28 @@ impl Arranged for Published {
         sources.truncate(wanted);
         // A row is a source's when it is by the package and the way in of one of the source's own:
         // the row's source by them is the source's.
-        let by = |refs: &[&SourceRef], shown: &Shown| {
-            shown.sources.iter().find(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route))).map(|s| s.source)
-        };
+        fn by<'a>(refs: &[&SourceRef], shown: &'a Shown) -> Option<&'a SourceRef> {
+            shown.sources.iter().find(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route)))
+        }
         let unsettled: Vec<&Record> = unsettled(&self.result).collect();
+        // The path a generic row ends with: its result's owner's, looked up once.
+        let owners: Vec<Option<&Path>> = rows
+            .iter()
+            .map(|(_, shown)| {
+                let local = &*shown.key.local;
+                if has_row(local) { None } else { self.result.members.iter().find(|m| *m.key == *local).map(|m| &m.path) }
+            })
+            .collect();
         let sources = sources.into_iter().filter_map(|(origins, refs)| {
             let first = refs.first()?;
-            let contributions = rows.iter().filter_map(|(row, shown)| {
+            let contributions = rows.iter().zip(&owners).filter_map(|((row, shown), owner)| {
                 let source = by(&refs, shown)?;
                 let unsettled = unsettled.iter().find(|r| *r.key == *shown.key.local);
-                let alternative = unsettled.and_then(|record| self.result.given(record, source)).map(|given| match given {
+                let alternative = unsettled.and_then(|record| self.result.given(record, source.source)).map(|given| match given {
                     Some(ty) => fmt(&tr("This source gives {type}"), &[("type", &ty.parts().join(PATH_SEP))]),
                     None => tr("This source gives no type"),
                 });
-                Some(Contribution { text: contributed(row), alternative })
+                Some(Contribution { text: contributed(row, owner.map(|owner| (owner, &source.path))), alternative })
             });
             let (id, path) = (first.source, first.path.parts().iter().map(ToString::to_string).collect());
             Some(Source { id, origin: origin_words(origins).unwrap_or_default(), path, contributions: contributions.collect() })
@@ -321,14 +350,39 @@ impl Arranged for Published {
 const OWN_PAGES: u64 = 0;
 
 /// A card's row as Properties lists it under the source it comes from (FigCraft E2,
-/// "placedAt : Date"): without the visibility the card writes before it.
-fn contributed(row: &Row) -> String {
-    (0..4)
-        .filter_map(archforge_uml::VisibilityKind::from_index)
-        .map(archforge_uml::figures::visibility_mark)
-        .find_map(|mark| row.text.strip_prefix(mark)?.strip_prefix(' '))
-        .unwrap_or(&row.text)
-        .to_string()
+/// "placedAt : Date"): without the visibility the card writes before it. A generic row ends with
+/// its result's owner's path, `paths`' first, in the receiving package; under the source, whose own
+/// path is `paths`' second, it ends with that source's owner's instead, its real ownership: each
+/// source lists what it gives under its own path (Decision 7).
+fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
+    let generic = paths.and_then(|(result, source)| {
+        let (_, owner) = source.parts().split_last()?;
+        Some(format!("{}{}", row.text.strip_suffix(&result.parts().join(PATH_SEP))?, owner.join(PATH_SEP)))
+    });
+    generic.unwrap_or_else(|| {
+        (0..4)
+            .filter_map(archforge_uml::VisibilityKind::from_index)
+            .map(archforge_uml::figures::visibility_mark)
+            .find_map(|mark| row.text.strip_prefix(mark)?.strip_prefix(' '))
+            .unwrap_or(&row.text)
+            .to_string()
+    })
+}
+
+/// The word for a line's relationship of the metatype `class` in the language shown, as Properties
+/// names an authored one's kind (a package import's "Package import", whatever its visibility); none
+/// for a metatype no line draws.
+fn line_kind(class: ClassId) -> Option<String> {
+    Some(match class {
+        c if c == archforge_uml::ASSOCIATION => tr("Association"),
+        c if c == archforge_uml::ASSOCIATION_CLASS => tr("Association class"),
+        c if c == archforge_uml::GENERALIZATION => tr("Generalization"),
+        c if c == archforge_uml::DEPENDENCY => tr("Dependency"),
+        c if c == archforge_uml::INTERFACE_REALIZATION => tr("Interface realization"),
+        c if c == archforge_uml::PACKAGE_IMPORT => tr("Package import"),
+        c if c == archforge_uml::PACKAGE_MERGE => tr("Package merge"),
+        _ => return None,
+    })
 }
 
 /// The words that say where a result of `origins` comes from, in the language shown (FigCraft E2's
@@ -370,25 +424,34 @@ fn drawing(published: &Arc<Published>) -> Option<Drawing> {
 }
 
 /// How far `result` is verified, as UML's checks found it (398-E2): its status, with the count of
-/// its unresolved findings, or of its known violations, which dominate them; and the first of its
-/// records whose type no rule gives ([`unsettled`]), each with what its sources give
-/// ([`type_unresolved`]), with how many there are in all. `merge.general.C5`, a merge valid only
-/// when every other rule holds, takes the worst status of the others and says nothing of its own,
-/// so it is not counted: each check that could not be evaluated or found a violation counts once.
+/// its unresolved findings, or of its known violations, which dominate them; the first of the
+/// unresolved ones in the words the Problems section and a merge's Properties say them with, which
+/// Properties lists under the result (FigCraft E2); and the first of its records whose type no
+/// rule gives ([`unsettled`]), each with what its sources give ([`type_unresolved`]), with how many
+/// there are in all. `merge.general.C5`, a merge valid only when every other rule holds, takes the
+/// worst status of the others and says nothing of its own, so it is not counted: each check that
+/// could not be evaluated or found a violation counts once. A result's unresolved findings are its
+/// merges': an import cycle without one stable answer fails the request instead.
 fn verification(result: &EffectiveResult) -> Verification {
     let checks = result.findings.iter().filter(|f| f.rule != Rule::GeneralC5.id());
     let count = |status| u64::try_from(checks.clone().filter(|f| f.status == status).count()).unwrap_or(u64::MAX);
-    let checks = match result.header.status {
-        Status::NotChecked => Checks::NotChecked,
-        Status::NoViolations => Checks::NoViolations,
-        Status::NotFullyVerified => Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) },
-        Status::Violations => Checks::Violations { violations: count(FindingStatus::Violation) },
+    let (checks, unresolved) = match result.header.status {
+        Status::NotChecked => (Checks::NotChecked, Vec::new()),
+        Status::NoViolations => (Checks::NoViolations, Vec::new()),
+        Status::NotFullyVerified => {
+            let said = checks.clone().filter(|f| f.status == FindingStatus::Unresolved).take(Verification::CHECKS).map(|f| {
+                let paths: Vec<&str> = f.paths.iter().map(|p| &**p).collect();
+                crate::uml_findings::merge_said(f.rule, f.status.word(), &paths)
+            });
+            (Checks::NotFullyVerified { unresolved: count(FindingStatus::Unresolved) }, said.collect())
+        }
+        Status::Violations => (Checks::Violations { violations: count(FindingStatus::Violation) }, Vec::new()),
     };
-    let mut unresolved = unsettled(result);
-    let listed = unresolved.by_ref().take(Verification::LISTED).filter_map(|r| Some(type_unresolved(r, &result.alternatives(r)?)));
+    let mut unsettled = unsettled(result);
+    let listed = unsettled.by_ref().take(Verification::LISTED).filter_map(|r| Some(type_unresolved(r, &result.alternatives(r)?)));
     let listed: Vec<String> = listed.collect();
-    let unsettled_total = u64::try_from(listed.len().saturating_add(unresolved.count())).unwrap_or(u64::MAX);
-    Verification { checks, unsettled: listed, unsettled_total }
+    let unsettled_total = u64::try_from(listed.len().saturating_add(unsettled.count())).unwrap_or(u64::MAX);
+    Verification { checks, unresolved, unsettled: listed, unsettled_total }
 }
 
 /// The records of `result` whose type no rule settles ("Type unresolved",

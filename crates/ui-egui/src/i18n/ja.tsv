@@ -615,6 +615,7 @@ str		Arrange diagram	ダイアグラムを整列
 str		Effective contents	実効コンテンツ
 str		Show the whole package's effective contents, read only	パッケージ全体の実効コンテンツを読み取り専用で表示
 str		Back to the authored diagram	作成した図に戻る
+str		{diagram} · Effective	{diagram} · 実効
 str		Effective contents · Whole package · Read only	実効コンテンツ · パッケージ全体 · 読み取り専用
 str		Includes available elements not placed on {diagram}	{diagram} に配置されていない利用可能な要素を含みます
 str		Version of {date} · Read only · Sources stay in this version.	{date} のバージョン · 読み取り専用 · ソースはこのバージョン内にとどまります。
@@ -625,6 +626,8 @@ str		Undid {step}	{step} を取り消し
 str		Redid {step}: {path}	{step} をやり直し: {path}
 str		Redid {step}	{step} をやり直し
 str		The selected result changed.	選択した結果が変更されました。
+str		{path} is not among the effective contents shown.	{path} は表示中の実効コンテンツに含まれていません。
+str		That is not among the effective contents shown.	それは表示中の実効コンテンツに含まれていません。
 str		Refreshing effective contents…	実効コンテンツを更新しています…
 str		Updating the whole package. You can continue navigating or leave this view.	パッケージ全体を更新しています。このまま移動を続けるか、このビューを離れることができます。
 str		No effective contents	実効コンテンツはありません
@@ -649,10 +652,14 @@ str		Sources · {n}	ソース · {n}
 str		{origin} · {path}	{origin} · {path}
 str		Open editable source	編集可能なソースを開く
 str		Open read-only source	読み取り専用のソースを開く
+str		Unresolved checks · {n}	未解決のチェック · {n}
 str		Return to Effective contents · {diagram}	実効コンテンツに戻る · {diagram}
 str		Editing the authored source. {diagram} remains open in Effective contents.	作成したソースを編集しています。{diagram} は実効コンテンツで開いたままです。
 str		Version of {date} · Read only · {diagram} remains open in Effective contents.	{date} のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
 str		An earlier version · Read only · {diagram} remains open in Effective contents.	以前のバージョン · 読み取り専用 · {diagram} は実効コンテンツで開いたままです。
+str		Changes here update the authored model. Return to {diagram} to inspect the refreshed effective contents.	ここでの変更は作成したモデルを更新します。更新された実効コンテンツを確認するには {diagram} に戻ってください。
+str		{kind} · Version of {date} · Read only	{kind} · {date} のバージョン · 読み取り専用
+str		{kind} · An earlier version · Read only	{kind} · 以前のバージョン · 読み取り専用
 str		{source} · {path}	{source} · {path}
 str		Choose source diagram	ソースの図を選択
 str		No suitable diagram is already open.	適切な図はまだ開かれていません。
@@ -810,6 +817,7 @@ str		Kept in {store}, never in the project, and handed to codex only when Chat r
 str		Done	完了
 str		Already on this diagram	この図にはすでにあります
 str		Resize	サイズ変更
+str		Resize {name}	{name} のサイズを変更
 str		Arrange	整列
 str		Connect	接続
 str		Align left	左揃え

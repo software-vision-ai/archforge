@@ -36,6 +36,40 @@ fn each_rail_icon_opens_its_own_panel_in_both_appearances() {
     }
 }
 
+/// A screen reader names each column's divider by the column it resizes and each diagram's tab by
+/// its diagram, in light and dark: "Resize Models" and "Resize Properties", then "Resize Diagrams"
+/// and "Resize Chat" once the rail opens those in their place, and the tabs First and Sales.
+#[test]
+fn a_screen_reader_names_the_column_dividers_and_the_diagram_tabs() {
+    in_both_appearances(|theme| {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        let (_, first, _, sales_d) = first_and_sales(&mut h);
+        for d in [first, sales_d] {
+            archforge_ui_egui::canvas::open(h.state_mut(), d);
+        }
+        h.state_mut().state.explorer = archforge_shell_api::state::Explorer::Models;
+        h.state_mut().state.panel = archforge_shell_api::state::Panel::Properties;
+        h.run();
+        let tabs = [format!("workspace.tabs.{first}"), format!("workspace.tabs.{sales_d}")];
+        let said = |h: &Harness<'static, Shell>| -> Vec<String> {
+            ["workspace.explorer.resize", "workspace.panel.resize", &tabs[0], &tabs[1]].map(|id| name_of_control(h, id)).to_vec()
+        };
+        assert_eq!(said(&h), ["Resize Models", "Resize Properties", "First", "Sales"], "{theme:?}");
+        for id in ["workspace.explorers.diagrams", "workspace.panels.agent"] {
+            let at = rect_of(&h, id).center();
+            click(&mut h, at);
+        }
+        assert_eq!(said(&h), ["Resize Diagrams", "Resize Chat", "First", "Sales"], "{theme:?}: the names follow the columns");
+    });
+}
+
+/// The name a screen reader gives the control recorded as `id`; empty when it has none.
+fn name_of_control(h: &Harness<'static, Shell>, id: &str) -> String {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let node = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
+    h.query_by(|n| n.locate().0 == node).and_then(|n| n.accesskit_node().label()).unwrap_or_default()
+}
+
 /// The Skills panel offers `+` only where the model lets the selection carry a skill: a literal and
 /// an association say in a muted line that they carry none, and a class keeps its `+`; the panel
 /// and `skill.add` ask the same rule. In light and dark.

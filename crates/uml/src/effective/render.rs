@@ -2,22 +2,24 @@
 //! boundary"): each element record a [`Card`], its member records its rows, each drawn relationship
 //! a [`Line`], all written by the same formatter as the authored cards ([`crate::figures`]), so
 //! identical values give identical rows. A record's names and type are its own; what it does not
-//! hold (visibility, multiplicity, modifiers, stereotypes, parameters, a line's marks and ends) is
-//! read from its first contribution's source in the store the result was resolved over.
+//! hold (visibility, multiplicity, modifiers, stereotypes, parameters, a line's marks, ends and
+//! name) is read from its first contribution's source in the store the result was resolved over.
 //!
 //! A [`RenderMap`] beside the descriptions names the result each card, row and line shows and
 //! every source of it, never by text or [`Row::linked`]. A metatype with no card here, and a
 //! relationship the package owns with an end outside (a generic member, 398-F), is a generic
 //! read-only card of its metatype, name and path, listing its members as any card does, and a
-//! member with no row a generic row, each with an [`UNSUPPORTED_RENDERING`] finding: nothing
-//! disappears. A relationship with an end outside that
-//! the package does not own is listed on the records it touches, not drawn. An unresolved type
-//! reads [`TYPE_UNRESOLVED`] in the shell's words, never as no type; an absent one shows none.
+//! member with no row a generic row of its metatype, name and owner's path, each with an
+//! [`UNSUPPORTED_RENDERING`] finding: nothing disappears. Their paths join their names as every
+//! path the window shows does ([`PATH_SEP`]); the finding's, which agents read, by `::`. A
+//! relationship with an end outside that the package does not own is listed on the records it
+//! touches, not drawn. An unresolved type reads [`TYPE_UNRESOLVED`] in the shell's words, never as
+//! no type; an absent one shows none.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line, Row, Text, Tone};
+use archforge_diagram::figure::{Card, Line, PATH_SEP, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
@@ -73,9 +75,18 @@ pub struct RenderMap {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rendered {
     pub cards: Vec<Card>,
-    pub lines: Vec<Line>,
+    pub lines: Vec<NamedLine>,
     pub map: RenderMap,
     pub findings: Vec<Finding>,
+}
+
+/// A drawn relationship's line, as the authored line of its source is described, its keywords and
+/// its ends' qualifiers among it, and the name it writes at its middle, which an authored line takes
+/// from its diagram's name label; none when it has none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedLine {
+    pub line: Line,
+    pub name: Option<String>,
 }
 
 /// Which compartment a member's row goes in, by its metatype.
@@ -116,6 +127,12 @@ fn kind(class: ClassId) -> Option<Kind> {
 /// Whether the result `key` is drawn as the card of its kind, not a generic one.
 pub fn has_kind(key: &LocalKey) -> bool {
     key.role() == Role::Element && kind(key.metatype()).is_some()
+}
+
+/// Whether the member result `key` is the row of its kind, not a generic one, which ends with the
+/// path of what owns it.
+pub fn has_row(key: &LocalKey) -> bool {
+    slot(key.metatype()) != Slot::Other
 }
 
 /// The slot of a member of the metatype `class`.
@@ -225,13 +242,15 @@ impl<'a> Plan<'a> {
         }
         for (relationship, source) in drawn {
             let words = match source {
-                Some(r) => built.read().values(r, |m, s| line_words(m, s))?,
+                Some(r) => built.read().values(r, |m, s| line_words(m, s).map(|words| (words, shared_name(m, s))))?,
                 None => None,
             };
             match words {
-                Some(words) => {
-                    // Its keyword and roles, which no cut bounds, are paid for before they are copied.
+                Some((words, name)) => {
+                    // Its keyword, roles and name, which no cut bounds, are paid for before they are copied.
                     let line = words.written(|parts| built.text(parts))?;
+                    let name = name.filter(|n| !n.is_empty()).map(|n| built.text(&[&n])).transpose()?;
+                    let line = NamedLine { line, name };
                     let shown = renderer.shown(built, &relationship.key, relationship.origins)?;
                     built.line(&line, &shown)?;
                     out.lines.push(line);
@@ -374,7 +393,7 @@ impl Renderer<'_> {
             lists.pop();
         }
         if generic {
-            let path: Vec<&str> = path.pieces().collect();
+            let path: Vec<&str> = path.joined(PATH_SEP).collect();
             let (row, shown) = (plain(built.text(&path)?), self.shown(built, key, origins)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
@@ -414,7 +433,7 @@ impl Renderer<'_> {
         let name = first_name(member);
         if slot == Slot::Other {
             let metaclass = built.read().metaclass_name(member.key.metatype());
-            let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.pieces()).collect();
+            let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.joined(PATH_SEP)).collect();
             return Ok(plain(built.text(&parts)?));
         }
         let read = built.read();

@@ -37,7 +37,9 @@ pub trait EffectiveContents: Sync {
     /// revision or the version shown; gives the request's number, none without a project. The same
     /// context asked again while it is pending gives the same request.
     fn request(&self, cx: &mut Ctx, egui: &egui::Context, context: Uuid) -> Option<u64>;
-    /// Where `request` stands, once what finished is published.
+    /// Where `request` stands, once what finished is published. A tab reads its request while it
+    /// updates and never once it is answered, so what a reading works out from a result, how far it
+    /// is verified, is worked out once for each result the tab shows.
     fn read(&self, cx: &mut Ctx, egui: &egui::Context, request: u64) -> Reading;
     /// Cancels `request` while it is pending; nothing for one answered or not held.
     fn cancel(&self, cx: &mut Ctx, request: u64);
@@ -90,6 +92,14 @@ pub trait Arranged: Send + Sync {
     /// counterpart across revisions (Decision 13, 399-F); none when nothing drawn here is, or when
     /// more than one could be.
     fn counterpart(&self, old: &Key) -> Option<Key>;
+    /// The card drawn here whose result holds the authored element `source`, having it among its
+    /// sources or holding a result that has (a member's card), else such a line, each the first in
+    /// drawing order; none when no result drawn here does. What the search finds goes there. A
+    /// scene that does not say holds nothing the search finds.
+    fn holding(&self, source: Uuid) -> Option<Key> {
+        let _ = source;
+        None
+    }
     /// What Properties shows of its card's or line's result `key` (399-D), read from the published
     /// result alone, never from the live model, which it is not given: the paths are those the
     /// result was resolved with. Lists the result's first `pages` pages of sources, at least the
@@ -187,13 +197,21 @@ pub struct ResultCard<'a> {
     pub origin: Option<String>,
 }
 
-/// A line of a published scene: the result it shows, described as an authored line is, and the
-/// cards it runs between, from its source to its target, by their places in the same scene's
-/// [`Arranged::cards`], which join it to them within that scene and name nothing past it.
+/// A line of a published scene: the result it shows, described as an authored line is, its
+/// keywords and its ends' qualifiers among it, and the cards it runs between, from its source to
+/// its target, by their places in the same scene's [`Arranged::cards`], which join it to them
+/// within that scene and name nothing past it. Beside it what an authored line takes from its
+/// diagram and its element instead: the name written at its middle, as an authored line's name
+/// label is, none when it has none; and, in the notation's words in the language shown, what kind
+/// of relationship it is and where its result comes from, as a card's origin is, which the shell
+/// says with it ("Association", "Local"), none for what the notation does not say.
 pub struct ResultLine<'a> {
     pub key: Key,
     pub line: &'a Line,
     pub ends: [usize; 2],
+    pub name: Option<&'a str>,
+    pub kind: Option<String>,
+    pub origin: Option<String>,
 }
 
 /// A result as the notation that published it keys it (Decision 13), opaque to the shell, which
@@ -299,14 +317,18 @@ pub enum Drawing {
 }
 
 /// How far a published result is verified (Decision 6, "Validation state and edit contract"): what
-/// its rule checks found, and the first of what it leaves unsettled, each in the notation's words
-/// in the language shown (a type no rule gives, with what each source gives), with how many there
-/// are in all. Part of the result it is published with, so a newer request updating or failed
-/// never shows it as current.
+/// its rule checks found, with the first of the checks it could not evaluate, and the first of what
+/// it leaves unsettled, each in the notation's words in the language shown (a type no rule gives,
+/// with what each source gives), with how many there are in all. Part of the result it is
+/// published with, so a newer request updating or failed never shows it as current.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verification {
     /// What the rule checks found.
     pub checks: Checks,
+    /// The first of the checks counted by [`Checks::NotFullyVerified`], at most
+    /// [`Verification::CHECKS`], as the notation words its findings elsewhere; Properties lists them
+    /// (FigCraft E2). None while the checks found anything else.
+    pub unresolved: Vec<String>,
     /// The first of what the result leaves unsettled, at most [`Verification::LISTED`].
     pub unsettled: Vec<String>,
     /// How many things it leaves unsettled in all.
@@ -316,6 +338,8 @@ pub struct Verification {
 impl Verification {
     /// The most of what a result leaves unsettled that a reading says; the band says how many more.
     pub const LISTED: usize = 3;
+    /// The most of its unresolved checks that a reading words; Properties says how many more.
+    pub const CHECKS: usize = 100;
 }
 
 /// What a result's rule checks found. Known violations dominate unresolved checks: a result with
@@ -555,7 +579,7 @@ mod tests {
     fn a_result_is_selected_only_in_a_scene_published() {
         let key = Key::new(Arc::new(7_u32));
         let scene: Arc<dyn Arranged> = Arc::new(Bare);
-        let verification = Verification { checks: Checks::NoViolations, unsettled: Vec::new(), unsettled_total: 0 };
+        let verification = Verification { checks: Checks::NoViolations, unresolved: Vec::new(), unsettled: Vec::new(), unsettled_total: 0 };
         let published = |drawing| Standing::Published { drawing, verification: verification.clone(), selected: Some(key.clone()) };
         let limit = Drawing::CanvasLimit { counts: None, counted: "cards in one view".into(), cap: 5000 };
         assert_eq!(published(Drawing::Empty).selected(), None, "empty");
