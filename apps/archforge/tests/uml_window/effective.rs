@@ -3430,7 +3430,8 @@ fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
 /// 399-E1 with 399-F, in light and dark (design E4): while a change updates the tab, the last scene
 /// stays drawn at 40 %, its cards' fill and its line alike, and the words that say it is refreshing
 /// sit on a panel of their own over it, in the canvas's full surface, so they never read as part
-/// of the scene. Words said with no scene under them, as on entering, have no panel.
+/// of the scene. Words said with no scene under them, as on entering, have no panel. Once the next
+/// result is published, its scene is drawn at full strength, with nothing said over it.
 #[test]
 fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3464,6 +3465,12 @@ fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
         gate.store(true, Ordering::SeqCst);
         answered(&mut h);
         assert!(said(&h).is_empty() && !painted(&h).iter().any(|t| t == UPDATING[0]), "{theme:?}: nothing said over the result published");
+        let invoice = card_on_screen(&h, "Invoice");
+        let (_, [_, middle, _]) = line_on_screen(&h);
+        let full = rect_shapes(&h).iter().any(|(r, fill, _)| *fill == surface && (r.center() - invoice.center()).length() < 1.0);
+        assert!(full, "{theme:?}: Invoice's card at full strength once published");
+        assert!(stroked_at(&h, middle, Some(ink)).contains(&false), "{theme:?}: the line at its full ink");
+        assert!(stroked_at(&h, middle, Some(ink.gamma_multiply(0.4))).is_empty(), "{theme:?}: and no longer at 40 %");
     }
 }
 
