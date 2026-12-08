@@ -358,7 +358,9 @@ impl Worker {
     /// under the same limits, answers the request at once and starts no job ([`Cache::observe`]
     /// first drops the working results of another working state); one the other requester's request
     /// pending waits on is waited on too, with no copy and no job. A model past the snapshot
-    /// records, or a thread refused, fails the request at once.
+    /// records, or a thread refused, fails the request at once. What the jobs have finished is
+    /// published before its job is asked for, `by`'s request replaced answering nothing
+    /// ([`Worker::poll`]), so a scene the other's request needs drawn again is queued first.
     pub fn request(&mut self, egui: &egui::Context, by: Requester, context: ResultContext, store: &Store, limits: Limits) -> u64 {
         // Read first, before the model is copied, as the deadline's input time was.
         let asked = super::clock::started();
@@ -368,6 +370,7 @@ impl Worker {
             return asked.request;
         }
         self.call_off(by);
+        self.poll(egui, context.project, &context.inspected);
         self.last = self.last.saturating_add(1);
         let request = self.last;
         self.cache.observe(&context.inspected, store.changes());
@@ -438,11 +441,11 @@ impl Worker {
     }
 
     /// Takes what the jobs have finished and publishes the answer of each to every request still
-    /// wanted that waits on it, a result into the cache too, while the project shows `project` at
-    /// `inspected`, save a scene stopped at the job's deadline to a request that joined the job
-    /// later, whose scene alone is drawn again, in its own time; checks each one's deadline at
-    /// egui's input time, and asks for a repaint by then while it is still pending. Called each
-    /// frame the worker's answers are read in.
+    /// wanted that waits on it, a result into the cache too once it answered one, while the project
+    /// shows `project` at `inspected`, save a scene stopped at the job's deadline to a request that
+    /// joined the job later, whose scene alone is drawn again, in its own time; checks each one's
+    /// deadline at egui's input time, and asks for a repaint by then while it is still pending.
+    /// Called each frame the worker's answers are read in.
     pub fn poll(&mut self, egui: &egui::Context, project: Uuid, inspected: &Inspected) {
         let refused = self.refused.swap(false, Ordering::Relaxed);
         for by in Requester::ALL {
@@ -468,6 +471,7 @@ impl Worker {
             // the job later, is drawn again in its own time.
             let late = answer.as_ref().ok().filter(|r| out_of_time(&r.scene)).map(|r| r.drawn);
             let answer = answer.map(|resolved| Arc::new(Published::new(resolved, language, limits)));
+            let mut delivered = false;
             for by in Requester::ALL {
                 let Some(asked) = self.requests[by as usize].wanted.take_if(|a| a.job == job) else { continue };
                 if late.is_some_and(|drawn| drawn != asked.started) {
@@ -478,9 +482,11 @@ impl Worker {
                     running[by as usize] = true;
                 } else {
                     self.requests[by as usize].answered = Some((asked.request, asked.key.context, answer.clone()));
+                    delivered = true;
                 }
             }
-            if let Ok(published) = answer {
+            // Kept only once it answered a request: a scene stopped at a deadline is never reused.
+            if delivered && let Ok(published) = answer {
                 self.cache.put(key, published);
             }
         }
