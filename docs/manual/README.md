@@ -14,11 +14,12 @@ the first time to a small model you can build on, and shows how an agent joins i
    versus deleting.
 4. [A first ER model](04-er-model.md): the database aspect of a system, with tables, columns,
    keys and a relationship.
-5. [A first UML class model](05-uml-class-model.md): the classes of a system's code. One
-   walkthrough from a first class to interfaces, enumerations, data types, primitive types,
-   association classes, property modifiers and constraints, with a guide to which element you
-   need. Then [Going further](05-uml-class-model.md#going-further), short sections to read when
-   you need them:
+5. [UML structure diagrams](05-uml-class-model.md): the structure of a system's code, its classes
+   and the packages that hold them. One walkthrough from a first UML structure diagram and its
+   classes to interfaces, enumerations, data types, primitive types, association classes, property
+   modifiers and constraints, with a guide to which element you need, and
+   [packages](05-uml-class-model.md#organise-the-model-in-packages) for a model that grows. Then
+   [Going further](05-uml-class-model.md#going-further), short sections to read when you need them:
    - [static members](05-uml-class-model.md#a-member-of-the-class-as-a-whole-static-members);
    - [qualified associations](05-uml-class-model.md#find-an-item-by-a-key-qualified-associations)
      and [n-ary associations](05-uml-class-model.md#link-three-things-at-once-n-ary-associations);
