@@ -10875,6 +10875,33 @@ fn confirming_replaces_the_default_and_deletes_it_as_one_undo_step() {
     }
 }
 
+/// A primary click at `at` pressed and let go in one frame, as a quick trackpad tap can send it:
+/// kittest runs a frame per event it queues, so the events go in by hand, together.
+fn quick_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.input_mut().events.extend([egui::Event::PointerMoved(at), button(true), button(false)]);
+    h.step();
+    h.run();
+}
+
+/// Replace default and delete diagram pressed and let go in one frame confirms as a slower click
+/// does: the dialog closes, Sales is gone and Sales details is the default (AR-913).
+#[test]
+fn a_click_pressed_and_let_go_in_one_frame_confirms() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, details, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_replacement(&mut h, 0);
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        quick_click(&mut h, at);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let gone = st.by_uuid(sales).is_none_or(|o| !st.is_alive(o));
+        assert!(h.state().diagrams.delete.is_none() && gone, "{theme:?}: closed, Sales gone");
+        assert_eq!(bound_defaults(&h), [details], "{theme:?}: the binding names Sales details");
+    }
+}
+
 /// A refused Replace default and delete diagram shows the refusal in the dialog, which stays open
 /// with its choice and writes nothing; another choice clears it, and confirming once the model may
 /// change again deletes (AR-648).

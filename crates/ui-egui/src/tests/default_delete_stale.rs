@@ -426,3 +426,30 @@ fn a_press_held_across_a_change_confirms_nothing() {
         assert_eq!(bound_defaults(&h).len(), 1, "{theme:?}");
     }
 }
+
+/// A click on Confirm pressed and let go in the one frame that finds a change confirms nothing, as
+/// a slower press begun there does: it was meant for the facts shown before, and the dialog says
+/// what changed. The next such click confirms, for the facts shown now (AR-913).
+#[test]
+fn a_quick_click_in_the_frame_that_finds_a_change_confirms_nothing() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [sales, ..]) = defaulted(theme, false);
+        crate::diagram_delete::open(h.state_mut(), sales);
+        h.run();
+        choose_create(&mut h, 3);
+        h.event(egui::Event::Text("Sales 2".into()));
+        h.run();
+        // Moved to other and back, so Confirm stays where it was drawn while the facts change.
+        reread(&mut h, sales, "other", "other");
+        h.run();
+        let at = rect_of(&h, &delete_default("confirm")).center();
+        reread(&mut h, sales, "sales", "sales");
+        let after = model(&h);
+        quick_click(&mut h, at);
+        let said = "Sales is now the default diagram of sales. Check its replacement before confirming.";
+        assert_eq!(painted_times(&h, said), 1, "{theme:?}: {:?}", painted(&h));
+        assert_eq!((alive(&h, sales), diagrams_named(&h, "Sales 2"), model(&h)), (true, 0, after), "{theme:?}: nothing made");
+        quick_click(&mut h, at);
+        assert!(!alive(&h, sales) && diagrams_named(&h, "Sales 2") == 1, "{theme:?}: the next one confirms");
+    }
+}
