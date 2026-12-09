@@ -228,7 +228,8 @@ border width, and for lines their colour, width and routing (straight, right-ang
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step. Picking a tool, here or in the **Model** menu, gives the diagram the
   keyboard, so Esc puts the tool down and goes back to **Select** at once, before you click the
-  diagram.
+  diagram. When the diagram is too narrow for all of them, the tools end after the diagram's own
+  in **More** (…), which shows the rest just above it.
 - The **minimap** at the bottom right shows the whole diagram; drag its rectangle to move the
   view, and use its footer to zoom. **Whole diagram** fits everything in the window.
 

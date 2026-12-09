@@ -1654,9 +1654,16 @@ pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
     shell.explorer.focused = false;
 }
 
+/// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
+/// More shows the parts the canvas has no room for (AR-907).
+const MORE: &str = "toolbar.more";
+
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
 /// tools, Note and Link note, the status marks and grid toggles, and Arrange diagram; those that
-/// change the model are off while a version or Effective contents show.
+/// change the model are off while a version or Effective contents show. On a canvas too narrow for
+/// all of them between its margins, the bar ends after the kind's tools in More, which opens the
+/// rest in a bar of their own above its end, as they sit on the whole bar; a pick there, a press
+/// elsewhere or Escape closes it (AR-907).
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
     let read_only = shell.looking_only() || shell.canvas.inspecting_effective();
@@ -1670,30 +1677,55 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     // A popover of another kind's chevron, from the diagram shown before, closes: hidden, it
     // would still hold the keys its menu takes.
     if let Some(open) = shell.canvas.popover
+        && open != MORE
         && !kind.is_some_and(|k| k.tools().iter().any(|t| t.chevron.is_some_and(|(key, _)| key == open)))
     {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
     }
     let at = layout(kind);
-    let size = vec2(at.width, TOOLBAR_HEIGHT);
-    // Kept to the canvas: in the narrowest window the toolbar's end is cut, never drawn over a panel.
+    let fits = 16.0 + at.width + 16.0 <= r.width();
+    if fits && shell.canvas.popover == Some(MORE) {
+        shell.canvas.popover = None;
+    }
+    // Ended in More, the bar has it where Note goes.
+    let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
     let paint = ui.painter().with_clip_rect(r);
-    // Centred under the canvas; moved left of the minimap, or of its button; never hidden.
+    // Centred under the canvas; moved left of the minimap, or of its button; never hidden. Ended in
+    // More it is centred alone: neither the minimap nor its button shows beside it.
     let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
-    let x = (r.center().x - size.x / 2.0).min(minimap_left - 16.0 - size.x).max(r.left() + 16.0);
+    let centred = r.center().x - size.x / 2.0;
+    let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
     let t = Rect::from_min_size(pos2(x, r.bottom() - TOOLBAR_GAP - size.y), size);
     if t.top() < r.top() {
         return;
     }
-    ux::shadow(&paint, t, 12.0, p.shadow);
-    paint.rect_filled(t, 12.0, p.surface);
-    paint.rect_stroke(t, 12.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    let button = |x: f32| Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), Vec2::splat(32.0));
-    let divider = |x: f32| Rect::from_min_size(pos2(t.left() + x, t.top() + 15.0), vec2(1.0, 20.0));
+    let pill = |t: Rect| {
+        ux::shadow(&paint, t, 12.0, p.shadow);
+        paint.rect_filled(t, 12.0, p.surface);
+        paint.rect_stroke(t, 12.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    };
+    pill(t);
+    // More, where the bar ends in it, and the bar it opens above the bar's end.
+    let more = (!fits).then(|| Rect::from_min_size(pos2(t.left() + at.note, t.top() + 9.0), Vec2::splat(32.0)));
+    let rest = more.filter(|_| shell.canvas.popover == Some(MORE)).map(|_| {
+        let width = at.width - at.note + 7.0;
+        Rect::from_min_size(pos2(t.right() - width, t.top() - 8.0 - TOOLBAR_HEIGHT), vec2(width, TOOLBAR_HEIGHT))
+    });
+    if let Some(rest) = rest {
+        pill(rest);
+    }
+    // The left of the whole bar that Note and what follows it are placed from: this bar's, or,
+    // while More is open, where it would be for them to sit in More's bar; none while it is closed.
+    let tail = if fits { Some(t.min) } else { rest.map(|rest| rest.min - vec2(at.note - 7.0, 0.0)) };
+    let button = |o: Pos2, x: f32| Rect::from_min_size(pos2(o.x + x, o.y + 9.0), Vec2::splat(32.0));
+    let divider = |o: Pos2, x: f32| Rect::from_min_size(pos2(o.x + x, o.y + 15.0), vec2(1.0, 20.0));
+    // Whether one of the parts More shows was picked, which closes it.
+    let mut picked = false;
     // The shared tools.
-    for ((key, icon, hint), x) in TOOLS.iter().zip([7.0, 41.0, at.note, at.note + 34.0]) {
-        let b = button(x);
+    for ((key, icon, hint), (o, x)) in TOOLS.iter().zip([(Some(t.min), 7.0), (Some(t.min), 41.0), (tail, at.note), (tail, at.note + 34.0)]) {
+        let Some(o) = o else { continue };
+        let b = button(o, x);
         let tool = match *key {
             "select" => Tool::Select,
             "pan" => Tool::Pan,
@@ -1719,12 +1751,13 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         );
         if control(shell, ui, &format!("workspace.tools.{key}"), "button", b, looks).on_hover_text(tr(hint)).clicked() {
             arm(shell, tool);
+            picked |= matches!(tool, Tool::Note | Tool::Link);
         }
     }
     // The kind's own tools; a wide one is twice as wide, so what it draws reads.
     let mut chevrons = Vec::new();
     for (tool, x) in kind.map(|k| k.tools()).unwrap_or(&[]).iter().zip(at.kind_tools.iter().copied()) {
-        let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(x) };
+        let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(t.min, x) };
         let picked = match tool.use_ {
             crate::kinds::ToolUse::Place => Tool::Place(tool.key),
             crate::kinds::ToolUse::Connect => Tool::Connect(tool.key),
@@ -1758,8 +1791,22 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             chevrons.push((chevron, picked, Rect::from_min_size(pos2(at, t.top() + 9.0), vec2(14.0, 32.0))));
         }
     }
-    for x in [75.0, at.note + 68.0] {
-        paint.rect_filled(divider(x), 0.0, p.border);
+    paint.rect_filled(divider(t.min, 75.0), 0.0, p.border);
+    if let Some(o) = tail {
+        paint.rect_filled(divider(o, at.note + 68.0), 0.0, p.border);
+    }
+    // More, in the accent while it is open or a tool it shows is armed.
+    if let Some(b) = more {
+        let open = shell.canvas.popover == Some(MORE);
+        let armed = matches!(shell.canvas.tool, Tool::Note | Tool::Link);
+        if armed {
+            paint.rect_filled(b, 8.0, p.accent_tint);
+        }
+        ux::icon_mid(&paint, b.center(), &icons::MORE, if open || armed { p.accent } else { p.text_secondary });
+        if control(shell, ui, "workspace.tools.more", "button", b, true).on_hover_text(tr("More")).clicked() {
+            shell.canvas.popover = if open { None } else { Some(MORE) };
+            shell.canvas.menu_focus = None;
+        }
     }
     // A tool's chevron opens the kind's popover for it; another chevron's closes.
     let mut open_at = None;
@@ -1778,54 +1825,67 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             open_at = Some((key, chevron));
         }
     }
-    // The view group: the status marks and the grid.
-    let group = Rect::from_min_size(pos2(t.left() + at.group, t.top() + 7.0), vec2(2.0 + 34.0 * at.toggles.len() as f32, 36.0));
-    paint.rect_filled(group, 8.0, p.page);
-    for (i, (key, hint)) in at.toggles.iter().enumerate() {
-        let b = button(at.group + 2.0 + 34.0 * i as f32);
-        let on = if *key == "grid" { shell.canvas.grid } else { shell.canvas.key_status };
-        if on {
-            paint.rect_filled(b, 8.0, p.accent_tint);
+    if let Some(o) = tail {
+        // The view group: the status marks and the grid.
+        let group = Rect::from_min_size(pos2(o.x + at.group, o.y + 7.0), vec2(2.0 + 34.0 * at.toggles.len() as f32, 36.0));
+        paint.rect_filled(group, 8.0, p.page);
+        for (i, (key, hint)) in at.toggles.iter().enumerate() {
+            let b = button(o, at.group + 2.0 + 34.0 * i as f32);
+            let on = if *key == "grid" { shell.canvas.grid } else { shell.canvas.key_status };
+            if on {
+                paint.rect_filled(b, 8.0, p.accent_tint);
+            }
+            let ink = if on { p.accent } else { p.text_secondary };
+            if *key == "grid" {
+                ux::icon_in(&paint, Rect::from_center_size(b.center(), Vec2::splat(14.0)), &icons::GRID, ink);
+            } else {
+                let box_ = Rect::from_center_size(b.center(), vec2(14.0, 12.0));
+                ux::icon_in(&paint, box_, &icons::KEY_STATUS, ink);
+                paint.circle_filled(box_.min + vec2(2.5, 2.5), 2.5, p.green);
+                paint.circle_filled(box_.min + vec2(11.5, 9.5), 2.5, p.warning);
+            }
+            if control(shell, ui, &format!("workspace.tools.{key}"), "toggle", b, true).on_hover_text(hint.as_str()).clicked() {
+                match *key {
+                    "grid" => shell.canvas.grid = !shell.canvas.grid,
+                    _ => shell.canvas.key_status = !shell.canvas.key_status,
+                }
+                picked = true;
+            }
         }
-        let ink = if on { p.accent } else { p.text_secondary };
-        if *key == "grid" {
-            ux::icon_in(&paint, Rect::from_center_size(b.center(), Vec2::splat(14.0)), &icons::GRID, ink);
-        } else {
-            let box_ = Rect::from_center_size(b.center(), vec2(14.0, 12.0));
-            ux::icon_in(&paint, box_, &icons::KEY_STATUS, ink);
-            paint.circle_filled(box_.min + vec2(2.5, 2.5), 2.5, p.green);
-            paint.circle_filled(box_.min + vec2(11.5, 9.5), 2.5, p.warning);
+        // Arrange diagram: the boxes laid out along their lines, one undo step, then the whole
+        // diagram shown.
+        paint.rect_filled(divider(o, at.arrange - 8.0), 0.0, p.border);
+        let arrange = button(o, at.arrange);
+        let live = shell.canvas.active.is_some() && !read_only;
+        let resp = control(shell, ui, "workspace.tools.arrange", "button", arrange, live).on_hover_text(tr("Arrange diagram"));
+        if resp.hovered() && live {
+            paint.rect_filled(arrange, 8.0, p.page);
         }
-        if control(shell, ui, &format!("workspace.tools.{key}"), "toggle", b, true).on_hover_text(hint.as_str()).clicked() {
-            match *key {
-                "grid" => shell.canvas.grid = !shell.canvas.grid,
-                _ => shell.canvas.key_status = !shell.canvas.key_status,
+        ux::icon_in(
+            &paint,
+            Rect::from_center_size(arrange.center(), Vec2::splat(16.0)),
+            &icons::ARRANGE_DIAGRAM,
+            if live { p.text_secondary } else { p.text_muted },
+        );
+        picked |= resp.clicked();
+        if resp.clicked()
+            && let Some(d) = shell.canvas.active
+            && let Some(session) = shell.session.as_mut()
+        {
+            match session.execute("diagram.arrange", &json!({ "diagram": d.to_string() })) {
+                Ok(_) => shell.canvas.fit_pending = true,
+                Err(e) => shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e)),
             }
         }
     }
-    // Arrange diagram: the boxes laid out along their lines, one undo step, then the whole diagram
-    // shown.
-    paint.rect_filled(divider(at.arrange - 8.0), 0.0, p.border);
-    let arrange = button(at.arrange);
-    let live = shell.canvas.active.is_some() && !read_only;
-    let resp = control(shell, ui, "workspace.tools.arrange", "button", arrange, live).on_hover_text(tr("Arrange diagram"));
-    if resp.hovered() && live {
-        paint.rect_filled(arrange, 8.0, p.page);
-    }
-    ux::icon_in(
-        &paint,
-        Rect::from_center_size(arrange.center(), Vec2::splat(16.0)),
-        &icons::ARRANGE_DIAGRAM,
-        if live { p.text_secondary } else { p.text_muted },
-    );
-    if resp.clicked()
-        && let Some(d) = shell.canvas.active
-        && let Some(session) = shell.session.as_mut()
-    {
-        match session.execute("diagram.arrange", &json!({ "diagram": d.to_string() })) {
-            Ok(_) => shell.canvas.fit_pending = true,
-            Err(e) => shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e)),
+    // More's bar closes on a pick in it, a press outside it and More, or Escape; the press that
+    // closed it only closes it, as a tool's menu of kinds has it.
+    if let (Some(b), Some(rest)) = (more, rest) {
+        let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| b.contains(at) || rest.contains(at)));
+        if picked || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            shell.canvas.popover = None;
         }
+        shell.canvas.dismissing |= outside;
     }
     if let (Some(kind), Some((key, chevron))) = (kind, open_at) {
         shell.cx(|cx| kind.popover(cx, ui, p, r, chevron, key));

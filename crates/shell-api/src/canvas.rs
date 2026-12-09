@@ -565,7 +565,8 @@ pub struct State {
     pub gesture: Option<crate::editing::Gesture>,
     pub menu: Option<crate::editing::ElementMenu>,
     pub focused: bool,
-    /// The chevron whose popover is open (a choice a tool makes before it draws, a menu of kinds)
+    /// The chevron whose popover is open (a choice a tool makes before it draws, a menu of kinds),
+    /// or the toolbar's More showing the tools a narrow canvas has no room for on the bar (AR-907),
     /// and the toast with Undo; what a notation gives a new line and offers after it is the
     /// notation's own (`notation_ui::NotationState`).
     pub popover: Option<&'static str>,
