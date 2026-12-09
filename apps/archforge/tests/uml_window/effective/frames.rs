@@ -39,14 +39,20 @@ fn large() -> Harness<'static, Shell> {
 }
 
 /// Lists the sources of the result selected a page at a time, Show more pressed for each page
-/// after the first, and calls `each` with how many pages are listed once each is.
+/// after the first, and calls `each` with how many pages are listed once each is. Show more is
+/// scrolled into view from where the last frame laid it out: the end of Properties may be the
+/// unresolved checks under it, which can take more than the panel shows.
 fn every_page(h: &mut Harness<'static, Shell>, mut each: impl FnMut(&mut Harness<'static, Shell>, usize)) {
     let total = inspected(h, 1).sources.total;
+    let more = format!("{SOURCES}.more");
     for pages in 1..=total.div_ceil(100) {
         if pages > 1 {
-            to_the_end(h);
-            let more = rect_of(h, &format!("{SOURCES}.more")).center();
-            click(h, more);
+            let laid = archforge_ui_egui::testing::registry(h.state()).laid_out(archforge_shell_api::widgets::egui_id(&more));
+            let body = h.state().panels.body.expect("Properties shows");
+            h.state_mut().panels.scroll += laid.expect("Show more laid out").top() - body.top();
+            h.run();
+            let at = rect_of(h, &more).center();
+            click(h, at);
         }
         assert_eq!(listed(h).sources.sources.len(), total.min(100 * pages), "page {pages} of {total} sources listed");
         each(h, pages);
