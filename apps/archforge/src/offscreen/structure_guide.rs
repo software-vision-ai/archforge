@@ -38,17 +38,27 @@ use archforge_mof::Uuid;
 use serde_json::{Value, json};
 
 use super::Screen;
+use archforge_shell_api::kinds::DiagramKind;
 use archforge_ui_egui::Shell;
 use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_ui_egui::testing;
-use archforge_uml_ui::snapshot::uml_nesting;
 use archforge_uml_ui::snapshot::uml_package_nav;
-use archforge_uml_ui::snapshot::uml_state::menus;
+use archforge_uml_ui::snapshot::uml_state::{menus, uml, uml_mut};
 use archforge_uml_ui::snapshot::uml_ui::members_height;
+use archforge_uml_ui::snapshot::{uml_convert, uml_nesting, uml_relate, uml_ui};
 
 /// The screens built here, two per section of the walkthrough.
-pub(super) const SCREENS: [Screen; 4] =
-    [Screen::GuideStructureOverview, Screen::GuideStructureOwner, Screen::GuideDefaultReplacement, Screen::GuideDefaultMissing];
+pub(super) const SCREENS: [Screen; 6] = [
+    Screen::GuideStructureOverview,
+    Screen::GuideStructureOwner,
+    Screen::GuideDefaultReplacement,
+    Screen::GuideDefaultMissing,
+    Screen::GuideDependencySupplier,
+    Screen::GuideConversionReview,
+];
+
+/// The name 409-D gives the dependency it draws, as the conversion review's design names it.
+const PRICING: &str = "Pricing lookup";
 
 /// A package of the guide and its own UML structure diagram, its default.
 #[derive(Debug, Clone, Copy)]
@@ -231,6 +241,25 @@ fn gone_in(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
     Ok(second)
 }
 
+/// 409-D's dependency as its section draws it on the overview: the Relationship tool at Dependency
+/// dragged from Order's card onto Shared's, which draws the line with its name at its middle and
+/// selects it, then [`PRICING`] typed in its Properties' Name. Gives the dependency.
+fn pricing(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
+    if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+        uml.relation = uml_relate::Relate::Dependency;
+    }
+    let (from, to) = (card(shell, c.overview, c.order)?, card(shell, c.overview, c.shared.id)?);
+    let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(c.overview)).ok_or("the overview is gone")?;
+    let kind: &dyn DiagramKind = &uml_ui::UmlKind;
+    testing::cx(shell, |cx| kind.connect(cx, "relationship", d, from, to));
+    let session = shell.session.as_ref().ok_or("the guide needs a session")?;
+    let selected = session.view().selection.first().and_then(|o| session.doc().uuid(*o).ok());
+    let dependency = selected.ok_or_else(|| format!("no dependency was drawn: {:?}", shell.canvas.notice))?;
+    run(shell, "uml.relationship.rename", json!({ "relationship": dependency.to_string(), "name": PRICING }))?;
+    shell.state.show_panel(Panel::Properties);
+    Ok(dependency)
+}
+
 /// Builds the guide for `screen`: [`base`], then the screen's own selection, menu and view.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let c = base(shell)?;
@@ -280,6 +309,36 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             let p = json!({ "diagram": second.to_string(), "replacement_diagram": replacement, "expected_revision": revision(shell)? });
             run(shell, "diagram.remove", p)?;
         }
+        // Pricing lookup drawn from Order to Shared and selected; then the Relationship tool, still
+        // at Dependency, dragged from Payments's card and let go on empty canvas under it, which
+        // asks what the new supplier is.
+        Screen::GuideDependencySupplier => {
+            pricing(shell, &c)?;
+            let from = card(shell, c.overview, c.payments.id)?;
+            let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(c.overview)).ok_or("the overview is gone")?;
+            let kind: &dyn DiagramKind = &uml_ui::UmlKind;
+            let (x, y) = (ENLARGED.0 / 2.0, ROW + ENLARGED.1 + 60.0);
+            testing::cx(shell, |cx| kind.connect_to_new(cx, "relationship", d, from, x, y));
+            let open = uml(testing::notation_states_of(shell)).is_some_and(|u| u.supplier.is_some());
+            open.then_some(()).ok_or_else(|| format!("no supplier is asked for: {:?}", shell.canvas.notice))?;
+            // The whole overview from the canvas's top left, so the chooser, which opens at the drop
+            // and to its right, keeps clear of the toolbar and the minimap.
+            shell.canvas.fit_pending = false;
+            shell.canvas.zoom = 0.62;
+            shell.canvas.pan = egui::vec2(14.0, 90.0);
+        }
+        // Pricing lookup drawn as above, then its end at Order dragged onto Sales's card, so it
+        // goes from Sales to Shared; [`reach`] opens its review.
+        Screen::GuideConversionReview => {
+            let dependency = pricing(shell, &c)?;
+            let to = card(shell, c.overview, c.sales.id)?;
+            let at = shell.session.as_ref().ok_or("the guide needs a session")?.token();
+            testing::cx(shell, |cx| uml_relate::reconnect(cx, dependency, true, to, at));
+            if let Some(refused) = shell.canvas.notice.clone() {
+                return Err(format!("the end did not move to Sales: {refused}"));
+            }
+            super::guide_view(shell, &[c.sales.id, c.shared.id, c.operations.id, c.payments.id, c.customer], 0.6)?;
+        }
         _ => return Err(format!("{screen:?} is no screen of the structure guide")),
     }
     Ok(())
@@ -287,8 +346,20 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
 
 /// Takes `screen` from its first frame to what it shows, through the input a person gives: for
 /// the way back past a deleted diagram, the gesture that went in ended, then one zoom out on
-/// Payments's diagram down to 10 % and past it, until another diagram opens.
+/// Payments's diagram down to 10 % and past it, until another diagram opens; for the conversion
+/// review, Change kind pressed in the dependency's Properties, then Package import chosen as its
+/// New kind and Public as its Visibility.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
+    if screen == Screen::GuideConversionReview {
+        super::versions::click(h, uml_convert::OPEN_ID)?;
+        let review = uml_mut(testing::notation_states(h.state_mut())).and_then(|u| u.convert.as_mut()).ok_or("Change kind opened no review")?;
+        // Package import among the kinds, Public among the visibilities.
+        (review.target, review.visibility) = (Some(1), Some(0));
+        // The pointer leaves the window, so Change kind shows no hover.
+        h.event(egui::Event::PointerGone);
+        h.run();
+        return Ok(());
+    }
     if screen != Screen::GuideDefaultMissing {
         return Ok(());
     }
@@ -317,10 +388,26 @@ mod tests {
     use archforge_ui_egui::theme::ThemeKind;
     use egui_kittest::kittest::Queryable;
 
+    /// Every text the last frame painted, a line or a block of lines each.
+    fn painted(h: &egui_kittest::Harness<'static, Shell>) -> Vec<String> {
+        fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+        out
+    }
+
     /// Each screen of the structure guide shows, in both appearances, what its picture's words in
     /// chapter 5 say: who owns Customer, the owning paths under the package cards, which previews
     /// show and which gives way to a package's name, the Owner menu open on Customer, the
-    /// default-deletion dialog's replacement, and the way back past the deleted diagram.
+    /// default-deletion dialog's replacement, the way back past the deleted diagram, the dependency
+    /// between a class and a package with the chooser of a new supplier, and the conversion review
+    /// of the dependency moved onto Sales.
     #[test]
     fn every_structure_guide_screen_shows_what_it_is_for_in_both_appearances() {
         for screen in SCREENS {
@@ -335,9 +422,16 @@ mod tests {
                     };
                     store.alive().find(named).and_then(|d| store.uuid(d).ok())
                 };
+                // A dependency's client and supplier by name.
+                let ends = |name: &str| {
+                    let (client, supplier) = archforge_uml::figures::ends(store, named(name))?;
+                    Some((archforge_core::name_of(store, client), archforge_core::name_of(store, supplier)))
+                };
                 let customer = named("Customer");
                 let owner = archforge_uml::nesting::home_package(store, customer).map(|p| archforge_core::name_of(store, p));
                 let said = |label: &str| h.query_all_by_label(label).next().is_some();
+                let painted = painted(&h);
+                let shows = |text: &str| painted.iter().any(|p| p.lines().any(|line| line == text));
                 let preview = |package: &str| said(&format!("Diagram preview of {package}, owned by Commerce platform › {package}"));
                 let payments = said("Diagram preview of Payments, owned by Commerce platform › Sales › Payments");
                 if screen != Screen::GuideDefaultReplacement {
@@ -359,6 +453,33 @@ mod tests {
                     Screen::GuideDefaultMissing => {
                         assert_eq!(diagram("Sales overview"), None, "{theme:?}: Sales overview deleted");
                         assert_eq!(s.canvas.active, diagram("Commerce platform"), "{theme:?}: back on the overview, past it");
+                    }
+                    Screen::GuideDependencySupplier => {
+                        assert_eq!(ends(PRICING).as_ref().map(|(a, b)| (a.as_str(), b.as_str())), Some(("Order", "Shared")), "{theme:?}");
+                        let selected = s.session.as_ref().map(|session| session.view().selection.clone());
+                        assert_eq!(selected, Some(vec![named(PRICING)]), "{theme:?}: Pricing lookup selected");
+                        let (client, supplier) =
+                            ("Client: Class · Commerce platform › Sales › Order", "Supplier: Package · Commerce platform › Shared");
+                        assert!(said(client) && said(supplier), "{theme:?}: Properties names its client and supplier by kind and path");
+                        assert!(uml(testing::notation_states_of(s)).is_some_and(|u| u.supplier.is_some()), "{theme:?}: the chooser is open");
+                        assert!(said("In Commerce platform"), "{theme:?}: the chooser reads where the supplier goes");
+                        let rows = ["Create supplier", "In Commerce platform", "Class", "Package"];
+                        assert!(rows.into_iter().all(shows), "{theme:?}: it asks where and what, {rows:?}");
+                    }
+                    Screen::GuideConversionReview => {
+                        assert_eq!(ends(PRICING).as_ref().map(|(a, b)| (a.as_str(), b.as_str())), Some(("Sales", "Shared")), "{theme:?}");
+                        assert!(uml(testing::notation_states_of(s)).is_some_and(|u| u.convert.is_some()), "{theme:?}: the review is open");
+                        let review = [
+                            "Dependency → Package import",
+                            "Public",
+                            "The members of Shared become available in Sales.",
+                            "Name: Pricing lookup",
+                            "The original's line is kept with its layout.",
+                            "Label removed: Pricing lookup",
+                        ];
+                        for line in review {
+                            assert!(shows(line), "{theme:?}: the review says {line:?}");
+                        }
                     }
                     _ => {
                         assert_eq!(owner.as_deref(), Some("Sales"), "{theme:?}: Customer is still Sales's");
