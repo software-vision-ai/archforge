@@ -33,7 +33,9 @@ the first time to a small model you can build on, and shows how an agent joins i
    - [defining a profile](05-uml-class-model.md#words-of-your-own-defining-a-profile-and-its-stereotypes)
      and [applying its stereotypes](05-uml-class-model.md#label-elements-with-your-words-applying-stereotypes).
 
-   A reference of the rules closes the chapter.
+   A [reference](05-uml-class-model.md#reference) of the rules closes the chapter, with
+   [the supported UML subset](05-uml-class-model.md#the-supported-uml-subset) and
+   [how Archforge reads UML](05-uml-class-model.md#how-archforge-reads-uml).
 6. [Skills](06-skills.md): guidance written on the model for people and agents.
 7. [Working with an agent](07-agents.md): letting an agent read and change the model, and the
    Generate handoff.
@@ -45,7 +47,9 @@ the first time to a small model you can build on, and shows how an agent joins i
      [when something goes wrong](07-agents.md#when-something-goes-wrong) and
      [deleting a conversation](07-agents.md#deleting-a-conversation);
    - [connecting an agent of your own](07-agents.md#connecting-an-agent) through the
-     command-line tool.
+     command-line tool;
+   - [a walkthrough of the Commerce platform](07-agents.md#a-walkthrough-the-commerce-platform)
+     in UML structure commands, and [what a refusal means](07-agents.md#when-a-call-is-refused).
 8. [Help and support](08-help-and-support.md): About Archforge, supporting the project, and
    reporting a problem.
 9. [Versions](09-versions.md): what a version is, how it differs from autosave and undo,

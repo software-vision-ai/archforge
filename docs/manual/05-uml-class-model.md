@@ -131,7 +131,7 @@ them in a package named *Types*, which it made the first time you used one. You 
 **Models**, but not the types inside it.
 
 Select a class to edit it in **Properties**. It shows a **Description**, the **Name** and
-**Package**, **Abstract** (tick it for a class that has no instances of its own, only more
+**Owner** (the package that holds it), **Abstract** (tick it for a class that has no instances of its own, only more
 specific classes), **No subclasses (final)** (see
 [Forbidding subclasses: final](#forbidding-subclasses-final)) and **No redefinition (leaf)** (see
 [Forbidding redefinition: leaf](#forbidding-redefinition-leaf)). Then come **Attributes** and
@@ -339,7 +339,7 @@ attributes and operations.
 <!-- picture: workspace-guide-data-type light | The data type Money selected, its attributes amount and currency on its card and in Properties; Order's total typed Money, and OrderStatus beside it -->
 
 The card says `«dataType»` above its name and has two compartments, as a class has.
-**Properties** shows its **Description**, **Name** and **Package**, then **Attributes** and
+**Properties** shows its **Description**, **Name** and **Owner**, then **Attributes** and
 **Operations**. A data type has no **Abstract**.
 
 ## 7. Name a plain value: a primitive type
@@ -357,7 +357,7 @@ as *String* and *Integer*, are primitive types too; this one is your own.
 
 The card says `«primitive»` above its name and has no compartment. Since there is nothing to add,
 a selected primitive type shows no **+** and no **Add attribute** button, and ⌘↩ does nothing.
-**Properties** shows its **Description**, **Name** and **Package**, and nothing more.
+**Properties** shows its **Description**, **Name** and **Owner**, and nothing more.
 
 ## 8. Promise an operation: an interface
 
@@ -725,7 +725,8 @@ levels deep. Every finding is listed, however many; should some of them not be r
 adds that the list is partial and how many findings it leaves out. A merge rule never stops an edit:
 the findings are listed, and nothing is refused or disabled because of them. Last come the findings,
 each naming its rule and what it concerns by path, such as *Package merge rule UML 2.5.1 §12.2.3.3
-C6 could not be checked: total · total*; click one to select the element it is about. The same
+C6 could not be checked: Commerce platform › Sales › Order › total · Commerce platform › Shared ›
+Order › total*; click one to select the element it is about. The same
 findings badge the elements on the canvas and show under **Problems** in the receiving package's
 Properties, beside those of its imports.
 
@@ -843,7 +844,9 @@ as here.
    lower right corner down and to the right, until the card is about half as tall again.
 
 Each package comes with a UML structure diagram of its own, named like it. It is the package's
-default diagram, the one its card shows in small.
+default diagram, the one its card shows in small. Once a class uses a built-in type such as
+*String*, **Models** also lists *Types* under the root: that is where Archforge keeps the built-in
+types.
 
 Now fill the packages. Select one and choose **Open** on its card, or press ⌘↓ (Ctrl+↓), to go
 into it; the classifier tool there makes its classifiers in that package. Make them as in steps 2,
@@ -902,7 +905,7 @@ To move *Customer* into *Shared*, say so:
    the root, then the classes. Its owner now, *Commerce platform › Sales*, is ticked. Last come,
    disabled, those that can't hold *Customer*, each with the reason.
 
-<!-- picture: workspace-guide-structure-owner dark | Customer's card let go inside Shared's card, which shows Shared's name at its top left instead of its preview; Customer, still Sales's, selected, and its Owner menu open in Properties: every package by its path, Commerce platform › Sales ticked and Commerce platform › Shared highlighted, then the classes, with Customer itself and Money disabled -->
+<!-- picture: workspace-guide-structure-owner dark | Customer's card let go inside Shared's card, which shows Shared's name at its top left instead of its preview; Customer, still Sales's, selected, and its Owner menu open in Properties: every package by its path, Commerce platform › Sales ticked and Commerce platform › Shared highlighted, then the classes, and last, disabled, Customer itself and the data type Money, which owns none -->
 
 3. Choose *Commerce platform › Shared*.
 
@@ -918,7 +921,7 @@ moves it too.
 
 4. Drag *Customer*'s card back to the right of *Order*. *Shared*'s preview comes back.
 
-<!-- picture: workspace-guide-structure-overview light | The root's diagram Commerce platform: Sales, Shared and Operations in a row, each card with its Diagram preview and Owner: Commerce platform under it; under them Payments with Owner: Commerce platform › Sales, then Order and Customer dimmed, joined by the line of places with orders and * at Order and 1 at Customer, Customer now saying CLASS · SHARED; Models lists Customer under Shared -->
+<!-- picture: workspace-guide-structure-overview light | The root's diagram Commerce platform: Sales, Shared and Operations in a row, each card with its Diagram preview and Owner: Commerce platform under it; under them Payments with Owner: Commerce platform › Sales, then Order and Customer dimmed, joined by their line with orders and * at Order and 1 at Customer, Customer now saying CLASS · SHARED; Models lists Customer under Shared -->
 
 ### Choose which diagram a package opens
 
@@ -995,6 +998,7 @@ Now go back the way you came:
 Zooming out to 10 % goes back the way you went in. That way leads through *Sales overview*, which
 is deleted, so Archforge passes over it to the diagram before it. *Commerce platform* opens again,
 and a note under the path bar says so: *Sales overview was deleted. Returned to Commerce platform.*
+*Payments*'s tab stays open beside it.
 
 <!-- picture: workspace-guide-default-missing dark | The overview Commerce platform after zooming out of Payments: under the path bar, Sales overview was deleted. Returned to Commerce platform.; Sales's card shows Sales again, and Diagrams lists five UML structure diagrams, Sales overview gone -->
 
@@ -1094,7 +1098,7 @@ empty canvas, and Archforge asks what its new supplier is.
 1. Choose the **Relationship** tool. Press on *Payments*'s card, drag down onto the empty canvas
    under it, and let go.
 
-A small menu opens where you let go: **Create supplier**. It says where the new supplier goes,
+A menu opens where you let go: **Create supplier**. It says where the new supplier goes,
 **In Commerce platform**. That is the package of this diagram, not *Sales*, which holds *Payments*.
 Then it offers **Class** and **Package**. Nothing is made yet, and Escape closes the menu.
 
@@ -1408,6 +1412,26 @@ merge](#combine-two-packages-a-merge) says.
 *Operations*'s diagram is as you left it. Its own *Customer* still holds *address* and *name*
 alone: *phone* is *Shared*'s, and *Operations* has it only through its merge. This ends the
 walkthrough.
+
+### What was verified
+
+Checked on 9 December 2026, against the development version that became 0.15.0:
+
+- Every picture in this walkthrough is drawn by Archforge itself from the *Commerce platform*
+  project, in light and in dark, and each one was compared with its steps and with the words it
+  quotes. The tests behind the pictures build the project, follow the steps that lead to each
+  picture, and check that what the text says is on screen.
+- The messages this walkthrough quotes but does not picture, such as the question before a package
+  is deleted and the message after it, were compared with Archforge's own wording.
+
+Not yet checked:
+
+- Following every step by hand, from a new project, in the released 0.15.0.
+- The package deletion steps have no picture; what they say was read from Archforge's behaviour,
+  not seen on screen.
+- Some pictures leave a little out: the map in the corner of the canvas covers the end of a row or
+  two, a card at the foot of the canvas is cut off, and at the zoom used for the overview the
+  words under each card are small. None of it changes what the steps say.
 
 ## Going further
 
@@ -2642,16 +2666,23 @@ new one is refused and the reason says so.
 ### Removing and deleting
 
 As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-diagram-versus-deleting-from-the-model)),
-**Remove from this diagram**, or Delete, takes a card or a line off the diagram and keeps it in
-the model; **Delete from the model…** (⇧⌫) asks first, then deletes it everywhere.
+**Remove from this diagram**, or Delete, takes a card off the diagram and keeps it in the model;
+**Delete from the model…** (⇧⌫) asks first, then deletes it everywhere.
+
+A line is different. A relationship that only a line shows, such as a dependency, an import, a
+merge, an association or a generalization, has no card to keep: Delete on its line deletes the
+relationship from the model at once, without asking, and its lines go from every diagram. The
+message after it names what was removed, such as *Dependency removed*, and offers **Undo**, which
+brings it back with its lines. To take such a line off one diagram and keep the relationship, take
+a card at one of its ends off that diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 
 - Removing a package's card keeps the package, everything it holds, its diagrams and its cards on
   other diagrams. The lines at the card leave this diagram with it; the relationships they show
   stay in the model.
-- Removing a dependency's, an import's or a merge's line keeps the relationship and its lines on
-  other diagrams.
+- Removing a class's card takes the lines at it off this diagram too; the relationships stay, with
+  their lines on other diagrams.
 - An association class's row in **Models** can be dragged onto a diagram to place its card; where
   the diagram shows both its classes, its line comes too. A diagram may also show the line
   without the card: the line then carries the name at its middle, and Delete on it takes it only
