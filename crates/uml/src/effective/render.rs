@@ -26,8 +26,8 @@ use super::built::Built;
 use super::read::{Metered, Reader};
 use super::{EffectiveResult, End, LocalKey, Origins, Path, Record, Relationship, ResultKey, Role, SourceRef, sum};
 use crate::figures::{
-    MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts, line_words,
-    row_text, shared_name, shared_stereotypes,
+    LineKind, MAX_CARD_ROWS, OperationValues, PropertyValues, clip, clipped_name, clipped_stereotypes, draws_line, flag, is_static, keyword_parts,
+    line_words, row_text, shared_name, shared_stereotypes,
 };
 use crate::findings::{Finding, FindingStatus};
 use crate::limits::{Budget, Limits, Stopped};
@@ -82,14 +82,13 @@ pub struct Rendered {
 
 /// A drawn relationship's line, as the authored line of its source is described, its keywords and
 /// its ends' qualifiers among it, and the name it writes at its middle, which an authored line takes
-/// from its diagram's name label; none when it has none. `kind` is the keyword its kind generates,
-/// first among its keywords: a package import's `«import»`, or `«access»` when private, and a
-/// merge's `«merge»`; none for a line of any other kind.
+/// from its diagram's name label; none when it has none; and the kind of relationship it is drawn
+/// for, as its source's line is, a private package import's a package access.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedLine {
     pub line: Line,
     pub name: Option<String>,
-    pub kind: Option<&'static str>,
+    pub kind: LineKind,
 }
 
 /// Which compartment a member's row goes in, by its metatype.

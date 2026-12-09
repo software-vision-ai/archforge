@@ -778,20 +778,59 @@ pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     }
 }
 
-/// The keyword the line of the package relationship `r` writes at its middle, as UML writes it,
-/// its stereotypes' following in the same guillemets ([`LineWords`]), as [`kind_keywords`] puts a
-/// kind's keyword first (`«import, Audited»`). A package import's (AR-591) is `«access»` when private, which keeps the
-/// imported members to the importing package, and `«import»` when public, which passes them on; a
-/// visibility no import takes, which only a project edited by hand holds, is no access either and
-/// says `«import»`. A package merge's is `«merge»` (AR-612). The keyword is generated, so never
-/// translated.
-fn package_keyword<S: crate::reads::Reads + ?Sized>(store: &S, r: Obj) -> &'static str {
+/// The kind of relationship a line is drawn for, read off its element with the line
+/// ([`LineWords::kind`]): each line [`line()`] draws has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    /// An n-ary association's leg, from its diamond to one of its classes (AR-128).
+    Leg,
+    Association,
+    AssociationClass,
+    Extension,
+    Generalization,
+    Dependency,
+    InterfaceRealization,
+    TemplateBinding,
+    /// A public package import, which passes the imported members on.
+    PackageImport,
+    /// A private package import, which keeps the imported members to the importing package.
+    PackageAccess,
+    PackageMerge,
+}
+
+impl LineKind {
+    /// The keyword the kind generates, which its line writes first at its middle, its stereotypes'
+    /// following in the same guillemets ([`LineWords::written`]), as [`kind_keywords`] puts a
+    /// kind's keyword first (`«import, Audited»`): a package import's `«import»`, a package
+    /// access's `«access»` and a package merge's `«merge»`, as UML writes them, so never
+    /// translated; none for any other kind.
+    pub fn keyword(self) -> Option<&'static str> {
+        match self {
+            LineKind::PackageImport => Some("«import»"),
+            LineKind::PackageAccess => Some("«access»"),
+            LineKind::PackageMerge => Some("«merge»"),
+            LineKind::Leg
+            | LineKind::Association
+            | LineKind::AssociationClass
+            | LineKind::Extension
+            | LineKind::Generalization
+            | LineKind::Dependency
+            | LineKind::InterfaceRealization
+            | LineKind::TemplateBinding => None,
+        }
+    }
+}
+
+/// The kind of the package relationship `r`: a package merge (AR-612), or a package import
+/// (AR-591) by its visibility, a visibility no import takes, which only a project edited by hand
+/// holds, no access either.
+fn package_kind<S: crate::reads::Reads + ?Sized>(store: &S, r: Obj) -> LineKind {
     let private =
         || matches!(store.get(r, package_import::VISIBILITY), Ok(Value::Enum(v)) if VisibilityKind::from_index(v) == Some(VisibilityKind::Private));
     match store.class_of(r) {
-        Ok(c) if c == PACKAGE_MERGE => "«merge»",
-        _ if private() => "«access»",
-        _ => "«import»",
+        Ok(c) if c == PACKAGE_MERGE => LineKind::PackageMerge,
+        _ if private() => LineKind::PackageAccess,
+        _ => LineKind::PackageImport,
     }
 }
 
@@ -861,13 +900,13 @@ impl Role {
 
 /// A line as [`line()`] draws it, but for the words no cut bounds, held as the store holds them,
 /// shared, for a caller that pays for them before it copies them ([`LineWords::written`]): the
-/// keyword it writes at its middle, a package relationship's own (`«import»`) and the names of the
+/// keyword it writes at its middle, its kind's own ([`LineKind::keyword`]) and the names of the
 /// stereotypes applied to it, and each end's role.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineWords {
     /// The line, with no keyword and no role.
     pub line: Line,
-    pub kind: Option<&'static str>,
+    pub kind: LineKind,
     pub stereotypes: Vec<Arc<str>>,
     pub roles: [Option<Role>; 2],
 }
@@ -877,9 +916,10 @@ impl LineWords {
     /// caller may refuse.
     pub fn written<E>(self, mut copy: impl FnMut(&[&str]) -> Result<String, E>) -> Result<Line, E> {
         let LineWords { mut line, kind, stereotypes, roles } = self;
-        line.keyword = match (keyword_parts(kind.unwrap_or(""), &stereotypes), kind) {
+        let keyword = kind.keyword();
+        line.keyword = match (keyword_parts(keyword.unwrap_or(""), &stereotypes), keyword) {
             (Some(parts), _) => Some(copy(&parts)?),
-            (None, Some(kind)) => Some(copy(&[kind])?),
+            (None, Some(keyword)) => Some(copy(&[keyword])?),
             (None, None) => None,
         };
         for (end, role) in line.ends.iter_mut().zip(roles) {
@@ -906,7 +946,17 @@ impl LineWords {
 /// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]).
 pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
-    let kind = matches!(shape, Shape::Package).then(|| package_keyword(store, element));
+    let kind = match shape {
+        Shape::Leg(_) => LineKind::Leg,
+        Shape::Binary(_) if store.class_of(element).ok() == Some(ASSOCIATION_CLASS) => LineKind::AssociationClass,
+        Shape::Binary(_) => LineKind::Association,
+        Shape::Extension => LineKind::Extension,
+        Shape::Generalization => LineKind::Generalization,
+        Shape::Dependency => LineKind::Dependency,
+        Shape::Realization => LineKind::InterfaceRealization,
+        Shape::Binding => LineKind::TemplateBinding,
+        Shape::Package => package_kind(store, element),
+    };
     let mut roles = [None, None];
     let line = match shape {
         Shape::Leg(a) => {
