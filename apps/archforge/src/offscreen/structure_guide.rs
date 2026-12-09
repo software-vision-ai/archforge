@@ -157,6 +157,13 @@ fn classifier(
 pub(super) fn base(shell: &mut Shell) -> Result<Commerce, String> {
     testing::adopt_project(shell);
     let root = made(shell, "uml.model.root", json!({}))?;
+    // `offscreen::prepared` opens the guide as the project Commerce platform, and the root package
+    // takes the project's name; every owning path the screens show starts with it.
+    let store = shell.session.as_ref().ok_or("the guide needs a session")?.doc();
+    let named = store.by_uuid(root).map(|r| archforge_core::name_of(store, r));
+    if named.as_deref() != Some("Commerce platform") {
+        return Err(format!("the guide's root package is {named:?}, not Commerce platform"));
+    }
     let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Commerce platform" });
     let overview = made(shell, "diagram.add", p)?;
     let (w, h) = ENLARGED;
