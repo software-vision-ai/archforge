@@ -26,11 +26,11 @@ pub const GALLERY: [(&str, &str); 4] =
 /// The wiki's guide screens: a screen of the snapshot example and the file stem it is published as,
 /// beside the README's gallery (`screenshot-<stem>-<light|dark>.png`, attached to every release).
 /// The wiki loads them from the latest release; the README shows none of them. The guide's last
-/// eight are the manual's UML structure walkthrough's (409-B, 409-C, 409-D, 409-E). Then come the
+/// ten are the manual's UML structure walkthrough's (409-B, 409-C, 409-D, 409-E, 409-F). Then come the
 /// chat pages' screens: AI Agents set up and with a program to install, the Chat panel ready, and a
 /// turn's changes as one undo step. The last nine are the versions pages' (AR-351): four of the
 /// manual's Versions chapter for the overview, and five of the two step-by-step pages' own project.
-pub const WIKI_GALLERY: [(&str, &str); 41] = [
+pub const WIKI_GALLERY: [(&str, &str); 43] = [
     ("workspace-guide-classifier-kinds", "guide-classifier-kinds"),
     ("workspace-guide-relate-kinds", "guide-relate-kinds"),
     ("workspace-guide-literals", "guide-literals"),
@@ -59,6 +59,8 @@ pub const WIKI_GALLERY: [(&str, &str); 41] = [
     ("workspace-guide-conversion-review", "guide-conversion-review"),
     ("workspace-guide-import-visibility", "guide-import-visibility"),
     ("workspace-guide-merge-findings", "guide-merge-findings"),
+    ("workspace-guide-effective-sources", "guide-effective-sources"),
+    ("workspace-guide-effective-stale", "guide-effective-stale"),
     ("settings-ai-agents-ready", "guide-ai-agents"),
     ("settings-ai-agents-missing", "guide-ai-agents-install"),
     ("workspace-chat", "guide-chat"),
