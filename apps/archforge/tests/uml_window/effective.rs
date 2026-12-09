@@ -1666,7 +1666,7 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
 
 /// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
 /// the canvas (AR-893).
-fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+fn cards_shown(h: &Harness<'static, Shell>, scene: &Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard> {
     archforge_ui_egui::testing::effective_cards(scene, rect_of(h, "workspace.canvas"))
 }
 
@@ -2264,11 +2264,11 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
     let said: Vec<String> = stops_said(h).into_iter().map(|(name, ..)| name).collect();
     let (scene_now, _) = scene(h);
     let (cards, lines) = (scene_now.cards(), scene_now.lines());
-    let card = |c: &archforge_shell_api::effective::ResultCard<'_>| {
+    let card = |c: &archforge_shell_api::effective::ResultCard| {
         let name = said.iter().find(|s| s.split(" · ").nth(1) == Some(c.card.name.as_str()));
         (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
     };
-    let line = |l: &archforge_shell_api::effective::ResultLine<'_>| {
+    let line = |l: &archforge_shell_api::effective::ResultLine| {
         let (kind, origin) = (l.kind.as_deref().unwrap_or_default(), l.origin.as_deref().unwrap_or_default());
         (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
     };

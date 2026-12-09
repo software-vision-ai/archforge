@@ -81,12 +81,13 @@ pub enum Reading {
 
 /// A published result's temporary scene as the notation arranged and keeps it (Decision 8): its
 /// cards in drawing order, each described as an authored card is and placed in diagram units, which
-/// no store holds, and its lines between them.
+/// no store holds, and its lines between them. The canvas reads its cards and lines once for each
+/// width of the canvas and language shown, and keeps them, never in each frame (AR-910).
 pub trait Arranged: Send + Sync {
     /// Its cards, in drawing order.
-    fn cards(&self) -> Vec<ResultCard<'_>>;
+    fn cards(&self) -> Vec<ResultCard>;
     /// Its lines, drawn under the cards.
-    fn lines(&self) -> Vec<ResultLine<'_>>;
+    fn lines(&self) -> Vec<ResultLine>;
     /// The card or line drawn here that shows what `old`, the key of a result in an earlier scene
     /// published for the same context, showed, by the notation's own rule for a result's
     /// counterpart across revisions (Decision 13, 399-F); none when nothing drawn here is, or when
@@ -188,11 +189,12 @@ pub struct Contribution {
 /// says the card's kind by in the words Models uses, never by its eyebrow, described as an authored
 /// card is and placed in diagram units, and where that result comes from in the notation's words in
 /// the language shown, which the shell writes over the card and says with it (FigCraft E2: "Local +
-/// Merged"); none for no origin.
-pub struct ResultCard<'a> {
+/// Merged"); none for no origin. A copy of the scene's own, which the canvas keeps.
+#[derive(Clone)]
+pub struct ResultCard {
     pub key: Key,
     pub class: ClassId,
-    pub card: &'a Card,
+    pub card: Card,
     pub place: archforge_diagram::Rect,
     pub origin: Option<String>,
 }
@@ -204,12 +206,14 @@ pub struct ResultCard<'a> {
 /// diagram and its element instead: the name written at its middle, as an authored line's name
 /// label is, none when it has none; and, in the notation's words in the language shown, what kind
 /// of relationship it is and where its result comes from, as a card's origin is, which the shell
-/// says with it ("Association", "Local"), none for what the notation does not say.
-pub struct ResultLine<'a> {
+/// says with it ("Association", "Local"), none for what the notation does not say. A copy of the
+/// scene's own, which the canvas keeps.
+#[derive(Clone)]
+pub struct ResultLine {
     pub key: Key,
-    pub line: &'a Line,
+    pub line: Line,
     pub ends: [usize; 2],
-    pub name: Option<&'a str>,
+    pub name: Option<String>,
     pub kind: Option<String>,
     pub origin: Option<String>,
 }
@@ -531,11 +535,11 @@ mod tests {
     struct Bare;
 
     impl Arranged for Bare {
-        fn cards(&self) -> Vec<ResultCard<'_>> {
+        fn cards(&self) -> Vec<ResultCard> {
             Vec::new()
         }
 
-        fn lines(&self) -> Vec<ResultLine<'_>> {
+        fn lines(&self) -> Vec<ResultLine> {
             Vec::new()
         }
 

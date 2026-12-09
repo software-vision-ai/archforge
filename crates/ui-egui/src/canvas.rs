@@ -944,9 +944,10 @@ fn paint_card(
 /// (FigCraft E2).
 pub(crate) const ORIGIN_ABOVE: f32 = 30.0;
 
-/// Draws a temporary scene at `view` (399-C1, 399-C2): the result Effective contents show, which no
-/// store holds, so no node's look applies. Its `lines` go under its `cards`, each drawn as an
-/// authored line is along its route ([`result_route`]), through the same painting: its qualifier
+/// Draws a temporary scene at `view` (399-C1, 399-C2), as the canvas keeps it (`drawn`,
+/// [`crate::effective_view::Flowed`]): the result Effective contents show, which no store holds, so
+/// no node's look applies. Its lines go under its cards, each in view drawn as an authored line is
+/// along its route ([`result_route`]), through the same painting: its qualifier
 /// boxes against its cards, which its ends move out to, its marks and its ends' words, its name at
 /// its middle as an authored line's name label sits by default, and its keywords above it. Each card
 /// is drawn as an authored card is, in their order, with where its result comes from written over
@@ -958,33 +959,36 @@ pub(crate) fn draw_result(
     paint: &egui::Painter,
     p: &Palette,
     view: &View,
-    (cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]),
+    drawn: &crate::effective_view::Flowed,
     selected: Option<&Key>,
     key_status: bool,
 ) {
-    let z = view.zoom;
-    for l in lines {
-        let Some(route) = result_route(cards, l) else { continue };
-        let mut points: Vec<Pos2> = route.into_iter().map(|(x, y)| view.to_screen(x, y)).collect();
+    let (z, cards) = (view.zoom, &drawn.cards);
+    for (l, route) in drawn.lines.iter().zip(&drawn.routes) {
+        let Some(route) = route else { continue };
         // Its ends' words reach past its bounds.
-        if points.iter().any(|q| !q.is_finite()) || !Rect::from_points(&points).expand(60.0 * z).intersects(paint.clip_rect()) {
+        if !view.rect(&route.bounds).expand(60.0 * z).intersects(paint.clip_rect()) {
             continue;
         }
-        let stroke = line_stroke(p, l.line, Look::default(), selected == Some(&l.key), false, key_status, z);
+        let mut points: Vec<Pos2> = route.points.iter().map(|&(x, y)| view.to_screen(x, y)).collect();
+        if points.iter().any(|q| !q.is_finite()) {
+            continue;
+        }
+        let stroke = line_stroke(p, &l.line, Look::default(), selected == Some(&l.key), false, key_status, z);
         // A line from a card to itself has no qualifier box, as an authored one has none.
         let nodes = l.ends.map(|at| cards.get(at).filter(|_| l.ends[0] != l.ends[1]).map(|c| view.rect(&c.place)));
-        let (boxes, _) = archforge_shell_api::canvas::qualifier_boxes(paint, p, l.line, nodes, &mut points, stroke.color, z);
-        paint_route(paint, l.line, &points, stroke, z);
+        let (boxes, _) = archforge_shell_api::canvas::qualifier_boxes(paint, p, &l.line, nodes, &mut points, stroke.color, z);
+        paint_route(paint, &l.line, &points, stroke, z);
         paint.extend(boxes);
-        paint_ends(paint, p, l.line, &points, stroke, z);
-        paint_end_words(paint, p, l.line, &points, z, |_, _, _| None);
-        let name = l.name.filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, 0.5, Vec2::ZERO, z));
+        paint_ends(paint, p, &l.line, &points, stroke, z);
+        paint_end_words(paint, p, &l.line, &points, z, |_, _, _| None);
+        let name = l.name.as_deref().filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, 0.5, Vec2::ZERO, z));
         if let Some(keyword) = l.line.keyword.as_deref() {
             archforge_shell_api::canvas::line_keyword(paint, p, keyword, &points, name, z);
         }
     }
     for c in cards {
-        let (card, rect, drawn) = (c.card, view.rect(&c.place), view.rect(&result_drawn(c)));
+        let (card, rect, drawn) = (&c.card, view.rect(&c.place), view.rect(&result_drawn(c)));
         if !rect.is_finite()
             || rect.width() <= 0.0
             || rect.height() <= 0.0
@@ -1011,7 +1015,7 @@ pub(crate) fn draw_result(
 }
 
 /// Where a scene's card is drawn, in diagram units: its place, with a package's tab over its top.
-pub(crate) fn result_drawn(c: &ResultCard<'_>) -> archforge_diagram::Rect {
+pub(crate) fn result_drawn(c: &ResultCard) -> archforge_diagram::Rect {
     let tab = if c.card.tone == Tone::Tabbed { f64::from(PACKAGE_TAB_HEIGHT) } else { 0.0 };
     archforge_diagram::Rect::new(c.place.x, c.place.y - tab, c.place.width, c.place.height + tab)
 }
@@ -1019,7 +1023,7 @@ pub(crate) fn result_drawn(c: &ResultCard<'_>) -> archforge_diagram::Rect {
 /// The words over a scene's card `c` that say where its result comes from: where they are written
 /// on the screen at `view`, and their layout by `paint` in `colour` (FigCraft E2), `ORIGIN_ABOVE`
 /// over the card's top, its tab's included, on one line no wider than the card; none for no origin.
-fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard<'_>, colour: ux::Colour) -> Option<(Pos2, std::sync::Arc<egui::Galley>)> {
+fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard, colour: ux::Colour) -> Option<(Pos2, std::sync::Arc<egui::Galley>)> {
     let origin = c.origin.as_ref()?;
     let (drawn, z) = (view.rect(&result_drawn(c)), view.zoom);
     Some((pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), ux::galley(paint, origin, types::SMALL.scaled(z), colour, Some(drawn.width()))))
@@ -1028,7 +1032,7 @@ fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard<'_>, colour
 /// The route of a scene's line `l` between the `cards` at its ends, in diagram units: straight from
 /// border to border, as an authored line goes by default, or a loop out of its card's right side
 /// and back for a line from a card to itself; none for an end with no card.
-pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn result_route(cards: &[ResultCard], l: &ResultLine) -> Option<Vec<(f64, f64)>> {
     let (from, to) = (&cards.get(l.ends[0])?.place, &cards.get(l.ends[1])?.place);
     let route = if l.ends[0] == l.ends[1] {
         archforge_diagram::grid::self_loop(from)
@@ -1040,33 +1044,27 @@ pub(crate) fn result_route(cards: &[ResultCard<'_>], l: &ResultLine<'_>) -> Opti
 
 /// The card of a scene's `cards` drawn on top at the diagram point (`x`, `y`), its package tab
 /// included.
-pub(crate) fn result_card_at<'a>(cards: &'a [ResultCard<'a>], (x, y): (f64, f64)) -> Option<&'a ResultCard<'a>> {
+pub(crate) fn result_card_at(cards: &[ResultCard], (x, y): (f64, f64)) -> Option<&ResultCard> {
     cards.iter().rev().find(|c| result_drawn(c).contains(x, y))
 }
 
-/// What of a scene's `cards` and `lines` lies at the screen point `at`, drawn at `view` by `paint`
-/// in `p`, as a press on the authored canvas finds a node or a line ([`Grid::hit`]): the card drawn
-/// on top there, its package tab and the words written over it included, else the nearest line
-/// within reach.
-pub(crate) fn result_at(
-    paint: &egui::Painter,
-    p: &Palette,
-    view: &View,
-    (cards, lines): (&[ResultCard<'_>], &[ResultLine<'_>]),
-    at: Pos2,
-) -> Option<Key> {
+/// What of a scene, as the canvas keeps it (`drawn`), lies at the screen point `at`, drawn at
+/// `view` by `paint` in `p`, as a press on the authored canvas finds a node or a line
+/// ([`Grid::hit`]): the card drawn on top there, its package tab and the words written over it
+/// included, else the nearest line within reach.
+pub(crate) fn result_at(paint: &egui::Painter, p: &Palette, view: &View, drawn: &crate::effective_view::Flowed, at: Pos2) -> Option<Key> {
     let (x, y) = view.to_canvas(at);
-    let origin_at =
-        |c: &ResultCard<'_>| origin_written(paint, view, c, p.text).is_some_and(|(min, g)| Rect::from_min_size(min, g.size()).contains(at));
-    if let Some(c) = cards.iter().rev().find(|c| result_drawn(c).contains(x, y) || origin_at(c)) {
+    let origin_at = |c: &ResultCard| origin_written(paint, view, c, p.text).is_some_and(|(min, g)| Rect::from_min_size(min, g.size()).contains(at));
+    if let Some(c) = drawn.cards.iter().rev().find(|c| result_drawn(c).contains(x, y) || origin_at(c)) {
         return Some(c.key.clone());
     }
-    let off = |l: &ResultLine<'_>| {
-        let route = result_route(cards, l)?;
-        let near = route.windows(2).filter_map(|s| if let [a, b] = s { Some(archforge_diagram::grid::distance(*a, *b, (x, y))) } else { None });
+    let off = |route: &crate::effective_view::Route| {
+        let near =
+            route.points.windows(2).filter_map(|s| if let [a, b] = s { Some(archforge_diagram::grid::distance(*a, *b, (x, y))) } else { None });
         Some(near.fold(f64::INFINITY, f64::min)).filter(|d| *d <= archforge_diagram::grid::EDGE_TOLERANCE)
     };
-    lines.iter().filter_map(|l| Some((off(l)?, l))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, l)| l.key.clone())
+    let lines = drawn.lines.iter().zip(&drawn.routes);
+    lines.filter_map(|(l, route)| Some((off(route.as_ref()?)?, l))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, l)| l.key.clone())
 }
 
 /// The radius of the ⊕ at an owner's end of a nesting line, in diagram units (AR-132).
