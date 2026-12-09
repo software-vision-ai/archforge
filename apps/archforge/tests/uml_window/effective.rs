@@ -5291,6 +5291,48 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
     }
 }
 
+/// AR-908, in light and dark (FigCraft E7): in a window of 1024 × 768 with Models and Properties
+/// both open, the canvas at its least width, Shared's tab opened from Sales's result shows Return to
+/// Effective contents, the toggle and the path bar apart, all three in the canvas, no two of their
+/// rectangles meeting: the path, with no room for it beside the other two, goes under them, and the
+/// sentence that Sales remains open under it. A press on each control takes it: Return shows
+/// Sales's result again, and the toggle on Shared's tab shows Shared's own Effective contents.
+#[test]
+fn at_the_canvas_least_width_return_the_toggle_and_the_path_stand_apart() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert!(canvas.width() <= 330.0, "{theme:?}: the canvas at its least width: {canvas:?}");
+        // Order picked by its header, which shows at 100 % where its middle may lie under the
+        // toolbar.
+        let head = card_on_screen(&h, "Order");
+        click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: Shared's diagram");
+        let (back, on, path, said) = (rect_of(&h, RETURN), rect_of(&h, TOGGLE), rect_of(&h, "workspace.canvas.path"), rect_of(&h, RETAINED));
+        for (a, b) in [(back, on), (back, path), (on, path)] {
+            assert!(!a.intersects(b), "{theme:?}: Return, the toggle and the path apart: {back:?} {on:?} {path:?}");
+        }
+        assert!([back, on, path].iter().all(|c| canvas.contains_rect(*c)), "{theme:?}: all in the canvas: {back:?} {on:?} {path:?} {canvas:?}");
+        assert!(path.top() > back.bottom().max(on.bottom()), "{theme:?}: the path under Return and the toggle: {path:?}");
+        assert!(said.top() > path.bottom(), "{theme:?}: the sentence under the path: {said:?} {path:?}");
+        click(&mut h, back.center());
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?}: Return pressed, back on the result");
+        let at = rect_of(&h, &format!("workspace.tabs.{shared_d}")).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().canvas.active, rect_of(&h, TOGGLE)), (Some(shared_d), on), "{theme:?}: the toggle where it was");
+        click(&mut h, on.center());
+        h.run();
+        assert!(effective(&h, shared_d), "{theme:?}: the toggle pressed, Shared's Effective contents");
+    }
+}
+
 /// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
 /// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
 /// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,

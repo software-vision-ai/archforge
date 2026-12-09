@@ -530,21 +530,22 @@ fn selected_package(cx: &Ctx, store: &Store, d: Obj) -> Option<Uuid> {
     nodes(store, d).into_iter().any(|n| element(store, n) == Some(package)).then(|| store.uuid(package).ok()).flatten()
 }
 
-/// After the canvas draws diagram `d`, a package's: the path bar at its top left and a selected
-/// package's Open. Gives how much room the path bar takes at the canvas's top; none on another
-/// diagram.
-pub(crate) fn after_draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
+/// After the canvas draws diagram `d`, a package's: the path bar at its top left, beside or under
+/// the canvas's `corner`, and a selected package's Open. Gives how much room the path bar takes at
+/// the canvas's top; none on another diagram.
+pub(crate) fn after_draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, corner: Option<Rect>) -> f32 {
     let now = ui.input(|i| i.time);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return 0.0 };
     let Some(here) = package_of_diagram(store, d) else { return 0.0 };
-    let below = path_bar(cx, ui, p, r, here, now);
+    let below = path_bar(cx, ui, p, r, here, now, corner);
     open_control(cx, ui, p, r, d, now);
     below
 }
 
-/// The path bar: the packages from the root down to `here`, each ancestor a button; gives how
-/// much room it takes at the canvas's top.
-fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f64) -> f32 {
+/// The path bar: the packages from the root down to `here`, each ancestor a button. It goes beside
+/// what the canvas puts at its top right, `corner`, while the whole path fits there, and under it
+/// otherwise, as wide as the canvas (AR-908). Gives how much room it takes at the canvas's top.
+fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f64, corner: Option<Rect>) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return 0.0 };
     let path: Vec<(Uuid, String)> =
         chain(store, here).into_iter().filter_map(|o| Some((store.uuid(o).ok()?, archforge_core::name_of(store, o)))).collect();
@@ -572,7 +573,12 @@ fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f
     while start + 1 < widths.len() && width_from(start) > room {
         start += 1;
     }
-    let bar = Rect::from_min_size(r.min + vec2(16.0, 14.0), vec2(width_from(start).min(room), 30.0));
+    let beside = corner.map_or(room, |c| (c.left() - 12.0 - r.left() - 16.0).min(room));
+    let top = match corner {
+        Some(c) if width_from(0) > beside => c.bottom() + 8.0,
+        _ => r.top() + 14.0,
+    };
+    let bar = Rect::from_min_size(pos2(r.left() + 16.0, top), vec2(width_from(start).min(room), 30.0));
     widgets_record(cx, ui, bar);
     paint.rect_filled(bar, 8.0, p.surface);
     paint.rect_stroke(bar, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -630,7 +636,7 @@ fn path_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, here: Obj, now: f
     if let Some(id) = go {
         leave(cx, id, now);
     }
-    bar.height() + 14.0
+    bar.bottom() - r.top()
 }
 
 /// Records the path bar `bar` for automation, as a toolbar.

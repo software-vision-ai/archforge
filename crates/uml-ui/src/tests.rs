@@ -3703,7 +3703,6 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
 /// holding an Order. Sales's Order has those `orders` sources, each coming by 2^`levels` routes.
 /// Gives the published result and the key of Order's card.
 fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effective::cache::Published>, archforge_shell_api::effective::Key) {
-    use crate::effective::worker::Progress;
     use archforge_shell_api::effective::Arranged;
     use serde_json::json;
     let mut tc = context();
@@ -3727,19 +3726,78 @@ fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effecti
         id(&mut tc, "uml.class.add", json!({ "package": package, "name": "Order" }));
         merge(&mut tc, &top, &package);
     }
+    let published = arranged(&mut tc, Uuid::parse(&sales).unwrap());
+    let key = published.cards().into_iter().find(|c| c.card.name == "Order").map(|c| c.key).expect("Order's card");
+    (published, key)
+}
+
+/// The result of `package` as the project shows it, resolved and arranged by UML's worker.
+fn arranged(tc: &mut TestContext, package: Uuid) -> std::sync::Arc<crate::effective::cache::Published> {
+    use crate::effective::worker::Progress;
     let signal = std::sync::Arc::new(craft_testkit::deadline::Signal::new());
     let egui = egui::Context::default();
     let raised = std::sync::Arc::clone(&signal);
     egui.set_request_repaint_callback(move |_| raised.raise());
-    let n = tc.cx(|cx| crate::effective::request(cx, &egui, Requester::View, Uuid::parse(&sales).unwrap())).unwrap();
+    let n = tc.cx(|cx| crate::effective::request(cx, &egui, Requester::View, package)).unwrap();
     craft_testkit::deadline::wait_until(std::time::Duration::from_secs(120), "the result", &signal, || {
         tc.cx(|cx| crate::effective::poll(cx, &egui));
-        uml(&tc).effective.progress(n) != Progress::Pending
+        uml(tc).effective.progress(n) != Progress::Pending
     });
-    let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
-    let published = std::sync::Arc::clone(published);
-    let key = published.cards().into_iter().find(|c| c.card.name == "Order").map(|c| c.key).expect("Order's card");
-    (published, key)
+    let Progress::Ready(published) = uml(tc).effective.progress(n) else { panic!("{:?}", uml(tc).effective.progress(n)) };
+    std::sync::Arc::clone(published)
+}
+
+/// Each kind of relationship a result draws as a line is said by its own words, as the authored
+/// canvas and Properties name the kind of the one it comes from: an association, an association
+/// class, a generalization, a dependency, an interface realization, a public and a private package
+/// import, and a package merge. A kind with no words would be said by its ends alone.
+#[test]
+fn each_kind_of_result_line_is_said_by_its_words() {
+    use archforge_shell_api::effective::Arranged;
+    use serde_json::json;
+    let mut tc = context();
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    let token = |tc: &TestContext| {
+        let at = tc.session.as_ref().unwrap().token();
+        json!({ "history": at.history, "revision": at.revision })
+    };
+    let sales = id(&mut tc, "uml.package.add", json!({ "name": "Sales" }));
+    let [order, invoice, document, customer] =
+        ["Order", "Invoice", "Document", "Customer"].map(|name| id(&mut tc, "uml.class.add", json!({ "package": sales, "name": name })));
+    let payable = id(&mut tc, "uml.interface.add", json!({ "package": sales, "name": "Payable" }));
+    id(&mut tc, "uml.association.add", json!({ "from": order, "to": invoice }));
+    id(&mut tc, "uml.association-class.add", json!({ "from": customer, "to": order, "name": "Purchase" }));
+    id(&mut tc, "uml.generalization.add", json!({ "specific": invoice, "general": document }));
+    id(&mut tc, "uml.dependency.add", json!({ "client": order, "supplier": invoice }));
+    id(&mut tc, "uml.realization.add", json!({ "class": invoice, "interface": payable }));
+    let [billing, ledger, archive] =
+        ["Billing", "Ledger", "Archive"].map(|name| id(&mut tc, "uml.package.add", json!({ "name": name, "parent": sales })));
+    for (imported, visibility) in [(&ledger, "public"), (&archive, "private")] {
+        let import = json!({ "importing_package": billing, "imported_package": imported, "visibility": visibility, "expected_revision": token(&tc) });
+        id(&mut tc, "uml.package-import.add", import);
+    }
+    let merge = json!({ "receiving_package": ledger, "merged_package": archive, "expected_revision": token(&tc) });
+    id(&mut tc, "uml.package-merge.add", merge);
+    let published = arranged(&mut tc, Uuid::parse(&sales).unwrap());
+    let cards = published.cards();
+    let mut said: Vec<[&str; 3]> = Vec::new();
+    let lines = published.lines();
+    for l in &lines {
+        said.push([l.kind.as_deref().unwrap_or("no words"), &cards[l.ends[0]].card.name, &cards[l.ends[1]].card.name]);
+    }
+    said.sort_unstable();
+    let mut want = [
+        ["Association", "Order", "Invoice"],
+        ["Association class", "Customer", "Order"],
+        ["Generalization", "Invoice", "Document"],
+        ["Dependency", "Order", "Invoice"],
+        ["Interface realization", "Invoice", "Payable"],
+        ["Package import", "Billing", "Ledger"],
+        ["Package access", "Billing", "Archive"],
+        ["Package merge", "Ledger", "Archive"],
+    ];
+    want.sort_unstable();
+    assert_eq!(said, want, "each line's kind, from and to");
 }
 
 /// Release only (AR-878): how long Properties takes to read Order's sources in a deep merge

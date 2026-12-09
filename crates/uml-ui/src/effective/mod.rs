@@ -22,7 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use archforge_diagram::figure::Row;
-use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
+use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
     Arranged, Bounded, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
@@ -39,6 +39,7 @@ use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{
     EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status,
 };
+use archforge_uml::figures::LineKind;
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::imports::Unresolved;
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
@@ -211,7 +212,7 @@ impl Arranged for Published {
                     line: drawn.line.clone(),
                     ends: (*ends)?.into(),
                     name: drawn.name.clone(),
-                    kind: line_kind(map.key.local.metatype(), drawn.kind),
+                    kind: line_kind(drawn.kind),
                     origin: origin_words(map.origins),
                 })
             })
@@ -387,21 +388,21 @@ fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
     })
 }
 
-/// The word for a line's relationship of the metatype `class` in the language shown, as the authored
-/// canvas and Properties name an authored one's kind: a package import whose line `keyword` (its
-/// kind's, [`NamedLine::kind`](archforge_uml::effective::render::NamedLine::kind)) is «access», a
-/// private one, is a Package access; none for a metatype no line draws.
-fn line_kind(class: ClassId, keyword: Option<&str>) -> Option<String> {
-    Some(match class {
-        c if c == archforge_uml::PACKAGE_IMPORT && keyword == Some("«access»") => tr("Package access"),
-        c if c == archforge_uml::ASSOCIATION => tr("Association"),
-        c if c == archforge_uml::ASSOCIATION_CLASS => tr("Association class"),
-        c if c == archforge_uml::GENERALIZATION => tr("Generalization"),
-        c if c == archforge_uml::DEPENDENCY => tr("Dependency"),
-        c if c == archforge_uml::INTERFACE_REALIZATION => tr("Interface realization"),
-        c if c == archforge_uml::PACKAGE_IMPORT => tr("Package import"),
-        c if c == archforge_uml::PACKAGE_MERGE => tr("Package merge"),
-        _ => return None,
+/// The word for a line of the kind `kind` in the language shown, as the authored canvas and
+/// Properties name the kind of the relationship it is drawn for, a private package import's Package
+/// access; none for an n-ary association's leg, an extension and a template binding, each said by
+/// its ends alone.
+fn line_kind(kind: LineKind) -> Option<String> {
+    Some(match kind {
+        LineKind::Association => tr("Association"),
+        LineKind::AssociationClass => tr("Association class"),
+        LineKind::Generalization => tr("Generalization"),
+        LineKind::Dependency => tr("Dependency"),
+        LineKind::InterfaceRealization => tr("Interface realization"),
+        LineKind::PackageImport => tr("Package import"),
+        LineKind::PackageAccess => tr("Package access"),
+        LineKind::PackageMerge => tr("Package merge"),
+        LineKind::Leg | LineKind::Extension | LineKind::TemplateBinding => return None,
     })
 }
 

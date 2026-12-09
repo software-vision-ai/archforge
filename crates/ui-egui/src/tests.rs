@@ -10102,7 +10102,15 @@ impl crate::kinds::DiagramKind for OtherKind {
         other_asked("before_draw");
     }
     /// Takes a band of its own under the path.
-    fn after_draw(&self, _: &mut crate::cx::Ctx, _: &egui::Ui, _: &crate::ux::Palette, _: egui::Rect, _: archforge_mof::Obj) -> f32 {
+    fn after_draw(
+        &self,
+        _: &mut crate::cx::Ctx,
+        _: &egui::Ui,
+        _: &crate::ux::Palette,
+        _: egui::Rect,
+        _: archforge_mof::Obj,
+        _: Option<egui::Rect>,
+    ) -> f32 {
         other_asked("after_draw");
         24.0
     }
