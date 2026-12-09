@@ -494,6 +494,15 @@ screens! {
     /// Shared's preview, which gives way to Shared's name, Customer still Sales's, selected, its
     /// Owner menu open in Properties.
     "workspace-guide-structure-owner" => GuideStructureOwner,
+    /// Inside Payments, gone into from the overview through Sales overview, which was chosen as
+    /// Sales's default (409-C): Delete diagram on Sales overview has opened the default-deletion
+    /// dialog over Diagrams, Sales chosen to take its place and the dialog saying what will happen.
+    "workspace-guide-default-replacement" => GuideDefaultReplacement,
+    /// The same once Sales overview was deleted with Sales as its replacement and Payments was
+    /// zoomed out past 10 % (409-C): the overview again, the notice under the path bar saying that
+    /// Sales overview, the way in, was deleted and naming Commerce platform; Sales's card shows
+    /// Sales again.
+    "workspace-guide-default-missing" => GuideDefaultMissing,
     /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
     ///.
     "workspace-close-ask" => WorkspaceCloseAsk,
@@ -614,6 +623,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
+    }
+    if structure_guide::SCREENS.contains(&screen) {
+        structure_guide::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,

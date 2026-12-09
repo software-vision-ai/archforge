@@ -22,7 +22,8 @@ This chapter has five parts. You need only the first to make a useful model:
 - **[Organise the model in packages](#organise-the-model-in-packages)**, for a model that grows:
   packages on a UML structure diagram, the diagram inside each, and moving elements between them.
 - **[Walk through a shop in packages](#walk-through-a-shop-in-packages)**: a second shop, built in
-  packages, on one diagram that shows packages and classes from all of them.
+  packages, on one diagram that shows packages and classes from all of them. It then changes which
+  diagram a package opens, deletes that diagram, and deletes a package from the model.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -800,9 +801,10 @@ what the packages hold lists its findings under **Problems**. Looking at such a 
 
 A shop's code grows into areas: selling, what every area shares, and getting orders to customers.
 This part builds a shop like that in packages, one for each area, and shows its classes and
-packages together on one UML structure diagram. It is one walkthrough: each section starts where
-the one before ends. [Organise the model in packages](#organise-the-model-in-packages) has the
-details of each feature it uses.
+packages together on one UML structure diagram. Later sections change which diagram a package
+opens, delete that diagram, and delete a package from the model. It is one walkthrough: each
+section starts where the one before ends. [Organise the model in
+packages](#organise-the-model-in-packages) has the details of each feature it uses.
 
 ### Start from a new project
 
@@ -910,6 +912,131 @@ moves it too.
 4. Drag *Customer*'s card back to the right of *Order*. *Shared*'s preview comes back.
 
 <!-- picture: workspace-guide-structure-overview light | The root's diagram Commerce platform: Sales, Shared and Operations in a row, each card with its Diagram preview and Owner: Commerce platform under it; under them Payments with Owner: Commerce platform › Sales, then Order and Customer dimmed, joined by the line of places with orders and * at Order and 1 at Customer, Customer now saying CLASS · SHARED; Models lists Customer under Shared -->
+
+### Choose which diagram a package opens
+
+*Sales*'s card shows its default diagram, *Sales*, with *Customer*, *Order* and *Payments*. On the
+overview, the card needs to show only *Order* and *Payments*. Give *Sales* a second UML structure
+diagram that shows only them, and make it the default.
+
+1. Choose the **+** at the start of the tab strip, then the **UML structure diagram** card and
+   **Continue**, as in [step 1](#1-make-a-uml-structure-diagram).
+2. In **Name**, type *Sales overview*. In **Package**, choose *Sales*. Choose **Create**.
+3. The new diagram opens in its own tab. Drag *Order*'s row from **Models** onto it, then
+   *Payments*'s row to the right of *Order*.
+4. Choose *Commerce platform* in the path bar to come back to the overview.
+
+*Sales*'s card still shows *Sales*. Making another diagram for a package leaves its default as it
+was.
+
+5. Select *Sales*'s card. In **Properties**, under **Parent package**, **Default diagram** says
+   *Sales*.
+6. Open **Default diagram**. It lists the two diagrams of *Sales*, *Sales* and *Sales overview*,
+   each with *Commerce platform › Sales*. Choose *Sales overview*.
+
+*Sales*'s card now shows *Sales overview* in small, with *Order* and *Payments*. The choice is one
+step you can undo. Nothing else changes. No diagram opens, and no tab closes. [Choose a package's
+default diagram](#choose-a-packages-default-diagram) has the details.
+
+The default is also the diagram that opens when you go into the package:
+
+7. With *Sales* still selected, choose **Open** on its card, or press ⌘↓ (Ctrl+↓).
+
+*Sales overview* opens at 100 %, what it shows centred, and the path bar says *Commerce platform ›
+Sales*. Zooming in on *Sales*'s card until it fills most of the view goes in too (see [Packages on
+a diagram](#packages-on-a-diagram-and-the-diagram-inside-each)).
+
+8. Select *Payments*'s card and choose **Open**.
+
+*Payments*'s diagram opens, with *Payment*, and the path bar ends in *Payments*. Archforge
+remembers the way you went in: from *Commerce platform*, through *Sales overview*, to *Payments*.
+
+### Delete a default diagram and come back
+
+A package's default diagram is the one its cards show and the one going in opens. So Archforge
+never deletes a default diagram alone. You choose the diagram that takes its place, in the same
+step.
+
+1. In the left rail, choose **Diagrams**. Right-click *Sales overview* and choose **Delete
+   diagram**.
+
+The dialog says that *Sales overview* is the default diagram of *Sales*, and that *Sales* and its
+model elements stay.
+
+2. Open **Replacement** and choose *Sales*.
+
+The dialog now says what will happen: *Sales becomes the default diagram of Sales. Sales overview
+will be deleted.*
+
+<!-- picture: workspace-guide-default-replacement light | Inside Payments, Delete diagram on Sales overview has opened its dialog over Diagrams: This is the default diagram of Sales, Replacement Sales chosen, and under it Sales becomes the default diagram of Sales. Sales overview will be deleted. -->
+
+3. Choose **Replace default and delete diagram**, the tick at the foot of the dialog.
+
+*Sales overview* is deleted, and its tab closes. *Sales* is the default of *Sales* again, so
+*Sales*'s card shows it. *Order* and *Payments* stay in the model, as deleting a diagram deletes
+none of the elements it shows. *Payments*'s diagram stays open, since it was the one shown. The
+replacement and the deletion are one step. The message at the bottom of the canvas offers
+**Undo**, which brings *Sales overview* back as the default. For a package with no other diagram,
+the dialog asks for the name of a new, empty one instead (see [Diagrams and
+Models](03-workspace.md#diagrams-and-models)).
+
+Now go back the way you came:
+
+4. Zoom out on *Payments*'s diagram, with a pinch, the scroll wheel with ⌘ (Ctrl), or the zoom
+   buttons, until the zoom reaches 10 %, the least.
+
+Zooming out to 10 % goes back the way you went in. That way leads through *Sales overview*, which
+is deleted, so Archforge passes over it to the diagram before it. *Commerce platform* opens again,
+and a note under the path bar says so: *Sales overview was deleted. Returned to Commerce platform.*
+
+<!-- picture: workspace-guide-default-missing dark | The overview Commerce platform after zooming out of Payments: under the path bar, Sales overview was deleted. Returned to Commerce platform.; Sales's card shows Sales again, and Diagrams lists five UML structure diagrams, Sales overview gone -->
+
+The way back is not part of the model. Archforge keeps it for each open tab while the project is
+open. It is never saved, and closing the tab or the project forgets it. With no way back, zooming
+out to 10 % goes up instead: it opens the default diagram of the package that holds the package
+you are in. The path bar, or ⌘↑ (Ctrl+↑), always opens a package's default diagram, whichever way
+you came. [Packages on a
+diagram](#packages-on-a-diagram-and-the-diagram-inside-each) has every case.
+
+### Take a card off a diagram or delete a package
+
+Taking a card off a diagram and deleting an element from the model are different, as on every
+diagram (see [The
+workspace](03-workspace.md#removing-from-a-diagram-versus-deleting-from-the-model)). On a diagram,
+Delete takes a card off, and **Delete from the model…** asks before it deletes anything.
+
+1. Select *Payments*'s card on the overview and press Delete.
+
+The card leaves this diagram only. *Payments* is still in **Models**, and *Sales*'s diagram still
+shows it.
+
+2. Press ⌘Z (Ctrl Z) to bring the card back.
+3. Right-click *Payments*'s card and choose **Delete from the model…**.
+
+Archforge asks first, and says what will happen:
+
+- *It disappears from 2 diagrams.* These are the diagrams *Commerce platform* and *Sales*.
+- *What it holds moves to Sales.* *Payment* goes up into *Sales*.
+- *1 diagram moves to Sales.* *Payments*'s own diagram becomes one more diagram of *Sales*.
+  *Sales*'s default stays *Sales*.
+
+**Remove from this diagram only** does what Delete did. **Cancel** changes nothing.
+
+4. Choose **Delete**.
+
+The message at the bottom of the canvas counts what happened: *Payments removed; what it held
+moved to Sales · 1 diagram moved to Sales*. **Models** lists *Payment* under *Sales*. A
+relationship that goes with the package, such as a dependency on it, is counted in the dialog and
+in the message too.
+
+When Archforge removes a package that sits in another, what it holds moves up to the package around
+it first, and then the package goes. That is Archforge's operation, not a rule of UML.
+[Move an element into a package](#move-an-element-into-a-package) says what happens when the
+package around it has no default diagram to take the diagrams.
+
+5. Choose **Undo** in the message, or press ⌘Z (Ctrl Z).
+
+*Payments* comes back with *Payment*, its diagram and its cards.
 
 ## Going further
 
