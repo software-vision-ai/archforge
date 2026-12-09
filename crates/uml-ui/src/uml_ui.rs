@@ -597,8 +597,8 @@ impl DiagramKind for UmlKind {
     }
 
     /// On a package's diagram, the path bar and a selected package's Open (AR-95).
-    fn after_draw(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
-        crate::uml_package_nav::after_draw(cx, ui, p, r, d)
+    fn after_draw(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, corner: Option<Rect>) -> f32 {
+        crate::uml_package_nav::after_draw(cx, ui, p, r, d, corner)
     }
 
     /// An n-ary association's leg starts at its diamond's outline (AR-128).
