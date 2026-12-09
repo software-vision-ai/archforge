@@ -2,6 +2,7 @@
 //! fresh shell with the screens parts the app registers, in the headless harness, drawn once
 //! settled and rendered to RGBA.
 
+mod structure_guide;
 mod uml_samples;
 mod versions;
 
@@ -483,6 +484,16 @@ screens! {
     /// The guide's root package applying Persistence and Order carrying «Entity» with table set to
     /// orders: Commerce showing the stereotype values, Order selected, its Stereotypes section open.
     "workspace-guide-stereotype" => GuideStereotype,
+    /// The user manual's UML structure walkthrough (409-B), the shop Commerce platform as its first
+    /// section leaves it: the root's diagram, a mixed overview of the packages Sales, Shared and
+    /// Operations in a row, each card's Diagram preview and its owning path under it, and Order,
+    /// Customer and the package Payments from their branches under them; Models open on the three
+    /// packages, Properties folded away.
+    "workspace-guide-structure-overview" => GuideStructureOverview,
+    /// The same overview just before Customer moves to Shared (409-B): its card let go wholly inside
+    /// Shared's preview, which gives way to Shared's name, Customer still Sales's, selected, its
+    /// Owner menu open in Properties.
+    "workspace-guide-structure-owner" => GuideStructureOwner,
     /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
     ///.
     "workspace-close-ask" => WorkspaceCloseAsk,
@@ -1185,6 +1196,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     }
     if versions::SCREENS.contains(&screen) {
         versions::sample(&mut shell, screen)?;
+    }
+    if structure_guide::SCREENS.contains(&screen) {
+        structure_guide::sample(&mut shell, screen)?;
     }
     if screen == Screen::WorkspaceClassDiagramRead {
         testing::adopt_project(&mut shell);
