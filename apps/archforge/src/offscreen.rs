@@ -503,6 +503,16 @@ screens! {
     /// Sales overview, the way in, was deleted and naming Commerce platform; Sales's card shows
     /// Sales again.
     "workspace-guide-default-missing" => GuideDefaultMissing,
+    /// The overview with Order's dependency Pricing lookup on the package Shared, drawn with the
+    /// Relationship tool and selected, Properties naming its client and supplier by kind and path
+    /// (409-D); a dependency from Payments let go on empty canvas under it has opened the chooser,
+    /// Create supplier, In Commerce platform, Class or Package.
+    "workspace-guide-dependency-supplier" => GuideDependencySupplier,
+    /// Pricing lookup moved by its end from Order onto Sales, so Sales depends on Shared, under
+    /// review to become a public package import from its Properties' Change kind (409-D): what the
+    /// import does, its name removed, and the overview's line kept with its layout, its label
+    /// removed.
+    "workspace-guide-conversion-review" => GuideConversionReview,
     /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
     ///.
     "workspace-close-ask" => WorkspaceCloseAsk,
