@@ -23,7 +23,8 @@ This chapter has five parts. You need only the first to make a useful model:
   packages on a UML structure diagram, the diagram inside each, and moving elements between them.
 - **[Walk through a shop in packages](#walk-through-a-shop-in-packages)**: a second shop, built in
   packages, on one diagram that shows packages and classes from all of them. It then changes which
-  diagram a package opens, deletes that diagram, and deletes a package from the model.
+  diagram a package opens, deletes that diagram, and deletes a package from the model. Then it
+  draws a dependency between a class and a package and turns it into a package import.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -802,8 +803,9 @@ what the packages hold lists its findings under **Problems**. Looking at such a 
 A shop's code grows into areas: selling, what every area shares, and getting orders to customers.
 This part builds a shop like that in packages, one for each area, and shows its classes and
 packages together on one UML structure diagram. Later sections change which diagram a package
-opens, delete that diagram, and delete a package from the model. It is one walkthrough: each
-section starts where the one before ends. [Organise the model in
+opens, delete that diagram, and delete a package from the model. Then they draw a dependency
+across branches and turn it into a package import. It is one walkthrough: each section starts
+where the one before ends. [Organise the model in
 packages](#organise-the-model-in-packages) has the details of each feature it uses.
 
 ### Start from a new project
@@ -1037,6 +1039,132 @@ package around it has no default diagram to take the diagrams.
 5. Choose **Undo** in the message, or press ⌘Z (Ctrl Z).
 
 *Payments* comes back with *Payment*, its diagram and its cards.
+
+### Draw a dependency between branches
+
+An order's total is an amount of *Money*, which *Shared* holds. So *Order* needs *Shared*: when
+*Shared* changes, *Order* may have to change too. UML calls this a *dependency*. *Order* is its
+client, the element that depends, and *Shared* is its supplier, the element it depends on. A
+dependency can join a class and a package, either way round, wherever each of them lives.
+
+1. On the overview, open the chevron beside the **Relationship** tool and choose **Dependency**.
+2. Press on *Order*'s card, drag onto *Shared*'s card, and let go.
+
+A dashed line with an open arrow at *Shared* joins the two cards. The line is selected, and
+**Properties** shows the dependency. **Client** says *Class · Order*, with its path *Commerce
+platform › Sales › Order* under it. **Supplier** says *Package · Shared*, with *Commerce platform ›
+Shared*. *Order* is in *Sales*, *Shared* is in the root package, and the diagram is the root's. The
+line is one step you can undo.
+
+3. In **Name**, type *Pricing lookup* and press Enter.
+
+The name shows at the middle of the line. Now draw the same dependency again.
+
+4. Choose the **Relationship** tool, which still draws a dependency. Drag from *Order*'s card onto
+   *Shared*'s card once more.
+
+Archforge makes no second dependency. The line of *Pricing lookup* is selected again, and nothing
+changes, so there is nothing to undo. Archforge joins two elements by one dependency in each
+direction. That is Archforge's rule, not UML's. On a diagram that shows both elements but not the
+line, drawing the dependency again adds its line alone. **Undo** takes back that line and keeps the
+dependency. A project made with an earlier version may hold several dependencies between the same
+two elements. Drawing one again then opens the list **Choose existing dependency**. Each row says
+what choosing it does, **Select** or **Add to diagram**. [Step
+4](#4-connect-customer-and-order-an-association) has the details.
+
+Delete does not do the same to a dependency's line as to a card. Delete on a card takes only the
+card off the diagram. Delete on a selected dependency's line deletes the dependency itself, from the
+model and from every diagram that shows it. Archforge does not ask first. The message at the
+canvas's foot says *Dependency removed* and offers **Undo**. To keep a dependency but not its line
+on one diagram, take a card at one end of the line off that diagram instead. The card's lines leave
+the diagram with it, and their relationships stay in the model. [The
+workspace](03-workspace.md#removing-from-a-diagram-versus-deleting-from-the-model) explains the
+difference.
+
+### Make a dependency's supplier where you let go
+
+*Payments* will need a payment provider, which the shop does not model yet. Let a dependency go on
+empty canvas, and Archforge asks what its new supplier is.
+
+1. Choose the **Relationship** tool. Press on *Payments*'s card, drag down onto the empty canvas
+   under it, and let go.
+
+A small menu opens where you let go: **Create supplier**. It says where the new supplier goes,
+**In Commerce platform**. That is the package of this diagram, not *Sales*, which holds *Payments*.
+Then it offers **Class** and **Package**. Nothing is made yet, and Escape closes the menu.
+
+<!-- picture: workspace-guide-dependency-supplier light | The overview with Order's dependency Pricing lookup on Shared selected, its dashed line and name between Order's card and Shared's; Properties shows its Name, its Client Class · Order with Commerce platform › Sales › Order and its Supplier Package · Shared with Commerce platform › Shared; under Payments, the menu Create supplier, In Commerce platform, with Class and Package -->
+
+2. Choose **Class**.
+
+*Class 1* appears where you let go, in *Commerce platform*, with a dependency from *Payments* to it.
+The class is selected and its name is ready to type. **Package** would make *Package 1* instead,
+with a UML structure diagram of its own. Either way, the new element, its card and the dependency
+are one step.
+
+3. Press Escape, which keeps the name *Class 1*. Then press ⌘Z (Ctrl Z).
+
+One Undo takes back the class, its card and the dependency together. The shop does not need them.
+
+### Turn a dependency into an import
+
+*Order* is not the only element of *Sales* that uses *Shared*. *Payment*, in *Payments* inside
+*Sales*, has an amount of *Money* too, and *places* joins *Order* to *Customer*, which *Shared*
+holds. So *Sales* as a whole depends on *Shared*. Move the dependency's end instead of drawing
+another dependency.
+
+1. Click the line of *Pricing lookup* to select it. Drag the round handle at the line's end on
+   *Order* onto *Sales*'s card.
+
+The line now runs from *Sales* to *Shared*, and **Client** says *Package · Sales*. It is the same
+dependency with the same name, moved in one step you can undo. Its line follows on every diagram
+that shows both ends. [Moving a line's end](#moving-a-lines-end) says where each kind of end can
+go.
+
+A dependency only says that *Sales* uses *Shared*. A *package import* says more: the members of
+*Shared* become available in *Sales*. Archforge can change a relationship into another kind, and
+shows you what the change does before it makes it.
+
+2. With *Pricing lookup* selected, choose **Change kind** in **Properties**.
+
+The review **Change relationship kind** opens over the window. Nothing has changed yet.
+
+3. Open **New kind** and choose **Package import**.
+4. Open **Visibility** and choose **Public**. Archforge never chooses the visibility for you.
+
+Read the review from the top:
+
+- The two ends keep their direction, under the names an import gives them. *Sales* is the
+  **Importing package**, and *Shared* is the **Imported package**.
+- **Changes** says what the import does: *The members of Shared become available in Sales.*
+- **Fields removed** lists what an import has no place for, with each value: the dependency's
+  name, *Pricing lookup*, and its own visibility, *Public*. The import's visibility is the one you
+  chose.
+- **Diagram appearances** is the layout check. It names each diagram that shows the line and says
+  what happens to the line there. Here it names one diagram, the overview, *Commerce platform* in
+  the package *Commerce platform*. The line is kept with its layout, the diagram holds one line
+  before and after, and the label *Pricing lookup* is removed, as an import has no name to show.
+
+Beside the buttons at the review's foot, the review says *No changes have been made.*
+
+<!-- picture: workspace-guide-conversion-review dark | The review of Pricing lookup, now from Sales to Shared, over the window: Change relationship kind, Dependency → Package import, the New kind Package import, the Importing package Sales and the Imported package Shared with their paths, the Visibility Public, under Changes that the members of Shared become available in Sales, under Fields removed Name: Pricing lookup and Visibility: Public, under Diagram appearances · 1 diagram Commerce platform with its line kept with its layout, one line before and after and the label Pricing lookup removed, and beside Cancel and Apply that no changes have been made -->
+
+5. Choose **Apply conversion**, the tick at the review's foot.
+
+The review closes. A package import from *Sales* to *Shared* takes the dependency's place, on the
+same line of the overview, now labelled `«import»`, and it is selected. **Properties** shows its
+**Importing package**, its **Imported package** and its **Visibility**, *Public*. [Choose a
+package's default diagram](#choose-a-packages-default-diagram) describes the rest of a package
+import's Properties. The message at the canvas's foot says *Changed Pricing lookup: Dependency →
+Package import.* and offers **Undo**.
+
+6. Choose **Undo** in the message, or press ⌘Z (Ctrl Z).
+
+*Pricing lookup* comes back as it was: a dependency from *Sales* to *Shared*, with its name on its
+line. One Undo takes back the whole change, and Redo makes it again. Before you apply, **Cancel
+conversion**, the cross beside the tick, or Escape closes the review and changes nothing. [Moving a
+line's end](#moving-a-lines-end) describes the review in full, including a change to a kind that
+the two packages already have a relationship of.
 
 ## Going further
 
