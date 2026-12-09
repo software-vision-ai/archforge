@@ -1307,6 +1307,261 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 Ask it in your own words, for example: *"Add a table Invoice to the Shop schema with an id
 primary key and a foreign key to Order."* The table appears on screen as the agent adds it.
 
+## A walkthrough: the Commerce platform
+
+This walkthrough builds a small shop's UML model through agent access, one tool call at a time, in
+the order an agent makes them: the packages *Sales*, *Shared* and *Operations* under the root
+package *Commerce platform*, a class or two in each, the lines between them, and what *Sales* holds
+once its imports are taken in. Each step names the tool and the parameters it is given, and shows
+what Archforge answers. An id is written as the name of what it names in angle brackets, such as
+`<Sales>`. Each parameter is described in the entry of [What the agent can do](#what-the-agent-can-do)
+that the step names, and `describe_command` gives one command's parameters.
+
+Start with a new project named *Commerce platform* and an agent connected to it (see [Connecting an
+agent](#connecting-an-agent)). A command's tool is named after the command's id, with each dot and
+hyphen made an underscore: the tool `uml_package_import_add` runs `uml.package-import.add`. With
+`--compact`, call `execute_command` with the command's id instead.
+
+### 1. Read the revision
+
+`inspect_document` answers what is open, with the `history` and the `revision` of the model. A
+command that takes `expected_revision` needs those two as `{"history": h, "revision": r}`. Read them
+just before such a call: every change moves the revision on.
+
+### 2. Make the packages and their diagrams
+
+1. `uml_model_root`, with no parameters, answers the root package's id:
+   `{"result": {"id": "<Commerce platform>"}, "undo": "Make the root package"}`. The root package
+   is named after the project, and is made only when there is none.
+2. `uml_package_add` with `name` Sales and `parent` `<Commerce platform>` answers the new
+   package's id. Add Shared and Operations the same way.
+3. `diagram_add` with `kind` `uml.structure`, `element` `<Commerce platform>` and `name` Commerce
+   platform makes the root package's diagram. Make one for each package the same way. A package's
+   first UML structure diagram is its default from the same undo step on: `uml_package_default_get`
+   with `package` `<Sales>` answers `"state": "bound"` with the ids of the binding and of Sales's
+   diagram. See **A package's default diagram**.
+
+### 3. Add classes and attributes
+
+`uml_class_add` with `package` and `name` adds Order and Customer to Sales, Money and
+CurrencyConverter to Shared, and Shipment and Warehouse to Operations. `uml_attribute_add` gives
+Money the attribute `amount` of `type` Real, and Order `total` of `type` `<Money>`.
+
+### 4. Show several packages and their classes on one diagram
+
+`diagram_place` with `diagram` `<Commerce platform diagram>`, and `element` `<Sales>`, `<Shared>`,
+`<Order>` and `<Money>` in turn, each with its `x` and `y`, answers each new node's id. The root
+diagram now shows two packages and a class of each; every element stays in its own package. See
+**Packages on a UML structure diagram**.
+
+### 5. Add dependencies, and read the outcome
+
+1. `uml_dependency_add` with `client` `<Order>`, `supplier` `<Money>`, `diagram` `<Commerce
+   platform diagram>`, `source` `<Order's node>` and `target` `<Money's node>` adds the dependency
+   and its line as one undo step:
+
+   ```json
+   {"result": {"candidates": [], "id": "<Order → Money>", "outcome": "created"}, "undo": "Add dependency"}
+   ```
+
+2. The same `client` and `supplier` again, now with `name` *pays in*, add nothing. The dependency
+   there is comes back selected, as the only candidate, with no undo step and its name unchanged:
+
+   ```json
+   {"result": {"candidates": [{"client": "<Order>", "detail": {}, "id": "<Order → Money>", "name": "", "supplier": "<Money>"}], "id": "<Order → Money>", "outcome": "selected"}, "undo": "Add dependency"}
+   ```
+
+   `undo` names the step that Undo would take back, here still the first call's.
+3. Place Order and Money on Sales's diagram too, and call again with that `diagram` and their two
+   nodes. That diagram shows both classes but not the dependency, so only its line is added:
+   `"outcome": "appearanceAdded"`, the candidate with `"shown": false`.
+4. `client` `<Sales>`, `supplier` `<Shared>` and `name` *Pricing lookup*, with the root diagram and
+   the two packages' nodes, add a dependency between two packages: `"outcome": "created"`.
+
+A fourth outcome, `"choiceRequired"` with `id` null, comes only when several dependencies join the
+two already, as a project from an earlier version may hold. Call again with the chosen candidate's
+id as `existing`. See **Dependencies**.
+
+### 6. Add a new supplier in one batch
+
+In the window, a dependency let go on empty canvas makes its supplier there. An agent sends the
+same as one `batch`, as the entry **Dependencies** describes. Here Shipment, shown on Operations's
+diagram by the node `<Shipment's node>`, comes to depend on a new package, Carriers:
+
+```json
+{"label": "Add dependency", "steps": [
+  {"command": "uml.package.add", "params": {"name": "Carriers", "parent": "<Operations>"}},
+  {"command": "diagram.place", "params": {"diagram": "<Operations diagram>", "element": "$0.id", "x": 400, "y": 40, "width": 240, "height": 148}},
+  {"command": "diagram.add", "params": {"kind": "uml.structure", "element": "$0.id", "name": "Carriers"}},
+  {"command": "uml.dependency.add", "params": {"client": "<Shipment>", "supplier": "$0.id", "diagram": "<Operations diagram>", "source": "<Shipment's node>", "target": "$1.id"}}
+]}
+```
+
+The answer gives each step's result in order under `results`, the last
+`{"candidates": [], "id": "<Shipment → Carriers>", "outcome": "created"}`, and the one undo step,
+`"undo": "Add dependency"`. One `undo` takes all four steps back. When a step is refused, every
+step before it is rolled back too, and the error names the step:
+`the batch was rolled back: step 1: uml.dependency.add failed: target: the node does not show the relationship's second end`.
+
+### 7. Import a package, then change the import
+
+1. Read the revision, then call `uml_package_import_add` with `importing_package` `<Operations>`,
+   `imported_package` `<Sales>`, `visibility` private and `expected_revision`. Operations now has
+   access to Sales: Order and Customer are available in Operations, which passes them on to no
+   package.
+
+   ```json
+   {"result": {"candidates": [], "id": "<Operations → Sales>", "imported_package": "<Sales>", "importing_package": "<Operations>", "outcome": "created", "visibility": "private"}, "undo": "Add package import"}
+   ```
+
+2. The same call with `visibility` public, at the revision read again, answers
+   `"outcome": "selected"` with `"visibility": "private"`: the existing import is reused and keeps
+   its visibility.
+3. `uml_package_import_set` with `relationship` `<Operations → Sales>`, `visibility` public and the
+   revision read again changes it in place: the answer gives the import with
+   `"visibility": "public"`. See **Package imports**.
+
+### 8. Merge a package
+
+1. `uml_package_merge_add` with `receiving_package` `<Operations>`, `merged_package` `<Shared>` and
+   `expected_revision` stores the merge and answers what UML's merge rules found:
+
+   ```json
+   {"result": {"candidates": [], "findings": [], "id": "<Operations merges Shared>", "merged_package": "<Shared>", "outcome": "created", "receiving_package": "<Operations>", "status": "noViolations", "total": 0}, "undo": "Add package merge"}
+   ```
+
+2. Shared merging Operations would close a cycle of merges, so that call is refused, naming the
+   cycle:
+   `merged_package: merge.general.C1: the merge would close a cycle of merges, Commerce platform::Shared → Commerce platform::Operations → Commerce platform::Shared; a package never merges itself, directly or through others`.
+3. `uml_package_merge_set` with `relationship` `<Operations merges Shared>` and
+   `receiving_package` `<Commerce platform>` is refused as well, because the root package holds
+   Shared:
+   `receiving_package: merge.general.C3: the receiving package holds the merged package (Commerce platform → Commerce platform::Shared); a package cannot merge a package it holds`.
+   Turning the same merge round with `uml_package_merge_set`, so that Shared merges Operations,
+   would be allowed: it is then the only merge between the two, and closes no cycle.
+
+`uml_package_merge_findings` with the merge's id lists its findings a page at a time. See
+**Package merges**.
+
+### 9. Change a dependency into an import: preview, then apply
+
+1. `uml_relationship_convert_preview` with `relationship` `<Pricing lookup>`, `target_kind`
+   package_import and `visibility` public changes nothing. It answers what the conversion would
+   do: `ends`, Sales's role `client` becoming `importing_package` and Shared's `supplier` becoming
+   `imported_package`; `final`, `{"owner": "<Sales>", "visibility": "public"}`; `removed`, the
+   dependency's `name` and its own `visibility`; `losses`, empty; `appearances`, the root
+   diagram's line, kept, with its name label under `removed_labels`; `validation`,
+   `noViolations`; and the `token`, such as
+   `{"digest": "2bcfc44cd6b20ec4", "history": 1, "preview": 1, "revision": 32}`.
+2. `uml_relationship_convert_apply` with the same `relationship`, `target_kind` and `visibility`,
+   and that `token`, applies it as one undo step, and the new import is selected:
+
+   ```json
+   {"result": {"id": "<Sales → Shared>", "kind": "package_import", "mapping": {"new": "<Sales → Shared>", "old": "<Pricing lookup>"}, "validation": {"findings": [], "status": "noViolations", "total": 0}}, "undo": "Apply relationship conversion"}
+   ```
+
+   Undo gives the dependency back, by its id.
+3. The same token sent again is refused, naming what it did, and nothing is applied twice:
+   `token: this token was applied already, <Pricing lookup> becoming <Sales → Shared>; a token is applied once, so nothing was changed; preview again to convert once more`.
+
+When the model changes what the preview says before the apply, as renaming the dependency does, the
+apply is refused:
+`token: the preview this token was read with is not what converting the relationship does now: the model changed what it says, or the token is another session's; preview it again and review that`.
+Preview again, check the answer, and apply with the new token. See **Converting a relationship,
+previewed** and **Converting a relationship, applied**.
+
+### 10. Read what Sales holds once its imports are taken in
+
+1. `uml_package_effective_request` with `package` `<Sales>` answers at once with
+   `"state": "pending"` and the request's number, such as `"request": 1`.
+2. `uml_package_effective_status` with `request` 1, asked again while it reads pending, then
+   answers `"state": "ready"`, with `"path": "Commerce platform::Sales"`,
+   `"status": "noViolations"`, the `counts`, among them `"members": 2`, and `pages`, the cursors
+   of the first pages.
+3. `uml_package_effective_members` with `request` 1 and `pages.members` as `cursor` gives both
+   members: Order's `total`, with `"origins": ["local"]`, and Money's `amount`, with
+   `"origins": ["imported"]` and `"path": "Commerce platform::Shared::Money"`. Each has its own
+   `pages.sources`.
+4. `uml_package_effective_sources` with `request` 1 and `amount`'s `pages.sources` as `cursor`
+   gives the one route that brings it: `"path": "Commerce platform::Shared::Money::amount"`,
+   `"package": "<Shared>"` and `"route": ["<Sales → Shared>"]`, the import of step 9.
+
+These calls only read. After any change to the model, a page is refused, its message starting
+`expiredResult:`; ask again with `uml_package_effective_request`. See **A package's effective
+contents**.
+
+### 11. Remove what is no longer needed
+
+`element_remove` with `ids` `["<Operations → Sales>"]` removes the import alone, and both packages
+stay:
+
+```json
+{"result": {"bindings": 0, "moved_diagrams": 0, "moved_elements": 0, "relationships": 1, "removed": 1}, "undo": "Remove"}
+```
+
+`element_remove` of `<Shared>` moves Money, CurrencyConverter and Shared's diagram up to Commerce
+platform, then removes Shared. Its default diagram's binding, its card on the root diagram and the
+two relationships at it go with it: Sales's import of Shared, with its line, and Operations's merge
+of Shared. The dependency of Order on Money stays, since both its ends stay:
+
+```json
+{"result": {"bindings": 1, "moved_diagrams": 1, "moved_elements": 2, "relationships": 2, "removed": 6}, "undo": "Remove"}
+```
+
+The root package is never removed: `ids: the model's root package holds the whole model and stays`.
+See **What a removal answers**.
+
+## When a call is refused
+
+A refused call changes nothing and adds no undo step. A command's error starts with the command
+and the parameter it is about, such as
+`uml.package-import.add failed: imported_package: a package cannot import itself`. A value that
+the parameter check refuses before the command runs gives the error alone, as in
+`the parameter "visibility" must be one of public, private`. The effective-contents calls start
+theirs with the parameter, as in `request: expiredResult: …`.
+
+Inside, Archforge gives most refusals a typed reason, so that the window can say it in your
+language. The table names them as the code does, such as `StaleRevision`. An agent does not
+receive that name. It reads the sentence, and a word in two places: the `reason` of a failed
+effective-contents request, and the start of a message such as `expiredResult: …`. Archforge's
+design sorts what can go wrong into the kinds below; two of them are answers, not refusals. The
+table gives the reasons of each kind and what to do.
+
+| Kind | `Reason` names | Example | What to do |
+|---|---|---|---|
+| `invalidEndpoint` | `WrongEnd`; `UmlOwn` for UML's own library and metaclasses. An id of nothing, or of an element outside the model, has no typed reason. | `imported_package: <Order> is a class; a package import here joins packages only` | Give an end the relationship joins: a package for an import or a merge, a package or a classifier for a dependency. |
+| `selfRelationship` | `DependsOnItself` for a dependency; `Itself` for an import, a merge or a conversion. | `supplier: a class cannot depend on itself` | Choose another end. |
+| `duplicateChoiceRequired` | None: the answer's `outcome` is `choiceRequired`, with `id` null. `StaleChoice` for an `existing` or a `survivor` that does not join the two ends; `SurvivorNeeded` for a conversion with several candidates and none chosen; `ConnectionExists` for a change onto the two ends of another relationship of the kind. | `existing: <Order> is no dependency from Order to Money; those that do now: <Order → Money>` | Send one of the ids named as `existing` or `survivor`. For `ConnectionExists`, select the relationship named instead: the two are never merged. |
+| `invalidVisibility` | None for a visibility other than public or private, which the parameter check refuses; `VisibilityNeeded` for a conversion to an import without one. | `visibility: a package import is public or private; give its visibility, which is never assumed` | Send `public` or `private`. |
+| `mergeViolation` | `MergeViolation`, for `merge.general.C1` (a cycle of merges), `C2` (a package merging one that holds it) or `C3` (a package merging one it holds); the message starts with the rule and names the packages by their paths. | `merged_package: merge.general.C3: the receiving package holds the merged package (…)` | Choose packages that neither hold each other nor close a cycle of merges. The other merge rules never refuse: they come back as findings. |
+| `unresolvedChecks` | None: not a refusal. The merge is stored, with `status` `notFullyVerified` and findings whose `status` is `unresolved`. | `"status": "notFullyVerified"` | Read the findings: they name the rules that could not be checked, such as one that would read a constraint's text. |
+| `invalidBinding` | `InvalidBinding`, `NoDiagramYet`, `NotOwnDiagram`, `DefaultDiagramOf`, `ParentDefaultUnsound`; for a default diagram's replacement, `OneReplacement`, `ReplacementIsRemoved`, `ReplacementNotNeeded`, `NotReplacement`. | `package: the package Sales has no UML structure diagram yet, so none opens; make one for it with diagram.add first` | Make a diagram with `diagram_add` or choose one with `uml_package_default_set`, as **A package's default diagram** says. |
+| `stalePreview` | `ReviewRequired`, `PreviewSpent`, `PreviewUnverifiable`, `PreviewTokenMissing`. | `token: this token was applied already, … becoming …` | Preview again and apply with the new token. After `PreviewSpent`, the conversion was applied already: its message names the old and the new id. |
+| `unsupportedReferenceMapping` | `UnsupportedReferenceMapping`, refusing a conversion: another element refers to the relationship through a field the new kind cannot fill. | | Change the reference named first; it is never dropped. |
+| `duplicateAppearanceIntegrity` | `DuplicateAppearanceIntegrity`, refusing a conversion: a diagram shows the relationship as more than one line. | | Remove the extra lines named first. |
+| `invalidLabelSlot` | `InvalidLabelSlot`, refusing a conversion: a line has a label that neither kind has. | | Remove the label named first. |
+| `resourceLimit` | `ResourceLimit`, refusing a merge, a change of a merge, a package move or a conversion; `resourceLimit` as a failed request's `reason`. | | Make the change smaller: the same change reaches the same limit again. |
+| `deadlineExceeded` | `DeadlineExceeded`, as a failed request's `reason`. | | Ask again; it may finish. |
+| `cancelled` | `Cancelled`, as a failed request's `reason`. | | Ask again when you need the result. |
+| `invalidStoredModel` | `InvalidStoredModel`, as a failed request's `reason`. | | Remove a merge of each cycle, and each merge between packages that hold each other, as `inspect_document` lists them under `invalid_stored_model`. |
+| `unresolvedNamespaceResolution` | `UnresolvedNamespaceResolution`, as a failed request's `reason`: a cycle of imports has no one stable answer. | | Change the imports of the cycle so that it settles on one. |
+| `expiredResult` | `ExpiredResult`; the message starts `expiredResult:`. | `request: expiredResult: request 3 was resolved for another revision or version than the project shows now; …` | Ask for a new request, or for the first page again. |
+
+Some refusals belong to none of these kinds:
+
+- `StaleRevision`: `expected_revision` left out, null or not the model's revision, as in
+  `expected_revision: the model is at revision 28 of history 1, not revision 1 of history 1; read the project again and retry`.
+  Read the project with `inspect_document`, check that what the call was planned for still holds,
+  then retry with the revision it gives.
+- `NameTaken`: a name its owner holds already, whatever the case, as in
+  `name: there is a package named Sales already`.
+- `ShownAlready`: the diagram shows the element already, as in
+  `element: the diagram shows this element already`.
+- `NotAtEnd`: a `source` or `target` node that does not show that end, as in
+  `source: the node does not show the relationship's first end`.
+- `SameKind`, `InapplicableStereotype` and `ConflictingStereotype`, which a conversion gives, as
+  **Converting a relationship, previewed** describes.
+
 ## The Generate handoff
 
 To have an agent generate something from the model, such as SQL DDL for a schema:
