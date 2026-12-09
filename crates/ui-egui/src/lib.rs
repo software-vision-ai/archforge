@@ -972,9 +972,10 @@ pub struct Shell {
     pub versions: versions::State,
     /// The centre's own state: the open tabs, the view, the tool and the toggles.
     pub canvas: canvas::State,
-    /// Where the scene of Effective contents last drawn shows its cards, kept until another scene
-    /// or another width of the canvas wraps them again ([`effective_view::flowed`]).
-    pub(crate) flowed: Option<effective_view::Flowed>,
+    /// The scene of Effective contents last drawn, its cards where the canvas shows them, its lines
+    /// and their routes, kept until another scene, width of the canvas or language reads it again
+    /// ([`effective_view::flowed`]).
+    pub(crate) flowed: Option<std::sync::Arc<effective_view::Flowed>>,
     /// The right panels' own state: the open menu, the body's scroll and the last refusal.
     pub panels: panels::State,
     /// Each notation's own state: its editors, menus, drawings and tools, one per notation of
