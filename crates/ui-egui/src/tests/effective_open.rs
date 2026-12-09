@@ -18,11 +18,11 @@ use super::*;
 struct Stale;
 
 impl Arranged for Stale {
-    fn cards(&self) -> Vec<ResultCard<'_>> {
+    fn cards(&self) -> Vec<ResultCard> {
         Vec::new()
     }
 
-    fn lines(&self) -> Vec<ResultLine<'_>> {
+    fn lines(&self) -> Vec<ResultLine> {
         Vec::new()
     }
 
@@ -109,16 +109,16 @@ impl Placed {
 }
 
 impl Arranged for Placed {
-    fn cards(&self) -> Vec<ResultCard<'_>> {
+    fn cards(&self) -> Vec<ResultCard> {
         let class = archforge_mof::ClassId::new(0, 0);
         self.places
             .iter()
             .enumerate()
-            .map(|(i, &place)| ResultCard { key: Key::new(Arc::new(i)), class, card: &self.card, place, origin: None })
+            .map(|(i, &place)| ResultCard { key: Key::new(Arc::new(i)), class, card: self.card.clone(), place, origin: None })
             .collect()
     }
 
-    fn lines(&self) -> Vec<ResultLine<'_>> {
+    fn lines(&self) -> Vec<ResultLine> {
         Vec::new()
     }
 

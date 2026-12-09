@@ -1666,7 +1666,7 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
 
 /// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
 /// the canvas (AR-893).
-fn cards_shown<'a>(h: &Harness<'static, Shell>, scene: &'a Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard<'a>> {
+fn cards_shown(h: &Harness<'static, Shell>, scene: &Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard> {
     archforge_ui_egui::testing::effective_cards(scene, rect_of(h, "workspace.canvas"))
 }
 
@@ -2264,11 +2264,11 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
     let said: Vec<String> = stops_said(h).into_iter().map(|(name, ..)| name).collect();
     let (scene_now, _) = scene(h);
     let (cards, lines) = (scene_now.cards(), scene_now.lines());
-    let card = |c: &archforge_shell_api::effective::ResultCard<'_>| {
+    let card = |c: &archforge_shell_api::effective::ResultCard| {
         let name = said.iter().find(|s| s.split(" · ").nth(1) == Some(c.card.name.as_str()));
         (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
     };
-    let line = |l: &archforge_shell_api::effective::ResultLine<'_>| {
+    let line = |l: &archforge_shell_api::effective::ResultLine| {
         let (kind, origin) = (l.kind.as_deref().unwrap_or_default(), l.origin.as_deref().unwrap_or_default());
         (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
     };
@@ -5288,6 +5288,48 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
         assert!(offer.top() > below, "{theme:?}: the Leave offer under the band: {offer:?} {below}");
         let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
         assert!(cards.iter().all(|c| c.top() > offer.bottom()), "{theme:?}: the scene under the offer: {cards:?} {offer:?}");
+    }
+}
+
+/// AR-908, in light and dark (FigCraft E7): in a window of 1024 × 768 with Models and Properties
+/// both open, the canvas at its least width, Shared's tab opened from Sales's result shows Return to
+/// Effective contents, the toggle and the path bar apart, all three in the canvas, no two of their
+/// rectangles meeting: the path, with no room for it beside the other two, goes under them, and the
+/// sentence that Sales remains open under it. A press on each control takes it: Return shows
+/// Sales's result again, and the toggle on Shared's tab shows Shared's own Effective contents.
+#[test]
+fn at_the_canvas_least_width_return_the_toggle_and_the_path_stand_apart() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, sales_d, shared_d, order) = shared_placed(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        sized(&mut h, egui::vec2(1024.0, 768.0), false);
+        inspecting(&mut h);
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert!(canvas.width() <= 330.0, "{theme:?}: the canvas at its least width: {canvas:?}");
+        // Order picked by its header, which shows at 100 % where its middle may lie under the
+        // toolbar.
+        let head = card_on_screen(&h, "Order");
+        click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
+        open_source(&mut h, order);
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(shared_d), "{theme:?}: Shared's diagram");
+        let (back, on, path, said) = (rect_of(&h, RETURN), rect_of(&h, TOGGLE), rect_of(&h, "workspace.canvas.path"), rect_of(&h, RETAINED));
+        for (a, b) in [(back, on), (back, path), (on, path)] {
+            assert!(!a.intersects(b), "{theme:?}: Return, the toggle and the path apart: {back:?} {on:?} {path:?}");
+        }
+        assert!([back, on, path].iter().all(|c| canvas.contains_rect(*c)), "{theme:?}: all in the canvas: {back:?} {on:?} {path:?} {canvas:?}");
+        assert!(path.top() > back.bottom().max(on.bottom()), "{theme:?}: the path under Return and the toggle: {path:?}");
+        assert!(said.top() > path.bottom(), "{theme:?}: the sentence under the path: {said:?} {path:?}");
+        click(&mut h, back.center());
+        h.run();
+        assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?}: Return pressed, back on the result");
+        let at = rect_of(&h, &format!("workspace.tabs.{shared_d}")).center();
+        click(&mut h, at);
+        h.run();
+        assert_eq!((h.state().canvas.active, rect_of(&h, TOGGLE)), (Some(shared_d), on), "{theme:?}: the toggle where it was");
+        click(&mut h, on.center());
+        h.run();
+        assert!(effective(&h, shared_d), "{theme:?}: the toggle pressed, Shared's Effective contents");
     }
 }
 

@@ -1572,10 +1572,10 @@ fn package_navigation_is_umls_kinds_and_ers_does_none() {
         assert_eq!(view(shell), (uml_package_nav::LANDING, egui::Vec2::ZERO, false), "{theme:?}: UML lands the entry");
         let mut room = (0.0, 0.0);
         let er = archforge_ui_egui::testing::recorded_alone(shell, |shell, ui| {
-            room.0 = archforge_ui_egui::testing::cx(shell, |cx| er_kind::ErKind.after_draw(cx, ui, p, CANVAS, d))
+            room.0 = archforge_ui_egui::testing::cx(shell, |cx| er_kind::ErKind.after_draw(cx, ui, p, CANVAS, d, None))
         });
         let uml = archforge_ui_egui::testing::recorded_alone(shell, |shell, ui| {
-            room.1 = archforge_ui_egui::testing::cx(shell, |cx| uml_ui::UmlKind.after_draw(cx, ui, p, CANVAS, d))
+            room.1 = archforge_ui_egui::testing::cx(shell, |cx| uml_ui::UmlKind.after_draw(cx, ui, p, CANVAS, d, None))
         });
         assert!(er.is_empty() && room.0 == 0.0, "{theme:?}: the default draws nothing: {er:?}");
         assert!(uml.iter().any(|i| i == "workspace.canvas.path") && room.1 > 0.0, "{theme:?}: UML's path bar: {uml:?} {room:?}");

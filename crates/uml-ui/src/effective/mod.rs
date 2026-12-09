@@ -22,7 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use archforge_diagram::figure::Row;
-use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid};
+use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::effective::{
     Arranged, Bounded, Checks, Contribution, Drawing, EffectiveContents, Failed, Inspection, Key, Reading, ResultCard, ResultLine, Source, Sources,
@@ -39,6 +39,7 @@ use archforge_uml::effective::scene::Scene;
 use archforge_uml::effective::{
     EffectiveResult, Inspected, LocalKey, Origins, Path, Record, ResolveError, ResultContext, RouteKind, SourceRef, Status,
 };
+use archforge_uml::figures::LineKind;
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::imports::Unresolved;
 use archforge_uml::limits::{Budget, Limits, Resource, Stopped};
@@ -158,6 +159,25 @@ impl EffectiveContents for View {
     }
 }
 
+impl Published {
+    /// The keys of the results its scene draws, as [`Arranged::cards`] and then [`Arranged::lines`]
+    /// give them, without copying a card or a line.
+    fn drawn(&self) -> impl Iterator<Item = &Arc<LocalKey>> {
+        let scene = match &self.scene {
+            Scene::Arranged(scene) => Some(scene),
+            Scene::CanvasLimit { .. } => None,
+        };
+        let cards = scene
+            .into_iter()
+            .flat_map(|s| s.rendered.cards.iter().zip(&s.rendered.map.cards).zip(&s.places).map(|((_, map), _)| &map.card.key.local));
+        let lines = scene.into_iter().flat_map(|s| {
+            let lines = s.rendered.lines.iter().zip(&s.rendered.map.lines).zip(&s.ends);
+            lines.filter(|(_, ends)| ends.is_some()).map(|((_, map), _)| &map.key.local)
+        });
+        cards.chain(lines)
+    }
+}
+
 /// A published result's temporary scene as UML's worker arranged it (398-M), none past the
 /// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
 /// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
@@ -168,31 +188,31 @@ impl EffectiveContents for View {
 /// result ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent
 /// chain and sources), once that is drawn here (399-F).
 impl Arranged for Published {
-    fn cards(&self) -> Vec<ResultCard<'_>> {
+    fn cards(&self) -> Vec<ResultCard> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let cards = scene.rendered.cards.iter().zip(&scene.rendered.map.cards).zip(&scene.places);
         cards
             .map(|((card, map), p)| ResultCard {
                 key: Key::new(Arc::clone(&map.card.key.local)),
                 class: map.card.key.local.metatype(),
-                card,
+                card: card.clone(),
                 place: archforge_diagram::Rect::new(p.x, p.y, p.width, p.height),
                 origin: origin_words(map.card.origins),
             })
             .collect()
     }
 
-    fn lines(&self) -> Vec<ResultLine<'_>> {
+    fn lines(&self) -> Vec<ResultLine> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
         let lines = scene.rendered.lines.iter().zip(&scene.rendered.map.lines).zip(&scene.ends);
         lines
             .filter_map(|((drawn, map), ends)| {
                 Some(ResultLine {
                     key: Key::new(Arc::clone(&map.key.local)),
-                    line: &drawn.line,
+                    line: drawn.line.clone(),
                     ends: (*ends)?.into(),
-                    name: drawn.name.as_deref(),
-                    kind: line_kind(map.key.local.metatype(), drawn.kind),
+                    name: drawn.name.clone(),
+                    kind: line_kind(drawn.kind),
                     origin: origin_words(map.origins),
                 })
             })
@@ -200,9 +220,8 @@ impl Arranged for Published {
     }
 
     fn counterpart(&self, old: &Key) -> Option<Key> {
-        let found = Key::new(Arc::clone(archforge_uml::effective::counterpart(old.of::<LocalKey>()?, &self.result)?));
-        let drawn = self.cards().iter().any(|c| c.key == found) || self.lines().iter().any(|l| l.key == found);
-        drawn.then_some(found)
+        let found = archforge_uml::effective::counterpart(old.of::<LocalKey>()?, &self.result)?;
+        self.drawn().any(|k| k == found).then(|| Key::new(Arc::clone(found)))
     }
 
     /// The card drawn here whose result has `source` among its sources, or holds one that has, its
@@ -210,8 +229,7 @@ impl Arranged for Published {
     fn holding(&self, source: Uuid) -> Option<Key> {
         let has = self.result.keys().filter(|k| k.sources().binary_search(&source).is_ok());
         let holders: Vec<&LocalKey> = has.flat_map(|k| std::iter::successors(Some(k), |k| k.parent())).map(|k| &**k).collect();
-        let mut drawn = self.cards().into_iter().map(|c| c.key).chain(self.lines().into_iter().map(|l| l.key));
-        drawn.find(|key| key.of::<LocalKey>().is_some_and(|k| holders.contains(&k)))
+        self.drawn().find(|k| holders.contains(&k.as_ref())).map(|k| Key::new(Arc::clone(k)))
     }
 
     /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
@@ -370,21 +388,21 @@ fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
     })
 }
 
-/// The word for a line's relationship of the metatype `class` in the language shown, as the authored
-/// canvas and Properties name an authored one's kind: a package import whose line `keyword` (its
-/// kind's, [`NamedLine::kind`](archforge_uml::effective::render::NamedLine::kind)) is «access», a
-/// private one, is a Package access; none for a metatype no line draws.
-fn line_kind(class: ClassId, keyword: Option<&str>) -> Option<String> {
-    Some(match class {
-        c if c == archforge_uml::PACKAGE_IMPORT && keyword == Some("«access»") => tr("Package access"),
-        c if c == archforge_uml::ASSOCIATION => tr("Association"),
-        c if c == archforge_uml::ASSOCIATION_CLASS => tr("Association class"),
-        c if c == archforge_uml::GENERALIZATION => tr("Generalization"),
-        c if c == archforge_uml::DEPENDENCY => tr("Dependency"),
-        c if c == archforge_uml::INTERFACE_REALIZATION => tr("Interface realization"),
-        c if c == archforge_uml::PACKAGE_IMPORT => tr("Package import"),
-        c if c == archforge_uml::PACKAGE_MERGE => tr("Package merge"),
-        _ => return None,
+/// The word for a line of the kind `kind` in the language shown, as the authored canvas and
+/// Properties name the kind of the relationship it is drawn for, a private package import's Package
+/// access; none for an n-ary association's leg, an extension and a template binding, each said by
+/// its ends alone.
+fn line_kind(kind: LineKind) -> Option<String> {
+    Some(match kind {
+        LineKind::Association => tr("Association"),
+        LineKind::AssociationClass => tr("Association class"),
+        LineKind::Generalization => tr("Generalization"),
+        LineKind::Dependency => tr("Dependency"),
+        LineKind::InterfaceRealization => tr("Interface realization"),
+        LineKind::PackageImport => tr("Package import"),
+        LineKind::PackageAccess => tr("Package access"),
+        LineKind::PackageMerge => tr("Package merge"),
+        LineKind::Leg | LineKind::Extension | LineKind::TemplateBinding => return None,
     })
 }
 

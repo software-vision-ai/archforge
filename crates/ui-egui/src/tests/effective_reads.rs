@@ -26,11 +26,11 @@ impl Counted {
 }
 
 impl Arranged for Counted {
-    fn cards(&self) -> Vec<ResultCard<'_>> {
+    fn cards(&self) -> Vec<ResultCard> {
         Vec::new()
     }
 
-    fn lines(&self) -> Vec<ResultLine<'_>> {
+    fn lines(&self) -> Vec<ResultLine> {
         Vec::new()
     }
 
