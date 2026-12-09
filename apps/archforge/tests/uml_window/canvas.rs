@@ -3779,6 +3779,67 @@ fn a_new_project_makes_a_class_diagram_in_three_steps_and_its_class_tool_places_
     assert_eq!(st.list(d, archforge_diagram::diagram::NODE).unwrap().len(), 1);
 }
 
+/// AR-907, in light and dark: in a window of 1024 × 768 with Models and Properties both open, the
+/// canvas at its least width, every action of a UML structure diagram's toolbar is in reach of the
+/// mouse. Select, Pan and the kind's tools with their chevrons are drawn on the bar inside the
+/// canvas; Note, Link note, Grid and Arrange diagram, which ran past the canvas's right edge, are
+/// behind More at the bar's end, drawn inside the canvas once it opens, and each does there what it
+/// does on the bar, the pick closing what More opened. On a canvas wide enough for the whole bar
+/// there is no More.
+#[test]
+fn at_the_canvas_least_width_every_toolbar_action_is_in_reach() {
+    use archforge_shell_api::canvas::Tool;
+    let drawn = |h: &Harness<'static, Shell>, id: &str| {
+        h.state()
+            .widgets()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3])))
+    };
+    let on_bar = ["select", "pan", "classifier", "classifier-kinds", "package", "relationship", "relationship-kinds"];
+    let behind_more = ["note", "link", "grid", "arrange"];
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        let canvas = rect_of(&h, "workspace.canvas");
+        for tool in on_bar.iter().chain(&behind_more) {
+            let at = drawn(&h, &format!("workspace.tools.{tool}"));
+            assert!(at.is_some_and(|at| canvas.contains_rect(at)), "{theme:?}: {tool} on the wide canvas's bar: {at:?} {canvas:?}");
+        }
+        assert_eq!(drawn(&h, "workspace.tools.more"), None, "{theme:?}: no More where the whole bar fits");
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.set_size(egui::vec2(1024.0, 768.0));
+        for _ in 0..3 {
+            h.run();
+        }
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert_eq!(canvas.width(), 320.0, "{theme:?}: the canvas at its least width");
+        for tool in on_bar {
+            let at = drawn(&h, &format!("workspace.tools.{tool}"));
+            assert!(at.is_some_and(|at| canvas.contains_rect(at)), "{theme:?}: {tool} on the bar in the canvas: {at:?} {canvas:?}");
+        }
+        let more = drawn(&h, "workspace.tools.more").unwrap_or_else(|| panic!("{theme:?}: More at the bar's end"));
+        assert!(canvas.contains_rect(more), "{theme:?}: More in the canvas: {more:?} {canvas:?}");
+        for tool in behind_more {
+            let id = format!("workspace.tools.{tool}");
+            assert_eq!(drawn(&h, &id), None, "{theme:?}: {tool} not cut off past the canvas, behind More");
+            click(&mut h, more.center());
+            let at = drawn(&h, &id).unwrap_or_else(|| panic!("{theme:?}: {tool} offered behind More"));
+            assert!(canvas.contains_rect(at), "{theme:?}: {tool} behind More drawn in the canvas: {at:?} {canvas:?}");
+            let grid = h.state().canvas.grid;
+            click(&mut h, at.center());
+            let s = h.state();
+            match tool {
+                "note" => assert_eq!(s.canvas.tool, Tool::Note, "{theme:?}: Note armed"),
+                "link" => assert_eq!(s.canvas.tool, Tool::Link, "{theme:?}: Link note armed"),
+                "grid" => assert_eq!(s.canvas.grid, !grid, "{theme:?}: the grid turned"),
+                _ => assert_eq!(s.session.as_ref().unwrap().undo_label(), Some("Arrange diagram"), "{theme:?}: the diagram arranged"),
+            }
+            assert_eq!(drawn(&h, &id), None, "{theme:?}: the pick of {tool} closes what More opened");
+        }
+    }
+}
+
 /// The class diagram New diagram makes first is its package's default, bound as an agent's
 /// `diagram.add` binds it: `uml.package.default.get` answers it, and a second made the same way
 /// leaves the default where it was (AR-579). In both appearances.

@@ -289,6 +289,59 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     let _ = diagram;
 }
 
+/// AR-907, in light and dark: in a window of 1024 × 768 with Models and Properties both open, the
+/// canvas at its least width, every action of an ER diagram's toolbar is in reach of the mouse.
+/// Select, Pan, Entity and Relationship with its chevron are drawn on the bar inside the canvas;
+/// Note, Link note, Key status, Grid and Arrange diagram are behind More at the bar's end, drawn
+/// inside the canvas once it opens, and each does there what it does on the bar, the pick closing
+/// what More opened.
+#[test]
+fn at_the_canvas_least_width_every_er_toolbar_action_is_in_reach() {
+    use archforge_shell_api::canvas::Tool;
+    let drawn = |h: &Harness<'static, Shell>, id: &str| {
+        h.state()
+            .widgets()
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3])))
+    };
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = diagram_harness_in(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.set_size(egui::vec2(1024.0, 768.0));
+        for _ in 0..3 {
+            h.run();
+        }
+        let canvas = rect_of(&h, "workspace.canvas");
+        assert_eq!(canvas.width(), 320.0, "{theme:?}: the canvas at its least width");
+        for tool in ["select", "pan", "entity", "relationship", "relationship-types"] {
+            let at = drawn(&h, &format!("workspace.tools.{tool}"));
+            assert!(at.is_some_and(|at| canvas.contains_rect(at)), "{theme:?}: {tool} on the bar in the canvas: {at:?} {canvas:?}");
+        }
+        let more = drawn(&h, "workspace.tools.more").unwrap_or_else(|| panic!("{theme:?}: More at the bar's end"));
+        assert!(canvas.contains_rect(more), "{theme:?}: More in the canvas: {more:?} {canvas:?}");
+        for tool in ["note", "link", "key-status", "grid", "arrange"] {
+            let id = format!("workspace.tools.{tool}");
+            assert_eq!(drawn(&h, &id), None, "{theme:?}: {tool} not cut off past the canvas, behind More");
+            click(&mut h, more.center());
+            let at = drawn(&h, &id).unwrap_or_else(|| panic!("{theme:?}: {tool} offered behind More"));
+            assert!(canvas.contains_rect(at), "{theme:?}: {tool} behind More drawn in the canvas: {at:?} {canvas:?}");
+            let (grid, key_status) = (h.state().canvas.grid, h.state().canvas.key_status);
+            click(&mut h, at.center());
+            let s = h.state();
+            match tool {
+                "note" => assert_eq!(s.canvas.tool, Tool::Note, "{theme:?}: Note armed"),
+                "link" => assert_eq!(s.canvas.tool, Tool::Link, "{theme:?}: Link note armed"),
+                "key-status" => assert_eq!(s.canvas.key_status, !key_status, "{theme:?}: the key status marks turned"),
+                "grid" => assert_eq!(s.canvas.grid, !grid, "{theme:?}: the grid turned"),
+                _ => assert_eq!(s.session.as_ref().unwrap().undo_label(), Some("Arrange diagram"), "{theme:?}: the diagram arranged"),
+            }
+            assert_eq!(drawn(&h, &id), None, "{theme:?}: the pick of {tool} closes what More opened");
+        }
+    });
+}
+
 /// A table's menu removes it from the diagram and keeps it in the model; the delete dialog deletes it
 /// from the model.
 #[test]
