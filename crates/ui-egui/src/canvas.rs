@@ -1880,8 +1880,9 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             }
         }
     }
-    // More's bar closes on a pick in it, a press outside it and More, or Escape; the press that
-    // closed it only closes it, as a tool's menu of kinds has it.
+    // More's bar closes on a pick in it, a press outside it and More, or Escape. The press that
+    // closed it only closes it for the canvas, which takes nothing from it, as a tool's menu of
+    // kinds has it: a press on another tool of the bar still picks that tool.
     if let (Some(b), Some(rest)) = (more, rest) {
         let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| b.contains(at) || rest.contains(at)));
         if picked || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
