@@ -24,7 +24,8 @@ This chapter has five parts. You need only the first to make a useful model:
 - **[Walk through a shop in packages](#walk-through-a-shop-in-packages)**: a second shop, built in
   packages, on one diagram that shows packages and classes from all of them. It then changes which
   diagram a package opens, deletes that diagram, and deletes a package from the model. Then it
-  draws a dependency between a class and a package and turns it into a package import.
+  draws a dependency between a class and a package, turns it into a package import, and merges
+  one package into another.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -804,7 +805,8 @@ A shop's code grows into areas: selling, what every area shares, and getting ord
 This part builds a shop like that in packages, one for each area, and shows its classes and
 packages together on one UML structure diagram. Later sections change which diagram a package
 opens, delete that diagram, and delete a package from the model. Then they draw a dependency
-across branches and turn it into a package import. It is one walkthrough: each section starts
+across branches and turn it into a package import, choose what the import makes available, and
+merge one package into another. It is one walkthrough: each section starts
 where the one before ends. [Organise the model in
 packages](#organise-the-model-in-packages) has the details of each feature it uses.
 
@@ -1165,6 +1167,118 @@ line. One Undo takes back the whole change, and Redo makes it again. Before you 
 conversion**, the cross beside the tick, or Escape closes the review and changes nothing. [Moving a
 line's end](#moving-a-lines-end) describes the review in full, including a change to a kind that
 the two packages already have a relationship of.
+
+### Make another package's members available: an import
+
+The section before turned *Pricing lookup* into an import of *Shared* by *Sales*, then took the
+change back. Make it again.
+
+1. Press ⇧⌘Z (Ctrl Shift Z), or choose **Edit ▸ Redo**. If you have changed the model since, do
+   steps 2 to 5 of [Turn a dependency into an import](#turn-a-dependency-into-an-import) again
+   instead.
+2. Click the line between *Sales* and *Shared* to select it.
+
+The line says `«import»`. **Properties** shows the **Importing package**, *Package · Sales*, and
+the **Imported package**, *Package · Shared*, each with its path under it. **Visibility** says
+**Public**.
+
+The import makes the members of *Shared* available in *Sales* by their names: *Money*,
+*CurrencyConverter* and *Customer*. Each of them stays in *Shared*. A public import also passes
+them on, so a package that imports *Sales* gets them through *Sales*.
+
+The import changes no card. *Order*'s total was typed *Money* before *Sales* imported *Shared*, as a
+member's type can be any type of the model. The import says which names *Sales* can use without
+naming *Shared*. When an imported name clashes with another, such as the name of an element that
+*Sales* owns, Archforge lists a problem. [Choose a package's default
+diagram](#choose-a-packages-default-diagram) describes these problems with the rest of a package
+import's Properties.
+
+An import brings only the public members of the package it imports. *Sales* works with amounts of
+*Money* and leaves converting them to *Shared*. Make *CurrencyConverter* private:
+
+3. In **Models**, open *Shared*'s row with its arrow, then click *CurrencyConverter*.
+4. In **Properties**, open **Visibility** and choose **Private**.
+
+The import now brings *Money* and *Customer* alone. *CurrencyConverter* stays in *Shared*, and no
+import of *Shared* brings it. The change is one step you can undo.
+
+The import has a **Visibility** of its own, which says what *Sales* passes on.
+
+5. Click the import's line again. In **Properties**, open **Visibility**.
+
+The menu offers **Public** and **Private**.
+
+<!-- picture: workspace-guide-import-visibility light | The overview framed on Sales and Shared, Sales's import of Shared selected, its dashed line labelled «import»; Models open on Shared's Money, CurrencyConverter and Customer; Properties shows the Package import with its Importing package Package · Sales and Imported package Package · Shared with their paths, Change kind, and its Visibility menu open on Public and Private, Private highlighted -->
+
+6. Choose **Private**.
+
+The import is now a *package access*. The line says `«access»`, and **Properties** shows **Package
+access**. *Money* and *Customer* are still available in *Sales*, but *Sales* passes them on to no
+package. The change is one step you can undo. To draw an import of either kind, choose **Package
+import** or **Package access** for the **Relationship** tool, as [step
+4](#4-connect-customer-and-order-an-association) describes.
+
+### Combine two packages: a merge
+
+*Operations* delivers orders, so it needs each customer's address. It prints the customer's name on
+the label too. *Shared*'s *Customer* has the name but no address, and an import would bring it as
+it is. Instead, give *Operations* a *Customer* of its own with what delivery adds, and let
+*Operations* take in *Shared*'s. UML calls this a *package merge*: the receiving package takes in
+what the merged package holds, element by element.
+
+1. Select *Operations*'s card and choose **Open**, or press ⌘↓ (Ctrl+↓).
+2. Make the class *Customer* under *Shipment*, as in [step
+   2](#2-add-the-classes-customer-and-order).
+3. Give it the attribute *address* of type *String*, as in [step
+   3](#3-say-what-a-class-knows-and-does-attributes-and-operations).
+4. In the draft row that opens under it, type *name* and press Enter without a type. Then press
+   Escape.
+5. Choose *Commerce platform* in the path bar to come back to the overview.
+6. Open the chevron beside the **Relationship** tool and choose **Package merge**.
+7. Press on *Operations*'s card, drag onto *Shared*'s card, and let go.
+
+A dashed line with an open arrow at *Shared* joins the two cards, labelled `«merge»`. The merge is
+selected, and **Properties** shows *Operations* as its **Receiving package** and *Shared* as its
+**Merged package**. The merge is one step you can undo.
+
+*Operations* now takes in what *Shared* holds. Archforge matches the elements of the two packages by
+name and kind. The two *Customer* classes match, so *Operations* has one *Customer*, with *address*
+and *name*. *Money* matches nothing in *Operations* and comes in as it is. Both packages stay as
+they are stored: *Operations*'s own *Customer* still holds *address* and *name* alone, and *Shared*
+doesn't change.
+
+**Validation** in **Properties** says what UML's merge rules found: *Not fully verified: 2 merge
+rule findings.*, with a warning mark before it. The two names are the reason. *Shared*'s *name* is
+a *String*, and *Operations*'s has no type. Matched, they make one *name*, and no merge rule says
+which type it takes. So rule C6, which compares the types of matched elements, could not be checked.
+Rule C5 could not be checked either, as it holds only when every other rule holds. **Problems · 2**
+lists both findings, each with its rule and the elements it concerns by their paths. Click one to
+select the element it is about. On the canvas, the merge's line carries a problem badge.
+
+<!-- picture: workspace-guide-merge-findings dark | The overview framed on Shared and Operations: the line labelled «access» comes in to Shared from the left, and Operations's merge of Shared, a dashed line labelled «merge» with an open arrow at Shared and a problem badge, is selected; Operations's preview shows its three classes, and Models lists a Customer under both Shared and Operations; Properties shows the Package merge with its Receiving package Package · Operations and Merged package Package · Shared with their paths, Change kind, Validation with a warning mark saying Not fully verified: 2 merge rule findings., and under Problems · 2 that rules C5 and C6 could not be checked, C6 for the two Customers' names -->
+
+A merge rule never stops a merge. The merge is drawn and kept, and its findings are listed. To
+settle these findings, give *Operations*'s *name* the type *String*, as *Shared*'s has.
+**Validation** then says *No violations found in the checked scope.*, and both findings go. The
+walkthrough leaves *name* without a type. [Choose a package's default
+diagram](#choose-a-packages-default-diagram) describes a merge's **Validation** in full.
+
+Some merges Archforge refuses before anything changes.
+
+8. Choose the **Relationship** tool, which still draws a merge. Drag from *Shared*'s card onto
+   *Operations*'s card.
+
+Nothing is drawn. The top of the canvas says *This merge would close a cycle of merges: Commerce
+platform::Shared → Commerce platform::Operations → Commerce platform::Shared. A package never
+merges itself, directly or through others. Nothing was changed.* Archforge refuses a merge between
+a package and one it holds in the same way, such as a merge from *Sales* onto *Payments*, which
+*Sales* holds.
+
+So no edit makes a cycle of merges, or a merge between a package and one it holds. A project from
+an earlier version, or one edited by hand, may still hold one. Such a project opens as it was
+saved. A banner over the diagram says what is wrong, such as *Invalid model · Merge cycle found.
+Authored contents remain available.*, and lists the merges at fault. It goes once they are removed.
+[A model that opens with broken merges](#a-model-that-opens-with-broken-merges) describes it.
 
 ## Going further
 

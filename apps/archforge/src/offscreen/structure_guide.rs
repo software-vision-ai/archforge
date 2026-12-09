@@ -25,8 +25,9 @@
 //! - 409-D, dependencies and Change kind: the overview's mix of Order, Customer and the cards of
 //!   Sales, Shared and Payments, for a dependency between packages and classes of different
 //!   branches and a relationship to convert.
-//! - 409-E, imports and merges: Sales and Shared, for an import or a merge of Shared into Sales, and
-//!   Customer, Money and CurrencyConverter in Shared, for what it brings and what clashes.
+//! - 409-E, imports and merges: Sales and Shared, for 409-D's import of Shared into Sales and what
+//!   it brings of Money, CurrencyConverter and Customer; and Operations beside Shared, for a merge
+//!   of Shared that its own Customer meets.
 //! - 409-F, Effective contents: Sales's own diagram, whose package holds Order, places and Payments
 //!   and shows Customer from Shared, for the whole contents and their sources.
 //!
@@ -45,16 +46,18 @@ use archforge_ui_egui::testing;
 use archforge_uml_ui::snapshot::uml_package_nav;
 use archforge_uml_ui::snapshot::uml_state::{menus, uml, uml_mut};
 use archforge_uml_ui::snapshot::uml_ui::members_height;
-use archforge_uml_ui::snapshot::{uml_convert, uml_nesting, uml_relate, uml_ui};
+use archforge_uml_ui::snapshot::{uml_convert, uml_imports, uml_nesting, uml_relate, uml_ui};
 
 /// The screens built here, two per section of the walkthrough.
-pub(super) const SCREENS: [Screen; 6] = [
+pub(super) const SCREENS: [Screen; 8] = [
     Screen::GuideStructureOverview,
     Screen::GuideStructureOwner,
     Screen::GuideDefaultReplacement,
     Screen::GuideDefaultMissing,
     Screen::GuideDependencySupplier,
     Screen::GuideConversionReview,
+    Screen::GuideImportVisibility,
+    Screen::GuideMergeFindings,
 ];
 
 /// The name 409-D gives the dependency it draws, as the conversion review's design names it.
@@ -267,6 +270,35 @@ fn pricing(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
     Ok(dependency)
 }
 
+/// [`pricing`] with its end at Order dragged onto Sales's card, as 409-D moves it, so it goes from
+/// Sales to Shared. Gives the dependency.
+fn onto_sales(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
+    let dependency = pricing(shell, c)?;
+    let to = card(shell, c.overview, c.sales.id)?;
+    let at = shell.session.as_ref().ok_or("the guide needs a session")?.token();
+    testing::cx(shell, |cx| uml_relate::reconnect(cx, dependency, true, to, at));
+    match shell.canvas.notice.clone() {
+        Some(refused) => Err(format!("the end did not move to Sales: {refused}")),
+        None => Ok(dependency),
+    }
+}
+
+/// 409-E's import as its section makes it: [`onto_sales`]'s dependency changed into a public
+/// package import, as 409-D's review applies it and Redo makes it again after 409-D's Undo, then
+/// CurrencyConverter made private in its Properties. Gives the import.
+fn imported(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
+    let dependency = onto_sales(shell, c)?;
+    let mut p = json!({ "relationship": dependency.to_string(), "target_kind": "package_import", "visibility": "public" });
+    p["token"] = run(shell, "uml.relationship.convert.preview", p.clone())?["token"].clone();
+    let import = made(shell, "uml.relationship.convert.apply", p)?;
+    let session = shell.session.as_mut().ok_or("the guide needs a session")?;
+    session.undo().and_then(|_| session.redo()).map_err(|e| format!("Undo and Redo: {e:?}"))?;
+    session.doc().by_uuid(import).filter(|i| session.doc().is_alive(*i)).ok_or("Redo did not make the import again")?;
+    let p = json!({ "classifier": c.converter.to_string(), "visibility": "private", "expected_revision": revision(shell)? });
+    run(shell, "uml.classifier.set", p)?;
+    Ok(import)
+}
+
 /// Builds the guide for `screen`: [`base`], then the screen's own selection, menu and view.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let c = base(shell)?;
@@ -337,14 +369,43 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         // Pricing lookup drawn as above, then its end at Order dragged onto Sales's card, so it
         // goes from Sales to Shared; [`reach`] opens its review.
         Screen::GuideConversionReview => {
-            let dependency = pricing(shell, &c)?;
-            let to = card(shell, c.overview, c.sales.id)?;
-            let at = shell.session.as_ref().ok_or("the guide needs a session")?.token();
-            testing::cx(shell, |cx| uml_relate::reconnect(cx, dependency, true, to, at));
-            if let Some(refused) = shell.canvas.notice.clone() {
-                return Err(format!("the end did not move to Sales: {refused}"));
-            }
+            onto_sales(shell, &c)?;
             super::guide_view(shell, &[c.sales.id, c.shared.id, c.operations.id, c.payments.id, c.customer], 0.6)?;
+        }
+        // Sales's import of Shared selected, CurrencyConverter private, Models open on Shared's
+        // classifiers; its Visibility menu open in Properties, the arrow keys on Private.
+        Screen::GuideImportVisibility => {
+            let import = imported(shell, &c)?;
+            run(shell, "view.select", json!({ "ids": [import.to_string()] }))?;
+            shell.explorer.expanded.extend([c.root, c.sales.id, c.shared.id]);
+            shell.state.show_panel(Panel::Properties);
+            shell.panels.menu = Some(menus::IMPORT_VISIBILITY);
+            shell.panels.menu_reached = Some((format!("{}.visibility", uml_imports::ID), 1));
+            super::guide_view(shell, &[c.sales.id, c.shared.id], 0.85)?;
+        }
+        // The import made private, a package access; Operations's own Customer made on its
+        // diagram under Shipment, address : String and name with no type; then the Relationship
+        // tool at Package merge dragged from Operations's card onto Shared's, which draws the merge
+        // and selects it.
+        Screen::GuideMergeFindings => {
+            let import = imported(shell, &c)?;
+            let p = json!({ "relationship": import.to_string(), "visibility": "private", "expected_revision": revision(shell)? });
+            run(shell, "uml.package-import.set", p)?;
+            let members = [("address", "String"), ("name", "")];
+            classifier(shell, "uml.class.add", c.operations.id, "Customer", &members, c.operations.diagram, (0.0, ROW))?;
+            if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+                uml.relation = uml_relate::Relate::PackageMerge;
+            }
+            let (from, to) = (card(shell, c.overview, c.operations.id)?, card(shell, c.overview, c.shared.id)?);
+            let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(c.overview)).ok_or("the overview is gone")?;
+            let kind: &dyn DiagramKind = &uml_ui::UmlKind;
+            testing::cx(shell, |cx| kind.connect(cx, "relationship", d, from, to));
+            if let Some(refused) = shell.canvas.notice.clone() {
+                return Err(format!("no merge was drawn: {refused}"));
+            }
+            shell.explorer.expanded.extend([c.root, c.shared.id, c.operations.id]);
+            shell.state.show_panel(Panel::Properties);
+            super::guide_view(shell, &[c.shared.id, c.operations.id], 0.8)?;
         }
         _ => return Err(format!("{screen:?} is no screen of the structure guide")),
     }
@@ -413,13 +474,14 @@ mod tests {
     /// chapter 5 say: who owns Customer, the owning paths under the package cards, which previews
     /// show and which gives way to a package's name, the Owner menu open on Customer, the
     /// default-deletion dialog's replacement, the way back past the deleted diagram, the dependency
-    /// between a class and a package with the chooser of a new supplier, and the conversion review
-    /// of the dependency moved onto Sales.
+    /// between a class and a package with the chooser of a new supplier, the conversion review of
+    /// the dependency moved onto Sales, the import's Visibility with the members it brings Sales
+    /// and passes on, and the merge not fully verified with its two findings.
     #[test]
     fn every_structure_guide_screen_shows_what_it_is_for_in_both_appearances() {
         for screen in SCREENS {
             for theme in [ThemeKind::Light, ThemeKind::Dark] {
-                let h = super::super::drawn(1440.0, 900.0, 1.0, theme, screen).unwrap_or_else(|e| panic!("{screen:?} in {theme:?}: {e}"));
+                let mut h = super::super::drawn(1440.0, 900.0, 1.0, theme, screen).unwrap_or_else(|e| panic!("{screen:?} in {theme:?}: {e}"));
                 let s = h.state();
                 let store = s.session.as_ref().expect("a session").doc();
                 let named = |name: &str| store.alive().find(|o| archforge_core::name_of(store, *o) == name).expect(name);
@@ -429,11 +491,35 @@ mod tests {
                     };
                     store.alive().find(named).and_then(|d| store.uuid(d).ok())
                 };
-                // A dependency's client and supplier by name.
-                let ends = |name: &str| {
-                    let (client, supplier) = archforge_uml::figures::ends(store, named(name))?;
-                    Some((archforge_core::name_of(store, client), archforge_core::name_of(store, supplier)))
+                // A relationship's two ends by their names: a dependency's client and supplier, an
+                // import's importing and imported package, a merge's receiving and merged package.
+                let ends_of = |r: archforge_mof::Obj| {
+                    let (from, to) = archforge_uml::figures::ends(store, r)?;
+                    Some((archforge_core::name_of(store, from), archforge_core::name_of(store, to)))
                 };
+                let ends = |name: &str| ends_of(named(name));
+                let selected = s.session.as_ref().map(|session| session.view().selection.clone()).unwrap_or_default();
+                let package = |name: &str| {
+                    let named = |o: &archforge_mof::Obj| {
+                        store.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(store, *o) == name
+                    };
+                    store.alive().find(named).expect(name)
+                };
+                // The names the package `name` has as members, from what it owns, imports and
+                // merges, and those of them it passes on.
+                let members = |name: &str| {
+                    let m = archforge_uml::imports::members(store, package(name), &mut archforge_uml::limits::Budget::new()).expect(name);
+                    let names = |c: &archforge_uml::imports::Candidate| c.names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+                    (m.admitted.iter().flat_map(names).collect::<Vec<_>>(), m.visible_members().flat_map(names).collect::<Vec<_>>())
+                };
+                let the_import = || {
+                    let mut imports = store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_uml::PACKAGE_IMPORT));
+                    let import = imports.next().expect("an import");
+                    assert!(imports.next().is_none(), "{screen:?} in {theme:?}: one import");
+                    import
+                };
+                let visibility = |o| archforge_uml::package_relationships::visibility_of(store, o);
+                let private = Some(archforge_uml::VisibilityKind::Private);
                 let customer = named("Customer");
                 let owner = archforge_uml::nesting::home_package(store, customer).map(|p| archforge_core::name_of(store, p));
                 let said = |label: &str| h.query_all_by_label(label).next().is_some();
@@ -441,7 +527,9 @@ mod tests {
                 let shows = |text: &str| painted.iter().any(|p| p.lines().any(|line| line == text));
                 let preview = |package: &str| said(&format!("Diagram preview of {package}, owned by Commerce platform › {package}"));
                 let payments = said("Diagram preview of Payments, owned by Commerce platform › Sales › Payments");
-                if screen != Screen::GuideDefaultReplacement {
+                // Inside Payments, or the overview framed on Shared and Operations, Payments's card
+                // out of sight.
+                if ![Screen::GuideDefaultReplacement, Screen::GuideMergeFindings].contains(&screen) {
                     assert!(said("Owner: Commerce platform › Sales"), "{screen:?} in {theme:?}: Payments's card names its owner, Sales");
                     assert!(preview("Sales"), "{screen:?} in {theme:?}: Sales's card shows its default, Sales");
                 }
@@ -488,6 +576,49 @@ mod tests {
                             assert!(shows(line), "{theme:?}: the review says {line:?}");
                         }
                     }
+                    Screen::GuideImportVisibility => {
+                        let import = the_import();
+                        assert_eq!(selected, vec![import], "{theme:?}: the import selected");
+                        assert_eq!(ends_of(import).as_ref().map(|(a, b)| (a.as_str(), b.as_str())), Some(("Sales", "Shared")), "{theme:?}");
+                        assert_eq!(visibility(import), Some(archforge_uml::VisibilityKind::Public), "{theme:?}: a public import");
+                        assert_eq!(archforge_uml::commands::packaged_visibility(store, named("CurrencyConverter")), private, "{theme:?}");
+                        // Shared's public classifiers are Sales's members and passed on; its
+                        // private CurrencyConverter is neither.
+                        let (admitted, passed) = members("Sales");
+                        for (name, is) in [("Money", true), ("Customer", true), ("CurrencyConverter", false)] {
+                            assert_eq!(admitted.iter().any(|m| m == name), is, "{theme:?}: {name} in Sales: {admitted:?}");
+                            assert_eq!(passed.iter().any(|m| m == name), is, "{theme:?}: {name} passed on by Sales: {passed:?}");
+                        }
+                        assert!(shows("«import»"), "{theme:?}: the line says «import»");
+                        assert_eq!(s.panels.menu, Some(menus::IMPORT_VISIBILITY), "{theme:?}: the Visibility menu is open");
+                        assert!(["Visibility", "Public", "Private"].into_iter().all(shows), "{theme:?}: it offers Public and Private");
+                        let ends = ["Importing package", "Package · Sales", "Imported package", "Package · Shared"];
+                        assert!(ends.into_iter().all(shows), "{theme:?}: Properties names the two packages");
+                    }
+                    Screen::GuideMergeFindings => {
+                        // The import, private now, keeps Money and Customer in Sales and passes
+                        // them on to no package.
+                        let import = the_import();
+                        assert_eq!(visibility(import), private, "{theme:?}: a package access");
+                        let (admitted, passed) = members("Sales");
+                        assert!(["Money", "Customer"].iter().all(|m| admitted.iter().any(|a| a == m)), "{theme:?}: {admitted:?}");
+                        assert!(["Money", "Customer"].iter().all(|m| !passed.iter().any(|a| a == m)), "{theme:?}: {passed:?}");
+                        assert!(shows("«access»") && shows("«merge»"), "{theme:?}: the lines say «access» and «merge»");
+                        let merge = *selected.first().expect("a selection");
+                        assert_eq!(store.class_of(merge).ok(), Some(archforge_uml::PACKAGE_MERGE), "{theme:?}: the merge selected");
+                        assert_eq!(ends_of(merge).as_ref().map(|(a, b)| (a.as_str(), b.as_str())), Some(("Operations", "Shared")), "{theme:?}");
+                        // Operations takes in Shared: Money, which it has none of, and one Customer,
+                        // its own and Shared's matched.
+                        let (admitted, _) = members("Operations");
+                        let customers = admitted.iter().filter(|m| *m == "Customer").count();
+                        assert!(admitted.iter().any(|m| m == "Money"), "{theme:?}: Money in Operations: {admitted:?}");
+                        assert_eq!(customers, 1, "{theme:?}: one Customer in Operations: {admitted:?}");
+                        let said_lines = ["Receiving package", "Package · Operations", "Merged package", "Package · Shared", "Validation"];
+                        assert!(said_lines.into_iter().all(shows), "{theme:?}: Properties names the two packages");
+                        assert!(shows("Not fully verified: 2 merge rule findings."), "{theme:?}: {painted:?}");
+                        let found = |rule: &str| painted.iter().any(|p| p.contains(&format!("{rule} could not be checked")));
+                        assert!(found("C5") && found("C6"), "{theme:?}: the two findings listed: {painted:?}");
+                    }
                     _ => {
                         assert_eq!(owner.as_deref(), Some("Sales"), "{theme:?}: Customer is still Sales's");
                         assert!(!preview("Shared"), "{theme:?}: Shared's preview gives way to its name");
@@ -500,7 +631,61 @@ mod tests {
                 let notice = (screen == Screen::GuideDefaultMissing).then_some("Sales overview was deleted. Returned to Commerce platform.");
                 assert_eq!(s.canvas.notice.as_deref(), notice, "{screen:?} in {theme:?}: the notice under the path bar");
                 assert!(notice.is_none_or(said), "{screen:?} in {theme:?}: a screen reader reads the notice");
+                if screen == Screen::GuideMergeFindings {
+                    settled_then_refused(&mut h, theme);
+                }
             }
         }
+    }
+
+    /// From the merge's screen: a merge from Shared back onto Operations, and one from Sales onto
+    /// Payments, which it holds, each refused by the Relationship tool, still at Package merge,
+    /// with nothing changed; then Operations's name typed String, which settles the merge's rules,
+    /// so its validation finds nothing.
+    fn settled_then_refused(h: &mut egui_kittest::Harness<'static, Shell>, theme: ThemeKind) {
+        let named = |shell: &Shell, name: &str, class| {
+            let store = shell.session.as_ref().expect("a session").doc();
+            let found = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(class) && archforge_core::name_of(store, *o) == name;
+            store.alive().filter(found).collect::<Vec<_>>()
+        };
+        let uuid = |shell: &Shell, o| shell.session.as_ref().and_then(|s| s.doc().uuid(o).ok()).expect("an id");
+        let shell = h.state_mut();
+        let merge = *shell.session.as_ref().expect("a session").view().selection.first().expect("the merge selected");
+        let merge = uuid(shell, merge);
+        let overview = uuid(shell, named(shell, "Commerce platform", archforge_diagram::DIAGRAM)[0]);
+        let [sales, shared, operations, payments] =
+            ["Sales", "Shared", "Operations", "Payments"].map(|p| uuid(shell, named(shell, p, archforge_uml::PACKAGE)[0]));
+        let kind: &dyn DiagramKind = &uml_ui::UmlKind;
+        let merges = |shell: &Shell| named(shell, "", archforge_uml::PACKAGE_MERGE).len();
+        let refusals = [
+            (
+                shared,
+                operations,
+                "This merge would close a cycle of merges: Commerce platform::Shared → Commerce platform::Operations → Commerce platform::Shared. A package never merges itself, directly or through others. Nothing was changed.",
+            ),
+            (
+                sales,
+                payments,
+                "Commerce platform::Sales holds Commerce platform::Sales::Payments, and a package cannot merge a package it holds. Choose a package outside Commerce platform::Sales. Nothing was changed.",
+            ),
+        ];
+        for (from, to, said) in refusals {
+            let (from, to) = (card(shell, overview, from).expect("a card"), card(shell, overview, to).expect("a card"));
+            let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(overview)).expect("the overview");
+            testing::cx(shell, |cx| kind.connect(cx, "relationship", d, from, to));
+            assert_eq!(shell.canvas.notice.as_deref(), Some(said), "{theme:?}: the refusal at the canvas's top");
+            assert_eq!(merges(shell), 1, "{theme:?}: nothing changed");
+            shell.canvas.notice = None;
+        }
+        let store = shell.session.as_ref().expect("a session").doc();
+        let operations = store.by_uuid(operations).expect("Operations");
+        let owner = |o| store.container(o).ok().flatten().map(|(owner, _)| owner);
+        let customer = named(shell, "Customer", archforge_uml::CLASS).into_iter().find(|c| owner(*c) == Some(operations));
+        let name = named(shell, "name", archforge_uml::PROPERTY).into_iter().find(|a| customer.is_some() && owner(*a) == customer).expect("its name");
+        let name = uuid(shell, name);
+        let session = shell.session.as_mut().expect("a session");
+        session.execute("uml.attribute.set", &json!({ "attribute": name.to_string(), "type": "String" })).expect("name typed String");
+        let read = session.execute("uml.package-merge.findings", &json!({ "relationship": merge.to_string(), "page_size": 100 })).expect("read");
+        assert_eq!((read.value["status"].clone(), read.value["total"].clone()), (json!("noViolations"), json!(0)), "{theme:?}: {}", read.value);
     }
 }

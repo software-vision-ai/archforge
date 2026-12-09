@@ -513,6 +513,16 @@ screens! {
     /// import does, its name removed, and the overview's line kept with its layout, its label
     /// removed.
     "workspace-guide-conversion-review" => GuideConversionReview,
+    /// The overview with Pricing lookup turned into Sales's public import of Shared and
+    /// CurrencyConverter made private (409-E): the import selected, its line labelled «import»,
+    /// Models open on Shared's classifiers, and the import's Visibility menu open in Properties on
+    /// Public and Private, the arrow keys on Private.
+    "workspace-guide-import-visibility" => GuideImportVisibility,
+    /// The same with the import made private, a package access, and Operations's merge of Shared
+    /// drawn with the Relationship tool and selected (409-E): Operations's own Customer has an
+    /// address and a name with no type, so Properties' Validation says the merge is not fully
+    /// verified and lists its two findings.
+    "workspace-guide-merge-findings" => GuideMergeFindings,
     /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
     ///.
     "workspace-close-ask" => WorkspaceCloseAsk,
