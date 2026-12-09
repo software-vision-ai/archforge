@@ -1014,7 +1014,8 @@ diagram](#packages-on-a-diagram-and-the-diagram-inside-each) has every case.
 Taking a card off a diagram and deleting an element from the model are different, as on every
 diagram (see [The
 workspace](03-workspace.md#removing-from-a-diagram-versus-deleting-from-the-model)). On a diagram,
-Delete takes a card off, and **Delete from the model…** asks before it deletes anything.
+Delete takes a card off, and **Delete from the model…**, ⇧Delete (Shift+Delete), asks before it
+deletes anything.
 
 1. Select *Payments*'s card on the overview and press Delete.
 
@@ -1022,7 +1023,8 @@ The card leaves this diagram only. *Payments* is still in **Models**, and *Sales
 shows it.
 
 2. Press ⌘Z (Ctrl Z) to bring the card back.
-3. Right-click *Payments*'s card and choose **Delete from the model…**.
+3. With *Payments*'s card still selected, press ⇧Delete (Shift+Delete). A package's card has no
+   right-click menu, so on the canvas this key is how you delete a package from the model.
 
 Archforge asks first, and says what will happen:
 
@@ -1423,15 +1425,13 @@ Checked on 9 December 2026, against the development version that became 0.15.0:
   picture, and check that what the text says is on screen.
 - The messages this walkthrough quotes but does not picture, such as the question before a package
   is deleted and the message after it, were compared with Archforge's own wording.
+- Every step was followed by hand on macOS, from a new project, in a draft build of 0.15.0 made
+  for its release. What Archforge showed agreed with the text, the package deletion steps and
+  their messages included.
 
-Not yet checked:
-
-- Following every step by hand, from a new project, in the released 0.15.0.
-- The package deletion steps have no picture; what they say was read from Archforge's behaviour,
-  not seen on screen.
-- Some pictures leave a little out: the map in the corner of the canvas covers the end of a row or
-  two, a card at the foot of the canvas is cut off, and at the zoom used for the overview the
-  words under each card are small. None of it changes what the steps say.
+Some pictures leave a little out: the map in the corner of the canvas covers the end of a row or
+two, a card at the foot of the canvas is cut off, and at the zoom used for the overview the words
+under each card are small. None of it changes what the steps say.
 
 ## Going further
 
