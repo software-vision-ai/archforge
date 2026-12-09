@@ -31,23 +31,24 @@
 //!   and shows Customer from Shared, for the whole contents and their sources.
 //!
 //! The ids are the model's: [`card`] finds an element's card on a diagram. A screen that needs
-//! clicks after its first frame (a menu, a dialog or a review opened by its button) adds a `reach`
-//! here and calls it from `offscreen::drawn` where `versions::reach` is called; the screens so far
-//! show theirs from the first frame.
+//! input after its first frame (a menu, a dialog or a review opened by its button, a zoom) takes it
+//! in [`reach`], which `offscreen::drawn` calls where it calls `versions::reach`.
 
 use archforge_mof::Uuid;
 use serde_json::{Value, json};
 
 use super::Screen;
 use archforge_ui_egui::Shell;
-use archforge_ui_egui::state::Panel;
+use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_ui_egui::testing;
 use archforge_uml_ui::snapshot::uml_nesting;
+use archforge_uml_ui::snapshot::uml_package_nav;
 use archforge_uml_ui::snapshot::uml_state::menus;
 use archforge_uml_ui::snapshot::uml_ui::members_height;
 
 /// The screens built here, two per section of the walkthrough.
-pub(super) const SCREENS: [Screen; 2] = [Screen::GuideStructureOverview, Screen::GuideStructureOwner];
+pub(super) const SCREENS: [Screen; 4] =
+    [Screen::GuideStructureOverview, Screen::GuideStructureOwner, Screen::GuideDefaultReplacement, Screen::GuideDefaultMissing];
 
 /// A package of the guide and its own UML structure diagram, its default.
 #[derive(Debug, Clone, Copy)]
@@ -100,6 +101,12 @@ fn run(shell: &mut Shell, command: &str, params: Value) -> Result<Value, String>
 fn made(shell: &mut Shell, command: &str, params: Value) -> Result<Uuid, String> {
     let answer = run(shell, command, params)?;
     answer.get("id").and_then(Value::as_str).and_then(Uuid::parse).ok_or_else(|| format!("{command} answered no id"))
+}
+
+/// The revision the session is on, as a command's `expected_revision` takes it.
+fn revision(shell: &Shell) -> Result<Value, String> {
+    let at = shell.session.as_ref().ok_or("the guide needs a session")?.token();
+    Ok(json!({ "history": at.history, "revision": at.revision }))
 }
 
 /// `element`'s card on `diagram`.
@@ -205,6 +212,25 @@ pub(super) fn base(shell: &mut Shell) -> Result<Commerce, String> {
     Ok(Commerce { root, overview, sales, shared, operations, payments, customer, order, money, converter, payment, shipment, warehouse, places })
 }
 
+/// 409-C's way in on the base: Sales's second diagram, Sales overview, made as the New diagram
+/// dialog makes it and showing Order and Payments, chosen as Sales's default in Properties; then,
+/// from the overview framed whole, Open on Sales's card, which opens Sales overview, and on
+/// Payments's card there, each diagram opened selected as opening selects it. Gives Sales overview.
+fn gone_in(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": c.sales.id.to_string(), "name": "Sales overview" });
+    let second = made(shell, "diagram.add", p)?;
+    let place = |e: Uuid, x: f64, (width, height): (f64, f64)| json!({ "diagram": second.to_string(), "element": e.to_string(), "x": x, "y": 0.0, "width": width, "height": height });
+    run(shell, "diagram.place", place(c.order, 0.0, (archforge_uml::CLASS_SIZE.0, members_height(2, 0))))?;
+    run(shell, "diagram.place", place(c.payments.id, COLUMN, archforge_uml::PACKAGE_SIZE))?;
+    let p = json!({ "package": c.sales.id.to_string(), "diagram": second.to_string(), "expected_revision": revision(shell)? });
+    run(shell, "uml.package.default.set", p)?;
+    // The overview whole, its previews drawn: the view going in keeps for the way back.
+    super::guide_view(shell, &[c.sales.id, c.operations.id, c.payments.id, c.customer], 0.6)?;
+    testing::cx(shell, |cx| uml_package_nav::enter(cx, c.sales.id, 0.0));
+    testing::cx(shell, |cx| uml_package_nav::enter(cx, c.payments.id, 0.0));
+    Ok(second)
+}
+
 /// Builds the guide for `screen`: [`base`], then the screen's own selection, menu and view.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let c = base(shell)?;
@@ -237,9 +263,52 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             shell.panels.menu_reached = Some((uml_nesting::OWNER_ID.to_string(), shared));
             super::guide_view(shell, &[c.sales.id, c.shared.id, c.order], 0.8)?;
         }
+        // Inside Payments, gone into through Sales overview; Delete diagram on Sales overview's row
+        // in Diagrams has opened the default-deletion dialog, Sales chosen to take its place.
+        Screen::GuideDefaultReplacement => {
+            let second = gone_in(shell, &c)?;
+            shell.state.show_explorer(Explorer::Diagrams);
+            archforge_ui_egui::diagram_delete::open(shell, second);
+            shell.diagrams.delete.as_mut().ok_or("the default-deletion dialog did not open")?.replacement = Some(c.sales.diagram);
+        }
+        // The same once the dialog replaced Sales overview by Sales and deleted it; [`reach`]
+        // zooms Payments out.
+        Screen::GuideDefaultMissing => {
+            let second = gone_in(shell, &c)?;
+            shell.state.show_explorer(Explorer::Diagrams);
+            let replacement = c.sales.diagram.to_string();
+            let p = json!({ "diagram": second.to_string(), "replacement_diagram": replacement, "expected_revision": revision(shell)? });
+            run(shell, "diagram.remove", p)?;
+        }
         _ => return Err(format!("{screen:?} is no screen of the structure guide")),
     }
     Ok(())
+}
+
+/// Takes `screen` from its first frame to what it shows, through the input a person gives: for
+/// the way back past a deleted diagram, the gesture that went in ended, then one zoom out on
+/// Payments's diagram down to 10 % and past it, until another diagram opens.
+pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
+    if screen != Screen::GuideDefaultMissing {
+        return Ok(());
+    }
+    for _ in 0..45 {
+        h.step();
+    }
+    let canvas = h.state().widgets().iter().find(|w| w.id == "workspace.canvas").map(|w| w.rect).ok_or("no canvas was drawn")?;
+    h.event(egui::Event::PointerMoved(egui::pos2((canvas[0] + canvas[2]) / 2.0, (canvas[1] + canvas[3]) / 2.0)));
+    let inside = h.state().canvas.active;
+    for _ in 0..40 {
+        h.event(egui::Event::Zoom(0.8));
+        h.step();
+        if h.state().canvas.active != inside {
+            break;
+        }
+    }
+    // The pointer leaves the window, so no card shows it hovered.
+    h.event(egui::Event::PointerGone);
+    h.run();
+    if h.state().canvas.active == inside { Err("zooming out did not leave Payments".into()) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -250,7 +319,8 @@ mod tests {
 
     /// Each screen of the structure guide shows, in both appearances, what its picture's words in
     /// chapter 5 say: who owns Customer, the owning paths under the package cards, which previews
-    /// show and which gives way to a package's name, and the Owner menu open on Customer.
+    /// show and which gives way to a package's name, the Owner menu open on Customer, the
+    /// default-deletion dialog's replacement, and the way back past the deleted diagram.
     #[test]
     fn every_structure_guide_screen_shows_what_it_is_for_in_both_appearances() {
         for screen in SCREENS {
@@ -259,18 +329,36 @@ mod tests {
                 let s = h.state();
                 let store = s.session.as_ref().expect("a session").doc();
                 let named = |name: &str| store.alive().find(|o| archforge_core::name_of(store, *o) == name).expect(name);
+                let diagram = |name: &str| {
+                    let named = |o: &archforge_mof::Obj| {
+                        store.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM) && archforge_core::name_of(store, *o) == name
+                    };
+                    store.alive().find(named).and_then(|d| store.uuid(d).ok())
+                };
                 let customer = named("Customer");
                 let owner = archforge_uml::nesting::home_package(store, customer).map(|p| archforge_core::name_of(store, p));
                 let said = |label: &str| h.query_all_by_label(label).next().is_some();
                 let preview = |package: &str| said(&format!("Diagram preview of {package}, owned by Commerce platform › {package}"));
                 let payments = said("Diagram preview of Payments, owned by Commerce platform › Sales › Payments");
-                assert!(said("Owner: Commerce platform › Sales"), "{screen:?} in {theme:?}: Payments's card names its owner, Sales");
-                assert!(preview("Sales"), "{screen:?} in {theme:?}: Sales's card shows its preview");
+                if screen != Screen::GuideDefaultReplacement {
+                    assert!(said("Owner: Commerce platform › Sales"), "{screen:?} in {theme:?}: Payments's card names its owner, Sales");
+                    assert!(preview("Sales"), "{screen:?} in {theme:?}: Sales's card shows its default, Sales");
+                }
                 match screen {
                     Screen::GuideStructureOverview => {
                         assert_eq!(owner.as_deref(), Some("Shared"), "{theme:?}: Customer is Shared's");
                         assert!(preview("Shared") && preview("Operations") && payments, "{theme:?}: every card shows its preview");
                         assert!(s.state.panel_collapsed, "{theme:?}: Properties folded away");
+                    }
+                    Screen::GuideDefaultReplacement => {
+                        assert_eq!(s.canvas.active, diagram("Payments"), "{theme:?}: inside Payments");
+                        assert!(said("Delete Sales overview?") && said("Replacement: Sales"), "{theme:?}: the dialog, Sales chosen");
+                        let line = "Sales becomes the default diagram of Sales. Sales overview will be deleted.";
+                        assert!(said(line), "{theme:?}: Sales chosen to take Sales overview's place");
+                    }
+                    Screen::GuideDefaultMissing => {
+                        assert_eq!(diagram("Sales overview"), None, "{theme:?}: Sales overview deleted");
+                        assert_eq!(s.canvas.active, diagram("Commerce platform"), "{theme:?}: back on the overview, past it");
                     }
                     _ => {
                         assert_eq!(owner.as_deref(), Some("Sales"), "{theme:?}: Customer is still Sales's");
@@ -281,7 +369,9 @@ mod tests {
                     }
                 }
                 assert_eq!(s.project.as_ref().map(|p| p.name.as_str()), Some("Commerce platform"), "{screen:?} in {theme:?}");
-                assert_eq!(s.canvas.notice, None, "{screen:?} in {theme:?} draws without a refusal");
+                let notice = (screen == Screen::GuideDefaultMissing).then_some("Sales overview was deleted. Returned to Commerce platform.");
+                assert_eq!(s.canvas.notice.as_deref(), notice, "{screen:?} in {theme:?}: the notice under the path bar");
+                assert!(notice.is_none_or(said), "{screen:?} in {theme:?}: a screen reader reads the notice");
             }
         }
     }
