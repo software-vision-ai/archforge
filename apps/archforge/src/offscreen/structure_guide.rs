@@ -28,8 +28,9 @@
 //! - 409-E, imports and merges: Sales and Shared, for 409-D's import of Shared into Sales and what
 //!   it brings of Money, CurrencyConverter and Customer; and Operations beside Shared, for a merge
 //!   of Shared that its own Customer meets.
-//! - 409-F, Effective contents: Sales's own diagram, whose package holds Order, places and Payments
-//!   and shows Customer from Shared, for the whole contents and their sources.
+//! - 409-F, Effective contents: Operations's own diagram once 409-E's merge is drawn, for the whole
+//!   package with what it takes in from Shared, the merged Customer's two sources, and Shared's
+//!   Customer given phone with no type through one of them.
 //!
 //! The ids are the model's: [`card`] finds an element's card on a diagram. A screen that needs
 //! input after its first frame (a menu, a dialog or a review opened by its button, a zoom) takes it
@@ -49,7 +50,7 @@ use archforge_uml_ui::snapshot::uml_ui::members_height;
 use archforge_uml_ui::snapshot::{uml_convert, uml_imports, uml_nesting, uml_relate, uml_ui};
 
 /// The screens built here, two per section of the walkthrough.
-pub(super) const SCREENS: [Screen; 8] = [
+pub(super) const SCREENS: [Screen; 10] = [
     Screen::GuideStructureOverview,
     Screen::GuideStructureOwner,
     Screen::GuideDefaultReplacement,
@@ -58,6 +59,8 @@ pub(super) const SCREENS: [Screen; 8] = [
     Screen::GuideConversionReview,
     Screen::GuideImportVisibility,
     Screen::GuideMergeFindings,
+    Screen::GuideEffectiveSources,
+    Screen::GuideEffectiveStale,
 ];
 
 /// The name 409-D gives the dependency it draws, as the conversion review's design names it.
@@ -299,6 +302,29 @@ fn imported(shell: &mut Shell, c: &Commerce) -> Result<Uuid, String> {
     Ok(import)
 }
 
+/// 409-E's merge as its section makes it, on [`imported`]'s import made private, a package access:
+/// Operations's own Customer made on its diagram under Shipment, address : String and name with no
+/// type; then the Relationship tool at Package merge dragged from Operations's card onto Shared's,
+/// which draws the merge and selects it.
+fn merged(shell: &mut Shell, c: &Commerce) -> Result<(), String> {
+    let import = imported(shell, c)?;
+    let p = json!({ "relationship": import.to_string(), "visibility": "private", "expected_revision": revision(shell)? });
+    run(shell, "uml.package-import.set", p)?;
+    let members = [("address", "String"), ("name", "")];
+    classifier(shell, "uml.class.add", c.operations.id, "Customer", &members, c.operations.diagram, (0.0, ROW))?;
+    if let Some(uml) = uml_mut(testing::notation_states(shell)) {
+        uml.relation = uml_relate::Relate::PackageMerge;
+    }
+    let (from, to) = (card(shell, c.overview, c.operations.id)?, card(shell, c.overview, c.shared.id)?);
+    let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(c.overview)).ok_or("the overview is gone")?;
+    let kind: &dyn DiagramKind = &uml_ui::UmlKind;
+    testing::cx(shell, |cx| kind.connect(cx, "relationship", d, from, to));
+    match shell.canvas.notice.clone() {
+        Some(refused) => Err(format!("no merge was drawn: {refused}")),
+        None => Ok(()),
+    }
+}
+
 /// Builds the guide for `screen`: [`base`], then the screen's own selection, menu and view.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let c = base(shell)?;
@@ -388,24 +414,22 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         // tool at Package merge dragged from Operations's card onto Shared's, which draws the merge
         // and selects it.
         Screen::GuideMergeFindings => {
-            let import = imported(shell, &c)?;
-            let p = json!({ "relationship": import.to_string(), "visibility": "private", "expected_revision": revision(shell)? });
-            run(shell, "uml.package-import.set", p)?;
-            let members = [("address", "String"), ("name", "")];
-            classifier(shell, "uml.class.add", c.operations.id, "Customer", &members, c.operations.diagram, (0.0, ROW))?;
-            if let Some(uml) = uml_mut(testing::notation_states(shell)) {
-                uml.relation = uml_relate::Relate::PackageMerge;
-            }
-            let (from, to) = (card(shell, c.overview, c.operations.id)?, card(shell, c.overview, c.shared.id)?);
-            let d = shell.session.as_ref().and_then(|s| s.doc().by_uuid(c.overview)).ok_or("the overview is gone")?;
-            let kind: &dyn DiagramKind = &uml_ui::UmlKind;
-            testing::cx(shell, |cx| kind.connect(cx, "relationship", d, from, to));
-            if let Some(refused) = shell.canvas.notice.clone() {
-                return Err(format!("no merge was drawn: {refused}"));
-            }
+            merged(shell, &c)?;
             shell.explorer.expanded.extend([c.root, c.shared.id, c.operations.id]);
             shell.state.show_panel(Panel::Properties);
             super::guide_view(shell, &[c.shared.id, c.operations.id], 0.8)?;
+        }
+        // The merge drawn and let go, then Open on Operations's card, which opens Operations's
+        // diagram in a tab of its own; [`reach`] enters its Effective contents. Models open on
+        // Shared and Operations for the stale screen, and folded for the sources' one, so all of
+        // the result fits beside Properties.
+        Screen::GuideEffectiveSources | Screen::GuideEffectiveStale => {
+            merged(shell, &c)?;
+            run(shell, "view.select", json!({ "ids": [] }))?;
+            testing::cx(shell, |cx| uml_package_nav::enter(cx, c.operations.id, 0.0));
+            shell.explorer.expanded.extend([c.root, c.shared.id, c.operations.id]);
+            shell.state.explorer_collapsed = screen == Screen::GuideEffectiveSources;
+            shell.state.show_panel(Panel::Properties);
         }
         _ => return Err(format!("{screen:?} is no screen of the structure guide")),
     }
@@ -416,8 +440,12 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
 /// the way back past a deleted diagram, the gesture that went in ended, then one zoom out on
 /// Payments's diagram down to 10 % and past it, until another diagram opens; for the conversion
 /// review, Change kind pressed in the dependency's Properties, then Package import chosen as its
-/// New kind and Public as its Visibility.
+/// New kind and Public as its Visibility; for Effective contents, the way through them and a
+/// source and back ([`sources_followed`]).
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
+    if matches!(screen, Screen::GuideEffectiveSources | Screen::GuideEffectiveStale) {
+        return sources_followed(h, screen == Screen::GuideEffectiveStale);
+    }
     if screen == Screen::GuideConversionReview {
         super::versions::click(h, uml_convert::OPEN_ID)?;
         let review = uml_mut(testing::notation_states(h.state_mut())).and_then(|u| u.convert.as_mut()).ok_or("Change kind opened no review")?;
@@ -450,10 +478,52 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
     if h.state().canvas.active == inside { Err("zooming out did not leave Payments".into()) } else { Ok(()) }
 }
 
+/// 409-F's way through Operations's Effective contents, as its section takes it: the toggle pressed
+/// and the result drawn; the merged Customer's card clicked; Open editable source pressed on its
+/// source in Shared, which shows the overview, Shared's Customer selected there; phone added to it
+/// with no type; then Return to Effective contents. `held`: UML's worker holds every request from
+/// before the edit on, so Operations's tab stays refreshing over its last scene; otherwise the next
+/// result publishes, Customer selected in it as its counterpart.
+fn sources_followed(h: &mut egui_kittest::Harness<'static, Shell>, held: bool) -> Result<(), String> {
+    super::versions::click(h, "workspace.canvas.effective.toggle")?;
+    super::effective_drawn(h)?;
+    super::effective_selected(h, "Customer")?;
+    let theirs = super::class_in(h.state(), "Shared", "Customer")?;
+    super::versions::click(h, &format!("workspace.canvas.effective.source.{theirs}.open"))?;
+    for _ in 0..3 {
+        h.run();
+    }
+    let overview = h.state().session.as_ref().ok_or("the guide needs a session")?.view().selection.clone();
+    let shared = h.state().session.as_ref().and_then(|s| s.doc().by_uuid(theirs));
+    if overview != shared.into_iter().collect::<Vec<_>>() {
+        return Err("Open editable source did not select Shared's Customer".into());
+    }
+    if held {
+        super::effective_held(h.state_mut())?;
+    }
+    testing::run(h.state_mut(), "uml.attribute.add", json!({ "class": theirs.to_string(), "name": "phone" }))?;
+    h.run();
+    super::versions::click(h, "workspace.canvas.effective.return")?;
+    // The pointer leaves the window, so Return to Effective contents shows no hover.
+    h.event(egui::Event::PointerGone);
+    h.run();
+    if held {
+        return super::effective_refreshing(h);
+    }
+    super::effective_answered(h)?;
+    for _ in 0..3 {
+        h.run();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use archforge_shell_api::effective::Showing;
     use archforge_ui_egui::theme::ThemeKind;
+    use archforge_uml::effective::{EffectiveResult, ResultContext};
+    use archforge_uml::merge::types::ResultType;
     use egui_kittest::kittest::Queryable;
 
     /// Every text the last frame painted, a line or a block of lines each.
@@ -476,7 +546,9 @@ mod tests {
     /// default-deletion dialog's replacement, the way back past the deleted diagram, the dependency
     /// between a class and a package with the chooser of a new supplier, the conversion review of
     /// the dependency moved onto Sales, the import's Visibility with the members it brings Sales
-    /// and passes on, and the merge not fully verified with its two findings.
+    /// and passes on, the merge not fully verified with its two findings, and Operations's
+    /// Effective contents: refreshing over the last result after phone is added, then the merged
+    /// Customer selected with its sources, its name's type unresolved and phone's absent.
     #[test]
     fn every_structure_guide_screen_shows_what_it_is_for_in_both_appearances() {
         for screen in SCREENS {
@@ -512,6 +584,16 @@ mod tests {
                     let names = |c: &archforge_uml::imports::Candidate| c.names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
                     (m.admitted.iter().flat_map(names).collect::<Vec<_>>(), m.visible_members().flat_map(names).collect::<Vec<_>>())
                 };
+                // The effective contents of the package `name`, as UML resolves them for a tab of
+                // the project as it shows now.
+                let effective = |name: &str| {
+                    let session = s.session.as_ref().expect("a session");
+                    let project = archforge_uml::commands::model(store).ok().and_then(|m| store.uuid(m).ok()).expect("the model's root");
+                    let package = store.uuid(package(name)).expect(name);
+                    let ctx = ResultContext { project, inspected: session.token().into(), package };
+                    let mut budget = archforge_uml::limits::Budget::new();
+                    archforge_uml::effective::resolve(store, &ctx, &archforge_uml::limits::Limits::DESIGN, &mut budget).expect(name)
+                };
                 let the_import = || {
                     let mut imports = store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_uml::PACKAGE_IMPORT));
                     let import = imports.next().expect("an import");
@@ -527,9 +609,11 @@ mod tests {
                 let shows = |text: &str| painted.iter().any(|p| p.lines().any(|line| line == text));
                 let preview = |package: &str| said(&format!("Diagram preview of {package}, owned by Commerce platform › {package}"));
                 let payments = said("Diagram preview of Payments, owned by Commerce platform › Sales › Payments");
-                // Inside Payments, or the overview framed on Shared and Operations, Payments's card
-                // out of sight.
-                if ![Screen::GuideDefaultReplacement, Screen::GuideMergeFindings].contains(&screen) {
+                // Inside Payments, the overview framed on Shared and Operations, Payments's card out
+                // of sight, or Operations's Effective contents.
+                let elsewhere =
+                    [Screen::GuideDefaultReplacement, Screen::GuideMergeFindings, Screen::GuideEffectiveSources, Screen::GuideEffectiveStale];
+                if !elsewhere.contains(&screen) {
                     assert!(said("Owner: Commerce platform › Sales"), "{screen:?} in {theme:?}: Payments's card names its owner, Sales");
                     assert!(preview("Sales"), "{screen:?} in {theme:?}: Sales's card shows its default, Sales");
                 }
@@ -619,6 +703,80 @@ mod tests {
                         let found = |rule: &str| painted.iter().any(|p| p.contains(&format!("{rule} could not be checked")));
                         assert!(found("C5") && found("C6"), "{theme:?}: the two findings listed: {painted:?}");
                     }
+                    Screen::GuideEffectiveSources | Screen::GuideEffectiveStale => {
+                        let stale = screen == Screen::GuideEffectiveStale;
+                        let tab = s.canvas.active;
+                        assert_eq!(tab, diagram("Operations"), "{screen:?} in {theme:?}: Operations's tab");
+                        assert!(s.canvas.inspecting_effective(), "{screen:?} in {theme:?}: its Effective contents show");
+                        assert!(shows(" · Effective"), "{screen:?} in {theme:?}: its tab says so after its name");
+                        let band = [
+                            "Effective contents · Whole package · Read only",
+                            "Commerce platform › Operations",
+                            "Includes available elements not placed on Operations",
+                        ];
+                        assert!(band.into_iter().all(shows), "{screen:?} in {theme:?}: the band, {band:?}");
+                        // Each card under where its result comes from, Shipment's and Warehouse's
+                        // Local, Customer's Local + Merged, CurrencyConverter's and Money's Merged.
+                        assert!(["Local", "Local + Merged", "Merged"].into_iter().all(shows), "{screen:?} in {theme:?}: the origins");
+                        assert!(shows("+ address : String") && shows("+ name : Type unresolved"), "{screen:?} in {theme:?}: Customer's rows");
+                        // phone, with no type, only once the result after the edit is published.
+                        assert_eq!(shows("+ phone"), !stale, "{screen:?} in {theme:?}: {painted:?}");
+                        let lines = if stale {
+                            super::super::effective_refreshing(&h).unwrap_or_else(|e| panic!("{theme:?}: {e}"));
+                            [
+                                "Refreshing effective contents…",
+                                "Updating the whole package. You can continue navigating or leave this view.",
+                                "Refreshing · Findings pending",
+                                "Select a result to see its sources.",
+                                "phone",
+                            ]
+                            .as_slice()
+                        } else {
+                            let (scene, key) = match s.canvas.effective.get(&tab.expect("a tab")).map(|v| &v.showing) {
+                                Some(Showing::Effective { reading, .. }) => (reading.scene().cloned(), reading.selected().cloned()),
+                                _ => (None, None),
+                            };
+                            let card = scene.zip(key).and_then(|(scene, key)| scene.cards().into_iter().find(|c| c.key == key));
+                            assert_eq!(card.map(|c| c.card.name), Some("Customer".to_string()), "{theme:?}: the merged Customer selected");
+                            [
+                                "Not fully verified · 1 unresolved check",
+                                "Effective result · Read only",
+                                "Sources · 2",
+                                "Commerce platform › Operations › Customer",
+                                "This source gives no type",
+                                "Commerce platform › Shared › Customer",
+                                "This source gives Commerce platform › Types › String",
+                                "Unresolved checks · 1",
+                            ]
+                            .as_slice()
+                        };
+                        for line in lines {
+                            assert!(shows(line), "{screen:?} in {theme:?}: it says {line:?}: {painted:?}");
+                        }
+                        if !stale {
+                            let unsettled = "Type unresolved for Commerce platform › Operations › Customer › name: none in Commerce platform › Operations › Customer; Commerce platform › Types › String in Commerce platform › Shared › Customer";
+                            assert!(painted.iter().any(|p| p.replace('\n', " ") == unsettled), "{theme:?}: the band names name's type: {painted:?}");
+                            // The result as UML resolves it: Operations's name unresolved, its two
+                            // sources giving none and String, and phone absent, Shared's alone
+                            // giving it none; Sales imports Money and Customer, not the private
+                            // CurrencyConverter, which Operations's merge takes in.
+                            let operations = effective("Operations");
+                            let ty =
+                                |name: &str| operations.members.iter().find(|m| m.names.first().is_some_and(|n| &**n == name) && m.origins.merged);
+                            assert!(matches!(ty("name").and_then(|m| m.ty.as_ref()), Some(ResultType::Unresolved(_))), "{theme:?}: name unresolved");
+                            assert!(matches!(ty("phone").and_then(|m| m.ty.as_ref()), Some(ResultType::Absent)), "{theme:?}: phone absent");
+                            let origin = |result: &EffectiveResult, name: &str| {
+                                result.elements.iter().find(|e| e.names.first().is_some_and(|n| &**n == name)).map(|e| e.origins)
+                            };
+                            let merged = origin(&operations, "CurrencyConverter").is_some_and(|o| o.merged && !o.local);
+                            assert!(merged, "{theme:?}: Operations takes in CurrencyConverter");
+                            let sales = effective("Sales");
+                            for (name, imported) in [("Order", false), ("Money", true), ("Customer", true)] {
+                                assert_eq!(origin(&sales, name).map(|o| o.imported), Some(imported), "{theme:?}: {name} in Sales");
+                            }
+                            assert_eq!(origin(&sales, "CurrencyConverter"), None, "{theme:?}: Sales has no CurrencyConverter");
+                        }
+                    }
                     _ => {
                         assert_eq!(owner.as_deref(), Some("Sales"), "{theme:?}: Customer is still Sales's");
                         assert!(!preview("Shared"), "{theme:?}: Shared's preview gives way to its name");
@@ -634,8 +792,90 @@ mod tests {
                 if screen == Screen::GuideMergeFindings {
                     settled_then_refused(&mut h, theme);
                 }
+                if screen == Screen::GuideEffectiveSources {
+                    followed_then_left(&mut h, theme);
+                }
             }
         }
+    }
+
+    /// From the sources' screen: Open editable source on the merged source, Shared's Customer,
+    /// focuses the overview, the most recently active other tab that shows it, with it selected,
+    /// Return to Effective contents named for Operations and the sentences that Operations remains
+    /// open in them and that changes there update the authored model. Return shows the result again,
+    /// its sources listed. Open editable source on the local source, Operations's own Customer, which
+    /// only Operations's diagram shows, shows it in Models and Properties with Leave Effective
+    /// contents, which shows Operations's authored diagram with it selected. Nothing of it changes
+    /// the model.
+    fn followed_then_left(h: &mut egui_kittest::Harness<'static, Shell>, theme: ThemeKind) {
+        let customer = |h: &egui_kittest::Harness<'static, Shell>, package| super::super::class_in(h.state(), package, "Customer").expect("Customer");
+        let (theirs, ours) = (customer(h, "Shared"), customer(h, "Operations"));
+        let selected = |h: &egui_kittest::Harness<'static, Shell>| {
+            let session = h.state().session.as_ref().expect("a session");
+            session.view().selection.iter().filter_map(|o| session.doc().uuid(*o).ok()).collect::<Vec<_>>()
+        };
+        let changes = |h: &egui_kittest::Harness<'static, Shell>| h.state().session.as_ref().map(|s| s.doc().changes());
+        // A click, then frames enough for a tab shown again to fit its scene, which asks for one
+        // more.
+        let press = |h: &mut egui_kittest::Harness<'static, Shell>, id: &str| {
+            let w = h.state().widgets().iter().find(|w| w.id == id).cloned().unwrap_or_else(|| panic!("{theme:?}: no control {id}"));
+            let at = egui::pos2((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0);
+            h.event(egui::Event::PointerMoved(at));
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            }
+            for _ in 0..8 {
+                h.step();
+            }
+        };
+        let open =
+            |h: &mut egui_kittest::Harness<'static, Shell>, source: Uuid| press(h, &format!("workspace.canvas.effective.source.{source}.open"));
+        let (tab, before) = (h.state().canvas.active, changes(h));
+        let overview = h.state().canvas.tabs.iter().copied().find(|t| Some(*t) != tab).expect("the overview's tab");
+        open(h, theirs);
+        assert_eq!((h.state().canvas.active, selected(h)), (Some(overview), vec![theirs]), "{theme:?}: Shared's Customer on the overview");
+        let said = painted(h);
+        let retained = [
+            "Editing the authored source. Operations remains open in Effective contents.",
+            "Changes here update the authored model. Return to Operations to inspect the refreshed effective contents.",
+        ];
+        assert!(retained.iter().all(|line| said.iter().any(|p| p.replace('\n', " ") == *line)), "{theme:?}: {said:?}");
+        assert!(h.query_all_by_label("Return to Effective contents · Operations").next().is_some(), "{theme:?}: the way back, named");
+        // A click on Customer's card there gives the canvas the keys, which Open editable source,
+        // pressed in Properties, leaves there; then ⌘↩ opens a draft row on it, as step 3 has it,
+        // and Escape closes it.
+        let node = super::card(h.state(), overview, theirs).expect("Shared's Customer on the overview");
+        let w = h.state().widgets().iter().find(|w| w.id == format!("workspace.canvas.node.{node}")).cloned().expect("Customer's card drawn");
+        let header = egui::pos2((w.rect[0] + w.rect[2]) / 2.0, w.rect[1] + 20.0);
+        h.event(egui::Event::PointerMoved(header));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton { pos: header, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        }
+        for _ in 0..4 {
+            h.step();
+        }
+        assert_eq!(selected(h), vec![theirs], "{theme:?}: Shared's Customer still selected");
+        let drafting = |h: &egui_kittest::Harness<'static, Shell>| h.state().widgets().iter().any(|w| w.id == "workspace.canvas.member.name");
+        for (key, modifiers, open) in [(egui::Key::Enter, egui::Modifiers::COMMAND, true), (egui::Key::Escape, egui::Modifiers::NONE, false)] {
+            h.key_down_modifiers(modifiers, key);
+            h.key_up_modifiers(modifiers, key);
+            for _ in 0..4 {
+                h.step();
+            }
+            assert_eq!(drafting(h), open, "{theme:?}: a draft row on Shared's Customer after {modifiers:?} {key:?}");
+        }
+        press(h, "workspace.canvas.effective.return");
+        assert_eq!(h.state().canvas.active, tab, "{theme:?}: back on Operations's tab");
+        assert!(painted(h).iter().any(|p| p == "Sources · 2"), "{theme:?}: Customer still selected, its sources listed");
+        open(h, ours);
+        assert_eq!((h.state().canvas.active, selected(h)), (tab, vec![ours]), "{theme:?}: Operations's own Customer, on no other diagram");
+        let said = painted(h);
+        let offer = "Only this diagram shows this source, so it is shown in Models and Properties.";
+        assert!(said.iter().any(|p| p.replace('\n', " ") == offer) && said.iter().any(|p| p == "Leave Effective contents"), "{theme:?}: {said:?}");
+        press(h, "workspace.canvas.effective.leave");
+        assert!(!h.state().canvas.inspecting_effective(), "{theme:?}: Operations's authored diagram");
+        assert_eq!((h.state().canvas.active, selected(h)), (tab, vec![ours]), "{theme:?}: Operations's own Customer selected there");
+        assert_eq!(changes(h), before, "{theme:?}: nothing changed in the model");
     }
 
     /// From the merge's screen: a merge from Shared back onto Operations, and one from Sales onto

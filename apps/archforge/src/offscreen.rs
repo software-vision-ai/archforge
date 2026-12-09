@@ -523,6 +523,17 @@ screens! {
     /// address and a name with no type, so Properties' Validation says the merge is not fully
     /// verified and lists its two findings.
     "workspace-guide-merge-findings" => GuideMergeFindings,
+    /// Operations's own diagram showing its Effective contents once its merge of Shared is drawn
+    /// (409-F): phone added with no type to Shared's Customer, opened from the merged Customer's
+    /// source, then Return to Effective contents, the result published again, Models folded; the
+    /// merged Customer selected, its card reading name : Type unresolved and phone with no type,
+    /// the band not fully verified with name's unresolved type, and Properties listing its two
+    /// sources, Local and Merged, each with what it gives.
+    "workspace-guide-effective-sources" => GuideEffectiveSources,
+    /// The same moment just after Return to Effective contents, UML's worker held (409-F): the tab
+    /// refreshing over its last scene, dimmed, before phone, the band's findings pending, Models
+    /// open on phone under Shared's Customer and Properties saying to select a result.
+    "workspace-guide-effective-stale" => GuideEffectiveStale,
     /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
     ///.
     "workspace-close-ask" => WorkspaceCloseAsk,

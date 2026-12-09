@@ -25,7 +25,8 @@ This chapter has five parts. You need only the first to make a useful model:
   packages, on one diagram that shows packages and classes from all of them. It then changes which
   diagram a package opens, deletes that diagram, and deletes a package from the model. Then it
   draws a dependency between a class and a package, turns it into a package import, and merges
-  one package into another.
+  one package into another. Last, it shows all that a package holds in the end, its Effective
+  contents, and where each part comes from.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -806,7 +807,9 @@ This part builds a shop like that in packages, one for each area, and shows its 
 packages together on one UML structure diagram. Later sections change which diagram a package
 opens, delete that diagram, and delete a package from the model. Then they draw a dependency
 across branches and turn it into a package import, choose what the import makes available, and
-merge one package into another. It is one walkthrough: each section starts
+merge one package into another. The last sections show all that a package holds in the end, its
+Effective contents, open the sources of what they show, and tell a missing type from one no rule
+settles. It is one walkthrough: each section starts
 where the one before ends. [Organise the model in
 packages](#organise-the-model-in-packages) has the details of each feature it uses.
 
@@ -1279,6 +1282,132 @@ an earlier version, or one edited by hand, may still hold one. Such a project op
 saved. A banner over the diagram says what is wrong, such as *Invalid model · Merge cycle found.
 Authored contents remain available.*, and lists the merges at fault. It goes once they are removed.
 [A model that opens with broken merges](#a-model-that-opens-with-broken-merges) describes it.
+
+### See all that a package holds: Effective contents
+
+*Operations* now holds more than its diagram shows. Its own classes are there, and its merge takes
+in what *Shared* holds. To check what a delivery can work with, look at all of it at once, as a
+packing list shows all that a box holds, not only what lies on top. UML calls what a merge makes the
+*resulting package*. Archforge shows it, with what the package's imports make available, as its
+**Effective contents**.
+
+1. Choose **Select**, the arrow in the toolbar. Select *Operations*'s card and choose **Open**, or
+   press ⌘↓ (Ctrl+↓).
+2. Choose **Effective contents** at the canvas's top right.
+
+The button is highlighted, and the tab reads *Operations · Effective*. A band at the canvas's top
+left says *Effective contents · Whole package · Read only*, then *Commerce platform › Operations*,
+then *Includes available elements not placed on Operations*. Effective contents show the whole
+package: every element it has in the end, whether or not its diagram places it.
+
+Archforge lays out the cards itself, each under a word that says where it comes from:
+
+- **Local**: *Shipment* and *Warehouse*, which *Operations* owns.
+- **Local + Merged**: *Customer*, *Operations*'s own matched with *Shared*'s. It is one card, with
+  `+ address : String` and `+ name : Type unresolved`.
+- **Merged**: *CurrencyConverter* and *Money*, which come from *Shared*. A merge takes in private
+  elements too, so *CurrencyConverter* is here, though no import of *Shared* brings it.
+
+A third word, **Imported**, marks what an import brings. On *Sales*'s diagram, Effective contents
+show *Money* and *Customer* under **Imported**, brought by its access of *Shared*, and no
+*CurrencyConverter*, which is private. [How Archforge reads UML](#how-archforge-reads-uml) gives
+the rules it follows to work out what imports bring.
+
+Effective contents change nothing in the model. They are a view Archforge works out from it: the
+cards can't be moved or edited there, and the tools that would change the model are off. Try to
+drag a card and the canvas says *Effective contents are read only; nothing was changed.* Entering
+and leaving makes no step to undo. To leave, choose **Effective contents** again: the authored
+diagram comes back as you left it. Each tab enters and leaves on its own.
+
+The band also says how far Archforge could check the result: *Not fully verified · 1 unresolved
+check*. That check is the merge's finding from the section before: rule C6 could not be checked for
+the two names. Rule C5 holds only when the other rules do, so the band doesn't count it again.
+Under the count, the band names what this leaves open: *Type unresolved for Commerce platform ›
+Operations › Customer › name: none in Commerce platform › Operations › Customer; Commerce platform ›
+Types › String in Commerce platform › Shared › Customer*.
+
+### Open a result's source, and come back
+
+A result is made from the elements it comes from, its *sources*. Look at *Customer*'s.
+
+3. Click *Customer*'s card.
+
+**Properties** shows *Customer*, *Effective result · Read only* under its name, then **Sources ·
+2**. Each source has the word for where it comes from, its path, and what it gives the result:
+
+- **Local**, *Commerce platform › Operations › Customer*: `address : String` and `name : Type
+  unresolved`, with *This source gives no type* under it.
+- **Merged**, *Commerce platform › Shared › Customer*: `name : Type unresolved`, with *This source
+  gives Commerce platform › Types › String* under it.
+
+**Unresolved checks · 1** lists rule C6, which could not be checked for the two names.
+
+You can't edit a result, but you can edit its sources. Each has an arrow at its right, **Open
+editable source**.
+
+4. Choose the arrow beside *Commerce platform › Shared › Customer*.
+
+Archforge goes to a diagram that shows the source: an open tab first, the one you used last. Here
+it is the overview's tab, which comes to the front with *Shared*'s *Customer* selected and its card
+in the centre. *Operations*'s tab stays as it was, in Effective contents. Under the path bar the
+overview says *Editing the authored source. Operations remains open in Effective contents.*, and
+at the canvas's top right an arrow leads back, **Return to Effective contents · Operations**.
+**Properties** says *Changes here update the authored model. Return to Operations to inspect the
+refreshed effective contents.* With no tab open on such a diagram, Archforge opens the default
+diagram of the source's package where it shows the source, or the one diagram that does, or asks
+which when several do.
+
+*Shared*'s *Customer* could hold a phone number. Some customers give none, and the shop hasn't
+chosen how to store one yet, so leave its type out on purpose. UML allows an attribute with no type.
+
+5. Click *Customer*'s card, so the canvas takes the keys, and press ⌘↩ (Ctrl Enter). In the draft
+   row, type *phone* and press Enter without a type. Then press Escape.
+6. Choose **Return to Effective contents · Operations**, the arrow at the canvas's top right. Or
+   choose *Operations*'s tab.
+
+The edit changed the model, so Archforge works out *Operations*'s Effective contents again. Until
+the new result shows, the last one stays drawn, dimmed, under *Refreshing effective contents…* and
+*Updating the whole package. You can continue navigating or leave this view.* The band says
+*Refreshing · Findings pending*: the last result's findings no longer count. Nothing in the dimmed
+cards can be selected, and **Properties** says *Select a result to see its sources.*
+
+<!-- picture: workspace-guide-effective-stale dark | Operations's tab, Operations · Effective, just after Return to Effective contents: the band says Effective contents · Whole package · Read only, Commerce platform › Operations, Includes available elements not placed on Operations and Refreshing · Findings pending; the last result drawn dimmed, Refreshing effective contents… and Updating the whole package. You can continue navigating or leave this view. over the tops of Shipment and Warehouse, Customer under Local + Merged with + address : String and + name : Type unresolved but no phone yet, CurrencyConverter under Merged and Money's card at the foot; Models lists phone under Shared's Customer; Properties says Select a result to see its sources. -->
+
+When the new result shows, *Customer* is selected again, and its card now reads `+ phone` too.
+Effective contents refresh the same way after any change to the model, by you, an agent, Undo or
+Redo. If the new result has no counterpart of the result you selected, the canvas says *The selected
+result changed.*
+
+The other source, *Operations*'s own *Customer*, is on *Operations*'s diagram alone. Its arrow
+selects it in **Models** and **Properties**, and the canvas says *Only this diagram shows this
+source, so it is shown in Models and Properties.* **Leave Effective contents** under it shows it on
+the authored diagram.
+
+### No type, or a type unresolved
+
+*Customer*'s card reads `+ address : String`, `+ name : Type unresolved` and `+ phone`. Neither
+*name* nor *phone* has a type here, but they say different things.
+
+- *name* comes from two sources that disagree. *Shared*'s gives it the type *String*, and
+  *Operations*'s gives none. No merge rule says which one wins, so the card says *Type
+  unresolved*, the band counts an unresolved check, and **Properties** says what each source gives
+  under its row.
+- *phone* comes from *Shared*'s *Customer* alone, which gives it no type. No source gives one, so
+  the result has none either. The row reads `+ phone`, as it does in *Shared*, and nothing is left
+  open: the band still says *Not fully verified · 1 unresolved check*. Under the **Merged** source,
+  **Properties** lists `phone` among what it gives.
+
+So *Type unresolved* asks you to decide, and a missing type is a choice the model already made. To
+settle *name*, give *Operations*'s *name* the type *String*, as [Combine two packages: a
+merge](#combine-two-packages-a-merge) says.
+
+<!-- picture: workspace-guide-effective-sources light | Operations's Effective contents again, Models folded away: the merged Customer selected under Local + Merged, reading + address : String, + name : Type unresolved and + phone; Shipment and Warehouse under Local, CurrencyConverter and Money under Merged; the band says Not fully verified · 1 unresolved check and Type unresolved for Commerce platform › Operations › Customer › name: none in Commerce platform › Operations › Customer; Commerce platform › Types › String in Commerce platform › Shared › Customer; Properties shows Customer, Effective result · Read only, and Sources · 2: Local, Commerce platform › Operations › Customer, giving address : String and name : Type unresolved with This source gives no type, and Merged, Commerce platform › Shared › Customer, giving name : Type unresolved with This source gives Commerce platform › Types › String, and phone, each with its arrow; then Unresolved checks · 1, rule C6 for the two names -->
+
+7. Choose **Effective contents** to leave them.
+
+*Operations*'s diagram is as you left it. Its own *Customer* still holds *address* and *name*
+alone: *phone* is *Shared*'s, and *Operations* has it only through its merge. This ends the
+walkthrough.
 
 ## Going further
 
