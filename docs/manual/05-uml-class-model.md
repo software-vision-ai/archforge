@@ -1667,8 +1667,10 @@ More in the reference: [Applying stereotypes](#applying-stereotypes).
 ## Reference
 
 The walkthrough and Going further show the usual way to do each thing. This part collects the
-other ways and the rules, to look up when you need them. What an agent can do with each feature is
-in [Working with an agent](07-agents.md#what-the-agent-can-do).
+other ways and the rules, to look up when you need them. It ends with [the part of UML Archforge
+supports](#the-supported-uml-subset), and [how Archforge reads UML](#how-archforge-reads-uml)
+where the published rules contradict each other. What an agent can do with each feature is in
+[Working with an agent](07-agents.md#what-the-agent-can-do).
 
 ### Property modifiers
 
@@ -1861,8 +1863,27 @@ same way.
 | Interface realization | From a class (or an association class) to an interface, once per pair. |
 | Association class | Two classes, never the same class at both ends. |
 | N-ary association | Three or more classes and interfaces, a class at several ends when their roles differ. Never an enumeration, a data type or a primitive type. |
-| Package import, package access | Two packages, from the importing package to the imported one, never a package to itself. Never a classifier. |
-| Package merge | Two packages, from the receiving package to the merged one, never a package to itself, a package that holds it or one it holds, nor one that would close a cycle of merges. Never a classifier. |
+| Package import, package access | Two packages of the model, from the importing package to the imported one, never a package to itself. Never a classifier or a profile. |
+| Package merge | Two packages of the model, from the receiving package to the merged one, never a package to itself, a package that holds it or one it holds, nor one that would close a cycle of merges. Never a classifier or a profile. |
+
+Between two packages, the three lines say different things:
+
+- A **dependency** says that the client needs the supplier. It makes nothing of either package
+  available in the other.
+- A **package import** makes the imported package's public members available in the importing
+  package by their names, and passes them on to the packages that import the importing package. A
+  **package access** makes them available the same way and passes them on to no one. [How
+  Archforge reads UML](#how-archforge-reads-uml) says which members come through.
+- A **package merge** makes the receiving package take in what the merged package holds, element
+  by element, matched by name and kind. Both packages stay as they are stored.
+
+A dependency, an import and a merge are different relationships, so one of each may join the same
+two packages. Each of the three joins two elements once in each direction: drawn again the same
+way round, it reuses the one there is, as [step 4](#4-connect-customer-and-order-an-association)
+describes. That is Archforge's rule, not UML's. **Change kind** turns one of the three into
+another (see [Moving a line's end](#moving-a-lines-end)). That a package holds an element is no
+line: **Models** shows it, and **Properties** names the element's **Owner** or the package's
+**Parent package**.
 
 When you let go on empty canvas, the line makes a new card there, its name ready to type: a new
 interface for an interface realization, a new class for an association class, and for a
@@ -2381,21 +2402,51 @@ As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-
 **Remove from this diagram**, or Delete, takes a card or a line off the diagram and keeps it in
 the model; **Delete from the model…** (⇧⌫) asks first, then deletes it everywhere.
 
+Removing from a diagram never deletes anything from the model:
+
+- Removing a package's card keeps the package, everything it holds, its diagrams and its cards on
+  other diagrams. The lines at the card leave this diagram with it; the relationships they show
+  stay in the model.
+- Removing a dependency's, an import's or a merge's line keeps the relationship and its lines on
+  other diagrams.
+- An association class's row in **Models** can be dragged onto a diagram to place its card; where
+  the diagram shows both its classes, its line comes too. A diagram may also show the line
+  without the card: the line then carries the name at its middle, and Delete on it takes it only
+  from the diagram.
+
+Deleting from the model:
+
+- Deleting a relationship, such as a dependency, an import or a merge, deletes it and its lines on
+  every diagram. The two elements it joined stay, with everything they hold.
 - Deleting a class or an interface takes its interface realizations with it, and the classifiers
   it nests with theirs.
 - Deleting a generalization takes it out of its generalization sets, and a set left with no member
   goes with it.
 - Deleting an association class takes its ends, attributes and operations with it. Removing a
   class at either end takes the association class along.
+- Deleting a package first moves what it holds into the package around it, then deletes the
+  package. Its classifiers with their members, the packages inside it, the relationships it holds
+  between elements that stay, and its UML structure diagrams move up; the diagrams join those of
+  the package around it, whose default diagram stays. The package goes with its default diagram's
+  binding, its own constraints, the stereotypes applied to it and the relationships at it, as the
+  next item says. This is how Archforge deletes a package, not a rule of UML. The message after
+  the deletion names where everything went, such as *Shared removed; what it held moved to
+  Commerce platform*, and counts the diagrams that moved and the relationships removed; its
+  **Undo** brings all of it back.
 - Deleting a package deletes the dependencies that start at it or depend on it, and those of
   every package it deletes with it, in the same step; their lines go from every diagram. A
   dependency a package inside another only holds, between elements that stay, moves up with the
-  rest of what it holds. The package's imports, and the imports of it, go with it in the same
-  way; a package that moves up keeps its imports.
-- An association class's row in **Models** can be dragged onto a diagram to place its card; where
-  the diagram shows both its classes, its line comes too. A diagram may also show the line
-  without the card: the line then carries the name at its middle, and Delete on it takes it only
-  from the diagram.
+  rest of what it holds. The package's imports and merges, and the imports and merges of it, go
+  with it in the same way; a package that moves up keeps its imports and merges.
+- Deleting several packages at once, one inside another, moves what they hold to the first package
+  above them that stays.
+- A package stays, and nothing changes, when what it holds cannot move up: when the package
+  around it already has a name that one of its elements has (see [Names, types and
+  packages](#names-types-and-packages)), or, for a package with UML structure diagrams, when the
+  package that would take them has no UML structure diagram yet or no valid default diagram (see
+  [Move an element into a package](#move-an-element-into-a-package) for the fix). The root package
+  is never deleted: it holds the whole model. The package *Types* stays while it holds the
+  built-in types.
 
 ### Skills on class elements
 
@@ -2404,5 +2455,69 @@ carry skills (see [Skills](06-skills.md)). Literals and the built-in types carry
 skill can aim at every element of one kind in it, such as every data type; a skill for every data
 type does not reach primitive types, and a skill for every class or every association does not
 reach association classes.
+
+### The supported UML subset
+
+Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
+It draws one kind of UML diagram, the UML structure diagram, which shows classes and packages
+together; a profile's diagram is one too. UML's other diagrams, such as sequence or state machine
+diagrams, are not drawn. Within structure, Archforge supports the following.
+
+| Area | What Archforge supports |
+|---|---|
+| Packages | Packages inside packages, under one root package; the package *Types*, which holds the built-in types Integer, String, Boolean, Real and UnlimitedNatural; package imports, public (`«import»`) and private (`«access»`); package merges. |
+| Classifiers | Classes, interfaces, enumerations with their literals, data types, primitive types and association classes. A class, an interface, an enumeration or a data type may be nested in a class, an interface or an association class. Final and leaf. |
+| Members | Attributes, and operations with their parameters and return type; static members; multiplicities; the property modifiers. |
+| Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
+| Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
+| Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
+| Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
+| Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
+
+A package or a classifier is public or private, never protected or package, as UML requires of
+what a package holds. Any other visibility is refused, and one that a project edited by hand holds
+is reported as a violation of that rule.
+
+Some of UML is outside what Archforge does:
+
+- A template parameter of the kinds value or operation is refused.
+- A stereotype extends only the metaclasses listed above; any other is refused.
+- A constraint's text is kept exactly as written and never evaluated.
+- A dependency joins one client to one supplier. No command makes a usage, another specialized
+  dependency or a dependency of several clients or suppliers, and **Change kind** does not take
+  one that a project holds.
+- No command or tool makes an element import, which imports one element rather than a package. A
+  project edited by hand may hold one: Archforge reads it as [How Archforge reads
+  UML](#how-archforge-reads-uml) says.
+- Archforge does not read or write XMI files or UML diagram interchange.
+
+This section and the next say what Archforge does. They make no claim that Archforge conforms to
+UML 2.5.1 as a whole, or to XMI or diagram interchange.
+
+### How Archforge reads UML
+
+Archforge works out what a package holds, once its imports are taken in, by the rules of UML
+2.5.1. In three places those rules, as published, give a wrong answer or contradict each other.
+Archforge reads them as the table says. Each reading has an id to refer to it by, and each is
+Archforge's own reading, not an amendment that the Object Management Group (OMG), which publishes
+UML, has adopted. The examples are the Commerce platform's packages.
+
+| Id | Where UML 2.5.1 says it | What Archforge does | Example |
+|---|---|---|---|
+| UML-I1 | Namespace::excludeCollisions, §7.8.10.6 ([OMG issue UMLR-847](https://issues.omg.org/issues/UMLR-847)) | An element that several imports bring is one member of the importing package, with every route that brings it. It is never compared with itself, so no element is left out because of itself. Only two different elements are compared, by every name their imports give them. Two imported elements of one name that cannot be told apart are both left out. | Sales imports Shared, and Shared's Money comes in. Reached by a second route as well, through another package that imports Shared publicly, it is still one Money. If Sales imported two packages that each hold a class Order, both Orders would be left out. |
+| UML-I2 | Package::makesVisible, §12.4.5.7 ([OMG issue UML25-672](https://issues.omg.org/issues/UML25-672)) | A package passes on only what reaches it by a public route. Its own elements pass on when they are public; a private one never does. An imported element passes on only when at least one import that brings it is public. A private import passes nothing on, and a public import of another package does not change that. An element left out is passed on by no import. | A private Secret in Shared never comes through an import; a public Money does. Operations' access of Sales gives Operations Order, and a package that imports Operations does not get Order from it. |
+| UML-I3 | §7.4.3.3, §7.8.10.6 and §12.4.5.7 together | When a package holds element imports of an element, they decide that element's names and visibility there, in place of the package imports that also bring it. Each element import gives its alias, or the element's own name when it has none, and all those names are names of the one element. The element is public there when at least one of those element imports is public. | Sales imports Shared publicly and Money by a private element import: Money is private in Sales. With a public alias *Cash* and a private alias *Amount*, Money is one public member of Sales under both names. |
+
+Two elements cannot be told apart when they share a name and one is of the other's kind or a more
+specific kind of it: a class *Order* and an association class *Order* clash, while a class and an
+interface of one name do not. An element a package owns always stays, and hides an imported one
+it cannot be told apart from.
+
+Packages that import one another in a cycle are worked out together. When the cycle settles on
+one answer for a member, whatever order Archforge reads the packages in, that answer is used. When
+it does not, the member is neither taken in nor left out, and the package's **Effective contents**
+show **Effective contents unresolved**, naming the elements the import cycles leave without one
+stable answer. That is a limit of how Archforge works it out, not an error in the model: UML does
+not forbid import cycles.
 
 Next: [Skills](06-skills.md).
