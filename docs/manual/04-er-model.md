@@ -68,4 +68,4 @@ whose foreign key Archforge made for you. Models lists the schema with its table
 Press ⌘S (Ctrl S) to save a version. From here you can add checks, indexes, domains, enum types,
 subtypes, sequences and views from a table's or a schema's **Properties**.
 
-Next: [A first UML class model](05-uml-class-model.md).
+Next: [UML structure diagrams](05-uml-class-model.md).

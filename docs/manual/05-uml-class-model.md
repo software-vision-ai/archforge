@@ -1,8 +1,8 @@
-# A first UML class model
+# UML structure diagrams
 
 Archforge models a software system. A model has several aspects: the previous chapter drew one,
-the system's database. This chapter draws another, the classes of its code, on a UML structure
-diagram. A UML structure diagram shows the things the software keeps track of, what each one knows
+the system's database. This chapter draws another, the structure of its code, on UML structure
+diagrams. A UML structure diagram shows the things the software keeps track of, what each one knows
 and does, the packages that hold them, and how they are connected.
 
 You build one small example from start to end: a shop's customers, the orders they place, an
@@ -11,7 +11,7 @@ element is for, with an everyday example first and its UML name second, where yo
 you change it, and what you see afterwards.
 
 Use the project you made in [Getting started](02-getting-started.md). The tables of the
-[previous chapter](04-er-model.md) can stay: the class model sits beside them in the same project.
+[previous chapter](04-er-model.md) can stay: the UML model sits beside them in the same project.
 
 This chapter has four parts. You need only the first to make a useful model:
 
@@ -19,7 +19,8 @@ This chapter has four parts. You need only the first to make a useful model:
   [a first UML structure diagram](#1-make-a-uml-structure-diagram) to [a
   rule](#12-state-a-rule-constraints), then [the result](#the-result) and [which element you
   need](#which-element-do-i-need).
-- **[Organise the model in packages](#organise-the-model-in-packages)**, for a model that grows.
+- **[Organise the model in packages](#organise-the-model-in-packages)**, for a model that grows:
+  packages on a UML structure diagram, the diagram inside each, and moving elements between them.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -27,7 +28,7 @@ This chapter has four parts. You need only the first to make a useful model:
 
 ## The tools you will use
 
-You make and change a class model in four places. Each step below says which one to use.
+You make and change a UML model in four places. Each step below says which one to use.
 
 - **The classifier tool** sits in the toolbar at the bottom of a UML structure diagram, after
   **Select** (the arrow) and **Pan** (the hand). It places a new card on the canvas. Its small
@@ -66,7 +67,7 @@ Command key and Return on a Mac, and the Control key and Enter elsewhere.
 
 An empty diagram opens in a tab named *Commerce*. The path bar at the canvas's top left shows the
 package the diagram belongs to: your project's name. In **Models**, the top row has the same name.
-That row is the root package: every class model has exactly one, and it holds everything that you
+That row is the root package: every UML model has exactly one, and it holds everything that you
 don't put in a package of your own. Archforge makes it with your first UML structure diagram, so you
 never set it up. **Properties** calls it *Model · the project's root*.
 
@@ -794,7 +795,7 @@ what the packages hold lists its findings under **Problems**. Looking at such a 
 
 ## Going further
 
-Steps 1 to 12 cover what most class models need. Each section below adds one more idea, for when
+Steps 1 to 12 cover what most UML models need. Each section below adds one more idea, for when
 your model needs it. Read only the ones you need: each starts from the model as step 12 left it,
 unless it says it builds on the section before. Each uses the same pattern: the problem first, then
 the steps, then what you see and how to change it later. The [Reference](#reference) has the
