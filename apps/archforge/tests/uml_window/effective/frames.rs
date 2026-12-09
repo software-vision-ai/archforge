@@ -1,7 +1,8 @@
-//! A measurement, not a check: what a frame of Effective contents costs on a large result, with a
+//! Measurements, not checks: what a frame of Effective contents costs on a large result, with a
 //! result selected and Properties listing its sources a page and then more at a time, and what one
 //! read of the request costs, which a frame no longer pays once the result is published. Run with
-//! `cargo test -p archforge --test uml_window effective::frames -- --ignored --nocapture`.
+//! `cargo test -p archforge --test uml_window effective::frames -- --ignored --nocapture`. The one
+//! check here, which the Gate runs, keeps the first measurement listing every page it times.
 
 use std::time::{Duration, Instant};
 
@@ -14,22 +15,42 @@ const UNRESOLVED: usize = 1_000;
 /// How many frames each median is of.
 const FRAMES: usize = 120;
 
-/// Sales's own diagram open, Sales merging Shared, whose Invoice gives each of `UNRESOLVED`
-/// attributes a type Sales's Invoice gives none, and `MERGED` packages, each with an Order.
-fn large() -> Harness<'static, Shell> {
+/// Sales's own diagram open, Sales merging Shared, whose Invoice gives each of `unresolved`
+/// attributes a type Sales's Invoice gives none, and `merged` packages, each with an Order.
+fn large_of(merged: usize, unresolved: usize) -> Harness<'static, Shell> {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
     let invoice = class_in(&h, "Sales", "Invoice");
     let [lib, shared] = ["Lib", "Shared"].map(|name| made(&mut h, "uml.package.add", json!({ "name": name })).to_string());
     let money = made(&mut h, "uml.data-type.add", json!({ "package": lib, "name": "Money" })).to_string();
     let theirs = made(&mut h, "uml.class.add", json!({ "package": shared, "name": "Invoice" })).to_string();
-    for a in 0..UNRESOLVED {
+    for a in 0..unresolved {
         made(&mut h, "uml.attribute.add", json!({ "class": invoice.to_string(), "name": format!("a{a}") }));
         made(&mut h, "uml.attribute.add", json!({ "class": theirs, "name": format!("a{a}"), "type": money }));
     }
     let merge = json!({ "receiving_package": sales.to_string(), "merged_package": shared, "expected_revision": expected(&h) });
     made(&mut h, "uml.package-merge.add", merge);
-    merge_orders(&mut h, sales, 1..=MERGED);
+    merge_orders(&mut h, sales, 1..=merged);
     h
+}
+
+/// The large result the measurements time: `MERGED` packages and `UNRESOLVED` attributes.
+fn large() -> Harness<'static, Shell> {
+    large_of(MERGED, UNRESOLVED)
+}
+
+/// Lists the sources of the result selected a page at a time, Show more pressed for each page
+/// after the first, and calls `each` with how many pages are listed once each is.
+fn every_page(h: &mut Harness<'static, Shell>, mut each: impl FnMut(&mut Harness<'static, Shell>, usize)) {
+    let total = inspected(h, 1).sources.total;
+    for pages in 1..=total.div_ceil(100) {
+        if pages > 1 {
+            to_the_end(h);
+            let more = rect_of(h, &format!("{SOURCES}.more")).center();
+            click(h, more);
+        }
+        assert_eq!(listed(h).sources.sources.len(), total.min(100 * pages), "page {pages} of {total} sources listed");
+        each(h, pages);
+    }
 }
 
 /// The median, the fastest and the slowest of `n` runs of `f`.
@@ -89,17 +110,27 @@ fn a_frame_of_a_large_result_with_its_sources_listed() {
     pick(&mut h, tab, Some(order));
     let total = inspected(&h, 1).sources.total;
     println!("sources {total}");
-    for pages in 1..=total.div_ceil(100) {
-        if pages > 1 {
-            to_the_end(&mut h);
-            let more = rect_of(&h, &format!("{SOURCES}.more")).center();
-            click(&mut h, more);
-        }
-        let took = frames(&mut h);
-        println!("pages {pages} listed {} frame {took}", listed(&h).sources.sources.len());
-    }
+    every_page(&mut h, |h, pages| {
+        let took = frames(h);
+        println!("pages {pages} listed {} frame {took}", listed(h).sources.sources.len());
+    });
     pick(&mut h, tab, None);
     println!("none selected frame {}", frames(&mut h));
+}
+
+/// The measurement above lists every page of sources, which the Gate never runs it to see: on a
+/// result of 101 sources with more unresolved checks under them than Properties shows at once,
+/// Show more lists the second page.
+#[test]
+fn the_measurement_lists_every_page_of_sources() {
+    let mut h = large_of(100, 40);
+    inspecting(&mut h);
+    let tab = h.state().canvas.active.unwrap();
+    let (order, _) = card_key(&h, "Order");
+    pick(&mut h, tab, Some(order));
+    let mut listed_each = Vec::new();
+    every_page(&mut h, |h, _| listed_each.push(listed(h).sources.sources.len()));
+    assert_eq!(listed_each, [100, 101]);
 }
 
 /// What a frame of the same large result costs with Models listing the model's 500 packages and
