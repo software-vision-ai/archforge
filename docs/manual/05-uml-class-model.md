@@ -13,7 +13,7 @@ you change it, and what you see afterwards.
 Use the project you made in [Getting started](02-getting-started.md). The tables of the
 [previous chapter](04-er-model.md) can stay: the UML model sits beside them in the same project.
 
-This chapter has four parts. You need only the first to make a useful model:
+This chapter has five parts. You need only the first to make a useful model:
 
 - **A walkthrough in twelve steps**, after [the tools you will use](#the-tools-you-will-use): from
   [a first UML structure diagram](#1-make-a-uml-structure-diagram) to [a
@@ -21,6 +21,8 @@ This chapter has four parts. You need only the first to make a useful model:
   need](#which-element-do-i-need).
 - **[Organise the model in packages](#organise-the-model-in-packages)**, for a model that grows:
   packages on a UML structure diagram, the diagram inside each, and moving elements between them.
+- **[Walk through a shop in packages](#walk-through-a-shop-in-packages)**: a second shop, built in
+  packages, on one diagram that shows packages and classes from all of them.
 - **[Going further](#going-further)**: short sections for more precise models, such as finding an
   item by a key, templates and your own stereotypes. Each stands on its own; read the ones you
   need.
@@ -542,7 +544,8 @@ name are still two customers, so *Customer* is a class.
 So far everything sits in the root package. A *package* groups elements, like a folder. A large
 model is easier to read when each area of the system has its own package, such as *Sales* and
 *Billing*. The pictures in this part show a separate example project, whose root diagram holds
-*Customer* and the packages *Sales* and *Billing*.
+*Customer* and the packages *Sales* and *Billing*. To build a model in packages step by step, follow
+[Walk through a shop in packages](#walk-through-a-shop-in-packages) after this part.
 
 ### Packages on a diagram, and the diagram inside each
 
@@ -792,6 +795,121 @@ what the packages hold lists its findings under **Problems**. Looking at such a 
 **Versions** shows the same banner.
 
 <!-- picture: workspace-invalid-model light | Shared details open in a project whose packages Sales and Shared merge each other: the banner says Invalid model · Merge cycle found. Authored contents remain available., and lists the two merges of the cycle by their routes -->
+
+## Walk through a shop in packages
+
+A shop's code grows into areas: selling, what every area shares, and getting orders to customers.
+This part builds a shop like that in packages, one for each area, and shows its classes and
+packages together on one UML structure diagram. It is one walkthrough: each section starts where
+the one before ends. [Organise the model in packages](#organise-the-model-in-packages) has the
+details of each feature it uses.
+
+### Start from a new project
+
+The walkthrough's shop has a project of its own, so the shop of steps 1 to 12 stays as it is.
+
+1. Make a new project as in [Getting started](02-getting-started.md#creating-a-project), named
+   *Commerce platform* too.
+2. If the folder already holds a project of that name, such as the one from Getting started,
+   choose **Change…** and pick another folder.
+3. Choose **Create project**.
+
+Archforge doesn't convert older UML models, so a UML model always starts as a new one. An earlier
+version stored UML class diagrams of another kind. A project holding them doesn't open: Home names
+that kind and suggests creating a new project (see [Closing and
+reopening](02-getting-started.md#closing-and-reopening)). Build the model again in a new project,
+as here.
+
+### Build the shop's packages
+
+1. Make a UML structure diagram named *Commerce platform*, as in [step
+   1](#1-make-a-uml-structure-diagram). Its package is the root package, which has the project's
+   name.
+2. Choose the **Package** tool (the folder) in the toolbar and click near the top left of the
+   canvas. Type *Sales* and press Enter.
+3. Choose the **Package** tool again, click to the right of *Sales*, type *Shared* and press
+   Enter.
+4. Make *Operations* to the right of *Shared* the same way.
+5. Make each card larger, so its preview is easier to read: select it and drag the handle at its
+   lower right corner down and to the right, until the card is about half as tall again.
+
+Each package comes with a UML structure diagram of its own, named like it. It is the package's
+default diagram, the one its card shows in small.
+
+Now fill the packages. Select one and choose **Open** on its card, or press ⌘↓ (Ctrl+↓), to go
+into it; the classifier tool there makes its classifiers in that package. Make them as in steps 2,
+3, 4 and 6:
+
+| Package | What it holds |
+| --- | --- |
+| *Shared* | The data type *Money* with `amount : Real` and `currency : String`, and the class *CurrencyConverter* with the operation `convert() : Money` |
+| *Sales* | The classes *Customer* with `name : String` and *Order* with `number : Integer` and `total : Money`; the association *places* from *Customer* to *Order*, its ends as in step 4; and the package *Payments*, made with the **Package** tool on *Sales*'s diagram |
+| *Payments* | The class *Payment* with `amount : Money` |
+| *Operations* | The classes *Shipment* with `trackingCode : String` and *Warehouse* with `name : String` |
+
+Fill *Shared* first, so that *Money* is there to type in *Sales* and *Payments*. Then choose
+*Commerce platform* in the path bar at the canvas's top left to come back to the root's diagram.
+
+### Show packages and classes from any branch
+
+A UML structure diagram can show packages and classes from anywhere in the model, beside its own.
+
+1. Drag *Payments*'s row from **Models** onto the canvas, under *Sales*. Make its card larger, as
+   before.
+2. Drag *Order*'s row onto the canvas, to the right of *Payments*.
+3. Drag *Customer*'s row onto the canvas, to the right of *Order*.
+
+*Payments*, *Order* and *Customer* stay in *Sales*: showing an element on a diagram never moves it.
+The association *places* joins *Order* and *Customer* by itself, since the diagram now shows both
+its classes.
+
+Read the diagram:
+
+- **Diagram preview.** Each package's card shows its default diagram in small, labelled *Diagram
+  preview*: *Sales*'s shows *Customer*, *Order* and *Payments*. Point at a preview to see which
+  diagram it is and where it lives, such as *Diagram preview of Sales, owned by Commerce platform ›
+  Sales*.
+- **Owner.** Under each package's card, *Owner:* names the packages that hold it, from the root
+  down: *Owner: Commerce platform* under *Sales*, *Owner: Commerce platform › Sales* under
+  *Payments*.
+- **Dimmed cards.** *Order* and *Customer* are dimmed, with *CLASS · SALES* above their names:
+  they belong to *Sales*, not to the root package this diagram belongs to.
+
+### Arrange a card or move an element
+
+Dragging a card arranges the diagram. Only an explicit move puts an element into another package.
+
+1. Drag *Customer*'s card up and to the left, onto *Shared*'s card, and let go where it lies wholly
+   inside *Shared*'s preview.
+
+*Shared*'s card stops showing its preview: its name moves to the top left of the card, and its tab
+stays short and empty. A card wholly inside a preview would look like part of that package, so the
+preview makes way while it is there. Nothing in the model changed: *Customer* is still *Sales*'s.
+Its card still says *CLASS · SALES*, and **Models** still lists it under *Sales*.
+
+To move *Customer* into *Shared*, say so:
+
+2. Select *Customer*, and in **Properties** open **Owner**. It lists every package by its path from
+   the root, then the classes. Its owner now, *Commerce platform › Sales*, is ticked. Last come,
+   disabled, those that can't hold *Customer*, each with the reason.
+
+<!-- picture: workspace-guide-structure-owner dark | Customer's card let go inside Shared's card, which shows Shared's name at its top left instead of its preview; Customer, still Sales's, selected, and its Owner menu open in Properties: every package by its path, Commerce platform › Sales ticked and Commerce platform › Shared highlighted, then the classes, with Customer itself and Money disabled -->
+
+3. Choose *Commerce platform › Shared*.
+
+The move is one step you can undo. Dragging *Customer*'s row in **Models** onto *Shared*'s row
+moves it too.
+
+- **Models** lists *Customer* under *Shared*, and its card here says *CLASS · SHARED*.
+- On *Sales*'s diagram, *Customer*'s card stays where it was, now dimmed with *CLASS · SHARED*
+  above its name, and *places* still joins it to *Order*.
+- *Shared*'s preview doesn't show *Customer*, though *Shared* holds it now. A preview is a picture
+  of the package's default diagram, not a list of what the package holds, and *Shared*'s diagram
+  doesn't show *Customer*. To show it there, drag its row onto *Shared*'s diagram.
+
+4. Drag *Customer*'s card back to the right of *Order*. *Shared*'s preview comes back.
+
+<!-- picture: workspace-guide-structure-overview light | The root's diagram Commerce platform: Sales, Shared and Operations in a row, each card with its Diagram preview and Owner: Commerce platform under it; under them Payments with Owner: Commerce platform › Sales, then Order and Customer dimmed, joined by the line of places with orders and * at Order and 1 at Customer, Customer now saying CLASS · SHARED; Models lists Customer under Shared -->
 
 ## Going further
 
