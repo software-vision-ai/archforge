@@ -18,7 +18,8 @@ the first time to a small model you can build on, and shows how an agent joins i
    and the packages that hold them. One walkthrough from a first UML structure diagram and its
    classes to interfaces, enumerations, data types, primitive types, association classes, property
    modifiers and constraints, with a guide to which element you need, and
-   [packages](05-uml-class-model.md#organise-the-model-in-packages) for a model that grows. Then
+   [packages](05-uml-class-model.md#organise-the-model-in-packages) for a model that grows, with [a
+   walkthrough of a shop in packages](05-uml-class-model.md#walk-through-a-shop-in-packages). Then
    [Going further](05-uml-class-model.md#going-further), short sections to read when you need them:
    - [static members](05-uml-class-model.md#a-member-of-the-class-as-a-whole-static-members);
    - [qualified associations](05-uml-class-model.md#find-an-item-by-a-key-qualified-associations)
