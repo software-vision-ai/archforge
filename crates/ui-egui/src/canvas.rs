@@ -515,8 +515,12 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     }
     crate::editing::overlays(shell, ui, p, r, view, d, &overrides);
     // What the diagram's kind draws over the canvas (a path bar, a button over a selected card),
-    // and the fade of a switch over that.
-    let below_path = kind.map_or(0.0, |k| shell.cx(|cx| k.after_draw(cx, ui, p, r, d)));
+    // beside or under the toggle and Return to Effective contents at its top right, and the fade of
+    // a switch over that.
+    let toggle_at = crate::effective_view::toggle_rect(shell, ui, p, r, d);
+    let return_at = crate::effective_open::return_rect(shell, r, toggle_at.map_or(r.right(), |t| t.left()));
+    let corner = toggle_at.into_iter().chain(return_at).reduce(Rect::union);
+    let below_path = kind.map_or(0.0, |k| shell.cx(|cx| k.after_draw(cx, ui, p, r, d, corner)));
     // On a tab an editable source was opened on from Effective contents, that the tab it came from
     // still shows them, under the path.
     let below_path = below_path + crate::effective_open::retained(shell, ui, p, r, below_path);

@@ -250,13 +250,19 @@ fn origin(shell: &Shell) -> Option<(Uuid, String)> {
     (shows && shell.canvas.tabs.contains(&from)).then_some((from, name))
 }
 
-/// Return to Effective contents at the canvas `r`'s top right, left of `right` (the toggle's left
-/// edge, the canvas's right without one), on a tab a source was opened on ([`origin`]): an icon,
-/// named in its tooltip and for a screen reader by the tab it goes back to, which a press shows.
-pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, right: f32) {
-    let Some((from, name)) = origin(shell) else { return };
+/// Where Return to Effective contents goes at the canvas `r`'s top right, left of `right` (the
+/// toggle's left edge, the canvas's right without one), on a tab a source was opened on
+/// ([`origin`]); none elsewhere.
+pub(crate) fn return_rect(shell: &Shell, r: Rect, right: f32) -> Option<Rect> {
+    origin(shell)?;
     let gap = if right < r.right() { 8.0 } else { 16.0 };
-    let b = Rect::from_min_size(pos2(right - gap - SIDE, r.top() + 14.0), Vec2::splat(SIDE));
+    Some(Rect::from_min_size(pos2(right - gap - SIDE, r.top() + 14.0), Vec2::splat(SIDE)))
+}
+
+/// Return to Effective contents where [`return_rect`] puts it: an icon, named in its tooltip and for
+/// a screen reader by the tab it goes back to, which a press shows.
+pub(crate) fn return_action(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, right: f32) {
+    let (Some((from, name)), Some(b)) = (origin(shell), return_rect(shell, r, right)) else { return };
     let words = fmt(&tr("Return to Effective contents · {diagram}"), &[("diagram", &name)]);
     let resp = control(shell, ui, RETURN, "button", b, true).accessible_name(&words).on_hover_text(&words);
     let paint = ui.painter().with_clip_rect(r);

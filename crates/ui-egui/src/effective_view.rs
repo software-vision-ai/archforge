@@ -540,16 +540,24 @@ fn end_name(cards: &[ResultCard<'_>], at: usize) -> String {
     cards.get(at).map(|c| c.card.name.clone()).unwrap_or_default()
 }
 
-/// The toggle at the canvas `r`'s top right on diagram `d`, where `d` shows Effective contents:
-/// pressed while they show; a press enters or leaves them. Gives its left edge, the canvas's right
-/// without it.
+/// Where the toggle goes at the canvas `r`'s top right on diagram `d`, where `d` shows Effective
+/// contents; none elsewhere.
+pub(crate) fn toggle_rect(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> Option<Rect> {
+    shell.canvas.active?;
+    contents(shell, d)?;
+    let w = ux::galley(ui.painter(), &tr("Effective contents"), types::UI, p.text_secondary, None).size().x + 40.0;
+    Some(Rect::from_min_size(pos2(r.right() - EDGE.x - w, r.top() + EDGE.y), vec2(w, TOGGLE_HEIGHT)))
+}
+
+/// The toggle at the canvas `r`'s top right on diagram `d`, where `d` shows Effective contents
+/// ([`toggle_rect`]): pressed while they show; a press enters or leaves them. Gives its left edge,
+/// the canvas's right without it.
 pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
-    let (Some(tab), Some(_)) = (shell.canvas.active, contents(shell, d)) else { return r.right() };
+    let (Some(tab), Some(b)) = (shell.canvas.active, toggle_rect(shell, ui, p, r, d)) else { return r.right() };
     let on = shell.canvas.inspecting_effective();
     let (label, ink) = (tr("Effective contents"), if on { p.accent } else { p.text_secondary });
     let paint = ui.painter().with_clip_rect(r);
     let g = ux::galley(&paint, &label, types::UI, ink, None);
-    let b = Rect::from_min_size(pos2(r.right() - EDGE.x - g.size().x - 40.0, r.top() + EDGE.y), vec2(g.size().x + 40.0, TOGGLE_HEIGHT));
     let hint = if on { tr("Back to the authored diagram") } else { tr("Show the whole package's effective contents, read only") };
     let id = "workspace.canvas.effective.toggle";
     // A name typed in place stays open through the press, so entering finds it and refuses.

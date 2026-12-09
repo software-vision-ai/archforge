@@ -367,10 +367,12 @@ pub trait DiagramKind: Sync {
     }
     /// Draws over the canvas `r` once diagram `d` and its gestures are drawn, under the toast, the
     /// minimap and the toolbar (a bar with the path to the diagram shown, a button over a selected
-    /// card). Gives how much room it takes at the canvas's top, for the hint bar to go below; none
-    /// by default, drawing nothing.
-    fn after_draw(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj) -> f32 {
-        let _ = (cx, ui, p, r, d);
+    /// card). `corner` is what the canvas puts at its top right (the Effective contents toggle and
+    /// Return to Effective contents), which what it draws at the top goes beside or, without room
+    /// there, under; none with nothing there. Gives how much room it takes at the canvas's top, for
+    /// the hint bar to go below; none by default, drawing nothing.
+    fn after_draw(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, corner: Option<Rect>) -> f32 {
+        let _ = (cx, ui, p, r, d, corner);
         0.0
     }
     /// Where a line of the drawing `d` leaving the node `source` starts when not where its route
