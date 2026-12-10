@@ -480,13 +480,17 @@ fn body(
     let (seen, settling) = confirm;
     // A press on Confirm, by the pointer, a key pressed (not repeated) while it has the keyboard, or
     // a screen reader, counts from the facts it began on; none begins in the frame that finds a
-    // change, whose input was meant for what was shown before.
+    // change, whose input was meant for what was shown before. The pointer's press is read from the
+    // frame's events: egui forgets where a press began once it is let go, in the same frame for a
+    // quick click (AR-913).
     let confirm_key = widgets::egui_id(&confirm_id);
     let focused = ui.memory(|m| m.has_focus(confirm_key));
     let began = ui.input(|i| {
-        let pointer = i.pointer.primary_pressed() && i.pointer.press_origin().is_some_and(|at| confirm_at.contains(at));
+        let pointer = |e: &egui::Event| {
+            matches!(e, egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } if confirm_at.contains(*pos))
+        };
         let key = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat: false, .. });
-        pointer || (focused && i.events.iter().any(key)) || i.has_accesskit_action_request(confirm_key, egui::accesskit::Action::Click)
+        i.events.iter().any(pointer) || (focused && i.events.iter().any(key)) || i.has_accesskit_action_request(confirm_key, egui::accesskit::Action::Click)
     });
     if let Some(state) = shell.diagrams.delete.as_mut()
         && began
