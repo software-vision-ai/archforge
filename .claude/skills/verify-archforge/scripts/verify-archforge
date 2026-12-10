@@ -51,6 +51,10 @@ app() {
 }
 
 alive() { kill -0 "$PID" 2>/dev/null; }
+# The saved pid is this run's app only while its command line is this run's bundle and port: a
+# pid macOS has given to another process since must never be signalled or looked at.
+ours() { alive && grep -qF "$BUNDLE/Contents/MacOS/archforge --control $PORT" <<<"$(ps -ww -o args= -p "$PID" 2>/dev/null)"; }
+need_ours() { ours || die "pid $PID is not this run's app (it exited, or the pid now belongs to another process)"; }
 
 free_port() {
   local p
@@ -121,7 +125,7 @@ cmd_doctor() {
   check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; ok=0; fi; }
   echo "run   $RUN"
   check "app process $PID is running" alive
-  check "it is this run's dev bundle" 'ps -ww -o args= -p "$PID" 2>/dev/null | grep -qF "$BUNDLE/Contents/MacOS/archforge --control $PORT"'
+  check "it is this run's dev bundle" ours
   check "pid $PID listens on 127.0.0.1:$PORT" 'lsof -nP -a -p "$PID" -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1'
   check "the control channel answers" 'app document.inspect >/dev/null 2>&1'
   local doc
@@ -143,7 +147,7 @@ cmd_doctor() {
 
 cmd_window() {
   load
-  alive || die "the app is not running"
+  need_ours
   local id geo
   id=$(swift "$HERE/window-id.swift" "$PID" 2>/dev/null) || die "no window for pid $PID (minimised, or on another Space?)"
   geo=$(osascript -e "tell application \"System Events\" to get {position, size} of window 1 of (first process whose unix id is $PID)")
@@ -155,6 +159,7 @@ cmd_where() {
   load
   local id=${1:?where needs a control id} frame=${2:-}
   local controls size
+  need_ours
   controls=$(app ui.inspect '{}')
   size=$(osascript -e "tell application \"System Events\" to get size of window 1 of (first process whose unix id is $PID)")
   python3 -I - "$id" "$frame" "$size" "$controls" <<'EOF'
@@ -177,6 +182,7 @@ EOF
 cmd_shot() {
   load
   local name=${1:?shot needs a name} id
+  need_ours
   id=$(swift "$HERE/window-id.swift" "$PID" 2>/dev/null) || die "no window for pid $PID"
   screencapture -x -o -l "$id" "$RUN/evidence/$name.png"
   echo "$RUN/evidence/$name.png"
@@ -191,10 +197,12 @@ cmd_note() {
 
 cmd_stop() {
   load
-  if alive; then
+  if ours; then
     kill -TERM "$PID"
-    for _ in $(seq 1 20); do alive || break; sleep 0.5; done
-    if alive; then kill -KILL "$PID"; fi
+    for _ in $(seq 1 20); do ours || break; sleep 0.5; done
+    if ours; then kill -KILL "$PID"; fi
+  elif alive; then
+    echo "pid $PID is not this run's app any more; left it alone" >&2
   fi
   # The app's watchdog stops its Dolt servers when it exits; any server still running from this
   # run's TMPDIR is this run's, so it may be stopped by pid.
