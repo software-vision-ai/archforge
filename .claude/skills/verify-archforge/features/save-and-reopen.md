@@ -1,0 +1,48 @@
+# Undo, redo, save, close and reopen
+
+Every change can be undone and redone, Save turns the model into a version in the project's history,
+and a closed project opens again from Home with its model and every diagram's layout as they were.
+Manual: `docs/manual/03-workspace.md`, `docs/manual/09-versions.md`.
+
+## Sub-features
+
+- SR-1: undo the last change, and redo it.
+- SR-2: save; the project has no unsaved changes afterwards.
+- SR-3: close the project; Home's recent list shows it.
+- SR-4: reopen it from the recent list; model and layout are unchanged.
+
+## How to get to it (user POV)
+
+- Edit > Undo / Redo, or Cmd+Z / Shift+Cmd+Z.
+- The Save button or Cmd+S; the footer says "Unsaved changes" until then.
+- The project tab's **×** in the header; Home → Recent projects.
+- Agents: the `undo`, `redo` and `save_project` MCP tools.
+
+## Driving it with verify-archforge
+
+Preconditions: a run with a project open and at least one change made, such as the
+structure-diagrams batch; the diagram's id at hand as `D`.
+
+- Undo (SR-1): `$V app engine.undo '{}'`, then `$V app document.inspect` shows `"undo": null`
+  and `"redo": "<the step's label>"`; a read of what the step made now fails (for the diagram:
+  "There is no diagram yet.").
+- Redo (SR-1): `$V app engine.redo '{}'`; `document.inspect` shows the label back under `undo`.
+- Record the state to compare: `$V exec diagram.get "{\"diagram\":\"$D\"}" > "$R/evidence/before-reopen.json"`.
+- Save (SR-2): `$V app app.save '{}'` gives `{"ticket": N}`; repeat
+  `$V app app.saved '{"ticket":N}'` until it shows `"saving": false` and `"saved": true`;
+  `document.inspect` then shows `"unsaved": false`.
+- Close (SR-3): `$V where workspace.header.project.0.close <w>` → `app_click`;
+  `document.inspect` shows `"open": false`.
+- Reopen (SR-4): `app_scroll` Home down, `$V where home.recent.0 <w>` → `app_click`; poll
+  `document.inspect` until `"open": true`.
+- Compare (SR-4): read the diagram again into `after-reopen.json` and compare the two files'
+  `result` objects: equal is PASS. `$V shot after-reopen` for the picture.
+
+## Gotchas
+
+- Save with a description (`{"description": "..."}`) fails in a run: the description is checked
+  against API keys in the keychain, which the run's HOME has none of. Save with `{}`.
+- After reopening, the undo history is empty and the revision starts again, so compare `result`
+  only, never the whole answer.
+- Home's recent list is below the fold in an 800-point-high window: scroll before `where`.
+- `app.save` returns before the save is done; only `app.saved` tells the outcome.

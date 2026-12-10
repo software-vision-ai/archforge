@@ -1,0 +1,49 @@
+# Agent access over MCP
+
+An agent drives the open project through `archforge-cli mcp --bridge <port>`: it lists Archforge's
+tools, reads the document and runs commands, and the window shows each change with undo covering it.
+Manual: `docs/manual/07-agents.md`.
+
+## Sub-features
+
+- AA-1: the bridge answers `initialize` as server `archforge`.
+- AA-2: `tools/list` offers the fixed tools and one tool per command.
+- AA-3: a read tool (`inspect_document`) reports the open project.
+- AA-4: a change tool runs a command that the window shows and undo reverses.
+- AA-5: `--read-only` offers only reading tools and refuses the rest.
+
+## How to get to it (user POV)
+
+- Start Archforge with `--control <port>`, then point the agent's MCP configuration at
+  `archforge-cli mcp --bridge <port>` (this repository's `.mcp.json` does so for port 47000).
+- In the app, Chat gives a conversation its own access (`--token-file`), which this file does not
+  cover.
+
+## Driving it with verify-archforge
+
+Preconditions: a run with a project open.
+
+- AA-1 to AA-3, as one exchange recorded to evidence:
+  ```sh
+  printf '%s\n' \
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
+    | $V mcp > "$R/evidence/mcp.jsonl"
+  ```
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (213 on 2026-12-10); id 3's
+  `content[0].text` is JSON whose `project.name` is the open project's.
+- AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
+  `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
+- AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools
+  and refuse a call of one. The helper's `mcp` verb takes no flags yet: run
+  `HOME="$R/home" "$R/Archforge Verify.app/Contents/MacOS/archforge-cli" mcp --bridge <port> --read-only`.
+  Not yet driven.
+
+## Gotchas
+
+- The session's own `mcp__archforge__*` tools talk to the person's instance on 47000. Never use them
+  to verify a run.
+- The bridge needs the run's HOME to find the control token; `$V mcp` sets it.
+- One JSON-RPC message per line; stdin closing ends the server.
