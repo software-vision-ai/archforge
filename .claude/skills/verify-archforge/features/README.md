@@ -1,0 +1,47 @@
+# Archforge verification map
+
+The maintained source for verifying Archforge's user-facing behaviour on the running app. Read this
+index, then use the matching feature file as the recipe. `$V` is
+`.claude/skills/verify-archforge/scripts/verify-archforge`, run from the repository root.
+
+| Feature | File | Last proven |
+|---|---|---|
+| UML structure diagrams: packages, classes, relationships on a diagram | [structure-diagrams.md](structure-diagrams.md) | 2026-12-10, end to end |
+| Undo, redo, save, close and reopen | [save-and-reopen.md](save-and-reopen.md) | 2026-12-10, end to end |
+| Agent access over MCP | [agent-access.md](agent-access.md) | 2026-12-10, initialize, tools/list, inspect_document |
+| Package import, merge and Effective contents | [package-relationships.md](package-relationships.md) | not yet driven |
+| ER diagrams: schemas, tables, columns, keys, relationships | [er-diagrams.md](er-diagrams.md) | not yet driven |
+
+Planned: UML Object diagrams (Epic AR-156) get their own file when the first story lands.
+
+## Baseline preconditions
+
+- A run started with `$V launch` and a clean `$V doctor`.
+- A project created by clicks (SKILL.md, "Creating a project") and `document.inspect` reporting
+  `"open": true` with a path inside the run's `home/`.
+- computer-use granted `dev.archforge.verify` for the steps that click.
+- Never the person's own instance on port 47000.
+
+## Driving conventions
+
+- Model changes go through `$V exec` or `$V batch`, one undo step per user-level action.
+- Reads that prove a change are separate requests made after it (`diagram.get`, `uml.class.list`,
+  `document.inspect`), saved with `> evidence/<name>.json` or `$V note`.
+- Clicks use `$V where <control-id> <frame-width>` for coordinates. Tree rows have no ids: take
+  them from a fresh `app_screenshot`.
+- Restart from a new run rather than repairing a run another journey changed.
+
+## Proof and skip reporting
+
+- Each journey ends in PASS, FAIL or NOT RUN, with the evidence files named.
+- Stored state is proven after save, close and reopen, comparing each read's `result`.
+- Drawn state is proven with `$V shot` and looked at.
+- A journey that cannot reach its preconditions is a FAIL with the unmet precondition. Do not
+  report an entry point as verified through a different one.
+
+## Feature entry contract
+
+Each feature file starts with an H1 and one paragraph on the user-visible behaviour, then exactly
+these H2s in order: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify-archforge`
+(starting with `Preconditions:`, then labelled steps pairing an action with its exact command and
+the observable result), and `Gotchas`.

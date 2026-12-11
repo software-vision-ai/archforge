@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# verify-archforge: start, check, drive, capture and tear down one isolated Archforge for verification.
+#
+# Each run lives in plan/verify/<stamp>-<port>/ (git ignores plan/): a throwaway HOME (settings,
+# control token, Documents/Archforge for projects), its own TMPDIR (Dolt's server folders), a dev
+# copy of the app as "Archforge Verify.app" (bundle id dev.archforge.verify, so computer-use can
+# grant and click it), run.env, and evidence/. TMPDIR is a short folder in the system temp folder
+# (tmp/ links to it): Dolt's socket path there must stay under macOS's 103-byte limit. plan/verify/latest points at the newest run.
+# Commands other than launch act on $VERIFY_RUN when set, else on plan/verify/latest.
+#
+#   launch [--port N] [--no-build]   build, start, wait until the control channel answers; prints the run dir
+#   doctor                           read-only: is this run's instance worth driving?
+#   app <method> [json]              one control-channel request (archforge-cli app)
+#   exec <command> [json]            engine.execute shorthand
+#   batch <json-file>                engine.batch with the file's {label, steps}
+#   mcp                              archforge-cli mcp --bridge <port> for this run, on stdin/stdout
+#   where <control-id> [frame-width] the control's centre in window points; with the width of an
+#                                    app_screenshot frame, also the coordinate to give app_click
+#   window                           the window's id, position and size in points
+#   shot <name>                      capture the window to evidence/<name>.png
+#   note <name> <method> [json]      save one request's result to evidence/<name>.json
+#   stop                             stop this run's app (only its own pid) and its Dolt servers
+#   cleanup                          stop, then delete everything but run.env, app.log and evidence/
+set -euo pipefail
+
+ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+RUNS="$ROOT/plan/verify"
+HERE=$(cd "$(dirname "$0")" && pwd)
+BUNDLE_ID=dev.archforge.verify
+USER_PORT=47000 # the person's own instance (.mcp.json); never driven from here
+
+die() { echo "verify-archforge: $*" >&2; exit 1; }
+
+run_dir() {
+  local r=${VERIFY_RUN:-$RUNS/latest}
+  [ -f "$r/run.env" ] || die "no run at $r; start one with: verify-archforge launch"
+  (cd "$r" && pwd -P)
+}
+
+load() {
+  RUN=$(run_dir)
+  # shellcheck disable=SC1091
+  . "$RUN/run.env"
+}
+
+cli() { HOME="$RUN/home" TMPDIR="$TMPD/" "$BUNDLE/Contents/MacOS/archforge-cli" "$@"; }
+
+app() {
+  local method=$1 params=${2:-}
+  if [ -n "$params" ]; then cli app "$method" "$params" --port "$PORT"; else cli app "$method" --port "$PORT"; fi
+}
+
+alive() { kill -0 "$PID" 2>/dev/null; }
+# The saved pid is this run's app only while its command line is this run's bundle and port: a
+# pid macOS has given to another process since must never be signalled or looked at.
+ours() { alive && grep -qF "$BUNDLE/Contents/MacOS/archforge --control $PORT" <<<"$(ps -ww -o args= -p "$PID" 2>/dev/null)"; }
+need_ours() { ours || die "pid $PID is not this run's app (it exited, or the pid now belongs to another process)"; }
+
+free_port() {
+  local p
+  for p in $(seq 47100 47999); do
+    lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 || { echo "$p"; return; }
+  done
+  die "no free port in 47100-47999"
+}
+
+cmd_launch() {
+  local port="" build=1
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --port) port=${2:?--port needs a number}; shift 2 ;;
+      --no-build) build=0; shift ;;
+      *) die "launch: unknown option $1" ;;
+    esac
+  done
+  [ -n "$port" ] || port=$(free_port)
+  [ "$port" != "$USER_PORT" ] || die "port $USER_PORT is the person's own instance; pick another"
+  lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 && die "port $port is taken"
+  if [ "$build" = 1 ]; then
+    (cd "$ROOT" && cargo build -q -p archforge -p archforge-cli) || die "the build failed"
+  fi
+  for b in archforge archforge-cli; do [ -x "$ROOT/target/debug/$b" ] || die "target/debug/$b is missing; drop --no-build"; done
+
+  RUN="$RUNS/$(date +%Y%m%d-%H%M%S)-$port"
+  mkdir -p "$RUN/home/Documents" "$RUN/evidence"
+  RUN=$(cd "$RUN" && pwd -P)
+  TMPD=$(mktemp -d "${TMPDIR:-/tmp}/afv-XXXXXX")
+  TMPD=$(cd "$TMPD" && pwd -P)
+  ln -s "$TMPD" "$RUN/tmp"
+  BUNDLE="$RUN/Archforge Verify.app"
+  mkdir -p "$BUNDLE/Contents/MacOS"
+  sed -e "s|__VERSION__|0.0.0|g; s|__BUNDLE_ID__|$BUNDLE_ID|g" "$ROOT/packaging/macos/Info.plist.in" >"$BUNDLE/Contents/Info.plist"
+  plutil -replace CFBundleName -string "Archforge Verify" "$BUNDLE/Contents/Info.plist"
+  cp "$ROOT/target/debug/archforge" "$ROOT/target/debug/archforge-cli" "$BUNDLE/Contents/MacOS/"
+
+  PORT=$port
+  HOME="$RUN/home" TMPDIR="$TMPD/" nohup "$BUNDLE/Contents/MacOS/archforge" --control "$PORT" >"$RUN/app.log" 2>&1 &
+  PID=$!
+  {
+    echo "PORT=$PORT"
+    echo "PID=$PID"
+    echo "BUNDLE=\"$BUNDLE\""
+    echo "TMPD=\"$TMPD\""
+    echo "COMMIT=$(git -C "$ROOT" rev-parse HEAD)"
+    echo "DIRTY=$(git -C "$ROOT" status --porcelain | grep -c . || true)"
+    echo "BINARY_SHA=$(shasum -a 256 "$BUNDLE/Contents/MacOS/archforge" | cut -d' ' -f1)"
+  } >"$RUN/run.env"
+  ln -sfn "$RUN" "$RUNS/latest"
+
+  # Ready means the control channel answers a request, not that a token file exists: a killed
+  # instance leaves its token behind.
+  for _ in $(seq 1 120); do
+    alive || { tail -20 "$RUN/app.log" >&2; die "the app exited during start-up"; }
+    if app document.inspect >/dev/null 2>&1; then echo "$RUN"; return; fi
+    sleep 0.5
+  done
+  die "the control channel on $PORT did not answer within 60 s; see $RUN/app.log"
+}
+
+cmd_doctor() {
+  load
+  local ok=1
+  # The checks are single-quoted on purpose: check evaluates them.
+  # shellcheck disable=SC2016
+  check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; ok=0; fi; }
+  echo "run   $RUN"
+  check "app process $PID is running" alive
+  check "it is this run's dev bundle" ours
+  check "pid $PID listens on 127.0.0.1:$PORT" 'lsof -nP -a -p "$PID" -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1'
+  check "the control channel answers" 'app document.inspect >/dev/null 2>&1'
+  local doc
+  doc=$(app document.inspect 2>/dev/null || echo '{}')
+  check "any open project is inside this run's HOME" 'python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); p=(d.get(\"project\") or {}).get(\"path\",\"\"); sys.exit(0 if not p or p.startswith(sys.argv[2]) else 1)" "$doc" "$RUN/home/"'
+  local head dirty
+  # shellcheck disable=SC2153 # DIRTY comes from run.env
+  head=$(git -C "$ROOT" rev-parse HEAD)
+  dirty=$(git -C "$ROOT" status --porcelain | grep -c . || true)
+  if [ "$head" = "$COMMIT" ] && [ "$dirty" = "$DIRTY" ]; then
+    echo "ok    built from $COMMIT, the checkout's HEAD ($DIRTY uncommitted files then and now)"
+  else
+    echo "WARN  built from $COMMIT with $DIRTY uncommitted files; the checkout is now $head with $dirty: relaunch to test current code"
+  fi
+  echo "info  $("$BUNDLE/Contents/MacOS/archforge" --version)"
+  echo "info  open project: $(python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print((d.get('project') or {}).get('name','none'))" "$doc")"
+  [ "$ok" = 1 ] || exit 1
+}
+
+cmd_window() {
+  load
+  need_ours
+  local id geo
+  id=$(swift "$HERE/window-id.swift" "$PID" 2>/dev/null) || die "no window for pid $PID (minimised, or on another Space?)"
+  geo=$(osascript -e "tell application \"System Events\" to get {position, size} of window 1 of (first process whose unix id is $PID)")
+  echo "window_id $id"
+  echo "position_size_points $geo"
+}
+
+cmd_where() {
+  load
+  local id=${1:?where needs a control id} frame=${2:-}
+  local controls size
+  need_ours
+  controls=$(app ui.inspect '{}')
+  size=$(osascript -e "tell application \"System Events\" to get size of window 1 of (first process whose unix id is $PID)")
+  python3 -I - "$id" "$frame" "$size" "$controls" <<'EOF'
+import json, sys
+cid, frame, size, controls = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+c = next((c for c in controls["controls"] if c["id"] == cid), None)
+if c is None:
+    ids = ", ".join(sorted(c["id"] for c in controls["controls"]))
+    sys.exit(f"verify-archforge: no control {cid!r} is drawn now; drawn: {ids}")
+x0, y0, x1, y1 = c["rect"]
+cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+print(f"{cid} {c['kind']} centre_points {cx:.0f} {cy:.0f}")
+if frame:
+    width = float(size.split(",")[0])
+    s = float(frame) / width
+    print(f"app_click_coordinate {cx * s:.0f} {cy * s:.0f}  (frame {frame} / window {width:.0f} points = {s:.4f})")
+EOF
+}
+
+cmd_shot() {
+  load
+  local name=${1:?shot needs a name} id
+  need_ours
+  id=$(swift "$HERE/window-id.swift" "$PID" 2>/dev/null) || die "no window for pid $PID"
+  screencapture -x -o -l "$id" "$RUN/evidence/$name.png"
+  echo "$RUN/evidence/$name.png"
+}
+
+cmd_note() {
+  load
+  local name=${1:?note needs a name} method=${2:?note needs a method}
+  app "$method" "${3:-}" >"$RUN/evidence/$name.json"
+  echo "$RUN/evidence/$name.json"
+}
+
+cmd_stop() {
+  load
+  if ours; then
+    kill -TERM "$PID"
+    for _ in $(seq 1 20); do ours || break; sleep 0.5; done
+    if ours; then kill -KILL "$PID"; fi
+  elif alive; then
+    echo "pid $PID is not this run's app any more; left it alone" >&2
+  fi
+  # The app's watchdog stops its Dolt servers when it exits; any server still running from this
+  # run's TMPDIR is this run's, so it may be stopped by pid.
+  local stray
+  for stray in $(pgrep -f "dolt sql-server --config $TMPD/" || true); do kill -TERM "$stray"; done
+  rm -f "$RUN/home/Library/Application Support/Archforge/control-$PORT.token"
+  echo "stopped run $RUN"
+}
+
+cmd_cleanup() {
+  load
+  cmd_stop
+  rm -rf "${RUN:?}/home" "${TMPD:?}" "${BUNDLE:?}"
+  rm -f "$RUN/tmp"
+  echo "kept $RUN/evidence ($(find "$RUN/evidence" -type f | wc -l | tr -d ' ') files), run.env and app.log"
+}
+
+verb=${1:-}
+[ $# -gt 0 ] && shift
+case $verb in
+  launch) cmd_launch "$@" ;;
+  doctor) cmd_doctor ;;
+  app) load; app "$@" ;;
+  exec) load; app engine.execute "$(python3 -I -c 'import json,sys; print(json.dumps({"command": sys.argv[1], "params": json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")}))' "$@")" ;;
+  batch) load; app engine.batch "$(cat "${1:?batch needs a file}")" ;;
+  mcp) load; cli mcp --bridge "$PORT" ;;
+  where) cmd_where "$@" ;;
+  window) cmd_window ;;
+  shot) cmd_shot "$@" ;;
+  note) cmd_note "$@" ;;
+  stop) cmd_stop ;;
+  cleanup) cmd_cleanup ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$verb" ] || exit 2 ;;
+esac
