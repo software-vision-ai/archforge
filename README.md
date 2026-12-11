@@ -54,12 +54,11 @@ walks through each screen.
 3. Open Archforge and follow [Getting started](docs/manual/02-getting-started.md) to create your
    first project.
 
-The packages are not signed yet, so the first time you open Archforge your system shows a warning
-before it lets Archforge start. To open it anyway:
+The macOS package is signed and notarised by Apple, so macOS opens Archforge without a warning. The
+first time, macOS asks only whether you want to open an app you downloaded from the internet.
 
-- **macOS** says it cannot check Archforge for malicious software. Open **System Settings** →
-  **Privacy & Security**, and next to the message about Archforge choose **Open Anyway**.
-- **Windows** SmartScreen says it protected your PC. Choose **More info**, then **Run anyway**.
+The Windows packages are not signed yet. The first time you open Archforge on Windows, SmartScreen
+says it protected your PC. Choose **More info**, then **Run anyway**.
 
 ## Work with an AI agent
 

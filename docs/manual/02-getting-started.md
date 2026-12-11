@@ -10,9 +10,9 @@
   an Archforge opened from Finder finds it too.
 - **Archforge**, from the [Releases](https://github.com/software-vision-ai/archforge/releases)
   page: the `.dmg` for macOS, the `.msi` for Windows, or the AppImage, `.deb` or `.rpm` for Linux.
-  The packages are not signed yet, so the first time, macOS asks you to allow Archforge in
-  **System Settings** → **Privacy & Security** (**Open Anyway**), and Windows SmartScreen asks you
-  to choose **More info**, then **Run anyway**.
+  The macOS package is signed and notarised by Apple, so macOS opens it without a warning. The
+  Windows packages are not signed yet, so the first time, Windows SmartScreen asks you to choose
+  **More info**, then **Run anyway**.
 
 To build Archforge from its source instead, you need [Rust](https://www.rust-lang.org/tools/install)
 through rustup, which installs the version the checkout's `rust-toolchain.toml` names on the first

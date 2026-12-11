@@ -32,9 +32,9 @@ can't be released again, so the next release always bumps it first.
    `Archforge v<version>`, with every package, `SHA256SUMS` and 94 screenshots: the README
    gallery's 8, which the workflow makes no draft without, and the 86 guide pictures
    of the wiki and the user manual (see [Screenshots](#screenshots)). Its notes are Archforge's own
-   lines (install Dolt first, the packages are unsigned, what isn't available yet) above GitHub's
-   notes from the pull requests merged since the last release: *What's Changed*, *New Contributors*
-   and the *Full Changelog* link.
+   lines (install Dolt first, the macOS package is signed and the Windows packages are not, what
+   isn't available yet) above GitHub's notes from the pull requests merged since the last release:
+   *What's Changed*, *New Contributors* and the *Full Changelog* link.
 4. **Check it.** Download a package or two, and follow the
    [release checklist](release-checklist.md) in the running app.
 5. **Publish** the draft on GitHub. Publishing creates the tag `v<version>` on the commit that was
@@ -156,5 +156,109 @@ test keeps them in step), and render them locally with the same command to look 
 change the guide screens, edit `WIKI_GALLERY` together with the wiki pages and the manual's
 sections that load them.
 
-Nothing is signed yet. The macOS and Windows scripts have their signing steps, which wait for their
-secrets: until then macOS and Windows ask before they first open Archforge, as the README says.
+## Signing the macOS package
+
+From 0.16.0, the release's disk image is signed with a Developer ID, notarised by Apple and stapled,
+so macOS opens Archforge without a warning. The macOS job's **Sign, notarise and staple the disk
+image** step runs `packaging/macos/package.sh <version> --sign`. The script signs `archforge-cli`
+and then the bundle, both with the hardened runtime, builds the disk image again and signs it. Then
+it sends the image to Apple's notary service and staples Apple's ticket to it. If Apple refuses the
+image, the script prints Apple's log of why and fails. The **Check the disk image** step then checks
+the signatures, the hardened runtime of both executables, Gatekeeper's verdict and the stapled
+ticket.
+
+The Windows packages are not signed yet, so Windows SmartScreen asks before it first opens
+Archforge, as the README says.
+
+### When a run signs
+
+A pull request's run never signs. The workflow skips the signing step for every pull request, so the
+disk image stays unsigned and the run needs no secrets. For the other runs, which of the six
+secrets are set decides:
+
+| Run | No secret set | All six set | Some set |
+|---|---|---|---|
+| Push to `release` | Fails and names the missing secrets. A release must be signed. | Signed | Fails and names the missing secrets |
+| Run started by hand | Unsigned, with a notice | Signed, and sent to Apple | Fails and names the missing secrets |
+
+The secrets are repository secrets (*Settings → Secrets and variables → Actions*). GitHub never
+gives them to a pull request's run from a fork, and the skipped step keeps them from every other
+pull request's run.
+
+### The six secrets
+
+| Secret | What it holds |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | The Developer ID Application certificate and its private key, as a `.p12` file, in base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | The password the `.p12` file was exported with |
+| `MACOS_SIGNING_IDENTITY` | The certificate's name, such as `Developer ID Application: Name (TEAMID)` |
+| `MACOS_NOTARY_KEY_P8` | The App Store Connect API key's `.p8` file, in base64 |
+| `MACOS_NOTARY_KEY_ID` | The API key's Key ID |
+| `MACOS_NOTARY_ISSUER` | The Issuer ID of the team's API keys |
+
+To make the three certificate secrets, on a Mac that holds the Developer ID Application
+certificate:
+
+1. In Keychain Access, find the certificate, select it together with its private key, and choose
+   **File → Export Items…**. Save it as a `.p12` file with a password.
+2. Copy the file in base64 and paste it as `MACOS_CERTIFICATE_P12`:
+
+   ```sh
+   base64 -i cert.p12 | pbcopy
+   ```
+
+3. Set `MACOS_CERTIFICATE_PASSWORD` to the export password.
+4. Set `MACOS_SIGNING_IDENTITY` to the certificate's name. `security find-identity -v -p codesigning`
+   lists it.
+5. Delete the `.p12` file.
+
+To make the three notary secrets:
+
+1. In App Store Connect, open **Users and Access → Integrations → Team Keys** and make a key with the
+   Developer role or higher.
+2. Download its `.p8` file. Apple lets you download it only once.
+3. Copy the file in base64 and paste it as `MACOS_NOTARY_KEY_P8`:
+
+   ```sh
+   base64 -i AuthKey_XXXX.p8 | pbcopy
+   ```
+
+4. Set `MACOS_NOTARY_KEY_ID` to the key's Key ID, and `MACOS_NOTARY_ISSUER` to the Issuer ID shown
+   above the list of keys.
+
+### Renewing them
+
+A Developer ID certificate lasts five years. Before it expires, make a new one in the Apple
+Developer account, export it as above, and replace `MACOS_CERTIFICATE_P12` and
+`MACOS_CERTIFICATE_PASSWORD`. If the new certificate's name differs, replace
+`MACOS_SIGNING_IDENTITY` too.
+
+An API key does not expire, but it can be revoked in App Store Connect. If it is, make a new one and
+replace `MACOS_NOTARY_KEY_P8`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER`.
+
+An expired certificate or a revoked key fails the signing step, and the workflow makes no draft.
+
+### Checking a disk image by hand
+
+On a Mac, check a downloaded disk image with these commands:
+
+```sh
+dmg=archforge-<version>-macos-universal.dmg
+codesign --verify --strict --verbose=2 "$dmg"
+xcrun stapler validate "$dmg"
+hdiutil attach "$dmg" -readonly -nobrowse -mountpoint /tmp/archforge-dmg
+app=/tmp/archforge-dmg/Archforge.app
+codesign --verify --strict --deep --verbose=2 "$app"
+codesign -d --verbose=2 "$app/Contents/MacOS/archforge"
+codesign -d --verbose=2 "$app/Contents/MacOS/archforge-cli"
+spctl --assess --type execute -vv "$app"
+hdiutil detach /tmp/archforge-dmg
+```
+
+Both `codesign --verify` commands say `valid on disk` and `satisfies its Designated Requirement`.
+`stapler validate` says `The validate action worked!`. Both `codesign -d` commands show `runtime`
+in the `flags=` of their `CodeDirectory` line. `spctl` says `accepted` and
+`source=Notarized Developer ID`.
+
+Then open the disk image on a Mac that has never run Archforge, as the
+[release checklist](release-checklist.md#9-the-macos-disk-image) says.

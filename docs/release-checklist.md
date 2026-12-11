@@ -193,6 +193,22 @@ is off** and the command finds no Archforge.
 
 **Covers:** the loopback port and the token file the operating system keeps for agent access.
 
+## 9. The macOS disk image
+
+This item uses the package from the draft release, not the build above. One appearance is enough.
+
+**Do:** on a Mac that has never run Archforge (or in a new user account), download
+`archforge-<version>-macos-universal.dmg` from the draft release with a browser. Open it, drag
+Archforge to **Applications**, and open Archforge from **Applications**.
+
+**Expect:** macOS asks only whether you want to open an app downloaded from the internet, and says
+Apple checked it for malicious software. Choose **Open**, and Archforge starts on Home. macOS never
+says it cannot check Archforge, and **System Settings** → **Privacy & Security** offers no **Open
+Anyway**.
+
+**Covers:** Gatekeeper's check of the signed, notarised and stapled disk image, which only a
+downloaded package shows.
+
 ## Keeping this list current
 
 A change that adds or changes behaviour the gate cannot drive (a native menu item, a system dialog,
