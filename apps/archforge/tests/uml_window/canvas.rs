@@ -10451,6 +10451,61 @@ fn a_selected_qualifier_draws_its_associations_line_selected() {
     }
 }
 
+/// A selected qualifier of an association class draws the class's card selected with its line,
+/// the class being one element (AR-803): the ring without corner handles, the gestures still
+/// taking the qualifier alone, so a drag at the ring's corner leaves the card's size. With its
+/// class Order, or a plain association's qualifier, selected instead, the card is not ringed. In
+/// light and dark.
+#[test]
+fn a_selected_qualifier_of_an_association_class_draws_its_card_selected_too() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ids) = qualifiers_sample(theme);
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let pricing = run("uml.association-class.add", serde_json::json!({ "from": ids["Order"], "to": ids["OrderLine"], "name": "Pricing" }));
+        run("diagram.place", serde_json::json!({ "diagram": ids["diagram"], "element": pricing, "x": 600, "y": 120 }));
+        run("diagram.connect-all", serde_json::json!({ "diagram": ids["diagram"] }));
+        let ours = run("uml.qualifier.add", serde_json::json!({ "association": pricing, "end": 0, "name": "tier" }));
+        let plain = run("uml.qualifier.add", serde_json::json!({ "association": ids["contains"], "end": 0, "name": "lineNo" }));
+        h.run();
+        let node = node_of(&h, archforge_mof::Uuid::parse(&pricing).unwrap());
+        let edge = edge_on(&h, &pricing, &ids["diagram"]);
+        let accent = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent);
+        let ringed = |h: &Harness<'static, Shell>| {
+            let card = rect_of(h, &format!("workspace.canvas.node.{node}"));
+            rect_shapes(h).iter().any(|(r, _, stroke)| *stroke == accent && r.contains_rect(card))
+        };
+        let corners = |h: &Harness<'static, Shell>| {
+            let ring = rect_of(h, &format!("workspace.canvas.node.{node}")).expand(4.0);
+            rect_shapes(h)
+                .iter()
+                .filter(|(r, fill, stroke)| {
+                    *stroke == accent && *fill != accent && r.size() == egui::vec2(6.0, 6.0) && ring.expand(4.0).contains(r.center())
+                })
+                .count()
+        };
+        for (selected, marked) in [(&ids["Order"], false), (&plain, false), (&ours, true)] {
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [selected] })).unwrap();
+            h.run();
+            assert_eq!(ringed(&h), marked, "{theme:?}: the card drawn selected with {selected}");
+            // The plain association's line runs beside Pricing's, so only the others are read.
+            if *selected != plain {
+                let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}")).expand(2.0);
+                assert_eq!(accent_path_in(&h, theme, line), marked, "{theme:?}: the line drawn selected with {selected}");
+            }
+        }
+        assert_eq!(corners(&h), 0, "{theme:?}: no corner handles beside the qualifier's");
+        let before = node_bounds(&h, &node);
+        let corner = rect_of(&h, &format!("workspace.canvas.node.{node}")).expand(4.0).right_bottom();
+        drag(&mut h, corner, corner + egui::vec2(40.0, 30.0));
+        assert_eq!(node_bounds(&h, &node), before, "{theme:?}: the card keeps its size");
+        // The class itself selected: its ring with its corner handles, as before.
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [pricing] })).unwrap();
+        h.run();
+        assert!(ringed(&h) && corners(&h) == 4, "{theme:?}: the class selected shows its handles");
+    }
+}
+
 /// The nested sample of the snapshot screen (D2), in light and dark: Priority nested in Order, its
 /// card above Order's on the open diagram reading its own name, the ⊕ line's route between the two
 /// cards, Models listing it under Order with `nested`, and its Properties naming Order as its owner.
