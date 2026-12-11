@@ -626,6 +626,7 @@ fn values_said(values: &Values) -> String {
             };
             fmt(&tr("{value} is no value of {name}. {accepted}"), &[("value", value), ("name", p_name), ("accepted", &accepted)])
         }
+        ValueMisfit::PastLimit { value, limit } => crate::uml_panel::past_limit_said(value, *limit),
         ValueMisfit::Count { given, lower, upper } => {
             let bounds = applications::bounds_text(*lower, *upper);
             let given = u64::try_from(*given).unwrap_or(u64::MAX);

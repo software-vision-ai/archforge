@@ -332,7 +332,8 @@ back as typed and as a card writes it; a property's default and a stereotype's v
 String's inner double quote typed and written `\"`, every other backslash kept as it is, AR-937; each value specification
 typed by its feature's type, a default kept across a type change or an end reconnected following it, and an InstanceValue
 read back as `Value::Literal` only when it refers to an enumeration's literal, any other instance as `Value::Instance`,
-AR-943),
+AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit number refused as
+`ValueError::PastLimit`, naming the limit, AR-944),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -791,7 +792,8 @@ default typed as its property, and the same default retyped across a type change
 `tests/values.rs` (AR-935): each form's text read, made, kept as a property's default and read back as typed and as a
 card writes it; nothing typed is no value; a malformed or too-long value refused with its sentence and typed reason; a
 String's inner quotes written escaped and read back as the same value (AR-937); every value specification typed by its
-feature's type, and an InstanceValue of an instance other than a literal read back as that instance (AR-943).
+feature's type, and an InstanceValue of an instance other than a literal read back as that instance (AR-943); an
+Integer's largest and smallest and an UnlimitedNatural's largest read, one past each refused naming the limit (AR-944).
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No

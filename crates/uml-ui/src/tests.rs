@@ -1220,6 +1220,7 @@ fn a_value_refused_is_said_in_the_chosen_language() {
     id(tc, "uml.attribute.add", json!({ "class": entity, "name": "state", "type": status }));
     let phase = id(tc, "uml.enumeration.add", json!({ "package": commerce, "name": "Phase" }));
     id(tc, "uml.attribute.add", json!({ "class": entity, "name": "phase", "type": phase }));
+    id(tc, "uml.attribute.add", json!({ "class": entity, "name": "rows", "type": "Integer" }));
     id(tc, "uml.profile.apply", json!({ "package": commerce, "profile": persistence }));
     id(tc, "uml.stereotype.apply", json!({ "element": order, "stereotype": entity }));
     let set = |property: &str, values: serde_json::Value| {
@@ -1247,6 +1248,16 @@ fn a_value_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, cmd, p), unread);
     let (cmd, p) = set("phase", json!(["x"]));
     assert_eq!(refused(tc, cmd, p), "x ist kein Wert von phase. Die Aufzählung Phase hat noch keine Literale.");
+    // A whole number past what its type keeps names the limit, as a value and as a default (AR-944).
+    let (cmd, p) = set("rows", json!(["9223372036854775808"]));
+    let past = fmt(&tr("{value} is larger than the largest Integer, {n}."), &[("value", "9223372036854775808"), ("n", "9223372036854775807")]);
+    assert_eq!(past, "9223372036854775808 ist größer als der größte Integer, 9223372036854775807.");
+    assert_eq!(refused(tc, cmd, p), past);
+    let default = |ty: &str, value: &str| json!({ "class": order, "name": "n", "type": ty, "default": value });
+    let below = refused(tc, "uml.attribute.add", default("Integer", "-9223372036854775809"));
+    assert_eq!(below, "-9223372036854775809 ist kleiner als der kleinste Integer, -9223372036854775808.");
+    let unlimited = refused(tc, "uml.attribute.add", default("UnlimitedNatural", "9223372036854775808"));
+    assert_eq!(unlimited, "9223372036854775808 ist größer als der größte UnlimitedNatural, 9223372036854775807. * steht für keine Grenze.");
     // What each type reads, said from its reason.
     let types = [
         (Accepted::Integer, tr("A whole number, such as 42 or -7.")),

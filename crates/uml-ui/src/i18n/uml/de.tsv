@@ -454,6 +454,9 @@ str		{value} is not a number, which a Real's default is, such as 2.5.	{value} is
 str		{value} is neither true nor false, which a Boolean's default is.	{value} ist weder true noch false, was der Standardwert eines Boolean ist.
 str		{value} is neither a whole number of 0 or more nor *, which an UnlimitedNatural's default is.	{value} ist weder eine ganze Zahl ab 0 noch *, was der Standardwert eines UnlimitedNatural ist.
 str		{value} cannot be read as a default.	{value} lässt sich nicht als Standardwert lesen.
+str		{value} is larger than the largest Integer, {n}.	{value} ist größer als der größte Integer, {n}.
+str		{value} is smaller than the smallest Integer, {n}.	{value} ist kleiner als der kleinste Integer, {n}.
+str		{value} is larger than the largest UnlimitedNatural, {n}. * stands for no limit.	{value} ist größer als der größte UnlimitedNatural, {n}. * steht für keine Grenze.
 str		A property without a name cannot be named here.	Eine Eigenschaft ohne Namen kann hier nicht genannt werden.
 str		{name} is not a property this one can subset.	{name} ist keine Eigenschaft, deren Teilmenge diese sein kann.
 str		{name} is not a property this one can redefine.	{name} ist keine Eigenschaft, die diese redefinieren kann.

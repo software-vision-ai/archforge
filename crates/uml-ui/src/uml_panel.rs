@@ -1890,9 +1890,9 @@ pub(crate) fn default_refusal(uis: &[&'static dyn NotationUi], store: &Store, e:
 }
 
 /// A property's default refused, typed, in the user's words: too long, not read as its type's
-/// default, or not fitting the type it would take; none for another reason, and for a default that
-/// is none of an enumeration's literals, which ER's commands give too and the shell says
-/// ([`archforge_shell_api::panels::said`]).
+/// default, past the limit its type is kept within, or not fitting the type it would take; none
+/// for another reason, and for a default that is none of an enumeration's literals, which ER's
+/// commands give too and the shell says ([`archforge_shell_api::panels::said`]).
 pub(crate) fn default_said(reason: &archforge_engine::Reason) -> Option<String> {
     use archforge_engine::{DefaultKind as K, Reason};
     let (value, kind) = match reason {
@@ -1902,6 +1902,7 @@ pub(crate) fn default_said(reason: &archforge_engine::Reason) -> Option<String> 
             return Some(fmt(&tr("The default value {value} does not fit {type}; change or clear it first."), &[("value", value), ("type", &ty)]));
         }
         Reason::DefaultUnread { value, kind } => (value.as_ref(), kind),
+        Reason::DefaultPastLimit { value, limit } => return Some(past_limit_said(value, *limit)),
         _ => return None,
     };
     let said = match kind {
@@ -1913,6 +1914,18 @@ pub(crate) fn default_said(reason: &archforge_engine::Reason) -> Option<String> 
         K::Text => tr("{value} cannot be read as a default."),
     };
     Some(fmt(&said, &[("value", value)]))
+}
+
+/// A whole number typed as a default or a stereotype's value past `limit`, which its type is kept
+/// within, in the user's words, naming the limit.
+pub(crate) fn past_limit_said(value: &str, limit: archforge_engine::WholeLimit) -> String {
+    use archforge_engine::WholeLimit as L;
+    let (said, n) = match limit {
+        L::IntegerMax { max } => (tr("{value} is larger than the largest Integer, {n}."), max),
+        L::IntegerMin { min } => (tr("{value} is smaller than the smallest Integer, {n}."), min),
+        L::UnlimitedNaturalMax { max } => (tr("{value} is larger than the largest UnlimitedNatural, {n}. * stands for no limit."), max),
+    };
+    fmt(&said, &[("value", value), ("n", &n.to_string())])
 }
 
 /// Why `name` cannot be subset (or, `redefining`, redefined), in the user's words.

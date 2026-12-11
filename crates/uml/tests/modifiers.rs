@@ -377,7 +377,7 @@ fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and
     // Refusals name the value and the form.
     for (ty, typed, form) in [
         ("Integer", "1.5", "a whole number"),
-        ("Integer", "99999999999999999999", "a whole number"),
+        ("Integer", "99999999999999999999", "larger than the largest Integer, 9223372036854775807"),
         ("Real", "inf", "a number"),
         ("Real", "1e999", "a number"),
         ("Boolean", "yes", "true or false"),
@@ -479,11 +479,11 @@ fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
 }
 
 /// A default refused carries its reason typed beside the unchanged English, under the parameter it
-/// is about: one too long, one each type's default does not read, and one a new type does not fit,
-/// typed anew or left out (AR-475).
+/// is about: one too long, one each type's default does not read, a whole number past its type's
+/// limit (AR-944), and one a new type does not fit, typed anew or left out (AR-475).
 #[test]
 fn a_default_refused_carries_its_reason_typed() {
-    use archforge_engine::{DefaultKind, Reason};
+    use archforge_engine::{DefaultKind, Reason, WholeLimit};
     let mut s = session();
     let (_, _, _, order, status) = shop(&mut s);
     let mut check = |p: Json, key: &str, reason: Reason, english: &str| {
@@ -499,6 +499,19 @@ fn a_default_refused_carries_its_reason_typed() {
         (status.as_str(), "Shipped", DefaultKind::Literal("Status".into()), "one of its literals: Placed, Paid"),
     ] {
         check(add(ty, value), "default", Reason::DefaultUnread { value: value.into(), kind }, english);
+    }
+    // A whole number past what its type keeps, a signed 64-bit number, names the limit (AR-944).
+    for (ty, value, limit, english) in [
+        ("Integer", "9223372036854775808", WholeLimit::IntegerMax { max: i64::MAX }, "larger than the largest Integer, 9223372036854775807"),
+        ("Integer", "-9223372036854775809", WholeLimit::IntegerMin { min: i64::MIN }, "smaller than the smallest Integer, -9223372036854775808"),
+        (
+            "UnlimitedNatural",
+            "9223372036854775808",
+            WholeLimit::UnlimitedNaturalMax { max: i64::MAX },
+            "largest UnlimitedNatural, 9223372036854775807",
+        ),
+    ] {
+        check(add(ty, value), "default", Reason::DefaultPastLimit { value: value.into(), limit }, english);
     }
     let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     check(add("String", &long), "default", Reason::DefaultTooLong { max: 1000 }, "longer than 1000 characters; a default is at most 1000");
