@@ -630,7 +630,7 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some(on) = p.bool("static") {
         ctx.doc.set(a, feature::IS_STATIC, Value::Bool(on)).map_err(fail)?;
     }
-    set_type(ctx.doc, a, ty)?;
+    crate::modifiers::set_type(ctx.doc, a, ty)?;
     if p.str("multiplicity").is_some() {
         set_multiplicity(ctx.doc, a, text(p, "multiplicity"), "multiplicity")?;
     }

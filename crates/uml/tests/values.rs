@@ -1,8 +1,9 @@
 //! A value typed as text, read by its type's form (AR-935): an Integer's, a Real's, a Boolean's, an
 //! UnlimitedNatural's, a String's, an enumeration's and an opaque expression's, each made as a value
-//! specification, kept as a property's default and read back as it was typed and as a card writes
-//! it; nothing typed is no value; a value its form does not read, or one too long, is refused naming
-//! the value and the form, its reason typed.
+//! specification typed by the feature's type, kept as a property's default and read back as it was
+//! typed and as a card writes it; an InstanceValue read back as a literal only when it refers to
+//! one (AR-943); nothing typed is no value; a value its form does not read, or one too long, is
+//! refused naming the value and the form, its reason typed.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{DefaultKind, Reason};
@@ -10,7 +11,8 @@ use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value as MofValue
 use archforge_uml::modifiers::{default_shown, default_text, default_within, set_default};
 use archforge_uml::values::{MAX_TEXT, Value, ValueError, ValueForm, form_of, make, parse, show, stored, text, text_within};
 use archforge_uml::{
-    CLASS, ENUMERATION, ENUMERATION_LITERAL, PACKAGE, PRIMITIVE_TYPE, PROPERTY, class, enumeration, named_element, package, property, typed_element,
+    CLASS, ENUMERATION, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INSTANCE_VALUE, PACKAGE, PRIMITIVE_TYPE, PROPERTY, class, enumeration,
+    instance_value, named_element, package, property, typed_element,
 };
 
 /// A store over the core, the diagrams and UML, its ids counted up.
@@ -100,17 +102,23 @@ struct Read {
     default_shown: Option<String>,
 }
 
+/// The type `o` names, none when it names none.
+fn type_of(st: &Store, o: Obj) -> Option<Obj> {
+    st.get(o, typed_element::TYPE).unwrap().as_ref()
+}
+
 /// `typed` read by `p`'s form, made, kept as `p`'s default and read back; the value [`stored`]
-/// gives back from either specification is the one read.
+/// gives back from either specification is the one read, and each is typed by `p`'s type.
 fn read(shop: &mut Shop, p: Obj, typed: &str) -> Read {
     let form = form_of(&shop.st, p);
     let value = parse(&shop.st, form, typed).unwrap_or_else(|e| panic!("{typed:?}: {e:?}")).unwrap_or_else(|| panic!("{typed:?} reads no value"));
-    let made = make(&mut shop.st, &value).unwrap();
-    assert_eq!(stored(&shop.st, made).as_ref(), Some(&value), "{typed:?} made");
+    let ty = type_of(&shop.st, p);
+    let made = make(&mut shop.st, &value, ty).unwrap();
+    assert_eq!((stored(&shop.st, made).as_ref(), type_of(&shop.st, made)), (Some(&value), ty), "{typed:?} made");
     let (text, shown) = (text(&shop.st, made), show(&shop.st, made));
     set_default(&mut shop.st, p, Some(&value)).unwrap();
     let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
-    assert_eq!(stored(&shop.st, kept).as_ref(), Some(&value), "{typed:?} kept");
+    assert_eq!((stored(&shop.st, kept).as_ref(), type_of(&shop.st, kept)), (Some(&value), ty), "{typed:?} kept");
     Read { value, text, shown, default_text: default_text(&shop.st, p), default_shown: default_shown(&shop.st, p) }
 }
 
@@ -306,7 +314,7 @@ fn an_enumeration_reads_one_of_its_literals_whatever_the_case_kept_as_an_instanc
     assert_eq!(read(&mut shop, p, "Green"), reads(Value::Literal(green), "Green", "Green"));
     assert_eq!(read(&mut shop, p, " gREEN "), reads(Value::Literal(green), "Green", "Green"));
     let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
-    assert_eq!(shop.st.class_of(kept).unwrap(), archforge_uml::INSTANCE_VALUE);
+    assert_eq!(shop.st.class_of(kept).unwrap(), INSTANCE_VALUE);
     assert_eq!(text_within(&shop.st, kept, 2), "Gr");
     assert_eq!(default_within(&shop.st, p, 2), Some("Gr".into()));
     let blue = "the default value \"Blue\" does not read: a default of the enumeration Colour is one of its literals: Red, Green";
@@ -315,6 +323,33 @@ fn an_enumeration_reads_one_of_its_literals_whatever_the_case_kept_as_an_instanc
     let none = shop.attribute(Some(empty));
     let said = "the default value \"Red\" does not read: the enumeration Empty has no literals yet, so it takes no default";
     assert_eq!(refused(&shop, none, "Red"), (said.into(), unread("Red", DefaultKind::Literal("Empty".into()))));
+}
+
+/// An InstanceValue reads back as a literal only when it refers to an enumeration's literal; one
+/// that refers to any other InstanceSpecification reads back as that instance (UML 2.5.1, 8.6.22),
+/// one a file holds as one made here, written by the instance's name, made and kept as an
+/// InstanceValue typed by the feature's type.
+#[test]
+fn an_instance_value_reads_as_a_literal_only_when_it_refers_to_one() {
+    let mut shop = Shop::new();
+    let (order, colour) = (shop.order, shop.colour);
+    let o1 = shop.st.create(INSTANCE_SPECIFICATION).unwrap();
+    shop.st.set(o1, named_element::NAME, MofValue::str("o1")).unwrap();
+    let from_file = shop.st.create(INSTANCE_VALUE).unwrap();
+    shop.st.set(from_file, instance_value::INSTANCE, MofValue::Ref(o1)).unwrap();
+    assert_eq!(stored(&shop.st, from_file), Some(Value::Instance(o1)));
+    let made = make(&mut shop.st, &Value::Instance(o1), Some(order)).unwrap();
+    assert_eq!(shop.st.class_of(made).unwrap(), INSTANCE_VALUE);
+    assert_eq!((stored(&shop.st, made), type_of(&shop.st, made)), (Some(Value::Instance(o1)), Some(order)));
+    assert_eq!((text(&shop.st, made), show(&shop.st, made)), ("o1".to_string(), "o1".to_string()));
+    let p = shop.attribute(Some(order));
+    set_default(&mut shop.st, p, Some(&Value::Instance(o1))).unwrap();
+    let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!((stored(&shop.st, kept), type_of(&shop.st, kept)), (Some(Value::Instance(o1)), Some(order)));
+    assert_eq!((default_text(&shop.st, p), default_shown(&shop.st, p)), ("o1".to_string(), Some("o1".to_string())));
+    let red = archforge_uml::commands::literals(&shop.st, colour)[0];
+    let literal = make(&mut shop.st, &Value::Literal(red), Some(colour)).unwrap();
+    assert_eq!((stored(&shop.st, literal), type_of(&shop.st, literal)), (Some(Value::Literal(red)), Some(colour)));
 }
 
 /// A refusal lists at most twelve of an enumeration's literals, then how many more.
