@@ -345,7 +345,8 @@ that takes them (AR-677), for the delete dialog to say how many move up.
 
 **What the canvas asks of a figure** (AR-784), UML answers as a `Notation` from its own
 modules: `selects_as` an n-ary association's end as its association (`nary::association_of_end`),
-`line_selected_with` a qualifier's association (`qualifiers::association_of`), `line_handles` none for
+`drawn_selected_with` a qualifier's association, its line and an association class's card
+(`qualifiers::association_of`, AR-803), `line_handles` none for
 an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
 association, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).

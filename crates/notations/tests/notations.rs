@@ -1096,21 +1096,21 @@ fn a_click_selects_what_its_notation_says_the_figure_stands_for() {
     assert_eq!(f.s.view().selects_as(f.s.doc(), f.class_node), f.class_node, "a node belongs to no notation");
 }
 
-/// A selected qualifier draws its association's line selected with it (AR-127); nothing else of
+/// A selected qualifier draws its association selected with it (AR-127, AR-803); nothing else of
 /// UML, and nothing of ER, by default, draws another figure selected.
 #[test]
-fn a_selected_qualifier_draws_its_associations_line_selected_and_nothing_else_does() {
+fn a_selected_qualifier_draws_its_association_selected_and_nothing_else_does() {
     let f = figures();
     let uml = answers(
         &f,
         &[f.qualifier, f.end, f.association, f.class, f.leg],
-        |n, st, e| n.line_selected_with(st, e),
-        |v, st, e| v.line_selected_with(st, e),
+        |n, st, e| n.drawn_selected_with(st, e),
+        |v, st, e| v.drawn_selected_with(st, e),
     );
     assert_eq!(uml, [Some(f.association), None, None, None, None]);
-    let er = answers(&f, &[f.entity, f.relationship], |n, st, e| n.line_selected_with(st, e), |v, st, e| v.line_selected_with(st, e));
+    let er = answers(&f, &[f.entity, f.relationship], |n, st, e| n.drawn_selected_with(st, e), |v, st, e| v.drawn_selected_with(st, e));
     assert_eq!(er, [None, None]);
-    assert_eq!(f.s.view().line_selected_with(f.s.doc(), f.class_node), None, "a node belongs to no notation");
+    assert_eq!(f.s.view().drawn_selected_with(f.s.doc(), f.class_node), None, "a node belongs to no notation");
 }
 
 /// A line keeps its end handles unless a node shows its element, by default, so for ER's

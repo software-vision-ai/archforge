@@ -272,9 +272,9 @@ impl Notation for UmlNotation {
         nary::association_of_end(store, element).unwrap_or(element)
     }
 
-    /// A qualifier draws its association's line selected, not the card of an association class
-    /// (AR-127).
-    fn line_selected_with(&self, store: &Store, element: Obj) -> Option<Obj> {
+    /// A qualifier draws its association selected: its line (AR-127) and an association class's
+    /// card (AR-803).
+    fn drawn_selected_with(&self, store: &Store, element: Obj) -> Option<Obj> {
         qualifiers::association_of(store, element).map(|(a, _)| a)
     }
 

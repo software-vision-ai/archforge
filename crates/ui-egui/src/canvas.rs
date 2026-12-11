@@ -810,6 +810,9 @@ fn draw_node(
     let element = element_of(store, n, node::ELEMENT);
     // As the gestures take it: a card draws selected with what a click on it selects, as a line does.
     let selected = crate::editing::is_selected(store, d.notations, selection, n);
+    // A card its notation draws selected with a selected element, an association class's with its
+    // qualifier, draws its ring without the handles the gestures would not take (AR-803).
+    let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
     // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
     // A row typed in place: its place is kept blank under the field, and a new one's card grows to
@@ -830,7 +833,7 @@ fn draw_node(
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
     // The card as the kinds are handed it, to draw it themselves or what goes over it.
     let handed = match (element, card.as_ref()) {
-        (Some(element), Some(card)) => Some(CardDrawn { node: n, element, card, rect, selected }),
+        (Some(element), Some(card)) => Some(CardDrawn { node: n, element, card, rect, selected: selected || with }),
         _ => None,
     };
     // A card a kind draws itself takes the place of the canvas's own figure for it: the diagram's
@@ -878,8 +881,8 @@ fn draw_node(
             }
         }
     }
-    if selected {
-        selection_ring(paint, p, rect, d.looking_only);
+    if selected || with {
+        selection_ring(paint, p, rect, d.looking_only || with);
     }
     // What the kinds draw over the card and its ring, each kind asked in turn.
     if let Some(c) = handed.as_ref() {
@@ -1160,7 +1163,14 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
     }
 }
 
-/// The accent ring of a selected node and its four corner handles, none while only `looking`.
+/// Whether `element` draws selected with a selected element, as the latter's notation answers
+/// ([`archforge_diagram::ProjectView::drawn_selected_with`]).
+fn drawn_selected_with(d: &Drawing<'_>, element: Obj) -> bool {
+    d.selection.iter().any(|o| d.notations.drawn_selected_with(d.store, *o) == Some(element))
+}
+
+/// The accent ring of a selected node and its four corner handles, none while only `looking`: a
+/// read-only view, or a card drawn selected with another element.
 fn selection_ring(paint: &egui::Painter, p: &Palette, rect: Rect, looking: bool) {
     let ring = rect.expand(4.0);
     paint.rect_stroke(ring, 4.0, Stroke::new(1.5, p.accent), StrokeKind::Inside);
@@ -1198,7 +1208,7 @@ fn draw_edge(
     // marks its card, and a line draws selected with what a click on it selects.
     let selected = selection.contains(&e)
         || selection.contains(&element)
-        || selection.iter().any(|o| d.notations.line_selected_with(store, *o) == Some(element))
+        || drawn_selected_with(d, element)
         || selection.contains(&d.notations.selects_as(store, element));
     // A line starts where the diagram's kind says, when not at its source node's border.
     if let Some(kind) = d.kind
