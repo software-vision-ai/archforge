@@ -191,6 +191,12 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
     if t.is_empty() {
         return Ok(None);
     }
+    // A String is held to the limit as it is kept, its `\"` read as `"`: as it is typed, its
+    // escapes would make a kept String of the most characters too long to send back.
+    let text = match form {
+        ValueForm::String if escaped => std::borrow::Cow::Owned(text.replace("\\\"", "\"")),
+        _ => std::borrow::Cow::Borrowed(text),
+    };
     if text.chars().count() > MAX_TEXT {
         return Err(ValueError::TooLong);
     }
@@ -222,7 +228,7 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
                 return Err(bad());
             }
         }
-        ValueForm::String => Value::String(if escaped { text.replace("\\\"", "\"") } else { text.to_string() }),
+        ValueForm::String => Value::String(text.into_owned()),
         ValueForm::Opaque => Value::Opaque(text.to_string()),
         ValueForm::Enumeration(e) => {
             let wanted = t.to_lowercase();
