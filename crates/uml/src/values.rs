@@ -165,6 +165,23 @@ fn whole(s: &str) -> bool {
 /// but for each `\"`, which reads as `"`, every other character, a backslash too, kept as it is;
 /// an expression's text is kept as typed.
 pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>, ValueError> {
+    read(store, form, text, true)
+}
+
+/// The value specification `v` read again in `form`, from its own text rather than the text typed
+/// for it: a String's text as it is kept, never escaped, so a value kept across a change of type
+/// keeps every character it had.
+pub fn reread(store: &Store, form: ValueForm, v: Obj) -> Result<Option<Value>, ValueError> {
+    let kept = if store.class_of(v).ok() == Some(LITERAL_STRING) {
+        store.get(v, literal_string::VALUE).ok().and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default()
+    } else {
+        text(store, v)
+    };
+    read(store, form, &kept, false)
+}
+
+/// [`parse`] of `text`, a String's `\"` read as `"` when `escaped`.
+fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Option<Value>, ValueError> {
     let t = text.trim();
     if t.is_empty() {
         return Ok(None);
@@ -200,7 +217,7 @@ pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>
                 return Err(bad());
             }
         }
-        ValueForm::String => Value::String(text.replace("\\\"", "\"")),
+        ValueForm::String => Value::String(if escaped { text.replace("\\\"", "\"") } else { text.to_string() }),
         ValueForm::Opaque => Value::Opaque(text.to_string()),
         ValueForm::Enumeration(e) => {
             let wanted = t.to_lowercase();

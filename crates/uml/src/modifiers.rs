@@ -620,18 +620,17 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
         let said = format!("the default value {value:?} does not fit {ty}: {accepted}; change or clear the default before changing the type");
         refuse("type", said).because(Reason::DefaultUnfit { value: value.into(), ty: named.map(Into::into) })
     };
+    let kept = |c: Obj| one(store, c, property::DEFAULT_VALUE).map_or(Ok(None), |v| values::reread(store, form, v));
     let default = match (p.str("default"), current) {
         // Left out under the same type: the stored value as it is, never read again, so one that
         // would not read back never blocks another edit.
         (None, Some(c)) if !type_changed => stored_default(store, c),
-        // Left out under a new type: the kept default must fit it.
-        (None, Some(_)) => values::parse(store, form, &stored).map_err(|_| type_refusal(&stored))?,
+        // Left out under a new type: the kept default must fit it, read again from its own text.
+        (None, Some(c)) => kept(c).map_err(|_| type_refusal(&stored))?,
         (None, None) => None,
-        (Some(typed), _) => match values::parse(store, form, typed) {
-            Ok(d) => d,
-            Err(_) if type_changed && !stored.is_empty() && typed.trim() == stored.trim() => return Err(type_refusal(typed)),
-            Err(e) => return Err(e.refusal(store)),
-        },
+        // Sent back as it is shown under a new type: the kept default, read again as above.
+        (Some(typed), Some(c)) if type_changed && !stored.is_empty() && typed.trim() == stored.trim() => kept(c).map_err(|_| type_refusal(typed))?,
+        (Some(typed), _) => values::parse(store, form, typed).map_err(|e| e.refusal(store))?,
     };
     let list_of = |key: &str, kept: Vec<Obj>| -> Result<(Vec<Obj>, Vec<Obj>), CommandError> {
         match p.get(key).and_then(Json::as_array) {
