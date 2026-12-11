@@ -4741,3 +4741,33 @@ fn the_origin_words_agree_in_every_language() {
     }
     set_language("en");
 }
+
+/// Properties sends an attribute's default only when it was edited (AR-937): retyped with the
+/// default left as shown, a String's `Don "x"` stays `Don "x"`, never the `\"` it is shown with, and
+/// a String of the most characters with a quote, longer as shown, still fits; a default typed is
+/// sent as typed.
+#[test]
+fn properties_leaves_an_unedited_default_out() {
+    use crate::uml_panel::{MemberEdit, MemberKind, command_of, edit_of, modifier_refusal};
+    let mut h = project_harness(Appearance::Light, egui::vec2(1200.0, 900.0));
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let pkg = run("uml.package.add", serde_json::json!({ "name": "Shop" }));
+    let order = run("uml.class.add", serde_json::json!({ "package": pkg, "name": "Order" }));
+    let item = run("uml.class.add", serde_json::json!({ "package": pkg, "name": "Item" }));
+    let most = format!("{}\\\"", "a".repeat(archforge_uml::values::MAX_TEXT - 1));
+    let label = run("uml.attribute.add", serde_json::json!({ "class": order, "name": "label", "type": "String", "default": "Don \\\"x\\\"" }));
+    let long = run("uml.attribute.add", serde_json::json!({ "class": order, "name": "long", "type": "String", "default": most }));
+    let id = |text: &str| Uuid::parse(text).unwrap();
+    let (order, label, long) = (id(&order), id(&label), id(&long));
+    for (a, kept) in [(label, "Don \"x\"".to_string()), (long, most.replace("\\\"", "\""))] {
+        let edit = MemberEdit { ty: item.clone(), ..edit_of(Some(s.doc()), order, MemberKind::Attribute, Some(a)) };
+        assert_eq!(modifier_refusal(&[], s.doc(), &edit), None, "kept, it fits");
+        let (cmd, params) = command_of(&edit);
+        assert_eq!(params.get("default"), None, "left out");
+        s.execute(cmd, &params).unwrap();
+        assert_eq!(archforge_uml::modifiers::default_text(s.doc(), s.doc().by_uuid(a).unwrap()), kept, "its own text");
+    }
+    let typed = MemberEdit { default: "Don \\\"y\\\"".into(), ..edit_of(Some(s.doc()), order, MemberKind::Attribute, Some(label)) };
+    assert_eq!(command_of(&typed).1["default"], "Don \\\"y\\\"", "sent as typed");
+}

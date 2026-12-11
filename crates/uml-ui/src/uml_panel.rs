@@ -75,6 +75,9 @@ pub struct MemberEdit {
     /// An attribute's modifiers (AR-126): its default as typed, its flags, and the ids of the
     /// properties it subsets and redefines.
     pub default: String,
+    /// The attribute's default as it was when the editor opened: one left as it was is not sent,
+    /// so the command keeps it, whatever the type becomes.
+    pub written_default: String,
     pub derived: bool,
     pub read_only: bool,
     pub ordered: bool,
@@ -189,6 +192,7 @@ pub fn edit_of(store: Option<&Store>, class: Uuid, kind: MemberKind, target: Opt
         is_leaf: false,
         params: Vec::new(),
         default: String::new(),
+        written_default: String::new(),
         derived: false,
         read_only: false,
         ordered: false,
@@ -218,6 +222,7 @@ pub fn edit_of(store: Option<&Store>, class: Uuid, kind: MemberKind, target: Opt
                 edit.ty = type_value(store, o);
                 edit.multiplicity = archforge_uml::figures::multiplicity(store, o);
                 edit.default = archforge_uml::modifiers::default_text(store, o);
+                edit.written_default = edit.default.clone();
                 (edit.derived, edit.read_only, edit.ordered, edit.unique) = archforge_uml::modifiers::flags(store, o);
                 let ids = |ts: Vec<Obj>| ts.into_iter().filter_map(|t| store.uuid(t).ok()).collect();
                 edit.subsets = ids(archforge_uml::modifiers::subsets(store, o));
@@ -1829,7 +1834,17 @@ pub(crate) fn modifier_refusal(uis: &[&'static dyn NotationUi], store: &Store, e
         Err(e) => return Some(("multiplicity", crate::uml_relate::multiplicity_problem(&e))),
     };
     let (_, form) = edit_type(store, &edit.ty);
-    if let Err(e) = archforge_uml::values::parse(store, form, &edit.default) {
+    // A default left as it was is left out, so it is read again from its own text, as the command
+    // reads it; one typed is read as typed.
+    let kept = (edit.default == edit.written_default)
+        .then(|| edit.target.and_then(|t| store.by_uuid(t)))
+        .flatten()
+        .and_then(|o| store.get(o, archforge_uml::property::DEFAULT_VALUE).ok().and_then(|v| v.as_ref()));
+    let read = match kept {
+        Some(v) => archforge_uml::values::reread(store, form, v),
+        None => archforge_uml::values::parse(store, form, &edit.default),
+    };
+    if let Err(e) = read {
         let was = edit.target.and_then(|t| store.by_uuid(t)).map(|o| (type_value(store, o), archforge_uml::modifiers::default_text(store, o)));
         if let Some((was_ty, was_default)) = was
             && was_ty != edit.ty
@@ -2047,6 +2062,14 @@ pub fn command_of(edit: &MemberEdit) -> (&'static str, serde_json::Value) {
             (if edit.target.is_some() { "uml.literal.rename" } else { "uml.literal.add" }, json!({ "name": edit.name.trim() }), "literal")
         }
     };
+    // A default left as it was is left out: kept as it is, never read again from what is shown.
+    if edit.kind == MemberKind::Attribute
+        && edit.target.is_some()
+        && edit.default == edit.written_default
+        && let Some(fields) = params.as_object_mut()
+    {
+        fields.remove("default");
+    }
     let (key, id) = match (edit.target, edit.kind) {
         (Some(t), _) => (key, t.to_string()),
         (None, MemberKind::Literal) => ("enumeration", edit.class.to_string()),
