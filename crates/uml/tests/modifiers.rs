@@ -494,6 +494,18 @@ fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     assert_eq!(kept(&s), "Don \\\"x\\\"", "back to the same String");
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": item, "default": "Don \\\"x\\\"" }));
     assert_eq!(kept(&s), "Don \"x\"", "sent back as shown, the same as left out");
+    // Text that differs from what is shown, if only by spaces, is the text typed, read anew.
+    let b = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "tag", "type": "String", "default": "label" }));
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": b, "type": item, "default": " label " }));
+    assert_eq!(archforge_uml::modifiers::default_text(s.doc(), obj(&s, &b)), " label ");
+    // A String of the most characters with a quote is longer as it is typed, and still sent back.
+    let most = format!("{}\\\"", "a".repeat(archforge_uml::values::MAX_TEXT - 1));
+    let c = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "long", "type": "String", "default": most }));
+    let shown = archforge_uml::modifiers::default_text(s.doc(), obj(&s, &c));
+    assert_eq!((shown.chars().count(), &shown), (archforge_uml::values::MAX_TEXT + 1, &most));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": c, "default": shown }));
+    assert_eq!(archforge_uml::modifiers::default_text(s.doc(), obj(&s, &c)), most, "sent back unchanged, accepted");
+    refused(&mut s, "uml.attribute.set", json!({ "attribute": c, "default": format!("a{most}") }), "default", &["longer than 1000"]);
 }
 
 /// A default refused carries its reason typed beside the unchanged English, under the parameter it
