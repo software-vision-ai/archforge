@@ -72,6 +72,8 @@ else
   security unlock-keychain -p "" "$keychain"
   echo "$MACOS_CERTIFICATE_P12" | base64 --decode >"$RUNNER_TEMP/cert.p12"
   security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+  # Without this, codesign on a runner (no window session) fails with errSecInternalComponent or hangs.
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain" >/dev/null
   security list-keychains -d user -s "$keychain"
   # Inside out: the nested command-line tool is signed first, with the same identity and the
   # hardened runtime, because signing the bundle seals its nested code but does not sign it, and
@@ -119,7 +121,19 @@ rm -rf "$work"
 if [ "$sign" = "--sign" ]; then
   codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$dmg"
   echo "$MACOS_NOTARY_KEY_P8" | base64 --decode >"$RUNNER_TEMP/notary.p8"
-  xcrun notarytool submit "$dmg" --key "$RUNNER_TEMP/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER" --wait
+  notary() {
+    xcrun notarytool "$@" --key "$RUNNER_TEMP/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER"
+  }
+  # Apple's verdict is the status in notarytool's report, whatever its exit code. A refusal prints
+  # Apple's log, which says what it refused and why.
+  report="$RUNNER_TEMP/notarisation.json"
+  notary submit "$dmg" --wait --output-format json >"$report" || :
+  status=$(plutil -extract status raw "$report" 2>/dev/null) || status=
+  if [ "$status" != Accepted ]; then
+    id=$(plutil -extract id raw "$report" 2>/dev/null) || id=
+    if [ -n "$id" ]; then notary log "$id" >&2 || :; fi
+    die "notarisation of $dmg ended ${status:-without a status}: $(cat "$report")"
+  fi
   xcrun stapler staple "$dmg"
 fi
 echo "macos: $dmg"
