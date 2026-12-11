@@ -1956,7 +1956,8 @@ An attribute's modifiers are in its editor in **Properties**, under **Type** and
   - a *Real* takes a number, such as 2.5;
   - a *Boolean* takes true or false;
   - an *UnlimitedNatural* takes a whole number of 0 or more, or `*`;
-  - a *String* takes any text;
+  - a *String* takes any text. A double quote inside it is written `\"`, here, on the card and
+    to agents, and `\"` typed reads as `"`: `Don \"the Don\"` is the text Don "the Don";
   - an enumeration offers its literals to choose from. If the literal is renamed later, the
     default follows it; if the literal is removed, the default goes with it;
   - any other type, or no type, takes the text as written.
@@ -1989,7 +1990,8 @@ default first, then the type.
 The card writes modifiers the UML way:
 
 - `/` before the name of a derived attribute;
-- `=` and the default after the multiplicity; a String's default is in double quotes;
+- `=` and the default after the multiplicity; a String's default is in double quotes, an inner one
+  written `\"`, as in `= "Don \"the Don\""`;
 - in braces, what differs from the usual: `{leaf}`, `{readOnly}`, `{ordered}`, `{nonunique}`,
   `{subsets name}` and `{redefines name}`. Unique is the usual, so it is not written;
 - a static attribute's or operation's whole row underlined, as `create() : Order` in the picture.
