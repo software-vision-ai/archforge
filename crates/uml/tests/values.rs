@@ -1,0 +1,358 @@
+//! A value typed as text, read by its type's form (AR-935): an Integer's, a Real's, a Boolean's, an
+//! UnlimitedNatural's, a String's, an enumeration's and an opaque expression's, each made as a value
+//! specification, kept as a property's default and read back as it was typed and as a card writes
+//! it; nothing typed is no value; a value its form does not read, or one too long, is refused naming
+//! the value and the form, its reason typed.
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_engine::{DefaultKind, Reason};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value as MofValue};
+use archforge_uml::applications::form_of;
+use archforge_uml::modifiers::{
+    DefaultError as ValueError, DefaultForm as ValueForm, DefaultValue as Value, MAX_DEFAULT as MAX_TEXT, make_spec as make, parse_default as parse,
+    spec_shown as show, spec_text as text, spec_text_within as text_within, stored_spec as stored,
+};
+use archforge_uml::modifiers::{default_shown, default_text, default_within, set_default};
+use archforge_uml::{
+    CLASS, ENUMERATION, ENUMERATION_LITERAL, PACKAGE, PRIMITIVE_TYPE, PROPERTY, class, enumeration, named_element, package, property, typed_element,
+};
+
+/// A store over the core, the diagrams and UML, its ids counted up.
+fn store() -> Store {
+    let mut n: u64 = 0;
+    let ids = Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    });
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = CompositeSlabs::new()
+        .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+        .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
+        .and_then(archforge_diagram::with_slabs)
+        .unwrap();
+    Store::new(universe, Box::new(slabs), ids)
+}
+
+/// A new element of `kind` named `name`, held by `owner` under `prop`.
+fn element(st: &mut Store, kind: ClassId, name: &str, owner: Obj, prop: archforge_mof::PropId) -> Obj {
+    let e = st.create(kind).unwrap();
+    st.set(e, named_element::NAME, MofValue::str(name)).unwrap();
+    st.push(owner, prop, MofValue::Ref(e)).unwrap();
+    e
+}
+
+/// A model of the package Types with the five built-in types, and the package Shop with the
+/// enumeration Colour (Red, Green), the enumeration Empty with no literals, and the class Order,
+/// which has an attribute typed by each, one typed by Order itself and one untyped.
+struct Shop {
+    st: Store,
+    order: Obj,
+    colour: Obj,
+    empty: Obj,
+}
+
+impl Shop {
+    fn new() -> Shop {
+        let mut st = store();
+        let model = st.create(archforge_core::MODEL).unwrap();
+        let types = element(&mut st, PACKAGE, "Types", model, archforge_core::model::MEMBER);
+        for name in ["Integer", "Real", "Boolean", "UnlimitedNatural", "String"] {
+            element(&mut st, PRIMITIVE_TYPE, name, types, package::PACKAGED_ELEMENT);
+        }
+        let shop = element(&mut st, PACKAGE, "Shop", model, archforge_core::model::MEMBER);
+        let colour = element(&mut st, ENUMERATION, "Colour", shop, package::PACKAGED_ELEMENT);
+        for name in ["Red", "Green"] {
+            element(&mut st, ENUMERATION_LITERAL, name, colour, enumeration::OWNED_LITERAL);
+        }
+        let empty = element(&mut st, ENUMERATION, "Empty", shop, package::PACKAGED_ELEMENT);
+        let order = element(&mut st, CLASS, "Order", shop, package::PACKAGED_ELEMENT);
+        Shop { st, order, colour, empty }
+    }
+
+    /// The built-in type named `name`.
+    fn built_in(&self, name: &str) -> Obj {
+        self.st.alive().find(|o| self.st.class_of(*o).ok() == Some(PRIMITIVE_TYPE) && archforge_core::name_of(&self.st, *o) == name).unwrap()
+    }
+
+    /// A new attribute of Order typed by `ty`, untyped for none.
+    fn attribute(&mut self, ty: Option<Obj>) -> Obj {
+        let p = element(&mut self.st, PROPERTY, "a", self.order, class::OWNED_ATTRIBUTE);
+        if let Some(t) = ty {
+            self.st.set(p, typed_element::TYPE, MofValue::Ref(t)).unwrap();
+        }
+        p
+    }
+
+    /// A new attribute of Order typed by the built-in type `name`.
+    fn typed(&mut self, name: &str) -> Obj {
+        let t = self.built_in(name);
+        self.attribute(Some(t))
+    }
+}
+
+/// What a value typed as `typed` reads back as, through every way it is read: the value
+/// specification [`make`] made of it, read by [`stored`], [`text`] and [`show`]; then the same value
+/// kept as `p`'s default, read by [`default_text`] and [`default_shown`].
+#[derive(Debug, PartialEq)]
+struct Read {
+    value: Value,
+    text: String,
+    shown: String,
+    default_text: String,
+    default_shown: Option<String>,
+}
+
+/// `typed` read by `p`'s form, made, kept as `p`'s default and read back; the value [`stored`]
+/// gives back from either specification is the one read.
+fn read(shop: &mut Shop, p: Obj, typed: &str) -> Read {
+    let form = form_of(&shop.st, p);
+    let value = parse(&shop.st, form, typed).unwrap_or_else(|e| panic!("{typed:?}: {e:?}")).unwrap_or_else(|| panic!("{typed:?} reads no value"));
+    let made = make(&mut shop.st, &value).unwrap();
+    assert_eq!(stored(&shop.st, made).as_ref(), Some(&value), "{typed:?} made");
+    let (text, shown) = (text(&shop.st, made), show(&shop.st, made));
+    set_default(&mut shop.st, p, Some(&value)).unwrap();
+    let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(stored(&shop.st, kept).as_ref(), Some(&value), "{typed:?} kept");
+    Read { value, text, shown, default_text: default_text(&shop.st, p), default_shown: default_shown(&shop.st, p) }
+}
+
+/// A [`Read`] whose text and shown text are `text` and `shown`.
+fn reads(value: Value, text: &str, shown: &str) -> Read {
+    Read { value, text: text.into(), shown: shown.into(), default_text: text.into(), default_shown: Some(shown.into()) }
+}
+
+/// `typed`, read by `p`'s form, refused: the refusal's sentence, which is `said`, and its reason.
+fn refused(shop: &Shop, p: Obj, typed: &str) -> (String, Reason) {
+    let e: ValueError = parse(&shop.st, form_of(&shop.st, p), typed).unwrap_err();
+    let refusal = e.refusal(&shop.st);
+    assert_eq!(refusal.key.as_deref(), Some("default"));
+    assert_eq!(refusal.message, e.said(&shop.st));
+    assert_eq!(refusal.reason.as_ref(), Some(&e.reason(&shop.st)));
+    (e.said(&shop.st), e.reason(&shop.st))
+}
+
+/// The reason a default that does not read as `kind` gives for `value`.
+fn unread(value: &str, kind: DefaultKind) -> Reason {
+    Reason::DefaultUnread { value: value.into(), kind }
+}
+
+/// A built-in type is named exactly; a property reads its values by its type: a built-in type's own
+/// form, an enumeration's literals, and text for any other type or none.
+#[test]
+fn the_built_in_types_are_named_exactly_and_every_other_type_reads_as_text() {
+    let mut shop = Shop::new();
+    assert_eq!(ValueForm::built_in("Integer"), Some(ValueForm::Integer));
+    assert_eq!(ValueForm::built_in("UnlimitedNatural"), Some(ValueForm::UnlimitedNatural));
+    assert_eq!(ValueForm::built_in("integer"), None);
+    assert_eq!(ValueForm::of(&shop.st, Some(shop.colour)), ValueForm::Enumeration(shop.colour));
+    assert_eq!(ValueForm::of(&shop.st, None), ValueForm::Opaque);
+    let forms = [
+        ("Integer", ValueForm::Integer),
+        ("Real", ValueForm::Real),
+        ("Boolean", ValueForm::Boolean),
+        ("UnlimitedNatural", ValueForm::UnlimitedNatural),
+        ("String", ValueForm::String),
+    ];
+    for (name, form) in forms {
+        let p = shop.typed(name);
+        assert_eq!(form_of(&shop.st, p), form, "{name}");
+    }
+    let (colour, order) = (shop.colour, shop.order);
+    let by_colour = shop.attribute(Some(colour));
+    let by_order = shop.attribute(Some(order));
+    let untyped = shop.attribute(None);
+    assert_eq!(form_of(&shop.st, by_colour), ValueForm::Enumeration(colour));
+    assert_eq!(form_of(&shop.st, by_order), ValueForm::Opaque);
+    assert_eq!(form_of(&shop.st, untyped), ValueForm::Opaque);
+}
+
+/// Nothing typed, or spaces alone, is no value in every form, and a property with no default reads
+/// back none.
+#[test]
+fn nothing_typed_but_spaces_is_no_value_in_any_form() {
+    let mut shop = Shop::new();
+    let colour = shop.colour;
+    let mut ps: Vec<Obj> = ["Integer", "Real", "Boolean", "UnlimitedNatural", "String"].into_iter().map(|n| shop.typed(n)).collect();
+    ps.push(shop.attribute(Some(colour)));
+    ps.push(shop.attribute(None));
+    for p in ps {
+        let form = form_of(&shop.st, p);
+        assert_eq!(parse(&shop.st, form, ""), Ok(None), "{form:?}");
+        assert_eq!(parse(&shop.st, form, "  \t "), Ok(None), "{form:?}");
+        assert_eq!(default_text(&shop.st, p), "", "{form:?}");
+        assert_eq!(default_shown(&shop.st, p), None, "{form:?}");
+    }
+}
+
+/// An Integer reads a whole number with an optional sign, written back without the plus or leading
+/// zeros; a fraction, an exponent, a word or a number past 64 bits is refused.
+#[test]
+fn an_integer_reads_a_signed_whole_number() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Integer");
+    assert_eq!(read(&mut shop, p, " 42 "), reads(Value::Integer(42), "42", "42"));
+    assert_eq!(read(&mut shop, p, "-7"), reads(Value::Integer(-7), "-7", "-7"));
+    assert_eq!(read(&mut shop, p, "+5"), reads(Value::Integer(5), "5", "5"));
+    assert_eq!(read(&mut shop, p, "007"), reads(Value::Integer(7), "7", "7"));
+    let said = |v: &str| format!("the default value {v:?} does not read: an Integer's default is a whole number, such as 42 or -7");
+    for bad in ["4.2", "1e3", "forty", "+", "9223372036854775808"] {
+        assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::Integer)), "{bad}");
+    }
+}
+
+/// A Real reads a finite number of digits, a point and an exponent, written back as the shortest
+/// plain number; infinity, NaN, an overflow or a comma is refused.
+#[test]
+fn a_real_reads_a_finite_number_and_writes_it_back_plainly() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Real");
+    assert_eq!(read(&mut shop, p, "2.5"), reads(Value::Real(2.5), "2.5", "2.5"));
+    assert_eq!(read(&mut shop, p, " -1e3 "), reads(Value::Real(-1000.0), "-1000", "-1000"));
+    assert_eq!(read(&mut shop, p, "3"), reads(Value::Real(3.0), "3", "3"));
+    assert_eq!(read(&mut shop, p, ".5"), reads(Value::Real(0.5), "0.5", "0.5"));
+    let said = |v: &str| format!("the default value {v:?} does not read: a Real's default is a number, such as 2.5 or -1e3");
+    for bad in ["inf", "NaN", "1e999", "e", "1,5", "two"] {
+        assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::Real)), "{bad}");
+    }
+}
+
+/// A Boolean reads true or false whatever the case, written back in lower case.
+#[test]
+fn a_boolean_reads_true_or_false_whatever_the_case() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Boolean");
+    assert_eq!(read(&mut shop, p, "true"), reads(Value::Boolean(true), "true", "true"));
+    assert_eq!(read(&mut shop, p, " FALSE "), reads(Value::Boolean(false), "false", "false"));
+    assert_eq!(read(&mut shop, p, "True"), reads(Value::Boolean(true), "true", "true"));
+    let said = |v: &str| format!("the default value {v:?} does not read: a Boolean's default is true or false");
+    for bad in ["yes", "1", "t"] {
+        assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::Boolean)), "{bad}");
+    }
+}
+
+/// An UnlimitedNatural reads `*` or a whole number of 0 or more that a signed 64-bit column holds;
+/// a sign, a fraction or a larger number is refused.
+#[test]
+fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
+    let mut shop = Shop::new();
+    let p = shop.typed("UnlimitedNatural");
+    assert_eq!(read(&mut shop, p, "*"), reads(Value::Unlimited(None), "*", "*"));
+    assert_eq!(read(&mut shop, p, " 0 "), reads(Value::Unlimited(Some(0)), "0", "0"));
+    assert_eq!(read(&mut shop, p, "7"), reads(Value::Unlimited(Some(7)), "7", "7"));
+    let most = "9223372036854775807";
+    assert_eq!(read(&mut shop, p, most), reads(Value::Unlimited(Some(9_223_372_036_854_775_807)), most, most));
+    let said = |v: &str| format!("the default value {v:?} does not read: an UnlimitedNatural's default is a whole number of 0 or more, or *");
+    for bad in ["-1", "+3", "**", "1.5", "9223372036854775808"] {
+        assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::UnlimitedNatural)), "{bad}");
+    }
+}
+
+/// A String keeps its text as typed, spaces and inner quotes too, and a card writes it in double
+/// quotes, an inner quote unescaped; a row cut short holds that many characters; one past the
+/// longest is refused.
+#[test]
+fn a_string_is_kept_as_typed_and_written_in_double_quotes() {
+    let mut shop = Shop::new();
+    let p = shop.typed("String");
+    assert_eq!(read(&mut shop, p, "hello"), reads(Value::String("hello".into()), "hello", "\"hello\""));
+    assert_eq!(read(&mut shop, p, "  two words "), reads(Value::String("  two words ".into()), "  two words ", "\"  two words \""));
+    assert_eq!(read(&mut shop, p, "say \"hi\""), reads(Value::String("say \"hi\"".into()), "say \"hi\"", "\"say \"hi\"\""), "no escape");
+    assert_eq!(read(&mut shop, p, "42"), reads(Value::String("42".into()), "42", "\"42\""));
+    let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(text_within(&shop.st, kept, 1), "4");
+    assert_eq!(default_within(&shop.st, p, 1), Some("\"4\"".into()));
+    let longest = "é".repeat(MAX_TEXT);
+    assert_eq!(read(&mut shop, p, &longest).text, longest);
+    let said = format!("the default value is longer than {MAX_TEXT} characters; a default is at most {MAX_TEXT}");
+    assert_eq!(said, "the default value is longer than 1000 characters; a default is at most 1000");
+    assert_eq!(refused(&shop, p, &format!("{longest}é")), (said, Reason::DefaultTooLong { max: 1000 }));
+}
+
+/// An enumeration reads one of its literals whatever the case, kept as an InstanceValue and written
+/// by the literal's name; another name is refused listing the literals, and an enumeration with
+/// none takes no value.
+#[test]
+fn an_enumeration_reads_one_of_its_literals_whatever_the_case_kept_as_an_instance_value() {
+    let mut shop = Shop::new();
+    let colour = shop.colour;
+    let p = shop.attribute(Some(colour));
+    let green = archforge_uml::commands::literals(&shop.st, colour)[1];
+    assert_eq!(read(&mut shop, p, "Green"), reads(Value::Literal(green), "Green", "Green"));
+    assert_eq!(read(&mut shop, p, " gREEN "), reads(Value::Literal(green), "Green", "Green"));
+    let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(shop.st.class_of(kept).unwrap(), archforge_uml::INSTANCE_VALUE);
+    assert_eq!(text_within(&shop.st, kept, 2), "Gr");
+    assert_eq!(default_within(&shop.st, p, 2), Some("Gr".into()));
+    let blue = "the default value \"Blue\" does not read: a default of the enumeration Colour is one of its literals: Red, Green";
+    assert_eq!(refused(&shop, p, "Blue"), (blue.into(), unread("Blue", DefaultKind::Literal("Colour".into()))));
+    let empty = shop.empty;
+    let none = shop.attribute(Some(empty));
+    let said = "the default value \"Red\" does not read: the enumeration Empty has no literals yet, so it takes no default";
+    assert_eq!(refused(&shop, none, "Red"), (said.into(), unread("Red", DefaultKind::Literal("Empty".into()))));
+}
+
+/// A refusal lists at most twelve of an enumeration's literals, then how many more.
+#[test]
+fn an_enumeration_s_refusal_lists_at_most_twelve_literals_and_how_many_more() {
+    let mut shop = Shop::new();
+    let colour = shop.colour;
+    for n in 0..13 {
+        element(&mut shop.st, ENUMERATION_LITERAL, &format!("C{n}"), colour, enumeration::OWNED_LITERAL);
+    }
+    let p = shop.attribute(Some(colour));
+    let listed = "Red, Green, C0, C1, C2, C3, C4, C5, C6, C7, C8, C9";
+    let said = format!("the default value \"Blue\" does not read: a default of the enumeration Colour is one of its literals: {listed} and 3 more");
+    assert_eq!(refused(&shop, p, "Blue").0, said);
+}
+
+/// A class's type, or none, keeps the text as typed as an opaque expression's body, written back
+/// as it is, quotes and all; one past the longest is refused.
+#[test]
+fn any_other_type_or_none_keeps_the_text_as_typed_as_an_opaque_expression() {
+    let mut shop = Shop::new();
+    let order = shop.order;
+    let by_order = shop.attribute(Some(order));
+    let untyped = shop.attribute(None);
+    for p in [by_order, untyped] {
+        assert_eq!(read(&mut shop, p, "new Order()"), reads(Value::Opaque("new Order()".into()), "new Order()", "new Order()"));
+        assert_eq!(read(&mut shop, p, " a + b "), reads(Value::Opaque(" a + b ".into()), " a + b ", " a + b "));
+        assert_eq!(read(&mut shop, p, "\"quoted\""), reads(Value::Opaque("\"quoted\"".into()), "\"quoted\"", "\"quoted\""));
+    }
+    let kept = shop.st.get(untyped, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(shop.st.class_of(kept).unwrap(), archforge_uml::OPAQUE_EXPRESSION);
+    let long = "x".repeat(MAX_TEXT + 1);
+    let said = "the default value is longer than 1000 characters; a default is at most 1000";
+    assert_eq!(refused(&shop, untyped, &long), (said.into(), Reason::DefaultTooLong { max: 1000 }));
+}
+
+/// A refusal names the value trimmed and cut to forty characters; the length, spaces counted, is
+/// checked before the form.
+#[test]
+fn a_refused_value_is_named_cut_to_forty_characters_and_length_is_checked_before_form() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Integer");
+    let typed = format!("  {}  ", "a".repeat(50));
+    let cut = "a".repeat(40);
+    let said = format!("the default value {cut:?} does not read: an Integer's default is a whole number, such as 42 or -7");
+    assert_eq!(refused(&shop, p, &typed), (said, unread(&cut, DefaultKind::Integer)));
+    let too_long = format!("1{}", " ".repeat(MAX_TEXT));
+    assert_eq!(refused(&shop, p, &too_long).1, Reason::DefaultTooLong { max: 1000 }, "spaces count toward the length");
+    assert!(matches!(parse(&shop.st, ValueForm::Integer, &"9".repeat(MAX_TEXT + 1)), Err(ValueError::TooLong)));
+}
+
+/// A property's new default replaces its old one, whose specification goes, and none takes it away.
+#[test]
+fn a_new_default_replaces_the_old_and_none_takes_it_away() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Integer");
+    read(&mut shop, p, "1");
+    let first = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    read(&mut shop, p, "2");
+    assert!(!shop.st.is_alive(first), "the old specification goes");
+    assert_eq!(default_text(&shop.st, p), "2");
+    set_default(&mut shop.st, p, None).unwrap();
+    assert_eq!(default_text(&shop.st, p), "");
+    assert_eq!(default_shown(&shop.st, p), None);
+}
