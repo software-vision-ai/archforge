@@ -15,8 +15,8 @@
 use archforge_engine::{Accepted, AppliedTo, LiteralValued, ValueMisfit, Values};
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::applications::{self, Offer, ValueProblem};
-use archforge_uml::modifiers::DefaultForm;
 use archforge_uml::profiles;
+use archforge_uml::values::ValueForm;
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
@@ -471,12 +471,12 @@ fn value_line(
     let set = applications::is_set(store, instance, property);
     let typed = applications::value_texts(store, instance, property);
     let default = archforge_uml::modifiers::default_text(store, property);
-    let form = applications::form_of(store, property);
+    let form = archforge_uml::values::form_of(store, property);
     let (_, upper) = archforge_uml::modifiers::bounds(store, property);
     let single = upper == Some(1);
     let choices: Option<Vec<String>> = match form {
-        DefaultForm::Boolean if single => Some(vec!["true".into(), "false".into()]),
-        DefaultForm::Enumeration(e) if single => Some(archforge_uml::commands::literals(store, e).into_iter().map(|l| name(store, l)).collect()),
+        ValueForm::Boolean if single => Some(vec!["true".into(), "false".into()]),
+        ValueForm::Enumeration(e) if single => Some(archforge_uml::commands::literals(store, e).into_iter().map(|l| name(store, l)).collect()),
         _ => None,
     };
     let mut below = field.bottom() + 6.0;
@@ -540,7 +540,7 @@ fn value_line(
                 .font(types::SMALL.font())
                 .text_color(p.text.into())
                 .hint_text(egui::RichText::new(hint).color(p.text_muted))
-                .char_limit(archforge_uml::modifiers::MAX_DEFAULT)
+                .char_limit(archforge_uml::values::MAX_TEXT)
                 .desired_width(inner.width());
             let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
             let state =

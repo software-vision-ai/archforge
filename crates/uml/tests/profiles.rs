@@ -798,7 +798,7 @@ fn every_value_refused_carries_its_reason_typed() {
         check(&mut s, set_value, set(property, json!([value])), "values", values(property, unread(value, accepted)), english);
     }
     check(&mut s, set_value, set("tags", json!(["  "])), "values", values("tags", ValueMisfit::Empty), "a value is empty");
-    let long = "x".repeat(archforge_uml::modifiers::MAX_DEFAULT + 1);
+    let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     check(&mut s, set_value, set("tags", json!([long])), "values", values("tags", ValueMisfit::TooLong { max: 1000 }), "longer than 1000");
     let count = ValueMisfit::Count { given: 3, lower: 0, upper: Some(2) };
     check(&mut s, set_value, set("tags", json!(["a", "b", "c"])), "values", values("tags", count), "[0..2], does not allow 3 values");

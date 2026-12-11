@@ -68,6 +68,7 @@ pub mod reads;
 pub mod relations;
 pub mod revalidation;
 pub mod templates;
+pub mod values;
 
 use std::sync::Arc;
 
