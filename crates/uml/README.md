@@ -328,7 +328,8 @@ against UML's rules before anything changes, every default and target refused ty
 and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, MAX_TEXT}`
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
-back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike),
+back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
+String's inner double quote typed and written `\"`, every other backslash kept as it is, AR-937),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -784,7 +785,8 @@ each modifier set and cleared on an attribute and an end, one undo step each; de
 built-in type, an enumeration and opaque text, and the type-change refusal; Subsets and Redefines
 valid and refused; each refusal's typed reason; the card's and the line's notation; rows read back identical; the sweep.
 `tests/values.rs` (AR-935): each form's text read, made, kept as a property's default and read back as typed and as a
-card writes it; nothing typed is no value; a malformed or too-long value refused with its sentence and typed reason.
+card writes it; nothing typed is no value; a malformed or too-long value refused with its sentence and typed reason; a
+String's inner quotes written escaped and read back as the same value (AR-937).
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No

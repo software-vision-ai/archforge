@@ -246,15 +246,16 @@ fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
 }
 
 /// A String keeps its text as typed, spaces and inner quotes too, and a card writes it in double
-/// quotes, an inner quote unescaped; a row cut short holds that many characters; one past the
-/// longest is refused.
+/// quotes, an inner quote escaped; a row cut short holds that many characters; one past the longest
+/// is refused.
 #[test]
 fn a_string_is_kept_as_typed_and_written_in_double_quotes() {
     let mut shop = Shop::new();
     let p = shop.typed("String");
     assert_eq!(read(&mut shop, p, "hello"), reads(Value::String("hello".into()), "hello", "\"hello\""));
     assert_eq!(read(&mut shop, p, "  two words "), reads(Value::String("  two words ".into()), "  two words ", "\"  two words \""));
-    assert_eq!(read(&mut shop, p, "say \"hi\""), reads(Value::String("say \"hi\"".into()), "say \"hi\"", "\"say \"hi\"\""), "no escape");
+    let escaped = reads(Value::String("say \"hi\"".into()), r#"say \"hi\""#, r#""say \"hi\"""#);
+    assert_eq!(read(&mut shop, p, "say \"hi\""), escaped, "typed bare, written escaped");
     assert_eq!(read(&mut shop, p, "42"), reads(Value::String("42".into()), "42", "\"42\""));
     let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
     assert_eq!(text_within(&shop.st, kept, 1), "4");
@@ -264,6 +265,33 @@ fn a_string_is_kept_as_typed_and_written_in_double_quotes() {
     let said = format!("the default value is longer than {MAX_TEXT} characters; a default is at most {MAX_TEXT}");
     assert_eq!(said, "the default value is longer than 1000 characters; a default is at most 1000");
     assert_eq!(refused(&shop, p, &format!("{longest}é")), (said, Reason::DefaultTooLong { max: 1000 }));
+}
+
+/// A String's inner double quote is written `\"` (UML 2.5.1, 8.2.4), as typed and on a card inside
+/// its quotes, and that text reads back as the same value: one quote, two, a trailing one; every
+/// other backslash is kept as it is, one before an escaped quote too; a row cut short escapes the
+/// quotes it holds.
+#[test]
+fn a_string_s_inner_quotes_are_written_escaped_and_read_back_as_the_same_value() {
+    let mut shop = Shop::new();
+    let p = shop.typed("String");
+    for (value, written) in [
+        (r#"say "hi"#, r#"say \"hi"#),
+        (r#"Don "the Don""#, r#"Don \"the Don\""#),
+        (r#"6 foot 2""#, r#"6 foot 2\""#),
+        (r#"""#, r#"\""#),
+        (r#"C:\temp\"#, r#"C:\temp\"#),
+        (r#"a\"b"#, r#"a\\"b"#),
+    ] {
+        let shown = format!("\"{written}\"");
+        assert_eq!(read(&mut shop, p, written), reads(Value::String(value.into()), written, &shown), "{written}");
+        assert_eq!(parse(&shop.st, ValueForm::String, &default_text(&shop.st, p)), Ok(Some(Value::String(value.into()))), "{written}");
+    }
+    assert_eq!(read(&mut shop, p, r#"Don "the Don""#).text, r#"Don \"the Don\""#, "typed bare, the same value");
+    read(&mut shop, p, r#""ab"#);
+    let kept = shop.st.get(p, property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(text_within(&shop.st, kept, 1), r#"\""#);
+    assert_eq!(default_within(&shop.st, p, 1), Some(r#""\"""#.into()));
 }
 
 /// An enumeration reads one of its literals whatever the case, kept as an InstanceValue and written

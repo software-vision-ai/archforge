@@ -53,14 +53,14 @@ fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(otherwise)
 }
 
-/// The default of `p` as it is typed: a number, true or false, `*`, a String's text, a literal's
-/// name or an expression's text; empty when it has none.
+/// The default of `p` as it is typed: a number, true or false, `*`, a String's text with each inner
+/// `"` written `\"`, a literal's name or an expression's text; empty when it has none.
 pub fn default_text(store: &Store, p: Obj) -> String {
     one(store, p, property::DEFAULT_VALUE).map(|v| values::text(store, v)).unwrap_or_default()
 }
 
-/// The default of `p` as a card writes it after `=`: a String's text in double quotes, any other
-/// as it is typed; none when it has none.
+/// The default of `p` as a card writes it after `=`: a String's text, its inner quotes escaped, in
+/// double quotes, any other as it is typed; none when it has none.
 pub fn default_shown(store: &Store, p: Obj) -> Option<String> {
     default_within(store, p, usize::MAX)
 }

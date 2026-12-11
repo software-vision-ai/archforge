@@ -1756,6 +1756,32 @@ fn values_are_read_by_type_and_multiplicity() {
     assert!(why.contains("values"), "{why}");
 }
 
+/// A String value's inner quote is listed as `\"` and read back from it (AR-937): typed bare or
+/// escaped it is one value, so twice in a unique property is refused; one with a backslash before
+/// its quote is another, so the two stay apart when the property is made unique; a card writes each
+/// escaped in its quotes.
+#[test]
+fn a_string_value_s_quotes_are_listed_escaped_and_tell_values_apart() {
+    let mut s = session();
+    let [_, order, _, _, _, entity, ..] = applied_shop(&mut s);
+    let tags = json!({ "class": entity, "name": "tags", "type": "String", "multiplicity": "0..2", "unique": false });
+    let tags = run(&mut s, "uml.attribute.add", tags);
+    run(&mut s, "uml.stereotype.apply", json!({ "element": order, "stereotype": entity }));
+    let set = |values: Json| json!({ "element": order, "stereotype": entity, "property": "tags", "values": values });
+    run(&mut s, "uml.stereotype.set-value", set(json!([r#"say "hi""#, r#"say \\"hi\""#])));
+    let listed = read(&mut s, "uml.stereotype.list-applied", json!({ "element": order }));
+    assert_eq!(listed["applied"][0]["properties"][2]["values"], json!([r#"say \"hi\""#, r#"say \\"hi\""#]));
+    {
+        let st = s.doc();
+        let i = applications::application(st, obj(st, &order), obj(st, &entity)).unwrap();
+        let p = obj(st, &tags);
+        assert_eq!(applications::shown(st, i, p).as_deref(), Some(r#""say \"hi\"", "say \\"hi\"""#));
+    }
+    one_step(&mut s, "uml.attribute.set", json!({ "attribute": tags, "unique": true }));
+    let twice = refused(&mut s, "uml.stereotype.set-value", set(json!([r#"say "hi""#, r#"say \"hi\""#])));
+    assert!(twice.contains(r#"tags is unique and holds "say \\\"hi\\\"" twice"#), "{twice}");
+}
+
 /// A property left unset shows its default and is not set; a value set, even one equal to the
 /// default, is set; clearing it shows the default again.
 #[test]
