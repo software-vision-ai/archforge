@@ -84,6 +84,6 @@ fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
         c if c == uml::CONSTRAINT => Some(uml::constraints::braces(store, obj)),
         c if c == uml::PROFILE_APPLICATION => target(store, obj, uml::profile_application::APPLIED_PROFILE).map(|p| name_of(store, p)),
         // A value specification's text; empty for anything else, which then goes by its kind.
-        _ => uml::figures::ends(store, obj).and_then(|(from, to)| arrow(store, from, to)).or_else(|| Some(uml::modifiers::spec_text(store, obj))),
+        _ => uml::figures::ends(store, obj).and_then(|(from, to)| arrow(store, from, to)).or_else(|| Some(uml::values::text(store, obj))),
     }
 }

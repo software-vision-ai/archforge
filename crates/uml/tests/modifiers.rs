@@ -387,7 +387,7 @@ fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and
     ] {
         refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "x", "type": ty, "default": typed }), "default", &[typed, form]);
     }
-    let long = "x".repeat(archforge_uml::modifiers::MAX_DEFAULT + 1);
+    let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "x", "type": "String", "default": long }), "default", &["at most 1000"]);
 }
 
@@ -446,7 +446,7 @@ fn a_default_refused_carries_its_reason_typed() {
     ] {
         check(add(ty, value), "default", Reason::DefaultUnread { value: value.into(), kind }, english);
     }
-    let long = "x".repeat(archforge_uml::modifiers::MAX_DEFAULT + 1);
+    let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     check(add("String", &long), "default", Reason::DefaultTooLong { max: 1000 }, "longer than 1000 characters; a default is at most 1000");
     // A type the kept default does not fit, the default typed again or left out.
     let a = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "size", "type": "Integer", "default": " 3" }));

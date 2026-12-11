@@ -1548,7 +1548,7 @@ fn modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width
             Some(select_field_cx(cx, ui, p, pos2(at.x, y), width, default_id, &tr("Default value"), &shown, menus::MEMBER_DEFAULT))
         }
         None => {
-            let limit = archforge_uml::modifiers::MAX_DEFAULT;
+            let limit = archforge_uml::values::MAX_TEXT;
             enter |= text_field_cx(cx, ui, p, pos2(at.x, y), width, default_id, &tr("Default value"), &mut edit.default, limit, false, false);
             None
         }
@@ -1782,19 +1782,19 @@ pub fn keep_targets(cx: &mut Ctx, targets: TargetChoices) {
 
 /// The type an editor's type value names, without making it, with the form its default reads in:
 /// a built-in type by its name (none while it is not made yet), any other by its id.
-pub(crate) fn edit_type(store: &Store, ty: &str) -> (Option<Obj>, archforge_uml::modifiers::DefaultForm) {
-    use archforge_uml::modifiers::DefaultForm;
+pub(crate) fn edit_type(store: &Store, ty: &str) -> (Option<Obj>, archforge_uml::values::ValueForm) {
+    use archforge_uml::values::ValueForm;
     if ty.is_empty() {
-        return (None, DefaultForm::Opaque);
+        return (None, ValueForm::Opaque);
     }
-    if let Some(form) = DefaultForm::built_in(ty) {
+    if let Some(form) = ValueForm::built_in(ty) {
         let made = archforge_uml::members::types_package(store)
             .and_then(|p| archforge_uml::commands::primitive_types(store, p).into_iter().find(|t| built_in(store, *t) && name(store, *t) == ty));
         return (made, form);
     }
     match Uuid::parse(ty).and_then(|u| store.by_uuid(u)) {
-        Some(t) => (Some(t), DefaultForm::of(store, Some(t))),
-        None => (None, DefaultForm::Opaque),
+        Some(t) => (Some(t), ValueForm::of(store, Some(t))),
+        None => (None, ValueForm::Opaque),
     }
 }
 
@@ -1829,7 +1829,7 @@ pub(crate) fn modifier_refusal(uis: &[&'static dyn NotationUi], store: &Store, e
         Err(e) => return Some(("multiplicity", crate::uml_relate::multiplicity_problem(&e))),
     };
     let (_, form) = edit_type(store, &edit.ty);
-    if let Err(e) = archforge_uml::modifiers::parse_default(store, form, &edit.default) {
+    if let Err(e) = archforge_uml::values::parse(store, form, &edit.default) {
         let was = edit.target.and_then(|t| store.by_uuid(t)).map(|o| (type_value(store, o), archforge_uml::modifiers::default_text(store, o)));
         if let Some((was_ty, was_default)) = was
             && was_ty != edit.ty
@@ -1885,7 +1885,7 @@ pub(crate) fn target_refusals(
 
 /// Why a default does not read, in the user's words: the value and the form its type takes, said
 /// by the notations of `uis` where the reason is typed.
-pub(crate) fn default_refusal(uis: &[&'static dyn NotationUi], store: &Store, e: &archforge_uml::modifiers::DefaultError) -> String {
+pub(crate) fn default_refusal(uis: &[&'static dyn NotationUi], store: &Store, e: &archforge_uml::values::ValueError) -> String {
     archforge_shell_api::panels::said(uis, &e.reason(store)).unwrap_or_else(|| e.said(store))
 }
 

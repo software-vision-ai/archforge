@@ -14,7 +14,7 @@
 //! elements and a template parameter's classifier take none.
 //!
 //! A value is typed as text and read by its property's type, as a default is
-//! ([`crate::modifiers::parse_default`]): a whole number, a number, true or false, a whole number or
+//! ([`crate::values::parse`]): a whole number, a number, true or false, a whole number or
 //! `*`, any text, one of an enumeration's literals (kept as an InstanceValue that refers to it), or
 //! an expression's text for a data type or a primitive type of the model's own. As many values as
 //! the property's multiplicity allows, each once while it is unique. A property left unset shows
@@ -40,8 +40,8 @@ use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{fail, name_of, refuse, short, text, uuid_of};
-use crate::modifiers::{DefaultError, DefaultForm, DefaultValue};
 use crate::profiles::{self, METACLASSES};
+use crate::values::{ValueError, ValueForm};
 use crate::{INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, instance_specification, instance_value, slot, typed_element};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -342,13 +342,13 @@ pub fn is_set(store: &Store, instance: Obj, property: Obj) -> bool {
 
 /// The values of `property` set on `instance` as they are typed.
 pub fn value_texts(store: &Store, instance: Obj, property: Obj) -> Vec<String> {
-    values(store, instance, property).into_iter().map(|v| crate::modifiers::spec_text(store, v)).collect()
+    values(store, instance, property).into_iter().map(|v| crate::values::text(store, v)).collect()
 }
 
 /// The values of `property` set on `instance` as a card writes them, a String's in quotes, several
 /// separated by commas; none when none is set.
 pub fn shown(store: &Store, instance: Obj, property: Obj) -> Option<String> {
-    let all: Vec<String> = values(store, instance, property).into_iter().map(|v| crate::modifiers::spec_shown(store, v)).collect();
+    let all: Vec<String> = values(store, instance, property).into_iter().map(|v| crate::values::show(store, v)).collect();
     (!all.is_empty()).then(|| all.join(", "))
 }
 
@@ -360,7 +360,7 @@ pub enum ValueProblem {
     /// A value of nothing but spaces.
     Empty,
     /// One that does not read in its type.
-    Malformed(DefaultError),
+    Malformed(ValueError),
     /// Fewer or more than the multiplicity allows: the count given, and the bounds.
     Count(usize, u64, Option<u64>),
     /// The same value twice in a unique property: the value as typed.
@@ -375,8 +375,8 @@ impl ValueProblem {
             ValueProblem::TooMany => format!("{p} holds at most {MAX_VALUES} values"),
             ValueProblem::Empty => "a value is empty; clear the property to show its default".into(),
             ValueProblem::Malformed(e) => match e {
-                DefaultError::TooLong => format!("a value is longer than {} characters", crate::modifiers::MAX_DEFAULT),
-                DefaultError::Malformed(v, form) => format!("{v:?} is no value of {p}: {}", accepted(store, *form)),
+                ValueError::TooLong => format!("a value is longer than {} characters", crate::values::MAX_TEXT),
+                ValueError::Malformed(v, form) => format!("{v:?} is no value of {p}: {}", accepted(store, *form)),
             },
             ValueProblem::Count(n, lower, upper) => {
                 let values = if *n == 1 { "value" } else { "values" };
@@ -397,15 +397,15 @@ impl ValueProblem {
         let misfit = match self {
             ValueProblem::TooMany => ValueMisfit::TooMany { max: MAX_VALUES },
             ValueProblem::Empty => ValueMisfit::Empty,
-            ValueProblem::Malformed(DefaultError::TooLong) => ValueMisfit::TooLong { max: crate::modifiers::MAX_DEFAULT },
-            ValueProblem::Malformed(DefaultError::Malformed(v, form)) => {
+            ValueProblem::Malformed(ValueError::TooLong) => ValueMisfit::TooLong { max: crate::values::MAX_TEXT },
+            ValueProblem::Malformed(ValueError::Malformed(v, form)) => {
                 let accepted = match form {
-                    DefaultForm::Integer => Accepted::Integer,
-                    DefaultForm::Real => Accepted::Real,
-                    DefaultForm::Boolean => Accepted::Boolean,
-                    DefaultForm::UnlimitedNatural => Accepted::UnlimitedNatural,
-                    DefaultForm::String | DefaultForm::Opaque => Accepted::Text,
-                    DefaultForm::Enumeration(e) => {
+                    ValueForm::Integer => Accepted::Integer,
+                    ValueForm::Real => Accepted::Real,
+                    ValueForm::Boolean => Accepted::Boolean,
+                    ValueForm::UnlimitedNatural => Accepted::UnlimitedNatural,
+                    ValueForm::String | ValueForm::Opaque => Accepted::Text,
+                    ValueForm::Enumeration(e) => {
                         let names: Vec<String> = crate::commands::literals(store, *e).into_iter().map(|l| name_of(store, l)).collect();
                         if names.is_empty() { Accepted::NoLiterals { enumeration: name_of(store, *e) } } else { Accepted::Literals(names) }
                     }
@@ -420,14 +420,14 @@ impl ValueProblem {
 }
 
 /// What a value of `form` is, as a refusal says it.
-pub fn accepted(store: &Store, form: DefaultForm) -> String {
+pub fn accepted(store: &Store, form: ValueForm) -> String {
     match form {
-        DefaultForm::Integer => "an Integer is a whole number, such as 42 or -7".into(),
-        DefaultForm::Real => "a Real is a number, such as 2.5 or -1e3".into(),
-        DefaultForm::Boolean => "a Boolean is true or false".into(),
-        DefaultForm::UnlimitedNatural => "an UnlimitedNatural is a whole number of 0 or more, or *".into(),
-        DefaultForm::String | DefaultForm::Opaque => "any text".into(),
-        DefaultForm::Enumeration(e) => {
+        ValueForm::Integer => "an Integer is a whole number, such as 42 or -7".into(),
+        ValueForm::Real => "a Real is a number, such as 2.5 or -1e3".into(),
+        ValueForm::Boolean => "a Boolean is true or false".into(),
+        ValueForm::UnlimitedNatural => "an UnlimitedNatural is a whole number of 0 or more, or *".into(),
+        ValueForm::String | ValueForm::Opaque => "any text".into(),
+        ValueForm::Enumeration(e) => {
             let names: Vec<String> = crate::commands::literals(store, e).into_iter().map(|l| name_of(store, l)).collect();
             if names.is_empty() {
                 return format!("the enumeration {} has no literals yet", name_of(store, e));
@@ -450,24 +450,19 @@ pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
     }
 }
 
-/// How values of `property` are read: by its type, as its default is.
-pub fn form_of(store: &Store, property: Obj) -> DefaultForm {
-    DefaultForm::of(store, one(store, property, typed_element::TYPE))
-}
-
 /// The values typed in `texts`, read by `property`'s type, as many as its multiplicity allows and
 /// each once while it is unique. An empty list clears the property, so its default shows.
-pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<DefaultValue>, ValueProblem> {
+pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
     if texts.len() > MAX_VALUES {
         return Err(ValueProblem::TooMany);
     }
     if texts.is_empty() {
         return Ok(Vec::new());
     }
-    let form = form_of(store, property);
-    let mut out: Vec<DefaultValue> = Vec::with_capacity(texts.len());
+    let form = crate::values::form_of(store, property);
+    let mut out: Vec<crate::values::Value> = Vec::with_capacity(texts.len());
     for t in texts {
-        let v = crate::modifiers::parse_default(store, form, t).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)?;
+        let v = crate::values::parse(store, form, t).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)?;
         let (_, _, _, unique) = crate::modifiers::flags(store, property);
         if unique && out.contains(&v) {
             return Err(ValueProblem::Twice(short(t.trim())));
@@ -483,7 +478,7 @@ pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec
 }
 
 /// Sets the values of `property` on `instance` to `values`, replacing those set; none clears it.
-pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[DefaultValue]) -> Result<(), CommandError> {
+pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[crate::values::Value]) -> Result<(), CommandError> {
     if let Some(s) = slot_of(store, instance, property) {
         store.destroy(s).map_err(fail)?;
     }
@@ -493,7 +488,7 @@ pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[Def
     let s = store.create(SLOT).map_err(fail)?;
     store.set(s, slot::DEFINING_FEATURE, Value::Ref(property)).map_err(fail)?;
     for v in values {
-        let spec = crate::modifiers::make_spec(store, v)?;
+        let spec = crate::values::make(store, v)?;
         store.push(s, slot::VALUE, Value::Ref(spec)).map_err(fail)?;
     }
     store.push(instance, instance_specification::SLOT, Value::Ref(s)).map(|_| ()).map_err(fail)
@@ -542,7 +537,7 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
                 && vs
                     .iter()
                     .enumerate()
-                    .any(|(k, a)| vs.iter().skip(k + 1).any(|b| crate::modifiers::spec_text(store, *a) == crate::modifiers::spec_text(store, *b)));
+                    .any(|(k, a)| vs.iter().skip(k + 1).any(|b| crate::values::text(store, *a) == crate::values::text(store, *b)));
             n < lower || upper.is_some_and(|u| n > u) || twice
         })
         .count();

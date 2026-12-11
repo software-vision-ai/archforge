@@ -1312,8 +1312,8 @@ pub fn ends_edit(store: &Store, a: Obj, id: Uuid) -> Option<EndsEdit> {
 /// the notations of `uis`.
 pub(crate) fn end_refusal(uis: &[&'static dyn NotationUi], store: &Store, end: Obj, m: &EndModifiers) -> Option<(&'static str, String)> {
     let ty = store.get(end, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref());
-    let form = archforge_uml::modifiers::DefaultForm::of(store, ty);
-    if let Err(e) = archforge_uml::modifiers::parse_default(store, form, &m.default) {
+    let form = archforge_uml::values::ValueForm::of(store, ty);
+    if let Err(e) = archforge_uml::values::parse(store, form, &m.default) {
         return Some(("default", crate::uml_panel::default_refusal(uis, store, &e)));
     }
     let shape = archforge_uml::modifiers::Shape::of(store, end);
@@ -1805,7 +1805,7 @@ fn end_modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         |store| store.get(end, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()),
     );
     let m = &mut edit.modifiers[i];
-    let limit = archforge_uml::modifiers::MAX_DEFAULT;
+    let limit = archforge_uml::values::MAX_TEXT;
     let default_id = format!("{key}.default");
     // Enter in the Default field applies, as in the attribute editor.
     let mut enter = false;

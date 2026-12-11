@@ -7,12 +7,8 @@
 
 use archforge_engine::{DefaultKind, Reason};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value as MofValue};
-use archforge_uml::applications::form_of;
-use archforge_uml::modifiers::{
-    DefaultError as ValueError, DefaultForm as ValueForm, DefaultValue as Value, MAX_DEFAULT as MAX_TEXT, make_spec as make, parse_default as parse,
-    spec_shown as show, spec_text as text, spec_text_within as text_within, stored_spec as stored,
-};
 use archforge_uml::modifiers::{default_shown, default_text, default_within, set_default};
+use archforge_uml::values::{MAX_TEXT, Value, ValueError, ValueForm, form_of, make, parse, show, stored, text, text_within};
 use archforge_uml::{
     CLASS, ENUMERATION, ENUMERATION_LITERAL, PACKAGE, PRIMITIVE_TYPE, PROPERTY, class, enumeration, named_element, package, property, typed_element,
 };
