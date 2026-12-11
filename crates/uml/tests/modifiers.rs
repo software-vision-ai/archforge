@@ -478,6 +478,24 @@ fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
     assert_eq!(typed(&s, &third), (kept, Some(obj(&s, &cart)), Some(obj(&s, &cart))), "the same default, retyped");
 }
 
+/// A String default kept across a change of type keeps every character it had: left out, or sent
+/// back as Properties shows it, `\"` and all, it is read again from its own text, so `Don "x"`
+/// never becomes `Don \"x\"`; and back again to a String.
+#[test]
+fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
+    let mut s = session();
+    let (_, _, item, order, _) = shop(&mut s);
+    let a = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "label", "type": "String", "default": "Don \\\"x\\\"" }));
+    let kept = |s: &S| archforge_uml::modifiers::default_text(s.doc(), obj(s, &a));
+    assert_eq!(kept(&s), "Don \\\"x\\\"", "shown escaped");
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": item }));
+    assert_eq!(kept(&s), "Don \"x\"", "left out, an opaque expression of the String's own text");
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": "String" }));
+    assert_eq!(kept(&s), "Don \\\"x\\\"", "back to the same String");
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": item, "default": "Don \\\"x\\\"" }));
+    assert_eq!(kept(&s), "Don \"x\"", "sent back as shown, the same as left out");
+}
+
 /// A default refused carries its reason typed beside the unchanged English, under the parameter it
 /// is about: one too long, one each type's default does not read, a whole number past its type's
 /// limit (AR-944), and one a new type does not fit, typed anew or left out (AR-475).
