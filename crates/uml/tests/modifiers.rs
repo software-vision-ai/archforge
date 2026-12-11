@@ -478,9 +478,9 @@ fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
     assert_eq!(typed(&s, &third), (kept, Some(obj(&s, &cart)), Some(obj(&s, &cart))), "the same default, retyped");
 }
 
-/// A String default kept across a change of type keeps every character it had: left out, or sent
-/// back as Properties shows it, `\"` and all, it is read again from its own text, so `Don "x"`
-/// never becomes `Don \"x\"`; and back again to a String.
+/// A String default kept across a change of type keeps every character it had: left out, it is read
+/// again from its own text, so `Don "x"` never becomes `Don \"x\"`; and back again to a String. A
+/// default sent with the new type is the text typed, `\"` and spaces and all.
 #[test]
 fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     let mut s = session();
@@ -493,8 +493,7 @@ fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": "String" }));
     assert_eq!(kept(&s), "Don \\\"x\\\"", "back to the same String");
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": item, "default": "Don \\\"x\\\"" }));
-    assert_eq!(kept(&s), "Don \"x\"", "sent back as shown, the same as left out");
-    // Text that differs from what is shown, if only by spaces, is the text typed, read anew.
+    assert_eq!(kept(&s), "Don \\\"x\\\"", "typed with the new type, the text as typed");
     let b = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "tag", "type": "String", "default": "label" }));
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": b, "type": item, "default": " label " }));
     assert_eq!(archforge_uml::modifiers::default_text(s.doc(), obj(&s, &b)), " label ");
