@@ -632,7 +632,8 @@ pub fn render_screen(width: f32, height: f32, scale: f32, theme: ThemeKind, scre
 /// screen with a size of its own ([`Screen::size`]) is drawn at it instead of `width` by `height`.
 fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) -> Result<egui_kittest::Harness<'static, Shell>, String> {
     let (width, height) = screen.size().unwrap_or((width, height));
-    let (shell, hover) = prepared(theme, screen)?;
+    let (mut shell, hover) = prepared(theme, screen)?;
+    effective_inline(&mut shell, screen)?;
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, height)).with_pixels_per_point(scale).build_ui_state(
         |ui, shell: &mut Shell| {
             shell.logic(ui.ctx());
@@ -1147,22 +1148,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         Screen::WorkspaceEffectiveNarrow,
     ];
     if whole.contains(&screen) {
-        use archforge_uml::limits::{LimitReached, Resource};
-        use archforge_uml_ui::snapshot::effective::{Failure, Worker};
         testing::adopt_project(&mut shell);
         sample_whole(&mut shell, screen)?;
         shell.state.explorer_collapsed = true;
-        let failure = match screen {
-            Screen::WorkspaceEffectiveLimit => {
-                Some(Failure::Limit(LimitReached { resource: Resource::ResultRecords, attempted: 50_001, cap: 50_000 }))
-            }
-            Screen::WorkspaceEffectiveFailed => Some(Failure::DeadlineExceeded),
-            _ => None,
-        };
-        if let Some(failure) = failure {
-            let uml = uml_mut(testing::notation_states(&mut shell)).ok_or("the shell's notations hold no UML")?;
-            uml.effective = Worker::new(move |_, _| Err(failure.clone()));
-        }
         sample_effective(&mut shell)?;
     }
     if matches!(screen, Screen::WorkspaceEffectiveVersion | Screen::WorkspaceEffectiveVersionSource) {
@@ -2693,7 +2681,7 @@ fn source_chosen(harness: &mut egui_kittest::Harness<'static, Shell>, diagram: &
 }
 
 /// Draws frames until the open tab shows the scene of its Effective contents, fitted into view, as
-/// UML's worker answers on its own thread (399-C1); fails after ten seconds.
+/// UML's worker answers (399-C1); fails after ten seconds.
 fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     use archforge_shell_api::effective::{Fit, Showing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -2710,7 +2698,7 @@ fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Resul
 }
 
 /// Draws frames until the open tab's Effective contents no longer read as updating, as UML's
-/// worker answers on its own thread: empty, failed, or a scene; fails after ten seconds.
+/// worker answers: empty, failed, or a scene; fails after ten seconds.
 fn effective_answered(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     use archforge_shell_api::effective::{Showing, Standing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -2726,9 +2714,35 @@ fn effective_answered(harness: &mut egui_kittest::Harness<'static, Shell>) -> Re
     Err("the Effective contents never answered".into())
 }
 
+/// UML's effective worker for `screen`, its jobs run on the thread that asks before the request
+/// returns (craft-host's `InlineJobs`): UML's resolver, or for the Limit and Failed screens the
+/// result-records limit reached and the deadline passed. The worker the app makes runs each job on
+/// a thread of its own, whose answer wakes the window whenever that thread finishes: here, at any
+/// step of the `Harness::run` going then, the one after a press that asks (the toggle, Return to
+/// Effective contents) among them, which then needs more steps than the harness allows. Answered on
+/// the frame that asked, a result is published on the next, however loaded the machine is.
+fn effective_inline(shell: &mut Shell, screen: Screen) -> Result<(), String> {
+    use archforge_uml::limits::{LimitReached, Resource};
+    use archforge_uml_ui::snapshot::effective::{Failure, Worker, resolve_frozen};
+    let failure = match screen {
+        Screen::WorkspaceEffectiveLimit => Some(Failure::Limit(LimitReached { resource: Resource::ResultRecords, attempted: 50_001, cap: 50_000 })),
+        Screen::WorkspaceEffectiveFailed => Some(Failure::DeadlineExceeded),
+        _ => None,
+    };
+    let inline = std::sync::Arc::new(craft_host::InlineJobs);
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let uml = uml_mut(testing::notation_states(shell)).ok_or("the shell's notations hold no UML")?;
+    uml.effective = match failure {
+        Some(failure) => Worker::on(move |_, _| Err(failure.clone()), inline, refused),
+        None => Worker::on(|job, cancel| resolve_frozen(&archforge_notations::NOTATIONS, job, cancel), inline, refused),
+    };
+    Ok(())
+}
+
 /// UML's worker from here on holding every request until it is cancelled, so a tab asking stays
 /// updating (FigCraft E4, E8). It waits on the cancel flag in short sleeps, never spinning, and
-/// gives up after a minute.
+/// gives up after a minute. Its jobs keep a thread of their own, unlike [`effective_inline`]'s: one
+/// waits for a cancel only a later frame gives, and a job cancelled never wakes the window.
 fn effective_held(shell: &mut Shell) -> Result<(), String> {
     use archforge_uml_ui::snapshot::effective::{Failure, Worker};
     let uml = uml_mut(testing::notation_states(shell)).ok_or("the shell's notations hold no UML")?;

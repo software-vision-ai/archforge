@@ -284,6 +284,7 @@ dependencies = [
  "archforge-uml-ui",
  "craft-atomic",
  "craft-dialogs",
+ "craft-host",
  "craft-quit",
  "craft-testkit",
  "eframe",

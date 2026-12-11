@@ -18,6 +18,7 @@ snapshot = [
     "dep:archforge-diagram",
     "dep:archforge-er",
     "dep:archforge-uml",
+    "dep:craft-host",
     "dep:egui_kittest",
     "dep:png",
     "archforge-ui-egui/testing",
@@ -60,6 +61,9 @@ archforge-uml-ui.workspace = true
 archforge-uml = { workspace = true, optional = true }
 # The screenshot tool's headless harness, and the PNG its `snapshot` example writes.
 egui_kittest = { workspace = true, optional = true, features = ["wgpu"] }
+# The screenshot tool's jobs run on the thread that asks (`InlineJobs`), so UML's effective worker
+# answers on the frame that asked, not when a thread of its own happens to finish.
+craft-host = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 getrandom.workspace = true
 eframe.workspace = true
@@ -99,6 +103,8 @@ craft-testkit.workspace = true
 mysql.workspace = true
 # The headless harness of the window tests and of the screenshot tool's own tests.
 egui_kittest = { workspace = true, features = ["wgpu"] }
+# The screenshot tool's own tests run its jobs on the thread that asks, as it does.
+craft-host.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda.workspace = true
