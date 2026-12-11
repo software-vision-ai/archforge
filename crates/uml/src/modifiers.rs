@@ -53,14 +53,14 @@ fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(otherwise)
 }
 
-/// The default of `p` as it is typed: a number, true or false, `*`, a String's text, a literal's
-/// name or an expression's text; empty when it has none.
+/// The default of `p` as it is typed: a number, true or false, `*`, a String's text with each inner
+/// `"` written `\"`, a literal's name or an expression's text; empty when it has none.
 pub fn default_text(store: &Store, p: Obj) -> String {
     one(store, p, property::DEFAULT_VALUE).map(|v| values::text(store, v)).unwrap_or_default()
 }
 
-/// The default of `p` as a card writes it after `=`: a String's text in double quotes, any other
-/// as it is typed; none when it has none.
+/// The default of `p` as a card writes it after `=`: a String's text, its inner quotes escaped, in
+/// double quotes, any other as it is typed; none when it has none.
 pub fn default_shown(store: &Store, p: Obj) -> Option<String> {
     default_within(store, p, usize::MAX)
 }
@@ -624,8 +624,10 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
         // Left out under the same type: the stored value as it is, never read again, so one that
         // would not read back never blocks another edit.
         (None, Some(c)) if !type_changed => stored_default(store, c),
-        // Left out under a new type: the kept default must fit it.
-        (None, Some(_)) => values::parse(store, form, &stored).map_err(|_| type_refusal(&stored))?,
+        // Left out under a new type: the kept default must fit it, read again from its own text.
+        (None, Some(c)) => {
+            one(store, c, property::DEFAULT_VALUE).map_or(Ok(None), |v| values::reread(store, form, v)).map_err(|_| type_refusal(&stored))?
+        }
         (None, None) => None,
         (Some(typed), _) => match values::parse(store, form, typed) {
             Ok(d) => d,

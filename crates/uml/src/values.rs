@@ -2,9 +2,10 @@
 //! property's default (AR-126) and a stereotype's value (AR-135) are read, kept and written alike.
 //!
 //! An Integer's value is read as a whole number, a Real's as a number, a Boolean's as true or false,
-//! an UnlimitedNatural's as a whole number of 0 or more or `*`, a String's as any text, an
-//! enumeration's as one of its literals, kept as an InstanceValue that refers to the literal; any
-//! other type, or none, takes the text as an opaque expression's body ([`ValueForm`], [`parse`]).
+//! an UnlimitedNatural's as a whole number of 0 or more or `*`, a String's as any text, an inner
+//! double quote typed and written `\"` as UML 2.5.1 (8.2.4) has it, an enumeration's as one of its
+//! literals, kept as an InstanceValue that refers to the literal; any other type, or none, takes the
+//! text as an opaque expression's body ([`ValueForm`], [`parse`]).
 //! Each is kept as the value specification of its kind ([`make`]) and read back as it was read
 //! ([`stored`]), as it is typed ([`text`]) and as a card writes it ([`show`]).
 
@@ -160,13 +161,37 @@ fn whole(s: &str) -> bool {
 }
 
 /// The value typed as `text`, read in `form`: none for an empty text (or one of spaces alone).
-/// Whitespace around a number, a Boolean or a literal is dropped; a String's or an expression's
-/// text is kept as typed.
+/// Whitespace around a number, a Boolean or a literal is dropped; a String's text is kept as typed
+/// but for each `\"`, which reads as `"`, every other character, a backslash too, kept as it is;
+/// an expression's text is kept as typed.
 pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>, ValueError> {
+    read(store, form, text, true)
+}
+
+/// The value specification `v` read again in `form`, from its own text rather than the text typed
+/// for it: a String's text as it is kept, never escaped, so a value kept across a change of type
+/// keeps every character it had.
+pub fn reread(store: &Store, form: ValueForm, v: Obj) -> Result<Option<Value>, ValueError> {
+    let kept = if store.class_of(v).ok() == Some(LITERAL_STRING) {
+        store.get(v, literal_string::VALUE).ok().and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default()
+    } else {
+        text(store, v)
+    };
+    read(store, form, &kept, false)
+}
+
+/// [`parse`] of `text`, a String's `\"` read as `"` when `escaped`.
+fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Option<Value>, ValueError> {
     let t = text.trim();
     if t.is_empty() {
         return Ok(None);
     }
+    // A String is held to the limit as it is kept, its `\"` read as `"`: as it is typed, its
+    // escapes would make a kept String of the most characters too long to send back.
+    let text = match form {
+        ValueForm::String if escaped => std::borrow::Cow::Owned(text.replace("\\\"", "\"")),
+        _ => std::borrow::Cow::Borrowed(text),
+    };
     if text.chars().count() > MAX_TEXT {
         return Err(ValueError::TooLong);
     }
@@ -198,7 +223,7 @@ pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>
                 return Err(bad());
             }
         }
-        ValueForm::String => Value::String(text.to_string()),
+        ValueForm::String => Value::String(text.into_owned()),
         ValueForm::Opaque => Value::Opaque(text.to_string()),
         ValueForm::Enumeration(e) => {
             let wanted = t.to_lowercase();
@@ -208,15 +233,15 @@ pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>
     }))
 }
 
-/// A value specification `v` as it is typed: a number, true or false, `*`, a String's text, a
-/// literal's name or an expression's text; empty for any other.
+/// A value specification `v` as it is typed: a number, true or false, `*`, a String's text with each
+/// inner `"` written `\"`, a literal's name or an expression's text; empty for any other.
 pub fn text(store: &Store, v: Obj) -> String {
     text_within(store, v, usize::MAX)
 }
 
-/// [`text`] holding at most `chars` characters of a string the model holds, a String's text, a
-/// literal's name or an expression's text, read by reference: a row cut shorter reads no more of
-/// it.
+/// [`text`] holding at most `chars` characters of a string the model holds, a String's text (its
+/// quotes escaped after the cut), a literal's name or an expression's text, read by reference: a
+/// row cut shorter reads no more of it.
 pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: usize) -> String {
     let get = |prop| store.get(v, prop).ok();
     let held = |s: &str| if chars == usize::MAX { s.to_string() } else { s.chars().take(chars).collect() };
@@ -235,7 +260,9 @@ pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: us
             Some(MofValue::Unlimited(Some(n))) => n.to_string(),
             _ => String::new(),
         },
-        Some(c) if c == LITERAL_STRING => get(literal_string::VALUE).and_then(|s| s.as_str().map(&held)).unwrap_or_default(),
+        Some(c) if c == LITERAL_STRING => {
+            get(literal_string::VALUE).and_then(|s| s.as_str().map(|s| held(s).replace('"', "\\\""))).unwrap_or_default()
+        }
         Some(c) if c == INSTANCE_VALUE => {
             let name = |l: Obj| crate::figures::shared_name(store, l).map(|n| held(&n));
             one(store, v, instance_value::INSTANCE).and_then(name).unwrap_or_default()
@@ -248,8 +275,8 @@ pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: us
     }
 }
 
-/// A value specification `v` as a card writes it: a String's text in double quotes, any other as
-/// it is typed.
+/// A value specification `v` as a card writes it: a String's text, its inner quotes escaped, in
+/// double quotes; any other as it is typed.
 pub fn show(store: &Store, v: Obj) -> String {
     let text = text(store, v);
     if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text }
