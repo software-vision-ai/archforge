@@ -17,8 +17,10 @@
 # rust-toolchain.toml, and a run started by hand, build every package as a dry run: the packages
 # stay workflow artefacts and nothing is released. Every package reports its version, commit and
 # date. The README's screenshots and the wiki's guide screens (`cargo xtask screens --gallery`) are
-# rendered here and attached to every release. Nothing is signed yet; the scripts' signing steps
-# wait for their secrets.
+# rendered here and attached to every release. A release's macOS disk image is signed, notarised
+# and stapled with the six MACOS_* secrets, and the release fails without them. A pull request's run
+# never holds them and builds the disk image unsigned, as does a run started by hand without them
+# (docs/releasing.md, Signing the macOS package). The Windows packages are not signed yet.
 # Every job that builds installs Rust at the version rust-toolchain.toml names, the one the gate
 # runs: with no toolchain named, `rustup toolchain install` in the checkout installs the file's, and
 # rustup reads the file for every cargo run there, whatever the runner's default is.
@@ -97,7 +99,42 @@ jobs:
           rustup show active-toolchain
       - name: Build and package (dmg)
         run: sh packaging/macos/package.sh "$VERSION"
+      - id: sign
+        name: Sign, notarise and staple the disk image
+        # Skipped for every pull request, so no pull request's run ever holds the signing secrets.
+        if: github.event_name != 'pull_request'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          names="MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD MACOS_SIGNING_IDENTITY MACOS_NOTARY_KEY_P8 MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER"
+          missing=
+          for name in $names; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          missing=${missing# }
+          case "$missing" in "") secrets=all ;; "$names") secrets=none ;; *) secrets=some ;; esac
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/release ]; then run=release; else run=dry; fi
+          # Whether this run releases and which secrets are set decide.
+          case "$run,$secrets" in
+            *,all) signed=true ;;
+            dry,none) signed=false ;;
+            release,none) echo "::error::A release must be signed, and no signing secret is set: $missing. docs/releasing.md says how to make them."; exit 1 ;;
+            *,some) echo "::error::Signing needs all six secrets, and these are not set: $missing. docs/releasing.md says how to make them."; exit 1 ;;
+          esac
+          if [ "$signed" = true ]; then
+            sh packaging/macos/package.sh "$VERSION" --sign
+          else
+            echo "::notice::No signing secret is set, so this run's disk image is unsigned."
+          fi
+          echo "signed=$signed" >>"$GITHUB_OUTPUT"
       - name: Check the disk image
+        env:
+          SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
           dmg="dist/macos/archforge-$VERSION-macos-universal.dmg"
           mkdir -p "$RUNNER_TEMP/dmg"
@@ -113,6 +150,25 @@ jobs:
           "$app/Contents/MacOS/archforge" --version | tee /dev/stderr | grep -F "archforge $VERSION ($ARCHFORGE_BUILD_SHA, $ARCHFORGE_BUILD_DATE)"
           test -f "$app/Contents/Resources/LICENSE-MIT"
           plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" | grep -qx "${VERSION%%-*}"
+          if [ "$SIGNED" = true ]; then
+            # says <pattern> <command...>: prints the command's output, and fails the step unless the
+            # command succeeds and a line of its output matches the pattern.
+            says() {
+              local pattern=$1 out
+              shift
+              out=$("$@" 2>&1) || { echo "$out"; echo "::error::$* failed"; exit 1; }
+              echo "$out"
+              grep -Eq "$pattern" <<<"$out" || { echo "::error::$* does not say $pattern"; exit 1; }
+            }
+            codesign --verify --strict --deep --verbose=2 "$dmg"
+            codesign --verify --strict --deep --verbose=2 "$app"
+            # Both executables carry the hardened runtime.
+            says 'flags=0x[0-9a-f]+\([^)]*runtime' codesign -d --verbose=2 "$app/Contents/MacOS/archforge"
+            says 'flags=0x[0-9a-f]+\([^)]*runtime' codesign -d --verbose=2 "$app/Contents/MacOS/archforge-cli"
+            # Gatekeeper accepts the application as notarised, and the ticket is stapled to the image.
+            says '^source=Notarized Developer ID$' spctl --assess --type execute -vv "$app"
+            xcrun stapler validate "$dmg"
+          fi
           hdiutil detach "$RUNNER_TEMP/dmg" >/dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -334,7 +390,7 @@ jobs:
 
           **Before you start:** Archforge keeps projects in [Dolt](https://docs.dolthub.com/introduction/installation) 2.6 or a later 2.x. Install it first; Archforge finds it on the PATH, where Homebrew and Dolt's installer put it on macOS, or where \`ARCHFORGE_DOLT\` says.
 
-          The packages are not signed yet: the [README](https://github.com/$GITHUB_REPOSITORY#get-started) says how to open them on macOS and Windows. Agent access is not available on Windows yet. \`SHA256SUMS\` holds every file's checksum.
+          The macOS package is signed and notarised by Apple. The Windows packages are not signed yet: the [README](https://github.com/$GITHUB_REPOSITORY#get-started) says how to open them. Agent access is not available on Windows yet. \`SHA256SUMS\` holds every file's checksum.
 
           NOTES
           # GitHub's own notes: What's Changed, New Contributors and the Full Changelog link.

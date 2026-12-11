@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
-  <!-- The hardened runtime needs no exception for a pure-Rust application. Add an entitlement only
-       with a note that says why it is needed. -->
+  <!-- No entitlements. The hardened runtime limits code injection, and Archforge needs none of
+       what it limits: JIT, unsigned executable memory, DYLD_ environment variables, libraries that
+       neither Apple nor the same team signed, and debugging. It does not limit what a non-sandboxed
+       application does with processes, the network or the keychain, which is all Archforge needs:
+       it starts dolt, the agent CLIs and its own watchdog, listens on a local TCP port for agent
+       access, keeps API keys in the file-based login keychain through the keyring crate, draws
+       with wgpu on Metal, and loads only system libraries. A hardened, ad-hoc-signed build opened a
+       project with its dolt server and watchdog and took a change through archforge-cli (AR-914).
+       Add an entitlement only with a note that says why it is needed. -->
 </dict>
 </plist>
