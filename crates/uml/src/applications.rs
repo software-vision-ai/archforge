@@ -477,7 +477,8 @@ pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec
     Ok(out)
 }
 
-/// Sets the values of `property` on `instance` to `values`, replacing those set; none clears it.
+/// Sets the values of `property` on `instance` to `values`, each typed by the property's type,
+/// replacing those set; none clears it.
 pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[crate::values::Value]) -> Result<(), CommandError> {
     if let Some(s) = slot_of(store, instance, property) {
         store.destroy(s).map_err(fail)?;
@@ -487,8 +488,9 @@ pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[cra
     }
     let s = store.create(SLOT).map_err(fail)?;
     store.set(s, slot::DEFINING_FEATURE, Value::Ref(property)).map_err(fail)?;
+    let ty = one(store, property, typed_element::TYPE);
     for v in values {
-        let spec = crate::values::make(store, v)?;
+        let spec = crate::values::make(store, v, ty)?;
         store.push(s, slot::VALUE, Value::Ref(spec)).map_err(fail)?;
     }
     store.push(instance, instance_specification::SLOT, Value::Ref(s)).map(|_| ()).map_err(fail)

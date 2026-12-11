@@ -419,7 +419,7 @@ fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let mut dropped: Vec<Json> = Vec::new();
     if end_type(ctx.doc, end) != Some(c) {
-        ctx.doc.set(end, typed_element::TYPE, Value::Ref(c)).map_err(fail)?;
+        crate::modifiers::set_type(ctx.doc, end, Some(c))?;
         for e in ends(ctx.doc, a) {
             for (list, t) in crate::modifiers::drop_stale(ctx.doc, e)? {
                 dropped.push(json!({ "end": uuid_of(ctx.doc, e)?, "list": list, "id": uuid_of(ctx.doc, t)?, "name": name_of(ctx.doc, t) }));

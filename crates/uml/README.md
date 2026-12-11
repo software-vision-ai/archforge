@@ -320,7 +320,7 @@ leg_ends, default_role, diamonds, node_in, follow_legs, role_problem, MIN_ENDS, 
 element drawn as a diamond, a node of the association in the diagram's existing node rows, with a leg per end, an edge of
 the end's Property from the diamond to its class's card (`figures::line` draws it); a class at several ends when their
 roles differ; its ends never aggregations; removing one of three refused unless made binary, which puts a named line in
-the diamond's place; `figures::member_ends` gives a binary association's two ends only), `modifiers::{read, apply, default_text, braces, suffix, Shape,
+the diamond's place; `figures::member_ends` gives a binary association's two ends only), `modifiers::{read, apply, set_type, default_text, braces, suffix, Shape,
 subsets_candidates, redefines_candidates, redefines_leaf, subsets_problem, redefines_problem}` (AR-126: a
 property's default value read by its type, derived, read only, ordered, unique, and the properties
 it subsets and redefines, set by `uml.attribute.add`/`set` and `uml.association.set-end`, checked
@@ -329,7 +329,10 @@ and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
 back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
-String's inner double quote typed and written `\"`, every other backslash kept as it is, AR-937),
+String's inner double quote typed and written `\"`, every other backslash kept as it is, AR-937; each value specification
+typed by its feature's type, a default kept across a type change or an end reconnected following it, and an InstanceValue
+read back as `Value::Literal` only when it refers to an enumeration's literal, any other instance as `Value::Instance`,
+AR-943),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -783,10 +786,12 @@ diagrams; removing one of three ends kept or made binary; Remove from this diagr
 card's legs gone and back; a binary association still a line; rows read back identical; the sweep. `tests/modifiers.rs` (AR-126):
 each modifier set and cleared on an attribute and an end, one undo step each; defaults for every
 built-in type, an enumeration and opaque text, and the type-change refusal; Subsets and Redefines
-valid and refused; each refusal's typed reason; the card's and the line's notation; rows read back identical; the sweep.
+valid and refused; each refusal's typed reason; the card's and the line's notation; rows read back identical; the sweep; a
+default typed as its property, and the same default retyped across a type change and an end reconnected (AR-943).
 `tests/values.rs` (AR-935): each form's text read, made, kept as a property's default and read back as typed and as a
 card writes it; nothing typed is no value; a malformed or too-long value refused with its sentence and typed reason; a
-String's inner quotes written escaped and read back as the same value (AR-937).
+String's inner quotes written escaped and read back as the same value (AR-937); every value specification typed by its
+feature's type, and an InstanceValue of an instance other than a literal read back as that instance (AR-943).
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No

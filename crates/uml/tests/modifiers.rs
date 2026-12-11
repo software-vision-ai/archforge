@@ -424,6 +424,60 @@ fn a_type_change_the_default_does_not_fit_is_refused_naming_the_default() {
     refused(&mut s, "uml.attribute.set", json!({ "attribute": a, "name": "size", "type": "Real", "default": "big" }), "default", &["\"big\""]);
 }
 
+/// A default's value specification is typed as its property is (AR-943): made by
+/// `uml.attribute.add`, `uml.attribute.set` and `uml.association.set-end`, none for an untyped
+/// property; and the same specification, kept across a type change, follows the new type: an
+/// attribute retyped with its default left out, an end reconnected to another class, and an n-ary
+/// association's end reconnected; one undo step each.
+#[test]
+fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
+    let mut s = session();
+    let (pkg, _, item, order, status) = shop(&mut s);
+    // The default of `p`, and the type it and `p` name.
+    let typed = |s: &S, p: &str| {
+        let st = s.doc();
+        let ty = |o: Obj| st.get(o, archforge_uml::typed_element::TYPE).unwrap().as_ref();
+        let d = st.get(obj(s, p), archforge_uml::property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+        (d, ty(d), ty(obj(s, p)))
+    };
+    let add = |s: &mut S, ty: &str, default: &str| {
+        round_trip(s, "uml.attribute.add", json!({ "class": order, "name": format!("a{}", default.len()), "type": ty, "default": default }))
+    };
+    for (ty, default) in [("Integer", "1"), ("String", "to do"), (status.as_str(), "Paid"), (item.as_str(), "Item.first()"), ("", "anything")] {
+        let a = add(&mut s, ty, default);
+        let (_, made, own) = typed(&s, &a);
+        assert_eq!(made, own, "{ty} {default}");
+        assert_eq!(made.is_some(), !ty.is_empty(), "{ty} {default}");
+    }
+    let a = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "owner", "default": "Item.first()" }));
+    let (kept, ..) = typed(&s, &a);
+    for ty in [item.as_str(), order.as_str()] {
+        round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": ty }));
+        assert_eq!(typed(&s, &a), (kept, Some(obj(&s, ty)), Some(obj(&s, ty))), "the same default, retyped");
+    }
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": "Integer", "default": "3" }));
+    let (_, made, own) = typed(&s, &a);
+    assert_eq!(made, own, "a new default under the new type");
+    // An end's default follows the end reconnected, and an n-ary end's too.
+    let product = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Product" }));
+    let cart = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Cart" }));
+    let assoc = run(&mut s, "uml.association.add", json!({ "from": order, "to": product }));
+    round_trip(&mut s, "uml.association.set-end", json!({ "association": assoc, "end": 1, "default": "none" }));
+    let end = archforge_uml::figures::member_ends(s.doc(), obj(&s, &assoc)).unwrap()[1];
+    let end = s.doc().uuid(end).unwrap().to_string();
+    let (kept, ..) = typed(&s, &end);
+    assert_eq!(typed(&s, &end), (kept, Some(obj(&s, &product)), Some(obj(&s, &product))));
+    round_trip(&mut s, "uml.relationship.reconnect", json!({ "relationship": assoc, "end": "target", "class": cart }));
+    assert_eq!(typed(&s, &end), (kept, Some(obj(&s, &cart)), Some(obj(&s, &cart))), "the same default, retyped");
+    let nary = run(&mut s, "uml.association.add-nary", json!({ "classes": [order, item, product] }));
+    round_trip(&mut s, "uml.association.set-end", json!({ "association": nary, "end": 2, "default": "none" }));
+    let third = archforge_uml::nary::ends(s.doc(), obj(&s, &nary))[2];
+    let third = s.doc().uuid(third).unwrap().to_string();
+    let (kept, ..) = typed(&s, &third);
+    round_trip(&mut s, "uml.association.reconnect-end", json!({ "association": nary, "end": 2, "class": cart }));
+    assert_eq!(typed(&s, &third), (kept, Some(obj(&s, &cart)), Some(obj(&s, &cart))), "the same default, retyped");
+}
+
 /// A String default kept across a change of type keeps every character it had: left out, it is read
 /// again from its own text, so `Don "x"` never becomes `Don \"x\"`; and back again to a String. A
 /// default sent with the new type is the text typed, `\"` and spaces and all.

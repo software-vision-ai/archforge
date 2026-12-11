@@ -6,16 +6,19 @@
 //! double quote typed and written `\"` as UML 2.5.1 (8.2.4) has it, an enumeration's as one of its
 //! literals, kept as an InstanceValue that refers to the literal; any other type, or none, takes the
 //! text as an opaque expression's body ([`ValueForm`], [`parse`]).
-//! Each is kept as the value specification of its kind ([`make`]) and read back as it was read
-//! ([`stored`]), as it is typed ([`text`]) and as a card writes it ([`show`]).
+//! Each is kept as the value specification of its kind, typed by the feature's type ([`make`]), and
+//! read back as it was read ([`stored`]), as it is typed ([`text`]) and as a card writes it
+//! ([`show`]). An InstanceValue that refers to an instance other than a literal reads back as that
+//! instance (UML 2.5.1, 8.6.22).
 
 use archforge_engine::{CommandError, DefaultKind, Reason};
 use archforge_mof::{Obj, Store, Value as MofValue};
 
 use crate::commands::{fail, name_of, refuse, short};
 use crate::{
-    ENUMERATION, INSTANCE_VALUE, LITERAL_BOOLEAN, LITERAL_INTEGER, LITERAL_REAL, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION,
-    instance_value, literal_boolean, literal_integer, literal_real, literal_string, literal_unlimited_natural, opaque_expression, typed_element,
+    ENUMERATION, ENUMERATION_LITERAL, INSTANCE_VALUE, LITERAL_BOOLEAN, LITERAL_INTEGER, LITERAL_REAL, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL,
+    OPAQUE_EXPRESSION, instance_value, literal_boolean, literal_integer, literal_real, literal_string, literal_unlimited_natural, opaque_expression,
+    typed_element,
 };
 
 /// The longest value, in characters.
@@ -109,6 +112,8 @@ pub enum Value {
     String(String),
     /// The literal of an enumeration, kept as an InstanceValue that refers to it.
     Literal(Obj),
+    /// An InstanceSpecification other than a literal, kept as an InstanceValue that refers to it.
+    Instance(Obj),
     /// An opaque expression's body.
     Opaque(String),
 }
@@ -282,28 +287,31 @@ pub fn show(store: &Store, v: Obj) -> String {
     if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text }
 }
 
-/// A new value specification holding `value`, owned by nothing yet: a literal of its kind, an
-/// InstanceValue for an enumeration's literal, an opaque expression for any other text.
-pub fn make(store: &mut Store, value: &Value) -> Result<Obj, CommandError> {
+/// A new value specification holding `value`, typed by `ty` (none for none), owned by nothing yet:
+/// a literal of its kind, an InstanceValue for an enumeration's literal or another instance, an
+/// opaque expression for any other text.
+pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, CommandError> {
     let (class, prop, v) = match value {
         Value::Integer(n) => (LITERAL_INTEGER, literal_integer::VALUE, MofValue::Int(*n)),
         Value::Real(n) => (LITERAL_REAL, literal_real::VALUE, MofValue::Real(*n)),
         Value::Boolean(b) => (LITERAL_BOOLEAN, literal_boolean::VALUE, MofValue::Bool(*b)),
         Value::Unlimited(n) => (LITERAL_UNLIMITED_NATURAL, literal_unlimited_natural::VALUE, MofValue::Unlimited(*n)),
         Value::String(s) => (LITERAL_STRING, literal_string::VALUE, MofValue::str(s)),
-        Value::Literal(l) => (INSTANCE_VALUE, instance_value::INSTANCE, MofValue::Ref(*l)),
-        Value::Opaque(s) => {
-            let e = store.create(OPAQUE_EXPRESSION).map_err(fail)?;
-            store.push(e, opaque_expression::BODY, MofValue::str(s)).map_err(fail)?;
-            return Ok(e);
-        }
+        Value::Literal(i) | Value::Instance(i) => (INSTANCE_VALUE, instance_value::INSTANCE, MofValue::Ref(*i)),
+        Value::Opaque(s) => (OPAQUE_EXPRESSION, opaque_expression::BODY, MofValue::str(s)),
     };
     let o = store.create(class).map_err(fail)?;
-    store.set(o, prop, v).map_err(fail)?;
+    if class == OPAQUE_EXPRESSION {
+        store.push(o, prop, v).map_err(fail)?;
+    } else {
+        store.set(o, prop, v).map_err(fail)?;
+    }
+    store.set(o, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)?;
     Ok(o)
 }
 
-/// The value specification `v` as [`parse`] would give it back; none for one of another kind.
+/// The value specification `v` as [`parse`] would give it back, an InstanceValue as the literal it
+/// refers to or, for any other instance, as [`Value::Instance`]; none for one of another kind.
 pub fn stored(store: &Store, v: Obj) -> Option<Value> {
     let get = |prop| store.get(v, prop).ok();
     Some(match store.class_of(v).ok()? {
@@ -321,7 +329,10 @@ pub fn stored(store: &Store, v: Obj) -> Option<Value> {
             _ => return None,
         }),
         c if c == LITERAL_STRING => Value::String(get(literal_string::VALUE)?.as_str()?.to_string()),
-        c if c == INSTANCE_VALUE => Value::Literal(one(store, v, instance_value::INSTANCE)?),
+        c if c == INSTANCE_VALUE => {
+            let i = one(store, v, instance_value::INSTANCE)?;
+            if store.class_of(i).ok() == Some(ENUMERATION_LITERAL) { Value::Literal(i) } else { Value::Instance(i) }
+        }
         c if c == OPAQUE_EXPRESSION => Value::Opaque(text(store, v)),
         _ => return None,
     })

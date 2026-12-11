@@ -1265,7 +1265,7 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         let ends = ends_of(ctx.doc, r, key)?;
         let end = ends[if source { 0 } else { 1 }];
         own_end(ctx.doc, r, end)?;
-        ctx.doc.set(end, typed_element::TYPE, Value::Ref(c)).map_err(fail)?;
+        crate::modifiers::set_type(ctx.doc, end, Some(c))?;
         // Moved, an end's type and the other end's context changed: what either subsets or
         // redefines that the rules no longer allow goes, in the same step, and is said.
         for e in ends {

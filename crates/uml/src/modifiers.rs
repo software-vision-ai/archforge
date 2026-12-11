@@ -73,14 +73,24 @@ pub fn default_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars:
     (!text.is_empty()).then(|| if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text })
 }
 
-/// Gives `p` the default `value`, replacing the one it had; none takes it away.
+/// Gives `p` the default `value`, typed by `p`'s type, replacing the one it had; none takes it away.
 pub fn set_default(store: &mut Store, p: Obj, value: Option<&values::Value>) -> Result<(), CommandError> {
     if let Some(old) = one(store, p, property::DEFAULT_VALUE) {
         store.destroy(old).map_err(fail)?;
     }
     let Some(value) = value else { return Ok(()) };
-    let o = values::make(store, value)?;
+    let o = values::make(store, value, one(store, p, typed_element::TYPE))?;
     store.set(p, property::DEFAULT_VALUE, Value::Ref(o)).map_err(fail)
+}
+
+/// Gives `p` the type `ty`, none taking it away, and its default the same type: a default kept
+/// across a type change is typed as its property is.
+pub fn set_type(store: &mut Store, p: Obj, ty: Option<Obj>) -> Result<(), CommandError> {
+    let ty = ty.map_or(Value::Null, Value::Ref);
+    if let Some(d) = one(store, p, property::DEFAULT_VALUE) {
+        store.set(d, typed_element::TYPE, ty.clone()).map_err(fail)?;
+    }
+    store.set(p, typed_element::TYPE, ty).map_err(fail)
 }
 
 /// The defaults that refer to a literal, each with that literal: what removing the literal, or the

@@ -1742,6 +1742,13 @@ fn values_are_read_by_type_and_multiplicity() {
         let fetch_p = profiles::properties(st, obj(st, &entity)).into_iter().find(|p| name(st, *p) == "fetch").unwrap();
         let v = applications::values(st, i, fetch_p)[0];
         assert_eq!(st.class_of(v).unwrap(), archforge_uml::INSTANCE_VALUE, "a literal is referred to, never copied as text");
+        // Each value is typed by its property's type (AR-943).
+        for p in profiles::properties(st, obj(st, &entity)) {
+            let ty = |o: Obj| st.get(o, archforge_uml::typed_element::TYPE).unwrap().as_ref();
+            for v in applications::values(st, i, p) {
+                assert!(ty(v).is_some() && ty(v) == ty(p), "{}", name(st, p));
+            }
+        }
     }
     assert!(wrong(&mut s, "rows", json!(["many"])).contains("\"many\" is no value of rows: an Integer is a whole number"));
     assert!(wrong(&mut s, "cached", json!(["yes"])).contains("a Boolean is true or false"));
