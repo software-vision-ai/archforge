@@ -7,8 +7,9 @@
 //! and by where it sits, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
-//! removed, nor is a property one of its slots sets ([`removal_refusal`]), and such a property
-//! keeps a type its values read in and bounds they fit ([`reshape_refusal`]). Each refusal names
+//! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), and such a
+//! property keeps a type its values read in and bounds they fit ([`reshape_refusal`]). An empty
+//! slot holds no value to lose, so it goes with its property ([`empty_slots`]). Each refusal names
 //! the objects in store order while at most two are told apart, by different names, and counts
 //! them otherwise.
 
@@ -37,17 +38,30 @@ fn classified_by(store: &Store, classifier: Obj) -> impl Iterator<Item = Obj> + 
     store.referrers(classifier).into_iter().filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is_object(store, *o)).map(|(o, _)| o)
 }
 
-/// The slots of objects that `feature` defines, each with its object and its values in their
+/// An object's slot of a property: the slot, the object that holds it and its values in their
 /// order.
-fn slots_of(store: &Store, feature: Obj) -> Vec<(Obj, Vec<Obj>)> {
+struct ObjectSlot {
+    slot: Obj,
+    object: Obj,
+    values: Vec<Obj>,
+}
+
+/// The slots of objects that `feature` defines.
+fn slots_of(store: &Store, feature: Obj) -> Vec<ObjectSlot> {
     let values = |s: Obj| store.list(s, slot::VALUE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|v| store.is_alive(*v)).collect();
     store
         .referrers(feature)
         .into_iter()
         .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && store.class_of(*s).ok() == Some(SLOT))
-        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(o, _)| (o, values(s))))
-        .filter(|(o, _)| is_object(store, *o))
+        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(object, _)| ObjectSlot { slot: s, object, values: values(s) }))
+        .filter(|s| is_object(store, s.object))
         .collect()
+}
+
+/// The empty slots of objects that name a property in `taken`, which a removal takes along before
+/// the property: they hold no value to lose, and a slot needs its property (AR-948).
+pub fn empty_slots(store: &Store, taken: &BTreeSet<Obj>) -> Vec<Obj> {
+    taken.iter().flat_map(|p| slots_of(store, *p)).filter(|s| s.values.is_empty()).map(|s| s.slot).collect()
 }
 
 /// The refusal under `key` for `objects`: `said` given them in words, `the objects bob and alice`
@@ -80,10 +94,11 @@ fn refusal(
 /// The refusal to remove `root` with what it holds, in one removal that takes along `taken`, every
 /// element it takes with what that holds, while an object depends on any of it: one it classifies
 /// that stays, as nothing in `taken` holds it, as `Person classifies the objects bob and alice;
-/// remove those first`, typed as [`Reason::ObjectsClassified`]; else one setting a property it
-/// holds that `root` does not hold too, as the store would take the property before the slot, as
-/// `age is set on the object carol; remove those values first`, typed as [`Reason::ObjectsSet`]
-/// (AR-948).
+/// remove those first`, typed as [`Reason::ObjectsClassified`]; else one whose slot holds a value of
+/// a property `root` holds, the object outside `root`, as the store would take the property before
+/// the slot, as `age is set on the object carol; remove those values first`, typed as
+/// [`Reason::ObjectsSet`]. An empty slot refuses nothing: it goes with its property
+/// ([`empty_slots`]) (AR-948).
 pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let held = archforge_diagram::within(store, root).unwrap_or_default();
     let goes = |o: Obj| store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
@@ -93,7 +108,8 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Optio
         let said = |on: &str, n: usize| format!("{name} classifies {on}; remove {} first", if n == 1 { "it" } else { "those" });
         return refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsClassified { name: name.as_str().into(), objects, count });
     }
-    let setting = |p: &Obj| (*p, slots_of(store, *p).into_iter().map(|(o, _)| o).filter(|o| !store.contains(root, *o)).collect::<BTreeSet<Obj>>());
+    let valued = |s: &ObjectSlot| !s.values.is_empty() && !store.contains(root, s.object);
+    let setting = |p: &Obj| (*p, slots_of(store, *p).iter().filter(|s| valued(s)).map(|s| s.object).collect::<BTreeSet<Obj>>());
     let (p, objects) = held.iter().map(setting).find(|(_, objects)| !objects.is_empty())?;
     let name = name_of(store, p);
     let said = |on: &str, _| format!("{name} is set on {on}; remove those values first");
@@ -114,14 +130,14 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     let name = name_of(store, property);
     let typed = store.get(property, typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
     if ty != typed {
-        let setting = slots.iter().filter(|(_, vs)| !vs.is_empty()).map(|(o, _)| *o).collect();
+        let setting = slots.iter().filter(|s| !s.values.is_empty()).map(|s| s.object).collect();
         let reason = |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count };
         let said = |on: &str, _| format!("{name} is set on {on}; clear those values before giving it another type");
         if let Some(refused) = refusal(store, "type", &setting, said, reason) {
             return Some(refused);
         }
     }
-    let broken = slots.iter().filter(|(_, vs)| crate::applications::misfit(store, vs, bounds, unique)).map(|(o, _)| *o).collect();
+    let broken = slots.iter().filter(|s| crate::applications::misfit(store, &s.values, bounds, unique)).map(|s| s.object).collect();
     let fit = crate::applications::bounds_text(bounds.0, bounds.1);
     let reason =
         |objects, count| Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into() }));

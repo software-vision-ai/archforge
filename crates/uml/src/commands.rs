@@ -947,9 +947,10 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
 /// uses as an argument is refused, naming the binding (AR-131,
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
-/// property an object sets, stay, refused naming the objects (AR-948,
-/// [`crate::objects::removal_refusal`]). An element UML does not remove yet is refused
-/// typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
+/// property an object's slot holds a value of, stay, refused naming the objects, while an object's
+/// empty slot goes before its property, in the same step (AR-948,
+/// [`crate::objects::removal_refusal`], [`crate::objects::empty_slots`]). An element UML does not
+/// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
 /// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
@@ -1106,10 +1107,14 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     }
     // What stands before anything goes, for what went to be counted at the end (AR-675).
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
-    // Template parameters go first, each signature left with none going with its last (AR-130);
-    // those of a template that goes too go with it.
+    let mut gone = 0;
+    for s in crate::objects::empty_slots(store, &doomed) {
+        gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
+    }
+    // Template parameters go before the rest, each signature left with none going with its last
+    // (AR-130); those of a template that goes too go with it.
     let params = removed_parameters(store, &objs);
-    let mut gone = crate::templates::remove(store, &params)?;
+    gone += crate::templates::remove(store, &params)?;
     objs.retain(|o| !params.contains(o) && !crate::templates::is_parameter(store, *o));
     let objs = objs.as_slice();
     // A constraint left constraining nothing goes with what it constrained (AR-133), worked out
