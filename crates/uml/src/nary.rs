@@ -344,7 +344,9 @@ fn name_label(store: &mut Store, e: Obj) -> Result<(), CommandError> {
 /// `uml.association.remove-end`: one end of an n-ary association goes with its legs. Of three
 /// ends, two would remain: refused unless `binary` says to make it a binary association, whose
 /// diamond then gives way, on every diagram that shows both classifiers left, to a line with its
-/// name. What the ends left subset or redefine that the rules no longer allow goes too, listed.
+/// name. What the ends left subset or redefine that the rules no longer allow goes too, listed. An
+/// end an object or a literal sets stays, refused naming them, and an empty slot of it goes with it
+/// (AR-948, [`crate::objects::removal_refusal`]).
 fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = nary_of(ctx.doc, p, "association")?;
     let (_, end) = end_at(ctx.doc, a, p, "end")?;
@@ -367,9 +369,14 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
             format!("{id} keeps {} ends without this one, so it stays n-ary; binary is said only when two would remain", count - 1),
         ));
     }
+    let taken = archforge_diagram::within(ctx.doc, end).unwrap_or_default().into_iter().collect();
+    let empty = crate::objects::removal_refusal(ctx.doc, "end", end, &taken)?;
     // A constraint left constraining nothing goes with the end, as with any element that goes.
     let orphans = crate::constraints::orphans(&crate::constraints::dropped_by(ctx.doc, &[end]));
     let diamonds = diamonds(ctx.doc, a);
+    for s in empty {
+        archforge_core::destroy_with_links(ctx.doc, s).map_err(fail)?;
+    }
     // The end and each constraint left naming nothing go with their views, and with the links and
     // skills on them, as every removal does (`archforge_core::destroy_with_links`).
     archforge_diagram::remove_views_of(ctx.doc, end).map_err(fail)?;
@@ -409,12 +416,16 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
 /// `uml.association.reconnect-end`: one end of an n-ary association moved onto another
 /// classifier, its legs following on every diagram; what the ends subset or redefine that the
 /// rules no longer allow goes, listed. A classifier another end has already is fine: the ends'
-/// roles tell them apart.
+/// roles tell them apart. An end an object or a literal sets keeps its classifier, refused naming
+/// them (AR-948, [`crate::objects::retype_refusal`]).
 fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = nary_of(ctx.doc, p, "association")?;
     let (_, end) = end_at(ctx.doc, a, p, "end")?;
     let c = classifier_of(ctx.doc, p, "class")?;
     if let Some(refused) = crate::relations::association_end_refusal(ctx.doc, "class", End::Any, c) {
+        return Err(refused);
+    }
+    if let Some(refused) = crate::objects::retype_refusal(ctx.doc, "class", end, Some(c)) {
         return Err(refused);
     }
     let mut dropped: Vec<Json> = Vec::new();

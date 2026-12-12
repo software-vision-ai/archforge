@@ -247,6 +247,10 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &archforge_engine::R
                 &[("name", name), ("bounds", bounds)],
             )
         }
+        Reason::ValuesRepeat { name, elements } => {
+            let n = u64::try_from(*elements).ok()?;
+            fmt(&trn("{n} element sets {name} to one value twice.", "{n} elements set {name} to one value twice.", n), &[("name", name)])
+        }
         Reason::LiteralValued(v) => literal_valued(uis, v),
         _ => return None,
     })

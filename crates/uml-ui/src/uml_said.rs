@@ -418,8 +418,80 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             let set = trn("{name} has values on {n} element. Remove those first.", "{name} has values on {n} elements. Remove those first.", n);
             fmt(&set, &[("name", name)])
         }
+        Reason::NotA { kind: "object", name } => fmt(&tr("{name} is not an object. No package holds it."), &[("name", name)]),
+        Reason::ObjectsSet { .. }
+        | Reason::ObjectsClassified { .. }
+        | Reason::ObjectsMisfit(_)
+        | Reason::ObjectsRepeat { .. }
+        | Reason::ObjectsNameLiteral(_) => objects_said(reason)?,
         other => return crate::uml_stereotypes::said(uis, other),
     })
+}
+
+/// What objects, or literals, hold that stands in the way, named, one or two, or counted, then where
+/// to change them, as no command changes an object or a literal's slots yet (AR-948); none for
+/// another reason.
+fn objects_said(reason: &Reason) -> Option<String> {
+    use archforge_engine::Instance::{Literal, Object};
+    let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
+        Reason::ObjectsSet { name, objects, count, kind } | Reason::ObjectsRepeat { name, objects, count, kind } => {
+            (objects, *count, *kind, vec![("name", name)])
+        }
+        Reason::ObjectsClassified { name, objects, count } => (objects, *count, Object, vec![("name", name)]),
+        Reason::ObjectsMisfit(m) => (&m.objects, m.count, m.kind, vec![("name", &m.name), ("bounds", &m.bounds)]),
+        Reason::ObjectsNameLiteral(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("literal", &l.literal)]),
+        _ => return None,
+    };
+    let named = !objects.is_empty();
+    let n = u64::try_from(if named { objects.len() } else { count }).ok()?;
+    let said = match (reason, kind, named) {
+        (Reason::ObjectsSet { .. }, Object, false) => trn("{n} object sets {name}.", "{n} objects set {name}.", n),
+        (Reason::ObjectsSet { .. }, Object, true) => trn("The object {objects} sets {name}.", "The objects {objects} set {name}.", n),
+        (Reason::ObjectsSet { .. }, Literal, false) => trn("{n} literal sets {name}.", "{n} literals set {name}.", n),
+        (Reason::ObjectsSet { .. }, Literal, true) => trn("The literal {literals} sets {name}.", "The literals {literals} set {name}.", n),
+        (Reason::ObjectsClassified { .. }, _, false) => trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n),
+        (Reason::ObjectsClassified { .. }, _, true) => trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n),
+        (Reason::ObjectsMisfit(_), Object, false) => {
+            trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n)
+        }
+        (Reason::ObjectsMisfit(_), Object, true) => {
+            trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n)
+        }
+        (Reason::ObjectsMisfit(_), Literal, false) => {
+            trn("Values on {n} literal don't fit {name} [{bounds}].", "Values on {n} literals don't fit {name} [{bounds}].", n)
+        }
+        (Reason::ObjectsMisfit(_), Literal, true) => {
+            trn("Values on the literal {literals} don't fit {name} [{bounds}].", "Values on the literals {literals} don't fit {name} [{bounds}].", n)
+        }
+        (Reason::ObjectsRepeat { .. }, Object, false) => {
+            trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n)
+        }
+        (Reason::ObjectsRepeat { .. }, Object, true) => {
+            trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n)
+        }
+        (Reason::ObjectsRepeat { .. }, Literal, false) => {
+            trn("{n} literal sets {name} to one value twice.", "{n} literals set {name} to one value twice.", n)
+        }
+        (Reason::ObjectsRepeat { .. }, Literal, true) => {
+            trn("The literal {literals} sets {name} to one value twice.", "The literals {literals} set {name} to one value twice.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Object, false) => {
+            trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Object, true) => {
+            trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Literal, false) => {
+            trn("{n} literal sets {property} to {literal}.", "{n} literals set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Literal, true) => {
+            trn("The literal {literals} sets {property} to {literal}.", "The literals {literals} set {property} to {literal}.", n)
+        }
+        _ => return None,
+    };
+    let list = crate::uml_sets::and_list(objects);
+    args.extend([("objects", list.as_str()), ("literals", list.as_str())]);
+    Some(format!("{} {}", fmt(&said, &args), trn("Change it in the file first.", "Change them in the file first.", n)))
 }
 
 /// A relationship's rule broken, in the words the canvas says it with; none for a reason or a kind

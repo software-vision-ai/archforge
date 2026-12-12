@@ -36,7 +36,7 @@ use archforge_engine::{
     Accepted, AppliedTo, CommandError, CommandSpec, Ctx, Facts, LiteralValued, NoProperty, Params, Reason, Unextended, ValueMisfit, Values, always,
     cmd,
 };
-use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{fail, name_of, refuse, short, text, uuid_of};
@@ -69,16 +69,22 @@ fn refs<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
 
 // Applications.
 
-/// The stereotype that classifies `instance`, when it is a stereotype application.
+/// The stereotype that classifies `instance`, when it is a stereotype application: an
+/// InstanceSpecification, by its metaclass itself, that the project's Model holds, as [`apply`]
+/// makes it, or that nothing holds, as a project made before may keep it, whether or not its link
+/// still traces it to an element (AR-808). An object, which a package holds, is never one, whatever
+/// classifies it ([`crate::objects`]).
 pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> Option<Obj> {
-    if store.class_of(instance).ok() != Some(INSTANCE_SPECIFICATION) {
+    let top = store.class_of(instance).ok() == Some(INSTANCE_SPECIFICATION)
+        && store.container(instance).is_ok_and(|held| held.is_none_or(|(_, prop)| prop == archforge_core::model::MEMBER));
+    if !top {
         return None;
     }
     refs(store, instance, instance_specification::CLASSIFIER).into_iter().find(|c| profiles::is_stereotype(store, *c))
 }
 
-/// Whether `o` is a stereotype application.
-pub fn is_application(store: &Store, o: Obj) -> bool {
+/// Whether `o` is a stereotype application ([`stereotype_of`]): the one test of it.
+pub fn is_application<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     stereotype_of(store, o).is_some()
 }
 
@@ -214,10 +220,10 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
     if !in_model(store, element) {
         return Some((format!("{} is no element of the model", uuid_of(store, element).unwrap_or_default()), Some(Reason::NotInModel)));
     }
-    let Ok(class) = store.class_of(element) else {
+    if store.class_of(element).is_err() {
         return Some(("it has no metaclass".into(), Some(Reason::TakesNoStereotype { name: name_or_id(store, element) })));
-    };
-    if METACLASSES.iter().any(|(_, kind)| store.universe().conforms(class, TypeRef::Class(*kind))) {
+    }
+    if METACLASSES.iter().any(|(_, kind)| profiles::is_kind(store, element, *kind)) {
         return None;
     }
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();
@@ -514,10 +520,12 @@ pub fn value_rows(store: &Store, element: Obj) -> Vec<(String, Vec<String>)> {
 
 // What the values depend on.
 
-/// The refusal of `property`, a stereotype's, taking the type `ty` and the bounds `bounds` while
-/// values of it are set, under `type` or `multiplicity`, its reason typed: a new type would read
-/// them otherwise, and bounds that a set value breaks would lose it. None for any other property,
-/// or when nothing is set.
+/// The refusal of `property`, a stereotype's, taking the type `ty`, the bounds `bounds` and
+/// uniqueness while values of it are set, its reason typed: a new type would read them otherwise,
+/// under `type`; bounds that the values set on an element break would lose some, under
+/// `multiplicity`, counting those elements alone; else uniqueness that a value set twice breaks,
+/// under `unique`, as `1 element sets tags to one value twice; remove the repeats first`. None for
+/// any other property, or when nothing is set.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     let s = store.container(property).ok().flatten().map(|(c, _)| c).filter(|c| profiles::is_stereotype(store, *c))?;
     let applications: Vec<Obj> =
@@ -531,26 +539,41 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
         let said = format!("the values of {p} are set on {}; clear them before giving it another type", on(applications.len()));
         return Some(refuse("type", said).because(Reason::ValuesSet { name: p, elements: applications.len() }));
     }
-    let (lower, upper) = bounds;
-    let broken = applications
-        .iter()
-        .filter(|i| {
-            let vs: Vec<Obj> = values(store, **i, property);
-            let n = u64::try_from(vs.len()).unwrap_or(u64::MAX);
-            let twice = unique
-                && vs
-                    .iter()
-                    .enumerate()
-                    .any(|(k, a)| vs.iter().skip(k + 1).any(|b| crate::values::text(store, *a) == crate::values::text(store, *b)));
-            n < lower || upper.is_some_and(|u| n > u) || twice
-        })
-        .count();
-    if broken == 0 {
+    let misfits: Vec<Misfit> = applications.iter().filter_map(|i| misfit(store, &values(store, *i, property), bounds, unique)).collect();
+    let counted = misfits.iter().filter(|m| **m == Misfit::Count).count();
+    if counted > 0 {
+        let bounds = bounds_text(bounds.0, bounds.1);
+        let said = format!("the values set on {} do not fit {p} [{bounds}]; change those values first", on(counted));
+        return Some(refuse("multiplicity", said).because(Reason::ValuesMisfit { name: p.into(), elements: counted, bounds: bounds.into() }));
+    }
+    let repeated = misfits.len();
+    if repeated == 0 {
         return None;
     }
-    let bounds = bounds_text(lower, upper);
-    let said = format!("the values set on {} do not fit {p} [{bounds}]; change those values first", on(broken));
-    Some(refuse("multiplicity", said).because(Reason::ValuesMisfit { name: p.into(), elements: broken, bounds: bounds.into() }))
+    let said = format!("{} {} {p} to one value twice; remove the repeats first", on(repeated), if repeated == 1 { "sets" } else { "set" });
+    Some(refuse("unique", said).because(Reason::ValuesRepeat { name: p.into(), elements: repeated }))
+}
+
+/// How the values set on one instance break the bounds and uniqueness their property would take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Misfit {
+    /// Fewer or more of them than the bounds take.
+    Count,
+    /// As many as the bounds take, one of them twice while they are unique.
+    Repeat,
+}
+
+/// How the values `vs` set on one instance break the bounds `(lower, upper)`, or none when they fit:
+/// fewer or more of them, counted first, or one twice while they are `unique`, each told apart by
+/// what it is, never by its text ([`crate::values::key`]), read once and looked up among those read
+/// before it.
+pub(crate) fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique: bool) -> Option<Misfit> {
+    let n = u64::try_from(vs.len()).unwrap_or(u64::MAX);
+    if n < lower || upper.is_some_and(|u| n > u) {
+        return Some(Misfit::Count);
+    }
+    let mut read = std::collections::HashSet::new();
+    (unique && !vs.iter().all(|v| read.insert(crate::values::key(store, *v)))).then_some(Misfit::Repeat)
 }
 
 /// The refusal under `key` of a removal that would lose a value, `goes` telling what the removal

@@ -60,6 +60,7 @@ pub mod modifiers;
 pub mod names;
 pub mod nary;
 pub mod nesting;
+pub mod objects;
 pub mod package_relationships;
 pub mod pages;
 pub mod profiles;
