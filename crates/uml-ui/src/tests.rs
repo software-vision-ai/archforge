@@ -1183,6 +1183,28 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// Bounds the values objects set do not fit, refused for a property, are said from their own
+/// reason in the chosen language, never as values to clear, as too few take another value: the
+/// objects named, one or two, or counted (AR-948).
+#[test]
+fn bounds_objects_values_do_not_fit_are_said_in_the_chosen_language() {
+    use archforge_engine::{ObjectsMisfit, Reason};
+    let _tc = context();
+    let said = |objects: &[&str], count: usize| {
+        let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
+        let misfit = ObjectsMisfit { name: "nickname".into(), objects, count, bounds: "1".into() };
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsMisfit(Box::new(misfit)))
+    };
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Values on the object alice don't fit nickname [1]."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Values on the objects bob and alice don't fit nickname [1]."));
+    assert_eq!(said(&[], 1).as_deref(), Some("Values on 1 object don't fit nickname [1]."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Values on 3 objects don't fit nickname [1]."));
+    set_language("de");
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Die Werte im Objekt alice passen nicht zu nickname [1]."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Die Werte in 3 Objekten passen nicht zu nickname [1]."));
+    set_language("en");
+}
+
 /// An element that takes no stereotype, and a stereotype that may not be applied to one, refused by
 /// the engine, are said in the chosen language, in the picker's own words where it has them
 /// (AR-446).

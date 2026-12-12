@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use archforge_engine::{CommandError, Reason};
+use archforge_engine::{CommandError, ObjectsMisfit, Reason};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::commands::{name_of, refuse};
@@ -77,15 +77,16 @@ fn refusal(
     Some(refuse(key, said(&on, count)).because(reason(names.into(), count)))
 }
 
-/// The refusal to remove `root` with what it holds, in one removal that takes `roots` each with
-/// what it holds, while an object depends on any of it: one it classifies that no root holds, so
-/// stays, as `Person classifies the objects bob and alice; remove those first`, typed as
-/// [`Reason::ObjectsClassified`]; else one setting a property it holds that `root` does not hold
-/// too, as the store would take the property before the slot, as `age is set on the object carol;
-/// remove those values first`, typed as [`Reason::ObjectsSet`] (AR-948).
-pub fn removal_refusal(store: &Store, root: Obj, roots: &[Obj]) -> Option<CommandError> {
+/// The refusal to remove `root` with what it holds, in one removal that takes along `taken`, every
+/// element it takes with what that holds, while an object depends on any of it: one it classifies
+/// that stays, as nothing in `taken` holds it, as `Person classifies the objects bob and alice;
+/// remove those first`, typed as [`Reason::ObjectsClassified`]; else one setting a property it
+/// holds that `root` does not hold too, as the store would take the property before the slot, as
+/// `age is set on the object carol; remove those values first`, typed as [`Reason::ObjectsSet`]
+/// (AR-948).
+pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let held = archforge_diagram::within(store, root).unwrap_or_default();
-    let goes = |o: Obj| roots.iter().any(|r| store.contains(*r, o));
+    let goes = |o: Obj| store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
     let staying = |c: &Obj| (*c, classified_by(store, *c).filter(|o| !goes(*o)).collect::<BTreeSet<Obj>>());
     if let Some((c, objects)) = held.iter().map(staying).find(|(_, objects)| !objects.is_empty()) {
         let name = name_of(store, c);
@@ -100,23 +101,29 @@ pub fn removal_refusal(store: &Store, root: Obj, roots: &[Obj]) -> Option<Comman
 }
 
 /// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while
-/// objects set values of it, under `type` or `multiplicity`, typed as [`Reason::ObjectsSet`]: a new
-/// type would read their values otherwise, and bounds an object's values break would lose them, as
-/// a stereotype's values are kept ([`crate::applications::reshape_refusal`]). None when no object
-/// sets a value of it.
+/// objects have slots of it, as a stereotype's values are kept
+/// ([`crate::applications::reshape_refusal`]): another type while an object sets a value of it,
+/// which the type would read otherwise, under `type`, typed as [`Reason::ObjectsSet`]; else bounds
+/// an object's values break, an empty slot's none among them, under `multiplicity`, typed as
+/// [`Reason::ObjectsMisfit`]. None when the objects' values keep their type and fit.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
-    let set: Vec<(Obj, Vec<Obj>)> = slots_of(store, property).into_iter().filter(|(_, vs)| !vs.is_empty()).collect();
-    if set.is_empty() {
+    let slots = slots_of(store, property);
+    if slots.is_empty() {
         return None;
     }
     let name = name_of(store, property);
-    let reason = |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count };
     let typed = store.get(property, typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
     if ty != typed {
-        let setting = set.iter().map(|(o, _)| *o).collect();
-        return refusal(store, "type", &setting, |on, _| format!("{name} is set on {on}; clear those values before giving it another type"), reason);
+        let setting = slots.iter().filter(|(_, vs)| !vs.is_empty()).map(|(o, _)| *o).collect();
+        let reason = |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count };
+        let said = |on: &str, _| format!("{name} is set on {on}; clear those values before giving it another type");
+        if let Some(refused) = refusal(store, "type", &setting, said, reason) {
+            return Some(refused);
+        }
     }
-    let broken = set.iter().filter(|(_, vs)| crate::applications::misfit(store, vs, bounds, unique)).map(|(o, _)| *o).collect();
+    let broken = slots.iter().filter(|(_, vs)| crate::applications::misfit(store, vs, bounds, unique)).map(|(o, _)| *o).collect();
     let fit = crate::applications::bounds_text(bounds.0, bounds.1);
+    let reason =
+        |objects, count| Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into() }));
     refusal(store, "multiplicity", &broken, |on, _| format!("the values set on {on} do not fit {name} [{fit}]; change those values first"), reason)
 }

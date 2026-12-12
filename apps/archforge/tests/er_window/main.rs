@@ -1378,8 +1378,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::commands::{ARRANGED, DIAGRAM_ELEMENT, NOTE, NOTE_LINK, STYLED};
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
-        Accepted, BindingFault, DefaultKind, End, GenerationRule, InUse, LiteralValued, MappingRule, NoProperty, NotOneOf, Parameter, Reason,
-        Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
+        Accepted, BindingFault, DefaultKind, End, GenerationRule, InUse, LiteralValued, MappingRule, NoProperty, NotOneOf, ObjectsMisfit, Parameter,
+        Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
@@ -1518,6 +1518,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 },
         Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2 },
         Reason::ObjectsClassified { name: "Person".into(), objects: Box::new([]), count: 3 },
+        Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into() })),
+        Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: "nickname".into(), objects: Box::new([]), count: 3, bounds: "1..2".into() })),
         Reason::InNoProfile,
         Reason::LiteralName { name: "".into(), why: Box::new(Reason::NameEmpty) },
         Reason::LiteralName { name: " a".into(), why: Box::new(Reason::EdgeSpace) },

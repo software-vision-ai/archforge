@@ -440,6 +440,17 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
                 trn("{name} classifies the object {objects}. Remove it first.", "{name} classifies the objects {objects}. Remove those first.", n);
             fmt(&of, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
         }
+        Reason::ObjectsMisfit(m) if m.objects.is_empty() => {
+            let n = u64::try_from(m.count).ok()?;
+            let of = trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n);
+            fmt(&of, &[("name", &m.name), ("bounds", &m.bounds)])
+        }
+        Reason::ObjectsMisfit(m) => {
+            let n = u64::try_from(m.objects.len()).ok()?;
+            let of =
+                trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n);
+            fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))])
+        }
         other => return crate::uml_stereotypes::said(uis, other),
     })
 }

@@ -15,7 +15,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, Options, Reason, Session};
+use archforge_engine::{EngineError, ObjectsMisfit, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
@@ -441,7 +441,8 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
     assert!(refused.message.contains("alice"), "{}", refused.message);
     assert_eq!(refused.message, "the values set on the object alice do not fit nicknames [0..1]; change those values first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1 }));
+    let misfit = ObjectsMisfit { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "0..1".into() };
+    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
     run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "1..2" }));
     let mut st = reopened(&s, 1 << 46);
     let (alice, nicknames) = (obj(&st, &w.alice), obj(&st, &w.nicknames));
@@ -452,7 +453,39 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
     let mut twice = session_over(st);
     let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
-    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { count: 1, .. })), "{}", refused.message);
+    assert!(matches!(refused.reason, Some(Reason::ObjectsMisfit(m)) if m.count == 1), "{}", refused.message);
+}
+
+/// Bounds that take more values than objects set are refused as values that do not fit, never as
+/// values to clear: raising age's lower bound to 2, where bob, alice and carol set one each, is
+/// refused counting them, typed as a misfit with the bounds asked for (AR-948).
+#[test]
+fn raising_the_lower_bound_above_the_values_objects_set_is_refused_as_a_misfit() {
+    let (mut s, w) = world_without_ghost();
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "multiplicity": "2..3" }));
+    assert_eq!(refused.message, "the values set on 3 objects do not fit age [2..3]; change those values first");
+    let misfit = ObjectsMisfit { name: "age".into(), objects: Box::new([]), count: 3, bounds: "2..3".into() };
+    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+}
+
+/// An object's empty slot sets no value of its property, which bounds taking one break: with an
+/// empty slot of nickname [0..1] on alice, making nickname [1] is refused naming her, while bob,
+/// with no slot of it, is never named. Bounds that take none are taken, and so is another type, as
+/// the slot has no value it would read (AR-948).
+#[test]
+fn raising_the_lower_bound_above_an_objects_empty_slot_is_refused() {
+    let (mut s, w) = world_without_ghost();
+    let nickname = run(&mut s, "uml.attribute.add", json!({ "class": w.person, "name": "nickname", "type": "String", "multiplicity": "0..1" }));
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, feature) = (obj(&st, &w.alice), obj(&st, &nickname));
+    set_slot(&mut st, alice, feature, &[]);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..1" }));
+    assert_eq!(refused.message, "the values set on the object alice do not fit nickname [1]; change those values first");
+    let misfit = ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into() };
+    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..2" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "type": "Integer" }));
 }
 
 /// A stereotype's property that only an object classified by the stereotype sets, as a file may
@@ -685,4 +718,37 @@ fn only_an_object_is_of_the_metaclass_instance_specification() {
     let st = s.doc();
     let of_kind = |id: &str| profiles::is_kind(st, obj(st, id), INSTANCE_SPECIFICATION);
     assert_eq!([&w.alice, &w.ghost, &w.active, &w.application].map(|id| of_kind(id)), [true, true, false, false]);
+}
+
+/// Removing a package with no parent together with the many classes it holds, named before it, each
+/// class classifying an object beside it, checks each object against what the removal takes once,
+/// never against every element named: 60,000 classes and their objects in 300 packages, more than
+/// one request's ids hold, go in one step in linear time, leaving a model that opens (AR-948).
+#[test]
+fn removing_a_package_with_many_classes_and_their_objects_checks_each_object_once() {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    let top = st.create(archforge_uml::PACKAGE).unwrap();
+    st.set(top, named_element::NAME, Value::str("Catalog")).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(top)).unwrap();
+    let mut named = Vec::new();
+    for i in 0..300 {
+        let p = st.create(archforge_uml::PACKAGE).unwrap();
+        st.set(p, named_element::NAME, Value::str(&format!("P{i}"))).unwrap();
+        st.push(top, package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        for k in 0..200 {
+            let c = st.create(archforge_uml::CLASS).unwrap();
+            st.set(c, named_element::NAME, Value::str(&format!("C{k}"))).unwrap();
+            st.push(p, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+            object(&mut st, p, &format!("o{k}"), c);
+            named.push(c);
+        }
+    }
+    named.push(top);
+    let started = std::time::Instant::now();
+    archforge_uml::commands::remove_elements(&mut st, &named).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "removing took {:?}", started.elapsed());
+    let st = reopened(&session_over(st), 1 << 40);
+    assert_eq!(st.first_problem(), None);
+    assert_eq!(st.alive().count(), 1, "the model alone stays");
 }
