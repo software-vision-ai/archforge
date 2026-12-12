@@ -261,6 +261,8 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} a des valeurs sur {n} élément. Retirez-les d’abord.|{name} a des valeurs sur {n} éléments. Retirez-les d’abord.
 plural		{n} object sets {name}. Clear those values first.	{name} a des valeurs définies sur {n} objet. Retirez d’abord ces valeurs.|{name} a des valeurs définies sur {n} objets. Retirez d’abord ces valeurs.
 plural		The object {objects} sets {name}. Clear those values first.	{name} a des valeurs définies sur l’objet {objects}. Retirez d’abord ces valeurs.|{name} a des valeurs définies sur les objets {objects}. Retirez d’abord ces valeurs.
+plural		{name} classifies {n} object. Remove it first.	{name} classifie {n} objet. Retirez-le d’abord.|{name} classifie {n} objets. Retirez-les d’abord.
+plural		{name} classifies the object {objects}. Remove it first.	{name} classifie l’objet {objects}. Retirez-le d’abord.|{name} classifie les objets {objects}. Retirez-les d’abord.
 plural		Values on {n} element don't fit {name} [{bounds}].	Les valeurs sur {n} élément ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} éléments ne conviennent pas à {name} [{bounds}].
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Le littéral {literal} est la valeur de {property} dans «{stereotype}» sur {element}. Donnez-y d’abord une autre valeur.
 str		The literal {literal} is the value of {property} in «{stereotype}» on no element. Change that value in the file first.	Le littéral {literal} est la valeur de {property} dans «{stereotype}», qui n’est appliqué à aucun élément. Modifiez d’abord cette valeur dans le fichier.

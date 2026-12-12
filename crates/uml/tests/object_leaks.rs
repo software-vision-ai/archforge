@@ -9,8 +9,9 @@
 //! attribute) and an InstanceValue in a slot naming another object. No command makes objects yet,
 //! so they are put into the store directly, after the rest of the model is made by the commands.
 //! What an object depends on, its class, its slots' features and the literals they name, is kept
-//! valid by AR-923; its tests are ignored until then, but for removing an attribute an object sets,
-//! which is refused naming the objects (AR-948).
+//! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object or
+//! an attribute an object sets, and giving such an attribute another type or bounds its values
+//! break, each refused naming the objects (AR-948).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -378,7 +379,6 @@ fn removing_an_attribute_with_the_objects_that_set_it_is_refused_alike() {
 /// along (and their classifier) leaving a model that opens: never an untyped store error about a
 /// required reference.
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn removing_a_class_with_objects_is_refused_by_name_or_cleans_up() {
     let (mut s, w) = world_without_ghost();
     match s.execute("element.remove", &json!({ "ids": [w.person] })) {
@@ -414,23 +414,139 @@ fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refu
 }
 
 /// An attribute an object sets keeps a type its values read in: retyping it is refused, naming the
-/// objects, as a stereotype property's is (AR-135).
+/// objects, as a stereotype property's is (AR-135); carol : Employee sets age too, so they are
+/// counted until she is gone (AR-948).
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn retyping_an_attribute_an_object_sets_is_refused() {
-    let (mut s, w) = world_without_ghost();
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    st.destroy(obj(&st, &w.carol)).unwrap();
+    let mut two = session_over(st);
+    let refused = refusal(&mut two, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
     assert!(refused.message.contains("alice"), "{}", refused.message);
+    assert_eq!(refused.message, "age is set on the objects bob and alice; clear those values before giving it another type");
+    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    assert_eq!(refused.reason, Some(named));
+    let mut three = session_over(reopened(&s, 1 << 47));
+    let refused = refusal(&mut three, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 }));
 }
 
 /// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
-/// from * to 0..1 while alice holds two is refused, naming her.
+/// from * to 0..1 while alice holds two is refused, naming her, as is making them unique while she
+/// holds one twice; bounds her values fit are taken.
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let (mut s, w) = world_without_ghost();
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
     assert!(refused.message.contains("alice"), "{}", refused.message);
+    assert_eq!(refused.message, "the values set on the object alice do not fit nicknames [0..1]; change those values first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1 }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "1..2" }));
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, nicknames) = (obj(&st, &w.alice), obj(&st, &w.nicknames));
+    let held = st.list(alice, instance_specification::SLOT).unwrap();
+    let slot = held.iter().filter_map(Value::as_ref).find(|s| st.get(*s, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(nicknames)).unwrap();
+    let ty = st.get(nicknames, typed_element::TYPE).unwrap().as_ref();
+    let again = values::make(&mut st, &Given::String("Al".into()), ty).unwrap();
+    st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
+    let mut twice = session_over(st);
+    let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
+    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { count: 1, .. })), "{}", refused.message);
+}
+
+/// A stereotype's property that only an object classified by the stereotype sets, as a file may
+/// hold one, keeps its type all the same: ghost : Entity is the only one with a table once Person's
+/// is cleared, and retyping table is refused naming it (AR-948).
+#[test]
+fn retyping_a_stereotype_property_only_an_object_sets_is_refused() {
+    let (mut s, w) = world();
+    run(&mut s, "uml.stereotype.set-value", json!({ "element": w.person, "stereotype": w.entity, "property": "table", "values": [] }));
+    assert_eq!(profiles::values_set(s.doc(), obj(s.doc(), &w.table)), 0, "Person's table is cleared");
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.table, "type": "Integer" }));
+    assert_eq!(refused.message, "table is set on the object ghost; clear those values before giving it another type");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "table".into(), objects: Box::new(["ghost".into()]), count: 1 }));
+}
+
+/// A stereotype whose only use is classifying an object, as a file may hold one, stays while the
+/// object does: removing it, or its profile, is refused naming ghost, typed, never an untyped store
+/// error about the slot's feature (AR-948).
+#[test]
+fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
+    let (mut s, w) = world();
+    run(&mut s, "uml.stereotype.unapply", json!({ "element": w.person, "stereotype": w.entity }));
+    assert!(profiles::applications_of(s.doc(), obj(s.doc(), &w.entity)).is_empty(), "Entity is applied to nothing");
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.entity] }));
+    assert_eq!(refused.message, "Entity classifies the object ghost; remove it first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsClassified { name: "Entity".into(), objects: Box::new(["ghost".into()]), count: 1 }));
+    let persistence = id_of(s.doc(), profiles::profile_of(s.doc(), obj(s.doc(), &w.entity)).unwrap());
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [persistence] }));
+    assert!(matches!(refused.reason, Some(Reason::ObjectsClassified { count: 1, .. })), "{}", refused.message);
+}
+
+/// Removing a class is refused naming the objects it classifies, in store order, and with them
+/// named in the same removal, as no command removes an object yet; once none is left, an object of
+/// a specializing class that sets its attribute refuses it, as the attribute would go with it.
+#[test]
+fn removing_a_class_names_the_objects_that_depend_on_it() {
+    let (s, w) = world_without_ghost();
+    let mut alone = session_over(reopened(&s, 1 << 46));
+    let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person] }));
+    assert_eq!(refused.message, "Person classifies the objects bob and alice; remove those first");
+    let named = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    assert_eq!(refused.reason, Some(named.clone()));
+    let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person, w.alice, w.bob] }));
+    assert_eq!(refused.reason, Some(named));
+    let mut st = reopened(&s, 1 << 47);
+    st.destroy(obj(&st, &w.alice)).unwrap();
+    st.destroy(obj(&st, &w.bob)).unwrap();
+    let mut carol = session_over(st);
+    let refused = refusal(&mut carol, "element.remove", json!({ "ids": [w.person] }));
+    assert_eq!(refused.message, "age is set on the object carol; remove those values first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["carol".into()]), count: 1 }));
+}
+
+/// A package with no parent that holds both the classes and their objects goes with all of them in
+/// one step, leaving a model that opens: the objects go along rather than refuse it.
+#[test]
+fn removing_a_package_with_no_parent_takes_its_objects_along() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 47);
+    let commerce = obj(&st, &w.commerce);
+    let (parent, prop) = st.container(commerce).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(commerce)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(commerce)).unwrap();
+    let mut at_top = session_over(st);
+    at_top.execute("element.remove", &json!({ "ids": [w.commerce] })).unwrap();
+    let st = at_top.doc();
+    for id in [&w.person, &w.alice, &w.bob, &w.carol] {
+        assert!(st.by_uuid(Uuid::parse(id).unwrap()).is_none_or(|o| !st.is_alive(o)), "{id} went with Commerce");
+    }
+    assert!(slots(st).is_empty());
+    assert_eq!(st.first_problem(), None);
+}
+
+/// A stereotype application that nothing holds, as a project made before may keep one, is still an
+/// application: listed, its values counted, and its property kept from removal and a new type.
+#[test]
+fn an_application_nothing_holds_still_counts() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    let app = obj(&st, &w.application);
+    let (model, prop) = st.container(app).unwrap().unwrap();
+    st.remove_value(model, prop, &Value::Ref(app)).unwrap();
+    let mut s = session_over(reopened(&session_over(st), 1 << 47));
+    let st = s.doc();
+    assert_eq!(st.container(app).unwrap(), None, "nothing holds it, once saved and reopened");
+    let (entity, table) = (obj(st, &w.entity), obj(st, &w.table));
+    assert!(applications::is_application(st, app));
+    assert_eq!(profiles::applications_of(st, entity).iter().map(|a| a.instance).collect::<Vec<_>>(), [app]);
+    assert_eq!(profiles::values_set(st, table), 1);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.table] }));
+    assert_eq!(refused.reason, Some(Reason::ValuesSet { name: "table".into(), elements: 1 }));
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.table, "type": "Integer" }));
+    assert_eq!(refused.reason, Some(Reason::ValuesSet { name: "table".into(), elements: 1 }));
 }
 
 /// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,

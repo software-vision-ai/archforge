@@ -2,14 +2,27 @@
 //! holds, whatever classifies it, a stereotype included. Two things a model holds are
 //! InstanceSpecifications already and neither is an object: an enumeration's literal, whose
 //! metaclass EnumerationLiteral specializes InstanceSpecification, and a stereotype application,
-//! which the project's Model holds at its top level ([`crate::applications::stereotype_of`]). An
-//! object is told from both by its metaclass itself and by where it sits, never by a mark kept
-//! beside it.
+//! which the project's Model holds at its top level, or nothing holds
+//! ([`crate::applications::stereotype_of`]). An object is told from both by its metaclass itself
+//! and by where it sits, never by a mark kept beside it.
+//!
+//! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
+//! removed, nor is a property one of its slots sets ([`removal_refusal`]), and such a property
+//! keeps a type its values read in and bounds they fit ([`reshape_refusal`]). Each refusal names
+//! the objects in store order while at most two are told apart, by different names, and counts
+//! them otherwise.
 
-use archforge_mof::Obj;
+use std::collections::BTreeSet;
 
+use archforge_engine::{CommandError, Reason};
+use archforge_mof::{Obj, Store, Value};
+
+use crate::commands::{name_of, refuse};
 use crate::reads::Reads;
-use crate::{INSTANCE_SPECIFICATION, package};
+use crate::{INSTANCE_SPECIFICATION, SLOT, instance_specification, package, slot, typed_element};
+
+/// The most objects a refusal names one by one; past it they are counted.
+const MAX_NAMED: usize = 2;
 
 /// Whether `o` is an object: an InstanceSpecification, by its metaclass itself, that a package
 /// holds.
@@ -17,4 +30,93 @@ pub fn is_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
     store.is_alive(o)
         && store.class_of(o).ok() == Some(INSTANCE_SPECIFICATION)
         && store.container(o).ok().flatten().is_some_and(|(_, prop)| prop == package::PACKAGED_ELEMENT)
+}
+
+/// The objects `classifier` classifies.
+fn classified_by(store: &Store, classifier: Obj) -> impl Iterator<Item = Obj> + '_ {
+    store.referrers(classifier).into_iter().filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is_object(store, *o)).map(|(o, _)| o)
+}
+
+/// The slots of objects that `feature` defines, each with its object and its values in their
+/// order.
+fn slots_of(store: &Store, feature: Obj) -> Vec<(Obj, Vec<Obj>)> {
+    let values = |s: Obj| store.list(s, slot::VALUE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|v| store.is_alive(*v)).collect();
+    store
+        .referrers(feature)
+        .into_iter()
+        .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && store.class_of(*s).ok() == Some(SLOT))
+        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(o, _)| (o, values(s))))
+        .filter(|(o, _)| is_object(store, *o))
+        .collect()
+}
+
+/// The refusal under `key` for `objects`: `said` given them in words, `the objects bob and alice`
+/// or `3 objects`, and how many there are, and `reason` given their names, while there are at most
+/// two told apart, by different names, else none, and how many. None when there are none.
+fn refusal(
+    store: &Store,
+    key: &str,
+    objects: &BTreeSet<Obj>,
+    said: impl FnOnce(&str, usize) -> String,
+    reason: impl FnOnce(Box<[String]>, usize) -> Reason,
+) -> Option<CommandError> {
+    if objects.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = objects.iter().take(MAX_NAMED.saturating_add(1)).map(|o| name_of(store, *o)).collect();
+    let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
+    let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
+    let names = if told { names } else { Vec::new() };
+    let count = objects.len();
+    let on = match count {
+        1 if told => format!("the object {}", names.join(" and ")),
+        _ if told => format!("the objects {}", names.join(" and ")),
+        1 => "1 object".to_string(),
+        n => format!("{n} objects"),
+    };
+    Some(refuse(key, said(&on, count)).because(reason(names.into(), count)))
+}
+
+/// The refusal to remove `root` with what it holds, in one removal that takes `roots` each with
+/// what it holds, while an object depends on any of it: one it classifies that no root holds, so
+/// stays, as `Person classifies the objects bob and alice; remove those first`, typed as
+/// [`Reason::ObjectsClassified`]; else one setting a property it holds that `root` does not hold
+/// too, as the store would take the property before the slot, as `age is set on the object carol;
+/// remove those values first`, typed as [`Reason::ObjectsSet`] (AR-948).
+pub fn removal_refusal(store: &Store, root: Obj, roots: &[Obj]) -> Option<CommandError> {
+    let held = archforge_diagram::within(store, root).unwrap_or_default();
+    let goes = |o: Obj| roots.iter().any(|r| store.contains(*r, o));
+    let staying = |c: &Obj| (*c, classified_by(store, *c).filter(|o| !goes(*o)).collect::<BTreeSet<Obj>>());
+    if let Some((c, objects)) = held.iter().map(staying).find(|(_, objects)| !objects.is_empty()) {
+        let name = name_of(store, c);
+        let said = |on: &str, n: usize| format!("{name} classifies {on}; remove {} first", if n == 1 { "it" } else { "those" });
+        return refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsClassified { name: name.as_str().into(), objects, count });
+    }
+    let setting = |p: &Obj| (*p, slots_of(store, *p).into_iter().map(|(o, _)| o).filter(|o| !store.contains(root, *o)).collect::<BTreeSet<Obj>>());
+    let (p, objects) = held.iter().map(setting).find(|(_, objects)| !objects.is_empty())?;
+    let name = name_of(store, p);
+    let said = |on: &str, _| format!("{name} is set on {on}; remove those values first");
+    refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count })
+}
+
+/// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while
+/// objects set values of it, under `type` or `multiplicity`, typed as [`Reason::ObjectsSet`]: a new
+/// type would read their values otherwise, and bounds an object's values break would lose them, as
+/// a stereotype's values are kept ([`crate::applications::reshape_refusal`]). None when no object
+/// sets a value of it.
+pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
+    let set: Vec<(Obj, Vec<Obj>)> = slots_of(store, property).into_iter().filter(|(_, vs)| !vs.is_empty()).collect();
+    if set.is_empty() {
+        return None;
+    }
+    let name = name_of(store, property);
+    let reason = |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count };
+    let typed = store.get(property, typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
+    if ty != typed {
+        let setting = set.iter().map(|(o, _)| *o).collect();
+        return refusal(store, "type", &setting, |on, _| format!("{name} is set on {on}; clear those values before giving it another type"), reason);
+    }
+    let broken = set.iter().filter(|(_, vs)| crate::applications::misfit(store, vs, bounds, unique)).map(|(o, _)| *o).collect();
+    let fit = crate::applications::bounds_text(bounds.0, bounds.1);
+    refusal(store, "multiplicity", &broken, |on, _| format!("the values set on {on} do not fit {name} [{fit}]; change those values first"), reason)
 }

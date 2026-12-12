@@ -1163,6 +1163,26 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A classifier that objects stay classified by, refused for removal, is said from its reason in
+/// the chosen language: the objects named, one or two, or counted (AR-948).
+#[test]
+fn a_classifier_of_objects_is_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let _tc = context();
+    let said = |objects: &[&str], count: usize| {
+        let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count })
+    };
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Remove it first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person classifies the objects bob and alice. Remove those first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Remove it first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Remove those first."));
+    set_language("de");
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person klassifiziert die Objekte bob und alice. Diese zuerst entfernen."));
+    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Dieses zuerst entfernen."));
+    set_language("en");
+}
+
 /// An element that takes no stereotype, and a stereotype that may not be applied to one, refused by
 /// the engine, are said in the chosen language, in the picker's own words where it has them
 /// (AR-446).

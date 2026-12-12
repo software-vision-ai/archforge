@@ -229,9 +229,13 @@ pub enum Reason {
     /// The stereotype property `name` has values set on this many elements, so it stays, and keeps
     /// its type.
     ValuesSet { name: String, elements: usize },
-    /// The property `name` is set on `count` objects, so it stays: `objects` names them while there
-    /// are at most two told apart, else none, as they are counted (AR-948).
+    /// The property `name` is set on `count` objects, so it stays, keeps its type and keeps bounds
+    /// their values fit: `objects` names them while there are at most two told apart, else none, as
+    /// they are counted (AR-948).
     ObjectsSet { name: Box<str>, objects: Box<[String]>, count: usize },
+    /// The classifier `name` classifies `count` objects, so it stays: `objects` names them while
+    /// there are at most two told apart, else none, as they are counted (AR-948).
+    ObjectsClassified { name: Box<str>, objects: Box<[String]>, count: usize },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.

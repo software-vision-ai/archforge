@@ -429,6 +429,17 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
                 trn("The object {objects} sets {name}. Clear those values first.", "The objects {objects} set {name}. Clear those values first.", n);
             fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
         }
+        Reason::ObjectsClassified { name, objects, count } if objects.is_empty() => {
+            let n = u64::try_from(*count).ok()?;
+            let of = trn("{name} classifies {n} object. Remove it first.", "{name} classifies {n} objects. Remove those first.", n);
+            fmt(&of, &[("name", name)])
+        }
+        Reason::ObjectsClassified { name, objects, .. } => {
+            let n = u64::try_from(objects.len()).ok()?;
+            let of =
+                trn("{name} classifies the object {objects}. Remove it first.", "{name} classifies the objects {objects}. Remove those first.", n);
+            fmt(&of, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
+        }
         other => return crate::uml_stereotypes::said(uis, other),
     })
 }
