@@ -1217,9 +1217,24 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // The bindings of everything that goes go first, so none names a diagram that goes before its
     // owner, in whatever order the elements were selected (AR-578).
     gone += archforge_diagram::defaults::remove_bindings_of(store, plan).map_err(fail)?;
-    // A default that is a literal goes with the literal: an InstanceValue needs its instance. It
-    // counts among what went, as everything else the removal takes does.
-    let defaults = crate::modifiers::instance_defaults(store);
+    // A value naming a literal or an object goes with it, before it: an InstanceValue needs its
+    // instance. It counts among what went, as everything else the removal takes does. Each is found
+    // once, under the first element removed that is what it names or holds that, so the removal
+    // reads each value once however many elements it takes (AR-948).
+    let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().map(|(i, o)| (*o, i)).collect();
+    let mut taking: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
+    for (value, named) in crate::modifiers::instance_defaults(store) {
+        let (mut seen, mut at, mut by) = (std::collections::BTreeSet::new(), Some(named), None::<usize>);
+        while let Some(x) = at.filter(|x| seen.insert(*x)) {
+            if let Some(i) = first.get(&x) {
+                by = Some(by.map_or(*i, |b| b.min(*i)));
+            }
+            at = store.container(x).ok().flatten().map(|(holder, _)| holder);
+        }
+        if let Some(root) = by.and_then(|i| all.get(i)) {
+            taking.entry(*root).or_default().push(value);
+        }
+    }
     for o in all {
         if !store.is_alive(o) {
             continue;
@@ -1233,8 +1248,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         gone += store
             .transaction(|st| {
                 let mut values = 0;
-                for (value, named) in &defaults {
-                    if st.is_alive(*value) && (*named == o || st.contains(o, *named)) {
+                for value in taking.get(&o).into_iter().flatten() {
+                    if st.is_alive(*value) {
                         values += st.destroy(*value)?;
                     }
                 }
