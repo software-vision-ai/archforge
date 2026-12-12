@@ -951,10 +951,43 @@ fn outermost(store: &Store, objs: &[Obj]) -> Vec<Obj> {
 fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Obj> {
     let all: Vec<Obj> = objs.iter().copied().chain(with.iter().copied()).collect();
     let along: std::collections::BTreeSet<Obj> = outermost(store, &all).into_iter().collect();
+    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
+    let holder_of = |o: Obj| {
+        let mut seen = std::collections::BTreeSet::from([o]);
+        let mut at = store.container(o).ok().flatten().map(|(h, _)| h);
+        while let Some(h) = at.filter(|h| seen.insert(*h)) {
+            if named.contains(&h) {
+                return Some(h);
+            }
+            at = store.container(h).ok().flatten().map(|(up, _)| up);
+        }
+        None
+    };
+    // Each relationship taken along whole, by the element that holds it; then one walk from the
+    // classifiers that go, as `going_with` walks, each tagged with the element it goes with: a
+    // relationship one of them reaches under another tag crosses, and goes before what it relates.
+    let held: std::collections::BTreeMap<Obj, Obj> =
+        with.iter().copied().filter(|r| !along.contains(r)).filter_map(|r| Some((r, holder_of(r)?))).collect();
     let mut crossing = std::collections::BTreeSet::new();
-    for holder in objs.iter().copied().filter(|h| with.iter().any(|r| !along.contains(r) && store.contains(*h, *r))) {
-        let outside: Vec<Obj> = classes.iter().copied().filter(|c| *c != holder && !store.contains(holder, *c)).collect();
-        crossing.extend(going_with(store, &outside).into_iter().filter(|r| store.contains(holder, *r)));
+    if !held.is_empty() {
+        let tagged = |c: Obj| (c, if named.contains(&c) { Some(c) } else { holder_of(c) });
+        let mut queue: Vec<(Obj, Option<Obj>)> = classes.iter().copied().map(tagged).collect();
+        let mut seen: std::collections::BTreeSet<(Obj, Option<Obj>)> = queue.iter().copied().collect();
+        while let Some((c, tag)) = queue.pop() {
+            for n in crate::nesting::nested(store, c) {
+                if seen.insert((n, tag)) {
+                    queue.push((n, tag));
+                }
+            }
+            for r in crate::relations::relationships_of(store, c).into_iter().chain(crate::templates::bindings_to(store, c)) {
+                if held.get(&r).is_some_and(|h| tag != Some(*h)) {
+                    crossing.insert(r);
+                }
+                if store.class_of(r).ok() == Some(ASSOCIATION_CLASS) && seen.insert((r, tag)) {
+                    queue.push((r, tag));
+                }
+            }
+        }
     }
     with.into_iter().filter(|r| along.contains(r) || crossing.contains(r)).collect()
 }
