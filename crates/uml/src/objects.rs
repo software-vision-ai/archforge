@@ -159,11 +159,12 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 }
 
 /// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
-/// object's slot names while the object stays, as `taken` holds neither it nor what holds it, whatever classifies
-/// the object: the value would go with the literal. It names the first such literal, the property
-/// of the first slot found naming it and the objects whose slot of that property names it, as `the
-/// object alice sets status to Active; change it in the file first`, or, when no object does, the
-/// literals, as `the literal Active sets next to Retired; change it in the file first`, typed as
+/// object's slot names while the object stays, as `taken` does not hold it, whatever classifies the
+/// object: the value would go with the literal. It names the first literal an object names, else
+/// the first a literal names, the property of the first slot found naming it and the instances whose
+/// slot of that property names it, as `the object alice sets status to Active; change it in the
+/// file first`, or, when no object does, `the literal Active sets next to Retired; change it in the
+/// file first`, typed as
 /// [`Reason::ObjectsNameLiteral`]. Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps.
 pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
@@ -177,8 +178,9 @@ pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandEr
         })
     };
     let literals = taken.iter().copied().filter(|l| store.class_of(*l).ok() == Some(ENUMERATION_LITERAL));
-    let (literal, property) = literals.flat_map(|l| naming(l).map(move |(p, _)| (l, p))).next()?;
-    let objects = naming(literal).filter(|(p, _)| *p == property).map(|(_, o)| o).collect();
+    let named: Vec<(Obj, Obj, Obj)> = literals.flat_map(|l| naming(l).map(move |(p, o)| (l, p, o))).collect();
+    let (literal, property, _) = named.iter().find(|(_, _, o)| is_object(store, *o)).or_else(|| named.first()).copied()?;
+    let objects = named.iter().filter(|(l, p, _)| *l == literal && *p == property).map(|(_, _, o)| *o).collect();
     let (literal, property) = (name_of(store, literal), name_of(store, property));
     let said = |on: &str, n: usize| format!("{on} {} {property} to {literal}", if n == 1 { "sets" } else { "set" });
     let reason = |objects, count, kind| {
@@ -212,18 +214,27 @@ pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) 
 /// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while
 /// objects have slots of it, as a stereotype's values are kept
 /// ([`crate::applications::reshape_refusal`]): another type while an object sets a value of it,
-/// under `type` ([`retype_refusal`]); else bounds an object's values break, an empty slot's none
-/// among them, under `multiplicity`, naming those objects alone, typed as
-/// [`Reason::ObjectsMisfit`]; else uniqueness an object breaks setting one value twice, under
-/// `unique`, as `the object alice sets friends to one value twice; change it in the file first`,
-/// typed as [`Reason::ObjectsRepeat`]. None when the objects' values keep their type and fit.
+/// under `type` ([`retype_refusal`]); else bounds narrower than the property's that an object's
+/// values break, an empty slot's none among them, under `multiplicity`, naming those objects alone,
+/// typed as [`Reason::ObjectsMisfit`]; else uniqueness the property gains that an object breaks
+/// setting one value twice, under `unique`, as `the object alice sets friends to one value twice;
+/// change it in the file first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values
+/// keep their type and fit, and for bounds and uniqueness the edit leaves as they are, so a project
+/// whose values already break them takes every other edit.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     if let Some(refused) = retype_refusal(store, "type", property, ty) {
         return Some(refused);
     }
+    let (was, was_unique) = (crate::modifiers::bounds(store, property), crate::modifiers::flags(store, property).3);
+    let narrower = bounds.0 > was.0 || bounds.1.is_some_and(|u| was.1.is_none_or(|w| u < w));
+    let made_unique = unique && !was_unique;
+    if !narrower && !made_unique {
+        return None;
+    }
+    let checked = if narrower { bounds } else { (0, None) };
     let slots = slots_of(store, property);
     let name = name_of(store, property);
-    let misfits: Vec<(Misfit, Obj)> = slots.iter().filter_map(|s| Some((misfit(store, &s.values, bounds, unique)?, s.object))).collect();
+    let misfits: Vec<(Misfit, Obj)> = slots.iter().filter_map(|s| Some((misfit(store, &s.values, checked, made_unique)?, s.object))).collect();
     let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();
     if !counted.is_empty() {
         let fit = crate::applications::bounds_text(bounds.0, bounds.1);

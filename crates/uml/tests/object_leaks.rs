@@ -497,8 +497,9 @@ fn retyping_an_attribute_an_object_sets_is_refused() {
 }
 
 /// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
-/// from * to 0..1 while alice holds two is refused, naming her, as is keeping them unique while she
-/// holds one twice, said as a repeat; bounds her values fit are taken.
+/// from * to 0..1 while alice holds two is refused, naming her, as is making them unique again while
+/// she holds one twice, said as a repeat; bounds her values fit are taken, and so is an edit that
+/// keeps them unique.
 #[test]
 fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let (mut s, w) = world_without_ghost();
@@ -517,7 +518,9 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let again = values::make(&mut st, &Given::String("Al".into()), ty).unwrap();
     st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
     let mut twice = session_over(st);
-    let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
+    run(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
+    run(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "unique": false }));
+    let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "unique": true }));
     assert_eq!(refused.message, "the object alice sets nicknames to one value twice; change it in the file first");
     assert_eq!(
         refused.reason,
@@ -611,6 +614,21 @@ fn raising_the_lower_bound_above_an_objects_empty_slot_is_refused() {
     assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..2" }));
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "type": "Integer" }));
+}
+
+/// An edit that leaves a property's bounds and uniqueness as they are is never refused for values
+/// that already break them, as a file may hold them: alice's empty slot of nickname [1] lets it be
+/// renamed and made optional.
+#[test]
+fn an_edit_that_keeps_the_bounds_is_never_refused_for_values_that_break_them() {
+    let (mut s, w) = world_without_ghost();
+    let nickname = run(&mut s, "uml.attribute.add", json!({ "class": w.person, "name": "nickname", "type": "String", "multiplicity": "1" }));
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, feature) = (obj(&st, &w.alice), obj(&st, &nickname));
+    set_slot(&mut st, alice, feature, &[]);
+    let mut s = session_over(st);
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "name": "alias" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..1" }));
 }
 
 /// A stereotype's property that only an object classified by the stereotype sets, as a file may
@@ -911,6 +929,28 @@ fn removing_a_literal_with_the_literal_its_slot_names_takes_both() {
         assert!(left.iter().all(|l| ![&active, &retired].contains(&&id_of(st, *l))), "{ids:?}");
         assert_eq!(st.first_problem(), None, "{ids:?}");
     }
+}
+
+/// A literal an object names is said before one only a literal names: alice setting status to
+/// Retired is named, not Active setting next to it.
+#[test]
+fn removing_a_literal_names_the_object_before_the_literal_naming_it() {
+    let (s, w, _, next) = world_with_coded_literal(&[Given::Integer(7)]);
+    let mut st = reopened(&s, 1 << 47);
+    let (active, feature) = (obj(&st, &w.active), obj(&st, &next));
+    let retired = archforge_uml::commands::literals(&st, obj(&st, &w.status))[1];
+    set_slot(&mut st, active, feature, &[Given::Literal(retired)]);
+    let (alice, status_attr) = (obj(&st, &w.alice), obj(&st, &w.status_attr));
+    let slots: Vec<Obj> = st.list(alice, instance_specification::SLOT).unwrap().iter().filter_map(Value::as_ref).collect();
+    let status_slots: Vec<Obj> = slots.into_iter().filter(|sl| st.get(*sl, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(status_attr)).collect();
+    for sl in status_slots {
+        archforge_core::destroy_with_links(&mut st, sl).unwrap();
+    }
+    set_slot(&mut st, alice, status_attr, &[Given::Literal(retired)]);
+    let retired = id_of(&st, retired);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
+    assert_eq!(refused.message, "the object alice sets status to Retired; change it in the file first");
 }
 
 /// The links of [`world_with_links`].
