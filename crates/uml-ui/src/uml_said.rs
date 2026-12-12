@@ -451,6 +451,16 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
                 trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n);
             fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))])
         }
+        Reason::ObjectsNameLiteral(l) if l.objects.is_empty() => {
+            let n = u64::try_from(l.count).ok()?;
+            let set = trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n);
+            fmt(&set, &[("property", &l.property), ("literal", &l.literal)])
+        }
+        Reason::ObjectsNameLiteral(l) => {
+            let n = u64::try_from(l.objects.len()).ok()?;
+            let set = trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n);
+            fmt(&set, &[("property", &l.property), ("literal", &l.literal), ("objects", &crate::uml_sets::and_list(&l.objects))])
+        }
         other => return crate::uml_stereotypes::said(uis, other),
     })
 }

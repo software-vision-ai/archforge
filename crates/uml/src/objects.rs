@@ -7,20 +7,20 @@
 //! and by where it sits, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
-//! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), and such a
-//! property keeps a type its values read in and bounds they fit ([`reshape_refusal`]). An empty
-//! slot holds no value to lose, so it goes with its property ([`empty_slots`]). Each refusal names
-//! the objects in store order while at most two are told apart, by different names, and counts
-//! them otherwise.
+//! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
+//! literal one of its values names ([`literal_refusal`]), and such a property keeps a type its
+//! values read in and bounds they fit ([`reshape_refusal`]). An empty slot holds no value to lose,
+//! so it goes with its property ([`empty_slots`]). Each refusal names the objects in store order
+//! while at most two are told apart, by different names, and counts them otherwise.
 
 use std::collections::BTreeSet;
 
-use archforge_engine::{CommandError, ObjectsMisfit, Reason};
+use archforge_engine::{CommandError, ObjectsMisfit, ObjectsNameLiteral, Reason};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::commands::{name_of, refuse};
 use crate::reads::Reads;
-use crate::{INSTANCE_SPECIFICATION, SLOT, instance_specification, package, slot, typed_element};
+use crate::{ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, instance_specification, instance_value, package, slot, typed_element};
 
 /// The most objects a refusal names one by one; past it they are counted.
 const MAX_NAMED: usize = 2;
@@ -114,6 +114,39 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Optio
     let name = name_of(store, p);
     let said = |on: &str, _| format!("{name} is set on {on}; remove those values first");
     refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count })
+}
+
+/// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
+/// object's slot names while the object stays, as nothing in `taken` holds it, whatever classifies
+/// the object: the value would go with the literal. It names the first such literal, the property
+/// of the first slot found naming it and the objects whose slot of that property names it, as `the
+/// object alice sets status to Active; change those values first`, typed as
+/// [`Reason::ObjectsNameLiteral`]. Never a stereotype's value, which
+/// [`crate::applications::literal_refusal`] keeps.
+pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
+    let stays = |o: Obj| is_object(store, o) && !store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
+    let naming = |l: Obj| {
+        store.referrers(l).into_iter().filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
+            let (s, _) = store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE)?;
+            let (object, _) = store.container(s).ok().flatten()?;
+            let property = store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?;
+            stays(object).then_some((property, object))
+        })
+    };
+    let literals = taken.iter().copied().filter(|l| store.class_of(*l).ok() == Some(ENUMERATION_LITERAL));
+    let (literal, property) = literals.flat_map(|l| naming(l).map(move |(p, _)| (l, p))).next()?;
+    let objects = naming(literal).filter(|(p, _)| *p == property).map(|(_, o)| o).collect();
+    let (literal, property) = (name_of(store, literal), name_of(store, property));
+    let said = |on: &str, n: usize| format!("{on} {} {property} to {literal}; change those values first", if n == 1 { "sets" } else { "set" });
+    let reason = |objects, count| {
+        Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
+            literal: literal.as_str().into(),
+            property: property.as_str().into(),
+            objects,
+            count,
+        }))
+    };
+    refusal(store, "ids", &objects, said, reason)
 }
 
 /// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while

@@ -238,6 +238,8 @@ pub enum Reason {
     /// The values objects set of a property do not fit the bounds it would take, so it keeps its
     /// own (AR-948).
     ObjectsMisfit(Box<ObjectsMisfit>),
+    /// A literal that values objects set of a property name, so it stays (AR-948).
+    ObjectsNameLiteral(Box<ObjectsNameLiteral>),
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.
@@ -912,6 +914,19 @@ pub struct ObjectsMisfit {
     pub count: usize,
     /// The bounds the property would take, written as a multiplicity, as `1..2`.
     pub bounds: Box<str>,
+}
+
+/// What a [`Reason::ObjectsNameLiteral`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectsNameLiteral {
+    /// The literal's name.
+    pub literal: Box<str>,
+    /// The property whose values on the objects name the literal.
+    pub property: Box<str>,
+    /// The objects, while there are at most two told apart, else none, as they are counted.
+    pub objects: Box<[String]>,
+    /// How many objects set the property to the literal.
+    pub count: usize,
 }
 
 /// What a [`Reason::NoProperty`] names; boxed in the reason, so the error stays small.

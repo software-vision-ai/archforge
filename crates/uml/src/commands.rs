@@ -1089,6 +1089,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     if let Some(refused) = crate::applications::literal_refusal(store, "ids", |o| goes_by(store, objs, &going, o)) {
         return Err(refused);
     }
+    if let Some(refused) = crate::objects::literal_refusal(store, &doomed) {
+        return Err(refused);
+    }
     // The dependencies and imports at a package that goes are named first among what goes, so they
     // go before their ends, those named in the call too, with their constraints and stereotype
     // applications (AR-698, AR-592); a classifier's nested classifiers go with it (AR-132), named among what goes so

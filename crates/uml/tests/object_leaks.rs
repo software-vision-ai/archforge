@@ -9,14 +9,14 @@
 //! attribute) and an InstanceValue in a slot naming another object. No command makes objects yet,
 //! so they are put into the store directly, after the rest of the model is made by the commands.
 //! What an object depends on, its class, its slots' features and the literals they name, is kept
-//! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object or
-//! an attribute an object sets, and giving such an attribute another type or bounds its values
-//! break, each refused naming the objects, an object's empty slot going with its attribute
-//! (AR-948).
+//! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
+//! attribute an object sets or a literal its values name, and giving such an attribute another
+//! type or bounds its values break, each refused naming the objects, an object's empty slot going
+//! with its attribute (AR-948).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, ObjectsMisfit, Options, Reason, Session};
+use archforge_engine::{EngineError, LiteralValued, ObjectsMisfit, ObjectsNameLiteral, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
@@ -515,6 +515,36 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     assert!(matches!(refused.reason, Some(Reason::ObjectsMisfit(m)) if m.count == 1), "{}", refused.message);
 }
 
+/// A unique property tells an object's values apart by what they are: two objects both named bob,
+/// in different packages, are two friends of alice, so making friends unique is taken; the same bob
+/// named twice is one, so it is refused naming alice (AR-948).
+#[test]
+fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
+    let (mut s, w) = world_without_ghost();
+    let other = run(&mut s, "uml.package.add", json!({ "name": "Other" }));
+    let friends = json!({ "class": w.person, "name": "friends", "type": w.person, "multiplicity": "*", "unique": false });
+    let friends = run(&mut s, "uml.attribute.add", friends);
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
+    let (other, person) = (obj(&st, &other), obj(&st, &w.person));
+    let namesake = object(&mut st, other, "bob", person);
+    set_slot(&mut st, alice, feature, &[Given::Instance(bob), Given::Instance(namesake)]);
+    let mut s = session_over(st);
+    run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": false }));
+    let mut st = reopened(&s, 1 << 47);
+    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
+    let slot = slots(&st).into_iter().find(|(_, f, o, _)| *f == Some(feature) && *o == Some(alice)).unwrap().0;
+    let ty = st.get(feature, typed_element::TYPE).unwrap().as_ref();
+    let again = values::make(&mut st, &Given::Instance(bob), ty).unwrap();
+    st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
+    assert_eq!(refused.message, "the values set on the object alice do not fit friends [*]; change those values first");
+    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "*".into() };
+    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+}
+
 /// Bounds that take more values than objects set are refused as values that do not fit, never as
 /// values to clear: raising age's lower bound to 2, where bob, alice and carol set one each, is
 /// refused counting them, typed as a misfit with the bounds asked for (AR-948).
@@ -644,7 +674,6 @@ fn an_application_nothing_holds_still_counts() {
 /// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,
 /// naming the object and the attribute, as one a stereotype value names is (AR-135).
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn removing_a_literal_an_objects_slot_names_is_refused() {
     let (s, w) = world_without_ghost();
     let mut failures = Vec::new();
@@ -669,6 +698,54 @@ fn removing_a_literal_an_objects_slot_names_is_refused() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The reason a removal is refused for `objects` whose values of `property` name `literal`.
+fn naming(literal: &str, property: &str, objects: &[&str], count: usize) -> Reason {
+    let objects = objects.iter().map(|o| o.to_string()).collect();
+    Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral { literal: literal.into(), property: property.into(), objects, count }))
+}
+
+/// A literal a value in an object's slot names stays while the object does, whatever classifies
+/// it: alice : Person sets status to Active, and ghost : Entity, classified by a stereotype, is the
+/// only one to name Retired, as its state. Removing either literal is refused naming the objects
+/// and the property, typed, never as a stereotype's value; once bob sets status to Active too, both
+/// are named (AR-948).
+#[test]
+fn removing_a_literal_an_object_names_is_refused_whatever_classifies_it() {
+    let (mut s, w) = world();
+    let state = run(&mut s, "uml.attribute.add", json!({ "class": w.entity, "name": "state", "type": w.status, "multiplicity": "0..1" }));
+    let mut st = reopened(&s, 1 << 46);
+    let retired = archforge_uml::commands::literals(&st, obj(&st, &w.status))[1];
+    let (ghost, feature) = (obj(&st, &w.ghost), obj(&st, &state));
+    set_slot(&mut st, ghost, feature, &[Given::Literal(retired)]);
+    let retired = id_of(&st, retired);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
+    assert_eq!(refused.message, "the object ghost sets state to Retired; change those values first");
+    assert_eq!(refused.reason, Some(naming("Retired", "state", &["ghost"], 1)));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.active] }));
+    assert_eq!(refused.message, "the object alice sets status to Active; change those values first");
+    assert_eq!(refused.reason, Some(naming("Active", "status", &["alice"], 1)));
+    let mut st = reopened(&s, 1 << 47);
+    let (bob, status, active) = (obj(&st, &w.bob), obj(&st, &w.status_attr), obj(&st, &w.active));
+    set_slot(&mut st, bob, status, &[Given::Literal(active)]);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.active] }));
+    assert_eq!(refused.message, "the objects bob and alice set status to Active; change those values first");
+    assert_eq!(refused.reason, Some(naming("Active", "status", &["bob", "alice"], 2)));
+}
+
+/// A literal a stereotype's value names is refused as before, by the application's own reason,
+/// though an object names it too (AR-135, AR-948).
+#[test]
+fn a_literal_a_stereotype_value_names_is_still_refused_as_the_applications() {
+    let (mut s, w) = world();
+    run(&mut s, "uml.attribute.add", json!({ "class": w.entity, "name": "state", "type": w.status, "multiplicity": "0..1" }));
+    run(&mut s, "uml.stereotype.set-value", json!({ "element": w.person, "stereotype": w.entity, "property": "state", "values": ["Active"] }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.active] }));
+    let valued = LiteralValued { literal: "Active".into(), property: "state".into(), stereotype: "Entity".into(), element: "Person".into() };
+    assert_eq!(refused.reason, Some(Reason::LiteralValued(Box::new(valued))), "{}", refused.message);
 }
 
 // Literals and applications swept up by what handles objects.

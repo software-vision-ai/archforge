@@ -548,15 +548,15 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
 }
 
 /// Whether the values `vs` set on one instance break the bounds `(lower, upper)`: fewer or more of
-/// them, counted first, or one twice while they are `unique`, each value's text read once and
-/// looked up among those read before it.
+/// them, counted first, or one twice while they are `unique`, each told apart by what it is, never
+/// by its text ([`crate::values::key`]), read once and looked up among those read before it.
 pub(crate) fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique: bool) -> bool {
     let n = u64::try_from(vs.len()).unwrap_or(u64::MAX);
     if n < lower || upper.is_some_and(|u| n > u) {
         return true;
     }
     let mut read = std::collections::HashSet::new();
-    unique && !vs.iter().all(|v| read.insert(crate::values::text(store, *v)))
+    unique && !vs.iter().all(|v| read.insert(crate::values::key(store, *v)))
 }
 
 /// The refusal under `key` of a removal that would lose a value, `goes` telling what the removal
