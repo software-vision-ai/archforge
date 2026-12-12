@@ -1004,7 +1004,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
     // package goes alone, as it hands what it holds and its diagrams up.
     let roots = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied());
-    let mut doomed: std::collections::BTreeSet<Obj> = roots.flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default()).collect();
+    let taken = std::cell::OnceCell::new();
+    let doomed_now = || -> &std::collections::BTreeSet<Obj> {
+        taken.get_or_init(|| roots.clone().flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default()).collect())
+    };
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         // A template parameter's classifier is its parameter's: the parameter is what goes (AR-130).
         if let Some(why) = crate::templates::parameter_element_problem(store, *o) {
@@ -1035,7 +1038,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             return Err(refuse("ids", why));
         }
         if !nested(*o)
-            && let Some(refused) = crate::objects::removal_refusal(store, *o, &doomed)
+            && let Some(refused) = crate::objects::removal_refusal(store, *o, doomed_now())
         {
             return Err(refused);
         }
@@ -1056,7 +1059,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
-    if let Some(refused) = with.iter().find_map(|r| crate::objects::removal_refusal(store, *r, &doomed)) {
+    if let Some(refused) = with.iter().find_map(|r| crate::objects::removal_refusal(store, *r, doomed_now())) {
         return Err(refused);
     }
     // A surviving template parameter's default, or a binding's argument, that would no longer
@@ -1073,6 +1076,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // Each goes as a root does, its diagrams among what the bindings are checked against. A diagram
     // that goes stays while the binding of an element that stays names it, and so does what it is
     // of.
+    doomed_now();
+    let mut doomed = taken.into_inner().unwrap_or_default();
     doomed.extend(incident.iter().flat_map(|d| archforge_diagram::within(store, *d).unwrap_or_default()));
     let plan: std::collections::BTreeSet<Obj> = doomed.iter().copied().chain(objs.iter().copied().filter(|o| nested(*o))).collect();
     if let Some(refused) = archforge_diagram::defaults::views_removal_problem(store, doomed.iter().copied(), "ids", |b| plan.contains(&b)) {

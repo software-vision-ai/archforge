@@ -54,8 +54,9 @@ fn slots_of(store: &Store, feature: Obj) -> Vec<ObjectSlot> {
         .referrers(feature)
         .into_iter()
         .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && store.class_of(*s).ok() == Some(SLOT))
-        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(object, _)| ObjectSlot { slot: s, object, values: values(s) }))
-        .filter(|s| is_object(store, s.object))
+        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(object, _)| (s, object)))
+        .filter(|(_, object)| is_object(store, *object))
+        .map(|(s, object)| ObjectSlot { slot: s, object, values: values(s) })
         .collect()
 }
 
