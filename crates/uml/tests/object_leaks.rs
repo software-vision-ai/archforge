@@ -1554,3 +1554,28 @@ fn removing_two_packages_an_association_class_crosses_takes_what_relates_it_firs
         s.undo().unwrap();
     }
 }
+
+/// Association classes that go only because what they join goes are taken apart in their turn,
+/// never along with one another: Review and Audit, each joining Shop to Person in Commerce, Audit
+/// specializing Review as a file may have it, removing Shop takes both and the generalization
+/// between them, whichever goes first, leaving a model that opens, never an untyped store error.
+#[test]
+fn removing_a_class_takes_association_classes_that_specialize_one_another() {
+    let (mut s, w) = world_without_ghost();
+    let shop = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Shop" }));
+    let review = run(&mut s, "uml.association-class.add", json!({ "from": shop, "to": w.person, "name": "Review" }));
+    let audit = run(&mut s, "uml.association-class.add", json!({ "from": shop, "to": w.person, "name": "Audit" }));
+    for (k, flip) in [(47, false), (48, true)] {
+        let mut st = reopened(&s, 1 << k);
+        let (review, audit) = (obj(&st, &review), obj(&st, &audit));
+        let (specific, general) = if flip { (review, audit) } else { (audit, review) };
+        let g = st.create(archforge_uml::GENERALIZATION).unwrap();
+        st.set(g, archforge_uml::generalization::GENERAL, Value::Ref(general)).unwrap();
+        st.push(specific, archforge_uml::classifier::GENERALIZATION, Value::Ref(g)).unwrap();
+        let mut s = session_over(st);
+        run(&mut s, "element.remove", json!({ "ids": [shop] }));
+        let st = s.doc();
+        assert!(!st.is_alive(review) && !st.is_alive(audit) && !st.is_alive(g), "flip {flip}");
+        assert_eq!(st.first_problem(), None, "flip {flip}");
+    }
+}

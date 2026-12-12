@@ -967,26 +967,58 @@ impl<F: Fn(Obj) -> bool> Above<F> {
     }
 }
 
-/// The relationships of `with` that no element of `objs` takes along whole ([`outermost`]): one an
-/// element of `objs` holds goes with it, never before it, so an object it holds never names an end
+/// The earliest place in `first` of `o` or any holder above it, at any depth: when a removal takes
+/// it along. Kept in `known` for every element walked, none included, so many values naming one
+/// object, or objects deep in one package, walk its holders once (AR-948). A loop of holders ends
+/// the walk.
+fn earliest(
+    store: &Store,
+    o: Obj,
+    first: &std::collections::BTreeMap<Obj, usize>,
+    known: &mut std::collections::BTreeMap<Obj, Option<usize>>,
+) -> Option<usize> {
+    let (mut passed, mut seen, mut at) = (Vec::new(), std::collections::BTreeSet::new(), Some(o));
+    let mut above = None;
+    while let Some(x) = at {
+        if let Some(k) = known.get(&x) {
+            above = *k;
+            break;
+        }
+        if !seen.insert(x) {
+            break;
+        }
+        passed.push(x);
+        at = store.container(x).ok().flatten().map(|(holder, _)| holder);
+    }
+    for x in passed.into_iter().rev() {
+        above = match (first.get(&x).copied(), above) {
+            (Some(i), Some(j)) => Some(i.min(j)),
+            (i, j) => i.or(j),
+        };
+        known.insert(x, above);
+    }
+    known.get(&o).copied().flatten()
+}
+
+/// The relationships of `with` that no element of `objs` takes along whole, as [`outermost`] says
+/// of `objs`, never one of `with` itself, which goes in its turn: one an element of `objs` holds
+/// goes with it, never before it, so an object it holds never names an end
 /// that has gone, unless it relates a classifier of `classes` that element does not hold, which goes
 /// in the same removal, perhaps first: that one goes before what it relates, as any does. Each
 /// element is asked only of the relationships it holds itself. The
 /// removal takes apart, before what they relate, only those no package with no parent named takes
 /// along whole.
 fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Obj> {
-    let all: Vec<Obj> = objs.iter().copied().chain(with.iter().copied()).collect();
-    let along: std::collections::BTreeSet<Obj> = outermost(store, &all).into_iter().collect();
     let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
-    let mut above = Above::new(|h| named.contains(&h));
+    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
+    let mut above = Above::new(|h| named.contains(&h) && takes_along(h));
     let mut holder_of = |o: Obj| above.first(store, o);
     // Each relationship taken along whole, by the element that holds it; then one walk from the
     // classifiers that go, as `going_with` walks, each once, under the element that holds it: a
     // relationship a classifier held elsewhere relates crosses, and goes before what it relates.
     // An association class that crosses goes early with what it nests, so the relationships held
     // whole that relate those cross too, each association class spread once.
-    let held: std::collections::BTreeMap<Obj, Obj> =
-        with.iter().copied().filter(|r| !along.contains(r)).filter_map(|r| Some((r, holder_of(r)?))).collect();
+    let held: std::collections::BTreeMap<Obj, Obj> = with.iter().copied().filter_map(|r| Some((r, holder_of(r)?))).collect();
     let mut crossing = std::collections::BTreeSet::new();
     if !held.is_empty() {
         let related = |c: Obj| crate::relations::relationships_of(store, c).into_iter().chain(crate::templates::bindings_to(store, c));
@@ -1022,7 +1054,7 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
             }
         }
     }
-    with.into_iter().filter(|r| along.contains(r) || crossing.contains(r)).collect()
+    with.into_iter().filter(|r| !held.contains_key(r) || crossing.contains(r)).collect()
 }
 
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
@@ -1269,6 +1301,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     }
     let whole: Vec<Obj> = objs.iter().copied().filter(|o| store.class_of(*o).ok() == Some(PACKAGE) && package_of(store, *o).is_none()).collect();
     let mut all = apart(store, &whole, going_with(store, &classes), &classes);
+    // A relationship that names an association class going too, as a generalization between two
+    // may, goes before it: every plain relationship before every association class (AR-948).
+    all.sort_by_key(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS));
     all.extend(objs);
     all.extend(orphans);
     // A generalization set left with no member goes with its last one (AR-129), in the same step;
@@ -1300,15 +1335,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let hands_up = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
     let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().filter(|(_, o)| !hands_up(**o)).map(|(i, o)| (*o, i)).collect();
     let mut taking: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
+    let mut earliest_of = std::collections::BTreeMap::new();
     for (value, named) in crate::modifiers::instance_defaults(store) {
-        let (mut seen, mut at, mut by) = (std::collections::BTreeSet::new(), Some(named), None::<usize>);
-        while let Some(x) = at.filter(|x| seen.insert(*x)) {
-            if let Some(i) = first.get(&x) {
-                by = Some(by.map_or(*i, |b| b.min(*i)));
-            }
-            at = store.container(x).ok().flatten().map(|(holder, _)| holder);
-        }
-        if let Some(root) = by.and_then(|i| all.get(i)) {
+        if let Some(root) = earliest(store, named, &first, &mut earliest_of).and_then(|i| all.get(i)) {
             taking.entry(*root).or_default().push(value);
         }
     }
