@@ -28,8 +28,8 @@ use serde_json::{Value as Json, json};
 use crate::commands::{fail, name_of, refuse, short, uuid_of};
 use crate::values::{self, ValueForm};
 use crate::{
-    ENUMERATION_LITERAL, INSTANCE_VALUE, LITERAL_STRING, PROPERTY, association, instance_value, literal_integer, literal_unlimited_natural,
-    multiplicity_element, property, structural_feature, typed_element,
+    ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INSTANCE_VALUE, LITERAL_STRING, PROPERTY, association, instance_value, literal_integer,
+    literal_unlimited_natural, multiplicity_element, property, structural_feature, typed_element,
 };
 use archforge_engine::{CommandError, Params, Reason, TargetRule};
 
@@ -93,15 +93,19 @@ pub fn set_type(store: &mut Store, p: Obj, ty: Option<Obj>) -> Result<(), Comman
     store.set(p, typed_element::TYPE, ty).map_err(fail)
 }
 
-/// The defaults that refer to a literal, each with that literal: what removing the literal, or the
-/// enumeration or package that holds it, takes along, since an InstanceValue needs its instance.
-pub fn literal_defaults(store: &Store) -> Vec<(Obj, Obj)> {
+/// The values that refer to a literal, and the defaults that refer to an object, each with what it
+/// refers to: what removing that, or what holds it, takes along, since an InstanceValue needs its
+/// instance. An object's own values that name it are refused before ([`crate::objects::named_refusal`]),
+/// so a default, which no object sets, goes as a literal's does (AR-948).
+pub fn instance_defaults(store: &Store) -> Vec<(Obj, Obj)> {
+    let default = |v: Obj| store.container(v).ok().flatten().is_some_and(|(_, prop)| prop == property::DEFAULT_VALUE);
     store
         .alive()
         .filter(|o| store.class_of(*o).ok() == Some(INSTANCE_VALUE))
         .filter_map(|v| {
-            let l = one(store, v, instance_value::INSTANCE)?;
-            (store.class_of(l).ok() == Some(ENUMERATION_LITERAL)).then_some((v, l))
+            let i = one(store, v, instance_value::INSTANCE)?;
+            let named = store.class_of(i).ok();
+            (named == Some(ENUMERATION_LITERAL) || (named == Some(INSTANCE_SPECIFICATION) && default(v))).then_some((v, i))
         })
         .collect()
 }

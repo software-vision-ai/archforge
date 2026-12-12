@@ -78,7 +78,11 @@ pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) 
     if !sits_as_application(store, instance) {
         return None;
     }
-    refs(store, instance, instance_specification::CLASSIFIER).into_iter().find(|c| profiles::is_stereotype(store, *c))
+    store
+        .walk(instance, instance_specification::CLASSIFIER)
+        .filter_map(|v| v.as_ref())
+        .filter(|c| store.is_alive(*c))
+        .find(|c| profiles::is_stereotype(store, *c))
 }
 
 /// Whether `instance` sits where a stereotype application does ([`stereotype_of`]): an

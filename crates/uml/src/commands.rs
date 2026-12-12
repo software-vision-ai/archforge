@@ -1219,7 +1219,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     gone += archforge_diagram::defaults::remove_bindings_of(store, plan).map_err(fail)?;
     // A default that is a literal goes with the literal: an InstanceValue needs its instance. It
     // counts among what went, as everything else the removal takes does.
-    let defaults = crate::modifiers::literal_defaults(store);
+    let defaults = crate::modifiers::instance_defaults(store);
     for o in all {
         if !store.is_alive(o) {
             continue;
@@ -1233,8 +1233,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         gone += store
             .transaction(|st| {
                 let mut values = 0;
-                for (value, literal) in &defaults {
-                    if st.is_alive(*value) && (*literal == o || st.contains(o, *literal)) {
+                for (value, named) in &defaults {
+                    if st.is_alive(*value) && (*named == o || st.contains(o, *named)) {
                         values += st.destroy(*value)?;
                     }
                 }

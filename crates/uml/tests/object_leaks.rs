@@ -1176,7 +1176,7 @@ fn what_handles_literals_never_sweeps_up_an_object() {
         .filter(|v| st.class_of(*v).ok() == Some(INSTANCE_VALUE) && st.get(*v, instance_value::INSTANCE).ok().and_then(|x| x.as_ref()) == Some(bob))
         .collect();
     assert_eq!(to_bob.len(), 1, "alice's friend");
-    assert!(archforge_uml::modifiers::literal_defaults(st).iter().all(|(v, _)| !to_bob.contains(v)));
+    assert!(archforge_uml::modifiers::instance_defaults(st).iter().all(|(v, _)| !to_bob.contains(v)));
     // The package's objects, by the metaclass itself: never a literal, never an application.
     let held = st.list(obj(st, &w.commerce), package::PACKAGED_ELEMENT).unwrap();
     let held = held.iter().filter_map(Value::as_ref).filter(|o| st.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
@@ -1350,5 +1350,39 @@ fn removing_an_attribute_takes_a_slot_no_instance_holds_along() {
     run(&mut s, "element.remove", json!({ "ids": [w.nicknames] }));
     let st = s.doc();
     assert!(!st.is_alive(nicknames) && !st.is_alive(detached));
+    assert_eq!(st.first_problem(), None);
+}
+
+/// A property's default that names an object goes with the object, as one naming a literal goes
+/// with the literal: dave in a top-level Archive, Person's friend defaulting to dave, removing
+/// Archive leaves friend with no default and a model that opens, never an untyped store error.
+#[test]
+fn removing_an_object_takes_a_default_naming_it_along() {
+    let (mut s, w) = world_without_ghost();
+    let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive" }));
+    let mut st = reopened(&s, 1 << 47);
+    let pkg = obj(&st, &archive);
+    let (parent, prop) = st.container(pkg).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(pkg)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(pkg)).unwrap();
+    let person = obj(&st, &w.person);
+    let dave = object(&mut st, pkg, "dave", person);
+    let alice = obj(&st, &w.alice);
+    let friend = st
+        .list(alice, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(|s| st.get(s.as_ref()?, slot::DEFINING_FEATURE).ok()?.as_ref())
+        .find(|a| st.get(*a, named_element::NAME).unwrap().as_str() == Some("friend"))
+        .unwrap();
+    let ty = st.get(friend, typed_element::TYPE).unwrap().as_ref();
+    let default = values::make(&mut st, &Given::Instance(dave), ty).unwrap();
+    st.set(friend, archforge_uml::property::DEFAULT_VALUE, Value::Ref(default)).unwrap();
+    let mut s = session_over(st);
+    run(&mut s, "element.remove", json!({ "ids": [archive] }));
+    let st = s.doc();
+    assert!(!st.is_alive(dave) && !st.is_alive(default));
+    assert_eq!(st.get(friend, archforge_uml::property::DEFAULT_VALUE).unwrap(), Value::Null);
     assert_eq!(st.first_problem(), None);
 }
