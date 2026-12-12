@@ -1425,3 +1425,36 @@ fn removing_two_packages_whose_objects_name_each_other_takes_both_in_either_orde
         s.undo().unwrap();
     }
 }
+
+/// A nested package removed hands its objects up, and a value naming one of them stays with it:
+/// dave in Sub inside Commerce, carol setting friend to dave, removing Sub leaves dave in Commerce
+/// and carol's value naming him.
+#[test]
+fn removing_a_nested_package_keeps_the_values_naming_its_objects() {
+    let (mut s, w) = world_without_ghost();
+    let sub = run(&mut s, "uml.package.add", json!({ "name": "Sub", "parent": w.commerce }));
+    let mut st = reopened(&s, 1 << 47);
+    let (pkg, commerce) = (obj(&st, &sub), obj(&st, &w.commerce));
+    assert_eq!(st.container(pkg).unwrap().map(|(h, _)| h), Some(commerce), "Sub sits in Commerce");
+    let person = obj(&st, &w.person);
+    let dave = object(&mut st, pkg, "dave", person);
+    let alice = obj(&st, &w.alice);
+    let friend = st
+        .list(alice, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(|s| st.get(s.as_ref()?, slot::DEFINING_FEATURE).ok()?.as_ref())
+        .find(|a| st.get(*a, named_element::NAME).unwrap().as_str() == Some("friend"))
+        .unwrap();
+    let carol = obj(&st, &w.carol);
+    let slot = set_slot(&mut st, carol, friend, &[Given::Instance(dave)]);
+    let value = st.list(slot, slot::VALUE).unwrap()[0].as_ref().unwrap();
+    let mut s = session_over(st);
+    run(&mut s, "element.remove", json!({ "ids": [sub] }));
+    let st = s.doc();
+    assert!(!st.is_alive(pkg));
+    assert_eq!(st.container(dave).unwrap().map(|(h, _)| h), Some(commerce), "dave handed up to Commerce");
+    assert!(st.is_alive(value), "carol's value naming dave stays");
+    assert_eq!(st.get(value, instance_value::INSTANCE).unwrap().as_ref(), Some(dave));
+    assert_eq!(st.first_problem(), None);
+}

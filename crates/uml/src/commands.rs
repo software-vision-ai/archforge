@@ -1220,8 +1220,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // A value naming a literal or an object goes with it, before it: an InstanceValue needs its
     // instance. It counts among what went, as everything else the removal takes does. Each is found
     // once, under the first element removed that is what it names or holds that, so the removal
-    // reads each value once however many elements it takes (AR-948).
-    let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().map(|(i, o)| (*o, i)).collect();
+    // reads each value once however many elements it takes (AR-948). A nested package removed is
+    // never one: it has handed what it holds up already, which stays, as do the values naming it.
+    let hands_up = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
+    let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().filter(|(_, o)| !hands_up(**o)).map(|(i, o)| (*o, i)).collect();
     let mut taking: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
     for (value, named) in crate::modifiers::instance_defaults(store) {
         let (mut seen, mut at, mut by) = (std::collections::BTreeSet::new(), Some(named), None::<usize>);
