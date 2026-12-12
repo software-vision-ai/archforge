@@ -617,8 +617,9 @@ fn raising_the_lower_bound_above_an_objects_empty_slot_is_refused() {
 }
 
 /// An edit that leaves a property's bounds and uniqueness as they are is never refused for values
-/// that already break them, as a file may hold them: alice's empty slot of nickname [1] lets it be
-/// renamed and made optional.
+/// that already break them, as a file may hold them, and each bound is checked only when it
+/// tightens: alice's empty slot of nickname [1] lets it be renamed, made 1..*, then 1..2, as her
+/// slot breaks only the lower bound kept, and made optional.
 #[test]
 fn an_edit_that_keeps_the_bounds_is_never_refused_for_values_that_break_them() {
     let (mut s, w) = world_without_ghost();
@@ -628,6 +629,8 @@ fn an_edit_that_keeps_the_bounds_is_never_refused_for_values_that_break_them() {
     set_slot(&mut st, alice, feature, &[]);
     let mut s = session_over(st);
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "name": "alias" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..*" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..2" }));
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..1" }));
 }
 

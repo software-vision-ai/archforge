@@ -214,8 +214,8 @@ pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) 
 /// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while
 /// objects have slots of it, as a stereotype's values are kept
 /// ([`crate::applications::reshape_refusal`]): another type while an object sets a value of it,
-/// under `type` ([`retype_refusal`]); else bounds narrower than the property's that an object's
-/// values break, an empty slot's none among them, under `multiplicity`, naming those objects alone,
+/// under `type` ([`retype_refusal`]); else a bound the edit tightens, each on its own, that an
+/// object's values break, an empty slot's none among them, under `multiplicity`, naming those objects alone,
 /// typed as [`Reason::ObjectsMisfit`]; else uniqueness the property gains that an object breaks
 /// setting one value twice, under `unique`, as `the object alice sets friends to one value twice;
 /// change it in the file first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values
@@ -226,12 +226,13 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
         return Some(refused);
     }
     let (was, was_unique) = (crate::modifiers::bounds(store, property), crate::modifiers::flags(store, property).3);
-    let narrower = bounds.0 > was.0 || bounds.1.is_some_and(|u| was.1.is_none_or(|w| u < w));
+    let raised = bounds.0 > was.0;
+    let lowered = bounds.1.is_some_and(|u| was.1.is_none_or(|w| u < w));
     let made_unique = unique && !was_unique;
-    if !narrower && !made_unique {
+    if !raised && !lowered && !made_unique {
         return None;
     }
-    let checked = if narrower { bounds } else { (0, None) };
+    let checked = (if raised { bounds.0 } else { 0 }, if lowered { bounds.1 } else { None });
     let slots = slots_of(store, property);
     let name = name_of(store, property);
     let misfits: Vec<(Misfit, Obj)> = slots.iter().filter_map(|s| Some((misfit(store, &s.values, checked, made_unique)?, s.object))).collect();
