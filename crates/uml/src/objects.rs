@@ -10,9 +10,12 @@
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
 //! literal one of its values names ([`literal_refusal`]), and such a property keeps a type its
 //! values read in and bounds they fit ([`reshape_refusal`]). An empty slot holds no value to lose,
-//! so it goes with its property ([`removal_refusal`]). Each refusal names the objects in store order
-//! while at most two are told apart, by different names, and counts them otherwise, and says to
-//! change them in the file, as no command changes an object yet.
+//! so it goes with its property ([`removal_refusal`]). An InstanceSpecification no package holds
+//! that is no stereotype application, as a file may hold one at the Model's top level or in
+//! nothing, is guarded as an object is and named as one: UML makes it an instance of its
+//! classifiers all the same, and its slots need their features. Each refusal names the objects in
+//! store order while at most two are told apart, by different names, and counts them otherwise, and
+//! says to change them in the file, as no command changes an object yet.
 
 use std::collections::BTreeSet;
 
@@ -39,9 +42,17 @@ pub fn is_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
         && store.container(o).ok().flatten().is_some_and(|(_, prop)| prop == package::PACKAGED_ELEMENT)
 }
 
-/// The objects `classifier` classifies.
+/// Whether what `o` depends on is guarded as an object's is: an InstanceSpecification, by its
+/// metaclass itself, that is no stereotype application ([`crate::applications::is_application`]),
+/// wherever it sits. An object is one, and so is an instance no package holds that no stereotype
+/// classifies, as a file may hold one.
+fn guarded(store: &Store, o: Obj) -> bool {
+    store.is_alive(o) && store.class_of(o).ok() == Some(INSTANCE_SPECIFICATION) && !crate::applications::is_application(store, o)
+}
+
+/// The guarded instances ([`guarded`]) `classifier` classifies.
 fn classified_by(store: &Store, classifier: Obj) -> impl Iterator<Item = Obj> + '_ {
-    store.referring(classifier).filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is_object(store, *o)).map(|(o, _)| o)
+    store.referring(classifier).filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && guarded(store, *o)).map(|(o, _)| o)
 }
 
 /// An object's slot of a property: the slot, the object that holds it and its values in their
@@ -52,14 +63,14 @@ struct ObjectSlot {
     values: Vec<Obj>,
 }
 
-/// The slots of objects that `feature` defines.
+/// The slots of guarded instances ([`guarded`]) that `feature` defines.
 fn slots_of(store: &Store, feature: Obj) -> Vec<ObjectSlot> {
     let values = |s: Obj| store.list(s, slot::VALUE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|v| store.is_alive(*v)).collect();
     store
         .referring(feature)
         .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && store.class_of(*s).ok() == Some(SLOT))
         .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(object, _)| (s, object)))
-        .filter(|(_, object)| is_object(store, *object))
+        .filter(|(_, object)| guarded(store, *object))
         .map(|(s, object)| ObjectSlot { slot: s, object, values: values(s) })
         .collect()
 }
@@ -137,7 +148,7 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Resul
 /// [`Reason::ObjectsNameLiteral`]. Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps.
 pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
-    let stays = |o: Obj| is_object(store, o) && !store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
+    let stays = |o: Obj| guarded(store, o) && !store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
     let naming = |l: Obj| {
         store.referring(l).filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
             let (s, _) = store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE)?;

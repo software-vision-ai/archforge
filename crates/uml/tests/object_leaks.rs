@@ -709,6 +709,64 @@ fn an_application_nothing_holds_still_counts() {
     assert_eq!(refused.reason, Some(Reason::ValuesSet { name: "table".into(), elements: 1 }));
 }
 
+/// The world with no object but dave : Person, setting age to `age` and status to Retired, held by
+/// no package, as a file may hold one: by the Model at its top level when `top`, else by nothing.
+fn world_with_dave(top: bool, age: &[Given]) -> (S, World) {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    for gone in [&w.alice, &w.bob, &w.carol] {
+        st.destroy(obj(&st, gone)).unwrap();
+    }
+    let (person, age_a, status_a) = (obj(&st, &w.person), obj(&st, &w.age), obj(&st, &w.status_attr));
+    let retired = archforge_uml::commands::literals(&st, obj(&st, &w.status))[1];
+    let dave = st.create(INSTANCE_SPECIFICATION).unwrap();
+    st.set(dave, named_element::NAME, Value::str("dave")).unwrap();
+    st.push(dave, instance_specification::CLASSIFIER, Value::Ref(person)).unwrap();
+    if top {
+        let model = archforge_uml::commands::model(&st).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(dave)).unwrap();
+    }
+    set_slot(&mut st, dave, age_a, age);
+    set_slot(&mut st, dave, status_a, &[Given::Literal(retired)]);
+    (session_over(st), w)
+}
+
+/// An InstanceSpecification no package holds that is no stereotype application, at the Model's top
+/// level or in nothing, is guarded as an object is, its values never counted as a stereotype's:
+/// while dave : Person sets age, removing age or Person, retyping age, and removing Retired, which
+/// he sets status to, are each refused naming him; with his slot of age empty, removing age takes
+/// the slot along, which undo brings back (AR-948).
+#[test]
+fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
+    for top in [true, false] {
+        let (mut s, w) = world_with_dave(top, &[Given::Integer(60)]);
+        let st = s.doc();
+        let retired = id_of(st, archforge_uml::commands::literals(st, obj(st, &w.status))[1]);
+        assert_eq!(profiles::values_set(st, obj(st, &w.age)), 0, "top {top}: never a stereotype's value");
+        let set = Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["dave".into()]), count: 1 });
+        let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+        assert_eq!(refused.message, "age is set on the object dave; change it in the file first", "top {top}");
+        assert_eq!(refused.reason, set, "top {top}");
+        let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+        assert_eq!(refused.reason, set, "top {top}: {}", refused.message);
+        let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.person] }));
+        let classified = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["dave".into()]), count: 1 };
+        assert_eq!(refused.reason, Some(classified), "top {top}: {}", refused.message);
+        let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
+        assert_eq!(refused.reason, Some(naming("Retired", "status", &["dave"], 1)), "top {top}: {}", refused.message);
+        let (mut s, w) = world_with_dave(top, &[]);
+        let (before, age) = (picture(s.doc()), obj(s.doc(), &w.age));
+        let (held, dave) = slots(s.doc()).into_iter().find(|(_, f, _, _)| *f == Some(age)).map(|(h, _, o, _)| (h, o.unwrap())).unwrap();
+        s.execute("element.remove", &json!({ "ids": [w.age] })).unwrap_or_else(|e| panic!("top {top}: {e}"));
+        let st = s.doc();
+        assert!(!st.is_alive(age) && !st.is_alive(held), "top {top}: the empty slot went with age");
+        assert!(st.is_alive(dave) && slots(st).iter().any(|(_, _, o, _)| *o == Some(dave)), "top {top}: dave stays with his status");
+        assert_eq!(st.first_problem(), None, "top {top}");
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), before, "top {top}: undo brings back age and the empty slot");
+    }
+}
+
 /// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,
 /// naming the object and the attribute, as one a stereotype value names is (AR-135).
 #[test]
