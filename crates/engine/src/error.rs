@@ -327,6 +327,9 @@ pub enum Reason {
     /// A property's default `value`, as typed and cut short, does not read as its type's default,
     /// which is `kind`.
     DefaultUnread { value: Box<str>, kind: DefaultKind },
+    /// A property's default `value`, as typed and cut short, is a whole number past `limit`, which
+    /// its type is kept within (AR-944).
+    DefaultPastLimit { value: Box<str>, limit: WholeLimit },
     /// A property's default `value`, cut short, does not fit `ty`, the type it would take (none for
     /// no type), so the type stays until the default is changed or cleared.
     DefaultUnfit { value: Box<str>, ty: Option<Box<str>> },
@@ -771,6 +774,9 @@ pub enum ValueMisfit {
     TooLong { max: usize },
     /// `value`, as typed and cut short, does not read as the property's type, which takes `accepted`.
     Unread { value: String, accepted: Accepted },
+    /// `value`, as typed and cut short, is a whole number past `limit`, which the property's type is
+    /// kept within (AR-944).
+    PastLimit { value: String, limit: WholeLimit },
     /// `given` values, where the property's multiplicity allows `lower` to `upper`, none for no
     /// upper bound.
     Count { given: usize, lower: u64, upper: Option<u64> },
@@ -826,6 +832,18 @@ impl From<&str> for AppliedTo {
     fn from(name: &str) -> Self {
         Self::Element(Named::from(name))
     }
+}
+
+/// The limit a whole number typed lies past, in a [`Reason::DefaultPastLimit`] and a
+/// [`ValueMisfit::PastLimit`]: an Integer and an UnlimitedNatural are kept as signed 64-bit numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WholeLimit {
+    /// An Integer above `max`, the largest one kept.
+    IntegerMax { max: i64 },
+    /// An Integer below `min`, the smallest one kept.
+    IntegerMin { min: i64 },
+    /// An UnlimitedNatural above `max`, the largest one kept short of `*`.
+    UnlimitedNaturalMax { max: i64 },
 }
 
 /// What a property's default is, by its type, in a [`Reason::DefaultUnread`].

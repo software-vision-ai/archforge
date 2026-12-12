@@ -11,7 +11,7 @@
 //! ([`show`]). An InstanceValue that refers to an instance other than a literal reads back as that
 //! instance (UML 2.5.1, 8.6.22).
 
-use archforge_engine::{CommandError, DefaultKind, Reason};
+use archforge_engine::{CommandError, DefaultKind, Reason, WholeLimit};
 use archforge_mof::{Obj, Store, Value as MofValue};
 
 use crate::commands::{fail, name_of, refuse, short};
@@ -125,19 +125,34 @@ pub enum ValueError {
     TooLong,
     /// Not of the form its type accepts: the value as typed, cut short, and the form.
     Malformed(String, ValueForm),
+    /// An Integer's or an UnlimitedNatural's whole number past what a signed 64-bit number holds,
+    /// which keeps it: the value as typed, cut short, and the limit it lies past.
+    PastLimit(String, WholeLimit),
+}
+
+/// The limit a whole number lies past, as a refusal says it: `larger than the largest Integer,
+/// 9223372036854775807`.
+pub(crate) fn past(limit: WholeLimit) -> String {
+    match limit {
+        WholeLimit::IntegerMax { max } => format!("larger than the largest Integer, {max}"),
+        WholeLimit::IntegerMin { min } => format!("smaller than the smallest Integer, {min}"),
+        WholeLimit::UnlimitedNaturalMax { max } => format!("larger than the largest UnlimitedNatural, {max}; * stands for no limit"),
+    }
 }
 
 impl ValueError {
-    /// Why, as a default's refusal says it: the value and the form its type accepts.
+    /// Why, as a default's refusal says it: the value and the form its type accepts, or the limit
+    /// it lies past.
     pub fn said(&self, store: &Store) -> String {
         match self {
             ValueError::TooLong => format!("the default value is longer than {MAX_TEXT} characters; a default is at most {MAX_TEXT}"),
             ValueError::Malformed(value, form) => format!("the default value {value:?} does not read: {}", form.accepted(store)),
+            ValueError::PastLimit(value, limit) => format!("the default value {value:?} is {}", past(*limit)),
         }
     }
 
-    /// Why, typed for an interface to say of a default: the most characters, or the value and what
-    /// its type's default is.
+    /// Why, typed for an interface to say of a default: the most characters, the value and what
+    /// its type's default is, or the value and the limit it lies past.
     pub fn reason(&self, store: &Store) -> Reason {
         let kind = |form: ValueForm| match form {
             ValueForm::Integer => DefaultKind::Integer,
@@ -150,6 +165,7 @@ impl ValueError {
         match self {
             ValueError::TooLong => Reason::DefaultTooLong { max: MAX_TEXT },
             ValueError::Malformed(value, form) => Reason::DefaultUnread { value: value.as_str().into(), kind: kind(*form) },
+            ValueError::PastLimit(value, limit) => Reason::DefaultPastLimit { value: value.as_str().into(), limit: *limit },
         }
     }
 
@@ -168,7 +184,8 @@ fn whole(s: &str) -> bool {
 /// The value typed as `text`, read in `form`: none for an empty text (or one of spaces alone).
 /// Whitespace around a number, a Boolean or a literal is dropped; a String's text is kept as typed
 /// but for each `\"`, which reads as `"`, every other character, a backslash too, kept as it is;
-/// an expression's text is kept as typed.
+/// an expression's text is kept as typed. An Integer's or an UnlimitedNatural's whole number past
+/// what a signed 64-bit number holds is refused as past that limit ([`ValueError::PastLimit`]).
 pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>, ValueError> {
     read(store, form, text, true)
 }
@@ -201,8 +218,14 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
         return Err(ValueError::TooLong);
     }
     let bad = || ValueError::Malformed(short(t), form);
+    // A whole number that does not parse as a signed 64-bit one lies past its limit.
+    let past = |limit| ValueError::PastLimit(short(t), limit);
     Ok(Some(match form {
-        ValueForm::Integer => Value::Integer(if whole(t) { t.parse::<i64>().map_err(|_| bad())? } else { return Err(bad()) }),
+        ValueForm::Integer if whole(t) => {
+            let limit = if t.starts_with('-') { WholeLimit::IntegerMin { min: i64::MIN } } else { WholeLimit::IntegerMax { max: i64::MAX } };
+            Value::Integer(t.parse::<i64>().map_err(|_| past(limit))?)
+        }
+        ValueForm::Integer => return Err(bad()),
         ValueForm::Real => {
             // Digits, a point, an exponent and signs only: never inf or NaN, and always finite.
             let plain = t.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'));
@@ -221,9 +244,8 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
             if t == "*" {
                 Value::Unlimited(None)
             } else if t.bytes().all(|b| b.is_ascii_digit()) {
-                // Kept in a signed 64-bit column: no larger.
-                let n = t.parse::<u64>().ok().filter(|n| i64::try_from(*n).is_ok()).ok_or_else(bad)?;
-                Value::Unlimited(Some(n))
+                let n = t.parse::<i64>().ok().and_then(|n| u64::try_from(n).ok());
+                Value::Unlimited(Some(n.ok_or_else(|| past(WholeLimit::UnlimitedNaturalMax { max: i64::MAX }))?))
             } else {
                 return Err(bad());
             }

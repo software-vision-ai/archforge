@@ -454,6 +454,9 @@ str		{value} is not a number, which a Real's default is, such as 2.5.	{value} �
 str		{value} is neither true nor false, which a Boolean's default is.	{value} 既不是 true 也不是 false；Boolean 的默认值是二者之一。
 str		{value} is neither a whole number of 0 or more nor *, which an UnlimitedNatural's default is.	{value} 既不是 0 或更大的整数也不是 *；UnlimitedNatural 的默认值是二者之一。
 str		{value} cannot be read as a default.	{value} 无法读作默认值。
+str		{value} is larger than the largest Integer, {n}.	{value} 大于 Integer 的最大值 {n}。
+str		{value} is smaller than the smallest Integer, {n}.	{value} 小于 Integer 的最小值 {n}。
+str		{value} is larger than the largest UnlimitedNatural, {n}. * stands for no limit.	{value} 大于 UnlimitedNatural 的最大值 {n}。* 表示没有上限。
 str		A property without a name cannot be named here.	没有名称的属性无法在此指定。
 str		{name} is not a property this one can subset.	{name} 不是此属性可以作为其子集的属性。
 str		{name} is not a property this one can redefine.	{name} 不是此属性可以重定义的属性。

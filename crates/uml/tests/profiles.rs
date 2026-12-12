@@ -759,12 +759,13 @@ fn a_stranding_move_and_the_last_profile_refusals_carry_their_reasons_typed() {
     );
 }
 
-/// Values that do not fit their stereotype property, a property reshaped so the values set would
-/// not fit, and a literal a value names removed, refused, carry their reason typed beside the
-/// unchanged English, under the parameter each is about (AR-458).
+/// Values that do not fit their stereotype property, a whole number past its type's limit among
+/// them while the limit itself is taken (AR-944), a property reshaped so the values set would not
+/// fit, and a literal a value names removed, refused, carry their reason typed beside the unchanged
+/// English, under the parameter each is about (AR-458).
 #[test]
 fn every_value_refused_carries_its_reason_typed() {
-    use archforge_engine::{Accepted, EngineError, LiteralValued, Reason, ValueMisfit, Values};
+    use archforge_engine::{Accepted, EngineError, LiteralValued, Reason, ValueMisfit, Values, WholeLimit};
     let mut s = session();
     let [commerce, order, _, _, _, entity, ..] = applied_shop(&mut s);
     let fetch = run(&mut s, "uml.enumeration.add", json!({ "package": commerce, "name": "Fetch" }));
@@ -796,6 +797,18 @@ fn every_value_refused_carries_its_reason_typed() {
         ("phase", "x", Accepted::NoLiterals { enumeration: "Bare".into() }, "the enumeration Bare has no literals yet"),
     ] {
         check(&mut s, set_value, set(property, json!([value])), "values", values(property, unread(value, accepted)), english);
+    }
+    // A whole number past what its type keeps, a signed 64-bit number, names the limit (AR-944).
+    for (property, value, limit, english) in [
+        ("rows", "9223372036854775808", WholeLimit::IntegerMax { max: i64::MAX }, "it is larger than the largest Integer, 9223372036854775807"),
+        ("rows", "-9223372036854775809", WholeLimit::IntegerMin { min: i64::MIN }, "smaller than the smallest Integer, -9223372036854775808"),
+        ("limit", "9223372036854775808", WholeLimit::UnlimitedNaturalMax { max: i64::MAX }, "largest UnlimitedNatural, 9223372036854775807"),
+    ] {
+        let past = ValueMisfit::PastLimit { value: value.into(), limit };
+        check(&mut s, set_value, set(property, json!([value])), "values", values(property, past), english);
+    }
+    for (property, value) in [("rows", "9223372036854775807"), ("rows", "-9223372036854775808"), ("limit", "9223372036854775807"), ("limit", "*")] {
+        run(&mut s, set_value, set(property, json!([value])));
     }
     check(&mut s, set_value, set("tags", json!(["  "])), "values", values("tags", ValueMisfit::Empty), "a value is empty");
     let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);

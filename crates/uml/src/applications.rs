@@ -359,7 +359,7 @@ pub enum ValueProblem {
     TooMany,
     /// A value of nothing but spaces.
     Empty,
-    /// One that does not read in its type.
+    /// One that does not read in its type, or lies past what it keeps.
     Malformed(ValueError),
     /// Fewer or more than the multiplicity allows: the count given, and the bounds.
     Count(usize, u64, Option<u64>),
@@ -377,6 +377,7 @@ impl ValueProblem {
             ValueProblem::Malformed(e) => match e {
                 ValueError::TooLong => format!("a value is longer than {} characters", crate::values::MAX_TEXT),
                 ValueError::Malformed(v, form) => format!("{v:?} is no value of {p}: {}", accepted(store, *form)),
+                ValueError::PastLimit(v, limit) => format!("{v:?} is no value of {p}: it is {}", crate::values::past(*limit)),
             },
             ValueProblem::Count(n, lower, upper) => {
                 let values = if *n == 1 { "value" } else { "values" };
@@ -412,6 +413,7 @@ impl ValueProblem {
                 };
                 ValueMisfit::Unread { value: v.clone(), accepted }
             }
+            ValueProblem::Malformed(ValueError::PastLimit(v, limit)) => ValueMisfit::PastLimit { value: v.clone(), limit: *limit },
             ValueProblem::Count(n, lower, upper) => ValueMisfit::Count { given: *n, lower: *lower, upper: *upper },
             ValueProblem::Twice(v) => ValueMisfit::Twice { value: v.clone() },
         };

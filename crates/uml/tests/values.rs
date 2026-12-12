@@ -6,7 +6,7 @@
 //! refused naming the value and the form, its reason typed.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_engine::{DefaultKind, Reason};
+use archforge_engine::{DefaultKind, Reason, WholeLimit};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value as MofValue};
 use archforge_uml::modifiers::{default_shown, default_text, default_within, set_default};
 use archforge_uml::values::{MAX_TEXT, Value, ValueError, ValueForm, form_of, make, parse, show, stored, text, text_within};
@@ -191,7 +191,7 @@ fn nothing_typed_but_spaces_is_no_value_in_any_form() {
 }
 
 /// An Integer reads a whole number with an optional sign, written back without the plus or leading
-/// zeros; a fraction, an exponent, a word or a number past 64 bits is refused.
+/// zeros; a fraction, an exponent or a word is refused.
 #[test]
 fn an_integer_reads_a_signed_whole_number() {
     let mut shop = Shop::new();
@@ -201,8 +201,32 @@ fn an_integer_reads_a_signed_whole_number() {
     assert_eq!(read(&mut shop, p, "+5"), reads(Value::Integer(5), "5", "5"));
     assert_eq!(read(&mut shop, p, "007"), reads(Value::Integer(7), "7", "7"));
     let said = |v: &str| format!("the default value {v:?} does not read: an Integer's default is a whole number, such as 42 or -7");
-    for bad in ["4.2", "1e3", "forty", "+", "9223372036854775808"] {
+    for bad in ["4.2", "1e3", "forty", "+"] {
         assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::Integer)), "{bad}");
+    }
+}
+
+/// An Integer is kept as a signed 64-bit number (AR-944): its largest and smallest read, and a
+/// whole number one past either, or far past, is refused naming the limit it lies past, its reason
+/// typed apart from a value that does not read.
+#[test]
+fn an_integer_past_a_signed_64_bit_number_is_refused_naming_the_limit() {
+    let mut shop = Shop::new();
+    let p = shop.typed("Integer");
+    let (max, min) = ("9223372036854775807", "-9223372036854775808");
+    assert_eq!(read(&mut shop, p, max), reads(Value::Integer(i64::MAX), max, max));
+    assert_eq!(read(&mut shop, p, min), reads(Value::Integer(i64::MIN), min, min));
+    assert_eq!(read(&mut shop, p, "+9223372036854775807").value, Value::Integer(i64::MAX));
+    let above = WholeLimit::IntegerMax { max: i64::MAX };
+    let below = WholeLimit::IntegerMin { min: i64::MIN };
+    for (bad, limit, said) in [
+        ("9223372036854775808", above, "larger than the largest Integer, 9223372036854775807"),
+        ("+9223372036854775808", above, "larger than the largest Integer, 9223372036854775807"),
+        ("99999999999999999999", above, "larger than the largest Integer, 9223372036854775807"),
+        ("-9223372036854775809", below, "smaller than the smallest Integer, -9223372036854775808"),
+    ] {
+        let reason = Reason::DefaultPastLimit { value: bad.into(), limit };
+        assert_eq!(refused(&shop, p, bad), (format!("the default value {bad:?} is {said}"), reason), "{bad}");
     }
 }
 
@@ -237,7 +261,8 @@ fn a_boolean_reads_true_or_false_whatever_the_case() {
 }
 
 /// An UnlimitedNatural reads `*` or a whole number of 0 or more that a signed 64-bit column holds;
-/// a sign, a fraction or a larger number is refused.
+/// a sign or a fraction is refused as not read, and a larger number as past the largest kept,
+/// naming it (AR-944).
 #[test]
 fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
     let mut shop = Shop::new();
@@ -248,8 +273,13 @@ fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
     let most = "9223372036854775807";
     assert_eq!(read(&mut shop, p, most), reads(Value::Unlimited(Some(9_223_372_036_854_775_807)), most, most));
     let said = |v: &str| format!("the default value {v:?} does not read: an UnlimitedNatural's default is a whole number of 0 or more, or *");
-    for bad in ["-1", "+3", "**", "1.5", "9223372036854775808"] {
+    for bad in ["-1", "+3", "**", "1.5", "-9223372036854775809"] {
         assert_eq!(refused(&shop, p, bad), (said(bad), unread(bad, DefaultKind::UnlimitedNatural)), "{bad}");
+    }
+    let limit = WholeLimit::UnlimitedNaturalMax { max: i64::MAX };
+    for bad in ["9223372036854775808", "18446744073709551616"] {
+        let said = format!("the default value {bad:?} is larger than the largest UnlimitedNatural, 9223372036854775807; * stands for no limit");
+        assert_eq!(refused(&shop, p, bad), (said, Reason::DefaultPastLimit { value: bad.into(), limit }), "{bad}");
     }
 }
 

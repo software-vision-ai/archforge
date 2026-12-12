@@ -26,7 +26,7 @@ pub use cmd::{
 pub use error::{
     Accepted, AppliedTo, BindingFault, CommandError, DefaultKind, End, EngineError, GenerationRule, InUse, InvalidStoredModel, LiteralValued,
     MappingRule, MergeViolation, Named, NoProperty, NotOneOf, Parameter, Reason, ResourceLimit, SequenceRule, SizeRule, TargetRule, TypeInUse,
-    Unextended, Used, ValueMisfit, Values, WordPlace,
+    Unextended, Used, ValueMisfit, Values, WholeLimit, WordPlace,
 };
 pub use params::{ParamDoc, Params, parse_params};
 pub use session::{Batch, Dropped, GroupEnd, JournalEntry, MAX_GROUPS, Options, Outcome, Session, history_start, seed_histories};

@@ -454,6 +454,9 @@ str		{value} is not a number, which a Real's default is, such as 2.5.	{value} �
 str		{value} is neither true nor false, which a Boolean's default is.	{value} は true でも false でもありません（Boolean の既定値はそのどちらかです）。
 str		{value} is neither a whole number of 0 or more nor *, which an UnlimitedNatural's default is.	{value} は 0 以上の整数でも * でもありません（UnlimitedNatural の既定値はそのどちらかです）。
 str		{value} cannot be read as a default.	{value} は既定値として読み取れません。
+str		{value} is larger than the largest Integer, {n}.	{value} は Integer の最大値 {n} より大きい値です。
+str		{value} is smaller than the smallest Integer, {n}.	{value} は Integer の最小値 {n} より小さい値です。
+str		{value} is larger than the largest UnlimitedNatural, {n}. * stands for no limit.	{value} は UnlimitedNatural の最大値 {n} より大きい値です。* は上限なしを表します。
 str		A property without a name cannot be named here.	名前のないプロパティはここで指定できません。
 str		{name} is not a property this one can subset.	{name} はこのプロパティのサブセット元にできるプロパティではありません。
 str		{name} is not a property this one can redefine.	{name} はこのプロパティが再定義できるプロパティではありません。
