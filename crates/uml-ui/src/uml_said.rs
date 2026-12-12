@@ -418,61 +418,71 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             let set = trn("{name} has values on {n} element. Remove those first.", "{name} has values on {n} elements. Remove those first.", n);
             fmt(&set, &[("name", name)])
         }
+        Reason::ObjectsSet { .. }
+        | Reason::ObjectsClassified { .. }
+        | Reason::ObjectsMisfit(_)
+        | Reason::ObjectsRepeat { .. }
+        | Reason::ObjectsNameLiteral(_) => objects_said(reason)?,
+        other => return crate::uml_stereotypes::said(uis, other),
+    })
+}
+
+/// What objects hold that stands in the way, the objects named, one or two, or counted, then where
+/// to change them, as no command changes an object yet (AR-948); none for another reason.
+fn objects_said(reason: &Reason) -> Option<String> {
+    let (said, n) = match reason {
         Reason::ObjectsSet { name, objects, count } if objects.is_empty() => {
             let n = u64::try_from(*count).ok()?;
-            let set = trn("{n} object sets {name}. Clear those values first.", "{n} objects set {name}. Clear those values first.", n);
-            fmt(&set, &[("name", name)])
+            (fmt(&trn("{n} object sets {name}.", "{n} objects set {name}.", n), &[("name", name)]), n)
         }
         Reason::ObjectsSet { name, objects, .. } => {
             let n = u64::try_from(objects.len()).ok()?;
-            let set =
-                trn("The object {objects} sets {name}. Clear those values first.", "The objects {objects} set {name}. Clear those values first.", n);
-            fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
+            let set = trn("The object {objects} sets {name}.", "The objects {objects} set {name}.", n);
+            (fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
         }
         Reason::ObjectsClassified { name, objects, count } if objects.is_empty() => {
             let n = u64::try_from(*count).ok()?;
-            let of = trn("{name} classifies {n} object. Remove it first.", "{name} classifies {n} objects. Remove those first.", n);
-            fmt(&of, &[("name", name)])
+            (fmt(&trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n), &[("name", name)]), n)
         }
         Reason::ObjectsClassified { name, objects, .. } => {
             let n = u64::try_from(objects.len()).ok()?;
-            let of =
-                trn("{name} classifies the object {objects}. Remove it first.", "{name} classifies the objects {objects}. Remove those first.", n);
-            fmt(&of, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
+            let of = trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n);
+            (fmt(&of, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
         }
         Reason::ObjectsMisfit(m) if m.objects.is_empty() => {
             let n = u64::try_from(m.count).ok()?;
             let of = trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n);
-            fmt(&of, &[("name", &m.name), ("bounds", &m.bounds)])
+            (fmt(&of, &[("name", &m.name), ("bounds", &m.bounds)]), n)
         }
         Reason::ObjectsMisfit(m) => {
             let n = u64::try_from(m.objects.len()).ok()?;
             let of =
                 trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n);
-            fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))])
+            (fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))]), n)
         }
         Reason::ObjectsRepeat { name, objects, count } if objects.is_empty() => {
             let n = u64::try_from(*count).ok()?;
             let set = trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n);
-            fmt(&set, &[("name", name)])
+            (fmt(&set, &[("name", name)]), n)
         }
         Reason::ObjectsRepeat { name, objects, .. } => {
             let n = u64::try_from(objects.len()).ok()?;
             let set = trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n);
-            fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
+            (fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
         }
         Reason::ObjectsNameLiteral(l) if l.objects.is_empty() => {
             let n = u64::try_from(l.count).ok()?;
             let set = trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n);
-            fmt(&set, &[("property", &l.property), ("literal", &l.literal)])
+            (fmt(&set, &[("property", &l.property), ("literal", &l.literal)]), n)
         }
         Reason::ObjectsNameLiteral(l) => {
             let n = u64::try_from(l.objects.len()).ok()?;
             let set = trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n);
-            fmt(&set, &[("property", &l.property), ("literal", &l.literal), ("objects", &crate::uml_sets::and_list(&l.objects))])
+            (fmt(&set, &[("property", &l.property), ("literal", &l.literal), ("objects", &crate::uml_sets::and_list(&l.objects))]), n)
         }
-        other => return crate::uml_stereotypes::said(uis, other),
-    })
+        _ => return None,
+    };
+    Some(format!("{said} {}", trn("Change it in the file first.", "Change them in the file first.", n)))
 }
 
 /// A relationship's rule broken, in the words the canvas says it with; none for a reason or a kind

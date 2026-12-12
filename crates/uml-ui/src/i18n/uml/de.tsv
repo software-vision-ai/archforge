@@ -259,16 +259,17 @@ str		Give the metaclasses as a list of names.	Die Metaklassen als Liste von Name
 str		This stereotype is in no profile.	Dieser Stereotyp liegt in keinem Profil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} ist das Erweiterungsende eines Stereotyps. Stattdessen die Metaklasse aus dem entfernen, was der Stereotyp erweitert.
 plural		{name} has values on {n} element. Remove those first.	{name} hat Werte an {n} Element. Diese zuerst entfernen.|{name} hat Werte an {n} Elementen. Diese zuerst entfernen.
-plural		{n} object sets {name}. Clear those values first.	{name} ist in {n} Objekt gesetzt. Diese Werte zuerst entfernen.|{name} ist in {n} Objekten gesetzt. Diese Werte zuerst entfernen.
-plural		The object {objects} sets {name}. Clear those values first.	{name} ist im Objekt {objects} gesetzt. Diese Werte zuerst entfernen.|{name} ist in den Objekten {objects} gesetzt. Diese Werte zuerst entfernen.
-plural		{name} classifies {n} object. Remove it first.	{name} klassifiziert {n} Objekt. Dieses zuerst entfernen.|{name} klassifiziert {n} Objekte. Diese zuerst entfernen.
-plural		{name} classifies the object {objects}. Remove it first.	{name} klassifiziert das Objekt {objects}. Dieses zuerst entfernen.|{name} klassifiziert die Objekte {objects}. Diese zuerst entfernen.
+plural		{n} object sets {name}.	{name} ist in {n} Objekt gesetzt.|{name} ist in {n} Objekten gesetzt.
+plural		The object {objects} sets {name}.	{name} ist im Objekt {objects} gesetzt.|{name} ist in den Objekten {objects} gesetzt.
+plural		{name} classifies {n} object.	{name} klassifiziert {n} Objekt.|{name} klassifiziert {n} Objekte.
+plural		{name} classifies the object {objects}.	{name} klassifiziert das Objekt {objects}.|{name} klassifiziert die Objekte {objects}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Die Werte in {n} Objekt passen nicht zu {name} [{bounds}].|Die Werte in {n} Objekten passen nicht zu {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Die Werte im Objekt {objects} passen nicht zu {name} [{bounds}].|Die Werte in den Objekten {objects} passen nicht zu {name} [{bounds}].
 plural		{n} object sets {name} to one value twice.	{n} Objekt setzt {name} zweimal auf denselben Wert.|{n} Objekte setzen {name} zweimal auf denselben Wert.
 plural		The object {objects} sets {name} to one value twice.	Das Objekt {objects} setzt {name} zweimal auf denselben Wert.|Die Objekte {objects} setzen {name} zweimal auf denselben Wert.
 plural		{n} object sets {property} to {literal}.	{n} Objekt setzt {property} auf {literal}.|{n} Objekte setzen {property} auf {literal}.
 plural		The object {objects} sets {property} to {literal}.	Das Objekt {objects} setzt {property} auf {literal}.|Die Objekte {objects} setzen {property} auf {literal}.
+plural		Change it in the file first.	Ändern Sie es zuerst in der Datei.|Ändern Sie sie zuerst in der Datei.
 plural		Values on {n} element don't fit {name} [{bounds}].	Die Werte an {n} Element passen nicht zu {name} [{bounds}].|Die Werte an {n} Elementen passen nicht zu {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} Element setzt {name} zweimal auf denselben Wert.|{n} Elemente setzen {name} zweimal auf denselben Wert.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Das Literal {literal} ist der Wert von {property} in «{stereotype}» auf {element}. Setzen Sie dort zuerst einen anderen Wert.

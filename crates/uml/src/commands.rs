@@ -947,9 +947,9 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
 /// uses as an argument is refused, naming the binding (AR-131,
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
-/// property an object's slot holds a value of, stay, refused naming the objects, while an object's
-/// empty slot goes before its property, in the same step (AR-948,
-/// [`crate::objects::removal_refusal`], [`crate::objects::empty_slots`]). An element UML does not
+/// property an object's slot holds a value of, stay, refused naming the objects once every element
+/// named passes its own checks, while an object's empty slot goes before its property, in the same
+/// step (AR-948, [`crate::objects::removal_refusal`], [`crate::objects::empty_slots`]). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
@@ -999,15 +999,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let with = going_with(store, &classes);
     let named: Vec<Obj> = incident.iter().chain(&with).chain(objs).copied().collect();
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
-    // Everything the removal takes along, whose bindings go with it (AR-578), as do the objects it
-    // holds (AR-948): each element with what it holds, and the relationships that go with the
-    // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
-    // package goes alone, as it hands what it holds and its diagrams up.
-    let roots = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied());
-    let taken = std::cell::OnceCell::new();
-    let doomed_now = || -> &std::collections::BTreeSet<Obj> {
-        taken.get_or_init(|| roots.clone().flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default()).collect())
-    };
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         // A template parameter's classifier is its parameter's: the parameter is what goes (AR-130).
         if let Some(why) = crate::templates::parameter_element_problem(store, *o) {
@@ -1037,11 +1028,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         if let Some(why) = crate::members::removal_problem(store, *o) {
             return Err(refuse("ids", why));
         }
-        if !nested(*o)
-            && let Some(refused) = crate::objects::removal_refusal(store, *o, doomed_now())
-        {
-            return Err(refused);
-        }
         // Only a classifier's template parameter is removed (AR-130).
         if class == crate::CLASSIFIER_TEMPLATE_PARAMETER && !crate::templates::is_parameter(store, *o) {
             return Err(not_removable(store, *o));
@@ -1059,7 +1045,13 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
-    if let Some(refused) = with.iter().find_map(|r| crate::objects::removal_refusal(store, *r, doomed_now())) {
+    // Everything the removal takes along, whose bindings go with it (AR-578), as do the objects it
+    // holds (AR-948): each element with what it holds, and the relationships that go with the
+    // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
+    // package goes alone, as it hands what it holds and its diagrams up.
+    let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied()).collect();
+    let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
+    if let Some(refused) = roots.iter().find_map(|r| crate::objects::removal_refusal(store, *r, &doomed)) {
         return Err(refused);
     }
     // A surviving template parameter's default, or a binding's argument, that would no longer
@@ -1076,8 +1068,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // Each goes as a root does, its diagrams among what the bindings are checked against. A diagram
     // that goes stays while the binding of an element that stays names it, and so does what it is
     // of.
-    doomed_now();
-    let mut doomed = taken.into_inner().unwrap_or_default();
     doomed.extend(incident.iter().flat_map(|d| archforge_diagram::within(store, *d).unwrap_or_default()));
     let plan: std::collections::BTreeSet<Obj> = doomed.iter().copied().chain(objs.iter().copied().filter(|o| nested(*o))).collect();
     if let Some(refused) = archforge_diagram::defaults::views_removal_problem(store, doomed.iter().copied(), "ids", |b| plan.contains(&b)) {

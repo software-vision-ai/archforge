@@ -258,16 +258,17 @@ str		Give the metaclasses as a list of names.	Give the metaclasses as a list of 
 str		This stereotype is in no profile.	This stereotype is in no profile.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.
 plural		{name} has values on {n} element. Remove those first.	{name} has values on {n} element. Remove those first.|{name} has values on {n} elements. Remove those first.
-plural		{n} object sets {name}. Clear those values first.	{n} object sets {name}. Clear those values first.|{n} objects set {name}. Clear those values first.
-plural		The object {objects} sets {name}. Clear those values first.	The object {objects} sets {name}. Clear those values first.|The objects {objects} set {name}. Clear those values first.
-plural		{name} classifies {n} object. Remove it first.	{name} classifies {n} object. Remove it first.|{name} classifies {n} objects. Remove those first.
-plural		{name} classifies the object {objects}. Remove it first.	{name} classifies the object {objects}. Remove it first.|{name} classifies the objects {objects}. Remove those first.
+plural		{n} object sets {name}.	{n} object sets {name}.|{n} objects set {name}.
+plural		The object {objects} sets {name}.	The object {objects} sets {name}.|The objects {objects} set {name}.
+plural		{name} classifies {n} object.	{name} classifies {n} object.|{name} classifies {n} objects.
+plural		{name} classifies the object {objects}.	{name} classifies the object {objects}.|{name} classifies the objects {objects}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Values on {n} object don't fit {name} [{bounds}].|Values on {n} objects don't fit {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Values on the object {objects} don't fit {name} [{bounds}].|Values on the objects {objects} don't fit {name} [{bounds}].
 plural		{n} object sets {name} to one value twice.	{n} object sets {name} to one value twice.|{n} objects set {name} to one value twice.
 plural		The object {objects} sets {name} to one value twice.	The object {objects} sets {name} to one value twice.|The objects {objects} set {name} to one value twice.
 plural		{n} object sets {property} to {literal}.	{n} object sets {property} to {literal}.|{n} objects set {property} to {literal}.
 plural		The object {objects} sets {property} to {literal}.	The object {objects} sets {property} to {literal}.|The objects {objects} set {property} to {literal}.
+plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
 plural		Values on {n} element don't fit {name} [{bounds}].	Values on {n} element don't fit {name} [{bounds}].|Values on {n} elements don't fit {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} element sets {name} to one value twice.|{n} elements set {name} to one value twice.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.

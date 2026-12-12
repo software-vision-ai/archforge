@@ -11,7 +11,8 @@
 //! literal one of its values names ([`literal_refusal`]), and such a property keeps a type its
 //! values read in and bounds they fit ([`reshape_refusal`]). An empty slot holds no value to lose,
 //! so it goes with its property ([`empty_slots`]). Each refusal names the objects in store order
-//! while at most two are told apart, by different names, and counts them otherwise.
+//! while at most two are told apart, by different names, and counts them otherwise, and says to
+//! change them in the file, as no command changes an object yet.
 
 use std::collections::BTreeSet;
 
@@ -67,8 +68,9 @@ pub fn empty_slots(store: &Store, taken: &BTreeSet<Obj>) -> Vec<Obj> {
 }
 
 /// The refusal under `key` for `objects`: `said` given them in words, `the objects bob and alice`
-/// or `3 objects`, and how many there are, and `reason` given their names, while there are at most
-/// two told apart, by different names, else none, and how many. None when there are none.
+/// or `3 objects`, and how many there are, then `; change them in the file first`, or `it` for
+/// one, as no command changes an object yet; and `reason` given their names, while there are at
+/// most two told apart, by different names, else none, and how many. None when there are none.
 fn refusal(
     store: &Store,
     key: &str,
@@ -90,16 +92,17 @@ fn refusal(
         1 => "1 object".to_string(),
         n => format!("{n} objects"),
     };
-    Some(refuse(key, said(&on, count)).because(reason(names.into(), count)))
+    let them = if count == 1 { "it" } else { "them" };
+    Some(refuse(key, format!("{}; change {them} in the file first", said(&on, count))).because(reason(names.into(), count)))
 }
 
 /// The refusal to remove `root` with what it holds, in one removal that takes along `taken`, every
 /// element it takes with what that holds, while an object depends on any of it: one it classifies
 /// that stays, as nothing in `taken` holds it, as `Person classifies the objects bob and alice;
-/// remove those first`, typed as [`Reason::ObjectsClassified`]; else one whose slot holds a value of
-/// a property `root` holds, the object outside `root`, as the store would take the property before
-/// the slot, as `age is set on the object carol; remove those values first`, typed as
-/// [`Reason::ObjectsSet`]. An empty slot refuses nothing: it goes with its property
+/// change them in the file first`, typed as [`Reason::ObjectsClassified`]; else one whose slot holds
+/// a value of a property `root` holds, the object outside `root`, as the store would take the
+/// property before the slot, as `age is set on the object carol; change it in the file first`,
+/// typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing: it goes with its property
 /// ([`empty_slots`]) (AR-948).
 pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let held = archforge_diagram::within(store, root).unwrap_or_default();
@@ -107,14 +110,14 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Optio
     let staying = |c: &Obj| (*c, classified_by(store, *c).filter(|o| !goes(*o)).collect::<BTreeSet<Obj>>());
     if let Some((c, objects)) = held.iter().map(staying).find(|(_, objects)| !objects.is_empty()) {
         let name = name_of(store, c);
-        let said = |on: &str, n: usize| format!("{name} classifies {on}; remove {} first", if n == 1 { "it" } else { "those" });
+        let said = |on: &str, _| format!("{name} classifies {on}");
         return refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsClassified { name: name.as_str().into(), objects, count });
     }
     let valued = |s: &ObjectSlot| !s.values.is_empty() && !store.contains(root, s.object);
     let setting = |p: &Obj| (*p, slots_of(store, *p).iter().filter(|s| valued(s)).map(|s| s.object).collect::<BTreeSet<Obj>>());
     let (p, objects) = held.iter().map(setting).find(|(_, objects)| !objects.is_empty())?;
     let name = name_of(store, p);
-    let said = |on: &str, _| format!("{name} is set on {on}; remove those values first");
+    let said = |on: &str, _| format!("{name} is set on {on}");
     refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count })
 }
 
@@ -122,7 +125,7 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Optio
 /// object's slot names while the object stays, as nothing in `taken` holds it, whatever classifies
 /// the object: the value would go with the literal. It names the first such literal, the property
 /// of the first slot found naming it and the objects whose slot of that property names it, as `the
-/// object alice sets status to Active; change those values first`, typed as
+/// object alice sets status to Active; change it in the file first`, typed as
 /// [`Reason::ObjectsNameLiteral`]. Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps.
 pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
@@ -139,7 +142,7 @@ pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandEr
     let (literal, property) = literals.flat_map(|l| naming(l).map(move |(p, _)| (l, p))).next()?;
     let objects = naming(literal).filter(|(p, _)| *p == property).map(|(_, o)| o).collect();
     let (literal, property) = (name_of(store, literal), name_of(store, property));
-    let said = |on: &str, n: usize| format!("{on} {} {property} to {literal}; change those values first", if n == 1 { "sets" } else { "set" });
+    let said = |on: &str, n: usize| format!("{on} {} {property} to {literal}", if n == 1 { "sets" } else { "set" });
     let reason = |objects, count| {
         Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
             literal: literal.as_str().into(),
@@ -157,8 +160,8 @@ pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandEr
 /// which the type would read otherwise, under `type`, typed as [`Reason::ObjectsSet`]; else bounds
 /// an object's values break, an empty slot's none among them, under `multiplicity`, naming those
 /// objects alone, typed as [`Reason::ObjectsMisfit`]; else uniqueness an object breaks setting one
-/// value twice, under `unique`, as `the object alice sets friends to one value twice; remove the
-/// repeats first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values keep their
+/// value twice, under `unique`, as `the object alice sets friends to one value twice; change it in
+/// the file first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values keep their
 /// type and fit.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     let slots = slots_of(store, property);
@@ -170,7 +173,7 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     if ty != typed {
         let setting = slots.iter().filter(|s| !s.values.is_empty()).map(|s| s.object).collect();
         let reason = |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count };
-        let said = |on: &str, _| format!("{name} is set on {on}; clear those values before giving it another type");
+        let said = |on: &str, _| format!("{name} is set on {on}");
         if let Some(refused) = refusal(store, "type", &setting, said, reason) {
             return Some(refused);
         }
@@ -179,13 +182,13 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();
     if !counted.is_empty() {
         let fit = crate::applications::bounds_text(bounds.0, bounds.1);
-        let said = |on: &str, _| format!("the values set on {on} do not fit {name} [{fit}]; change those values first");
+        let said = |on: &str, _| format!("the values set on {on} do not fit {name} [{fit}]");
         let reason = |objects, count| {
             Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into() }))
         };
         return refusal(store, "multiplicity", &counted, said, reason);
     }
     let repeated = misfits.into_iter().map(|(_, o)| o).collect();
-    let said = |on: &str, n: usize| format!("{on} {} {name} to one value twice; remove the repeats first", if n == 1 { "sets" } else { "set" });
+    let said = |on: &str, n: usize| format!("{on} {} {name} to one value twice", if n == 1 { "sets" } else { "set" });
     refusal(store, "unique", &repeated, said, |objects, count| Reason::ObjectsRepeat { name: name.as_str().into(), objects, count })
 }
