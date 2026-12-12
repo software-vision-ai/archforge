@@ -259,8 +259,8 @@ str		Give the metaclasses as a list of names.	请以名称列表的形式给出�
 str		This stereotype is in no profile.	此构造型不在任何配置文件中。
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} 是构造型的扩展端。请改为从该构造型扩展的内容中去掉这个元类。
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
-plural		{name} is set on {n} object. Remove those first.	{name} 在 {n} 个对象上设有值。请先移除这些值。
-plural		{name} is set on the object {objects}. Remove those first.	{name} 在对象 {objects} 上设有值。请先移除这些值。
+plural		{n} object sets {name}. Clear those values first.	{name} 在 {n} 个对象上设有值。请先移除这些值。
+plural		The object {objects} sets {name}. Clear those values first.	{name} 在对象 {objects} 上设有值。请先移除这些值。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	字面量 {literal} 是 {element} 上 «{stereotype}» 中 {property} 的值。请先在那里设置另一个值。
 str		The literal {literal} is the value of {property} in «{stereotype}» on no element. Change that value in the file first.	字面量 {literal} 是未应用于任何元素的 «{stereotype}» 中 {property} 的值。请先在文件中更改该值。

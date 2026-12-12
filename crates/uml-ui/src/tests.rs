@@ -1153,10 +1153,10 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsSet { name: "age".into(), objects, count })
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("age is set on the object alice. Remove those first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age is set on the objects bob and alice. Remove those first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("age is set on 1 object. Remove those first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("age is set on 3 objects. Remove those first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets age. Clear those values first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set age. Clear those values first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets age. Clear those values first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set age. Clear those values first."));
     set_language("de");
     assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age ist in den Objekten bob und alice gesetzt. Diese Werte zuerst entfernen."));
     assert_eq!(said(&[], 3).as_deref(), Some("age ist in 3 Objekten gesetzt. Diese Werte zuerst entfernen."));

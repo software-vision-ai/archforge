@@ -420,13 +420,13 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         }
         Reason::ObjectsSet { name, objects, count } if objects.is_empty() => {
             let n = u64::try_from(*count).ok()?;
-            let set = trn("{name} is set on {n} object. Remove those first.", "{name} is set on {n} objects. Remove those first.", n);
+            let set = trn("{n} object sets {name}. Clear those values first.", "{n} objects set {name}. Clear those values first.", n);
             fmt(&set, &[("name", name)])
         }
         Reason::ObjectsSet { name, objects, .. } => {
             let n = u64::try_from(objects.len()).ok()?;
             let set =
-                trn("{name} is set on the object {objects}. Remove those first.", "{name} is set on the objects {objects}. Remove those first.", n);
+                trn("The object {objects} sets {name}. Clear those values first.", "The objects {objects} set {name}. Clear those values first.", n);
             fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
         }
         other => return crate::uml_stereotypes::said(uis, other),
