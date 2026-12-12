@@ -419,9 +419,9 @@ fn removing_a_class_takes_an_objects_empty_slot_of_its_attribute_along() {
 }
 
 /// Removing an attribute together with the objects that set it is refused as an object is not
-/// removed yet; with the package that holds them at the project's top level, it is refused naming
-/// the objects as removing it alone is: the store would take the attribute before their slots.
-/// Never an untyped store error, and nothing changes.
+/// removed yet; with the package that holds them at the project's top level, the attribute, or its
+/// class, goes with that package, objects and all, in either order, leaving a model that opens.
+/// Never an untyped store error.
 #[test]
 fn removing_an_attribute_with_the_objects_that_set_it_is_refused_alike() {
     let (s, w) = world_without_ghost();
@@ -435,8 +435,14 @@ fn removing_an_attribute_with_the_objects_that_set_it_is_refused_alike() {
     let model = archforge_uml::commands::model(&st).unwrap();
     st.push(model, archforge_core::model::MEMBER, Value::Ref(commerce)).unwrap();
     let mut at_top = session_over(st);
-    let refused = refusal(&mut at_top, "element.remove", json!({ "ids": [w.age, w.commerce] }));
-    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { count: 3, .. })), "{}", refused.message);
+    let (commerce, alice) = (obj(at_top.doc(), &w.commerce), obj(at_top.doc(), &w.alice));
+    for ids in [[&w.age, &w.commerce], [&w.commerce, &w.age], [&w.person, &w.commerce], [&w.commerce, &w.person]] {
+        run(&mut at_top, "element.remove", json!({ "ids": ids }));
+        let st = at_top.doc();
+        assert!(!st.is_alive(commerce) && !st.is_alive(alice), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        at_top.undo().unwrap();
+    }
 }
 
 /// Removing a class that classifies objects is refused naming them, typed, or takes their slots

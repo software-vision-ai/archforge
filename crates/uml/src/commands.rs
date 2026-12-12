@@ -955,13 +955,30 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
-/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]). An element UML does not
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]). An element
+/// named with one that takes it along, as a class with the package with no parent holding it, goes
+/// with that one and is checked as part of it, never on its own (AR-948). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
 /// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
 /// and how many objects went in all, a default that went with its literal among them.
 pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
+    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
+    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
+    let within_named = |o: Obj| {
+        let mut seen = std::collections::BTreeSet::from([o]);
+        let mut at = store.container(o).ok().flatten();
+        while let Some((holder, _)) = at.filter(|(holder, _)| seen.insert(*holder)) {
+            if named.contains(&holder) && takes_along(holder) {
+                return true;
+            }
+            at = store.container(holder).ok().flatten();
+        }
+        false
+    };
+    let kept: Vec<Obj> = objs.iter().copied().filter(|o| !within_named(*o)).collect();
+    let objs = kept.as_slice();
     // Every id is checked before anything goes, so a refusal leaves the store as it was.
     // Where each nested package's diagrams go, worked out on the model as it is before anything moves.
     let mut receivers = std::collections::BTreeMap::new();
