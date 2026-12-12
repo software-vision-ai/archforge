@@ -964,27 +964,43 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
         None
     };
     // Each relationship taken along whole, by the element that holds it; then one walk from the
-    // classifiers that go, as `going_with` walks, each tagged with the element it goes with: a
-    // relationship one of them reaches under another tag crosses, and goes before what it relates.
+    // classifiers that go, as `going_with` walks, each once, under the element that holds it: a
+    // relationship a classifier held elsewhere relates crosses, and goes before what it relates.
+    // An association class that crosses goes early with what it nests, so the relationships held
+    // whole that relate those cross too, each association class spread once.
     let held: std::collections::BTreeMap<Obj, Obj> =
         with.iter().copied().filter(|r| !along.contains(r)).filter_map(|r| Some((r, holder_of(r)?))).collect();
     let mut crossing = std::collections::BTreeSet::new();
     if !held.is_empty() {
-        let tagged = |c: Obj| (c, if named.contains(&c) { Some(c) } else { holder_of(c) });
-        let mut queue: Vec<(Obj, Option<Obj>)> = classes.iter().copied().map(tagged).collect();
-        let mut seen: std::collections::BTreeSet<(Obj, Option<Obj>)> = queue.iter().copied().collect();
-        while let Some((c, tag)) = queue.pop() {
+        let related = |c: Obj| crate::relations::relationships_of(store, c).into_iter().chain(crate::templates::bindings_to(store, c));
+        let mut queue: Vec<Obj> = classes.to_vec();
+        let mut seen: std::collections::BTreeSet<Obj> = queue.iter().copied().collect();
+        while let Some(c) = queue.pop() {
+            let tag = if named.contains(&c) { Some(c) } else { holder_of(c) };
             for n in crate::nesting::nested(store, c) {
-                if seen.insert((n, tag)) {
-                    queue.push((n, tag));
+                if seen.insert(n) {
+                    queue.push(n);
                 }
             }
-            for r in crate::relations::relationships_of(store, c).into_iter().chain(crate::templates::bindings_to(store, c)) {
+            for r in related(c) {
                 if held.get(&r).is_some_and(|h| tag != Some(*h)) {
                     crossing.insert(r);
                 }
-                if store.class_of(r).ok() == Some(ASSOCIATION_CLASS) && seen.insert((r, tag)) {
-                    queue.push((r, tag));
+                if store.class_of(r).ok() == Some(ASSOCIATION_CLASS) && seen.insert(r) {
+                    queue.push(r);
+                }
+            }
+        }
+        let mut early: Vec<Obj> = crossing.iter().copied().filter(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS)).collect();
+        let mut spread = std::collections::BTreeSet::new();
+        while let Some(c) = early.pop() {
+            if !spread.insert(c) {
+                continue;
+            }
+            early.extend(crate::nesting::nested(store, c));
+            for r in related(c) {
+                if held.contains_key(&r) && crossing.insert(r) && store.class_of(r).ok() == Some(ASSOCIATION_CLASS) {
+                    early.push(r);
                 }
             }
         }

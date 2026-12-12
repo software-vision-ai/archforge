@@ -1521,3 +1521,36 @@ fn removing_two_packages_each_with_its_own_association_and_objects_takes_both() 
         s.undo().unwrap();
     }
 }
+
+/// Two top-level packages removed in one step, an association class in one joining a class of each,
+/// and a class beside it depending on it: the association class goes before either package, and so
+/// does what relates it, in either order they are named, leaving a model that opens. Annex holding
+/// Pupil, Classroom joining Pupil to Commerce's Person, and Seminar depending on Classroom.
+#[test]
+fn removing_two_packages_an_association_class_crosses_takes_what_relates_it_first() {
+    let (mut s, w) = world_without_ghost();
+    let annex = run(&mut s, "uml.package.add", json!({ "name": "Annex" }));
+    let pupil = run(&mut s, "uml.class.add", json!({ "package": annex, "name": "Pupil" }));
+    let classroom = run(&mut s, "uml.association-class.add", json!({ "from": pupil, "to": w.person, "name": "Classroom" }));
+    let seminar = run(&mut s, "uml.class.add", json!({ "package": annex, "name": "Seminar" }));
+    let depends = run(&mut s, "uml.dependency.add", json!({ "client": seminar, "supplier": classroom }));
+    let mut st = reopened(&s, 1 << 47);
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let (commerce, other, ac) = (obj(&st, &w.commerce), obj(&st, &annex), obj(&st, &classroom));
+    assert!(st.contains(other, ac) && st.contains(other, obj(&st, &depends)), "Classroom and the dependency sit in Annex");
+    for p in [commerce, other] {
+        let (parent, prop) = st.container(p).unwrap().unwrap();
+        if parent != model || prop != archforge_core::model::MEMBER {
+            st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+        }
+    }
+    let mut s = session_over(st);
+    for ids in [[&w.commerce, &annex], [&annex, &w.commerce]] {
+        run(&mut s, "element.remove", json!({ "ids": ids }));
+        let st = s.doc();
+        assert!(!st.is_alive(commerce) && !st.is_alive(other) && !st.is_alive(ac), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        s.undo().unwrap();
+    }
+}
