@@ -1488,3 +1488,36 @@ fn removing_two_packages_a_generalization_crosses_takes_both_in_either_order() {
         s.undo().unwrap();
     }
 }
+
+/// Two top-level packages removed in one step, each holding an association of its own classes and
+/// an object setting one of its ends: each takes its own whole, in either order they are named,
+/// never refused for the other's objects. Commerce with Employment, alice setting its end to carol;
+/// Annex with Robot, Pairing between robots, r1 setting its end to r2.
+#[test]
+fn removing_two_packages_each_with_its_own_association_and_objects_takes_both() {
+    let (mut s, w, _) = world_with_links(true);
+    let annex = run(&mut s, "uml.package.add", json!({ "name": "Annex" }));
+    let robot = run(&mut s, "uml.class.add", json!({ "package": annex, "name": "Robot" }));
+    let pairing = s.execute("uml.association.add", &json!({ "from": robot, "to": robot, "name": "Pairing" })).unwrap().value;
+    let mut st = reopened(&s, 1 << 47);
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let (commerce, other) = (obj(&st, &w.commerce), obj(&st, &annex));
+    for p in [commerce, other] {
+        let (parent, prop) = st.container(p).unwrap().unwrap();
+        st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    }
+    let robot = obj(&st, &robot);
+    let (r1, r2) = (object(&mut st, other, "r1", robot), object(&mut st, other, "r2", robot));
+    let end = obj(&st, pairing["ends"][1].as_str().unwrap());
+    assert!(st.contains(other, end), "Pairing's end sits in Annex");
+    set_slot(&mut st, r1, end, &[Given::Instance(r2)]);
+    let mut s = session_over(st);
+    for ids in [[&w.commerce, &annex], [&annex, &w.commerce]] {
+        run(&mut s, "element.remove", json!({ "ids": ids }));
+        let st = s.doc();
+        assert!(!st.is_alive(commerce) && !st.is_alive(other) && !st.is_alive(r1), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        s.undo().unwrap();
+    }
+}

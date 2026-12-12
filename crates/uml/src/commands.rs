@@ -944,7 +944,8 @@ fn outermost(store: &Store, objs: &[Obj]) -> Vec<Obj> {
 /// The relationships of `with` that no element of `objs` takes along whole ([`outermost`]): one an
 /// element of `objs` holds goes with it, never before it, so an object it holds never names an end
 /// that has gone, unless it relates a classifier of `classes` that element does not hold, which goes
-/// in the same removal, perhaps first: that one goes before what it relates, as any does. The
+/// in the same removal, perhaps first: that one goes before what it relates, as any does. Each
+/// element is asked only of the relationships it holds itself. The
 /// removal takes apart, before what they relate, only those no package with no parent named takes
 /// along whole.
 fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Obj> {
@@ -953,7 +954,7 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
     let mut crossing = std::collections::BTreeSet::new();
     for holder in objs.iter().copied().filter(|h| with.iter().any(|r| !along.contains(r) && store.contains(*h, *r))) {
         let outside: Vec<Obj> = classes.iter().copied().filter(|c| *c != holder && !store.contains(holder, *c)).collect();
-        crossing.extend(going_with(store, &outside));
+        crossing.extend(going_with(store, &outside).into_iter().filter(|r| store.contains(holder, *r)));
     }
     with.into_iter().filter(|r| along.contains(r) || crossing.contains(r)).collect()
 }
