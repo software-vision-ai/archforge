@@ -274,10 +274,10 @@ plural		{n} object sets {name} to one value twice.	{n} objet donne deux fois la 
 plural		{n} literal sets {name} to one value twice.	{n} littéral donne deux fois la même valeur à {name}.|{n} littéraux donnent deux fois la même valeur à {name}.
 plural		The object {objects} sets {name} to one value twice.	L’objet {objects} donne deux fois la même valeur à {name}.|Les objets {objects} donnent deux fois la même valeur à {name}.
 plural		The literal {literals} sets {name} to one value twice.	Le littéral {literals} donne deux fois la même valeur à {name}.|Les littéraux {literals} donnent deux fois la même valeur à {name}.
-plural		{n} object sets {property} to {literal}.	{n} objet donne la valeur {literal} à {property}.|{n} objets donnent la valeur {literal} à {property}.
-plural		{n} literal sets {property} to {literal}.	{n} littéral donne la valeur {literal} à {property}.|{n} littéraux donnent la valeur {literal} à {property}.
-plural		The object {objects} sets {property} to {literal}.	L’objet {objects} donne la valeur {literal} à {property}.|Les objets {objects} donnent la valeur {literal} à {property}.
-plural		The literal {literals} sets {property} to {literal}.	Le littéral {literals} donne la valeur {literal} à {property}.|Les littéraux {literals} donnent la valeur {literal} à {property}.
+plural		{n} object sets {property} to {named}.	{n} objet donne la valeur {named} à {property}.|{n} objets donnent la valeur {named} à {property}.
+plural		{n} literal sets {property} to {named}.	{n} littéral donne la valeur {named} à {property}.|{n} littéraux donnent la valeur {named} à {property}.
+plural		The object {objects} sets {property} to {named}.	L’objet {objects} donne la valeur {named} à {property}.|Les objets {objects} donnent la valeur {named} à {property}.
+plural		The literal {literals} sets {property} to {named}.	Le littéral {literals} donne la valeur {named} à {property}.|Les littéraux {literals} donnent la valeur {named} à {property}.
 plural		Change it in the file first.	Modifiez-le d’abord dans le fichier.|Modifiez-les d’abord dans le fichier.
 plural		Values on {n} element don't fit {name} [{bounds}].	Les valeurs sur {n} élément ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} éléments ne conviennent pas à {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} élément donne deux fois la même valeur à {name}.|{n} éléments donnent deux fois la même valeur à {name}.

@@ -273,10 +273,10 @@ plural		{n} object sets {name} to one value twice.	{n} object sets {name} to one
 plural		{n} literal sets {name} to one value twice.	{n} literal sets {name} to one value twice.|{n} literals set {name} to one value twice.
 plural		The object {objects} sets {name} to one value twice.	The object {objects} sets {name} to one value twice.|The objects {objects} set {name} to one value twice.
 plural		The literal {literals} sets {name} to one value twice.	The literal {literals} sets {name} to one value twice.|The literals {literals} set {name} to one value twice.
-plural		{n} object sets {property} to {literal}.	{n} object sets {property} to {literal}.|{n} objects set {property} to {literal}.
-plural		{n} literal sets {property} to {literal}.	{n} literal sets {property} to {literal}.|{n} literals set {property} to {literal}.
-plural		The object {objects} sets {property} to {literal}.	The object {objects} sets {property} to {literal}.|The objects {objects} set {property} to {literal}.
-plural		The literal {literals} sets {property} to {literal}.	The literal {literals} sets {property} to {literal}.|The literals {literals} set {property} to {literal}.
+plural		{n} object sets {property} to {named}.	{n} object sets {property} to {named}.|{n} objects set {property} to {named}.
+plural		{n} literal sets {property} to {named}.	{n} literal sets {property} to {named}.|{n} literals set {property} to {named}.
+plural		The object {objects} sets {property} to {named}.	The object {objects} sets {property} to {named}.|The objects {objects} set {property} to {named}.
+plural		The literal {literals} sets {property} to {named}.	The literal {literals} sets {property} to {named}.|The literals {literals} set {property} to {named}.
 plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
 plural		Values on {n} element don't fit {name} [{bounds}].	Values on {n} element don't fit {name} [{bounds}].|Values on {n} elements don't fit {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} element sets {name} to one value twice.|{n} elements set {name} to one value twice.

@@ -1379,8 +1379,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
         Accepted, BindingFault, DefaultKind, End, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf, ObjectsMisfit,
-        ObjectsNameLiteral, Parameter, Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values,
-        WordPlace,
+        ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
@@ -1553,29 +1552,29 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new([]), count: 3, kind: Instance::Object },
         Reason::ObjectsRepeat { name: "codes".into(), objects: Box::new(["Active".into()]), count: 1, kind: Instance::Literal },
         Reason::ObjectsRepeat { name: "codes".into(), objects: Box::new([]), count: 3, kind: Instance::Literal },
-        Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
-            literal: "Active".into(),
+        Reason::ObjectsName(Box::new(ObjectsName {
+            named: "Active".into(),
             property: "status".into(),
             objects: Box::new(["alice".into()]),
             count: 1,
             kind: Instance::Object,
         })),
-        Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
-            literal: "Active".into(),
+        Reason::ObjectsName(Box::new(ObjectsName {
+            named: "Active".into(),
             property: "status".into(),
             objects: Box::new([]),
             count: 3,
             kind: Instance::Object,
         })),
-        Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
-            literal: "Retired".into(),
+        Reason::ObjectsName(Box::new(ObjectsName {
+            named: "Retired".into(),
             property: "next".into(),
             objects: Box::new(["Active".into()]),
             count: 1,
             kind: Instance::Literal,
         })),
-        Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
-            literal: "Retired".into(),
+        Reason::ObjectsName(Box::new(ObjectsName {
+            named: "Retired".into(),
             property: "next".into(),
             objects: Box::new([]),
             count: 3,

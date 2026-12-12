@@ -274,10 +274,10 @@ plural		{n} object sets {name} to one value twice.	{n} objeto define {name} duas
 plural		{n} literal sets {name} to one value twice.	{n} literal define {name} duas vezes com o mesmo valor.|{n} literais definem {name} duas vezes com o mesmo valor.
 plural		The object {objects} sets {name} to one value twice.	O objeto {objects} define {name} duas vezes com o mesmo valor.|Os objetos {objects} definem {name} duas vezes com o mesmo valor.
 plural		The literal {literals} sets {name} to one value twice.	O literal {literals} define {name} duas vezes com o mesmo valor.|Os literais {literals} definem {name} duas vezes com o mesmo valor.
-plural		{n} object sets {property} to {literal}.	{n} objeto define {property} como {literal}.|{n} objetos definem {property} como {literal}.
-plural		{n} literal sets {property} to {literal}.	{n} literal define {property} como {literal}.|{n} literais definem {property} como {literal}.
-plural		The object {objects} sets {property} to {literal}.	O objeto {objects} define {property} como {literal}.|Os objetos {objects} definem {property} como {literal}.
-plural		The literal {literals} sets {property} to {literal}.	O literal {literals} define {property} como {literal}.|Os literais {literals} definem {property} como {literal}.
+plural		{n} object sets {property} to {named}.	{n} objeto define {property} como {named}.|{n} objetos definem {property} como {named}.
+plural		{n} literal sets {property} to {named}.	{n} literal define {property} como {named}.|{n} literais definem {property} como {named}.
+plural		The object {objects} sets {property} to {named}.	O objeto {objects} define {property} como {named}.|Os objetos {objects} definem {property} como {named}.
+plural		The literal {literals} sets {property} to {named}.	O literal {literals} define {property} como {named}.|Os literais {literals} definem {property} como {named}.
 plural		Change it in the file first.	Altere-o primeiro no ficheiro.|Altere-os primeiro no ficheiro.
 plural		Values on {n} element don't fit {name} [{bounds}].	Os valores em {n} elemento não cabem em {name} [{bounds}].|Os valores em {n} elementos não cabem em {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento define {name} duas vezes com o mesmo valor.|{n} elementos definem {name} duas vezes com o mesmo valor.

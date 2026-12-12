@@ -1125,7 +1125,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     if let Some(refused) = crate::applications::literal_refusal(store, "ids", |o| goes_by(store, objs, &going, o)) {
         return Err(refused);
     }
-    if let Some(refused) = crate::objects::literal_refusal(store, &doomed) {
+    if let Some(refused) = crate::objects::named_refusal(store, &doomed) {
         return Err(refused);
     }
     // The dependencies and imports at a package that goes are named first among what goes, so they

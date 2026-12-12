@@ -274,10 +274,10 @@ plural		{n} object sets {name} to one value twice.	{n} 个对象为 {name} 设�
 plural		{n} literal sets {name} to one value twice.	{n} 个字面量为 {name} 设置了两次同一个值。
 plural		The object {objects} sets {name} to one value twice.	对象 {objects} 为 {name} 设置了两次同一个值。
 plural		The literal {literals} sets {name} to one value twice.	字面量 {literals} 为 {name} 设置了两次同一个值。
-plural		{n} object sets {property} to {literal}.	{n} 个对象将 {property} 设为 {literal}。
-plural		{n} literal sets {property} to {literal}.	{n} 个字面量将 {property} 设为 {literal}。
-plural		The object {objects} sets {property} to {literal}.	对象 {objects} 将 {property} 设为 {literal}。
-plural		The literal {literals} sets {property} to {literal}.	字面量 {literals} 将 {property} 设为 {literal}。
+plural		{n} object sets {property} to {named}.	{n} 个对象将 {property} 设为 {named}。
+plural		{n} literal sets {property} to {named}.	{n} 个字面量将 {property} 设为 {named}。
+plural		The object {objects} sets {property} to {named}.	对象 {objects} 将 {property} 设为 {named}。
+plural		The literal {literals} sets {property} to {named}.	字面量 {literals} 将 {property} 设为 {named}。
 plural		Change it in the file first.	请先在文件中更改。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 plural		{n} element sets {name} to one value twice.	{n} 个元素为 {name} 设置了两次同一个值。

@@ -25,7 +25,7 @@ pub use cmd::{
 };
 pub use error::{
     Accepted, AppliedTo, BindingFault, CommandError, DefaultKind, End, EngineError, GenerationRule, InUse, Instance, InvalidStoredModel,
-    LiteralValued, MappingRule, MergeViolation, Named, NoProperty, NotOneOf, ObjectsMisfit, ObjectsNameLiteral, Parameter, Reason, ResourceLimit,
+    LiteralValued, MappingRule, MergeViolation, Named, NoProperty, NotOneOf, ObjectsMisfit, ObjectsName, Parameter, Reason, ResourceLimit,
     SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WholeLimit, WordPlace,
 };
 pub use params::{ParamDoc, Params, parse_params};

@@ -243,8 +243,9 @@ pub enum Reason {
     /// it to one value twice, so it stays as it is: `objects` names them while there are at most
     /// two told apart, else none, as they are counted (AR-948).
     ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
-    /// A literal that values objects, or literals, set of a property name, so it stays (AR-948).
-    ObjectsNameLiteral(Box<ObjectsNameLiteral>),
+    /// A literal or an object that values objects, or literals, set of a property name, so it
+    /// stays (AR-948).
+    ObjectsName(Box<ObjectsName>),
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.
@@ -926,17 +927,17 @@ pub struct ObjectsMisfit {
     pub kind: Instance,
 }
 
-/// What a [`Reason::ObjectsNameLiteral`] names; boxed in the reason, so the error stays small.
+/// What a [`Reason::ObjectsName`] names; boxed in the reason, so the error stays small.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObjectsNameLiteral {
-    /// The literal's name.
-    pub literal: Box<str>,
-    /// The property whose values on them name the literal.
+pub struct ObjectsName {
+    /// The name of the literal or the object their values name.
+    pub named: Box<str>,
+    /// The property whose values on them name it.
     pub property: Box<str>,
     /// The objects, or literals as `kind` says, while there are at most two told apart, else none,
     /// as they are counted.
     pub objects: Box<[String]>,
-    /// How many of them set the property to the literal.
+    /// How many of them set the property to it.
     pub count: usize,
     /// Whether they are objects or literals.
     pub kind: Instance,

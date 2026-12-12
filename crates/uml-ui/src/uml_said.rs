@@ -423,7 +423,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         | Reason::ObjectsClassified { .. }
         | Reason::ObjectsMisfit(_)
         | Reason::ObjectsRepeat { .. }
-        | Reason::ObjectsNameLiteral(_) => objects_said(reason)?,
+        | Reason::ObjectsName(_) => objects_said(reason)?,
         other => return crate::uml_stereotypes::said(uis, other),
     })
 }
@@ -439,7 +439,7 @@ fn objects_said(reason: &Reason) -> Option<String> {
         }
         Reason::ObjectsClassified { name, objects, count } => (objects, *count, Object, vec![("name", name)]),
         Reason::ObjectsMisfit(m) => (&m.objects, m.count, m.kind, vec![("name", &m.name), ("bounds", &m.bounds)]),
-        Reason::ObjectsNameLiteral(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("literal", &l.literal)]),
+        Reason::ObjectsName(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("named", &l.named)]),
         _ => return None,
     };
     let named = !objects.is_empty();
@@ -475,17 +475,13 @@ fn objects_said(reason: &Reason) -> Option<String> {
         (Reason::ObjectsRepeat { .. }, Literal, true) => {
             trn("The literal {literals} sets {name} to one value twice.", "The literals {literals} set {name} to one value twice.", n)
         }
-        (Reason::ObjectsNameLiteral(_), Object, false) => {
-            trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n)
+        (Reason::ObjectsName(_), Object, false) => trn("{n} object sets {property} to {named}.", "{n} objects set {property} to {named}.", n),
+        (Reason::ObjectsName(_), Object, true) => {
+            trn("The object {objects} sets {property} to {named}.", "The objects {objects} set {property} to {named}.", n)
         }
-        (Reason::ObjectsNameLiteral(_), Object, true) => {
-            trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n)
-        }
-        (Reason::ObjectsNameLiteral(_), Literal, false) => {
-            trn("{n} literal sets {property} to {literal}.", "{n} literals set {property} to {literal}.", n)
-        }
-        (Reason::ObjectsNameLiteral(_), Literal, true) => {
-            trn("The literal {literals} sets {property} to {literal}.", "The literals {literals} set {property} to {literal}.", n)
+        (Reason::ObjectsName(_), Literal, false) => trn("{n} literal sets {property} to {named}.", "{n} literals set {property} to {named}.", n),
+        (Reason::ObjectsName(_), Literal, true) => {
+            trn("The literal {literals} sets {property} to {named}.", "The literals {literals} set {property} to {named}.", n)
         }
         _ => return None,
     };

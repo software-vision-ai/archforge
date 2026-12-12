@@ -274,10 +274,10 @@ plural		{n} object sets {name} to one value twice.	{n} 個のオブジェクト�
 plural		{n} literal sets {name} to one value twice.	{n} 個のリテラルが {name} に同じ値を 2 回設定しています。
 plural		The object {objects} sets {name} to one value twice.	オブジェクト {objects} が {name} に同じ値を 2 回設定しています。
 plural		The literal {literals} sets {name} to one value twice.	リテラル {literals} が {name} に同じ値を 2 回設定しています。
-plural		{n} object sets {property} to {literal}.	{n} 個のオブジェクトが {property} を {literal} に設定しています。
-plural		{n} literal sets {property} to {literal}.	{n} 個のリテラルが {property} を {literal} に設定しています。
-plural		The object {objects} sets {property} to {literal}.	オブジェクト {objects} が {property} を {literal} に設定しています。
-plural		The literal {literals} sets {property} to {literal}.	リテラル {literals} が {property} を {literal} に設定しています。
+plural		{n} object sets {property} to {named}.	{n} 個のオブジェクトが {property} を {named} に設定しています。
+plural		{n} literal sets {property} to {named}.	{n} 個のリテラルが {property} を {named} に設定しています。
+plural		The object {objects} sets {property} to {named}.	オブジェクト {objects} が {property} を {named} に設定しています。
+plural		The literal {literals} sets {property} to {named}.	リテラル {literals} が {property} を {named} に設定しています。
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 個の要素の値が {name} [{bounds}] に合いません。
 plural		{n} element sets {name} to one value twice.	{n} 個の要素が {name} に同じ値を 2 回設定しています。

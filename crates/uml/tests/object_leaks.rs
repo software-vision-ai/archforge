@@ -18,7 +18,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, Instance, LiteralValued, ObjectsMisfit, ObjectsNameLiteral, Options, Reason, Session};
+use archforge_engine::{EngineError, Instance, LiteralValued, ObjectsMisfit, ObjectsName, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
@@ -932,8 +932,8 @@ fn removing_a_literal_a_literals_slot_names_is_refused_naming_it_as_a_literal() 
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
     assert_eq!(refused.message, "the literal Active sets next to Retired; change it in the file first");
     let objects = Box::new(["Active".into()]);
-    let named = ObjectsNameLiteral { literal: "Retired".into(), property: "next".into(), objects, count: 1, kind: Instance::Literal };
-    assert_eq!(refused.reason, Some(Reason::ObjectsNameLiteral(Box::new(named))));
+    let named = ObjectsName { named: "Retired".into(), property: "next".into(), objects, count: 1, kind: Instance::Literal };
+    assert_eq!(refused.reason, Some(Reason::ObjectsName(Box::new(named))));
 }
 
 /// A literal whose slot names another goes with it when both are removed in one step, whichever is
@@ -1112,13 +1112,7 @@ fn removing_a_literal_an_objects_slot_names_is_refused() {
 /// The reason a removal is refused for `objects` whose values of `property` name `literal`.
 fn naming(literal: &str, property: &str, objects: &[&str], count: usize) -> Reason {
     let objects = objects.iter().map(|o| o.to_string()).collect();
-    Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
-        literal: literal.into(),
-        property: property.into(),
-        objects,
-        count,
-        kind: Instance::Object,
-    }))
+    Reason::ObjectsName(Box::new(ObjectsName { named: literal.into(), property: property.into(), objects, count, kind: Instance::Object }))
 }
 
 /// A literal a value in an object's slot names stays while the object does, whatever classifies
@@ -1299,4 +1293,62 @@ fn removing_a_package_with_many_classes_and_their_objects_takes_them_all() {
     let st = reopened(&session_over(st), 1 << 40);
     assert_eq!(st.first_problem(), None);
     assert_eq!(st.alive().count(), 1, "the model alone stays");
+}
+
+/// An object a removal takes along stays while an object that stays names it in a value: the
+/// value would go with it. dave in a top-level Archive, carol in Commerce setting friend to dave:
+/// removing Archive is refused naming carol, typed, never an untyped store error, and nothing
+/// changes.
+#[test]
+fn removing_an_object_another_names_is_refused_naming_who_names_it() {
+    let (mut s, w) = world_without_ghost();
+    let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive" }));
+    let mut st = reopened(&s, 1 << 47);
+    let pkg = obj(&st, &archive);
+    let (parent, prop) = st.container(pkg).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(pkg)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(pkg)).unwrap();
+    let person = obj(&st, &w.person);
+    let dave = object(&mut st, pkg, "dave", person);
+    let alice = obj(&st, &w.alice);
+    let friend = st
+        .list(alice, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(|s| st.get(s.as_ref()?, slot::DEFINING_FEATURE).ok()?.as_ref())
+        .find(|a| st.get(*a, named_element::NAME).unwrap().as_str() == Some("friend"))
+        .unwrap();
+    let carol = obj(&st, &w.carol);
+    set_slot(&mut st, carol, friend, &[Given::Instance(dave)]);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [archive] }));
+    assert_eq!(refused.message, "the object carol sets friend to dave; change it in the file first");
+    let named =
+        ObjectsName { named: "dave".into(), property: "friend".into(), objects: Box::new(["carol".into()]), count: 1, kind: Instance::Object };
+    assert_eq!(refused.reason, Some(Reason::ObjectsName(Box::new(named))));
+}
+
+/// A slot no instance holds, as a hand-edited file may keep one, is no object's: it goes with its
+/// property, values and all, leaving a model that opens, never an untyped store error about the
+/// feature it needs.
+#[test]
+fn removing_an_attribute_takes_a_slot_no_instance_holds_along() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 47);
+    let (alice, nicknames) = (obj(&st, &w.alice), obj(&st, &w.nicknames));
+    let detached = st
+        .list(alice, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_ref)
+        .find(|s| st.get(*s, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(nicknames))
+        .unwrap();
+    st.remove_value(alice, instance_specification::SLOT, &Value::Ref(detached)).unwrap();
+    assert!(st.is_alive(detached) && st.container(detached).unwrap().is_none(), "the slot stays, held by nothing");
+    let mut s = session_over(st);
+    run(&mut s, "element.remove", json!({ "ids": [w.nicknames] }));
+    let st = s.doc();
+    assert!(!st.is_alive(nicknames) && !st.is_alive(detached));
+    assert_eq!(st.first_problem(), None);
 }

@@ -274,10 +274,10 @@ plural		{n} object sets {name} to one value twice.	{n} objeto asigna a {name} un
 plural		{n} literal sets {name} to one value twice.	{n} literal asigna a {name} un mismo valor dos veces.|{n} literales asignan a {name} un mismo valor dos veces.
 plural		The object {objects} sets {name} to one value twice.	El objeto {objects} asigna a {name} un mismo valor dos veces.|Los objetos {objects} asignan a {name} un mismo valor dos veces.
 plural		The literal {literals} sets {name} to one value twice.	El literal {literals} asigna a {name} un mismo valor dos veces.|Los literales {literals} asignan a {name} un mismo valor dos veces.
-plural		{n} object sets {property} to {literal}.	{n} objeto asigna {literal} a {property}.|{n} objetos asignan {literal} a {property}.
-plural		{n} literal sets {property} to {literal}.	{n} literal asigna {literal} a {property}.|{n} literales asignan {literal} a {property}.
-plural		The object {objects} sets {property} to {literal}.	El objeto {objects} asigna {literal} a {property}.|Los objetos {objects} asignan {literal} a {property}.
-plural		The literal {literals} sets {property} to {literal}.	El literal {literals} asigna {literal} a {property}.|Los literales {literals} asignan {literal} a {property}.
+plural		{n} object sets {property} to {named}.	{n} objeto asigna {named} a {property}.|{n} objetos asignan {named} a {property}.
+plural		{n} literal sets {property} to {named}.	{n} literal asigna {named} a {property}.|{n} literales asignan {named} a {property}.
+plural		The object {objects} sets {property} to {named}.	El objeto {objects} asigna {named} a {property}.|Los objetos {objects} asignan {named} a {property}.
+plural		The literal {literals} sets {property} to {named}.	El literal {literals} asigna {named} a {property}.|Los literales {literals} asignan {named} a {property}.
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento asigna a {name} un mismo valor dos veces.|{n} elementos asignan a {name} un mismo valor dos veces.

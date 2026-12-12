@@ -1259,12 +1259,12 @@ fn values_repeated_under_unique_are_said_in_the_chosen_language() {
 /// then where to change them (AR-948).
 #[test]
 fn a_literal_objects_set_is_said_in_the_chosen_language() {
-    use archforge_engine::{Instance, ObjectsNameLiteral, Reason};
+    use archforge_engine::{Instance, ObjectsName, Reason};
     let _tc = context();
     let said = |objects: &[&str], count: usize| {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
-        let named = ObjectsNameLiteral { literal: "Active".into(), property: "status".into(), objects, count, kind: Instance::Object };
-        archforge_shell_api::panels::said(UIS, &Reason::ObjectsNameLiteral(Box::new(named)))
+        let named = ObjectsName { named: "Active".into(), property: "status".into(), objects, count, kind: Instance::Object };
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsName(Box::new(named)))
     };
     assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets status to Active. Change it in the file first."));
     assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set status to Active. Change them in the file first."));
@@ -1286,7 +1286,7 @@ fn a_literal_objects_set_is_said_in_the_chosen_language() {
 /// where to change them (AR-948).
 #[test]
 fn what_literals_set_is_said_as_the_literals_in_the_chosen_language() {
-    use archforge_engine::{Instance, ObjectsMisfit, ObjectsNameLiteral, Reason};
+    use archforge_engine::{Instance, ObjectsMisfit, ObjectsName, Reason};
     let _tc = context();
     let names = |literals: &[&str]| -> Box<[String]> { literals.iter().map(|l| l.to_string()).collect() };
     let set = |literals: &[&str], count: usize| Reason::ObjectsSet { name: "code".into(), objects: names(literals), count, kind: Instance::Literal };
@@ -1297,9 +1297,8 @@ fn what_literals_set_is_said_as_the_literals_in_the_chosen_language() {
     let repeat =
         |literals: &[&str], count: usize| Reason::ObjectsRepeat { name: "codes".into(), objects: names(literals), count, kind: Instance::Literal };
     let naming = |literals: &[&str], count: usize| {
-        let named =
-            ObjectsNameLiteral { literal: "Retired".into(), property: "next".into(), objects: names(literals), count, kind: Instance::Literal };
-        Reason::ObjectsNameLiteral(Box::new(named))
+        let named = ObjectsName { named: "Retired".into(), property: "next".into(), objects: names(literals), count, kind: Instance::Literal };
+        Reason::ObjectsName(Box::new(named))
     };
     let said = |reason: Reason| archforge_shell_api::panels::said(UIS, &reason);
     assert_eq!(said(set(&["Active"], 1)).as_deref(), Some("The literal Active sets code. Change it in the file first."));
