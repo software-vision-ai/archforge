@@ -21,8 +21,8 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::{
-    ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, VisibilityKind, enumeration, named_element, package,
-    packageable_element,
+    ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, VisibilityKind, enumeration,
+    named_element, package, packageable_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -86,6 +86,9 @@ pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: 
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
         return Err(refuse(key, format!("{} is not {what}", text(p, key))));
+    }
+    if class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, obj) {
+        return Err(refuse(key, format!("{} is a stereotype application, not {what}", text(p, key))).because(Reason::IsApplication));
     }
     // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
     if let Some(refused) = crate::profiles::library_refusal(store, key, obj) {

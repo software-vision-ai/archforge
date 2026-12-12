@@ -463,18 +463,27 @@ pub fn available(store: &Store, element: Obj) -> Vec<Obj> {
     out
 }
 
-/// Whether a stereotype extending the metaclass `metaclass` applies to `element`: its metaclass
-/// conforms to the one extended, as UML has it (an association class is a class too).
-pub fn extends_kind(store: &Store, metaclass: Obj, element: Obj) -> bool {
-    let (Some(kind), Ok(class)) = (metaclass_kind(&name_of(store, metaclass)), store.class_of(element)) else { return false };
-    store.universe().conforms(class, archforge_mof::TypeRef::Class(kind))
+/// Whether `element` is of the UML metaclass `kind` as a stereotype extending `kind` sees it: an
+/// InstanceSpecification is an object ([`crate::objects::is_object`]), never an enumeration
+/// literal, which UML makes one, nor a stereotype application; any other metaclass is `kind` or
+/// specializes it, as UML has it (an association class is a class too).
+pub fn is_kind<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj, kind: ClassId) -> bool {
+    if kind == INSTANCE_SPECIFICATION {
+        return crate::objects::is_object(store, element);
+    }
+    store.class_of(element).is_ok_and(|class| store.universe().conforms(class, archforge_mof::TypeRef::Class(kind)))
 }
 
-/// The UML metaclass `element` is, by UML's name: the first of [`METACLASSES`] it is or specializes,
-/// so an association class is a Class; empty when no stereotype may extend it.
+/// Whether a stereotype extending the metaclass `metaclass` applies to `element`: it is of that
+/// metaclass ([`is_kind`]).
+pub fn extends_kind(store: &Store, metaclass: Obj, element: Obj) -> bool {
+    metaclass_kind(&name_of(store, metaclass)).is_some_and(|kind| is_kind(store, element, kind))
+}
+
+/// The UML metaclass `element` is, by UML's name: the first of [`METACLASSES`] it is of
+/// ([`is_kind`]), so an association class is a Class; empty when no stereotype may extend it.
 pub fn metaclass_name(store: &Store, element: Obj) -> &'static str {
-    let Ok(class) = store.class_of(element) else { return "" };
-    METACLASSES.iter().find(|(_, k)| store.universe().conforms(class, archforge_mof::TypeRef::Class(*k))).map_or("", |(n, _)| n)
+    METACLASSES.iter().find(|(_, k)| is_kind(store, element, *k)).map_or("", |(n, _)| n)
 }
 
 // Applications and uses.
@@ -497,12 +506,13 @@ pub fn element_of(store: &Store, instance: Obj) -> Option<Obj> {
 }
 
 /// Every application of `stereotype`, in the order the store holds them: the one place that finds
-/// them, so the refusals here and the commands of AR-135 agree.
+/// them, so the refusals here and the commands of AR-135 agree. An object the stereotype
+/// classifies is none ([`crate::applications::is_application`]).
 pub fn applications_of(store: &Store, stereotype: Obj) -> Vec<Application> {
     store
         .referrers(stereotype)
         .into_iter()
-        .filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is(store, *o, INSTANCE_SPECIFICATION))
+        .filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && crate::applications::is_application(store, *o))
         .map(|(instance, _)| Application { instance, element: element_of(store, instance) })
         .collect()
 }
@@ -711,7 +721,8 @@ pub fn extension_uses(store: &Store, stereotype: Obj, metaclass: Obj) -> Uses {
     })
 }
 
-/// How many slots hold a value of the stereotype property `p`: its values set on applications.
+/// How many slots hold a value of the stereotype property `p`: its values set on applications. An
+/// object's slot is none, whatever feature it sets.
 pub fn values_set(store: &Store, p: Obj) -> usize {
     values_left(store, p, |_| false)
 }
@@ -720,11 +731,14 @@ pub fn values_set(store: &Store, p: Obj) -> usize {
 /// all but those on an application whose element goes, which go with it (AR-805), a value on an
 /// application tracing to no element among them.
 fn values_left(store: &Store, p: Obj, goes: impl Fn(Obj) -> bool) -> usize {
-    let on = |s: Obj| store.container(s).ok().flatten().and_then(|(instance, _)| element_of(store, instance));
+    let application =
+        |s: Obj| store.container(s).ok().flatten().map(|(instance, _)| instance).filter(|i| crate::applications::is_application(store, *i));
     store
         .referrers(p)
         .into_iter()
-        .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && is(store, *s, crate::SLOT) && on(*s).is_none_or(|e| !goes(e)))
+        .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && is(store, *s, crate::SLOT))
+        .filter_map(|(s, _)| application(s))
+        .filter(|instance| element_of(store, *instance).is_none_or(|e| !goes(e)))
         .count()
 }
 

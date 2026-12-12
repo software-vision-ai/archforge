@@ -36,7 +36,7 @@ use archforge_engine::{
     Accepted, AppliedTo, CommandError, CommandSpec, Ctx, Facts, LiteralValued, NoProperty, Params, Reason, Unextended, ValueMisfit, Values, always,
     cmd,
 };
-use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{fail, name_of, refuse, short, text, uuid_of};
@@ -69,16 +69,21 @@ fn refs<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
 
 // Applications.
 
-/// The stereotype that classifies `instance`, when it is a stereotype application.
+/// The stereotype that classifies `instance`, when it is a stereotype application: an
+/// InstanceSpecification, by its metaclass itself, that the project's Model holds, as [`apply`]
+/// makes it, whether or not its link still traces it to an element (AR-808). An object, which a
+/// package holds, is never one, whatever classifies it ([`crate::objects`]).
 pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> Option<Obj> {
-    if store.class_of(instance).ok() != Some(INSTANCE_SPECIFICATION) {
+    let top = store.class_of(instance).ok() == Some(INSTANCE_SPECIFICATION)
+        && store.container(instance).ok().flatten().is_some_and(|(_, prop)| prop == archforge_core::model::MEMBER);
+    if !top {
         return None;
     }
     refs(store, instance, instance_specification::CLASSIFIER).into_iter().find(|c| profiles::is_stereotype(store, *c))
 }
 
-/// Whether `o` is a stereotype application.
-pub fn is_application(store: &Store, o: Obj) -> bool {
+/// Whether `o` is a stereotype application ([`stereotype_of`]): the one test of it.
+pub fn is_application<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     stereotype_of(store, o).is_some()
 }
 
@@ -214,10 +219,10 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
     if !in_model(store, element) {
         return Some((format!("{} is no element of the model", uuid_of(store, element).unwrap_or_default()), Some(Reason::NotInModel)));
     }
-    let Ok(class) = store.class_of(element) else {
+    if store.class_of(element).is_err() {
         return Some(("it has no metaclass".into(), Some(Reason::TakesNoStereotype { name: name_or_id(store, element) })));
-    };
-    if METACLASSES.iter().any(|(_, kind)| store.universe().conforms(class, TypeRef::Class(*kind))) {
+    }
+    if METACLASSES.iter().any(|(_, kind)| profiles::is_kind(store, element, *kind)) {
         return None;
     }
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();

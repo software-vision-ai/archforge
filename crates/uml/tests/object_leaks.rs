@@ -1,0 +1,539 @@
+//! Objects kept apart from what a model already keeps as an InstanceSpecification (AR-915): an
+//! enumeration's literal (UML's EnumerationLiteral specializes InstanceSpecification) and a
+//! stereotype application (one classified by a stereotype, at the project's top level, traced to
+//! its element by a core Link). An object is never counted, shown or protected as either, and
+//! neither is ever taken for an object.
+//!
+//! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
+//! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
+//! attribute) and an InstanceValue in a slot naming another object. No command makes objects yet,
+//! so they are put into the store directly, after the rest of the model is made by the commands.
+//! What an object depends on, its class, its slots' features and the literals they name, is kept
+//! valid by AR-923; its tests are ignored until then.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::ProjectView;
+use archforge_engine::{EngineError, Options, Session};
+use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
+use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
+use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::values::{self, Value as Given};
+use archforge_uml::{
+    ALONE, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, applications, instance_specification, instance_value, named_element,
+    package, profiles, registry, slot, typed_element,
+};
+use serde_json::{Value as Json, json};
+
+type S = Session<Store, ProjectView>;
+
+/// Ids counted up from `start`, so two stores never share one.
+fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
+    let mut n = start;
+    Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    })
+}
+
+/// A store over the core, the diagrams and UML.
+fn store(start: u64) -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = archforge_diagram::with_slabs(
+        CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .unwrap()
+            .with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default()))
+            .unwrap(),
+    )
+    .unwrap();
+    Store::new(universe, Box::new(slabs), ids(start))
+}
+
+fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
+    let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    (tables, junctions)
+}
+
+fn session_over(st: Store) -> S {
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// `s`'s model copied, as saving and reopening copies it.
+fn reopened(s: &S, start: u64) -> Store {
+    let (tables, junctions) = tables();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(start);
+    rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    st
+}
+
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+fn obj(st: &Store, id: &str) -> Obj {
+    st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+fn id_of(st: &Store, o: Obj) -> String {
+    st.uuid(o).unwrap().to_string()
+}
+
+/// Every live object with its class, container and stored values.
+fn picture(st: &Store) -> Vec<String> {
+    let u = st.universe();
+    st.alive()
+        .map(|o| {
+            let class = st.class_of(o).unwrap();
+            let values: Vec<String> = u
+                .info(class)
+                .unwrap()
+                .stored
+                .iter()
+                .map(|p| format!("{:?}", st.list(o, *p).ok().or_else(|| st.get(o, *p).ok().map(|v| vec![v]))))
+                .collect();
+            format!("{o:?} {class:?} {:?} {values:?}", st.container(o).unwrap())
+        })
+        .collect()
+}
+
+/// The ids of the sample model.
+struct World {
+    commerce: String,
+    person: String,
+    employee: String,
+    is_a: String,
+    age: String,
+    status_attr: String,
+    nicknames: String,
+    status: String,
+    active: String,
+    entity: String,
+    table: String,
+    /// Entity's application on Person.
+    application: String,
+    alice: String,
+    bob: String,
+    carol: String,
+    /// An object in Commerce classified by the stereotype Entity, as a class may classify one.
+    ghost: String,
+}
+
+/// An object named `name` in `package`, classified by `classifier`.
+fn object(st: &mut Store, package: Obj, name: &str, classifier: Obj) -> Obj {
+    let o = st.create(INSTANCE_SPECIFICATION).unwrap();
+    st.set(o, named_element::NAME, Value::str(name)).unwrap();
+    st.push(o, instance_specification::CLASSIFIER, Value::Ref(classifier)).unwrap();
+    st.push(package, package::PACKAGED_ELEMENT, Value::Ref(o)).unwrap();
+    o
+}
+
+/// A slot of `instance` for `feature` holding `given`, each typed by the feature's type, kept as a
+/// stereotype's values are.
+fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj {
+    let s = st.create(SLOT).unwrap();
+    st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
+    let ty = st.get(feature, typed_element::TYPE).unwrap().as_ref();
+    for v in given {
+        let spec = values::make(st, v, ty).unwrap();
+        st.push(s, slot::VALUE, Value::Ref(spec)).unwrap();
+    }
+    st.push(instance, instance_specification::SLOT, Value::Ref(s)).unwrap();
+    s
+}
+
+/// The sample: package Commerce with class Person (name : String, age : Integer, status : Status,
+/// nicknames : String [*], friend : Person [0..1]), class Employee specializing Person, enumeration
+/// Status (Active, Retired); the profile Persistence in the root, applied to Commerce, with
+/// stereotype Entity (extends Class, table : String) applied to Person with table = "people". Then,
+/// in the store: alice : Person (name = "Alice", age = 42, status = Active, nicknames = "Al", "Ali",
+/// friend = bob), bob : Person (age = 30), carol : Employee (age = 50, through Person's age) and
+/// ghost : Entity (table = "ghosts").
+fn world() -> (S, World) {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    st.set(model, archforge_core::named_element::NAME, Value::str("Shop")).unwrap();
+    let mut s = session_over(st);
+    let commerce = run(&mut s, "uml.package.add", json!({ "name": "Commerce" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": commerce, "name": "Person" }));
+    let employee = run(&mut s, "uml.class.add", json!({ "package": commerce, "name": "Employee" }));
+    let is_a = run(&mut s, "uml.generalization.add", json!({ "specific": employee, "general": person }));
+    let status = run(&mut s, "uml.enumeration.add", json!({ "package": commerce, "name": "Status" }));
+    let active = run(&mut s, "uml.literal.add", json!({ "enumeration": status, "name": "Active" }));
+    run(&mut s, "uml.literal.add", json!({ "enumeration": status, "name": "Retired" }));
+    let name = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "name", "type": "String" }));
+    let age = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+    let status_attr = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "status", "type": status }));
+    let nicknames = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "nicknames", "type": "String", "multiplicity": "*" }));
+    let friend = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "friend", "type": person, "multiplicity": "0..1" }));
+    let persistence = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let entity = run(&mut s, "uml.stereotype.add", json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] }));
+    let table = run(&mut s, "uml.attribute.add", json!({ "class": entity, "name": "table", "type": "String" }));
+    run(&mut s, "uml.profile.apply", json!({ "package": commerce, "profile": persistence }));
+    let application = run(&mut s, "uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
+    run(&mut s, "uml.stereotype.set-value", json!({ "element": person, "stereotype": entity, "property": "table", "values": ["people"] }));
+    // The objects, which no command makes yet.
+    let mut st = reopened(&s, 1 << 40);
+    let o = |st: &Store, id: &str| obj(st, id);
+    let (pkg, p, e, emp) = (o(&st, &commerce), o(&st, &person), o(&st, &entity), o(&st, &employee));
+    let (name_a, age_a, status_a, nick_a, friend_a, table_a, active_l) =
+        (o(&st, &name), o(&st, &age), o(&st, &status_attr), o(&st, &nicknames), o(&st, &friend), o(&st, &table), o(&st, &active));
+    let bob = object(&mut st, pkg, "bob", p);
+    set_slot(&mut st, bob, age_a, &[Given::Integer(30)]);
+    let alice = object(&mut st, pkg, "alice", p);
+    set_slot(&mut st, alice, name_a, &[Given::String("Alice".into())]);
+    set_slot(&mut st, alice, age_a, &[Given::Integer(42)]);
+    set_slot(&mut st, alice, status_a, &[Given::Literal(active_l)]);
+    set_slot(&mut st, alice, nick_a, &[Given::String("Al".into()), Given::String("Ali".into())]);
+    // An InstanceValue naming another object.
+    set_slot(&mut st, alice, friend_a, &[Given::Instance(bob)]);
+    let carol = object(&mut st, pkg, "carol", emp);
+    set_slot(&mut st, carol, age_a, &[Given::Integer(50)]);
+    let ghost = object(&mut st, pkg, "ghost", e);
+    set_slot(&mut st, ghost, table_a, &[Given::String("ghosts".into())]);
+    let world = World {
+        commerce,
+        person,
+        employee,
+        is_a,
+        age,
+        status_attr,
+        nicknames,
+        status,
+        active,
+        entity,
+        table,
+        application,
+        alice: id_of(&st, alice),
+        bob: id_of(&st, bob),
+        carol: id_of(&st, carol),
+        ghost: id_of(&st, ghost),
+    };
+    (session_over(st), world)
+}
+
+/// The world without the ghost, for the tests about objects of a user's class alone.
+fn world_without_ghost() -> (S, World) {
+    let (s, w) = world();
+    let mut st = reopened(&s, 1 << 44);
+    let ghost = obj(&st, &w.ghost);
+    st.destroy(ghost).unwrap();
+    (session_over(st), w)
+}
+
+/// The engine's refusal of `cmd`, which changes nothing; panics when it is carried out.
+fn refusal(s: &mut S, cmd: &str, p: Json) -> archforge_engine::CommandError {
+    let before = picture(s.doc());
+    let out = s.execute(cmd, &p);
+    match out {
+        Err(EngineError::Failed { error, .. }) => {
+            assert_eq!(picture(s.doc()), before, "{cmd} refused changes nothing");
+            error
+        }
+        Err(other) => panic!("{cmd} {p}: not a refusal: {other}"),
+        Ok(_) => panic!("{cmd} {p} was carried out; it should be refused"),
+    }
+}
+
+/// Every slot of `st` with its definingFeature, its owning object and its number of values.
+fn slots(st: &Store) -> Vec<(Obj, Option<Obj>, Option<Obj>, usize)> {
+    st.alive()
+        .filter(|o| st.class_of(*o).ok() == Some(SLOT))
+        .map(|s| {
+            let feature = st.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| st.is_alive(*f));
+            let owner = st.container(s).ok().flatten().map(|(o, _)| o);
+            let n = st.list(s, slot::VALUE).map(|v| v.len()).unwrap_or(0);
+            (s, feature, owner, n)
+        })
+        .collect()
+}
+
+// Objects taken for stereotype applications.
+
+/// An object of a user's class is no stereotype application: it is not counted among the
+/// stereotype's applications, carries none, is on no element, and the stereotypes on its class are
+/// its class's alone. It takes no stereotype yet, and is never refused as an application.
+#[test]
+fn an_object_is_never_taken_for_a_stereotype_application() {
+    let (mut s, w) = world_without_ghost();
+    let st = s.doc();
+    let (alice, person, entity) = (obj(st, &w.alice), obj(st, &w.person), obj(st, &w.entity));
+    assert!(!applications::is_application(st, alice));
+    assert_eq!(profiles::applications_of(st, entity).iter().map(|a| a.instance).collect::<Vec<_>>(), [obj(st, &w.application)]);
+    assert!(applications::applied_to(st, alice).is_empty(), "alice carries no stereotype");
+    assert_eq!(applications::applied_to(st, person), [(entity, obj(st, &w.application))], "Person's stereotypes are its own");
+    assert_eq!(profiles::element_of(st, alice), None);
+    assert_eq!(profiles::applications_on(st, &[obj(st, &w.commerce)]), [obj(st, &w.application)]);
+    assert_eq!(profiles::stereotype_uses(st, entity).total(), 1);
+    assert_eq!(profiles::values_set(st, obj(st, &w.table)), 1, "Person's table alone");
+    let why = applications::element_problem(st, alice).expect("an object takes no stereotype yet");
+    assert!(!why.contains("stereotype application"), "{why}");
+    let applicable = s.execute("uml.stereotype.applicable", &json!({ "element": w.alice })).unwrap().value;
+    assert_eq!(applicable["takes"], false);
+    let listed = s.execute("uml.stereotype.list-applied", &json!({ "element": w.alice })).unwrap().value;
+    assert_eq!(listed["applied"], json!([]), "{listed}");
+}
+
+/// An object in a package classified by a stereotype (a Stereotype is a Class, so a classifier
+/// picker offering classes offers it, and a file may hold one) is still an object: never one of the
+/// stereotype's applications, never counted as a use or a value set, so the stereotype and its
+/// property are not held by it, and it is never refused as an application.
+#[test]
+fn an_object_classified_by_a_stereotype_is_never_its_application() {
+    let (s, w) = world();
+    let st = s.doc();
+    let (ghost, entity, table) = (obj(st, &w.ghost), obj(st, &w.entity), obj(st, &w.table));
+    let mut wrong = Vec::new();
+    if applications::is_application(st, ghost) {
+        wrong.push("ghost is_application".to_string());
+    }
+    let listed = profiles::applications_of(st, entity).len();
+    if listed != 1 {
+        wrong.push(format!("applications_of(Entity) lists {listed}, not 1"));
+    }
+    let uses = profiles::stereotype_uses(st, entity).total();
+    if uses != 1 {
+        wrong.push(format!("stereotype_uses(Entity) counts {uses}, not 1"));
+    }
+    let set = profiles::values_set(st, table);
+    if set != 1 {
+        wrong.push(format!("values_set(table) counts {set}, not 1"));
+    }
+    if let Some(why) = applications::element_problem(st, ghost).filter(|w| w.contains("stereotype application")) {
+        wrong.push(format!("element_problem(ghost): {why}"));
+    }
+    assert!(wrong.is_empty(), "the ghost object is taken for an application: {wrong:#?}");
+}
+
+// What an object depends on: its class, its slots' features, the literals they name.
+
+/// Removing an attribute an object sets never leaves a slot without its definingFeature: the
+/// removal is refused, or the slots go with it.
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn removing_an_attribute_an_object_sets_never_leaves_a_slot_without_its_feature() {
+    let (mut s, w) = world_without_ghost();
+    match s.execute("element.remove", &json!({ "ids": [w.age] })) {
+        Err(EngineError::Failed { .. }) => {}
+        Err(other) => panic!("not a refusal: {other}"),
+        Ok(_) => {
+            let st = s.doc();
+            let bare: Vec<_> = slots(st).into_iter().filter(|(_, f, _, _)| f.is_none()).collect();
+            assert!(bare.is_empty(), "a slot without its feature: {bare:?}");
+            assert_eq!(st.first_problem(), None);
+        }
+    }
+}
+
+/// The refusal to remove an attribute an object sets names the objects that set it, as objects,
+/// not as stereotype values on elements.
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn the_refusal_to_remove_an_attribute_an_object_sets_names_the_objects() {
+    let (mut s, w) = world_without_ghost();
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+    let reason = format!("{:?}", refused.reason);
+    assert!(refused.message.contains("alice") && refused.message.contains("bob"), "the objects are named: {}", refused.message);
+    assert!(!reason.contains("ValuesSet"), "not the stereotype values' reason: {reason}");
+}
+
+/// Removing a class that classifies objects is refused naming them, typed, or takes their slots
+/// along (and their classifier) leaving a model that opens: never an untyped store error about a
+/// required reference.
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn removing_a_class_with_objects_is_refused_by_name_or_cleans_up() {
+    let (mut s, w) = world_without_ghost();
+    match s.execute("element.remove", &json!({ "ids": [w.person] })) {
+        Err(EngineError::Failed { error, .. }) => {
+            assert!(error.reason.is_some(), "a typed refusal, not a store error: {}", error.message);
+            assert!(error.message.contains("alice"), "names the objects: {}", error.message);
+        }
+        Err(other) => panic!("not a refusal: {other}"),
+        Ok(_) => {
+            let st = s.doc();
+            assert!(slots(st).iter().all(|(_, f, _, _)| f.is_some()), "every slot keeps its feature");
+            assert_eq!(st.first_problem(), None);
+        }
+    }
+}
+
+/// Removing the generalization through which an object's slot reaches its feature (carol :
+/// Employee sets Person's age) is refused naming the object, or takes the slot along: never a slot
+/// whose feature is no longer one of its object's classifier's.
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refused() {
+    let (mut s, w) = world_without_ghost();
+    let out = s.execute("element.remove", &json!({ "ids": [w.is_a] }));
+    let st = s.doc();
+    let carol = obj(st, &w.carol);
+    let kept = slots(st).into_iter().any(|(_, f, o, _)| o == Some(carol) && f == Some(obj(st, &w.age)));
+    assert!(out.is_err() || !kept, "carol : Employee still sets Person's age, which Employee no longer has");
+    if let Err(EngineError::Failed { error, .. }) = out {
+        assert!(error.message.contains("carol"), "{}", error.message);
+    }
+    let _ = w.employee;
+}
+
+/// An attribute an object sets keeps a type its values read in: retyping it is refused, naming the
+/// objects, as a stereotype property's is (AR-135).
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn retyping_an_attribute_an_object_sets_is_refused() {
+    let (mut s, w) = world_without_ghost();
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+    assert!(refused.message.contains("alice"), "{}", refused.message);
+}
+
+/// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
+/// from * to 0..1 while alice holds two is refused, naming her.
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
+    let (mut s, w) = world_without_ghost();
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
+    assert!(refused.message.contains("alice"), "{}", refused.message);
+}
+
+/// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,
+/// naming the object and the attribute, as one a stereotype value names is (AR-135).
+#[test]
+#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
+fn removing_a_literal_an_objects_slot_names_is_refused() {
+    let (s, w) = world_without_ghost();
+    let mut failures = Vec::new();
+    for (what, gone) in [("the literal", &w.active), ("its enumeration", &w.status)] {
+        let mut s = session_over(reopened(&s, 1 << 46));
+        let before = picture(s.doc());
+        match s.execute("element.remove", &json!({ "ids": [gone] })) {
+            Err(EngineError::Failed { error, .. }) => {
+                if !(error.message.contains("alice") && error.message.contains("status")) {
+                    failures.push(format!("{what}: refused without naming alice's status: {}", error.message));
+                }
+                assert_eq!(picture(s.doc()), before);
+            }
+            Err(other) => panic!("{what}: not a refusal: {other}"),
+            Ok(_) => {
+                let st = s.doc();
+                let alice = obj(st, &w.alice);
+                let status = obj(st, &w.status_attr);
+                let left = slots(st).into_iter().find(|(_, f, o, _)| *o == Some(alice) && *f == Some(status)).map(|(_, _, _, n)| n);
+                failures.push(format!("{what}: removed; alice's status slot left with {left:?} values"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+// Literals and applications swept up by what handles objects.
+
+/// What handles literals never sweeps up an object: an enumeration lists its literals alone, and
+/// the InstanceValues a literal's removal takes along are those naming a literal, never alice's
+/// friend = bob. A kind-of test for InstanceSpecification would match every literal, as UML makes
+/// them InstanceSpecifications: what lists objects tests the metaclass itself.
+#[test]
+fn what_handles_literals_never_sweeps_up_an_object() {
+    let (mut s, w) = world_without_ghost();
+    let listed = s.execute("uml.enumeration.list", &json!({ "package": w.commerce })).unwrap().value;
+    assert_eq!(listed["enumerations"][0]["literals"], json!(["Active", "Retired"]));
+    let st = s.doc();
+    assert!(st.universe().conforms(ENUMERATION_LITERAL, TypeRef::Class(INSTANCE_SPECIFICATION)), "the trap: a literal is an InstanceSpecification");
+    let bob = obj(st, &w.bob);
+    let to_bob: Vec<Obj> = st
+        .alive()
+        .filter(|v| st.class_of(*v).ok() == Some(INSTANCE_VALUE) && st.get(*v, instance_value::INSTANCE).ok().and_then(|x| x.as_ref()) == Some(bob))
+        .collect();
+    assert_eq!(to_bob.len(), 1, "alice's friend");
+    assert!(archforge_uml::modifiers::literal_defaults(st).iter().all(|(v, _)| !to_bob.contains(v)));
+    // The package's objects, by the metaclass itself: never a literal, never an application.
+    let held = st.list(obj(st, &w.commerce), package::PACKAGED_ELEMENT).unwrap();
+    let held = held.iter().filter_map(Value::as_ref).filter(|o| st.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
+    let names: Vec<String> = held.map(|o| archforge_core::name_of(st, o)).collect();
+    assert_eq!(names, ["bob", "alice", "carol"]);
+}
+
+/// A package's effective contents list its objects as elements, its enumeration's literals as
+/// members, and never a stereotype application, which sits at the project's top level.
+#[test]
+fn effective_contents_list_objects_never_a_literal_or_an_application_as_one() {
+    let (s, w) = world_without_ghost();
+    let st = s.doc();
+    let context = ResultContext {
+        project: Uuid([1; 16]),
+        inspected: Inspected::Working { history: 1, revision: 1 },
+        package: Uuid::parse(&w.commerce).unwrap(),
+    };
+    let result = resolve(st, &context, &Limits::DESIGN, &mut Budget::new()).unwrap();
+    let of = |metatype| result.elements.iter().filter(move |e| e.key.metatype() == metatype).map(|e| e.names.join("/")).collect::<Vec<_>>();
+    let mut objects = of(INSTANCE_SPECIFICATION);
+    objects.sort();
+    assert_eq!(objects, ["alice", "bob", "carol"]);
+    let literals: Vec<_> =
+        result.members.iter().filter(|m| m.key.metatype() == ENUMERATION_LITERAL).map(|m| (m.key.role(), m.names.join("/"))).collect();
+    assert_eq!(literals, [(Role::Member, "Active".to_string()), (Role::Member, "Retired".to_string())]);
+    let application = Uuid::parse(&w.application).unwrap();
+    assert!(result.elements.iter().chain(&result.members).all(|r| !r.key.sources().contains(&application)));
+}
+
+/// The listings by kind list neither an object nor an application: a package's classes are its
+/// classes, and the types are types (an InstanceSpecification is no Type).
+#[test]
+fn listings_never_list_an_object_or_an_application() {
+    let (mut s, w) = world();
+    let classes = s.execute("uml.class.list", &json!({ "package": w.commerce })).unwrap().value;
+    let names: Vec<&str> = classes["classes"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
+    assert_eq!(names, ["Person", "Employee"]);
+    let types = s.execute("uml.type.list", &json!({})).unwrap().value;
+    let named: Vec<&str> = types["types"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    for o in ["alice", "bob", "carol", "ghost", "Active", "Retired", ""] {
+        assert!(!named.contains(&o), "{o:?} among the types {named:?}");
+    }
+}
+
+// Names, and saving.
+
+/// An object is told apart from a class by its kind, as UML has it: alice may be named as a class
+/// beside it is, and a class Person beside an object Person; two objects of one name, whatever the
+/// case, clash as two classes do.
+#[test]
+fn an_object_shares_a_name_with_a_class_but_never_with_another_object() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 47);
+    let (pkg, person) = (obj(&st, &w.commerce), obj(&st, &w.person));
+    object(&mut st, pkg, "Person", person);
+    assert_eq!(st.first_problem_by(archforge_uml::names::kind), None, "an object Person beside the class Person");
+    assert!(archforge_uml::names::clash(&st, pkg, archforge_uml::CLASS, "alice", None).is_none(), "a class may be named alice");
+    let clash = archforge_uml::names::clash(&st, pkg, INSTANCE_SPECIFICATION, "ALICE", None);
+    assert_eq!(clash, Some(obj(&st, &w.alice)), "two objects named alike clash");
+}
+
+/// Objects, their slots and values, and the stereotype application come back from saving as they
+/// were, still apart: the objects in their package, the application at the top level.
+#[test]
+fn objects_and_applications_come_back_from_saving_apart() {
+    let (s, w) = world_without_ghost();
+    let st = reopened(&s, 1 << 48);
+    assert_eq!(picture(&st).len(), picture(s.doc()).len());
+    assert_eq!(st.first_problem_by(archforge_uml::names::kind), None);
+    let (alice, app) = (obj(&st, &w.alice), obj(&st, &w.application));
+    assert!(!applications::is_application(&st, alice) && applications::is_application(&st, app));
+    assert_eq!(st.container(alice).unwrap().map(|(c, _)| c), Some(obj(&st, &w.commerce)));
+    assert_eq!(st.container(app).unwrap().map(|(c, _)| c), Some(archforge_uml::commands::model(&st).unwrap()));
+    assert_eq!(slots(&st).len(), slots(s.doc()).len());
+}
+
+/// A stereotype extending InstanceSpecification sees objects alone: alice, of a user's class, and
+/// ghost, classified by a stereotype, are of that metaclass; the literal Active, which UML makes an
+/// InstanceSpecification, and Entity's application on Person are not.
+#[test]
+fn only_an_object_is_of_the_metaclass_instance_specification() {
+    let (s, w) = world();
+    let st = s.doc();
+    let of_kind = |id: &str| profiles::is_kind(st, obj(st, id), INSTANCE_SPECIFICATION);
+    assert_eq!([&w.alice, &w.ghost, &w.active, &w.application].map(|id| of_kind(id)), [true, true, false, false]);
+}

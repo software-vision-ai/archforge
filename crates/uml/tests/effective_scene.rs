@@ -523,15 +523,24 @@ fn an_operations_values_hold_no_more_of_a_long_type_name_than_its_row_shows() {
     assert_eq!(read.text(), OperationValues { inputs, ..read.clone() }.text(), "the row the whole names write");
 }
 
+/// The project's Model of `st`, which holds the stereotype applications at its top level as
+/// `uml.stereotype.apply` places them; made as `[0xff; 16]` when there is none.
+fn root(st: &mut Store) -> Obj {
+    let found = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL));
+    found.unwrap_or_else(|| st.create_with_uuid(archforge_core::MODEL, Uuid([0xff; 16])).unwrap())
+}
+
 /// Applies `count` stereotypes `[100 + i; 16]`, each named by `name` repeated 10,000 times, to the
 /// element `[n; 16]` of `st`.
 fn stereotyped(st: &mut Store, n: u8, count: u8, name: &str) {
     let element = st.by_uuid(id(n)).unwrap();
+    let model = root(st);
     for i in 0..count {
         let stereotype = st.create_with_uuid(STEREOTYPE, id(100 + i)).unwrap();
         st.set(stereotype, named_element::NAME, Value::str(&format!("{i}{}", name.repeat(10_000)))).unwrap();
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, id(140 + i)).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         let link = st.create_with_uuid(archforge_core::LINK, id(180 + i)).unwrap();
         st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
         st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
@@ -603,6 +612,7 @@ fn a_scene_past_its_time_is_a_canvas_limit_naming_the_deadline() {
 /// four-byte characters, the most a name holds: a quarter of a MiB each.
 fn huge_stereotypes(st: &mut Store, n: u8, count: u16) {
     let element = st.by_uuid(id(n)).unwrap();
+    let model = root(st);
     let at = |kind: u8, i: u16| {
         let [hi, lo] = i.to_be_bytes();
         Uuid([0xee, kind, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -612,6 +622,7 @@ fn huge_stereotypes(st: &mut Store, n: u8, count: u16) {
         st.set(stereotype, named_element::NAME, Value::str(&format!("{i}{}", "𝔸".repeat(65_530)))).unwrap();
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(2, i)).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         let link = st.create_with_uuid(archforge_core::LINK, at(3, i)).unwrap();
         st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
         st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
@@ -672,9 +683,11 @@ fn an_attributes_default_and_braces_hold_no_more_than_its_row_shows() {
 }
 
 /// Applies `count` stereotypes, each named by its number, to the element `[n; 16]` of `st`, as
-/// applied stereotypes are: an instance the stereotype classifies, and a link from it to the element.
+/// applied stereotypes are: an instance the stereotype classifies, held by the project's Model, and a
+/// link from it to the element.
 fn applied(st: &mut Store, n: u8, count: u16) {
     let element = st.by_uuid(id(n)).unwrap();
+    let model = root(st);
     let at = |kind: u8, i: u16| {
         let [hi, lo] = i.to_be_bytes();
         Uuid([0xed, kind, hi, lo, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -684,6 +697,7 @@ fn applied(st: &mut Store, n: u8, count: u16) {
         st.set(stereotype, named_element::NAME, Value::str(&format!("S{i}"))).unwrap();
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(2, i)).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         let link = st.create_with_uuid(archforge_core::LINK, at(3, i)).unwrap();
         st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
         st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
@@ -692,8 +706,9 @@ fn applied(st: &mut Store, n: u8, count: u16) {
 }
 
 /// The stereotypes applied to a card's element are paid for as they are walked to: each of five
-/// thousand on class A spends a unit for the link that refers to A, for its instance, for the
-/// stereotype that classifies it and for the profile it is read up to (it sits in none), four each,
+/// thousand on class A spends a unit for the link that refers to A, for its instance, for where
+/// the instance sits, for the stereotype that classifies it and for the profile it is read up to
+/// (it sits in none), five each,
 /// and its eyebrow, which names them all, spends by its size;
 /// with a hundred units left after what the plain model spends, the scene stops at the work cap a
 /// hundred units into the walk, never walking the rest.
@@ -708,7 +723,7 @@ fn a_class_with_many_stereotypes_and_little_budget_left_stops_before_walking_the
         budget.spent()
     };
     let (few, all) = (spent(&plain), spent(&stereotyped));
-    assert!(all - few >= 4 * 5_000, "{few} then {all}");
+    assert!(all - few >= 5 * 5_000, "{few} then {all}");
     let (capped, open) = (Limits { work: few + 100, ..Limits::DESIGN }, AtomicBool::new(false));
     let result = of(&stereotyped);
     match render(&stereotyped, &result, &mut Budget::cancellable(&capped, &open), &said) {
@@ -785,6 +800,7 @@ fn an_elements_stereotypes_are_listed_in_the_order_of_the_models_profiles() {
     for (i, s) in stereotypes.into_iter().enumerate() {
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(1, i)).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(s)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         let link = st.create_with_uuid(archforge_core::LINK, at(2, i)).unwrap();
         st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
         st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
@@ -827,6 +843,7 @@ fn ranked(filler: u16, on: &[u8]) -> Store {
             let element = st.by_uuid(id(n)).unwrap();
             let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, at(3 + 2 * k, i)).unwrap();
             st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+            st.push(root, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
             let link = st.create_with_uuid(archforge_core::LINK, at(4 + 2 * k, i)).unwrap();
             st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
             st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
@@ -911,12 +928,14 @@ fn an_authored_elements_stereotypes_are_ranked_walking_each_list_once() {
 #[test]
 fn a_stopped_reader_neither_ranks_nor_sorts_an_elements_stereotypes() {
     let mut st = ranked(0, &[]);
+    let model = root(&mut st);
     let profile = st.by_uuid(Uuid([0xec, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
     let listed: Vec<Obj> = st.list(profile, package::PACKAGED_ELEMENT).unwrap().iter().filter_map(Value::as_ref).take(2).collect();
     let element = st.by_uuid(id(10)).unwrap();
     for (k, stereotype) in (0u8..).zip(listed.into_iter().rev()) {
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, Uuid([0xef, 1, k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         let link = st.create_with_uuid(archforge_core::LINK, Uuid([0xef, 2, k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).unwrap();
         st.set(link, archforge_core::link::KIND, Value::Enum(profiles::APPLICATION_LINK.index())).unwrap();
         st.set(link, archforge_core::link::SOURCE, Value::Ref(instance)).unwrap();
