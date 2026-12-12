@@ -507,12 +507,17 @@ pub fn element_of(store: &Store, instance: Obj) -> Option<Obj> {
 
 /// Every application of `stereotype`, in the order the store holds them: the one place that finds
 /// them, so the refusals here and the commands of AR-135 agree. An object the stereotype
-/// classifies is none ([`crate::applications::is_application`]).
+/// classifies is none ([`crate::applications::is_application`]): as `stereotype` is asked once
+/// whether it is one, each instance it classifies is asked only where it sits
+/// ([`crate::applications::sits_as_application`]), never for its other classifiers.
 pub fn applications_of(store: &Store, stereotype: Obj) -> Vec<Application> {
+    if !is_stereotype(store, stereotype) {
+        return Vec::new();
+    }
     store
         .referrers(stereotype)
         .into_iter()
-        .filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && crate::applications::is_application(store, *o))
+        .filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && crate::applications::sits_as_application(store, *o))
         .map(|(instance, _)| Application { instance, element: element_of(store, instance) })
         .collect()
 }

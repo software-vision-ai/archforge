@@ -75,12 +75,19 @@ fn refs<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
 /// still traces it to an element (AR-808). An object, which a package holds, is never one, whatever
 /// classifies it ([`crate::objects`]).
 pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> Option<Obj> {
-    let top = store.class_of(instance).ok() == Some(INSTANCE_SPECIFICATION)
-        && store.container(instance).is_ok_and(|held| held.is_none_or(|(_, prop)| prop == archforge_core::model::MEMBER));
-    if !top {
+    if !sits_as_application(store, instance) {
         return None;
     }
     refs(store, instance, instance_specification::CLASSIFIER).into_iter().find(|c| profiles::is_stereotype(store, *c))
+}
+
+/// Whether `instance` sits where a stereotype application does ([`stereotype_of`]): an
+/// InstanceSpecification, by its metaclass itself, that the project's Model holds or nothing does.
+/// It is an application when a stereotype classifies it too, so a reader that already holds one of
+/// its stereotypes asks only this.
+pub fn sits_as_application<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> bool {
+    store.class_of(instance).ok() == Some(INSTANCE_SPECIFICATION)
+        && store.container(instance).is_ok_and(|held| held.is_none_or(|(_, prop)| prop == archforge_core::model::MEMBER))
 }
 
 /// Whether `o` is a stereotype application ([`stereotype_of`]): the one test of it.
