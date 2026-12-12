@@ -5,6 +5,7 @@
 
 use archforge_core::name_of;
 use archforge_diagram as diagram;
+use archforge_engine::Named;
 use archforge_er as er;
 use archforge_mof::{ClassId, Obj, PropId, Store};
 use archforge_uml as uml;
@@ -77,13 +78,30 @@ fn er_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
     }
 }
 
-/// A UML element's words: a line by its ends, a comment or constraint by what it says, a value as it is typed.
+/// A UML element's words: a line by its ends, a comment or constraint by what it says, a
+/// stereotype application by its stereotype and element, a value as it is typed.
 fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
     match class {
         c if c == uml::COMMENT => Some(text(store, obj, uml::comment::BODY)),
         c if c == uml::CONSTRAINT => Some(uml::constraints::braces(store, obj)),
         c if c == uml::PROFILE_APPLICATION => target(store, obj, uml::profile_application::APPLIED_PROFILE).map(|p| name_of(store, p)),
+        _ if let Some(stereotype) = uml::applications::stereotype_of(store, obj) => Some(applied(store, stereotype, obj)),
         // A value specification's text; empty for anything else, which then goes by its kind.
         _ => uml::figures::ends(store, obj).and_then(|(from, to)| arrow(store, from, to)).or_else(|| Some(uml::values::text(store, obj))),
+    }
+}
+
+/// A stereotype application as UML writes it on its element (§12.3.4): `«Entity» on Person`, an
+/// element with no name by its kind with its article, as `«Entity» on a generalization`, and
+/// `«Entity»` alone when it is on no element. The stereotype's name is the model's.
+fn applied(store: &Store, stereotype: Obj, application: Obj) -> String {
+    let keyword = format!("«{}»", name_of(store, stereotype));
+    match uml::profiles::element_of(store, application).map(|e| uml::profiles::named(store, e)) {
+        Some(Named::Name(name)) => format!("{keyword} on {name}"),
+        Some(Named::Unnamed { kind }) => {
+            let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+            format!("{keyword} on {article} {kind}")
+        }
+        None => keyword,
     }
 }
