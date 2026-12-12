@@ -21,8 +21,8 @@ use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::{
-    ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, VisibilityKind, enumeration, named_element, package,
-    packageable_element,
+    ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, PRIMITIVE_TYPE, VisibilityKind, enumeration,
+    named_element, package, packageable_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -81,11 +81,20 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
     store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))
 }
 
-/// The element the id under `key` names, of `class` (`what` names it in a refusal).
+/// The element the id under `key` names, of `class` (`what` names it in a refusal). An
+/// InstanceSpecification no package holds is no object: a stereotype application is refused as
+/// one, typed as [`Reason::IsApplication`], and any other as no object, typed as [`Reason::NotA`].
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
         return Err(refuse(key, format!("{} is not {what}", text(p, key))));
+    }
+    if class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, obj) {
+        if crate::applications::is_application(store, obj) {
+            return Err(refuse(key, format!("{} is a stereotype application, not {what}", text(p, key))).because(Reason::IsApplication));
+        }
+        let name = crate::applications::name_or_id(store, obj);
+        return Err(refuse(key, format!("{} is not {what}; no package holds it", text(p, key))).because(Reason::NotA { kind: "object", name }));
     }
     // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
     if let Some(refused) = crate::profiles::library_refusal(store, key, obj) {
@@ -912,6 +921,142 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
     }
 }
 
+/// The elements of `objs` that no other of them takes along, in their order: an element goes with
+/// any of them that holds it, at any depth, unless that one is a package with a parent, which hands
+/// what it holds up (AR-948). A loop of holders ends the walk up.
+fn outermost(store: &Store, objs: &[Obj]) -> Vec<Obj> {
+    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
+    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
+    let mut above = Above::new(|h| named.contains(&h) && takes_along(h));
+    objs.iter().copied().filter(|o| above.first(store, *o).is_none()).collect()
+}
+
+/// The first holder above an element, at any depth, that `stops` says to stop at, each holder
+/// walked once however many elements are asked: what a walk finds it keeps for every element it
+/// passed (AR-948). A loop of holders ends the walk, finding none.
+struct Above<F> {
+    stops: F,
+    found: std::collections::BTreeMap<Obj, Option<Obj>>,
+}
+
+impl<F: Fn(Obj) -> bool> Above<F> {
+    fn new(stops: F) -> Self {
+        Self { stops, found: std::collections::BTreeMap::new() }
+    }
+
+    fn first(&mut self, store: &Store, o: Obj) -> Option<Obj> {
+        let (mut passed, mut seen, mut at) = (Vec::new(), std::collections::BTreeSet::new(), o);
+        let found = loop {
+            if let Some(found) = self.found.get(&at) {
+                break *found;
+            }
+            if !seen.insert(at) {
+                break None;
+            }
+            passed.push(at);
+            match store.container(at).ok().flatten() {
+                None => break None,
+                Some((holder, _)) if (self.stops)(holder) => break Some(holder),
+                Some((holder, _)) => at = holder,
+            }
+        };
+        for p in passed {
+            self.found.insert(p, found);
+        }
+        found
+    }
+}
+
+/// The earliest place in `first` of `o` or any holder above it, at any depth: when a removal takes
+/// it along. Kept in `known` for every element walked, none included, so many values naming one
+/// object, or objects deep in one package, walk its holders once (AR-948). A loop of holders ends
+/// the walk.
+fn earliest(
+    store: &Store,
+    o: Obj,
+    first: &std::collections::BTreeMap<Obj, usize>,
+    known: &mut std::collections::BTreeMap<Obj, Option<usize>>,
+) -> Option<usize> {
+    let (mut passed, mut seen, mut at) = (Vec::new(), std::collections::BTreeSet::new(), Some(o));
+    let mut above = None;
+    while let Some(x) = at {
+        if let Some(k) = known.get(&x) {
+            above = *k;
+            break;
+        }
+        if !seen.insert(x) {
+            break;
+        }
+        passed.push(x);
+        at = store.container(x).ok().flatten().map(|(holder, _)| holder);
+    }
+    for x in passed.into_iter().rev() {
+        above = match (first.get(&x).copied(), above) {
+            (Some(i), Some(j)) => Some(i.min(j)),
+            (i, j) => i.or(j),
+        };
+        known.insert(x, above);
+    }
+    known.get(&o).copied().flatten()
+}
+
+/// The relationships of `with` that no element of `objs` takes along whole, as [`outermost`] says
+/// of `objs`, never one of `with` itself, which goes in its turn: one an element of `objs` holds
+/// goes with it, never before it, so an object it holds never names an end
+/// that has gone, unless it relates a classifier of `classes` that element does not hold, which goes
+/// in the same removal, perhaps first: that one goes before what it relates, as any does. Each
+/// element is asked only of the relationships it holds itself. The
+/// removal takes apart, before what they relate, only those no package with no parent named takes
+/// along whole.
+fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Obj> {
+    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
+    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
+    let mut above = Above::new(|h| named.contains(&h) && takes_along(h));
+    let mut holder_of = |o: Obj| above.first(store, o);
+    // Each relationship taken along whole, by the element that holds it; then one walk from the
+    // classifiers that go, as `going_with` walks, each once, under the element that holds it: a
+    // relationship a classifier held elsewhere relates crosses, and goes before what it relates.
+    // An association class that crosses goes early with what it nests, so the relationships held
+    // whole that relate those cross too, each association class spread once.
+    let held: std::collections::BTreeMap<Obj, Obj> = with.iter().copied().filter_map(|r| Some((r, holder_of(r)?))).collect();
+    let mut crossing = std::collections::BTreeSet::new();
+    if !held.is_empty() {
+        let related = |c: Obj| crate::relations::relationships_of(store, c).into_iter().chain(crate::templates::bindings_to(store, c));
+        let mut queue: Vec<Obj> = classes.to_vec();
+        let mut seen: std::collections::BTreeSet<Obj> = queue.iter().copied().collect();
+        while let Some(c) = queue.pop() {
+            let tag = if named.contains(&c) { Some(c) } else { holder_of(c) };
+            for n in crate::nesting::nested(store, c) {
+                if seen.insert(n) {
+                    queue.push(n);
+                }
+            }
+            for r in related(c) {
+                if held.get(&r).is_some_and(|h| tag != Some(*h)) {
+                    crossing.insert(r);
+                }
+                if store.class_of(r).ok() == Some(ASSOCIATION_CLASS) && seen.insert(r) {
+                    queue.push(r);
+                }
+            }
+        }
+        let mut early: Vec<Obj> = crossing.iter().copied().filter(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS)).collect();
+        let mut spread = std::collections::BTreeSet::new();
+        while let Some(c) = early.pop() {
+            if !spread.insert(c) {
+                continue;
+            }
+            early.extend(crate::nesting::nested(store, c));
+            for r in related(c) {
+                if held.contains_key(&r) && crossing.insert(r) && store.class_of(r).ok() == Some(ASSOCIATION_CLASS) {
+                    early.push(r);
+                }
+            }
+        }
+    }
+    with.into_iter().filter(|r| !held.contains_key(r) || crossing.contains(r)).collect()
+}
+
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
 /// operations, literals, primitive types, associations, generalizations, dependencies, interface
 /// realizations, association classes, constraints, generalization sets, template parameters,
@@ -943,13 +1088,20 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// (AR-129, [`crate::generalization_sets::emptied_by`]). A template binding goes with its
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
 /// uses as an argument is refused, naming the binding (AR-131,
-/// [`crate::bindings::argument_removal_problem`]). An element UML does not remove yet is refused
-/// typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
+/// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
+/// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
+/// else the literals, once every element named passes its own checks, while an empty slot goes
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]). An element
+/// named with one that takes it along, as a class with the package with no parent holding it, goes
+/// with that one and is checked as part of it, never on its own (AR-948). An element UML does not
+/// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
 /// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
 /// and how many objects went in all, a default that went with its literal among them.
 pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
+    let kept = outermost(store, objs);
+    let objs = kept.as_slice();
     // Every id is checked before anything goes, so a refusal leaves the store as it was.
     // Where each nested package's diagrams go, worked out on the model as it is before anything moves.
     let mut receivers = std::collections::BTreeMap::new();
@@ -992,6 +1144,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let classes: Vec<Obj> = gone_classes.iter().copied().collect();
     let with = going_with(store, &classes);
     let named: Vec<Obj> = incident.iter().chain(&with).chain(objs).copied().collect();
+    let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         // A template parameter's classifier is its parameter's: the parameter is what goes (AR-130).
         if let Some(why) = crate::templates::parameter_element_problem(store, *o) {
@@ -1038,6 +1191,17 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
+    // Everything the removal takes along, whose bindings go with it (AR-578), as do the objects it
+    // holds (AR-948): each element with what it holds, and the relationships that go with the
+    // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
+    // package goes alone, as it hands what it holds and its diagrams up.
+    let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
+    let roots: Vec<Obj> = roots.iter().copied().chain(apart(store, &roots, with.clone(), &classes)).collect();
+    let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
+    let mut empty = std::collections::BTreeSet::new();
+    for r in &roots {
+        empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
+    }
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
     if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, &params) {
@@ -1045,19 +1209,13 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     }
     // A classifier a binding that stays uses as an argument stays too (AR-131): the binding would
     // be left naming nothing for its parameter.
-    // Everything the removal takes along, whose bindings go with it (AR-578): each element with
-    // what it holds, and the relationships that go with the classifiers that go, an association
-    // class with what it holds, whose diagrams go too; a nested package goes alone, as it hands
-    // what it holds and its diagrams up. A diagram that goes stays while the binding of an element
-    // that stays names it, and so does what it is of.
-    let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
-    let roots = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied());
-    let mut doomed: std::collections::BTreeSet<Obj> = roots.flat_map(|o| archforge_diagram::within(store, o).unwrap_or_default()).collect();
     // A dependency whose client or supplier is a package that goes goes with it in the same step,
     // never moved onto another end (AR-698): a package named, or one a package with no parent takes
     // along; so do the imports such a package holds or imports (AR-592). A nested package's own
     // dependencies whose ends both stay are handed up with the rest.
-    // Each goes as a root does, its diagrams among what the bindings are checked against.
+    // Each goes as a root does, its diagrams among what the bindings are checked against. A diagram
+    // that goes stays while the binding of an element that stays names it, and so does what it is
+    // of.
     doomed.extend(incident.iter().flat_map(|d| archforge_diagram::within(store, *d).unwrap_or_default()));
     let plan: std::collections::BTreeSet<Obj> = doomed.iter().copied().chain(objs.iter().copied().filter(|o| nested(*o))).collect();
     if let Some(refused) = archforge_diagram::defaults::views_removal_problem(store, doomed.iter().copied(), "ids", |b| plan.contains(&b)) {
@@ -1072,6 +1230,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let going: Vec<Obj> =
         gone_classes.iter().chain(&gone_generalizations).copied().chain(going_with(store, &classes)).chain(incident.iter().copied()).collect();
     if let Some(refused) = crate::applications::literal_refusal(store, "ids", |o| goes_by(store, objs, &going, o)) {
+        return Err(refused);
+    }
+    if let Some(refused) = crate::objects::named_refusal(store, &doomed) {
         return Err(refused);
     }
     // The dependencies and imports at a package that goes are named first among what goes, so they
@@ -1092,10 +1253,14 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     }
     // What stands before anything goes, for what went to be counted at the end (AR-675).
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
-    // Template parameters go first, each signature left with none going with its last (AR-130);
-    // those of a template that goes too go with it.
+    let mut gone = 0;
+    for s in empty {
+        gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
+    }
+    // Template parameters go before the rest, each signature left with none going with its last
+    // (AR-130); those of a template that goes too go with it.
     let params = removed_parameters(store, &objs);
-    let mut gone = crate::templates::remove(store, &params)?;
+    gone += crate::templates::remove(store, &params)?;
     objs.retain(|o| !params.contains(o) && !crate::templates::is_parameter(store, *o));
     let objs = objs.as_slice();
     // A constraint left constraining nothing goes with what it constrained (AR-133), worked out
@@ -1134,7 +1299,11 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             _ => {}
         }
     }
-    let mut all = going_with(store, &classes);
+    let whole: Vec<Obj> = objs.iter().copied().filter(|o| store.class_of(*o).ok() == Some(PACKAGE) && package_of(store, *o).is_none()).collect();
+    let mut all = apart(store, &whole, going_with(store, &classes), &classes);
+    // A relationship that names an association class going too, as a generalization between two
+    // may, goes before it: every plain relationship before every association class (AR-948).
+    all.sort_by_key(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS));
     all.extend(objs);
     all.extend(orphans);
     // A generalization set left with no member goes with its last one (AR-129), in the same step;
@@ -1158,9 +1327,20 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // The bindings of everything that goes go first, so none names a diagram that goes before its
     // owner, in whatever order the elements were selected (AR-578).
     gone += archforge_diagram::defaults::remove_bindings_of(store, plan).map_err(fail)?;
-    // A default that is a literal goes with the literal: an InstanceValue needs its instance. It
-    // counts among what went, as everything else the removal takes does.
-    let defaults = crate::modifiers::literal_defaults(store);
+    // A value naming a literal or an object goes with it, before it: an InstanceValue needs its
+    // instance. It counts among what went, as everything else the removal takes does. Each is found
+    // once, under the first element removed that is what it names or holds that, so the removal
+    // reads each value once however many elements it takes (AR-948). A nested package removed is
+    // never one: it has handed what it holds up already, which stays, as do the values naming it.
+    let hands_up = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
+    let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().filter(|(_, o)| !hands_up(**o)).map(|(i, o)| (*o, i)).collect();
+    let mut taking: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
+    let mut earliest_of = std::collections::BTreeMap::new();
+    for (value, named) in crate::modifiers::instance_defaults(store) {
+        if let Some(root) = earliest(store, named, &first, &mut earliest_of).and_then(|i| all.get(i)) {
+            taking.entry(*root).or_default().push(value);
+        }
+    }
     for o in all {
         if !store.is_alive(o) {
             continue;
@@ -1174,8 +1354,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         gone += store
             .transaction(|st| {
                 let mut values = 0;
-                for (value, literal) in &defaults {
-                    if st.is_alive(*value) && (*literal == o || st.contains(o, *literal)) {
+                for value in taking.get(&o).into_iter().flatten() {
+                    if st.is_alive(*value) {
                         values += st.destroy(*value)?;
                     }
                 }
@@ -1514,4 +1694,66 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             primitive_type_list
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use archforge_engine::{Options, Session, parse_params};
+    use archforge_mof::CompositeSlabs;
+
+    use super::*;
+
+    /// A store over the core, the diagrams and UML, its ids counted up so none repeats.
+    fn store() -> Store {
+        let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), crate::metamodel().unwrap()]).unwrap();
+        let slabs = CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .and_then(|s| s.with(crate::INDEX, Box::new(crate::UmlSlabs::default())))
+            .and_then(archforge_diagram::with_slabs)
+            .unwrap();
+        let mut n: u64 = 0;
+        let ids = move || {
+            n += 1;
+            let mut r = [0u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            Uuid::v7(1_761_670_800_000, r)
+        };
+        Store::new(universe, Box::new(slabs), Box::new(ids))
+    }
+
+    /// An id where an object is taken that names an InstanceSpecification no package holds is
+    /// refused for what it names: a stereotype application as one, typed as
+    /// [`Reason::IsApplication`], and one no stereotype classifies as no object, typed as
+    /// [`Reason::NotA`], never as an application. An object in a package is taken (AR-948).
+    #[test]
+    fn an_object_id_is_refused_for_what_it_names() {
+        let mut st = store();
+        let model = st.create(archforge_core::MODEL).unwrap();
+        st.set(model, archforge_core::named_element::NAME, Value::str("Shop")).unwrap();
+        let root = ensure_root(&mut st).unwrap();
+        let object = st.create(INSTANCE_SPECIFICATION).unwrap();
+        st.push(root, package::PACKAGED_ELEMENT, Value::Ref(object)).unwrap();
+        let loose = st.create(INSTANCE_SPECIFICATION).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(loose)).unwrap();
+        let (object, loose) = (uuid_of(&st, object).unwrap(), uuid_of(&st, loose).unwrap());
+        let mut s = Session::with_view(crate::registry().unwrap(), st, 1, Options::default(), ProjectView::new(crate::ALONE));
+        let mut run = |cmd: &str, p: Json| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let commerce = run("uml.package.add", json!({ "name": "Commerce" }));
+        let person = run("uml.class.add", json!({ "package": commerce, "name": "Person" }));
+        let persistence = run("uml.profile.add", json!({ "name": "Persistence" }));
+        let entity = run("uml.stereotype.add", json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] }));
+        run("uml.profile.apply", json!({ "package": commerce, "profile": persistence }));
+        let application = run("uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
+        let docs = parse_params("object: string; the object's id").unwrap();
+        let taken = |id: &str| {
+            let p = archforge_engine::params::validate(&docs, &json!({ "object": id }), false).unwrap();
+            let taken = id_of(s.doc(), &p, "object", INSTANCE_SPECIFICATION, "an object");
+            taken.map(|o| uuid_of(s.doc(), o).unwrap()).map_err(|e| (e.message, e.reason))
+        };
+        assert_eq!(taken(&object), Ok(object.clone()));
+        let said = format!("{application} is a stereotype application, not an object");
+        assert_eq!(taken(&application), Err((said, Some(Reason::IsApplication))));
+        let said = format!("{loose} is not an object; no package holds it");
+        assert_eq!(taken(&loose), Err((said, Some(Reason::NotA { kind: "object", name: loose.clone() }))));
+    }
 }

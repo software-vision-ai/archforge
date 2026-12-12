@@ -1024,7 +1024,8 @@ fn association_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandEr
 /// `uml.association.set-end`: one end of an association or an association class set: its role,
 /// multiplicity, navigability and aggregation, with the rules between the two ends kept, and its
 /// static and modifiers (AR-126), its context the class at the other end. A field the call leaves
-/// out keeps what the end has; clearing is said explicitly.
+/// out keeps what the end has; clearing is said explicitly. An end objects or literals set keeps
+/// bounds and uniqueness their values fit (AR-948, [`crate::objects::reshape_refusal`]).
 fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = association_of(ctx.doc, p, "association")?;
     // An n-ary association's ends are set one by one as a binary one's are (AR-128).
@@ -1104,6 +1105,9 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         name: role.to_string(),
     };
     let modifiers = crate::modifiers::read(ctx.doc, p, &shape, Some(end))?;
+    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, end, shape.ty, (lower, upper), modifiers.unique) {
+        return Err(refused);
+    }
     let role = role.to_string();
     own_end(ctx.doc, a, end)?;
     set_name(ctx.doc, end, &role)?;
@@ -1126,7 +1130,8 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.association.set-end` on an n-ary association's end (AR-128): its role, free among all its
 /// ends' roles whatever the case; its multiplicity, navigability, static and modifiers, its context
-/// the classes at all its other ends. Its ends are never aggregations: none but `none` is taken.
+/// the classes at all its other ends. Its ends are never aggregations: none but `none` is taken. An
+/// end objects or literals set keeps bounds and uniqueness their values fit (AR-948).
 fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     let ends = crate::nary::ends(ctx.doc, a);
     let last = ends.len().saturating_sub(1);
@@ -1163,6 +1168,9 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
         name: role.clone(),
     };
     let modifiers = crate::modifiers::read(ctx.doc, p, &shape, Some(end))?;
+    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, end, shape.ty, (lower, upper), modifiers.unique) {
+        return Err(refused);
+    }
     own_end(ctx.doc, a, end)?;
     set_name(ctx.doc, end, &role)?;
     if let Some(typed) = p.str("multiplicity") {
@@ -1264,6 +1272,9 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         }
         let ends = ends_of(ctx.doc, r, key)?;
         let end = ends[if source { 0 } else { 1 }];
+        if let Some(refused) = crate::objects::retype_refusal(ctx.doc, "class", end, Some(c)) {
+            return Err(refused);
+        }
         own_end(ctx.doc, r, end)?;
         crate::modifiers::set_type(ctx.doc, end, Some(c))?;
         // Moved, an end's type and the other end's context changed: what either subsets or

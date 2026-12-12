@@ -359,3 +359,33 @@ pub fn stored(store: &Store, v: Obj) -> Option<Value> {
         _ => return None,
     })
 }
+
+/// What tells one value specification from another, as [`stored`] reads it: its kind and its value,
+/// a Real's 0 and -0 alike as they are equal, and an InstanceValue by the instance it refers to,
+/// never by the name it shows (AR-948); one that does not read, by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Key {
+    Integer(i64),
+    /// A Real's bits.
+    Real(u64),
+    Boolean(bool),
+    Unlimited(Option<u64>),
+    String(String),
+    Instance(Obj),
+    Opaque(String),
+    Unread(Obj),
+}
+
+/// What tells the value specification `v` from another ([`Key`]).
+pub(crate) fn key(store: &Store, v: Obj) -> Key {
+    match stored(store, v) {
+        Some(Value::Integer(n)) => Key::Integer(n),
+        Some(Value::Real(n)) => Key::Real(if n == 0.0 { 0 } else { n.to_bits() }),
+        Some(Value::Boolean(b)) => Key::Boolean(b),
+        Some(Value::Unlimited(n)) => Key::Unlimited(n),
+        Some(Value::String(s)) => Key::String(s),
+        Some(Value::Literal(i) | Value::Instance(i)) => Key::Instance(i),
+        Some(Value::Opaque(s)) => Key::Opaque(s),
+        None => Key::Unread(v),
+    }
+}

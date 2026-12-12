@@ -1750,14 +1750,16 @@ fn t9_and_t10_take_the_lesser_lower_and_the_greater_upper_bound() {
 
 /// Sales (1) merging Shared (2), each with the classes E0 to E3, and the stereotypes A (5) and B
 /// (6). Applied: Sales's E0 A, Shared's E0 B; both E1s A with the value x; Sales's E2 A with x and
-/// Shared's with y; Shared's E3 B. Each application `[n; 16]` from 70, its slot `[n + 10; 16]` and
-/// value `[n + 20; 16]`, its link `[n + 30; 16]`. Stored forwards or backwards.
+/// Shared's with y; Shared's E3 B. Each application `[n; 16]` from 70, held by the project's Model
+/// (69), its slot `[n + 10; 16]` and value `[n + 20; 16]`, its link `[n + 30; 16]`. Stored forwards
+/// or backwards.
 fn applied(reversed: bool) -> Store {
     let mut parts = vec![(PACKAGE, 1, "Sales", 0), (PACKAGE, 2, "Shared", 0), (STEREOTYPE, 5, "A", 0), (STEREOTYPE, 6, "B", 0)];
     for (i, name) in (0..).zip(&PAIRED[..4]) {
         parts.extend([(CLASS, 10 + i, *name, 1), (CLASS, 30 + i, *name, 2)]);
     }
     let mut st = build(&parts, &[(40, 1, 2)], &[], reversed);
+    let model = st.create_with_uuid(archforge_core::MODEL, id(69)).unwrap();
     let mut applications = vec![(70, 5, 10, None), (71, 6, 30, None), (72, 5, 11, Some("x")), (73, 5, 31, Some("x"))];
     applications.extend([(74, 5, 12, Some("x")), (75, 5, 32, Some("y")), (76, 6, 33, None)]);
     if reversed {
@@ -1766,6 +1768,7 @@ fn applied(reversed: bool) -> Store {
     for (n, stereotype, element, value) in applications {
         let instance = st.create_with_uuid(INSTANCE_SPECIFICATION, id(n)).unwrap();
         st.push(instance, instance_specification::CLASSIFIER, Value::Ref(obj(&st, stereotype))).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(instance)).unwrap();
         if let Some(value) = value {
             let (s, v) = (st.create_with_uuid(SLOT, id(n + 10)).unwrap(), st.create_with_uuid(LITERAL_STRING, id(n + 20)).unwrap());
             st.set(v, literal_string::VALUE, Value::str(value)).unwrap();

@@ -625,6 +625,9 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some(refused) = crate::applications::reshape_refusal(ctx.doc, a, ty, shape, modifiers.unique) {
         return Err(refused);
     }
+    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, a, ty, shape, modifiers.unique) {
+        return Err(refused);
+    }
     set_name(ctx.doc, a, &name)?;
     ctx.doc.set(a, named_element::VISIBILITY, vis).map_err(fail)?;
     if let Some(on) = p.bool("static") {
