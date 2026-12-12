@@ -953,9 +953,9 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
 /// uses as an argument is refused, naming the binding (AR-131,
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
-/// property an object's slot holds a value of, stay, refused naming the objects once every element
-/// named passes its own checks, while an object's empty slot goes before its property, in the same
-/// step (AR-948, [`crate::objects::removal_refusal`]). An element UML does not
+/// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
+/// else the literals, once every element named passes its own checks, while an empty slot goes
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
@@ -1059,7 +1059,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
-        empty.extend(crate::objects::removal_refusal(store, *r, &doomed)?);
+        empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
     }
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).

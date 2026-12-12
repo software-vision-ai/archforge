@@ -261,15 +261,23 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
 str		{name} is not an object. No package holds it.	{name} 不是对象。它不属于任何包。
 plural		{n} object sets {name}.	{name} 在 {n} 个对象上设有值。
+plural		{n} literal sets {name}.	{name} 在 {n} 个字面量上设有值。
 plural		The object {objects} sets {name}.	{name} 在对象 {objects} 上设有值。
+plural		The literal {literals} sets {name}.	{name} 在字面量 {literals} 上设有值。
 plural		{name} classifies {n} object.	{name} 是 {n} 个对象的分类器。
 plural		{name} classifies the object {objects}.	{name} 是对象 {objects} 的分类器。
 plural		Values on {n} object don't fit {name} [{bounds}].	{n} 个对象上的值不符合 {name} [{bounds}]。
+plural		Values on {n} literal don't fit {name} [{bounds}].	{n} 个字面量上的值不符合 {name} [{bounds}]。
 plural		Values on the object {objects} don't fit {name} [{bounds}].	对象 {objects} 上的值不符合 {name} [{bounds}]。
+plural		Values on the literal {literals} don't fit {name} [{bounds}].	字面量 {literals} 上的值不符合 {name} [{bounds}]。
 plural		{n} object sets {name} to one value twice.	{n} 个对象为 {name} 设置了两次同一个值。
+plural		{n} literal sets {name} to one value twice.	{n} 个字面量为 {name} 设置了两次同一个值。
 plural		The object {objects} sets {name} to one value twice.	对象 {objects} 为 {name} 设置了两次同一个值。
+plural		The literal {literals} sets {name} to one value twice.	字面量 {literals} 为 {name} 设置了两次同一个值。
 plural		{n} object sets {property} to {literal}.	{n} 个对象将 {property} 设为 {literal}。
+plural		{n} literal sets {property} to {literal}.	{n} 个字面量将 {property} 设为 {literal}。
 plural		The object {objects} sets {property} to {literal}.	对象 {objects} 将 {property} 设为 {literal}。
+plural		The literal {literals} sets {property} to {literal}.	字面量 {literals} 将 {property} 设为 {literal}。
 plural		Change it in the file first.	请先在文件中更改这些对象。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 plural		{n} element sets {name} to one value twice.	{n} 个元素为 {name} 设置了两次同一个值。

@@ -229,20 +229,21 @@ pub enum Reason {
     /// The stereotype property `name` has values set on this many elements, so it stays, and keeps
     /// its type.
     ValuesSet { name: String, elements: usize },
-    /// The property `name` is set on `count` objects, so it stays and keeps its type: `objects`
-    /// names them while there are at most two told apart, else none, as they are counted (AR-948).
-    ObjectsSet { name: Box<str>, objects: Box<[String]>, count: usize },
+    /// The property `name` is set on `count` objects, or literals as `kind` says, so it stays and
+    /// keeps its type: `objects` names them while there are at most two told apart, else none, as
+    /// they are counted (AR-948).
+    ObjectsSet { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
     /// The classifier `name` classifies `count` objects, so it stays: `objects` names them while
     /// there are at most two told apart, else none, as they are counted (AR-948).
     ObjectsClassified { name: Box<str>, objects: Box<[String]>, count: usize },
-    /// The values objects set of a property do not fit the bounds it would take, so it keeps its
-    /// own (AR-948).
+    /// The values objects, or literals, set of a property do not fit the bounds it would take, so
+    /// it keeps its own (AR-948).
     ObjectsMisfit(Box<ObjectsMisfit>),
-    /// The property `name` would be unique while `count` objects set it to one value twice, so it
-    /// stays as it is: `objects` names them while there are at most two told apart, else none, as
-    /// they are counted (AR-948).
-    ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize },
-    /// A literal that values objects set of a property name, so it stays (AR-948).
+    /// The property `name` would be unique while `count` objects, or literals as `kind` says, set
+    /// it to one value twice, so it stays as it is: `objects` names them while there are at most
+    /// two told apart, else none, as they are counted (AR-948).
+    ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
+    /// A literal that values objects, or literals, set of a property name, so it stays (AR-948).
     ObjectsNameLiteral(Box<ObjectsNameLiteral>),
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
@@ -914,13 +915,15 @@ pub enum TargetRule {
 pub struct ObjectsMisfit {
     /// The property's name.
     pub name: Box<str>,
-    /// The objects whose values do not fit, while there are at most two told apart, else none, as
-    /// they are counted.
+    /// The objects, or literals as `kind` says, whose values do not fit, while there are at most
+    /// two told apart, else none, as they are counted.
     pub objects: Box<[String]>,
-    /// How many objects' values do not fit.
+    /// How many of them hold values that do not fit.
     pub count: usize,
     /// The bounds the property would take, written as a multiplicity, as `1..2`.
     pub bounds: Box<str>,
+    /// Whether they are objects or literals.
+    pub kind: Instance,
 }
 
 /// What a [`Reason::ObjectsNameLiteral`] names; boxed in the reason, so the error stays small.
@@ -928,12 +931,26 @@ pub struct ObjectsMisfit {
 pub struct ObjectsNameLiteral {
     /// The literal's name.
     pub literal: Box<str>,
-    /// The property whose values on the objects name the literal.
+    /// The property whose values on them name the literal.
     pub property: Box<str>,
-    /// The objects, while there are at most two told apart, else none, as they are counted.
+    /// The objects, or literals as `kind` says, while there are at most two told apart, else none,
+    /// as they are counted.
     pub objects: Box<[String]>,
-    /// How many objects set the property to the literal.
+    /// How many of them set the property to the literal.
     pub count: usize,
+    /// Whether they are objects or literals.
+    pub kind: Instance,
+}
+
+/// What the instances an objects' refusal names or counts are (AR-948): objects, or an
+/// enumeration's literals, which UML makes instances too, so a file may give them slots. One
+/// refusal names one kind, its objects before its literals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instance {
+    /// An InstanceSpecification by its metaclass itself, whatever holds it.
+    Object,
+    /// An enumeration's literal.
+    Literal,
 }
 
 /// What a [`Reason::NoProperty`] names; boxed in the reason, so the error stays small.

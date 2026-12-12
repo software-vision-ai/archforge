@@ -428,62 +428,70 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
     })
 }
 
-/// What objects hold that stands in the way, the objects named, one or two, or counted, then where
-/// to change them, as no command changes an object yet (AR-948); none for another reason.
+/// What objects, or literals, hold that stands in the way, named, one or two, or counted, then where
+/// to change them, as no command changes an object or a literal's slots yet (AR-948); none for
+/// another reason.
 fn objects_said(reason: &Reason) -> Option<String> {
-    let (said, n) = match reason {
-        Reason::ObjectsSet { name, objects, count } if objects.is_empty() => {
-            let n = u64::try_from(*count).ok()?;
-            (fmt(&trn("{n} object sets {name}.", "{n} objects set {name}.", n), &[("name", name)]), n)
+    use archforge_engine::Instance::{Literal, Object};
+    let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
+        Reason::ObjectsSet { name, objects, count, kind } | Reason::ObjectsRepeat { name, objects, count, kind } => {
+            (objects, *count, *kind, vec![("name", name)])
         }
-        Reason::ObjectsSet { name, objects, .. } => {
-            let n = u64::try_from(objects.len()).ok()?;
-            let set = trn("The object {objects} sets {name}.", "The objects {objects} set {name}.", n);
-            (fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
+        Reason::ObjectsClassified { name, objects, count } => (objects, *count, Object, vec![("name", name)]),
+        Reason::ObjectsMisfit(m) => (&m.objects, m.count, m.kind, vec![("name", &m.name), ("bounds", &m.bounds)]),
+        Reason::ObjectsNameLiteral(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("literal", &l.literal)]),
+        _ => return None,
+    };
+    let named = !objects.is_empty();
+    let n = u64::try_from(if named { objects.len() } else { count }).ok()?;
+    let said = match (reason, kind, named) {
+        (Reason::ObjectsSet { .. }, Object, false) => trn("{n} object sets {name}.", "{n} objects set {name}.", n),
+        (Reason::ObjectsSet { .. }, Object, true) => trn("The object {objects} sets {name}.", "The objects {objects} set {name}.", n),
+        (Reason::ObjectsSet { .. }, Literal, false) => trn("{n} literal sets {name}.", "{n} literals set {name}.", n),
+        (Reason::ObjectsSet { .. }, Literal, true) => trn("The literal {literals} sets {name}.", "The literals {literals} set {name}.", n),
+        (Reason::ObjectsClassified { .. }, _, false) => trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n),
+        (Reason::ObjectsClassified { .. }, _, true) => trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n),
+        (Reason::ObjectsMisfit(_), Object, false) => {
+            trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n)
         }
-        Reason::ObjectsClassified { name, objects, count } if objects.is_empty() => {
-            let n = u64::try_from(*count).ok()?;
-            (fmt(&trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n), &[("name", name)]), n)
+        (Reason::ObjectsMisfit(_), Object, true) => {
+            trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n)
         }
-        Reason::ObjectsClassified { name, objects, .. } => {
-            let n = u64::try_from(objects.len()).ok()?;
-            let of = trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n);
-            (fmt(&of, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
+        (Reason::ObjectsMisfit(_), Literal, false) => {
+            trn("Values on {n} literal don't fit {name} [{bounds}].", "Values on {n} literals don't fit {name} [{bounds}].", n)
         }
-        Reason::ObjectsMisfit(m) if m.objects.is_empty() => {
-            let n = u64::try_from(m.count).ok()?;
-            let of = trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n);
-            (fmt(&of, &[("name", &m.name), ("bounds", &m.bounds)]), n)
+        (Reason::ObjectsMisfit(_), Literal, true) => {
+            trn("Values on the literal {literals} don't fit {name} [{bounds}].", "Values on the literals {literals} don't fit {name} [{bounds}].", n)
         }
-        Reason::ObjectsMisfit(m) => {
-            let n = u64::try_from(m.objects.len()).ok()?;
-            let of =
-                trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n);
-            (fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))]), n)
+        (Reason::ObjectsRepeat { .. }, Object, false) => {
+            trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n)
         }
-        Reason::ObjectsRepeat { name, objects, count } if objects.is_empty() => {
-            let n = u64::try_from(*count).ok()?;
-            let set = trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n);
-            (fmt(&set, &[("name", name)]), n)
+        (Reason::ObjectsRepeat { .. }, Object, true) => {
+            trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n)
         }
-        Reason::ObjectsRepeat { name, objects, .. } => {
-            let n = u64::try_from(objects.len()).ok()?;
-            let set = trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n);
-            (fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))]), n)
+        (Reason::ObjectsRepeat { .. }, Literal, false) => {
+            trn("{n} literal sets {name} to one value twice.", "{n} literals set {name} to one value twice.", n)
         }
-        Reason::ObjectsNameLiteral(l) if l.objects.is_empty() => {
-            let n = u64::try_from(l.count).ok()?;
-            let set = trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n);
-            (fmt(&set, &[("property", &l.property), ("literal", &l.literal)]), n)
+        (Reason::ObjectsRepeat { .. }, Literal, true) => {
+            trn("The literal {literals} sets {name} to one value twice.", "The literals {literals} set {name} to one value twice.", n)
         }
-        Reason::ObjectsNameLiteral(l) => {
-            let n = u64::try_from(l.objects.len()).ok()?;
-            let set = trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n);
-            (fmt(&set, &[("property", &l.property), ("literal", &l.literal), ("objects", &crate::uml_sets::and_list(&l.objects))]), n)
+        (Reason::ObjectsNameLiteral(_), Object, false) => {
+            trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Object, true) => {
+            trn("The object {objects} sets {property} to {literal}.", "The objects {objects} set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Literal, false) => {
+            trn("{n} literal sets {property} to {literal}.", "{n} literals set {property} to {literal}.", n)
+        }
+        (Reason::ObjectsNameLiteral(_), Literal, true) => {
+            trn("The literal {literals} sets {property} to {literal}.", "The literals {literals} set {property} to {literal}.", n)
         }
         _ => return None,
     };
-    Some(format!("{said} {}", trn("Change it in the file first.", "Change them in the file first.", n)))
+    let list = crate::uml_sets::and_list(objects);
+    args.extend([("objects", list.as_str()), ("literals", list.as_str())]);
+    Some(format!("{} {}", fmt(&said, &args), trn("Change it in the file first.", "Change them in the file first.", n)))
 }
 
 /// A relationship's rule broken, in the words the canvas says it with; none for a reason or a kind

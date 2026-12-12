@@ -261,15 +261,23 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} tiene valores en {n} elemento. Quítalos primero.|{name} tiene valores en {n} elementos. Quítalos primero.
 str		{name} is not an object. No package holds it.	{name} no es un objeto. Ningún paquete lo contiene.
 plural		{n} object sets {name}.	{name} tiene valores asignados en {n} objeto.|{name} tiene valores asignados en {n} objetos.
+plural		{n} literal sets {name}.	{name} tiene valores asignados en {n} literal.|{name} tiene valores asignados en {n} literales.
 plural		The object {objects} sets {name}.	{name} tiene valores asignados en el objeto {objects}.|{name} tiene valores asignados en los objetos {objects}.
+plural		The literal {literals} sets {name}.	{name} tiene valores asignados en el literal {literals}.|{name} tiene valores asignados en los literales {literals}.
 plural		{name} classifies {n} object.	{name} clasifica {n} objeto.|{name} clasifica {n} objetos.
 plural		{name} classifies the object {objects}.	{name} clasifica el objeto {objects}.|{name} clasifica los objetos {objects}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Los valores en {n} objeto no encajan en {name} [{bounds}].|Los valores en {n} objetos no encajan en {name} [{bounds}].
+plural		Values on {n} literal don't fit {name} [{bounds}].	Los valores en {n} literal no encajan en {name} [{bounds}].|Los valores en {n} literales no encajan en {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Los valores en el objeto {objects} no encajan en {name} [{bounds}].|Los valores en los objetos {objects} no encajan en {name} [{bounds}].
+plural		Values on the literal {literals} don't fit {name} [{bounds}].	Los valores en el literal {literals} no encajan en {name} [{bounds}].|Los valores en los literales {literals} no encajan en {name} [{bounds}].
 plural		{n} object sets {name} to one value twice.	{n} objeto asigna a {name} un mismo valor dos veces.|{n} objetos asignan a {name} un mismo valor dos veces.
+plural		{n} literal sets {name} to one value twice.	{n} literal asigna a {name} un mismo valor dos veces.|{n} literales asignan a {name} un mismo valor dos veces.
 plural		The object {objects} sets {name} to one value twice.	El objeto {objects} asigna a {name} un mismo valor dos veces.|Los objetos {objects} asignan a {name} un mismo valor dos veces.
+plural		The literal {literals} sets {name} to one value twice.	El literal {literals} asigna a {name} un mismo valor dos veces.|Los literales {literals} asignan a {name} un mismo valor dos veces.
 plural		{n} object sets {property} to {literal}.	{n} objeto asigna {literal} a {property}.|{n} objetos asignan {literal} a {property}.
+plural		{n} literal sets {property} to {literal}.	{n} literal asigna {literal} a {property}.|{n} literales asignan {literal} a {property}.
 plural		The object {objects} sets {property} to {literal}.	El objeto {objects} asigna {literal} a {property}.|Los objetos {objects} asignan {literal} a {property}.
+plural		The literal {literals} sets {property} to {literal}.	El literal {literals} asigna {literal} a {property}.|Los literales {literals} asignan {literal} a {property}.
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento asigna a {name} un mismo valor dos veces.|{n} elementos asignan a {name} un mismo valor dos veces.

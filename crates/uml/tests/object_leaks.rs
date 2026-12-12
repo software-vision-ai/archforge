@@ -12,11 +12,13 @@
 //! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
 //! attribute an object sets or a literal its values name, and giving such an attribute another
 //! type or bounds its values break, each refused naming the objects, an object's empty slot going
-//! with its attribute (AR-948).
+//! with its attribute (AR-948). A literal's slots, as a file may give a literal some, are kept the
+//! same way, the literal named as a literal, and so are an association's end and a qualifier an
+//! object sets, as an attribute is.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, LiteralValued, ObjectsMisfit, ObjectsNameLiteral, Options, Reason, Session};
+use archforge_engine::{EngineError, Instance, LiteralValued, ObjectsMisfit, ObjectsNameLiteral, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
@@ -346,11 +348,11 @@ fn the_refusal_to_remove_an_attribute_an_object_sets_names_the_objects() {
     assert!(refused.message.contains("alice") && refused.message.contains("bob"), "the objects are named: {}", refused.message);
     assert!(!reason.contains("ValuesSet"), "not the stereotype values' reason: {reason}");
     assert_eq!(refused.message, "age is set on the objects bob and alice; change them in the file first");
-    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
     assert_eq!(refused.reason, Some(named));
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
     assert_eq!(refused.message, "age is set on 3 objects; change them in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 }));
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3, kind: Instance::Object }));
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.nicknames] }));
     assert_eq!(refused.message, "nicknames is set on the object alice; change it in the file first");
 }
@@ -384,7 +386,10 @@ fn removing_an_attribute_takes_an_objects_empty_slot_along() {
     let mut s = session_over(st);
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [nickname] }));
     assert_eq!(refused.message, "nickname is set on the object alice; change it in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1 }));
+    assert_eq!(
+        refused.reason,
+        Some(Reason::ObjectsSet { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object })
+    );
 }
 
 /// A class removed takes its attributes along, and an object's empty slot of one with them: once
@@ -484,11 +489,11 @@ fn retyping_an_attribute_an_object_sets_is_refused() {
     let refused = refusal(&mut two, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
     assert!(refused.message.contains("alice"), "{}", refused.message);
     assert_eq!(refused.message, "age is set on the objects bob and alice; change them in the file first");
-    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
     assert_eq!(refused.reason, Some(named));
     let mut three = session_over(reopened(&s, 1 << 47));
     let refused = refusal(&mut three, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 }));
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3, kind: Instance::Object }));
 }
 
 /// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
@@ -500,7 +505,8 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
     assert!(refused.message.contains("alice"), "{}", refused.message);
     assert_eq!(refused.message, "the values set on the object alice do not fit nicknames [0..1]; change it in the file first");
-    let misfit = ObjectsMisfit { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "0..1".into() };
+    let misfit =
+        ObjectsMisfit { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "0..1".into(), kind: Instance::Object };
     assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
     run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "1..2" }));
     let mut st = reopened(&s, 1 << 46);
@@ -513,7 +519,10 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let mut twice = session_over(st);
     let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
     assert_eq!(refused.message, "the object alice sets nicknames to one value twice; change it in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsRepeat { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1 }));
+    assert_eq!(
+        refused.reason,
+        Some(Reason::ObjectsRepeat { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object })
+    );
 }
 
 /// A unique property tells an object's values apart by what they are: two objects both named bob,
@@ -543,7 +552,7 @@ fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     let mut s = session_over(st);
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
     assert_eq!(refused.message, "the object alice sets friends to one value twice; change it in the file first");
-    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1 };
+    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object };
     assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
 }
 
@@ -563,11 +572,12 @@ fn values_breaking_the_bounds_are_said_before_values_repeated() {
     let mut s = session_over(st);
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "multiplicity": "0..2", "unique": true }));
     assert_eq!(refused.message, "the values set on the object bob do not fit friends [0..2]; change it in the file first");
-    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["bob".into()]), count: 1, bounds: "0..2".into() };
+    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["bob".into()]), count: 1, bounds: "0..2".into(), kind: Instance::Object };
     assert_eq!((refused.reason, refused.key.as_deref()), (Some(Reason::ObjectsMisfit(Box::new(misfit))), Some("multiplicity")));
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
     assert_eq!(refused.message, "the objects bob and alice set friends to one value twice; change them in the file first");
-    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    let repeat =
+        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
     assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
 }
 
@@ -579,7 +589,7 @@ fn raising_the_lower_bound_above_the_values_objects_set_is_refused_as_a_misfit()
     let (mut s, w) = world_without_ghost();
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "multiplicity": "2..3" }));
     assert_eq!(refused.message, "the values set on 3 objects do not fit age [2..3]; change them in the file first");
-    let misfit = ObjectsMisfit { name: "age".into(), objects: Box::new([]), count: 3, bounds: "2..3".into() };
+    let misfit = ObjectsMisfit { name: "age".into(), objects: Box::new([]), count: 3, bounds: "2..3".into(), kind: Instance::Object };
     assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
 }
 
@@ -597,7 +607,7 @@ fn raising_the_lower_bound_above_an_objects_empty_slot_is_refused() {
     let mut s = session_over(st);
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..1" }));
     assert_eq!(refused.message, "the values set on the object alice do not fit nickname [1]; change it in the file first");
-    let misfit = ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into() };
+    let misfit = ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into(), kind: Instance::Object };
     assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..2" }));
     run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "type": "Integer" }));
@@ -613,7 +623,10 @@ fn retyping_a_stereotype_property_only_an_object_sets_is_refused() {
     assert_eq!(profiles::values_set(s.doc(), obj(s.doc(), &w.table)), 0, "Person's table is cleared");
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.table, "type": "Integer" }));
     assert_eq!(refused.message, "table is set on the object ghost; change it in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "table".into(), objects: Box::new(["ghost".into()]), count: 1 }));
+    assert_eq!(
+        refused.reason,
+        Some(Reason::ObjectsSet { name: "table".into(), objects: Box::new(["ghost".into()]), count: 1, kind: Instance::Object })
+    );
 }
 
 /// A stereotype whose only use is classifying an object, as a file may hold one, stays while the
@@ -651,7 +664,10 @@ fn removing_a_class_names_the_objects_that_depend_on_it() {
     let mut carol = session_over(st);
     let refused = refusal(&mut carol, "element.remove", json!({ "ids": [w.person] }));
     assert_eq!(refused.message, "age is set on the object carol; change it in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["carol".into()]), count: 1 }));
+    assert_eq!(
+        refused.reason,
+        Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["carol".into()]), count: 1, kind: Instance::Object })
+    );
 }
 
 /// The model's root package named with a class objects use is refused as the root, in either
@@ -743,7 +759,7 @@ fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
         let st = s.doc();
         let retired = id_of(st, archforge_uml::commands::literals(st, obj(st, &w.status))[1]);
         assert_eq!(profiles::values_set(st, obj(st, &w.age)), 0, "top {top}: never a stereotype's value");
-        let set = Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["dave".into()]), count: 1 });
+        let set = Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new(["dave".into()]), count: 1, kind: Instance::Object });
         let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
         assert_eq!(refused.message, "age is set on the object dave; change it in the file first", "top {top}");
         assert_eq!(refused.reason, set, "top {top}");
@@ -765,6 +781,178 @@ fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
         s.undo().unwrap();
         assert_eq!(picture(s.doc()), before, "top {top}: undo brings back age and the empty slot");
     }
+}
+
+/// The world without the ghost, with the enumeration Status holding the attributes code : Integer
+/// and next : Status, as a file may give an enumeration attributes though no command does, and its
+/// literal Active setting code to `code`, as a file may give a literal slots: UML makes a literal an
+/// InstanceSpecification. The ids of code and next.
+fn world_with_coded_literal(code: &[Given]) -> (S, World, String, String) {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    let (status, active) = (obj(&st, &w.status), obj(&st, &w.active));
+    let integer = st.get(obj(&st, &w.age), typed_element::TYPE).unwrap().as_ref().unwrap();
+    let mut attribute = |name: &str, ty: Obj| {
+        let a = st.create(archforge_uml::PROPERTY).unwrap();
+        st.set(a, named_element::NAME, Value::str(name)).unwrap();
+        st.set(a, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        st.push(status, archforge_uml::data_type::OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+        a
+    };
+    let (code_attr, next) = (attribute("code", integer), attribute("next", status));
+    set_slot(&mut st, active, code_attr, code);
+    let ids = (id_of(&st, code_attr), id_of(&st, next));
+    (session_over(st), w, ids.0, ids.1)
+}
+
+/// A literal's slots are guarded as an object's are, the literal named as a literal, never counted
+/// as an object or a stereotype's value: while Active sets code, an attribute of its enumeration,
+/// removing code, giving it another type or bounds its value breaks is each refused naming the
+/// literal; with its slot of code empty, removing code takes the slot along, which undo brings back
+/// (AR-948).
+#[test]
+fn a_literals_slots_are_guarded_as_an_objects_are_naming_it_as_a_literal() {
+    let (mut s, w, code, _) = world_with_coded_literal(&[Given::Integer(7)]);
+    let st = s.doc();
+    let active = obj(st, &w.active);
+    assert!(
+        !archforge_uml::objects::is_object(st, active) && !applications::is_application(st, active),
+        "a literal, neither an object nor an application"
+    );
+    assert_eq!(profiles::values_set(st, obj(st, &code)), 0, "never a stereotype's value");
+    let set = Some(Reason::ObjectsSet { name: "code".into(), objects: Box::new(["Active".into()]), count: 1, kind: Instance::Literal });
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [code] }));
+    assert_eq!(refused.message, "code is set on the literal Active; change it in the file first");
+    assert_eq!(refused.reason, set);
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": code, "type": "String" }));
+    assert_eq!((refused.reason, refused.key.as_deref()), (set, Some("type")), "{}", refused.message);
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": code, "multiplicity": "2" }));
+    assert_eq!(refused.message, "the values set on the literal Active do not fit code [2]; change it in the file first");
+    let misfit = ObjectsMisfit { name: "code".into(), objects: Box::new(["Active".into()]), count: 1, bounds: "2".into(), kind: Instance::Literal };
+    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+    let (mut s, w, code, _) = world_with_coded_literal(&[]);
+    let (before, feature, active) = (picture(s.doc()), obj(s.doc(), &code), obj(s.doc(), &w.active));
+    let held = slots(s.doc()).into_iter().find(|(_, f, _, _)| *f == Some(feature)).map(|(h, _, _, _)| h).unwrap();
+    s.execute("element.remove", &json!({ "ids": [code] })).unwrap();
+    let st = s.doc();
+    assert!(!st.is_alive(feature) && !st.is_alive(held), "the empty slot went with code");
+    assert!(st.is_alive(active));
+    assert_eq!(st.first_problem(), None);
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo brings back code and the empty slot");
+}
+
+/// One refusal names one kind of instance, the objects before the literals: while bob, alice and
+/// carol set age and the literal Active sets it too, as a file may have it, removing age counts the
+/// three objects alone; once they are gone, it names the literal (AR-948).
+#[test]
+fn a_refusal_names_the_objects_before_the_literals() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    let (active, age) = (obj(&st, &w.active), obj(&st, &w.age));
+    set_slot(&mut st, active, age, &[Given::Integer(7)]);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+    assert_eq!(refused.message, "age is set on 3 objects; change them in the file first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3, kind: Instance::Object }));
+    let mut st = reopened(&s, 1 << 47);
+    for gone in [&w.alice, &w.bob, &w.carol] {
+        st.destroy(obj(&st, gone)).unwrap();
+    }
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+    assert_eq!(refused.message, "age is set on the literal Active; change it in the file first");
+}
+
+/// A literal a value in another literal's slot names stays while that literal does, which is named
+/// as a literal: while Active sets next to Retired, removing Retired is refused naming Active
+/// (AR-948).
+#[test]
+fn removing_a_literal_a_literals_slot_names_is_refused_naming_it_as_a_literal() {
+    let (s, w, _, next) = world_with_coded_literal(&[Given::Integer(7)]);
+    let mut st = reopened(&s, 1 << 47);
+    let (active, feature) = (obj(&st, &w.active), obj(&st, &next));
+    let retired = archforge_uml::commands::literals(&st, obj(&st, &w.status))[1];
+    set_slot(&mut st, active, feature, &[Given::Literal(retired)]);
+    let retired = id_of(&st, retired);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
+    assert_eq!(refused.message, "the literal Active sets next to Retired; change it in the file first");
+    let objects = Box::new(["Active".into()]);
+    let named = ObjectsNameLiteral { literal: "Retired".into(), property: "next".into(), objects, count: 1, kind: Instance::Literal };
+    assert_eq!(refused.reason, Some(Reason::ObjectsNameLiteral(Box::new(named))));
+}
+
+/// The links of [`world_with_links`].
+struct Links {
+    shop: String,
+    staffing: String,
+    employment: String,
+    badge: String,
+}
+
+/// The world without the ghost, with links alice sets, as a file may hold them: the n-ary
+/// association Staffing joining Person, Employee and Shop, a new class, its end at Employee the role
+/// employee, and the association Employment from Person to Employee, its end at Employee the role
+/// staff holding the qualifier badge : Integer. Alice sets employee and staff to carol and badge to
+/// 7 when `set`, and holds an empty slot of each otherwise.
+fn world_with_links(set: bool) -> (S, World, Links) {
+    let (mut s, w) = world_without_ghost();
+    let shop = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Shop" }));
+    let staffing = s.execute("uml.association.add-nary", &json!({ "classes": [w.person, w.employee, shop], "name": "Staffing" })).unwrap().value;
+    let employment = s.execute("uml.association.add", &json!({ "from": w.person, "to": w.employee, "name": "Employment" })).unwrap().value;
+    let (staffing_id, employment_id) = (staffing["id"].as_str().unwrap().to_string(), employment["id"].as_str().unwrap().to_string());
+    run(&mut s, "uml.association.set-end", json!({ "association": employment_id, "end": 1, "role": "staff" }));
+    let badge = run(&mut s, "uml.qualifier.add", json!({ "association": employment_id, "end": 1, "name": "badge", "type": "Integer" }));
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, carol) = (obj(&st, &w.alice), obj(&st, &w.carol));
+    let given = |v: Given| if set { vec![v] } else { Vec::new() };
+    for end in [&staffing["ends"][1], &employment["ends"][1]] {
+        let end = obj(&st, end.as_str().unwrap());
+        set_slot(&mut st, alice, end, &given(Given::Instance(carol)));
+    }
+    let feature = obj(&st, &badge);
+    set_slot(&mut st, alice, feature, &given(Given::Integer(7)));
+    (session_over(st), w, Links { shop, staffing: staffing_id, employment: employment_id, badge })
+}
+
+/// An association's end and a qualifier an object sets are properties its slots need, as an
+/// attribute is: while alice sets them, removing an n-ary association's end, moving it or a binary
+/// association's end onto another class, giving either end bounds her values break and giving the
+/// qualifier another type are each refused naming her, under the parameter each changes; her empty
+/// slot of the n-ary end goes with it, which undo brings back (AR-948).
+#[test]
+fn an_association_end_or_qualifier_an_object_sets_is_guarded_as_an_attribute_is() {
+    let (mut s, _, links) = world_with_links(true);
+    let set = |name: &str| Some(Reason::ObjectsSet { name: name.into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object });
+    let cases = [
+        ("uml.association.remove-end", json!({ "association": links.staffing, "end": 1, "binary": true }), "end", "employee"),
+        ("uml.association.reconnect-end", json!({ "association": links.staffing, "end": 1, "class": links.shop }), "class", "employee"),
+        ("uml.relationship.reconnect", json!({ "relationship": links.employment, "end": "target", "class": links.shop }), "class", "staff"),
+        ("uml.qualifier.set", json!({ "qualifier": links.badge, "type": "String" }), "type", "badge"),
+    ];
+    for (cmd, p, key, name) in cases {
+        let refused = refusal(&mut s, cmd, p);
+        assert_eq!(refused.message, format!("{name} is set on the object alice; change it in the file first"), "{cmd}");
+        assert_eq!((refused.reason, refused.key.as_deref()), (set(name), Some(key)), "{cmd}");
+    }
+    for (association, name) in [(&links.staffing, "employee"), (&links.employment, "staff")] {
+        let refused = refusal(&mut s, "uml.association.set-end", json!({ "association": association, "end": 1, "multiplicity": "2..3" }));
+        let misfit =
+            ObjectsMisfit { name: name.into(), objects: Box::new(["alice".into()]), count: 1, bounds: "2..3".into(), kind: Instance::Object };
+        assert_eq!((refused.reason, refused.key.as_deref()), (Some(Reason::ObjectsMisfit(Box::new(misfit))), Some("multiplicity")), "{name}");
+    }
+    let (mut s, _, links) = world_with_links(false);
+    let before = picture(s.doc());
+    let staffing = obj(s.doc(), &links.staffing);
+    let end = archforge_uml::nary::ends(s.doc(), staffing)[1];
+    let held = slots(s.doc()).into_iter().find(|(_, f, _, _)| *f == Some(end)).map(|(h, _, _, _)| h).unwrap();
+    s.execute("uml.association.remove-end", &json!({ "association": links.staffing, "end": 1, "binary": true })).unwrap();
+    let st = s.doc();
+    assert!(!st.is_alive(end) && !st.is_alive(held), "the empty slot went with the end");
+    assert_eq!(st.first_problem(), None);
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo brings back the end and the empty slot");
 }
 
 /// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,
@@ -799,7 +987,13 @@ fn removing_a_literal_an_objects_slot_names_is_refused() {
 /// The reason a removal is refused for `objects` whose values of `property` name `literal`.
 fn naming(literal: &str, property: &str, objects: &[&str], count: usize) -> Reason {
     let objects = objects.iter().map(|o| o.to_string()).collect();
-    Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral { literal: literal.into(), property: property.into(), objects, count }))
+    Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
+        literal: literal.into(),
+        property: property.into(),
+        objects,
+        count,
+        kind: Instance::Object,
+    }))
 }
 
 /// A literal a value in an object's slot names stays while the object does, whatever classifies
