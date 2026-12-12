@@ -988,6 +988,26 @@ fn removing_a_literal_names_the_object_before_the_literal_naming_it() {
     assert_eq!(refused.message, "the object alice sets status to Retired; change it in the file first");
 }
 
+/// A package with no parent goes with all it holds, associations included: alice setting
+/// Employment's and Staffing's ends to carol, all in a top-level Commerce, removing Commerce takes
+/// them all, as the associations that go with its classes are checked as part of it.
+#[test]
+fn removing_a_top_level_package_takes_its_associations_and_the_objects_setting_their_ends() {
+    let (s, w, links) = world_with_links(true);
+    let mut st = reopened(&s, 1 << 47);
+    let commerce = obj(&st, &w.commerce);
+    let (parent, prop) = st.container(commerce).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(commerce)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(commerce)).unwrap();
+    let (alice, employment) = (obj(&st, &w.alice), obj(&st, &links.employment));
+    let mut s = session_over(st);
+    run(&mut s, "element.remove", json!({ "ids": [w.commerce] }));
+    let st = s.doc();
+    assert!(!st.is_alive(commerce) && !st.is_alive(alice) && !st.is_alive(employment));
+    assert_eq!(st.first_problem(), None);
+}
+
 /// The links of [`world_with_links`].
 struct Links {
     shop: String,

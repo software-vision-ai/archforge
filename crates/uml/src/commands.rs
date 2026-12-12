@@ -921,6 +921,35 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
     }
 }
 
+/// The elements of `objs` that no other of them takes along, in their order: an element goes with
+/// any of them that holds it, at any depth, unless that one is a package with a parent, which hands
+/// what it holds up (AR-948). A loop of holders ends the walk up.
+fn outermost(store: &Store, objs: &[Obj]) -> Vec<Obj> {
+    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
+    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
+    let within_named = |o: Obj| {
+        let mut seen = std::collections::BTreeSet::from([o]);
+        let mut at = store.container(o).ok().flatten();
+        while let Some((holder, _)) = at.filter(|(holder, _)| seen.insert(*holder)) {
+            if named.contains(&holder) && takes_along(holder) {
+                return true;
+            }
+            at = store.container(holder).ok().flatten();
+        }
+        false
+    };
+    objs.iter().copied().filter(|o| !within_named(*o)).collect()
+}
+
+/// The relationships of `with` that no element of `objs` takes along ([`outermost`]): those go with
+/// it, never before it, so an object it holds never names an end that has gone. The removal takes
+/// apart, before what they relate, only those no package with no parent named takes along whole.
+fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>) -> Vec<Obj> {
+    let all: Vec<Obj> = objs.iter().copied().chain(with.iter().copied()).collect();
+    let along: std::collections::BTreeSet<Obj> = outermost(store, &all).into_iter().collect();
+    with.into_iter().filter(|r| along.contains(r)).collect()
+}
+
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
 /// operations, literals, primitive types, associations, generalizations, dependencies, interface
 /// realizations, association classes, constraints, generalization sets, template parameters,
@@ -964,20 +993,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
 /// and how many objects went in all, a default that went with its literal among them.
 pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
-    let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
-    let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
-    let within_named = |o: Obj| {
-        let mut seen = std::collections::BTreeSet::from([o]);
-        let mut at = store.container(o).ok().flatten();
-        while let Some((holder, _)) = at.filter(|(holder, _)| seen.insert(*holder)) {
-            if named.contains(&holder) && takes_along(holder) {
-                return true;
-            }
-            at = store.container(holder).ok().flatten();
-        }
-        false
-    };
-    let kept: Vec<Obj> = objs.iter().copied().filter(|o| !within_named(*o)).collect();
+    let kept = outermost(store, objs);
     let objs = kept.as_slice();
     // Every id is checked before anything goes, so a refusal leaves the store as it was.
     // Where each nested package's diagrams go, worked out on the model as it is before anything moves.
@@ -1072,7 +1088,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // holds (AR-948): each element with what it holds, and the relationships that go with the
     // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
     // package goes alone, as it hands what it holds and its diagrams up.
-    let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied()).collect();
+    let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
+    let roots: Vec<Obj> = roots.iter().copied().chain(apart(store, &roots, with.clone())).collect();
     let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
@@ -1175,7 +1192,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             _ => {}
         }
     }
-    let mut all = going_with(store, &classes);
+    let whole: Vec<Obj> = objs.iter().copied().filter(|o| store.class_of(*o).ok() == Some(PACKAGE) && package_of(store, *o).is_none()).collect();
+    let mut all = apart(store, &whole, going_with(store, &classes));
     all.extend(objs);
     all.extend(orphans);
     // A generalization set left with no member goes with its last one (AR-129), in the same step;
