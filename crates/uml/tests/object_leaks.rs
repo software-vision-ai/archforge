@@ -1458,3 +1458,33 @@ fn removing_a_nested_package_keeps_the_values_naming_its_objects() {
     assert_eq!(st.get(value, instance_value::INSTANCE).unwrap().as_ref(), Some(dave));
     assert_eq!(st.first_problem(), None);
 }
+
+/// Two top-level packages removed in one step, a class in one specializing a class in the other:
+/// the generalization goes before either class, in either order they are named, leaving a model
+/// that opens, never an untyped store error. Commerce holding Person, Annex holding Contractor,
+/// which specializes Person.
+#[test]
+fn removing_two_packages_a_generalization_crosses_takes_both_in_either_order() {
+    let (mut s, w) = world_without_ghost();
+    let annex = run(&mut s, "uml.package.add", json!({ "name": "Annex" }));
+    let contractor = run(&mut s, "uml.class.add", json!({ "package": annex, "name": "Contractor" }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": contractor, "general": w.person }));
+    let mut st = reopened(&s, 1 << 47);
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let (commerce, other) = (obj(&st, &w.commerce), obj(&st, &annex));
+    for p in [commerce, other] {
+        let (parent, prop) = st.container(p).unwrap().unwrap();
+        if parent != model || prop != archforge_core::model::MEMBER {
+            st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+        }
+    }
+    let mut s = session_over(st);
+    for ids in [[&w.commerce, &annex], [&annex, &w.commerce]] {
+        run(&mut s, "element.remove", json!({ "ids": ids }));
+        let st = s.doc();
+        assert!(!st.is_alive(commerce) && !st.is_alive(other), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        s.undo().unwrap();
+    }
+}
