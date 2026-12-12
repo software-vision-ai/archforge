@@ -1176,7 +1176,8 @@ fn what_handles_literals_never_sweeps_up_an_object() {
         .filter(|v| st.class_of(*v).ok() == Some(INSTANCE_VALUE) && st.get(*v, instance_value::INSTANCE).ok().and_then(|x| x.as_ref()) == Some(bob))
         .collect();
     assert_eq!(to_bob.len(), 1, "alice's friend");
-    assert!(archforge_uml::modifiers::instance_defaults(st).iter().all(|(v, _)| !to_bob.contains(v)));
+    let taken = archforge_uml::modifiers::instance_defaults(st);
+    assert!(taken.iter().filter(|(v, _)| to_bob.contains(v)).all(|(_, named)| *named == bob), "taken along with bob alone, never a literal");
     // The package's objects, by the metaclass itself: never a literal, never an application.
     let held = st.list(obj(st, &w.commerce), package::PACKAGED_ELEMENT).unwrap();
     let held = held.iter().filter_map(Value::as_ref).filter(|o| st.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
@@ -1385,4 +1386,42 @@ fn removing_an_object_takes_a_default_naming_it_along() {
     assert!(!st.is_alive(dave) && !st.is_alive(default));
     assert_eq!(st.get(friend, archforge_uml::property::DEFAULT_VALUE).unwrap(), Value::Null);
     assert_eq!(st.first_problem(), None);
+}
+
+/// Two top-level packages removed in one step, an object in one naming an object in the other: both
+/// go, the value naming it first, in either order they are named, leaving a model that opens, never
+/// an untyped store error. dave in Archive, erin in Annex setting friend to dave.
+#[test]
+fn removing_two_packages_whose_objects_name_each_other_takes_both_in_either_order() {
+    let (mut s, w) = world_without_ghost();
+    let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive" }));
+    let annex = run(&mut s, "uml.package.add", json!({ "name": "Annex" }));
+    let mut st = reopened(&s, 1 << 47);
+    let model = archforge_uml::commands::model(&st).unwrap();
+    let (pkg, other) = (obj(&st, &archive), obj(&st, &annex));
+    for p in [pkg, other] {
+        let (parent, prop) = st.container(p).unwrap().unwrap();
+        st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    }
+    let person = obj(&st, &w.person);
+    let dave = object(&mut st, pkg, "dave", person);
+    let erin = object(&mut st, other, "erin", person);
+    let alice = obj(&st, &w.alice);
+    let friend = st
+        .list(alice, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(|s| st.get(s.as_ref()?, slot::DEFINING_FEATURE).ok()?.as_ref())
+        .find(|a| st.get(*a, named_element::NAME).unwrap().as_str() == Some("friend"))
+        .unwrap();
+    set_slot(&mut st, erin, friend, &[Given::Instance(dave)]);
+    let mut s = session_over(st);
+    for ids in [[&archive, &annex], [&annex, &archive]] {
+        run(&mut s, "element.remove", json!({ "ids": ids }));
+        let st = s.doc();
+        assert!(!st.is_alive(dave) && !st.is_alive(erin), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        s.undo().unwrap();
+    }
 }

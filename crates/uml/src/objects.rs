@@ -57,6 +57,18 @@ fn guarded(store: &Store, o: Obj) -> bool {
         && !crate::applications::is_application(store, o)
 }
 
+/// Whether the value `v` sits in the slot of a guarded instance ([`guarded`]): an object's value,
+/// never a stereotype's.
+pub(crate) fn in_guarded_slot(store: &Store, v: Obj) -> bool {
+    store
+        .container(v)
+        .ok()
+        .flatten()
+        .filter(|(_, prop)| *prop == slot::VALUE)
+        .and_then(|(s, _)| store.container(s).ok().flatten())
+        .is_some_and(|(holder, _)| guarded(store, holder))
+}
+
 /// Whether `o` is an enumeration literal, which a refusal names as a literal, never as an object.
 fn is_literal(store: &Store, o: Obj) -> bool {
     store.class_of(o).ok() == Some(ENUMERATION_LITERAL)

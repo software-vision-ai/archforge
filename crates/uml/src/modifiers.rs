@@ -93,12 +93,16 @@ pub fn set_type(store: &mut Store, p: Obj, ty: Option<Obj>) -> Result<(), Comman
     store.set(p, typed_element::TYPE, ty).map_err(fail)
 }
 
-/// The values that refer to a literal, and the defaults that refer to an object, each with what it
-/// refers to: what removing that, or what holds it, takes along, since an InstanceValue needs its
-/// instance. An object's own values that name it are refused before ([`crate::objects::named_refusal`]),
-/// so a default, which no object sets, goes as a literal's does (AR-948).
+/// The values that refer to a literal, and the defaults and the values in an object's slot that
+/// refer to an object, each with what it refers to: what removing that, or what holds it, takes
+/// along first, since an InstanceValue needs its instance. A value in the slot of an object that
+/// stays is refused before ([`crate::objects::named_refusal`]), so one left goes with its object in
+/// the same removal, in whichever order what holds them goes, and a default, which no object sets,
+/// goes as a literal's does (AR-948).
 pub fn instance_defaults(store: &Store) -> Vec<(Obj, Obj)> {
-    let default = |v: Obj| store.container(v).ok().flatten().is_some_and(|(_, prop)| prop == property::DEFAULT_VALUE);
+    let default = |v: Obj| {
+        store.container(v).ok().flatten().is_some_and(|(_, prop)| prop == property::DEFAULT_VALUE) || crate::objects::in_guarded_slot(store, v)
+    };
     store
         .alive()
         .filter(|o| store.class_of(*o).ok() == Some(INSTANCE_VALUE))
