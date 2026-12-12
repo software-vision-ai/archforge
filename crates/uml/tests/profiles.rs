@@ -1805,6 +1805,36 @@ fn a_string_value_s_quotes_are_listed_escaped_and_tell_values_apart() {
     assert!(twice.contains(r#"tags is unique and holds "say \\\"hi\\\"" twice"#), "{twice}");
 }
 
+/// A stereotype property made unique while an element sets it to one value twice is refused as a
+/// repeat under `unique`, and values that break the bounds are said before it: with tags [*] not
+/// unique, Order's a, a and Customer's a, b, c, making tags unique [0..2] is refused as Customer's
+/// values not fitting, Order's two fitting; making it unique [*] then as Order's repeat (AR-948).
+#[test]
+fn stereotype_values_breaking_the_bounds_are_said_before_values_repeated() {
+    use archforge_engine::{EngineError, Reason};
+    let mut s = session();
+    let [_, order, customer, _, _, entity, ..] = applied_shop(&mut s);
+    let tags = json!({ "class": entity, "name": "tags", "type": "String", "multiplicity": "*", "unique": false });
+    let tags = run(&mut s, "uml.attribute.add", tags);
+    for (element, values) in [(&order, json!(["a", "a"])), (&customer, json!(["a", "b", "c"]))] {
+        run(&mut s, "uml.stereotype.apply", json!({ "element": element, "stereotype": entity }));
+        run(&mut s, "uml.stereotype.set-value", json!({ "element": element, "stereotype": entity, "property": "tags", "values": values }));
+    }
+    let reshape = |s: &mut S, p: Json| {
+        let before = picture(s.doc());
+        let Err(EngineError::Failed { error, .. }) = s.execute("uml.attribute.set", &p) else { panic!("{p} is refused") };
+        assert_eq!(picture(s.doc()), before, "{p} changed nothing");
+        (error.message, error.reason, error.key)
+    };
+    let narrower = reshape(&mut s, json!({ "attribute": tags, "multiplicity": "0..2", "unique": true }));
+    let misfit = Some(Reason::ValuesMisfit { name: "tags".into(), elements: 1, bounds: "0..2".into() });
+    let said = "the values set on 1 element do not fit tags [0..2]; change those values first";
+    assert_eq!(narrower, (said.to_string(), misfit, Some("multiplicity".to_string())));
+    let unique = reshape(&mut s, json!({ "attribute": tags, "unique": true }));
+    let repeat = Some(Reason::ValuesRepeat { name: "tags".into(), elements: 1 });
+    assert_eq!(unique, ("1 element sets tags to one value twice; remove the repeats first".to_string(), repeat, Some("unique".to_string())));
+}
+
 /// A property left unset shows its default and is not set; a value set, even one equal to the
 /// default, is set; clearing it shows the default again.
 #[test]

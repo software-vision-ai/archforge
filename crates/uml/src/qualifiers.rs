@@ -199,7 +199,8 @@ fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.qualifier.set`: a qualifier's name, type and multiplicity changed, everything checked
 /// before anything changes. A field the call leaves out keeps what the qualifier has; an empty type
-/// or multiplicity clears it.
+/// or multiplicity clears it. A qualifier objects or literals set keeps a type their values read in
+/// and bounds they fit (AR-948, [`crate::objects::reshape_refusal`]).
 fn qualifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     let (q, end) = qualifier_of(ctx.doc, p, "qualifier")?;
     let name = match p.str("name") {
@@ -214,6 +215,14 @@ fn qualifier_set(ctx: &mut C<'_>, p: &Params) -> R {
         Some(t) => crate::members::resolve_type(ctx.doc, "type", t, None)?,
         None => one(ctx.doc, q, typed_element::TYPE),
     };
+    let bounds = match p.str("multiplicity") {
+        Some(typed) => crate::members::parse_multiplicity(typed).ok().flatten().unwrap_or((1, Some(1))),
+        None => crate::modifiers::bounds(ctx.doc, q),
+    };
+    let (_, _, _, unique) = crate::modifiers::flags(ctx.doc, q);
+    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, q, ty, bounds, unique) {
+        return Err(refused);
+    }
     set_name(ctx.doc, q, &name)?;
     ctx.doc.set(q, typed_element::TYPE, ty.map_or(Value::Null, Value::Ref)).map_err(fail)?;
     if p.str("multiplicity").is_some() {

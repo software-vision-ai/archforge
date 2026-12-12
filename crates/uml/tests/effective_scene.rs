@@ -924,7 +924,8 @@ fn an_authored_elements_stereotypes_are_ranked_walking_each_list_once() {
 
 /// A reader stopped already ranks none of an element's stereotypes and leaves them unsorted, as
 /// they were found: what it reads is thrown away. Two stereotypes, listed in their profile in the
-/// reverse of the order they were applied in, come back as applied, walking no list.
+/// reverse of the order they were applied in, come back as applied, walking no list to rank them:
+/// only each application's classifiers, which say it is one.
 #[test]
 fn a_stopped_reader_neither_ranks_nor_sorts_an_elements_stereotypes() {
     let mut st = ranked(0, &[]);
@@ -945,7 +946,8 @@ fn a_stopped_reader_neither_ranks_nor_sorts_an_elements_stereotypes() {
     let walks = Walks { store: &st, walked: std::cell::RefCell::default(), stops: true };
     let found = archforge_uml::applications::applied_to(&walks, element);
     assert_eq!(found, sorted.iter().rev().copied().collect::<Vec<_>>(), "as applied, not in the profile's order");
-    assert!(walks.walked.into_inner().is_empty(), "no list walked to rank them");
+    let walked = walks.walked.into_inner();
+    assert!(walked.keys().all(|(_, prop)| *prop == instance_specification::CLASSIFIER), "no list walked to rank them: {walked:?}");
 }
 
 /// A map entry's sources are summed and held a bounded batch at a time: a class with 50,000 or
