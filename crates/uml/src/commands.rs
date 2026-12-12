@@ -927,18 +927,44 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 fn outermost(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
     let takes_along = |o: Obj| store.class_of(o).ok() != Some(PACKAGE) || package_of(store, o).is_none();
-    let within_named = |o: Obj| {
-        let mut seen = std::collections::BTreeSet::from([o]);
-        let mut at = store.container(o).ok().flatten();
-        while let Some((holder, _)) = at.filter(|(holder, _)| seen.insert(*holder)) {
-            if named.contains(&holder) && takes_along(holder) {
-                return true;
+    let mut above = Above::new(|h| named.contains(&h) && takes_along(h));
+    objs.iter().copied().filter(|o| above.first(store, *o).is_none()).collect()
+}
+
+/// The first holder above an element, at any depth, that `stops` says to stop at, each holder
+/// walked once however many elements are asked: what a walk finds it keeps for every element it
+/// passed (AR-948). A loop of holders ends the walk, finding none.
+struct Above<F> {
+    stops: F,
+    found: std::collections::BTreeMap<Obj, Option<Obj>>,
+}
+
+impl<F: Fn(Obj) -> bool> Above<F> {
+    fn new(stops: F) -> Self {
+        Self { stops, found: std::collections::BTreeMap::new() }
+    }
+
+    fn first(&mut self, store: &Store, o: Obj) -> Option<Obj> {
+        let (mut passed, mut seen, mut at) = (Vec::new(), std::collections::BTreeSet::new(), o);
+        let found = loop {
+            if let Some(found) = self.found.get(&at) {
+                break *found;
             }
-            at = store.container(holder).ok().flatten();
+            if !seen.insert(at) {
+                break None;
+            }
+            passed.push(at);
+            match store.container(at).ok().flatten() {
+                None => break None,
+                Some((holder, _)) if (self.stops)(holder) => break Some(holder),
+                Some((holder, _)) => at = holder,
+            }
+        };
+        for p in passed {
+            self.found.insert(p, found);
         }
-        false
-    };
-    objs.iter().copied().filter(|o| !within_named(*o)).collect()
+        found
+    }
 }
 
 /// The relationships of `with` that no element of `objs` takes along whole ([`outermost`]): one an
@@ -952,17 +978,8 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
     let all: Vec<Obj> = objs.iter().copied().chain(with.iter().copied()).collect();
     let along: std::collections::BTreeSet<Obj> = outermost(store, &all).into_iter().collect();
     let named: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
-    let holder_of = |o: Obj| {
-        let mut seen = std::collections::BTreeSet::from([o]);
-        let mut at = store.container(o).ok().flatten().map(|(h, _)| h);
-        while let Some(h) = at.filter(|h| seen.insert(*h)) {
-            if named.contains(&h) {
-                return Some(h);
-            }
-            at = store.container(h).ok().flatten().map(|(up, _)| up);
-        }
-        None
-    };
+    let mut above = Above::new(|h| named.contains(&h));
+    let mut holder_of = |o: Obj| above.first(store, o);
     // Each relationship taken along whole, by the element that holds it; then one walk from the
     // classifiers that go, as `going_with` walks, each once, under the element that holds it: a
     // relationship a classifier held elsewhere relates crosses, and goes before what it relates.
