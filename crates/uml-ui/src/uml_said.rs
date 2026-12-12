@@ -418,6 +418,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             let set = trn("{name} has values on {n} element. Remove those first.", "{name} has values on {n} elements. Remove those first.", n);
             fmt(&set, &[("name", name)])
         }
+        Reason::NotA { kind: "object", name } => fmt(&tr("{name} is not an object. No package holds it."), &[("name", name)]),
         Reason::ObjectsSet { .. }
         | Reason::ObjectsClassified { .. }
         | Reason::ObjectsMisfit(_)

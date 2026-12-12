@@ -259,6 +259,7 @@ str		Give the metaclasses as a list of names.	Indiquez les métaclasses sous for
 str		This stereotype is in no profile.	Ce stéréotype n’est dans aucun profil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} est l’extrémité d’extension d’un stéréotype. Retirez plutôt la métaclasse de ce que le stéréotype étend.
 plural		{name} has values on {n} element. Remove those first.	{name} a des valeurs sur {n} élément. Retirez-les d’abord.|{name} a des valeurs sur {n} éléments. Retirez-les d’abord.
+str		{name} is not an object. No package holds it.	{name} n’est pas un objet. Aucun paquetage ne le contient.
 plural		{n} object sets {name}.	{name} a des valeurs définies sur {n} objet.|{name} a des valeurs définies sur {n} objets.
 plural		The object {objects} sets {name}.	{name} a des valeurs définies sur l’objet {objects}.|{name} a des valeurs définies sur les objets {objects}.
 plural		{name} classifies {n} object.	{name} classifie {n} objet.|{name} classifie {n} objets.

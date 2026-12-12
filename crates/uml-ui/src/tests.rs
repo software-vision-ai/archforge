@@ -1184,6 +1184,19 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// An instance no package holds, given where an object is taken, is said from its reason in the
+/// chosen language as no object, never as a stereotype application (AR-948).
+#[test]
+fn an_instance_no_package_holds_is_said_as_no_object_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let _tc = context();
+    let said = || archforge_shell_api::panels::said(UIS, &Reason::NotA { kind: "object", name: "alice".into() });
+    assert_eq!(said().as_deref(), Some("alice is not an object. No package holds it."));
+    set_language("de");
+    assert_eq!(said().as_deref(), Some("alice ist kein Objekt. Kein Paket enthält es."));
+    set_language("en");
+}
+
 /// Bounds the values objects set do not fit, refused for a property, are said from their own
 /// reason in the chosen language, never as values to clear, as too few take another value: the
 /// objects named, one or two, or counted, then where to change them (AR-948).

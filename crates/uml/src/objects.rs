@@ -10,7 +10,7 @@
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
 //! literal one of its values names ([`literal_refusal`]), and such a property keeps a type its
 //! values read in and bounds they fit ([`reshape_refusal`]). An empty slot holds no value to lose,
-//! so it goes with its property ([`empty_slots`]). Each refusal names the objects in store order
+//! so it goes with its property ([`removal_refusal`]). Each refusal names the objects in store order
 //! while at most two are told apart, by different names, and counts them otherwise, and says to
 //! change them in the file, as no command changes an object yet.
 
@@ -21,8 +21,12 @@ use archforge_mof::{Obj, Store, Value};
 
 use crate::applications::{Misfit, misfit};
 use crate::commands::{name_of, refuse};
+use crate::profiles::is_kind;
 use crate::reads::Reads;
-use crate::{ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, instance_specification, instance_value, package, slot, typed_element};
+use crate::{
+    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package, slot,
+    typed_element,
+};
 
 /// The most objects a refusal names one by one; past it they are counted.
 const MAX_NAMED: usize = 2;
@@ -37,7 +41,7 @@ pub fn is_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
 
 /// The objects `classifier` classifies.
 fn classified_by(store: &Store, classifier: Obj) -> impl Iterator<Item = Obj> + '_ {
-    store.referrers(classifier).into_iter().filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is_object(store, *o)).map(|(o, _)| o)
+    store.referring(classifier).filter(|(o, prop)| *prop == instance_specification::CLASSIFIER && is_object(store, *o)).map(|(o, _)| o)
 }
 
 /// An object's slot of a property: the slot, the object that holds it and its values in their
@@ -52,19 +56,12 @@ struct ObjectSlot {
 fn slots_of(store: &Store, feature: Obj) -> Vec<ObjectSlot> {
     let values = |s: Obj| store.list(s, slot::VALUE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|v| store.is_alive(*v)).collect();
     store
-        .referrers(feature)
-        .into_iter()
+        .referring(feature)
         .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && store.class_of(*s).ok() == Some(SLOT))
         .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(object, _)| (s, object)))
         .filter(|(_, object)| is_object(store, *object))
         .map(|(s, object)| ObjectSlot { slot: s, object, values: values(s) })
         .collect()
-}
-
-/// The empty slots of objects that name a property in `taken`, which a removal takes along before
-/// the property: they hold no value to lose, and a slot needs its property (AR-948).
-pub fn empty_slots(store: &Store, taken: &BTreeSet<Obj>) -> Vec<Obj> {
-    taken.iter().flat_map(|p| slots_of(store, *p)).filter(|s| s.values.is_empty()).map(|s| s.slot).collect()
 }
 
 /// The refusal under `key` for `objects`: `said` given them in words, `the objects bob and alice`
@@ -102,23 +99,34 @@ fn refusal(
 /// change them in the file first`, typed as [`Reason::ObjectsClassified`]; else one whose slot holds
 /// a value of a property `root` holds, the object outside `root`, as the store would take the
 /// property before the slot, as `age is set on the object carol; change it in the file first`,
-/// typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing: it goes with its property
-/// ([`empty_slots`]) (AR-948).
-pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Option<CommandError> {
+/// typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing: it goes with its property, so
+/// without a refusal it gives the empty slots of the properties `root` holds, for the removal to
+/// take along before them. Only a classifier is asked what it classifies, and only a structural
+/// feature for its slots (AR-948).
+pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Result<Vec<Obj>, CommandError> {
     let held = archforge_diagram::within(store, root).unwrap_or_default();
     let goes = |o: Obj| store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
-    let staying = |c: &Obj| (*c, classified_by(store, *c).filter(|o| !goes(*o)).collect::<BTreeSet<Obj>>());
-    if let Some((c, objects)) = held.iter().map(staying).find(|(_, objects)| !objects.is_empty()) {
-        let name = name_of(store, c);
-        let said = |on: &str, _| format!("{name} classifies {on}");
-        return refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsClassified { name: name.as_str().into(), objects, count });
+    let classified = |c: Obj| {
+        let objects = classified_by(store, c).filter(|o| !goes(*o)).collect();
+        let name = || name_of(store, c);
+        let said = |on: &str, _| format!("{} classifies {on}", name());
+        refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsClassified { name: name().into(), objects, count })
+    };
+    if let Some(refused) = held.iter().copied().filter(|o| is_kind(store, *o, CLASSIFIER)).find_map(classified) {
+        return Err(refused);
     }
-    let valued = |s: &ObjectSlot| !s.values.is_empty() && !store.contains(root, s.object);
-    let setting = |p: &Obj| (*p, slots_of(store, *p).iter().filter(|s| valued(s)).map(|s| s.object).collect::<BTreeSet<Obj>>());
-    let (p, objects) = held.iter().map(setting).find(|(_, objects)| !objects.is_empty())?;
-    let name = name_of(store, p);
-    let said = |on: &str, _| format!("{name} is set on {on}");
-    refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsSet { name: name.as_str().into(), objects, count })
+    let mut empty = Vec::new();
+    for p in held.iter().copied().filter(|o| is_kind(store, *o, STRUCTURAL_FEATURE)) {
+        let (idle, set): (Vec<ObjectSlot>, Vec<ObjectSlot>) = slots_of(store, p).into_iter().partition(|s| s.values.is_empty());
+        let objects = set.iter().map(|s| s.object).filter(|o| !store.contains(root, *o)).collect();
+        let name = || name_of(store, p);
+        let said = |on: &str, _| format!("{} is set on {on}", name());
+        if let Some(refused) = refusal(store, "ids", &objects, said, |objects, count| Reason::ObjectsSet { name: name().into(), objects, count }) {
+            return Err(refused);
+        }
+        empty.extend(idle.into_iter().map(|s| s.slot));
+    }
+    Ok(empty)
 }
 
 /// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
@@ -131,7 +139,7 @@ pub fn removal_refusal(store: &Store, root: Obj, taken: &BTreeSet<Obj>) -> Optio
 pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let stays = |o: Obj| is_object(store, o) && !store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
     let naming = |l: Obj| {
-        store.referrers(l).into_iter().filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
+        store.referring(l).filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
             let (s, _) = store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE)?;
             let (object, _) = store.container(s).ok().flatten()?;
             let property = store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?;

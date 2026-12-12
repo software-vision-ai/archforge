@@ -258,6 +258,7 @@ str		Give the metaclasses as a list of names.	Give the metaclasses as a list of 
 str		This stereotype is in no profile.	This stereotype is in no profile.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.
 plural		{name} has values on {n} element. Remove those first.	{name} has values on {n} element. Remove those first.|{name} has values on {n} elements. Remove those first.
+str		{name} is not an object. No package holds it.	{name} is not an object. No package holds it.
 plural		{n} object sets {name}.	{n} object sets {name}.|{n} objects set {name}.
 plural		The object {objects} sets {name}.	The object {objects} sets {name}.|The objects {objects} set {name}.
 plural		{name} classifies {n} object.	{name} classifies {n} object.|{name} classifies {n} objects.

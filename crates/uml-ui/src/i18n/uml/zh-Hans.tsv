@@ -259,6 +259,7 @@ str		Give the metaclasses as a list of names.	请以名称列表的形式给出�
 str		This stereotype is in no profile.	此构造型不在任何配置文件中。
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} 是构造型的扩展端。请改为从该构造型扩展的内容中去掉这个元类。
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
+str		{name} is not an object. No package holds it.	{name} 不是对象。它不属于任何包。
 plural		{n} object sets {name}.	{name} 在 {n} 个对象上设有值。
 plural		The object {objects} sets {name}.	{name} 在对象 {objects} 上设有值。
 plural		{name} classifies {n} object.	{name} 是 {n} 个对象的分类器。

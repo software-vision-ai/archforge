@@ -81,14 +81,20 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
     store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))
 }
 
-/// The element the id under `key` names, of `class` (`what` names it in a refusal).
+/// The element the id under `key` names, of `class` (`what` names it in a refusal). An
+/// InstanceSpecification no package holds is no object: a stereotype application is refused as
+/// one, typed as [`Reason::IsApplication`], and any other as no object, typed as [`Reason::NotA`].
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
         return Err(refuse(key, format!("{} is not {what}", text(p, key))));
     }
     if class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, obj) {
-        return Err(refuse(key, format!("{} is a stereotype application, not {what}", text(p, key))).because(Reason::IsApplication));
+        if crate::applications::is_application(store, obj) {
+            return Err(refuse(key, format!("{} is a stereotype application, not {what}", text(p, key))).because(Reason::IsApplication));
+        }
+        let name = crate::applications::name_or_id(store, obj);
+        return Err(refuse(key, format!("{} is not {what}; no package holds it", text(p, key))).because(Reason::NotA { kind: "object", name }));
     }
     // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
     if let Some(refused) = crate::profiles::library_refusal(store, key, obj) {
@@ -949,7 +955,7 @@ fn not_removable(store: &Store, o: Obj) -> CommandError {
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's slot holds a value of, stay, refused naming the objects once every element
 /// named passes its own checks, while an object's empty slot goes before its property, in the same
-/// step (AR-948, [`crate::objects::removal_refusal`], [`crate::objects::empty_slots`]). An element UML does not
+/// step (AR-948, [`crate::objects::removal_refusal`]). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
@@ -1051,8 +1057,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // package goes alone, as it hands what it holds and its diagrams up.
     let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).chain(with.iter().copied()).collect();
     let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
-    if let Some(refused) = roots.iter().find_map(|r| crate::objects::removal_refusal(store, *r, &doomed)) {
-        return Err(refused);
+    let mut empty = std::collections::BTreeSet::new();
+    for r in &roots {
+        empty.extend(crate::objects::removal_refusal(store, *r, &doomed)?);
     }
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
@@ -1106,7 +1113,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // What stands before anything goes, for what went to be counted at the end (AR-675).
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
     let mut gone = 0;
-    for s in crate::objects::empty_slots(store, &doomed) {
+    for s in empty {
         gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
     }
     // Template parameters go before the rest, each signature left with none going with its last
@@ -1531,4 +1538,66 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             primitive_type_list
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use archforge_engine::{Options, Session, parse_params};
+    use archforge_mof::CompositeSlabs;
+
+    use super::*;
+
+    /// A store over the core, the diagrams and UML, its ids counted up so none repeats.
+    fn store() -> Store {
+        let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), crate::metamodel().unwrap()]).unwrap();
+        let slabs = CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .and_then(|s| s.with(crate::INDEX, Box::new(crate::UmlSlabs::default())))
+            .and_then(archforge_diagram::with_slabs)
+            .unwrap();
+        let mut n: u64 = 0;
+        let ids = move || {
+            n += 1;
+            let mut r = [0u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            Uuid::v7(1_761_670_800_000, r)
+        };
+        Store::new(universe, Box::new(slabs), Box::new(ids))
+    }
+
+    /// An id where an object is taken that names an InstanceSpecification no package holds is
+    /// refused for what it names: a stereotype application as one, typed as
+    /// [`Reason::IsApplication`], and one no stereotype classifies as no object, typed as
+    /// [`Reason::NotA`], never as an application. An object in a package is taken (AR-948).
+    #[test]
+    fn an_object_id_is_refused_for_what_it_names() {
+        let mut st = store();
+        let model = st.create(archforge_core::MODEL).unwrap();
+        st.set(model, archforge_core::named_element::NAME, Value::str("Shop")).unwrap();
+        let root = ensure_root(&mut st).unwrap();
+        let object = st.create(INSTANCE_SPECIFICATION).unwrap();
+        st.push(root, package::PACKAGED_ELEMENT, Value::Ref(object)).unwrap();
+        let loose = st.create(INSTANCE_SPECIFICATION).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(loose)).unwrap();
+        let (object, loose) = (uuid_of(&st, object).unwrap(), uuid_of(&st, loose).unwrap());
+        let mut s = Session::with_view(crate::registry().unwrap(), st, 1, Options::default(), ProjectView::new(crate::ALONE));
+        let mut run = |cmd: &str, p: Json| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let commerce = run("uml.package.add", json!({ "name": "Commerce" }));
+        let person = run("uml.class.add", json!({ "package": commerce, "name": "Person" }));
+        let persistence = run("uml.profile.add", json!({ "name": "Persistence" }));
+        let entity = run("uml.stereotype.add", json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] }));
+        run("uml.profile.apply", json!({ "package": commerce, "profile": persistence }));
+        let application = run("uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
+        let docs = parse_params("object: string; the object's id").unwrap();
+        let taken = |id: &str| {
+            let p = archforge_engine::params::validate(&docs, &json!({ "object": id }), false).unwrap();
+            let taken = id_of(s.doc(), &p, "object", INSTANCE_SPECIFICATION, "an object");
+            taken.map(|o| uuid_of(s.doc(), o).unwrap()).map_err(|e| (e.message, e.reason))
+        };
+        assert_eq!(taken(&object), Ok(object.clone()));
+        let said = format!("{application} is a stereotype application, not an object");
+        assert_eq!(taken(&application), Err((said, Some(Reason::IsApplication))));
+        let said = format!("{loose} is not an object; no package holds it");
+        assert_eq!(taken(&loose), Err((said, Some(Reason::NotA { kind: "object", name: loose.clone() }))));
+    }
 }

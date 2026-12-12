@@ -259,6 +259,7 @@ str		Give the metaclasses as a list of names.	メタクラスは名前のリス�
 str		This stereotype is in no profile.	このステレオタイプはどのプロファイルにも入っていません。
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} はステレオタイプの拡張端です。代わりに、ステレオタイプが拡張するものからそのメタクラスを外してください。
 plural		{name} has values on {n} element. Remove those first.	{name} には {n} 個の要素で値が設定されています。先にそれらを外してください。
+str		{name} is not an object. No package holds it.	{name} はオブジェクトではありません。どのパッケージにも属していません。
 plural		{n} object sets {name}.	{name} は {n} 個のオブジェクトで設定されています。
 plural		The object {objects} sets {name}.	{name} はオブジェクト {objects} で設定されています。
 plural		{name} classifies {n} object.	{name} は {n} 個のオブジェクトの分類子です。

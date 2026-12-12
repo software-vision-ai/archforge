@@ -259,6 +259,7 @@ str		Give the metaclasses as a list of names.	Indica las metaclases como una lis
 str		This stereotype is in no profile.	Este estereotipo no está en ningún perfil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} es el extremo de extensión de un estereotipo. En su lugar, quita la metaclase de lo que el estereotipo extiende.
 plural		{name} has values on {n} element. Remove those first.	{name} tiene valores en {n} elemento. Quítalos primero.|{name} tiene valores en {n} elementos. Quítalos primero.
+str		{name} is not an object. No package holds it.	{name} no es un objeto. Ningún paquete lo contiene.
 plural		{n} object sets {name}.	{name} tiene valores asignados en {n} objeto.|{name} tiene valores asignados en {n} objetos.
 plural		The object {objects} sets {name}.	{name} tiene valores asignados en el objeto {objects}.|{name} tiene valores asignados en los objetos {objects}.
 plural		{name} classifies {n} object.	{name} clasifica {n} objeto.|{name} clasifica {n} objetos.
