@@ -56,6 +56,11 @@ fn guarded(store: &Store, o: Obj) -> bool {
         && !crate::applications::is_application(store, o)
 }
 
+/// Whether `o` is an enumeration literal, which a refusal names as a literal, never as an object.
+fn is_literal(store: &Store, o: Obj) -> bool {
+    store.class_of(o).ok() == Some(ENUMERATION_LITERAL)
+}
+
 /// The guarded instances ([`guarded`]) `classifier` classifies, by their metaclass itself: never a
 /// literal, whose classifier is the enumeration that holds it.
 fn classified_by(store: &Store, classifier: Obj) -> impl Iterator<Item = Obj> + '_ {
@@ -99,7 +104,7 @@ fn refusal(
     said: impl FnOnce(&str, usize) -> String,
     reason: impl FnOnce(Box<[String]>, usize, Instance) -> Reason,
 ) -> Option<CommandError> {
-    let (literals, objects): (Vec<Obj>, Vec<Obj>) = instances.iter().partition(|o| store.class_of(**o).ok() == Some(ENUMERATION_LITERAL));
+    let (literals, objects): (Vec<Obj>, Vec<Obj>) = instances.iter().partition(|o| is_literal(store, **o));
     let (named, kind, (one, many)) =
         if objects.is_empty() { (literals, Instance::Literal, ("literal", "literals")) } else { (objects, Instance::Object, ("object", "objects")) };
     if named.is_empty() {
@@ -160,8 +165,9 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 
 /// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
 /// object's slot names while the object stays, as `taken` does not hold it, whatever classifies the
-/// object: the value would go with the literal. It names the first literal an object names, else
-/// the first a literal names, the property of the first slot found naming it and the instances whose
+/// object: the value would go with the literal. It names the first literal an instance other than
+/// a literal names, else the first a literal names, stopping at the first, the property of the
+/// first slot found naming it and the instances whose
 /// slot of that property names it, as `the object alice sets status to Active; change it in the
 /// file first`, or, when no object does, `the literal Active sets next to Retired; change it in the
 /// file first`, typed as
@@ -177,10 +183,16 @@ pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandEr
             stays(object).then_some((property, object))
         })
     };
-    let literals = taken.iter().copied().filter(|l| store.class_of(*l).ok() == Some(ENUMERATION_LITERAL));
-    let named: Vec<(Obj, Obj, Obj)> = literals.flat_map(|l| naming(l).map(move |(p, o)| (l, p, o))).collect();
-    let (literal, property, _) = named.iter().find(|(_, _, o)| is_object(store, *o)).or_else(|| named.first()).copied()?;
-    let objects = named.iter().filter(|(l, p, _)| *l == literal && *p == property).map(|(_, _, o)| *o).collect();
+    let mut found = None;
+    for l in taken.iter().copied().filter(|l| is_literal(store, *l)) {
+        if let Some((p, _)) = naming(l).find(|(_, o)| !is_literal(store, *o)) {
+            found = Some((l, p));
+            break;
+        }
+        found = found.or_else(|| naming(l).next().map(|(p, _)| (l, p)));
+    }
+    let (literal, property) = found?;
+    let objects = naming(literal).filter(|(p, _)| *p == property).map(|(_, o)| o).collect();
     let (literal, property) = (name_of(store, literal), name_of(store, property));
     let said = |on: &str, n: usize| format!("{on} {} {property} to {literal}", if n == 1 { "sets" } else { "set" });
     let reason = |objects, count, kind| {

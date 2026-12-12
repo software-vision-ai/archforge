@@ -768,6 +768,32 @@ fn world_with_dave(top: bool, age: &[Given]) -> (S, World) {
     (session_over(st), w)
 }
 
+/// An instance no package holds is said before a literal as an object is: dave, at the Model's top
+/// level, setting status to Retired is named, though Active set next to Retired before him.
+#[test]
+fn removing_a_literal_names_an_instance_no_package_holds_before_a_literal() {
+    let (s, w) = world_with_dave(true, &[]);
+    let mut st = reopened(&s, 1 << 47);
+    let (status, active, status_a) = (obj(&st, &w.status), obj(&st, &w.active), obj(&st, &w.status_attr));
+    let retired = archforge_uml::commands::literals(&st, status)[1];
+    let dave = st.referrers(status_a).into_iter().find_map(|(sl, _)| st.container(sl).ok().flatten().map(|(o, _)| o)).unwrap();
+    let held: Vec<Obj> = st.list(dave, instance_specification::SLOT).unwrap().iter().filter_map(Value::as_ref).collect();
+    let status_slots: Vec<Obj> = held.into_iter().filter(|sl| st.get(*sl, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(status_a)).collect();
+    for sl in status_slots {
+        archforge_core::destroy_with_links(&mut st, sl).unwrap();
+    }
+    let next = st.create(archforge_uml::PROPERTY).unwrap();
+    st.set(next, named_element::NAME, Value::str("next")).unwrap();
+    st.set(next, typed_element::TYPE, Value::Ref(status)).unwrap();
+    st.push(status, archforge_uml::data_type::OWNED_ATTRIBUTE, Value::Ref(next)).unwrap();
+    set_slot(&mut st, active, next, &[Given::Literal(retired)]);
+    set_slot(&mut st, dave, status_a, &[Given::Literal(retired)]);
+    let retired = id_of(&st, retired);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
+    assert_eq!(refused.message, "the object dave sets status to Retired; change it in the file first");
+}
+
 /// An InstanceSpecification no package holds that is no stereotype application, at the Model's top
 /// level or in nothing, is guarded as an object is, its values never counted as a stereotype's:
 /// while dave : Person sets age, removing age or Person, retyping age, and removing Retired, which
