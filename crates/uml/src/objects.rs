@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use archforge_engine::{CommandError, ObjectsMisfit, ObjectsNameLiteral, Reason};
 use archforge_mof::{Obj, Store, Value};
 
+use crate::applications::{Misfit, misfit};
 use crate::commands::{name_of, refuse};
 use crate::reads::Reads;
 use crate::{ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, instance_specification, instance_value, package, slot, typed_element};
@@ -153,8 +154,11 @@ pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandEr
 /// objects have slots of it, as a stereotype's values are kept
 /// ([`crate::applications::reshape_refusal`]): another type while an object sets a value of it,
 /// which the type would read otherwise, under `type`, typed as [`Reason::ObjectsSet`]; else bounds
-/// an object's values break, an empty slot's none among them, under `multiplicity`, typed as
-/// [`Reason::ObjectsMisfit`]. None when the objects' values keep their type and fit.
+/// an object's values break, an empty slot's none among them, under `multiplicity`, naming those
+/// objects alone, typed as [`Reason::ObjectsMisfit`]; else uniqueness an object breaks setting one
+/// value twice, under `unique`, as `the object alice sets friends to one value twice; remove the
+/// repeats first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values keep their
+/// type and fit.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     let slots = slots_of(store, property);
     if slots.is_empty() {
@@ -170,9 +174,17 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
             return Some(refused);
         }
     }
-    let broken = slots.iter().filter(|s| crate::applications::misfit(store, &s.values, bounds, unique)).map(|s| s.object).collect();
-    let fit = crate::applications::bounds_text(bounds.0, bounds.1);
-    let reason =
-        |objects, count| Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into() }));
-    refusal(store, "multiplicity", &broken, |on, _| format!("the values set on {on} do not fit {name} [{fit}]; change those values first"), reason)
+    let misfits: Vec<(Misfit, Obj)> = slots.iter().filter_map(|s| Some((misfit(store, &s.values, bounds, unique)?, s.object))).collect();
+    let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();
+    if !counted.is_empty() {
+        let fit = crate::applications::bounds_text(bounds.0, bounds.1);
+        let said = |on: &str, _| format!("the values set on {on} do not fit {name} [{fit}]; change those values first");
+        let reason = |objects, count| {
+            Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into() }))
+        };
+        return refusal(store, "multiplicity", &counted, said, reason);
+    }
+    let repeated = misfits.into_iter().map(|(_, o)| o).collect();
+    let said = |on: &str, n: usize| format!("{on} {} {name} to one value twice; remove the repeats first", if n == 1 { "sets" } else { "set" });
+    refusal(store, "unique", &repeated, said, |objects, count| Reason::ObjectsRepeat { name: name.as_str().into(), objects, count })
 }

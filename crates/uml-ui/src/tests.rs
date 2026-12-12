@@ -1205,6 +1205,32 @@ fn bounds_objects_values_do_not_fit_are_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A property made unique while objects or elements set it to one value twice is said from its own
+/// reason in the chosen language as a repeat, never as values that do not fit: the objects named,
+/// one or two, or counted, and the elements counted (AR-948).
+#[test]
+fn values_repeated_under_unique_are_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let _tc = context();
+    let said = |objects: &[&str], count: usize| {
+        let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsRepeat { name: "friends".into(), objects, count })
+    };
+    let on = |elements: usize| archforge_shell_api::panels::said(UIS, &Reason::ValuesRepeat { name: "tags".into(), elements });
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets friends to one value twice."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set friends to one value twice."));
+    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets friends to one value twice."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set friends to one value twice."));
+    assert_eq!(on(1).as_deref(), Some("1 element sets tags to one value twice."));
+    assert_eq!(on(2).as_deref(), Some("2 elements set tags to one value twice."));
+    set_language("de");
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Das Objekt alice setzt friends zweimal auf denselben Wert."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Die Objekte bob und alice setzen friends zweimal auf denselben Wert."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 Objekte setzen friends zweimal auf denselben Wert."));
+    assert_eq!(on(2).as_deref(), Some("2 Elemente setzen tags zweimal auf denselben Wert."));
+    set_language("en");
+}
+
 /// A literal that values objects set name, refused for removal, is said from its reason in the
 /// chosen language with the property and the literal: the objects named, one or two, or counted
 /// (AR-948).

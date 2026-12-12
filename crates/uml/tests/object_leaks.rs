@@ -492,8 +492,8 @@ fn retyping_an_attribute_an_object_sets_is_refused() {
 }
 
 /// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
-/// from * to 0..1 while alice holds two is refused, naming her, as is making them unique while she
-/// holds one twice; bounds her values fit are taken.
+/// from * to 0..1 while alice holds two is refused, naming her, as is keeping them unique while she
+/// holds one twice, said as a repeat; bounds her values fit are taken.
 #[test]
 fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     let (mut s, w) = world_without_ghost();
@@ -512,12 +512,14 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
     st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
     let mut twice = session_over(st);
     let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
-    assert!(matches!(refused.reason, Some(Reason::ObjectsMisfit(m)) if m.count == 1), "{}", refused.message);
+    assert_eq!(refused.message, "the object alice sets nicknames to one value twice; remove the repeats first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsRepeat { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1 }));
 }
 
 /// A unique property tells an object's values apart by what they are: two objects both named bob,
 /// in different packages, are two friends of alice, so making friends unique is taken; the same bob
-/// named twice is one, so it is refused naming alice (AR-948).
+/// named twice is one, so it is refused naming alice, as a repeat under unique, never as values that
+/// do not fit friends [*], which two do (AR-948).
 #[test]
 fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     let (mut s, w) = world_without_ghost();
@@ -540,9 +542,33 @@ fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
     let mut s = session_over(st);
     let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
-    assert_eq!(refused.message, "the values set on the object alice do not fit friends [*]; change those values first");
-    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "*".into() };
-    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+    assert_eq!(refused.message, "the object alice sets friends to one value twice; remove the repeats first");
+    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1 };
+    assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
+}
+
+/// Values that break the bounds are said before values that repeat one: with friends [*] not
+/// unique, alice naming bob twice and bob naming alice three times, making friends unique [0..2] is
+/// refused as bob's values not fitting, alice's two fitting; making it unique [*] then names both as
+/// repeats (AR-948).
+#[test]
+fn values_breaking_the_bounds_are_said_before_values_repeated() {
+    let (mut s, w) = world_without_ghost();
+    let friends = json!({ "class": w.person, "name": "friends", "type": w.person, "multiplicity": "*", "unique": false });
+    let friends = run(&mut s, "uml.attribute.add", friends);
+    let mut st = reopened(&s, 1 << 46);
+    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
+    set_slot(&mut st, alice, feature, &[Given::Instance(bob), Given::Instance(bob)]);
+    set_slot(&mut st, bob, feature, &[Given::Instance(alice), Given::Instance(alice), Given::Instance(alice)]);
+    let mut s = session_over(st);
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "multiplicity": "0..2", "unique": true }));
+    assert_eq!(refused.message, "the values set on the object bob do not fit friends [0..2]; change those values first");
+    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["bob".into()]), count: 1, bounds: "0..2".into() };
+    assert_eq!((refused.reason, refused.key.as_deref()), (Some(Reason::ObjectsMisfit(Box::new(misfit))), Some("multiplicity")));
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
+    assert_eq!(refused.message, "the objects bob and alice set friends to one value twice; remove the repeats first");
+    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
 }
 
 /// Bounds that take more values than objects set are refused as values that do not fit, never as

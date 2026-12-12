@@ -238,6 +238,10 @@ pub enum Reason {
     /// The values objects set of a property do not fit the bounds it would take, so it keeps its
     /// own (AR-948).
     ObjectsMisfit(Box<ObjectsMisfit>),
+    /// The property `name` would be unique while `count` objects set it to one value twice, so it
+    /// stays as it is: `objects` names them while there are at most two told apart, else none, as
+    /// they are counted (AR-948).
+    ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize },
     /// A literal that values objects set of a property name, so it stays (AR-948).
     ObjectsNameLiteral(Box<ObjectsNameLiteral>),
     /// The stereotype sits in no profile, so nothing about it changes.
@@ -331,6 +335,9 @@ pub enum Reason {
     /// The stereotype property `name` has values on this many `elements` that do not fit the
     /// `bounds` it would take, written as a multiplicity, as `0..1`.
     ValuesMisfit { name: Box<str>, elements: usize, bounds: Box<str> },
+    /// The stereotype property `name` would be unique while this many `elements` set it to one
+    /// value twice.
+    ValuesRepeat { name: Box<str>, elements: usize },
     /// A literal is the value of a stereotype property on an element that stays, so it stays.
     LiteralValued(Box<LiteralValued>),
     /// A property's default value is longer than `max` characters.

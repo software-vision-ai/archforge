@@ -451,6 +451,16 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
                 trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n);
             fmt(&of, &[("name", &m.name), ("bounds", &m.bounds), ("objects", &crate::uml_sets::and_list(&m.objects))])
         }
+        Reason::ObjectsRepeat { name, objects, count } if objects.is_empty() => {
+            let n = u64::try_from(*count).ok()?;
+            let set = trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n);
+            fmt(&set, &[("name", name)])
+        }
+        Reason::ObjectsRepeat { name, objects, .. } => {
+            let n = u64::try_from(objects.len()).ok()?;
+            let set = trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n);
+            fmt(&set, &[("name", name), ("objects", &crate::uml_sets::and_list(objects))])
+        }
         Reason::ObjectsNameLiteral(l) if l.objects.is_empty() => {
             let n = u64::try_from(l.count).ok()?;
             let set = trn("{n} object sets {property} to {literal}.", "{n} objects set {property} to {literal}.", n);

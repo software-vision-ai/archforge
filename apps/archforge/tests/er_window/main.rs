@@ -1521,6 +1521,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ObjectsClassified { name: "Person".into(), objects: Box::new([]), count: 3 },
         Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into() })),
         Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: "nickname".into(), objects: Box::new([]), count: 3, bounds: "1..2".into() })),
+        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2 },
+        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new([]), count: 3 },
         Reason::ObjectsNameLiteral(Box::new(ObjectsNameLiteral {
             literal: "Active".into(),
             property: "status".into(),
@@ -1563,6 +1565,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::BuiltInNotLeaf { name: "Integer".into() },
         Reason::Redefined(Box::new(["size".into()])),
         Reason::ValuesMisfit { name: "tags".into(), elements: 2, bounds: "1..2".into() },
+        Reason::ValuesRepeat { name: "tags".into(), elements: 2 },
         Reason::LiteralValued(Box::new(LiteralValued {
             literal: "Red".into(),
             property: "colour".into(),
