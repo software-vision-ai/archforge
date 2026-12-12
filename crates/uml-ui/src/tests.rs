@@ -1143,6 +1143,26 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A property that objects set, refused for removal, is said from its reason in the chosen
+/// language: the objects named, one or two, or counted (AR-948).
+#[test]
+fn a_property_objects_set_is_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let _tc = context();
+    let said = |objects: &[&str], count: usize| {
+        let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsSet { name: "age".into(), objects, count })
+    };
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("age is set on the object alice. Remove those first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age is set on the objects bob and alice. Remove those first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("age is set on 1 object. Remove those first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("age is set on 3 objects. Remove those first."));
+    set_language("de");
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age ist in den Objekten bob und alice gesetzt. Diese Werte zuerst entfernen."));
+    assert_eq!(said(&[], 3).as_deref(), Some("age ist in 3 Objekten gesetzt. Diese Werte zuerst entfernen."));
+    set_language("en");
+}
+
 /// An element that takes no stereotype, and a stereotype that may not be applied to one, refused by
 /// the engine, are said in the chosen language, in the picker's own words where it has them
 /// (AR-446).

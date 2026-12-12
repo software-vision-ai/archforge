@@ -1514,6 +1514,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::NotAMetaclass { name: "Thing".into() },
         Reason::ExtensionEnd { name: "base_Class".into() },
         Reason::ValuesSet { name: "table".into(), elements: 2 },
+        Reason::ObjectsSet { name: "age".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2 },
+        Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 },
         Reason::InNoProfile,
         Reason::LiteralName { name: "".into(), why: Box::new(Reason::NameEmpty) },
         Reason::LiteralName { name: " a".into(), why: Box::new(Reason::EdgeSpace) },

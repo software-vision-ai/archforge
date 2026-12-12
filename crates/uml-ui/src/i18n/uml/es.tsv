@@ -259,6 +259,8 @@ str		Give the metaclasses as a list of names.	Indica las metaclases como una lis
 str		This stereotype is in no profile.	Este estereotipo no está en ningún perfil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} es el extremo de extensión de un estereotipo. En su lugar, quita la metaclase de lo que el estereotipo extiende.
 plural		{name} has values on {n} element. Remove those first.	{name} tiene valores en {n} elemento. Quítalos primero.|{name} tiene valores en {n} elementos. Quítalos primero.
+plural		{name} is set on {n} object. Remove those first.	{name} tiene valores asignados en {n} objeto. Quita primero esos valores.|{name} tiene valores asignados en {n} objetos. Quita primero esos valores.
+plural		{name} is set on the object {objects}. Remove those first.	{name} tiene valores asignados en el objeto {objects}. Quita primero esos valores.|{name} tiene valores asignados en los objetos {objects}. Quita primero esos valores.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	El literal {literal} es el valor de {property} en «{stereotype}» sobre {element}. Pon allí otro valor primero.
 str		The literal {literal} is the value of {property} in «{stereotype}» on no element. Change that value in the file first.	El literal {literal} es el valor de {property} en «{stereotype}», que no está aplicado a ningún elemento. Cambia antes ese valor en el archivo.

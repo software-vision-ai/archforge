@@ -742,6 +742,36 @@ fn values_left(store: &Store, p: Obj, goes: impl Fn(Obj) -> bool) -> usize {
         .count()
 }
 
+/// The refusal to remove the property `p` while objects ([`crate::objects::is_object`]) hold a slot
+/// it defines, as `age is set on the objects alice and bob; remove those values first`: the
+/// objects in store order, those removed with it among them, named while there are at most two told
+/// apart, by different names, else counted (AR-948).
+fn objects_setting(store: &Store, p: Obj) -> Option<CommandError> {
+    let objects: std::collections::BTreeSet<Obj> = store
+        .referrers(p)
+        .into_iter()
+        .filter(|(s, prop)| *prop == slot::DEFINING_FEATURE && is(store, *s, crate::SLOT))
+        .filter_map(|(s, _)| store.container(s).ok().flatten().map(|(o, _)| o))
+        .filter(|o| crate::objects::is_object(store, *o))
+        .collect();
+    if objects.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = objects.iter().take(MAX_NAMED.saturating_add(1)).map(|o| name_of(store, *o)).collect();
+    let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
+    let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
+    let names = if told { names } else { Vec::new() };
+    let (name, count) = (name_of(store, p), objects.len());
+    let on = match count {
+        1 if told => format!("the object {}", names.join(" and ")),
+        _ if told => format!("the objects {}", names.join(" and ")),
+        1 => "1 object".to_string(),
+        n => format!("{n} objects"),
+    };
+    let said = format!("{name} is set on {on}; remove those values first");
+    Some(refuse("ids", said).because(Reason::ObjectsSet { name: name.into(), objects: names.into(), count }))
+}
+
 /// An element as a refusal or the delete dialog names a use on it: by its name, or, when it has
 /// none, by its kind, as an unnamed generalization or association is (AR-807).
 pub fn named(store: &Store, e: Obj) -> Named {
@@ -822,6 +852,7 @@ pub fn removal_problem(store: &Store, o: Obj) -> Option<CommandError> {
 /// Why `o` may not be removed for its uses, when that is so: a profile or a stereotype whose
 /// stereotypes are applied and a stereotype property whose values are set, but for those on an
 /// element among `going`, or inside one that does not hand it up, which go with it (AR-805); a
+/// property objects set, whatever goes with it (AR-948); a
 /// package whose profile applications its contents need, but for those on the package itself
 /// (AR-800), on an element among `going`, or inside one that does not hand it up (AR-698, AR-805),
 /// or, for a package with no parent, on anything it holds (AR-804), which go with it; and the
@@ -861,7 +892,7 @@ pub fn removal_problem_with(store: &Store, o: Obj, going: &[Obj]) -> Option<Comm
             }
             let n = values_left(store, o, goes_with(store, o, going));
             if n == 0 {
-                return None;
+                return objects_setting(store, o);
             }
             let on = if n == 1 { "1 element".to_string() } else { format!("{n} elements") };
             let name = name_of(store, o);

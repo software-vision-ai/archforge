@@ -9,11 +9,12 @@
 //! attribute) and an InstanceValue in a slot naming another object. No command makes objects yet,
 //! so they are put into the store directly, after the rest of the model is made by the commands.
 //! What an object depends on, its class, its slots' features and the literals they name, is kept
-//! valid by AR-923; its tests are ignored until then.
+//! valid by AR-923; its tests are ignored until then, but for removing an attribute an object sets,
+//! which is refused naming the objects (AR-948).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, Options, Session};
+use archforge_engine::{EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
@@ -314,7 +315,6 @@ fn an_object_classified_by_a_stereotype_is_never_its_application() {
 /// Removing an attribute an object sets never leaves a slot without its definingFeature: the
 /// removal is refused, or the slots go with it.
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn removing_an_attribute_an_object_sets_never_leaves_a_slot_without_its_feature() {
     let (mut s, w) = world_without_ghost();
     match s.execute("element.remove", &json!({ "ids": [w.age] })) {
@@ -330,15 +330,48 @@ fn removing_an_attribute_an_object_sets_never_leaves_a_slot_without_its_feature(
 }
 
 /// The refusal to remove an attribute an object sets names the objects that set it, as objects,
-/// not as stereotype values on elements.
+/// not as stereotype values on elements: by name, in store order, while at most two set it, else
+/// counted, as a stereotype's uses are; carol : Employee sets age too, so it is named once she is
+/// gone (AR-948).
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn the_refusal_to_remove_an_attribute_an_object_sets_names_the_objects() {
     let (mut s, w) = world_without_ghost();
-    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+    let mut st = reopened(&s, 1 << 46);
+    st.destroy(obj(&st, &w.carol)).unwrap();
+    let mut two = session_over(st);
+    let refused = refusal(&mut two, "element.remove", json!({ "ids": [w.age] }));
     let reason = format!("{:?}", refused.reason);
     assert!(refused.message.contains("alice") && refused.message.contains("bob"), "the objects are named: {}", refused.message);
     assert!(!reason.contains("ValuesSet"), "not the stereotype values' reason: {reason}");
+    assert_eq!(refused.message, "age is set on the objects bob and alice; remove those values first");
+    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    assert_eq!(refused.reason, Some(named));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
+    assert_eq!(refused.message, "age is set on 3 objects; remove those values first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3 }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.nicknames] }));
+    assert_eq!(refused.message, "nicknames is set on the object alice; remove those values first");
+}
+
+/// Removing an attribute together with the objects that set it, or with the package that holds
+/// them at the project's top level, is refused naming the objects as removing it alone is: the
+/// store would take the attribute before their slots. Never an untyped store error, and nothing
+/// changes.
+#[test]
+fn removing_an_attribute_with_the_objects_that_set_it_is_refused_alike() {
+    let (s, w) = world_without_ghost();
+    let mut with_objects = session_over(reopened(&s, 1 << 46));
+    let refused = refusal(&mut with_objects, "element.remove", json!({ "ids": [w.age, w.alice, w.bob, w.carol] }));
+    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { count: 3, .. })), "{}", refused.message);
+    let mut st = reopened(&s, 1 << 47);
+    let commerce = obj(&st, &w.commerce);
+    let (parent, prop) = st.container(commerce).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(commerce)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(commerce)).unwrap();
+    let mut at_top = session_over(st);
+    let refused = refusal(&mut at_top, "element.remove", json!({ "ids": [w.age, w.commerce] }));
+    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { count: 3, .. })), "{}", refused.message);
 }
 
 /// Removing a class that classifies objects is refused naming them, typed, or takes their slots
