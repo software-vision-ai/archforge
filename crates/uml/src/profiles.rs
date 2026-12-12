@@ -769,7 +769,7 @@ pub fn uses_named(store: &Store, uses: &Uses) -> Vec<(String, Vec<Named>, usize)
 
 /// An element ([`named`]) in words: its name, or its kind with its article, as `a generalization`
 /// (AR-807).
-pub(crate) fn named_text(named: &Named) -> String {
+pub fn named_text(named: &Named) -> String {
     match named {
         Named::Name(name) => name.clone(),
         Named::Unnamed { kind } => crate::commands::with_article(kind),

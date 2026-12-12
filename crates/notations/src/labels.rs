@@ -5,7 +5,6 @@
 
 use archforge_core::name_of;
 use archforge_diagram as diagram;
-use archforge_engine::Named;
 use archforge_er as er;
 use archforge_mof::{ClassId, Obj, PropId, Store};
 use archforge_uml as uml;
@@ -96,12 +95,8 @@ fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
 /// `«Entity»` alone when it is on no element. The stereotype's name is the model's.
 fn applied(store: &Store, stereotype: Obj, application: Obj) -> String {
     let keyword = format!("«{}»", name_of(store, stereotype));
-    match uml::profiles::element_of(store, application).map(|e| uml::profiles::named(store, e)) {
-        Some(Named::Name(name)) => format!("{keyword} on {name}"),
-        Some(Named::Unnamed { kind }) => {
-            let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
-            format!("{keyword} on {article} {kind}")
-        }
+    match uml::profiles::element_of(store, application) {
+        Some(e) => format!("{keyword} on {}", uml::profiles::named_text(&uml::profiles::named(store, e))),
         None => keyword,
     }
 }
