@@ -883,6 +883,36 @@ fn removing_a_literal_a_literals_slot_names_is_refused_naming_it_as_a_literal() 
     assert_eq!(refused.reason, Some(Reason::ObjectsNameLiteral(Box::new(named))));
 }
 
+/// A literal whose slot names another goes with it when both are removed in one step, whichever is
+/// named first, once no object names either, as nothing that stays is left naming them.
+#[test]
+fn removing_a_literal_with_the_literal_its_slot_names_takes_both() {
+    for first in [true, false] {
+        let (s, w, _, next) = world_with_coded_literal(&[Given::Integer(7)]);
+        let mut st = reopened(&s, 1 << 47);
+        let (active, feature) = (obj(&st, &w.active), obj(&st, &next));
+        let retired = archforge_uml::commands::literals(&st, obj(&st, &w.status))[1];
+        set_slot(&mut st, active, feature, &[Given::Literal(retired)]);
+        let status_attr = obj(&st, &w.status_attr);
+        for o in [&w.alice, &w.bob, &w.carol].map(|o| obj(&st, o)) {
+            let slots: Vec<Obj> = st.list(o, instance_specification::SLOT).unwrap().iter().filter_map(Value::as_ref).collect();
+            let status_slots: Vec<Obj> =
+                slots.into_iter().filter(|sl| st.get(*sl, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(status_attr)).collect();
+            for sl in status_slots {
+                archforge_core::destroy_with_links(&mut st, sl).unwrap();
+            }
+        }
+        let (active, retired) = (id_of(&st, active), id_of(&st, retired));
+        let ids = if first { [active.clone(), retired.clone()] } else { [retired.clone(), active.clone()] };
+        let mut s = session_over(st);
+        run(&mut s, "element.remove", json!({ "ids": ids }));
+        let st = s.doc();
+        let left = archforge_uml::commands::literals(st, obj(st, &w.status));
+        assert!(left.iter().all(|l| ![&active, &retired].contains(&&id_of(st, *l))), "{ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+    }
+}
+
 /// The links of [`world_with_links`].
 struct Links {
     shop: String,

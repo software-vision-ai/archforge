@@ -159,7 +159,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 }
 
 /// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
-/// object's slot names while the object stays, as nothing in `taken` holds it, whatever classifies
+/// object's slot names while the object stays, as `taken` holds neither it nor what holds it, whatever classifies
 /// the object: the value would go with the literal. It names the first such literal, the property
 /// of the first slot found naming it and the objects whose slot of that property names it, as `the
 /// object alice sets status to Active; change it in the file first`, or, when no object does, the
@@ -167,7 +167,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 /// [`Reason::ObjectsNameLiteral`]. Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps.
 pub fn literal_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
-    let stays = |o: Obj| guarded(store, o) && !store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
+    let stays = |o: Obj| guarded(store, o) && !taken.contains(&o);
     let naming = |l: Obj| {
         store.referring(l).filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
             let (s, _) = store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE)?;

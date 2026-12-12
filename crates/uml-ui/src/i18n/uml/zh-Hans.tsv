@@ -278,7 +278,7 @@ plural		{n} object sets {property} to {literal}.	{n} 个对象将 {property} 设
 plural		{n} literal sets {property} to {literal}.	{n} 个字面量将 {property} 设为 {literal}。
 plural		The object {objects} sets {property} to {literal}.	对象 {objects} 将 {property} 设为 {literal}。
 plural		The literal {literals} sets {property} to {literal}.	字面量 {literals} 将 {property} 设为 {literal}。
-plural		Change it in the file first.	请先在文件中更改这些对象。
+plural		Change it in the file first.	请先在文件中更改。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 plural		{n} element sets {name} to one value twice.	{n} 个元素为 {name} 设置了两次同一个值。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	字面量 {literal} 是 {element} 上 «{stereotype}» 中 {property} 的值。请先在那里设置另一个值。
