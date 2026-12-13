@@ -877,9 +877,12 @@ pub(crate) fn change_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, area: Re
         (Some(was), Some(session)) => became(shell.notation_uis, session.doc().universe(), d, was, &name),
         _ => name,
     };
-    // A diagram's type by its key, as an agent writes it (AR-956).
+    // A diagram's type in the words of the kind that has it (AR-957), else by its key.
     let name = match d.retyped {
-        Some(r) => fmt(&tr("{name}: type {was} → {now}"), &[("name", &name), ("was", r.from), ("now", r.to)]),
+        Some(r) => {
+            let word = |key: &str| shell.kinds.iter().flat_map(|k| k.types()).find(|t| t.key == key).map_or_else(|| key.to_string(), |t| (t.word)());
+            fmt(&tr("{name}: type {was} → {now}"), &[("name", &name), ("was", &word(r.from)), ("now", &word(r.to))])
+        }
         None => name,
     };
     let (what, ink, tint) = kind_look(d.kind, p);

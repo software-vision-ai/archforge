@@ -21,6 +21,7 @@ mod branches;
 mod default_delete_focus;
 mod default_delete_keys;
 mod default_delete_stale;
+mod diagram_types;
 mod edit_menu;
 mod effective_flow;
 mod effective_guard;
@@ -7301,7 +7302,7 @@ fn selected_name(h: &Harness<'static, Shell>) -> String {
 }
 
 /// Enter on New diagram's focused Cancel cancels and makes nothing; on a kind's card it goes on to
-/// the details.
+/// its types, and on a type's card to the details.
 #[test]
 fn enter_on_new_diagrams_focused_cancel_cancels_and_on_a_card_goes_on() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -7314,9 +7315,11 @@ fn enter_on_new_diagrams_focused_cancel_cancels_and_on_a_card_goes_on() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(h.state().diagrams.new.is_none(), "Cancel took Enter");
     assert_eq!(h.state().session.as_ref().unwrap().doc().alive().count(), before, "nothing made");
-    // Elsewhere, Enter goes on to the details.
+    // Elsewhere, Enter goes on to the types, then to the details.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(crate::diagrams::Step::Type));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(crate::diagrams::Step::Details));
 }
@@ -9459,6 +9462,25 @@ static SKETCH_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
     },
 ];
 
+/// The sketch kind's types, as the fake notation keys them ([`archforge_notations::fake::TYPES`]):
+/// a rough sketch, its default, and a neat one, each with words of its own.
+static SKETCH_TYPES: &[archforge_shell_api::kinds::DiagramType] = &[
+    archforge_shell_api::kinds::DiagramType {
+        key: archforge_notations::fake::TYPES[0],
+        word: || "Rough sketch".into(),
+        description: || "Lines drawn in haste.".into(),
+        new_word: || "New rough sketch".into(),
+        sketch: |_, _, _| {},
+    },
+    archforge_shell_api::kinds::DiagramType {
+        key: archforge_notations::fake::TYPES[1],
+        word: || "Neat sketch".into(),
+        description: || "Lines drawn with care.".into(),
+        new_word: || "New neat sketch".into(),
+        sketch: |_, _, _| {},
+    },
+];
+
 /// The sketch kind's rows of the Model menu, a section for each of its tools.
 static SKETCH_ROWS: &[&[crate::kinds::ModelRow]] = &[
     &[crate::kinds::ModelRow { key: "model.sketch-class", word: || "Class".into(), tool: crate::canvas::Tool::Place("class"), choice: None }],
@@ -9486,6 +9508,10 @@ impl crate::kinds::DiagramKind for SketchKind {
     /// The kind it was given, which no notation of the shell knows.
     fn kind(&self) -> &'static str {
         self.0
+    }
+    /// The sketch kind's: rough or neat ([`SKETCH_TYPES`]); another kind's, none.
+    fn types(&self) -> &'static [archforge_shell_api::kinds::DiagramType] {
+        if self.0 == SKETCH { SKETCH_TYPES } else { &[] }
     }
     /// Class and Inherit.
     fn tools(&self) -> &'static [archforge_shell_api::kinds::KindTool] {
@@ -10535,9 +10561,9 @@ fn the_canvas_keys_on_the_selection_are_asked_of_every_notation() {
 
 /// The New diagram dialog asks the kind it is on: from a group's `+`, only that kind is asked
 /// whether it is of the element selected, so the sketch's group keeps the sketch though the other
-/// kind, registered first, is of it; the dialog's details are the sketch's words. With no kind
-/// chosen, every kind is asked, and the other kind, which is of it, is chosen with it, though it
-/// is registered second.
+/// kind, registered first, is of it; the dialog's types, then its details, are the sketch's words.
+/// With no kind chosen, every kind is asked, and the other kind, which is of it, is chosen with it,
+/// though it is registered second.
 #[test]
 fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     let (mut h, ..) = sketch_harness();
@@ -10553,7 +10579,11 @@ fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     h.run();
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(SKETCH), "the sketch's group keeps the sketch");
     let texts = painted(&h);
-    assert!(texts.iter().any(|t| t == "New sketch") && texts.iter().any(|t| t == "Package"), "the sketch's words: {texts:?}");
+    assert!(texts.iter().any(|t| t == "New sketch") && texts.iter().any(|t| t == "Rough sketch"), "the sketch's types: {texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("other")), "none of the other kind's: {texts:?}");
+    click_id(&mut h, "workspace.new-diagram.continue");
+    let texts = painted(&h);
+    assert!(texts.iter().any(|t| t == "New rough sketch") && texts.iter().any(|t| t == "Package"), "the sketch's words: {texts:?}");
     assert!(!texts.iter().any(|t| t.contains("other")), "none of the other kind's: {texts:?}");
     // With no kind chosen, every kind is asked, and the one that is of the selection is chosen:
     // the other kind, registered after the sketch's here, so the first kind, which the dialog

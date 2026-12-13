@@ -144,6 +144,7 @@ str		Drop the link on a table or a relationship's line	Drop the link on a table 
 str		Add skill	Add skill
 str		Kind	Kind
 str		Type	Type
+str	diagram	Type	Type
 str		Unique	Unique
 str		Default	Default
 str		Expression	Expression
@@ -190,6 +191,9 @@ str		Continue	Continue
 str		Back	Back
 str		Step 1 of 2 · Choose what the diagram shows	Step 1 of 2 · Choose what the diagram shows
 str		Step 2 of 2 · Name it and say what it is of	Step 2 of 2 · Name it and say what it is of
+str		Step 1 of 3 · Choose what the diagram shows	Step 1 of 3 · Choose what the diagram shows
+str		Step 2 of 3 · Choose the type of diagram	Step 2 of 3 · Choose the type of diagram
+str		Step 3 of 3 · Name it and say what it is of	Step 3 of 3 · Name it and say what it is of
 str		Diagram name	Diagram name
 str		Customer	Customer
 str		Order	Order

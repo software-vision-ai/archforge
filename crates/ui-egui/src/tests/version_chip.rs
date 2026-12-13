@@ -156,7 +156,10 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
         &crate::new_project::open,
         &crate::settings::open,
         &|s| s.explorer.delete = Some(Default::default()),
-        &|s| s.diagrams.new = Some(NewDiagram { step: Step::Kind, name: "".into(), kind: "", owner: None, menu: None, refused: None, opened: false }),
+        &|s| {
+            s.diagrams.new =
+                Some(NewDiagram { step: Step::Kind, name: "".into(), kind: "", ty: None, owner: None, menu: None, refused: None, opened: false })
+        },
         &|s| {
             // The dialog opens on a diagram the project holds.
             let session = s.session.as_mut().unwrap();

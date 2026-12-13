@@ -4949,3 +4949,24 @@ fn properties_leaves_an_unedited_default_out() {
     let typed = MemberEdit { default: "Don \\\"y\\\"".into(), ..edit_of(Some(s.doc()), order, MemberKind::Attribute, Some(label)) };
     assert_eq!(command_of(&typed).1["default"], "Don \\\"y\\\"", "sent as typed");
 }
+
+/// The types the shell offers for a UML structure diagram, on New diagram's type step, in the
+/// Diagrams explorer and in Properties, are UML's own, in its order with its default first, so the
+/// shell never offers one `diagram.add` refuses, nor leaves one out (AR-957). Each has its own
+/// words in every language.
+#[test]
+fn a_structure_diagrams_types_are_umls_own() {
+    use archforge_diagram::Notation as _;
+    use archforge_shell_api::kinds::DiagramKind as _;
+    let shown: Vec<&str> = crate::uml_ui::UmlKind.types().iter().map(|t| t.key).collect();
+    assert_eq!(shown, archforge_uml::STRUCTURE_TYPES, "the model's types, in its order");
+    assert_eq!(shown, archforge_uml::UmlNotation.types(archforge_uml::STRUCTURE_DIAGRAM), "as the notation answers");
+    let _tc = context();
+    for lang in archforge_shell_api::i18n::LANGUAGES {
+        set_language(lang.code);
+        let words: std::collections::BTreeSet<String> =
+            crate::uml_ui::UmlKind.types().iter().flat_map(|t| [(t.word)(), (t.description)(), (t.new_word)()]).collect();
+        assert_eq!(words.len(), 9, "{}: each type's words its own", lang.code);
+    }
+    set_language("en");
+}

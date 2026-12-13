@@ -3,6 +3,19 @@
 str		built-in	内置
 str		New UML structure diagram	新建UML结构图
 str		Classes, packages and the relationships between them.	类、包以及它们之间的关系。
+str		Class diagram	类图
+str		Classes, interfaces and the relationships between them.	类、接口以及它们之间的关系。
+str		New class diagram	新建类图
+str		Package diagram	包图
+str		Packages and their imports, merges and dependencies.	包及其导入、合并和依赖。
+str		New package diagram	新建包图
+str		Object diagram	对象图
+str		Objects of your classes and the links between them, at one moment.	某一时刻类的对象以及它们之间的链接。
+str		New object diagram	新建对象图
+str		Sales	销售
+str		Billing	账单
+str		name	名称
+str		total	总计
 str		{what} cannot depend on itself.	{what}不能依赖自身。
 str		A package cannot go into itself or a package it holds.	包不能移入自身或其包含的包中。
 str		The model's root package holds all the other packages, so it stays where it is.	模型的根包包含所有其他包，因此它会留在原处。

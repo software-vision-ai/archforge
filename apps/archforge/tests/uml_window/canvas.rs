@@ -3700,15 +3700,22 @@ fn a_zoom_out_to_a_parent_without_the_packages_card_centres_the_parents_content(
     assert!((card.center() - canvas.center()).length() < 2.0, "what Sales shows, centred: {card:?} in {canvas:?}");
 }
 
-/// A class diagram is made in three steps, and its classifier tool places a class named in place.
+/// A class diagram is made in four steps, and its classifier tool places a class named in place.
 #[test]
-fn a_new_project_makes_a_class_diagram_in_three_steps_and_its_class_tool_places_a_class_named_in_place() {
+fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a_class_named_in_place() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
-    // 1. The tab strip's + opens New diagram; 2. the UML structure diagram card, Continue; 3. Create.
+    // 1. The tab strip's + opens New diagram; 2. the UML structure diagram card, Continue; 3. the
+    // Class diagram card, chosen already, Continue; 4. Create.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
     click(&mut h, at);
+    let at = rect_of(&h, "workspace.new-diagram.continue").center();
+    click(&mut h, at);
+    assert_eq!(
+        h.state().diagrams.new.as_ref().map(|n| (n.step, n.ty)),
+        Some((archforge_ui_egui::diagrams::Step::Type, Some(archforge_uml::CLASS_DIAGRAM_TYPE)))
+    );
     let at = rect_of(&h, "workspace.new-diagram.continue").center();
     click(&mut h, at);
     let edit = h.state().diagrams.new.clone().expect("the dialog is open");
@@ -3848,7 +3855,9 @@ fn the_first_class_diagram_new_diagram_makes_is_its_packages_default() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let mut made = |name: &str| {
-            for id in ["workspace.tabs.add", "workspace.new-diagram.type.uml.structure", "workspace.new-diagram.continue"] {
+            for id in
+                ["workspace.tabs.add", "workspace.new-diagram.type.uml.structure", "workspace.new-diagram.continue", "workspace.new-diagram.continue"]
+            {
                 let at = rect_of(&h, id).center();
                 click(&mut h, at);
             }

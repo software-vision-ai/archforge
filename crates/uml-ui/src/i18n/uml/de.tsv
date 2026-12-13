@@ -3,6 +3,19 @@
 str		built-in	eingebaut
 str		New UML structure diagram	Neues UML-Strukturdiagramm
 str		Classes, packages and the relationships between them.	Klassen, Pakete und die Beziehungen zwischen ihnen.
+str		Class diagram	Klassendiagramm
+str		Classes, interfaces and the relationships between them.	Klassen, Schnittstellen und die Beziehungen zwischen ihnen.
+str		New class diagram	Neues Klassendiagramm
+str		Package diagram	Paketdiagramm
+str		Packages and their imports, merges and dependencies.	Pakete und ihre Importe, Verschmelzungen und Abhängigkeiten.
+str		New package diagram	Neues Paketdiagramm
+str		Object diagram	Objektdiagramm
+str		Objects of your classes and the links between them, at one moment.	Objekte Ihrer Klassen und die Links zwischen ihnen, zu einem Zeitpunkt.
+str		New object diagram	Neues Objektdiagramm
+str		Sales	Vertrieb
+str		Billing	Abrechnung
+str		name	Name
+str		total	Summe
 str		{what} cannot depend on itself.	{what} kann nicht von sich selbst abhängen.
 str		A package cannot go into itself or a package it holds.	Ein Paket kann nicht in sich selbst oder in ein Paket verschoben werden, das es enthält.
 str		The model's root package holds all the other packages, so it stays where it is.	Das Wurzelpaket des Modells enthält alle anderen Pakete und bleibt daher, wo es ist.

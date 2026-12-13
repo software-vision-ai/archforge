@@ -9,7 +9,9 @@ nested classifiers, generalization sets, profiles and the stereotypes applied, i
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
 Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
-overlays, and package navigation with its way back). Each screen reaches the shell through the
+overlays, package navigation with its way back, and its types, class, package and object, each
+with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
+AR-957). Each screen reaches the shell through the
 narrow context (`archforge_shell_api::cx`), never the whole shell, and draws through the design,
 `ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
 Every text it says goes through the catalogues; the rows only UML's screens name are its own, in

@@ -176,6 +176,11 @@ impl DiagramKind for UmlKind {
         archforge_uml::STRUCTURE_DIAGRAM
     }
 
+    /// A class, package or object diagram, a class diagram unless said otherwise (AR-957).
+    fn types(&self) -> &'static [archforge_shell_api::kinds::DiagramType] {
+        &crate::uml_diagram_types::TYPES
+    }
+
     fn tools(&self) -> &'static [KindTool] {
         TOOLS
     }

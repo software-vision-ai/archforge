@@ -94,7 +94,8 @@ branch. While the project is busy, saving or switching branch, every row waits.
 
 ## New diagram
 
-The **+** of the tab strip, or of **Diagrams**, opens **New diagram** in two steps.
+The **+** of the tab strip, or of **Diagrams**, opens **New diagram**: three steps for a UML
+structure diagram, two for an ER diagram. The step line under the title counts them.
 
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships) and **UML structure diagram**
@@ -104,22 +105,34 @@ The **+** of the tab strip, or of **Diagrams**, opens **New diagram** in two ste
 
    <!-- picture: workspace-new-diagram-kind light | New diagram's first step: an ER diagram card and a UML structure diagram card, UML structure diagram chosen -->
 
-2. **Its name and what it is of.** The diagram's name, and the schema or package it shows: the
+2. **Its type** (a UML structure diagram only). A card for each type, with a sketch of what it
+   draws: **Class diagram** (classes, interfaces and the relationships between them), **Package
+   diagram** (packages and their imports, merges and dependencies) and **Object diagram** (objects
+   of your classes and the links between them, at one moment). Class diagram is chosen to begin
+   with. Choose a card as in the first step, and **Continue**. An ER diagram has no types, so its
+   dialog goes from the kind straight to the name.
+
+   <!-- picture: workspace-new-diagram-type light | New diagram's type step for a UML structure diagram: Class diagram, Package diagram and Object diagram cards, each with its sketch, Class diagram chosen -->
+
+3. **Its name and what it is of.** The diagram's name, and the schema or package it shows: the
    one selected, else the first there is, else a new one named like the diagram (for a UML
-   structure diagram, the project's root package). Its title names the kind, such as **New UML
-   structure diagram**. **Create** makes the diagram and opens it in its tab.
+   structure diagram, the project's root package). Its title names the type, such as **New class
+   diagram**, or for an ER diagram the kind, **New ER diagram**. **Create** makes the diagram of
+   that type and opens it in its tab.
 
-   <!-- picture: workspace-new-diagram-details light | New diagram's second step for a UML structure diagram: its name and the Package it is of -->
+   <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 
-**Back** returns to the cards with what you typed kept; choosing another kind there gives it that
-kind's schema or package. **Cancel**, or Escape, closes the dialog and makes nothing: nothing is
-made until **Create**. A group's **+** in **Diagrams** has chosen the kind already, so it opens on
-the second step.
+**Back** returns a step with what you typed and chose kept; choosing another kind there gives it
+that kind's schema or package, and its first type. **Cancel**, or Escape, closes the dialog and
+makes nothing: nothing is made until **Create**. A group's **+** in **Diagrams** has chosen the kind
+already, so it opens on the type for a UML structure diagram and on the name for an ER diagram.
 
 ## Diagrams and Models
 
 **Diagrams** lists the project's diagrams, grouped by kind: **ER diagrams** and **UML structure
-diagrams**, each with how many it holds. Choose a diagram to open it in its tab; a group's arrow
+diagrams**, each with how many it holds. Class, package and object diagrams share the one UML
+structure diagrams group; each says its type, muted, at the right of its row. Choose a diagram to
+open it in its tab; a group's arrow
 folds it, and its **+** makes a new diagram of that kind. A UML structure diagram of a nested
 package sits in UML structure diagrams like any other: hold the pointer over it to see where its
 package is, and the foot of the explorer says the same for the open diagram (for example *Commerce
@@ -128,7 +141,7 @@ you type, or to a whole group when you type its name. Grouping only arranges the
 stays where it is in the model. Other kinds of diagram get their own group once Archforge supports
 them.
 
-<!-- picture: workspace-diagrams light | The Diagrams explorer: ER diagrams and UML structure diagrams in their groups, a nested package's diagram open -->
+<!-- picture: workspace-diagrams light | The Diagrams explorer: ER diagrams and UML structure diagrams in their groups, each UML structure diagram with its type, a nested package's class diagram open -->
 
 To delete a diagram, right-click its row in **Diagrams** and choose **Delete diagram**, or press
 Delete or Backspace while its row has the keyboard (the menu key or ⇧F10 opens the same menu). The
@@ -210,6 +223,12 @@ or an end's role you leave by selecting something else is kept then; if that is 
 names the element you typed it on, and a description stays in that element's field. In a UML model the
 description is kept as a comment the element owns: it goes with the element when you remove it, and an agent
 reading the element reads it too.
+
+With a UML structure diagram selected, or open with nothing selected, Properties shows its
+**Type**: Class diagram, Package diagram or Object diagram. Choose another there to change it, in
+one undo step. The type changes what the diagram is called and how Archforge lists it; the
+diagram keeps every element it shows, and the model is not changed. While you look at an earlier
+version the field is read only.
 
 **Appearance** styles the selection on the open diagram only: fill, border and text colours, the
 border width, and for lines their colour, width and routing (straight, right-angled or curved).

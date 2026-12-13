@@ -604,8 +604,10 @@ fn an_er_project_makes_a_class_diagram_beside_its_er_diagrams_and_an_agent_makes
     assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_er::DIAGRAM_KIND, "an ER project starts at ER");
     let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
     click(&mut h, at);
-    let at = rect_of(&h, "workspace.new-diagram.continue").center();
-    click(&mut h, at);
+    for _ in 0..2 {
+        let at = rect_of(&h, "workspace.new-diagram.continue").center();
+        click(&mut h, at);
+    }
     h.state_mut().diagrams.new.as_mut().unwrap().name = "Domain".into();
     let at = rect_of(&h, "workspace.new-diagram.create").center();
     click(&mut h, at);
@@ -1899,8 +1901,9 @@ fn in_a_narrow_window_the_kinds_cards_stand_one_above_the_other() {
     assert!(window.contains_rect(er) && window.contains_rect(class), "both fit");
 }
 
-/// New diagram's two steps, in light and dark: the cards, their names and the title read out
-/// (AR-554), the arrow keys, Back, Cancel, a refused name and a group's `+`.
+/// New diagram's steps, in light and dark: the cards, their names and the title read out
+/// (AR-554), the arrow keys, a UML structure diagram's type (AR-957), Back, Cancel, a refused name
+/// and a group's `+`.
 #[test]
 fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_typed() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1930,9 +1933,11 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         let shown = painted_at(&h, "New diagram").expect("the title painted").center();
         assert!(title.contains(egui::accesskit::Point::new(shown.x.into(), shown.y.into())), "{theme:?}: {title:?} over {shown:?}");
         assert!((title.x0 as f32 - er.left()).abs() < 0.5 && title.y1 as f32 <= er.top(), "{theme:?}: {title:?}");
-        // The arrow keys move the choice; the name the dialog gave follows the kind.
+        // The arrow keys move the choice; the name the dialog gave follows the kind, and a kind with
+        // types counts a step more.
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_uml::STRUCTURE_DIAGRAM);
+        assert!(painted(&h).iter().any(|t| t == "Step 1 of 3 · Choose what the diagram shows"));
         key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_er::DIAGRAM_KIND);
         // Cancel makes nothing.
@@ -1940,19 +1945,43 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         click(&mut h, at);
         assert!(h.state().diagrams.new.is_none());
         assert_eq!(elements(&h), before, "{theme:?}: nothing made");
-        // The class card, then Enter: its details, the root package named after the project.
+        // The class card, then Enter: its types, a card for each, Class diagram chosen, read out as
+        // choices, and the arrow keys move the choice among them.
         let at = rect_of(&h, "workspace.tabs.add").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
         click(&mut h, at);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Type));
+        assert_eq!(headings(&h), ["New UML structure diagram"], "{theme:?}: the title read out");
+        let cards: Vec<egui::Rect> =
+            archforge_uml::STRUCTURE_TYPES.iter().map(|t| rect_of(&h, &format!("workspace.new-diagram.diagram-type.{t}"))).collect();
+        assert!(cards.windows(2).all(|w| w[0].right() < w[1].left()), "{theme:?}: side by side, {cards:?}");
+        let found = painted(&h);
+        for t in ["Step 2 of 3 · Choose the type of diagram", "Class diagram", "Package diagram", "Object diagram"] {
+            assert!(found.iter().any(|f| f == t), "{theme:?}: {t} in {found:?}");
+        }
+        assert_eq!(h.get_by_label("Package diagram").accesskit_node().role(), egui::accesskit::Role::RadioButton, "{theme:?}");
+        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|n| n.ty);
+        assert_eq!(chosen(&h), Some(archforge_uml::CLASS_DIAGRAM_TYPE));
+        key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(chosen(&h), Some(archforge_uml::PACKAGE_DIAGRAM_TYPE));
+        key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(chosen(&h), Some(archforge_uml::CLASS_DIAGRAM_TYPE));
+        // Enter again: its details, titled for the type, the root package named after the project.
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Details));
         let found = painted(&h);
-        assert!(found.iter().any(|t| t == "New UML structure diagram") && found.iter().any(|t| t == "Commerce platform"), "{found:?}");
-        assert_eq!(headings(&h), ["New UML structure diagram"], "{theme:?}: the title read out");
-        // A name typed survives Back and another kind; an empty name is refused, and Back clears it.
+        assert!(found.iter().any(|t| t == "New class diagram") && found.iter().any(|t| t == "Commerce platform"), "{found:?}");
+        assert!(found.iter().any(|t| t == "Step 3 of 3 · Name it and say what it is of"), "{found:?}");
+        assert_eq!(headings(&h), ["New class diagram"], "{theme:?}: the title read out");
+        // A name typed survives Back, to the types then the kinds, and another kind; an empty name
+        // is refused, and Back clears it.
         h.state_mut().diagrams.new.as_mut().unwrap().name = "Domain".into();
         h.run();
+        let at = rect_of(&h, "workspace.new-diagram.back").center();
+        click(&mut h, at);
+        assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Type));
         let at = rect_of(&h, "workspace.new-diagram.back").center();
         click(&mut h, at);
         assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Kind));
@@ -1971,14 +2000,22 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         click(&mut h, at);
         assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refused.is_none()));
         assert!(egui_kittest::kittest::Queryable::query_by_label(&h, &refused).is_none(), "{theme:?}: no longer read out");
-        // A double click on a card goes straight on; Create opens the diagram in its group.
+        // A double click on a card goes straight on, to the types, then on a type's to the details;
+        // Create opens the diagram in its group.
         let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
         // Past egui's double-click window, so the clicks before don't count with these two.
         for _ in 0..40 {
             h.step();
         }
         double_click(&mut h, at);
+        assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Type));
+        let at = rect_of(&h, "workspace.new-diagram.diagram-type.package").center();
+        for _ in 0..40 {
+            h.step();
+        }
+        double_click(&mut h, at);
         assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Details));
+        assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some(archforge_uml::PACKAGE_DIAGRAM_TYPE));
         h.state_mut().diagrams.new.as_mut().unwrap().name = "Domain".into();
         let at = rect_of(&h, "workspace.new-diagram.create").center();
         click(&mut h, at);

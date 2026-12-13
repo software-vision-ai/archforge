@@ -145,6 +145,7 @@ str		Drop the link on a table or a relationship's line	Largue a ligação numa t
 str		Add skill	Adicionar competência
 str		Kind	Género
 str		Type	Tipo
+str	diagram	Type	Tipo
 str		Unique	Único
 str		Default	Predefinição
 str		Expression	Expressão
@@ -191,6 +192,9 @@ str		Continue	Continuar
 str		Back	Voltar
 str		Step 1 of 2 · Choose what the diagram shows	Passo 1 de 2 · Escolha o que o diagrama mostra
 str		Step 2 of 2 · Name it and say what it is of	Passo 2 de 2 · Dê-lhe um nome e indique de que é
+str		Step 1 of 3 · Choose what the diagram shows	Passo 1 de 3 · Escolha o que o diagrama mostra
+str		Step 2 of 3 · Choose the type of diagram	Passo 2 de 3 · Escolha o tipo de diagrama
+str		Step 3 of 3 · Name it and say what it is of	Passo 3 de 3 · Dê-lhe um nome e indique de que é
 str		Diagram name	Nome do diagrama
 str		Customer	Cliente
 str		Order	Encomenda

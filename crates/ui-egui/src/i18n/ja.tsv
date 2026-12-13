@@ -145,6 +145,7 @@ str		Drop the link on a table or a relationship's line	リンクはテーブル�
 str		Add skill	スキルを追加
 str		Kind	種類
 str		Type	型
+str	diagram	Type	タイプ
 str		Unique	一意
 str		Default	既定値
 str		Expression	式
@@ -191,6 +192,9 @@ str		Continue	続ける
 str		Back	戻る
 str		Step 1 of 2 · Choose what the diagram shows	ステップ 1/2 · 図の種類を選択
 str		Step 2 of 2 · Name it and say what it is of	ステップ 2/2 · 名前と対象を指定
+str		Step 1 of 3 · Choose what the diagram shows	ステップ 1/3 · 図の種類を選択
+str		Step 2 of 3 · Choose the type of diagram	ステップ 2/3 · 図のタイプを選択
+str		Step 3 of 3 · Name it and say what it is of	ステップ 3/3 · 名前と対象を指定
 str		Diagram name	図の名前
 str		Customer	顧客
 str		Order	注文

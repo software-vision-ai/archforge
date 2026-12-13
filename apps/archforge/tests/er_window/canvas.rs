@@ -137,6 +137,7 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
             step,
             name: "Shop".into(),
             kind: archforge_er::DIAGRAM_KIND,
+            ty: None,
             owner: None,
             menu: None,
             refused: None,

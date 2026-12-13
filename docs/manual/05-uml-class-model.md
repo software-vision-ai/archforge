@@ -65,8 +65,9 @@ Command key and Return on a Mac, and the Control key and Enter elsewhere.
 
 1. Choose the **+** at the start of the centre's tab strip. The **New diagram** dialog opens on
    its first step, a card for each kind of diagram.
-2. Choose the **UML structure diagram** card, then **Continue**. The second step, **New UML
-   structure diagram**, asks for a **Name** and a **Package**.
+2. Choose the **UML structure diagram** card, then **Continue**. The second step asks for its
+   type: keep the **Class diagram** card and choose **Continue**. The last step, **New class
+   diagram**, asks for a **Name** and a **Package**.
 3. In **Name**, type *Commerce*.
 4. Leave **Package** as it is. It shows your project's name: this is the *root package*.
 5. Choose **Create**.
@@ -930,7 +931,8 @@ overview, the card needs to show only *Order* and *Payments*. Give *Sales* a sec
 diagram that shows only them, and make it the default.
 
 1. Choose the **+** at the start of the tab strip, then the **UML structure diagram** card and
-   **Continue**, as in [step 1](#1-make-a-uml-structure-diagram).
+   **Continue**, and the **Class diagram** card and **Continue**, as in
+   [step 1](#1-make-a-uml-structure-diagram).
 2. In **Name**, type *Sales overview*. In **Package**, choose *Sales*. Choose **Create**.
 3. The new diagram opens in its own tab. Drag *Order*'s row from **Models** onto it, then
    *Payments*'s row to the right of *Order*.
