@@ -180,3 +180,50 @@ fn a_tools_menu_open_when_its_diagram_changes_type_closes_with_its_focus() {
     assert_eq!(h.state().canvas.popover, None, "its menu closes");
     assert_eq!(h.state().canvas.menu_focus, None, "and holds no key");
 }
+
+/// In the smallest window, with Properties open, an object diagram's More tools stays on the
+/// canvas: no wider than it, no taller than the room above its button, its rows scrolling with
+/// the wheel over it until the last is wholly in sight and picks. In light and dark.
+#[test]
+fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last_row() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(640.0, 400.0));
+        let [_, _, object] = diagram_of_each_type(&mut h);
+        h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+        archforge_ui_egui::canvas::open(h.state_mut(), object);
+        h.run();
+        press(&mut h, "workspace.tools.more-tools");
+        // The canvas under the band of its path and Effective contents.
+        let canvas = rect_of(&h, "workspace.canvas");
+        let canvas = egui::Rect::from_min_max(canvas.min + egui::vec2(0.0, 44.0), canvas.max);
+        let in_sight = |h: &Harness<'static, Shell>| -> Vec<(String, egui::Rect)> {
+            more_rows(h).into_iter().map(|row| (row.clone(), rect_of(h, &format!("workspace.tools.more-tools.{row}")))).collect()
+        };
+        let first = in_sight(&h);
+        assert!(first.len() < 14, "{theme:?}: {} rows in sight, so some wait for the wheel", first.len());
+        let last = "model.relate.package-merge";
+        let mut reached = false;
+        for _ in 0..40 {
+            for (row, at) in in_sight(&h) {
+                assert!(canvas.contains_rect(at), "{theme:?}: {row} at {at:?} is on the canvas {canvas:?}");
+            }
+            if in_sight(&h).iter().any(|(row, at)| row == last && at.height() >= 33.0) {
+                reached = true;
+                break;
+            }
+            let menu = first[0].1.center();
+            h.event(egui::Event::PointerMoved(menu));
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -40.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+            });
+            h.run();
+        }
+        assert!(reached, "{theme:?}: the wheel brings {last} wholly into sight");
+        press(&mut h, &format!("workspace.tools.more-tools.{last}"));
+        assert!(more_rows(&h).is_empty(), "{theme:?}: the last row picks and closes More");
+    }
+}
