@@ -253,3 +253,62 @@ fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
     assert_ne!(h.state().canvas.tool, tool, "the pick arms its tool");
     assert_eq!(h.state().canvas.menu_focus, None, "the menu's keys are let go");
 }
+
+/// The row the arrows are on in More tools stays wholly in sight when the window shrinks until the
+/// menu scrolls; the wheel over the menu lets that row go, and Enter then picks nothing.
+#[test]
+fn the_arrows_row_in_more_tools_stays_in_sight_as_the_window_shrinks_until_the_wheel_lets_it_go() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [_, _, object] = diagram_of_each_type(&mut h);
+    h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    archforge_ui_egui::canvas::open(h.state_mut(), object);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    for _ in 0..14 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    }
+    let last = "model.relate.package-merge";
+    h.set_size(egui::vec2(640.0, 400.0));
+    h.run();
+    assert_eq!(h.state().canvas.menu_focus, Some(13), "the arrows are still on the last row");
+    let at = rect_of(&h, &format!("workspace.tools.more-tools.{last}"));
+    assert!(at.height() >= 33.0, "{last} at {at:?} is wholly in sight in the smaller window");
+    h.event(egui::Event::PointerMoved(at.center()));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 40.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run();
+    assert_eq!(h.state().canvas.menu_focus, None, "the wheel lets the arrows' row go");
+    let tool = h.state().canvas.tool;
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.tool, tool, "Enter picks nothing then");
+    assert!(!more_rows(&h).is_empty(), "and More stays open");
+}
+
+/// More tools open on a package diagram closes, letting its arrows' row go, when the diagram
+/// becomes an object diagram, whose More lists other rows: Enter then arms nothing.
+#[test]
+fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [_, package, _] = diagram_of_each_type(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), package);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.menu_focus, Some(0), "the arrows are on Class");
+    let retype = serde_json::json!({ "diagram": package.to_string(), "type": archforge_uml::OBJECT_DIAGRAM_TYPE });
+    h.state_mut().session.as_mut().unwrap().execute("diagram.set-type", &retype).unwrap();
+    h.run();
+    assert!(more_rows(&h).is_empty(), "More closes");
+    assert_eq!(h.state().canvas.popover, None, "nothing is open");
+    assert_eq!(h.state().canvas.menu_focus, None, "and no row is held");
+    let tool = h.state().canvas.tool;
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.tool, tool, "Enter arms nothing");
+    press(&mut h, "workspace.tools.more-tools");
+    assert_eq!(more_rows(&h).first().map(String::as_str), Some("model.package"), "opened again, it lists the object diagram's rows from the top");
+}

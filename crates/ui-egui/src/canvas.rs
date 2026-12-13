@@ -1684,6 +1684,10 @@ const MORE: &str = "toolbar.more";
 /// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
 
+/// The start of the id More tools keeps its scroll by, among the menus'
+/// (`panels::State::menu_scroll`), followed by the type it opened on.
+const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
+
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
 /// tools for its type with More tools where the type leaves some out (AR-961), Note and Link note,
 /// the status marks and grid toggles, and Arrange diagram; those that change the model are off
@@ -1955,6 +1959,9 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         && shell.canvas.popover == Some(MORE_TOOLS)
     {
         more_tools_menu(shell, ui, p, r, b, kind, rows);
+    } else if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL)) {
+        // Closed, it opens again at its top.
+        shell.panels.menu_scroll = None;
     }
 }
 
@@ -1980,7 +1987,15 @@ fn more_tools_menu(
 ) {
     const ROW: f32 = 36.0;
     const SEPARATOR: f32 = 13.0;
-    const SCROLL: &str = "workspace.tools.more-tools";
+    // Its scroll is kept under the type it opened on: another type's, the diagram retyped or
+    // another opened while it was open, would carry a row of a list no longer shown, so it closes.
+    let scroll = format!("{MORE_TOOLS_SCROLL}:{}", crate::kinds::active_type(shell).map_or("", |t| t.key));
+    if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL) && *of != scroll) {
+        shell.canvas.popover = None;
+        shell.canvas.menu_focus = None;
+        shell.panels.menu_scroll = None;
+        return;
+    }
     let paint = ui.painter().clone();
     let column = 248.0_f32.min(r.width() - 16.0).max(ROW);
     let columns = ((r.width() - 16.0) / column).floor().max(1.0) as usize;
@@ -2020,8 +2035,12 @@ fn more_tools_menu(
             i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
+    // The wheel over the menu scrolls it and lets the arrows' row go, so the row they are on is
+    // always in sight.
+    let hovered = ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at)));
+    let wheel = if hovered { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
     let last = laid.len().saturating_sub(1);
-    let mut focus = shell.canvas.menu_focus.map(|f| f.min(last));
+    let mut focus = shell.canvas.menu_focus.map(|f| f.min(last)).filter(|_| wheel == 0.0);
     if down {
         focus = Some(focus.map_or(0, |f| (f + 1).min(last)));
     }
@@ -2030,13 +2049,10 @@ fn more_tools_menu(
     }
     shell.canvas.menu_focus = focus;
     let mut picked = focus.filter(|_| enter).and_then(|f| laid.get(f)).map(|(row, _, _)| *row);
-    // Taller than its room, the list scrolls with the wheel over the menu, and brings the row the
-    // arrows reach into sight.
-    let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| of == SCROLL).map_or(0.0, |(_, o)| *o);
-    if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
-        offset -= ui.input(|i| i.smooth_scroll_delta.y);
-    }
-    if let Some((_, _, top)) = focus.filter(|_| down || up).and_then(|f| laid.get(f)) {
+    // Taller than its room, the list scrolls with the wheel, and keeps the arrows' row in sight,
+    // also when the canvas shrinks under it.
+    let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o) - wheel;
+    if let Some((_, _, top)) = focus.and_then(|f| laid.get(f)) {
         if *top < offset {
             offset = *top;
         } else if top + ROW > offset + shown {
@@ -2044,7 +2060,7 @@ fn more_tools_menu(
         }
     }
     let offset = offset.clamp(0.0, (tallest - shown).max(0.0));
-    shell.panels.menu_scroll = Some((SCROLL.to_string(), offset));
+    shell.panels.menu_scroll = Some((scroll, offset));
     ux::shadow(&paint, m, 10.0, p.shadow);
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
