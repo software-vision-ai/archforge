@@ -2,9 +2,10 @@
 //! frame and the card "New diagram (dialog)"; the groups from "Workspace · Diagrams grouped by type
 //! · AR-103"): the tree of the open project's diagrams, a group for each diagram kind, in the
 //! folders the model keeps them in, with the model behind the open diagram named under the tree.
-//! A click opens the diagram in the centre and selects it, so Properties shows it. The `+`, like
-//! the one in the tab strip, opens the New diagram dialog: a name, the kind and the element the
-//! diagram is of, or a new one when the model has none yet (owner decision).
+//! A click opens the diagram in the centre and selects it, so Properties shows it; a diagram of a
+//! kind with types says its type, muted, at its row's right (AR-957). The `+`, like the one in the
+//! tab strip, opens the New diagram dialog: the kind, its type when the kind has types, a name and
+//! the element the diagram is of, or a new one when the model has none yet (owner decision).
 //! A diagram row's menu, or Delete on the row, deletes a diagram that is no element's default at
 //! once, with Undo in a toast (AR-644); on its own element's default it opens the default-deletion
 //! dialog ([`crate::diagram_delete`], AR-646), and on a default another element's binding names,
@@ -86,26 +87,30 @@ pub struct RowMenu {
     pub reached: bool,
 }
 
-/// The New diagram dialog's fields: the step it is at, the name, the kind, the element the
-/// diagram is of (none for a new one named like the diagram), the select that is open, a refusal
-/// in plain words.
+/// The New diagram dialog's fields: the step it is at, the name, the kind, the type within it, the
+/// element the diagram is of (none for a new one named like the diagram), the select that is open,
+/// a refusal in plain words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDiagram {
     pub step: Step,
     pub name: String,
     pub kind: &'static str,
+    /// The key of the type chosen among the kind's ([`DiagramKind::types`](crate::kinds::DiagramKind::types)),
+    /// its default until another is chosen; none for a kind without types.
+    pub ty: Option<&'static str>,
     pub owner: Option<Uuid>,
     pub menu: Option<Field>,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once on the second step.
+    /// True until the name field has taken the keyboard once on the details step.
     pub opened: bool,
 }
 
-/// The New diagram dialog's steps: the kind first, on a card for each, then its name and what it
-/// is of.
+/// The New diagram dialog's steps: the kind first, on a card for each, then its type, on a card
+/// for each, for a kind with types (AR-957), then its name and what it is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Kind,
+    Type,
     Details,
 }
 
@@ -392,9 +397,9 @@ pub fn open_new(shell: &mut Shell) {
     open_new_of(shell, None);
 }
 
-/// Opens the New diagram dialog on the kind `kind` when it is given (a group's `+`), at its second
-/// step, else as `open_new` does, at its first; what the diagram is of starts from the selection
-/// when it fits the kind.
+/// Opens the New diagram dialog on the kind `kind` when it is given (a group's `+`), at the step
+/// after the kind's (its type for a kind with types, else its details), else as `open_new` does, at
+/// its first; what the diagram is of starts from the selection when it fits the kind.
 pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::kinds::DiagramKind>) {
     let from_group = kind.is_some();
     let Some(session) = shell.session.as_ref() else { return };
@@ -409,11 +414,23 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
         Some(s) => archforge_core::name_of(store, s),
         None => crate::explorer::fresh_name(&tr("Diagram"), taken, false).unwrap_or_default(),
     };
-    // A group's + has chosen the kind already: the dialog opens on its details, Back before them.
-    let step = if from_group { Step::Details } else { Step::Kind };
-    shell.diagrams.new =
-        Some(NewDiagram { step, name, kind: kind.kind(), owner: owner.and_then(|s| store.uuid(s).ok()), menu: None, refused: None, opened: true });
+    // A group's + has chosen the kind already: the dialog opens on the step after it, Back before
+    // it.
+    let ty = default_type(kind);
+    let step = match (from_group, ty) {
+        (false, _) => Step::Kind,
+        (true, Some(_)) => Step::Type,
+        (true, None) => Step::Details,
+    };
+    let owner = owner.and_then(|s| store.uuid(s).ok());
+    shell.diagrams.new = Some(NewDiagram { step, name, kind: kind.kind(), ty, owner, menu: None, refused: None, opened: true });
     shell.diagrams.notice = None;
+}
+
+/// The type a new diagram of `kind` has until another is chosen: its kind's default, the first of
+/// its types; none for a kind without types.
+fn default_type(kind: &dyn crate::kinds::DiagramKind) -> Option<&'static str> {
+    kind.types().first().map(|t| t.key)
 }
 
 /// What a diagram of `kind` is of when nothing else says, and the name it starts with: the kind's
@@ -429,7 +446,8 @@ fn defaults(store: &Store, kind: &dyn crate::kinds::DiagramKind) -> (Option<Uuid
 }
 
 /// Creates the diagram the dialog describes: what it is of first when a new one is asked for, then
-/// the diagram of it, opened in the centre. A refusal stays in the dialog.
+/// the diagram of it, of the type chosen when its kind has types, opened in the centre. A refusal
+/// stays in the dialog.
 fn create(shell: &mut Shell) {
     let Some(edit) = shell.diagrams.new.clone() else { return };
     let name = edit.name.trim().to_string();
@@ -446,7 +464,11 @@ fn create(shell: &mut Shell) {
         None => shell.cx(|cx| kind.add_owner(cx, &name)),
     };
     let made = owner.and_then(|owner| {
-        let made = run(shell, "diagram.add", json!({ "kind": kind.kind(), "element": &owner, "name": name }));
+        let mut params = json!({ "kind": kind.kind(), "element": &owner, "name": name });
+        if let Some(ty) = edit.ty {
+            params["type"] = json!(ty);
+        }
+        let made = run(shell, "diagram.add", params);
         // An owner made for a diagram that was then refused goes again, so nothing is left behind.
         if made.is_err() && fresh_owner {
             let _ = run(shell, "element.remove", json!({ "ids": [owner] }));
@@ -622,7 +644,7 @@ pub(crate) fn row_id(row: &Row) -> String {
 /// One row: its chevron, icon and name; a click on a diagram opens it, on a folder or a group
 /// folds it. A group also shows how many diagrams it holds and, for a kind the shell knows, a `+`
 /// that opens the New diagram dialog on that kind; a diagram's hover text says where what it is of
-/// sits.
+/// sits, and a diagram of a kind with types says its type at the row's right, muted (AR-957).
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_active: bool) {
     let paint = ui.painter().clone();
     let indent = row.depth as f32 * INDENT;
@@ -656,8 +678,19 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     ux::icon_mid(&paint, pos2(column.left() + 38.5 + indent, mid), icon, icon_ink);
     let name_x = column.left() + 53.0 + indent;
     let label = if row.label.is_empty() { tr("Unnamed diagram") } else { row.label.clone() };
-    // A group keeps room at its right for its count and its +.
-    let room = if matches!(row.kind, Kind::Group(_)) { 70.0 } else { 16.0 };
+    // A group keeps room at its right for its count and its +; a diagram's type, room for its words,
+    // at most half the row's after the icon, cut at their end past it.
+    let mut room = if matches!(row.kind, Kind::Group(_)) { 70.0 } else { 16.0 };
+    let ty = match (row.kind, shell.session.as_ref()) {
+        (Kind::Diagram, Some(s)) => archforge_shell_api::kinds::diagram_type(shell.kinds, s.doc(), row.obj).map(|t| (t.word)()),
+        _ => None,
+    };
+    if let Some(word) = ty {
+        let g = ux::galley(&paint, &word, types::SMALL, p.text_muted, Some(((column.right() - name_x) / 2.0).max(0.0)));
+        let at = pos2(column.right() - room - g.size().x, mid - g.size().y / 2.0);
+        room += g.size().x + 12.0;
+        paint.galley(at, g, p.text_muted.into());
+    }
     ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - room - name_x).max(0.0)));
     let mut add = None;
     if let Kind::Group(kind) = row.kind {
@@ -860,6 +893,7 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
 fn new_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
     match shell.diagrams.new.as_ref().map(|n| n.step) {
         Some(Step::Kind) => kind_step(shell, ui, p, paint, window),
+        Some(Step::Type) => type_step(shell, ui, p, paint, window),
         Some(Step::Details) => details_step(shell, ui, p, paint, window),
         None => {}
     }
@@ -904,44 +938,66 @@ fn buttons(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter,
     clicked
 }
 
-/// The card of a kind: its sketch, its name and what its diagrams show.
+/// The card of a kind or a type: its sketch, its name and what its diagrams show.
 const CARD: f32 = 196.0;
 /// Narrower than this, the cards stand one above the other.
 const SIDE_BY_SIDE: f32 = 560.0;
 
-/// The first step: a card for each kind the shell knows, the chosen one marked; Continue (or
-/// Enter, or a double click) goes on to its details, the arrow keys move between the cards, and
-/// Cancel (or Escape) closes the dialog with nothing made.
-fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
-    let kinds = shell.kinds;
-    let Some(chosen) = shell.diagrams.new.as_ref().map(|n| n.kind) else { return };
-    let width = 640.0_f32.min((window.width() - 32.0).max(240.0));
+/// A card of a step that chooses among cards: its automation id, its name, what its diagrams show,
+/// and the sketch of one of them.
+struct Card {
+    id: String,
+    word: String,
+    description: String,
+    sketch: Box<dyn Fn(&egui::Painter, &Palette, Rect)>,
+}
+
+/// What a step of cards was asked this frame: the card picked, by its place, and whether to go on
+/// with it (a double click on it); going on with the card chosen (Continue, or Enter), back to the
+/// step before, or away with nothing made (Cancel, or Escape).
+#[derive(Default)]
+struct Asked {
+    pick: Option<usize>,
+    go_on: bool,
+    back: bool,
+    cancel: bool,
+}
+
+/// A step of the dialog that chooses among `cards`, the `chosen` one marked, under `title` and
+/// `step`: a click picks a card and the arrow keys move the pick; a double click on a card, Enter
+/// or Continue goes on with it; Back, where `back` asks for it, returns to the step before; Cancel
+/// or Escape closes. 640 px wide for two cards and 120 px more for each card past them, inside the
+/// window; narrower than [`SIDE_BY_SIDE`], the cards stand one above the other.
+#[allow(clippy::too_many_arguments, reason = "a step is drawn from its words, its cards, the one chosen and whether it has a Back")]
+fn cards_step(
+    shell: &mut Shell,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    paint: &egui::Painter,
+    window: Rect,
+    (title, step): (&str, &str),
+    cards: &[Card],
+    chosen: usize,
+    back: bool,
+) -> Asked {
+    let count = cards.len().max(1) as f32;
+    let width = (640.0 + 120.0 * (count - 2.0).max(0.0)).min((window.width() - 32.0).max(240.0));
     let stacked = width < SIDE_BY_SIDE;
-    let count = kinds.len().max(1) as f32;
     let card_w = if stacked { width - 40.0 } else { (width - 40.0 - 16.0 * (count - 1.0)) / count };
     let cards_h = if stacked { count * CARD + (count - 1.0) * 16.0 } else { CARD };
-    let dialog = dialog_frame(
-        ui,
-        paint,
-        p,
-        window,
-        vec2(width, 76.0 + cards_h + 72.0),
-        &tr("New diagram"),
-        &tr("Step 1 of 2 · Choose what the diagram shows"),
-    );
-    let mut pick: Option<(&'static str, bool)> = None;
-    for (i, kind) in kinds.iter().enumerate() {
+    let dialog = dialog_frame(ui, paint, p, window, vec2(width, 76.0 + cards_h + 72.0), title, step);
+    let mut asked = Asked::default();
+    for (i, c) in cards.iter().enumerate() {
         let offset = i as f32 * if stacked { CARD + 16.0 } else { card_w + 16.0 };
         let card = if stacked {
             Rect::from_min_size(dialog.min + vec2(20.0, 76.0 + offset), vec2(card_w, CARD))
         } else {
             Rect::from_min_size(dialog.min + vec2(20.0 + offset, 76.0), vec2(card_w, CARD))
         };
-        let selected = kind.kind() == chosen;
-        let id = format!("workspace.new-diagram.type.{}", kind.kind());
-        widgets::record_visible(ui, &mut shell.registry, &id, "radio", card);
-        let resp = ui.interact(card, widgets::egui_id(&id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, kind.word()));
+        let selected = i == chosen;
+        widgets::record_visible(ui, &mut shell.registry, &c.id, "radio", card);
+        let resp = ui.interact(card, widgets::egui_id(&c.id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, &c.word));
         if resp.has_focus() {
             paint.rect_stroke(card.expand(3.0), 11.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
         }
@@ -949,10 +1005,10 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
         paint.rect_stroke(card, 8.0, Stroke::new(if selected { 2.0 } else { 1.0 }, if selected { p.accent } else { p.border }), StrokeKind::Inside);
         let picture = Rect::from_min_size(card.min + vec2(12.0, 12.0), vec2(card.width() - 24.0, 100.0));
         paint.rect_filled(picture, 6.0, p.page);
-        kind.sketch(&paint.with_clip_rect(picture), p, picture);
+        (c.sketch)(&paint.with_clip_rect(picture), p, picture);
         let room = Some((card.width() - 32.0).max(0.0));
-        ux::text(paint, card.min + vec2(16.0, 124.0), &kind.word(), types::UI_STRONG, p.text, room);
-        let g = ux::galley_rows(paint, &kind.description(), types::CAPTION, p.text_secondary, room, 3);
+        ux::text(paint, card.min + vec2(16.0, 124.0), &c.word, types::UI_STRONG, p.text, room);
+        let g = ux::galley_rows(paint, &c.description, types::CAPTION, p.text_secondary, room, 3);
         paint.galley(card.min + vec2(16.0, 148.0), g, p.text_secondary.into());
         if selected {
             let mark = pos2(card.right() - 21.0, card.top() + 27.0);
@@ -961,29 +1017,36 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
             paint.line_segment([mark + vec2(-5.0, 0.0), mark + vec2(-1.5, 3.5)], ink);
             paint.line_segment([mark + vec2(-1.5, 3.5), mark + vec2(5.0, -3.0)], ink);
         }
-        if resp.double_clicked() {
-            pick = Some((kind.kind(), true));
-        } else if resp.clicked() {
-            pick = Some((kind.kind(), false));
+        if resp.clicked() || resp.double_clicked() {
+            asked.pick = Some(i);
+            asked.go_on |= resp.double_clicked();
         }
     }
-    // The arrow keys move the choice; Enter goes on with it, unless Tab has reached Continue or
-    // Cancel, whose own press it then is.
-    let on_button = ui
-        .memory(|m| m.focused())
-        .is_some_and(|f| [widgets::egui_id("workspace.new-diagram.continue"), widgets::egui_id("workspace.new-diagram.cancel")].contains(&f));
-    let (back, forth, enter) = ui.input_mut(|i| {
+    // The arrow keys move the choice; Enter goes on with it, unless Tab has reached a button,
+    // whose own press it then is.
+    let on_button = ui.memory(|m| m.focused()).is_some_and(|f| {
+        ["workspace.new-diagram.continue", "workspace.new-diagram.cancel", "workspace.new-diagram.back"].map(widgets::egui_id).contains(&f)
+    });
+    let (before, after, enter) = ui.input_mut(|i| {
         (
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) || i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) || i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
             !on_button && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
-    if (back || forth)
-        && let Some(at) = kinds.iter().position(|k| k.kind() == chosen)
-    {
-        let next = if forth { (at + 1).min(kinds.len() - 1) } else { at.saturating_sub(1) };
-        pick = kinds.get(next).map(|k| (k.kind(), false));
+    if (before || after) && !cards.is_empty() {
+        asked.pick = Some(if after { (chosen + 1).min(cards.len() - 1) } else { chosen.saturating_sub(1) });
+    }
+    if back {
+        let b = Rect::from_min_size(pos2(dialog.left() + 20.0, dialog.bottom() - 48.0), vec2(70.0, 28.0));
+        paint.rect_filled(b, 6.0, p.field);
+        ux::icon_mid(paint, pos2(b.left() + 16.0, b.center().y), &icons::CHEVRON_LEFT, p.text);
+        ux::text_mid(paint, b.left() + 28.0, b.center().y, &tr("Back"), types::SMALL, p.text, Some(38.0));
+        let resp = control(shell, ui, "workspace.new-diagram.back", "button", b, true);
+        if resp.has_focus() {
+            paint.rect_stroke(b.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
+        }
+        asked.back = resp.clicked();
     }
     let clicked = buttons(
         shell,
@@ -993,21 +1056,81 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
         dialog,
         &[("workspace.new-diagram.continue", tr("Continue"), true), ("workspace.new-diagram.cancel", tr("Cancel"), false)],
     );
-    if let Some((kind, go_on)) = pick {
-        choose_kind(shell, kind);
-        if go_on {
-            continue_to_details(shell);
-        }
+    asked.cancel = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) || clicked == Some(1);
+    asked.go_on |= clicked == Some(0) || enter;
+    asked
+}
+
+/// Whether the kind `kind` has types, so the dialog asks for one after it.
+fn typed(shell: &Shell, kind: &str) -> bool {
+    kind_named(shell, kind).is_some_and(|k| !k.types().is_empty())
+}
+
+/// The first step: a card for each kind the shell knows, the chosen one marked; going on goes to
+/// its types where it has them, else to its details. The step counts three steps for a kind with
+/// types, two for one without.
+fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
+    let kinds = shell.kinds;
+    let Some(chosen) = shell.diagrams.new.as_ref().map(|n| n.kind) else { return };
+    let cards: Vec<Card> = kinds
+        .iter()
+        .map(|&k| Card {
+            id: format!("workspace.new-diagram.type.{}", k.kind()),
+            word: k.word(),
+            description: k.description(),
+            sketch: Box::new(move |paint: &egui::Painter, p: &Palette, r: Rect| k.sketch(paint, p, r)),
+        })
+        .collect();
+    let step =
+        if typed(shell, chosen) { tr("Step 1 of 3 · Choose what the diagram shows") } else { tr("Step 1 of 2 · Choose what the diagram shows") };
+    let at = kinds.iter().position(|k| k.kind() == chosen).unwrap_or(0);
+    let asked = cards_step(shell, ui, p, paint, window, (&tr("New diagram"), &step), &cards, at, false);
+    if let Some(k) = asked.pick.and_then(|i| kinds.get(i)) {
+        choose_kind(shell, k.kind());
     }
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) || clicked == Some(1) {
+    if asked.cancel {
         shell.diagrams.new = None;
-    } else if clicked == Some(0) || enter {
-        continue_to_details(shell);
+    } else if asked.go_on {
+        go_on_from_kind(shell);
+    }
+}
+
+/// The type step, for a kind with types (AR-957): a card for each of its types, the chosen one
+/// marked, under the kind's title for a new diagram; going on goes to the details, Back returns to
+/// the kinds with all of it kept.
+fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
+    let Some(edit) = shell.diagrams.new.as_ref() else { return };
+    let Some(kind) = kind_named(shell, edit.kind) else { return };
+    let all = kind.types();
+    let cards: Vec<Card> = all
+        .iter()
+        .map(|t| Card {
+            id: format!("workspace.new-diagram.diagram-type.{}", t.key),
+            word: (t.word)(),
+            description: (t.description)(),
+            sketch: Box::new(t.sketch),
+        })
+        .collect();
+    let at = all.iter().position(|t| Some(t.key) == edit.ty).unwrap_or(0);
+    let asked = cards_step(shell, ui, p, paint, window, (&kind.new_word(), &tr("Step 2 of 3 · Choose the type of diagram")), &cards, at, true);
+    let Some(edit) = shell.diagrams.new.as_mut() else { return };
+    if let Some(t) = asked.pick.and_then(|i| all.get(i)) {
+        edit.ty = Some(t.key);
+    }
+    if asked.back {
+        edit.step = Step::Kind;
+    } else if asked.cancel {
+        shell.diagrams.new = None;
+    } else if asked.go_on {
+        edit.step = Step::Details;
+        edit.opened = true;
+        edit.refused = None;
     }
 }
 
 /// Chooses another kind on the first step: what the diagram is of becomes the kind's default, and
-/// so does the name while it is still the one the dialog gave; a name typed is kept.
+/// so does the name while it is still the one the dialog gave; a name typed is kept. Its type is
+/// its default.
 fn choose_kind(shell: &mut Shell, kind: &'static str) {
     let Some(picked) = kind_named(shell, kind) else { return };
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
@@ -1020,6 +1143,7 @@ fn choose_kind(shell: &mut Shell, kind: &'static str) {
     let keep = given.is_none_or(|g| g != edit.name) && !edit.name.trim().is_empty();
     if let Some(edit) = shell.diagrams.new.as_mut() {
         edit.kind = kind;
+        edit.ty = default_type(picked);
         edit.owner = owner;
         if !keep {
             edit.name = name;
@@ -1029,23 +1153,31 @@ fn choose_kind(shell: &mut Shell, kind: &'static str) {
     }
 }
 
-fn continue_to_details(shell: &mut Shell) {
+/// Goes on from the kinds: to the kind's types where it has them, else to its details.
+fn go_on_from_kind(shell: &mut Shell) {
+    let types = shell.diagrams.new.as_ref().is_some_and(|n| typed(shell, n.kind));
     if let Some(edit) = shell.diagrams.new.as_mut() {
-        edit.step = Step::Details;
+        edit.step = if types { Step::Type } else { Step::Details };
         edit.opened = true;
         edit.refused = None;
     }
 }
 
-/// The second step: the kind's name for a new diagram as the title, the name, what it is of, the
-/// refusal in plain words; Back returns to the kinds with all of it kept, Cancel (or Escape) closes with
+/// The last step: the name for a new diagram of its type, or of its kind for a kind without types,
+/// as the title, the name, what it is of, the refusal in plain words; Back returns to the types, or
+/// to the kinds for a kind without types, with all of it kept, Cancel (or Escape) closes with
 /// nothing made, Create (or Enter) makes it.
 fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
     let Some(kind) = shell.diagrams.new.as_ref().and_then(|n| kind_named(shell, n.kind)) else { return };
     let refused = shell.diagrams.new.as_ref().and_then(|e| e.refused.clone());
     let width = 440.0_f32.min((window.width() - 32.0).max(240.0));
     let size = vec2(width, 242.0 + if refused.is_some() { 36.0 } else { 0.0 });
-    let dialog = dialog_frame(ui, paint, p, window, size, &kind.new_word(), &tr("Step 2 of 2 · Name it and say what it is of"));
+    let ty = shell.diagrams.new.as_ref().and_then(|n| kind.types().iter().find(|t| Some(t.key) == n.ty));
+    let (title, step) = match ty {
+        Some(t) => ((t.new_word)(), tr("Step 3 of 3 · Name it and say what it is of")),
+        None => (kind.new_word(), tr("Step 2 of 2 · Name it and say what it is of")),
+    };
+    let dialog = dialog_frame(ui, paint, p, window, size, &title, &step);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
     // The elements the diagram may be of, read once.
@@ -1132,7 +1264,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if back_resp.clicked() {
         if let Some(edit) = shell.diagrams.new.as_mut() {
-            edit.step = Step::Kind;
+            edit.step = if ty.is_some() { Step::Type } else { Step::Kind };
             edit.menu = None;
             edit.refused = None;
         }

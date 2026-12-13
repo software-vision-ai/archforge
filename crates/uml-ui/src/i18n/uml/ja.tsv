@@ -3,6 +3,17 @@
 str		built-in	組み込み
 str		New UML structure diagram	新しいUML構造図
 str		Classes, packages and the relationships between them.	クラス、パッケージ、およびそれらの間の関係。
+str		Class diagram	クラス図
+str		Classes, interfaces and the relationships between them.	クラス、インターフェース、およびそれらの間の関係。
+str		New class diagram	新しいクラス図
+str		Package diagram	パッケージ図
+str		Packages and their imports, merges and dependencies.	パッケージと、そのインポート、マージ、依存。
+str		New package diagram	新しいパッケージ図
+str		Object diagram	オブジェクト図
+str		Objects of your classes and the links between them, at one moment.	ある時点でのクラスのオブジェクトと、それらの間のリンク。
+str		New object diagram	新しいオブジェクト図
+str		Sales	販売
+str		Billing	請求
 str		{what} cannot depend on itself.	{what}は自分自身に依存できません。
 str		A package cannot go into itself or a package it holds.	パッケージは、それ自身やそれが含むパッケージの中には移動できません。
 str		The model's root package holds all the other packages, so it stays where it is.	モデルのルートパッケージは他のすべてのパッケージを含むため、今の場所から移動しません。

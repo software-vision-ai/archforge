@@ -145,6 +145,7 @@ str		Drop the link on a table or a relationship's line	Suelta el enlace sobre un
 str		Add skill	Añadir habilidad
 str		Kind	Tipo
 str		Type	Tipo de dato
+str	diagram	Type	Tipo
 str		Unique	Único
 str		Default	Valor por defecto
 str		Expression	Expresión
@@ -191,6 +192,9 @@ str		Continue	Continuar
 str		Back	Atrás
 str		Step 1 of 2 · Choose what the diagram shows	Paso 1 de 2 · Elija qué muestra el diagrama
 str		Step 2 of 2 · Name it and say what it is of	Paso 2 de 2 · Póngale nombre e indique de qué es
+str		Step 1 of 3 · Choose what the diagram shows	Paso 1 de 3 · Elija qué muestra el diagrama
+str		Step 2 of 3 · Choose the type of diagram	Paso 2 de 3 · Elija el tipo de diagrama
+str		Step 3 of 3 · Name it and say what it is of	Paso 3 de 3 · Póngale nombre e indique de qué es
 str		Diagram name	Nombre del diagrama
 str		Customer	Cliente
 str		Order	Pedido

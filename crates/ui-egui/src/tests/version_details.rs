@@ -1168,24 +1168,29 @@ fn a_conversion_is_said_on_its_row_as_both_kinds() {
     });
 }
 
-/// A diagram whose type changed is said on its row by both types' keys, never as a tag's change
-/// (AR-956). In German too.
+/// A diagram whose type changed is said on its row by both types, in the words of the kind that
+/// has them (AR-957), never as a tag's change (AR-956); a type no kind has, by its key. In German
+/// too.
 #[test]
 fn a_type_change_is_said_on_its_diagrams_row() {
     in_both(|h, host| {
         before_and_after(h, host);
         let (row, key) = (h.state().versions.changes[0].clone(), h.state().versions.compared.clone().unwrap());
-        let retyped = Some(Retyped { from: "class", to: "package" });
-        let row = Difference { area: Area::Diagram, kind: ChangeKind::Changed, name: Some("Shop packages".into()), retyped, ..row };
-        crate::versions::settle_changes(h.state_mut(), key, Ok(vec![row]));
-        let mut said = |language: &str, words: &str| {
+        let changed = |name: &str, to| {
+            let retyped = Some(Retyped { from: "rough", to });
+            Difference { area: Area::Diagram, kind: ChangeKind::Changed, name: Some(name.into()), retyped, ..row.clone() }
+        };
+        let said = |h: &mut Harness<'static, Shell>, language: &str, words: &str| {
             h.state_mut().state.language = language.into();
             h.run_steps(2);
             h.query_all_by_label_contains(words).filter_map(|n| n.accesskit_node().label()).collect::<Vec<_>>()
         };
-        assert_eq!(said("en", "Shop packages"), ["Shop packages: type class → package, Commerce platform, Changed"]);
-        assert_eq!(said("de", "Shop packages: Typ class → package").len(), 1, "in German");
-        said("en", "Shop packages");
+        crate::versions::settle_changes(h.state_mut(), key.clone(), Ok(vec![changed("Shop packages", "neat")]));
+        assert_eq!(said(h, "en", "Shop packages"), ["Shop packages: type Rough sketch → Neat sketch, Commerce platform, Changed"]);
+        assert_eq!(said(h, "de", "Shop packages: Typ Rough sketch → Neat sketch").len(), 1, "in German");
+        said(h, "en", "Shop packages");
+        crate::versions::settle_changes(h.state_mut(), key, Ok(vec![changed("Other", "unheard")]));
+        assert_eq!(said(h, "en", "Other"), ["Other: type Rough sketch → unheard, Commerce platform, Changed"], "a key no kind has");
     });
 }
 

@@ -115,9 +115,12 @@ screens! {
     "workspace-class-diagram" => WorkspaceClassDiagram,
     /// The sample class model to read: members, every line kind and end.
     "workspace-class-diagram-read" => WorkspaceClassDiagramRead,
-    /// New diagram's first step: a card for each kind, Class diagram chosen.
+    /// New diagram's first step: a card for each kind, UML structure diagram chosen.
     "workspace-new-diagram-kind" => WorkspaceNewDiagramKind,
-    /// New diagram's second step for a class diagram: its name and the root package.
+    /// New diagram's second step for a UML structure diagram: a card for each of its types, Class
+    /// diagram chosen (AR-957).
+    "workspace-new-diagram-type" => WorkspaceNewDiagramType,
+    /// New diagram's last step for a class diagram: its name and the root package.
     "workspace-new-diagram-details" => WorkspaceNewDiagramDetails,
     /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
@@ -207,8 +210,9 @@ screens! {
     /// back, opened on Shared details: the invalid-model banner with the cycle's two merges
     /// (AR-632).
     "workspace-invalid-model" => WorkspaceInvalidModel,
-    /// The Diagrams explorer with its groups: two class diagrams, one of a nested package and
-    /// open, and an ER diagram.
+    /// The Diagrams explorer with its groups: a package diagram of Sales, a class diagram and an
+    /// object diagram of its nested package Orders, each saying its type (AR-957), the class
+    /// diagram open, its type in Properties; and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
     /// The same with Sales details added beside Sales, Sales's default, and Delete pressed on
     /// Sales: the default-deletion dialog, its replacement not chosen yet (AR-646).
@@ -1089,17 +1093,20 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_class_diagram(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramDetails) {
+    if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramType | Screen::WorkspaceNewDiagramDetails) {
         testing::adopt_project(&mut shell);
         sample_diagram(&mut shell, true)?;
         archforge_ui_egui::diagrams::open_new(&mut shell);
         if let Some(edit) = shell.diagrams.new.as_mut() {
             edit.kind = archforge_uml::STRUCTURE_DIAGRAM;
+            edit.ty = Some(archforge_uml::CLASS_DIAGRAM_TYPE);
             edit.owner = None;
             edit.name = "Domain model".into();
-            if screen == Screen::WorkspaceNewDiagramDetails {
-                edit.step = archforge_ui_egui::diagrams::Step::Details;
-            }
+            edit.step = match screen {
+                Screen::WorkspaceNewDiagramType => archforge_ui_egui::diagrams::Step::Type,
+                Screen::WorkspaceNewDiagramDetails => archforge_ui_egui::diagrams::Step::Details,
+                _ => archforge_ui_egui::diagrams::Step::Kind,
+            };
         }
     }
     if matches!(screen, Screen::WorkspacePackages | Screen::WorkspaceInsidePackage | Screen::WorkspacePackageParent | Screen::WorkspacePackageDefault)
@@ -2946,14 +2953,17 @@ fn sample_diagrams(shell: &mut Shell) -> Result<(), String> {
     run(session, "diagram.add", json!({ "kind": archforge_er::DIAGRAM_KIND, "element": schema, "name": "Shop schema" }))?;
     let sales = run(session, "uml.package.add", json!({ "name": "Sales" }))?;
     let orders = run(session, "uml.package.add", json!({ "name": "Orders", "parent": sales }))?;
-    run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }))?;
-    let diagram = run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": orders, "name": "Orders" }))?;
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    run(session, "diagram.add", json!({ "kind": kind, "element": sales, "name": "Sales", "type": archforge_uml::PACKAGE_DIAGRAM_TYPE }))?;
+    let diagram = run(session, "diagram.add", json!({ "kind": kind, "element": orders, "name": "Orders" }))?;
     for (name, x, y) in [("Order", 120, 120), ("OrderLine", 480, 120)] {
         let class = run(session, "uml.class.add", json!({ "package": orders, "name": name }))?;
         run(session, "diagram.place", json!({ "diagram": diagram, "element": class, "x": x, "y": y }))?;
     }
-    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let object = archforge_uml::OBJECT_DIAGRAM_TYPE;
+    run(session, "diagram.add", json!({ "kind": kind, "element": orders, "name": "Orders at checkout", "type": object }))?;
     let d = archforge_mof::Uuid::parse(&diagram).ok_or_else(|| "the diagram's id does not parse".to_string())?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     archforge_ui_egui::canvas::open(shell, d);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
     Ok(())

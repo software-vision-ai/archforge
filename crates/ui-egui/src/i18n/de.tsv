@@ -145,6 +145,7 @@ str		Drop the link on a table or a relationship's line	Den Link auf einer Tabell
 str		Add skill	Skill hinzufügen
 str		Kind	Art
 str		Type	Typ
+str	diagram	Type	Typ
 str		Unique	Eindeutig
 str		Default	Standardwert
 str		Expression	Ausdruck
@@ -191,6 +192,9 @@ str		Continue	Weiter
 str		Back	Zurück
 str		Step 1 of 2 · Choose what the diagram shows	Schritt 1 von 2 · Wählen Sie, was das Diagramm zeigt
 str		Step 2 of 2 · Name it and say what it is of	Schritt 2 von 2 · Benennen Sie es und legen Sie fest, wovon es ist
+str		Step 1 of 3 · Choose what the diagram shows	Schritt 1 von 3 · Wählen Sie, was das Diagramm zeigt
+str		Step 2 of 3 · Choose the type of diagram	Schritt 2 von 3 · Wählen Sie den Typ des Diagramms
+str		Step 3 of 3 · Name it and say what it is of	Schritt 3 von 3 · Benennen Sie es und legen Sie fest, wovon es ist
 str		Diagram name	Diagrammname
 str		Customer	Kunde
 str		Order	Bestellung

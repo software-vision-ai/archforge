@@ -2,9 +2,9 @@
 //! what it draws, with the data types it hands between the shell's canvas and a kind: what a kind's
 //! tool does, the tool itself, a press on the canvas as the kind reads it, a line as the canvas is
 //! about to draw it and as it drew it, a card the kind may draw itself, a label the kind drew of no one node or line, a row a kind
-//! adds to its elements' menu and a row it gives the Model menu; and the kind of a diagram, of the
-//! diagram the canvas shows and whether the open popover takes the keys, each asked of the kinds it
-//! is handed. The shell takes its kinds from the screens parts it is given
+//! adds to its elements' menu, a row it gives the Model menu and a type of diagram within it; and
+//! the kind and the type of a diagram, the kind of the diagram the canvas shows and whether the
+//! open popover takes the keys, each asked of the kinds it is handed. The shell takes its kinds from the screens parts it is given
 //! ([`ScreensRegistry::kinds`](crate::screens::ScreensRegistry::kinds)) and re-exports these under
 //! their old paths (`archforge_ui_egui::kinds` and `canvas`).
 
@@ -144,10 +144,33 @@ pub struct ModelRow {
     pub choice: Option<fn(&mut crate::notation_ui::NotationStates)>,
 }
 
+/// A type of diagram within a kind, as the New diagram dialog, the Diagrams explorer and a diagram's
+/// Properties show it (AR-957): a UML structure diagram's class, package or object diagram.
+pub struct DiagramType {
+    /// Its key, as its kind's notation names it ([`archforge_diagram::Notation::types`]) and
+    /// `diagram.add` and `diagram.set-type` take it: `package`.
+    pub key: &'static str,
+    /// Its name, in the language in use when asked: "Package diagram".
+    pub word: fn() -> String,
+    /// What its diagrams show, in a sentence: its card on the New diagram dialog's type step.
+    pub description: fn() -> String,
+    /// The New diagram dialog's title once it is chosen, which names it: "New package diagram".
+    pub new_word: fn() -> String,
+    /// A small picture of one of its diagrams in the rectangle, for its card.
+    pub sketch: fn(&egui::Painter, &Palette, Rect),
+}
+
 /// What a diagram kind does with the canvas's tools and gestures.
 pub trait DiagramKind: Sync {
     /// The diagram kind it serves, as the diagram metamodel keeps it.
     fn kind(&self) -> &'static str;
+    /// The types its diagrams may have, the default first, with the keys its notation gives them in
+    /// the same order: the New diagram dialog asks for one after the kind, and the Diagrams
+    /// explorer and Properties show a diagram's. None by default: a kind without types, whose
+    /// dialog goes from the kind to the name.
+    fn types(&self) -> &'static [DiagramType] {
+        &[]
+    }
     /// Its tools, in toolbar order.
     fn tools(&self) -> &'static [KindTool];
     /// Its rows of the Model menu while one of its diagrams shows, by section, in the menu's order:
@@ -491,6 +514,16 @@ pub trait DiagramKind: Sync {
 pub fn kind_of(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -> Option<&'static dyn DiagramKind> {
     let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string))?;
     kinds.iter().copied().find(|k| k.kind() == kind)
+}
+
+/// The type of the diagram `d` among the types its kind of `kinds` gives ([`DiagramKind::types`]):
+/// the one a type tag of the Model lists it under ([`archforge_diagram::types::type_of`]), else
+/// its kind's default. None for a diagram of a kind without types, or of a kind `kinds` lacks.
+pub fn diagram_type(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -> Option<&'static DiagramType> {
+    let types = kind_of(kinds, store, d)?.types();
+    let keys: Vec<&'static str> = types.iter().map(|t| t.key).collect();
+    let key = archforge_diagram::types::type_of(store, d, &keys)?;
+    types.iter().find(|t| t.key == key)
 }
 
 /// The icon of the diagram `d`: its kind's.

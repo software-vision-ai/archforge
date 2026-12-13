@@ -30,8 +30,10 @@ on a card that the card is drawn with; the shell keeps one open-menu slot, which
 menus (Home's, the Versions panel's) in their scope, each notation's by its metamodel in its own,
 with a key and an index, so a notation opens, recognises and closes only its own (each in its
 screens crate, UML's with the class diagram's classifier tool and its menu of kinds)),
-the Diagrams explorer (`diagrams`: the model's folders and diagrams, the model behind the open
-diagram, the New diagram dialog from its `+` and the tab strip's, a diagram row's menu and Delete
+the Diagrams explorer (`diagrams`: the model's folders and diagrams, each diagram of a kind with
+types saying its type, the model behind the open diagram, the New diagram dialog from its `+` and
+the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
+a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
 or a new empty one by its name,

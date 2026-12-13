@@ -1,6 +1,7 @@
 //! The right panels (slice W3 of the workspace chrome, from the design's pages 03 and 04):
-//! Properties shows the selection under its heading and description — a diagram's name and the
-//! element it is of, an element's body as its notation draws it, and the problems the rules find —
+//! Properties shows the selection under its heading and description — a diagram's name, the
+//! element it is of and its type, an element's body as its notation draws it, and the problems the
+//! rules find —
 //! and Skills shows the skills on the selection and the ones it inherits, each opening in its tab. Every change goes through the
 //! engine's commands, so undo covers it; a refusal shows at the panel's foot as the engine's
 //! reason, without the command's id, until the selection moves on.
@@ -227,7 +228,7 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             control(shell, ui, "workspace.properties.name", "button", field, false);
         }
         Some(c) if c == archforge_diagram::DIAGRAM => {
-            // A diagram: its name, and the element it is of, which does not change.
+            // A diagram: its name, the element it is of, which does not change, and its type.
             let half = (width - 16.0) / 2.0;
             name_field(shell, ui, p, pos2(r.left() + PAD, y), half, subject, "diagram.rename", "diagram");
             let (owner, word) = owner_words(shell, subject.obj);
@@ -238,8 +239,12 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             ux::text_mid(&paint, field.left() + 8.0, field.center().y, &owner, types::SMALL, p.text, Some((half - 36.0).max(0.0)));
             ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_muted);
             control(shell, ui, "workspace.properties.schema", "select", field, false);
+            let mut below = y + 17.0 + FIELD + 16.0;
             if let Some(o) = subject.obj {
-                problems_section(shell, ui, p, r, y + 17.0 + FIELD + 16.0, o);
+                if let Some(field) = diagram_type_field(shell, ui, p, pos2(r.left() + PAD, below), width, o) {
+                    below = field.bottom() + 16.0;
+                }
+                problems_section(shell, ui, p, r, below, o);
             }
         }
         // An element of a notation: its notation's sections.
@@ -249,6 +254,42 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             }
         }
     }
+}
+
+/// The menu of a diagram's type in Properties.
+const DIAGRAM_TYPE_MENU: MenuId = MenuId::shell("properties.diagram-type");
+
+/// The automation id of a diagram's type in Properties.
+const DIAGRAM_TYPE: &str = "workspace.properties.type";
+
+/// The type of diagram `d` in Properties at `at`, `width` wide, for a diagram of a kind with types
+/// (AR-957): a select of its kind's types showing its own. A type picked other than its own goes
+/// through `diagram.set-type`, one undo step, with a refusal at the panel's foot; off while a
+/// version shows. Gives the field; none for a diagram of a kind without types.
+fn diagram_type_field(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, d: Obj) -> Option<Rect> {
+    let store = shell.session.as_ref()?.doc();
+    let all = crate::kinds::kind_of(shell, store, d)?.types();
+    let now = archforge_shell_api::kinds::diagram_type(shell.kinds, store, d)?;
+    let id = store.uuid(d).ok()?;
+    let (label, value) = (crate::i18n::tr_ctx("diagram", "Type"), (now.word)());
+    if shell.looking_only() {
+        let paint = ui.painter();
+        ux::text(paint, at, &label, types::CAPTION, p.text_secondary, Some(width.max(0.0)));
+        let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width.max(0.0), FIELD));
+        paint.rect_filled(field, 6.0, p.field);
+        ux::text_mid(paint, field.left() + 8.0, field.center().y, &value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
+        ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_muted);
+        let _ = control(shell, ui, DIAGRAM_TYPE, "select", field, false).accessible_name(format!("{label}: {value}"));
+        return Some(field);
+    }
+    let field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at, width, DIAGRAM_TYPE, &label, &value, DIAGRAM_TYPE_MENU));
+    if shell.panels.menu == Some(DIAGRAM_TYPE_MENU) {
+        let items: Vec<String> = all.iter().map(|t| (t.word)()).collect();
+        if let Some(t) = menu(shell, ui, p, field, DIAGRAM_TYPE, &items).and_then(|i| all.get(i)).filter(|t| t.key != now.key) {
+            shell.panels.notice = run(shell, "diagram.set-type", json!({ "diagram": id.to_string(), "type": t.key })).err();
+        }
+    }
+    Some(field)
 }
 
 /// The name of the element diagram `d` is of, and the word Properties labels it with: the word

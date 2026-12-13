@@ -14,11 +14,16 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
 - SD-6: a structure diagram's type, class, package or object, kept in the Model's tags under the one
   kind `uml.structure`: set when it is added, changed in one undo step, read back, saved, and kept
   when Archforge 0.15 opens and saves the project.
+- SD-7: the type in the window (AR-957): New diagram asks a UML structure diagram's type after its
+  kind (an ER diagram skips it), the Diagrams explorer says each diagram's type on its row, and
+  Properties shows a diagram's type and changes it in one undo step.
 
 ## How to get to it (user POV)
 
 - Diagrams explorer (left rail, first icon) → **+** beside "UML structure diagrams", or the tab
-  strip's **+** → New diagram → UML structure diagram.
+  strip's **+** → New diagram → UML structure diagram → Class, Package or Object diagram.
+- A diagram's type: its row in the Diagrams explorer (muted, at the right), and Properties → Type
+  with the diagram open and nothing selected.
 - The canvas tools at the bottom (classifier tool, relationship tool) on an open diagram.
 - Models explorer → **+** for a package.
 - Agents: the `uml_*` and `diagram_*` MCP tools, which run the same commands.
@@ -66,11 +71,29 @@ folder so the steps are part of the proof.
     the kind's types, and changes nothing.
   - Kept: save, close and reopen (save-and-reopen.md); `diagram.list` gives the same types.
   - Compared: save before and after a `diagram.set-type`; Versions → the newer version lists
-    `Shop packages: type class → package` on the diagram's row, and no tag row.
+    `Shop packages: type Class diagram → Package diagram` on the diagram's row, and no tag row.
   - Archforge 0.15: build Release 0.15.0 (`dc4eb3f2`) in a folder and target directory of its own,
     open the saved project with it, move a card, save, and reopen it here: every type is as it was.
     The 2026-12-13 run (AR-956) did this headless, through each build's own project host and
     opening repair, with no window.
+- Diagram types in the window (SD-7), with a project open:
+  - New diagram: `$V where workspace.tabs.add <w>` → `app_click`; `where
+    workspace.new-diagram.type.uml.structure` → click; `where workspace.new-diagram.continue` →
+    click. `$V app ui.inspect '{}'` lists `workspace.new-diagram.diagram-type.class`, `.package`
+    and `.object`, and `$V shot new-diagram-type` shows the three cards with their sketches. Click
+    `workspace.new-diagram.diagram-type.package`, then Continue: the title says "New package
+    diagram". Click `workspace.new-diagram.name`, `app_type` a name (mode replace), click
+    `workspace.new-diagram.create`. `$V exec diagram.list '{}'` gives it `"type": "package"`.
+  - ER skips it: the same with `workspace.new-diagram.type.er` goes from Continue straight to the
+    name (`workspace.new-diagram.name` in `ui.inspect`, no `diagram-type` cards).
+  - Explorer: click `workspace.explorers.diagrams`; `$V shot explorer-types` shows each structure
+    diagram's type, muted, at its row's right.
+  - Properties: with the diagram open and nothing selected, `where workspace.properties.type` →
+    click; `ui.inspect` lists `workspace.properties.type.0` to `.2`; click `.2` (Object diagram).
+    `document.inspect` gives `"undo": "Set diagram type"`; `diagram.get` gives `"type": "object"`.
+    `$V app engine.undo '{}'` once: `diagram.get` gives the type before, and the undo label is the
+    step before it.
+  - Kept: save, close and reopen; the explorer's rows say the same types.
 
 ## Gotchas
 
@@ -83,3 +106,7 @@ folder so the steps are part of the proof.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
   null. A class diagram is in no tag; only a package or object diagram is in an
   `archforge.diagram-type.<type>` tag of the Model.
+- New diagram's kind cards keep their old ids, `workspace.new-diagram.type.<kind>`; the type cards
+  are `workspace.new-diagram.diagram-type.<type>`.
+- Properties shows the open diagram only while nothing is selected: press Escape on the canvas
+  first.

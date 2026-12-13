@@ -193,9 +193,11 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
     new_project(&mut h, "Shop");
     assert_eq!(h.state().title(), "Shop — Archforge");
 
-    // 2. A class diagram, its package made with it.
+    // 2. A class diagram, its package made with it: the UML structure diagram card, then the class
+    // diagram's, the type it starts on.
     click_on(&mut h, "workspace.tabs.add");
     click_on(&mut h, "workspace.new-diagram.type.uml.structure");
+    click_on(&mut h, "workspace.new-diagram.continue");
     click_on(&mut h, "workspace.new-diagram.continue");
     h.state_mut().diagrams.new.as_mut().expect("New diagram opens").name = "Domain".into();
     h.run();

@@ -639,7 +639,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   for an ER diagram, is refused under `type`, naming the types the kind has, and changes nothing.
   The kind stays `uml.structure` whatever the type, and the type is kept in the model's tags, so
   Archforge 0.15 opens the project and shows each of them as a structure diagram. A comparison of
-  two versions lists a type change as the diagram's, `Shop packages: type class → package`.
+  two versions lists a type change as the diagram's, `Shop packages: type Class diagram → Package
+  diagram`. In the window, New diagram asks for the type and Properties changes it (see
+  [New diagram](03-workspace.md#new-diagram)).
 - **Packages on a UML structure diagram**: `diagram_place` puts any package of the model on a UML
   structure diagram, wherever it is owned: one of another branch, the root package, the diagram's own
   package or one that holds it. The package is shown there and keeps its owner; nothing is copied.

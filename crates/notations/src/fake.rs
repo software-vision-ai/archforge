@@ -3,7 +3,7 @@
 //! model is archforge-mof's toy metamodel: packages holding classes and the associations between
 //! them, a class's attributes, operations and generalizations, an element's description in an owned
 //! comment. Its one diagram kind, [`KIND`], is of a package and shows its classes as cards and
-//! their generalizations and associations as lines.
+//! their generalizations and associations as lines; a sketch is rough or neat ([`TYPES`]).
 //! Its commands add, rename, list and read them; the shell's removal removes them. Kept as small
 //! as the interfaces allow; behind the `testing` feature, never shipped.
 
@@ -25,6 +25,11 @@ use crate::{Notations, Part};
 
 /// The fake notation's one diagram kind: a sketch of a package's classes.
 pub const KIND: &str = "test.sketch";
+
+/// The types of a sketch, the default first, as their keys: a rough sketch unless said otherwise,
+/// or a neat one. They change nothing it shows; they let the tests of what holds notations tell a
+/// kind with types from one without.
+pub const TYPES: [&str; 2] = ["rough", "neat"];
 
 /// The most characters a name of the fake notation's takes.
 pub const MAX_NAME: usize = 128;
@@ -161,6 +166,10 @@ impl Notation for Sketch {
     /// [`KIND`].
     fn kinds(&self) -> &'static [&'static str] {
         &[KIND]
+    }
+    /// A sketch is rough or neat ([`TYPES`]).
+    fn types(&self, kind: &str) -> &'static [&'static str] {
+        if kind == KIND { &TYPES } else { &[] }
     }
     /// A sketch is of a package.
     fn needs_element(&self, kind: &str) -> bool {

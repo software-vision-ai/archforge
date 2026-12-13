@@ -2,6 +2,17 @@
 str		built-in	built-in
 str		New UML structure diagram	New UML structure diagram
 str		Classes, packages and the relationships between them.	Classes, packages and the relationships between them.
+str		Class diagram	Class diagram
+str		Classes, interfaces and the relationships between them.	Classes, interfaces and the relationships between them.
+str		New class diagram	New class diagram
+str		Package diagram	Package diagram
+str		Packages and their imports, merges and dependencies.	Packages and their imports, merges and dependencies.
+str		New package diagram	New package diagram
+str		Object diagram	Object diagram
+str		Objects of your classes and the links between them, at one moment.	Objects of your classes and the links between them, at one moment.
+str		New object diagram	New object diagram
+str		Sales	Sales
+str		Billing	Billing
 str		{what} cannot depend on itself.	{what} cannot depend on itself.
 str		A package cannot go into itself or a package it holds.	A package cannot go into itself or a package it holds.
 str		The model's root package holds all the other packages, so it stays where it is.	The model's root package holds all the other packages, so it stays where it is.
