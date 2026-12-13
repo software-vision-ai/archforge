@@ -1850,9 +1850,15 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
         ux::icon_in(&paint, Rect::from_min_size(pos2(b.left() + 34.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
         let hint = tr("More tools");
-        if control(shell, ui, "workspace.tools.more-tools", "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint).clicked() {
+        let resp = control(shell, ui, "workspace.tools.more-tools", "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
+        if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
             shell.canvas.menu_focus = None;
+            // Opened from the keyboard, the button lets the focus go, so the next Enter reaches the
+            // menu's row and does not press the button again.
+            if !open {
+                resp.surrender_focus();
+            }
         }
     }
     paint.rect_filled(divider(t.min, 75.0), 0.0, p.border);

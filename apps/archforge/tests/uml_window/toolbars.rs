@@ -312,3 +312,23 @@ fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     press(&mut h, "workspace.tools.more-tools");
     assert_eq!(more_rows(&h).first().map(String::as_str), Some("model.package"), "opened again, it lists the object diagram's rows from the top");
 }
+
+/// Reached with Tab and opened with Enter, More tools takes the next Enter for the row the arrows
+/// are on: the button does not keep the focus and press itself closed.
+#[test]
+fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_enter() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [_, package, _] = diagram_of_each_type(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), package);
+    h.run();
+    let id = archforge_shell_api::widgets::egui_id("workspace.tools.more-tools");
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!more_rows(&h).is_empty(), "Enter on the focused button opens More");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(more_rows(&h).is_empty(), "the next Enter picks and closes More");
+    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "Class, the first row, is armed");
+    assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Class, "as a class");
+}
