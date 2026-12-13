@@ -15,6 +15,7 @@ pub mod grid;
 pub mod project;
 pub mod route;
 pub mod rules;
+pub mod types;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -43,6 +44,12 @@ pub trait DiagramView: archforge_engine::View<Store> {
     fn selection_mut(&mut self) -> &mut Vec<Obj>;
     /// The diagram kinds the notations know, such as `er` or `uml.structure`.
     fn kinds(&self) -> Vec<&'static str>;
+    /// The types a diagram of `kind` may have, the default first ([`crate::Notation::types`]);
+    /// none for a kind without types, as every kind has by default.
+    fn types(&self, kind: &str) -> &'static [&'static str] {
+        let _ = kind;
+        &[]
+    }
     /// Where a new diagram goes: a container and its list property, None for a diagram without a
     /// container, or why no diagram can be added now.
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;
@@ -217,8 +224,9 @@ pub fn within(store: &Store, element: Obj) -> Result<Vec<Obj>, Invalid> {
 }
 
 /// Removes every view of `element` and of everything it contains: the default-diagram bindings
-/// they own, with no replacement (AR-577), then the diagrams of them, the edges that show them,
-/// the nodes that show them with the edges on those nodes. A notation calls it before it destroys
+/// they own, with no replacement (AR-577), then the diagrams of them, each taken off its type tag
+/// first ([`types::set`]), the edges that show them, the nodes that show them with the edges on
+/// those nodes. A notation calls it before it destroys
 /// a model element, so no node stays behind showing nothing (the MOF core alone would drop the
 /// optional reference and leave the shape) and no binding keeps the store from destroying the
 /// element or its diagrams. All or nothing; gives how many objects went.
@@ -239,6 +247,7 @@ pub fn remove_views_of(store: &mut Store, element: Obj) -> Result<usize, Invalid
         }
         for d in diagrams {
             if st.is_alive(d) {
+                gone += types::set(st, d, None)?;
                 gone += archforge_core::destroy_with_links(st, d)?;
             }
         }

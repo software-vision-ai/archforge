@@ -133,6 +133,17 @@ pub fn problems(store: &Store) -> Vec<String> {
             if count > archforge_mof::store::MAX_LIST {
                 out.push(format!("{o} holds more than {} nodes", archforge_mof::store::MAX_LIST));
             }
+            // One type at most (AR-956): no edit lists a diagram twice, but another tool writing the
+            // project could, and its type would then depend on the order of the kind's types.
+            let typed: Vec<String> = store
+                .referrers(o)
+                .into_iter()
+                .filter(|(_, prop)| *prop == archforge_core::tag::ELEMENT)
+                .filter_map(|(t, _)| crate::types::tag_key(store, t))
+                .collect();
+            if typed.len() > 1 {
+                out.push(format!("{o} is listed by more than one type tag: {}", typed.join(", ")));
+            }
         }
         if class == NODE {
             for (prop, what) in [(node::X, "x"), (node::Y, "y")] {

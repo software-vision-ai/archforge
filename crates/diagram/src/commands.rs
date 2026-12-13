@@ -211,10 +211,11 @@ fn select<V: DiagramView>(ctx: &mut C<'_, V>, objs: Vec<Obj>) {
 
 // Diagrams.
 
-/// `diagram.add`: a diagram of a kind a notation knows, named, of an element where its kind is; a
-/// kind that is no plain word or none the notations know, an element missing where the kind needs
-/// one, and one the kind cannot be of, refused with its reason typed. The element's first diagram
-/// of a kind its notation binds becomes its default in the same step (AR-579).
+/// `diagram.add`: a diagram of a kind a notation knows, named, of an element where its kind is,
+/// of a type its kind has or of the kind's default type (AR-956); a kind that is no plain word or
+/// none the notations know, an element missing where the kind needs one, one the kind cannot be
+/// of, and a type the kind does not have, refused with its reason typed. The element's first
+/// diagram of a kind its notation binds becomes its default in the same step (AR-579).
 fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let kind = str_of(p, "kind");
     check_kind("kind", kind, "kind")?;
@@ -228,6 +229,8 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     }
     let name = str_of(p, "name");
     check_text("name", name, MAX_NAME)?;
+    let ty = str_of(p, "type");
+    let typed = if ty.is_empty() { None } else { type_key(ctx.view, kind, ty)? };
     let (element, binds) = if str_of(p, "element").is_empty() {
         if ctx.view.needs_element(kind) {
             let none = Reason::IdEmpty { kind: "element" };
@@ -245,9 +248,38 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     };
     let home = ctx.view.home(ctx.doc).map_err(CommandError::new)?;
     let d = crate::defaults::new_diagram_bound(ctx.doc, kind, name, element, home, binds).map_err(fail)?;
+    crate::types::set(ctx.doc, d, typed).map_err(fail)?;
     ctx.view.set_open_diagram(Some(d));
     select(ctx, vec![d]);
     Ok(json!({ "id": uuid_of(ctx.doc, d)? }))
+}
+
+/// The type `ty`, under `type`, for a diagram of `kind`: one of the types its notation names for
+/// the kind. Gives its key, none for the kind's default, which no type tag lists. Refused with its
+/// reason typed: a word that is no plain identifier, and one the kind does not have, naming the
+/// types it has, none for a kind without types.
+fn type_key<V: DiagramView>(view: &V, kind: &str, ty: &str) -> Result<Option<&'static str>, CommandError> {
+    check_kind("type", ty, "type")?;
+    let types = view.types(kind);
+    let Some(found) = types.iter().copied().find(|t| *t == ty) else {
+        let said = if types.is_empty() {
+            format!("a {kind} diagram has no types; leave type out")
+        } else {
+            format!("{ty:?} is not one of {}, the types of a {kind} diagram", types.join(", "))
+        };
+        return Err(not_one_of("type", said, WordPlace::DiagramType, ty, types));
+    };
+    Ok((types.first() != Some(&found)).then_some(found))
+}
+
+/// `diagram.set-type`: a diagram's type within its kind changed to another its kind has, in one
+/// step (AR-956); the type it has already changes nothing. Refused as `diagram.add` refuses a type.
+fn diagram_set_type<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
+    let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
+    let ty = str_of(p, "type");
+    let typed = type_key(ctx.view, &kind_of(ctx.doc, d), ty)?;
+    crate::types::set(ctx.doc, d, typed).map_err(fail)?;
+    Ok(json!({ "id": uuid_of(ctx.doc, d)?, "type": ty }))
 }
 
 /// A new diagram of `kind` named `name` (none when empty), of `element`, in `home`: its lines run
@@ -379,6 +411,8 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for b in &extra {
                 gone = gone.saturating_add(archforge_core::destroy_with_links(st, *b)?);
             }
+            // The diagram leaves its type tag, which goes when it lists nothing more.
+            gone = gone.saturating_add(crate::types::set(st, d, None)?);
             Ok((gone.saturating_add(archforge_core::destroy_with_links(st, d)?), r))
         })
         .map_err(fail)?;
@@ -1189,10 +1223,14 @@ pub fn edge_json(store: &Store, e: Obj) -> Json {
     })
 }
 
-fn diagram_head(store: &Store, d: Obj) -> Json {
+/// A diagram's id, kind, type, name and element. Its type is the kind's default when no type tag
+/// lists it, and null for a kind without types (AR-956).
+fn diagram_head<V: DiagramView>(view: &V, store: &Store, d: Obj) -> Json {
+    let kind = kind_of(store, d);
     json!({
         "id": uuid_json(store, d),
-        "kind": kind_of(store, d),
+        "kind": kind,
+        "type": crate::types::type_of(store, d, view.types(&kind)),
         "name": store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)),
         "element": element_of(store, d, diagram::ELEMENT).map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
     })
@@ -1205,14 +1243,14 @@ fn diagram_list<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         .alive()
         .filter(|o| ctx.doc.class_of(*o).ok() == Some(DIAGRAM))
         .filter(|d| of.is_none() || element_of(ctx.doc, *d, diagram::ELEMENT) == of)
-        .map(|d| diagram_head(ctx.doc, d))
+        .map(|d| diagram_head(ctx.view, ctx.doc, d))
         .collect();
     Ok(Json::Array(list))
 }
 
 fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
-    let mut out = diagram_head(ctx.doc, d);
+    let mut out = diagram_head(ctx.view, ctx.doc, d);
     let nodes: Vec<Json> = ctx.doc.list(d, diagram::NODE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|n| node_json(ctx.doc, n, 0)).collect();
     let edges: Vec<Json> = ctx.doc.list(d, diagram::EDGE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|e| edge_json(ctx.doc, e)).collect();
     if let Some(o) = out.as_object_mut() {
@@ -1244,7 +1282,7 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
             "Add diagram",
             &["Diagram"],
             None,
-            "kind: string; the diagram's kind\nelement: string = \"\"; the id of what the diagram is of, or nothing\nname: string = \"\"; the diagram's name",
+            "kind: string; the diagram's kind\nelement: string = \"\"; the id of what the diagram is of, or nothing\nname: string = \"\"; the diagram's name\ntype: string = \"\"; the diagram's type, one its kind has, or nothing for the kind's default; a kind without types takes none",
             always,
             diagram_add::<V>
         ),
@@ -1256,6 +1294,15 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
             "diagram: string; the diagram's id\nname: string = \"\"; the new name, or nothing",
             has_diagrams::<V>,
             diagram_rename::<V>
+        ),
+        cmd!(
+            "diagram.set-type",
+            "Set diagram type",
+            &["Diagram"],
+            None,
+            "diagram: string; the diagram's id\ntype: string; the diagram's new type, one its kind has",
+            has_diagrams::<V>,
+            diagram_set_type::<V>
         ),
         cmd!("diagram.remove", "Remove diagram", &["Diagram"], None, REMOVE_PARAMS, has_diagrams::<V>, diagram_remove::<V>),
         cmd!("diagram.place", "Place element", &["Diagram"], None, PLACE_PARAMS, has_diagrams::<V>, diagram_place::<V>),

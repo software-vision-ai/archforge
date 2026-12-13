@@ -551,6 +551,7 @@ str		The name changed from {from} to {to}.	名称从 {from} 变为 {to}。
 str		The kind changed from {from} to {to}.	种类从 {from} 变为 {to}。
 str		{was} {name} became {now}	{was} {name} 变为 {now}
 str		{was} {name} became {now} {keyword}	{was} {name} 变为 {now} {keyword}
+str		{name}: type {was} → {now}	{name}：类型 {was} → {now}
 str		{property} changed from {from} to {to}.	{property} 从 {from} 变为 {to}。
 str		{property} is only on the Before side.	{property} 仅存在于“之前”一侧。
 str		{property} is only on the After side.	{property} 仅存在于“之后”一侧。

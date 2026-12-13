@@ -8588,6 +8588,7 @@ fn working_changes_filter_a_long_list() {
             name: Some(format!("item{n}")),
             path: vec![],
             converted: None,
+            retyped: None,
         };
         let found = vec![item(1, Area::Model, ChangeKind::Changed), item(2, Area::Diagram, ChangeKind::Removed)];
         let (current, (tx, rx)) = (h.state().versions.compared.clone().expect("compared"), std::sync::mpsc::channel());
@@ -8652,6 +8653,7 @@ fn a_skill_is_listed_and_counted_on_its_own() {
             name: Some(format!("item{n}")),
             path: vec![],
             converted: None,
+            retyped: None,
         };
         let found = [Area::Skill, Area::Model, Area::Diagram, Area::Model, Area::Model].into_iter().zip(1..).map(|(a, n)| item(n, a)).collect();
         let key_now = h.state().versions.compared.clone().expect("compared");
@@ -8693,6 +8695,7 @@ fn the_keys_reach_every_working_change() {
         name: Some(format!("item{n}")),
         path: vec![],
         converted: None,
+        retyped: None,
     };
     let id = |n: u8| format!("workspace.versions.change.{}.{}", item(n).id, item(n).class.0);
     in_both_appearances(|theme| {
@@ -8790,6 +8793,7 @@ fn found(n: u8) -> archforge_notations::differences::Difference {
         name: None,
         path: vec![],
         converted: None,
+        retyped: None,
     }
 }
 

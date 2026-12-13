@@ -11,6 +11,9 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
 - SD-3: add an association between two classes.
 - SD-4: place classes on the diagram and show their relationships.
 - SD-5: open the diagram from the Diagrams explorer and see the cards and the line.
+- SD-6: a structure diagram's type, class, package or object, kept in the Model's tags under the one
+  kind `uml.structure`: set when it is added, changed in one undo step, read back, saved, and kept
+  when Archforge 0.15 opens and saves the project.
 
 ## How to get to it (user POV)
 
@@ -52,6 +55,22 @@ folder so the steps are part of the proof.
   fresh `app_screenshot` double-click the diagram's row under "UML structure diagrams". Then
   `$V app document.inspect` shows the diagram id in `tabs` and `diagram`, and `$V shot
   diagram-open` shows both cards joined by a line.
+- Diagram types (SD-6), after the batch, with the package's id as `P`:
+  - Add: `$V exec diagram.add "{\"kind\":\"uml.structure\",\"element\":\"$P\",\"name\":\"Shop packages\",\"type\":\"package\"}"`;
+    `$V exec diagram.list '{}'` gives it `"type": "package"` and the batch's `Domain` `"type": "class"`.
+  - Undo and redo: `$V app engine.undo '{}'` takes the diagram and its tag entry; `engine.redo`
+    brings both back.
+  - Change: `$V exec diagram.set-type '{"diagram":"<id>","type":"object"}'` is one undo step
+    labelled "Set diagram type"; the type it has already changes nothing.
+  - Refusal: `"type":"sequence"`, or any type on an `er` diagram, is refused under `type` naming
+    the kind's types, and changes nothing.
+  - Kept: save, close and reopen (save-and-reopen.md); `diagram.list` gives the same types.
+  - Compared: save before and after a `diagram.set-type`; Versions → the newer version lists
+    `Shop packages: type class → package` on the diagram's row, and no tag row.
+  - Archforge 0.15: build Release 0.15.0 (`dc4eb3f2`) in a folder and target directory of its own,
+    open the saved project with it, move a card, save, and reopen it here: every type is as it was.
+    The 2026-12-13 run (AR-956) did this headless, through each build's own project host and
+    opening repair, with no window.
 
 ## Gotchas
 
@@ -61,3 +80,6 @@ folder so the steps are part of the proof.
   draw every relationship between the placed elements.
 - An association's name is not drawn on the line by default; check it with a read, not the picture.
 - `uml.class.list` needs `package`.
+- A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
+  null. A class diagram is in no tag; only a package or object diagram is in an
+  `archforge.diagram-type.<type>` tag of the Model.

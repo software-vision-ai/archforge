@@ -11,6 +11,8 @@ Manual: `docs/manual/07-agents.md`.
 - AA-3: a read tool (`inspect_document`) reports the open project.
 - AA-4: a change tool runs a command that the window shows and undo reverses.
 - AA-5: `--read-only` offers only reading tools and refuses the rest.
+- AA-6: the diagram tools carry a structure diagram's type: `diagram_add` takes `type`,
+  `diagram_set_type` changes it, and `diagram_list` and `diagram_get` give it back.
 
 ## How to get to it (user POV)
 
@@ -32,8 +34,12 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (213 on 2026-12-10); id 3's
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (214 on 2026-12-13); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
+- AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
+  string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
+  `instructions` name `diagram_set_type`. With a project open, `diagram_list` and `diagram_get`
+  answer a `type` for every diagram (structure-diagrams.md, SD-6).
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools

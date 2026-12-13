@@ -6,9 +6,9 @@ index, then use the matching feature file as the recipe. `$V` is
 
 | Feature | File | Last proven |
 |---|---|---|
-| UML structure diagrams: packages, classes, relationships on a diagram | [structure-diagrams.md](structure-diagrams.md) | 2026-12-10, end to end |
+| UML structure diagrams: packages, classes, relationships on a diagram, diagram types | [structure-diagrams.md](structure-diagrams.md) | 2026-12-10, end to end; SD-6 2026-12-13, headless with Release 0.15.0, not in the window |
 | Undo, redo, save, close and reopen | [save-and-reopen.md](save-and-reopen.md) | 2026-12-10, end to end |
-| Agent access over MCP | [agent-access.md](agent-access.md) | 2026-12-10, initialize, tools/list, inspect_document |
+| Agent access over MCP | [agent-access.md](agent-access.md) | 2026-12-13, initialize, tools/list (with AA-6), inspect_document |
 | Package import, merge and Effective contents | [package-relationships.md](package-relationships.md) | not yet driven |
 | ER diagrams: schemas, tables, columns, keys, relationships | [er-diagrams.md](er-diagrams.md) | not yet driven |
 

@@ -550,6 +550,7 @@ str		The name changed from {from} to {to}.	The name changed from {from} to {to}.
 str		The kind changed from {from} to {to}.	The kind changed from {from} to {to}.
 str		{was} {name} became {now}	{was} {name} became {now}
 str		{was} {name} became {now} {keyword}	{was} {name} became {now} {keyword}
+str		{name}: type {was} → {now}	{name}: type {was} → {now}
 str		{property} changed from {from} to {to}.	{property} changed from {from} to {to}.
 str		{property} is only on the Before side.	{property} is only on the Before side.
 str		{property} is only on the After side.	{property} is only on the After side.

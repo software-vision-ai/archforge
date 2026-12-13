@@ -203,7 +203,7 @@ fn round_trip(s: &mut S, cmd: &str, p: &Json) {
 #[test]
 fn the_registry_and_the_metamodel_are_what_the_spec_says() {
     let reg = registry();
-    assert!(reg.ids().filter(|i| i.starts_with("diagram.")).count() == 20 && reg.ids().any(|i| i == "view.open-diagram"));
+    assert!(reg.ids().filter(|i| i.starts_with("diagram.")).count() == 21 && reg.ids().any(|i| i == "view.open-diagram"));
     let m = metamodel().unwrap();
     assert_eq!(m.classes.len(), 9, "with View, the abstract end of an edge, and a package's default-diagram binding");
     assert_eq!(m.data_types.len(), 7, "the five primitives, LabelPlace and Routing");
@@ -1166,4 +1166,48 @@ fn the_highest_number_forgotten_never_goes_down() {
     }
     assert!(tokens.spent(first, "d").is_none() && tokens.spent(second, "d").is_none(), "both forgotten");
     assert!(!tokens.vouches_for(second, "d2"));
+}
+
+/// A tag of the Model named as a type tag is but not marked as one, as another tool may leave, is
+/// never taken for a type tag (AR-956): a diagram given that type is listed by a new type tag of
+/// its own, and going back to its default type leaves the other tag as it was.
+#[test]
+fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
+    let mut st = bound_store(toy::counter_ids());
+    let (model, package, diagram, _) = bound(&mut st);
+    let other = st.create(archforge_core::TAG).unwrap();
+    st.set(other, archforge_core::tag::NAME, Value::str(&format!("{}package", types::TAG_PREFIX))).unwrap();
+    st.push(other, archforge_core::tag::ELEMENT, Value::Ref(package)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(other)).unwrap();
+    assert_eq!(types::tag_key(&st, other), None, "unmarked, it is no type tag");
+    let typed: &[&'static str] = &["class", "package"];
+    assert_eq!(types::type_of(&st, diagram, typed), Some("class"));
+    types::set(&mut st, diagram, Some("package")).unwrap();
+    assert_eq!(types::type_of(&st, diagram, typed), Some("package"));
+    assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)], "the other tag lists what it did");
+    types::set(&mut st, diagram, None).unwrap();
+    assert_eq!(types::type_of(&st, diagram, typed), Some("class"));
+    assert!(st.is_alive(other), "the other tag stays as the diagram goes back to its default");
+    assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)]);
+}
+
+/// A diagram two type tags list, as no edit leaves but another tool writing the project could, is
+/// named by the rules (AR-956); setting its type lists it by one again, and the rules are content.
+#[test]
+fn a_diagram_two_type_tags_list_is_a_problem_until_its_type_is_set() {
+    let mut st = bound_store(toy::counter_ids());
+    let (_, _, diagram, _) = bound(&mut st);
+    types::set(&mut st, diagram, Some("package")).unwrap();
+    // A second marked tag of another type, listing the same diagram.
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let t = st.create(archforge_core::TAG).unwrap();
+    st.set(t, archforge_core::tag::NAME, Value::str(&format!("{}object", types::TAG_PREFIX))).unwrap();
+    st.set(t, archforge_core::tag::VALUE, Value::str(types::TAG_MARK)).unwrap();
+    st.push(t, archforge_core::tag::ELEMENT, Value::Ref(diagram)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    let found = rules::problems(&st);
+    assert!(found.iter().any(|p| p.contains("more than one type tag")), "{found:?}");
+    types::set(&mut st, diagram, Some("object")).unwrap();
+    assert_eq!(rules::problems(&st), Vec::<String>::new());
+    assert_eq!(types::type_of(&st, diagram, &["class", "package", "object"]), Some("object"));
 }

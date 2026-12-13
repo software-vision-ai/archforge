@@ -551,6 +551,7 @@ str		The name changed from {from} to {to}.	O nome mudou de {from} para {to}.
 str		The kind changed from {from} to {to}.	O género mudou de {from} para {to}.
 str		{was} {name} became {now}	{was} {name} passou a ser {now}
 str		{was} {name} became {now} {keyword}	{was} {name} passou a ser {now} {keyword}
+str		{name}: type {was} → {now}	{name}: tipo {was} → {now}
 str		{property} changed from {from} to {to}.	{property} mudou de {from} para {to}.
 str		{property} is only on the Before side.	{property} só está no lado Antes.
 str		{property} is only on the After side.	{property} só está no lado Depois.
