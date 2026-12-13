@@ -1190,3 +1190,24 @@ fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
     assert!(st.is_alive(other), "the other tag stays as the diagram goes back to its default");
     assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)]);
 }
+
+/// A diagram two type tags list, as no edit leaves but another tool writing the project could, is
+/// named by the rules (AR-956); setting its type lists it by one again, and the rules are content.
+#[test]
+fn a_diagram_two_type_tags_list_is_a_problem_until_its_type_is_set() {
+    let mut st = bound_store(toy::counter_ids());
+    let (_, _, diagram, _) = bound(&mut st);
+    types::set(&mut st, diagram, Some("package")).unwrap();
+    // A second marked tag of another type, listing the same diagram.
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let t = st.create(archforge_core::TAG).unwrap();
+    st.set(t, archforge_core::tag::NAME, Value::str(&format!("{}object", types::TAG_PREFIX))).unwrap();
+    st.set(t, archforge_core::tag::VALUE, Value::str(types::TAG_MARK)).unwrap();
+    st.push(t, archforge_core::tag::ELEMENT, Value::Ref(diagram)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    let found = rules::problems(&st);
+    assert!(found.iter().any(|p| p.contains("more than one type tag")), "{found:?}");
+    types::set(&mut st, diagram, Some("object")).unwrap();
+    assert_eq!(rules::problems(&st), Vec::<String>::new());
+    assert_eq!(types::type_of(&st, diagram, &["class", "package", "object"]), Some("object"));
+}
