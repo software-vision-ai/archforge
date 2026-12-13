@@ -14,6 +14,8 @@ str		Objects of your classes and the links between them, at one moment.	某一�
 str		New object diagram	新建对象图
 str		Sales	销售
 str		Billing	账单
+str		name	名称
+str		total	总计
 str		{what} cannot depend on itself.	{what}不能依赖自身。
 str		A package cannot go into itself or a package it holds.	包不能移入自身或其包含的包中。
 str		The model's root package holds all the other packages, so it stays where it is.	模型的根包包含所有其他包，因此它会留在原处。

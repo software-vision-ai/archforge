@@ -13,6 +13,8 @@ str		Objects of your classes and the links between them, at one moment.	Objects 
 str		New object diagram	New object diagram
 str		Sales	Sales
 str		Billing	Billing
+str		name	name
+str		total	total
 str		{what} cannot depend on itself.	{what} cannot depend on itself.
 str		A package cannot go into itself or a package it holds.	A package cannot go into itself or a package it holds.
 str		The model's root package holds all the other packages, so it stays where it is.	The model's root package holds all the other packages, so it stays where it is.

@@ -96,17 +96,32 @@ fn packages(paint: &Painter, p: &Palette, r: Rect) {
     paint.line_segment([pos2(to - 6.0, y + 4.0), pos2(to, y)], ink);
 }
 
-/// Two objects joined by a link: each a card whose name and class are underlined, a value under
-/// the rule.
+/// Two objects joined by a link, drawn as the object card is (H3): each name underlined with its
+/// class, the class in lighter ink, and one compartment of slots written `feature = value`, never
+/// the bars a class sketch shows for its members, so the card cannot be taken for a class.
 fn objects(paint: &Painter, p: &Palette, r: Rect) {
     let mut cards = [Rect::NOTHING; 2];
-    for (i, (x, w, name)) in
-        [(4.0, 88.0, format!("ada : {}", tr("Customer"))), (116.0, 70.0, format!("o1 : {}", tr("Order")))].into_iter().enumerate()
-    {
+    let shop =
+        [(4.0, 88.0, "ada", tr("Customer"), format!("{} = \"Ada\"", tr("name"))), (116.0, 70.0, "o1", tr("Order"), format!("{} = 120", tr("total")))];
+    for (i, (x, w, name, class, slot)) in shop.into_iter().enumerate() {
         let c = Rect::from_min_size(at(r, x, 28.0), vec2(w, 44.0));
-        let named = card(paint, p, c, &name, 22.0);
-        paint.line_segment([pos2(named.left(), named.bottom() - 1.0), pos2(named.right(), named.bottom() - 1.0)], Stroke::new(0.8, p.text));
-        bar(paint, p, c, 8.0, 31.0, w * 0.5);
+        paint.rect_filled(c, 5.0, p.surface);
+        paint.rect_stroke(c, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+        let room = c.width() - 12.0;
+        let named = ux::text(paint, c.min + vec2(6.0, 4.0), name, types::TINY, p.text, Some(room));
+        let typed = ux::text(
+            paint,
+            pos2(named.right(), named.top()),
+            &format!(" : {class}"),
+            types::TINY,
+            p.text_secondary,
+            Some((c.right() - 6.0 - named.right()).max(0.0)),
+        );
+        let under = named.bottom() - 1.0;
+        paint.line_segment([pos2(named.left(), under), pos2(typed.right(), under)], Stroke::new(1.0, p.text));
+        let rule = c.top() + 23.0;
+        paint.line_segment([pos2(c.left(), rule), pos2(c.right(), rule)], Stroke::new(1.0, p.border));
+        ux::text(paint, pos2(c.left() + 6.0, rule + 3.0), &slot, types::TINY, p.text_secondary, Some(room));
         cards[i] = c;
     }
     let y = r.center().y;

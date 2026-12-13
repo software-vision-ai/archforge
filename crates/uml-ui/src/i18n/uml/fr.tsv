@@ -14,6 +14,8 @@ str		Objects of your classes and the links between them, at one moment.	Des obje
 str		New object diagram	Nouveau diagramme d'objets
 str		Sales	Ventes
 str		Billing	Facturation
+str		name	nom
+str		total	total
 str		{what} cannot depend on itself.	{what} ne peut pas dépendre de soi-même.
 str		A package cannot go into itself or a package it holds.	Un paquetage ne peut aller ni dans lui-même ni dans un paquetage qu’il contient.
 str		The model's root package holds all the other packages, so it stays where it is.	Le paquetage racine du modèle contient tous les autres paquetages : il reste donc où il est.

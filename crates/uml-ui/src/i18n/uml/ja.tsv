@@ -14,6 +14,8 @@ str		Objects of your classes and the links between them, at one moment.	ある�
 str		New object diagram	新しいオブジェクト図
 str		Sales	販売
 str		Billing	請求
+str		name	名前
+str		total	合計
 str		{what} cannot depend on itself.	{what}は自分自身に依存できません。
 str		A package cannot go into itself or a package it holds.	パッケージは、それ自身やそれが含むパッケージの中には移動できません。
 str		The model's root package holds all the other packages, so it stays where it is.	モデルのルートパッケージは他のすべてのパッケージを含むため、今の場所から移動しません。
