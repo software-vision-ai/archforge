@@ -794,8 +794,9 @@ impl Store {
         })
     }
 
-    /// A new object of `class` with the id it was saved under, for reading a project back; an id
-    /// the store holds already is refused.
+    /// A new object of `class` with the id it was saved under, for reading a project back, or a fixed
+    /// id of its own. An id a live object holds is refused; one whose object is gone, destroyed or
+    /// its making undone, is taken, so an object made under a fixed id can be made again.
     pub fn create_with_uuid(&mut self, class: ClassId, uuid: Uuid) -> R<Obj> {
         let c = self.universe.class(class).ok_or_else(|| Invalid::Internal(format!("there is no class {}", class.0)))?;
         if c.is_abstract {
@@ -804,7 +805,7 @@ impl Store {
         if self.live >= MAX_OBJECTS || self.reg.class.len() >= u32::MAX as usize - 1 {
             return Err(Invalid::TooManyObjects);
         }
-        if self.by_uuid.contains_key(&uuid) {
+        if self.by_uuid(uuid).is_some() {
             return Err(Invalid::Refused(format!("the id {uuid} is there twice")));
         }
         self.atomic(|st| {
@@ -1446,6 +1447,8 @@ impl Store {
                         return Err(Invalid::NoFit(format!("{obj} cannot be created again")));
                     }
                     self.reg.alive[i] = true;
+                    // Another object may have taken the id while this one was gone.
+                    self.by_uuid.insert(*uuid, *obj);
                 }
                 self.live += 1;
                 self.index_object(*obj, true);

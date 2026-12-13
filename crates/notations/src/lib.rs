@@ -374,9 +374,12 @@ impl Notations {
     }
 
     /// What every notation reports wrong in `store` as a project opens
-    /// ([`Notation::open_problems`]): each notation's in its own order, the notations in theirs.
+    /// ([`Notation::open_problems`]): each notation's in its own order, the notations in theirs,
+    /// then each diagram two type tags list, as its kind's notation's
+    /// ([`archforge_diagram::types::open_problems`]).
     pub fn open_problems(&self, store: &Store) -> Vec<OpenProblem> {
-        self.notations.iter().flat_map(|n| n.open_problems(store)).collect()
+        let own = self.notations.iter().flat_map(|n| n.open_problems(store));
+        own.chain(archforge_diagram::types::open_problems(store, &self.view())).collect()
     }
 
     /// Takes, on `session`, its project's model just opened, the step each notation makes to bring a

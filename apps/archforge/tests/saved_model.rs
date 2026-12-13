@@ -16,7 +16,7 @@ use archforge_dolt::{Dolt, Home, ServerOptions};
 use archforge_mof::rows;
 use archforge_mof::{Store, Uuid, Value};
 use archforge_notations::Session;
-use archforge_project::{EARLIER_MODELS, ModelSchema, Project, timestamp};
+use archforge_project::{EARLIER_MODELS, ModelSchema, Project, SafeBranch, timestamp};
 use mysql::prelude::Queryable;
 use serde_json::{Value as Json, json};
 
@@ -383,6 +383,131 @@ fn diagram_types_are_saved_in_core_tags_and_opened_again() {
     assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Types").expect("a project with typed diagrams opens");
     assert_eq!(heads(&mut back), made, "each diagram's kind and type come back");
+}
+
+/// Makes the branch `branch` from main's head, opens `base` there with ids from `from`, as another
+/// person's Archforge would, makes the change `edit` and saves it on that branch. The project is
+/// left on main.
+fn edit_on_branch(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::Rows, from: u64, edit: impl FnOnce(&mut Session)) {
+    working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
+    let mut s = archforge_notations::NOTATIONS.session_from_rows(base, ids(from)).unwrap();
+    edit(&mut s);
+    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    project.write_model(schema, &rows_of(s.doc(), schema)).unwrap();
+    assert!(project.commit(branch).unwrap());
+    project.set_current_branch(SafeBranch::default());
+}
+
+/// Merges `branch` into main as Dolt merges, row by row; Dolt's refusal when rows conflict.
+fn merge(project: &Project, branch: &str) -> Result<(), String> {
+    project.run_on_branch("main", &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merge {branch}', '{branch}')"))
+}
+
+/// The type tags of `st`, each by its name with the names of the diagrams it lists, sorted.
+fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = st
+        .alive()
+        .filter(|t| archforge_diagram::types::tag_key(st, *t).is_some())
+        .map(|t| {
+            let listed = st.list(t, archforge_core::tag::ELEMENT).unwrap();
+            let mut names: Vec<String> = listed.iter().filter_map(Value::as_ref).map(|d| archforge_core::name_of(st, d)).collect();
+            names.sort();
+            (archforge_core::name_of(st, t), names)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// AR-956: two branches retype one object diagram, to class on one and to package on the other,
+/// and Dolt merges them row by row without a conflict. The merged project opens, lists the
+/// diagram under both type tags and reports it; the diagram reads as the first of its kind's types
+/// listed, class, until its type is set again. Before, the class change only took the diagram off
+/// its object tag, so the merge kept the package change and lost the class change unseen.
+#[test]
+fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
+    let env = Env::new("retypes-merged");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Retypes", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let mut typed = |name: &str, ty: &str| {
+        run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name, "type": ty }))
+    };
+    // Each type has its tag in the base, so each branch lists the diagram in a tag the other leaves
+    // alone and the rows do not conflict.
+    let orders = typed("Orders", "object");
+    typed("Stock", "object");
+    typed("Layers", "package");
+    typed("Classes", "class");
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    for (branch, ty, from) in [("to-class", "class", 1 << 40), ("to-package", "package", 1 << 41)] {
+        edit_on_branch(&project, &schema, branch, &base, from, |s| {
+            run(s, "diagram.set-type", json!({ "diagram": orders, "type": ty }));
+        });
+    }
+    merge(&project, "to-class").unwrap();
+    merge(&project, "to-package").expect("the two retypes merge without a conflict");
+    let merged = project.read_model(&schema).unwrap();
+    project.close().unwrap();
+    let mut opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(&merged, ids(1 << 42), |_| {}).expect("the merged project opens");
+    let st = opened.session.doc();
+    let tag = |key: &str| format!("{}{key}", archforge_diagram::types::TAG_PREFIX);
+    let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        type_tags(st),
+        [(tag("class"), names(&["Classes", "Orders"])), (tag("object"), names(&["Stock"])), (tag("package"), names(&["Layers", "Orders"]))],
+        "both retypes are kept"
+    );
+    let d = st.by_uuid(Uuid::parse(&orders).unwrap()).unwrap();
+    let reported: Vec<_> = opened.problems.iter().map(|p| (p.owner, p.code, p.message.clone())).collect();
+    assert_eq!(reported, [(Some(d), "diagram_type_conflict", "the diagram has more than one type: class, package".to_string())]);
+    let read = |s: &mut Session| s.execute("diagram.get", &json!({ "diagram": orders })).unwrap().value["type"].clone();
+    assert_eq!(read(&mut opened.session), json!("class"), "the first of the kind's types listed");
+    run(&mut opened.session, "diagram.set-type", json!({ "diagram": orders, "type": "package" }));
+    assert_eq!(archforge_notations::NOTATIONS.open_problems(opened.session.doc()), [], "setting the type mends it");
+    assert_eq!(read(&mut opened.session), json!("package"));
+}
+
+/// AR-956: a type tag's id is fixed by its type, so the tag two branches each make first is one
+/// row. Both branches giving the untyped Orders the object type merge without a conflict into one
+/// object tag listing it, and the project opens; with an id of its own on each branch, the Model's
+/// two tags clashed. A third branch making the same tag for another diagram adds to the tag's list
+/// where the others did: Dolt reports the conflict, so neither diagram's type is lost unseen.
+#[test]
+fn the_type_tag_two_branches_make_first_is_one_tag_once_merged() {
+    let env = Env::new("tags-merged");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Tags", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let mut untyped = |name: &str| run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name }));
+    let (orders, stock) = (untyped("Orders"), untyped("Stock"));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    for (branch, diagram, from) in [("orders-a", &orders, 1 << 40), ("orders-b", &orders, 1 << 41), ("stock", &stock, 1 << 42)] {
+        edit_on_branch(&project, &schema, branch, &base, from, |s| {
+            run(s, "diagram.set-type", json!({ "diagram": diagram, "type": "object" }));
+        });
+    }
+    merge(&project, "orders-a").unwrap();
+    merge(&project, "orders-b").expect("the same tag made on two branches merges without a conflict");
+    let merged = project.read_model(&schema).unwrap();
+    let refused = merge(&project, "stock").expect_err("two diagrams added at one place of the tag's list conflict");
+    assert!(refused.contains("conflict"), "{refused}");
+    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
+    project.close().unwrap();
+    let mut opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(&merged, ids(1 << 43), |_| {}).expect("the merged project opens");
+    let object = format!("{}object", archforge_diagram::types::TAG_PREFIX);
+    assert_eq!(type_tags(opened.session.doc()), [(object, vec!["Orders".to_string()])], "one object tag");
+    assert_eq!(opened.problems, []);
+    let read = opened.session.execute("diagram.get", &json!({ "diagram": orders })).unwrap().value["type"].clone();
+    assert_eq!(read, json!("object"));
 }
 
 /// Saved, closed and opened again through the project, the rows come back and a session is made

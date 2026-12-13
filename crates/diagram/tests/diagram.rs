@@ -1191,8 +1191,60 @@ fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
     assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)]);
 }
 
-/// A diagram two type tags list, as no edit leaves but another tool writing the project could, is
-/// named by the rules (AR-956); setting its type lists it by one again, and the rules are content.
+/// A type tag of the Model, marked, named `key`'s and with an id from the store's source, as an
+/// earlier build made it.
+fn made_earlier(st: &mut Store, model: Obj, key: &str) -> Obj {
+    let t = st.create(archforge_core::TAG).unwrap();
+    st.set(t, archforge_core::tag::NAME, Value::str(&format!("{}{key}", types::TAG_PREFIX))).unwrap();
+    st.set(t, archforge_core::tag::VALUE, Value::str(types::TAG_MARK)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    t
+}
+
+/// The type tags of `st`, live, by key.
+fn type_tags(st: &Store) -> Vec<(String, Obj)> {
+    let mut out: Vec<(String, Obj)> = st.alive().filter_map(|t| Some((types::tag_key(st, t)?, t))).collect();
+    out.sort();
+    out
+}
+
+/// A type tag an earlier build made under an id from the store's source is still its type's tag
+/// (AR-956): a diagram given that type is listed by it, and no second tag of that name is made.
+#[test]
+fn a_type_tag_with_an_id_of_its_own_is_still_its_types_tag() {
+    let mut st = bound_store(toy::counter_ids());
+    let (model, _, diagram, _) = bound(&mut st);
+    let earlier = made_earlier(&mut st, model, "package");
+    types::set(&mut st, diagram, Some("package")).unwrap();
+    assert_eq!(type_tags(&st), [("package".to_string(), earlier)], "one package tag, the earlier one");
+    assert_eq!(st.list(earlier, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(diagram)]);
+}
+
+/// An object under a type tag's own id that is no longer that type's tag, its name changed by
+/// another tool, keeps the id (AR-956): the type's tag is made under a fresh one, and the diagram
+/// is given its type all the same.
+#[test]
+fn a_type_tags_id_held_by_another_object_leaves_the_tag_a_fresh_id() {
+    let mut first = bound_store(toy::counter_ids());
+    let (_, _, d, _) = bound(&mut first);
+    types::set(&mut first, d, Some("object")).unwrap();
+    let [(_, t)] = type_tags(&first)[..] else { panic!("one object tag") };
+    let fixed = first.uuid(t).unwrap();
+    let mut st = bound_store(toy::counter_ids());
+    let (model, _, diagram, _) = bound(&mut st);
+    let renamed = st.create_with_uuid(archforge_core::TAG, fixed).unwrap();
+    st.set(renamed, archforge_core::tag::NAME, Value::str("renamed")).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(renamed)).unwrap();
+    types::set(&mut st, diagram, Some("object")).unwrap();
+    let [(_, made)] = type_tags(&st)[..] else { panic!("one object tag") };
+    assert_ne!(made, renamed);
+    assert_eq!(st.list(made, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(diagram)]);
+    assert_eq!(types::type_of(&st, diagram, &["class", "object"]), Some("object"));
+}
+
+/// A diagram two type tags list, as no edit leaves but a merge or another tool writing the project
+/// could, is named by the rules (AR-956); setting its type lists it by one again, and the rules are
+/// content.
 #[test]
 fn a_diagram_two_type_tags_list_is_a_problem_until_its_type_is_set() {
     let mut st = bound_store(toy::counter_ids());

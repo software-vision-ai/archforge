@@ -133,8 +133,9 @@ pub fn problems(store: &Store) -> Vec<String> {
             if count > archforge_mof::store::MAX_LIST {
                 out.push(format!("{o} holds more than {} nodes", archforge_mof::store::MAX_LIST));
             }
-            // One type at most (AR-956): no edit lists a diagram twice, but another tool writing the
-            // project could, and its type would then depend on the order of the kind's types.
+            // One type at most (AR-956): no edit lists a diagram twice, but a merge of two type
+            // changes or another tool writing the project could, and its type would then depend on
+            // the order of the kind's types (`types::open_problems` reports it as a project opens).
             let typed: Vec<String> = store
                 .referrers(o)
                 .into_iter()
