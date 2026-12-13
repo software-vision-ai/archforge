@@ -1,10 +1,12 @@
 //! A UML structure diagram's type, class, package or object, kept in core tags (AR-956): what
 //! `diagram.add`, `diagram.set-type`, `diagram.list` and `diagram.get` say and store, what undo and
-//! a removal leave, and how a comparison reads a type change. The tags themselves are the diagram
-//! crate's (`archforge_diagram::types`), the types UML's; both meet only in a project of the
-//! notations, so the tests are here.
+//! a removal leave, the tags' fixed ids, a diagram two tags list reported as a project opens, and
+//! how a comparison reads a type change. The tags themselves are the diagram crate's
+//! (`archforge_diagram::types`), the types UML's; both meet only in a project of the notations, so
+//! the tests are here. A merge through a real Dolt is in the app's `saved_model.rs`.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use archforge_diagram::OpenProblem;
 use archforge_diagram::types::{TAG_PREFIX, tag_key};
 use archforge_engine::{EngineError, NotOneOf, Reason, WordPlace};
 use archforge_mof::rows::{self, Cell, Rows};
@@ -74,6 +76,16 @@ fn tags(st: &Store) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// A type tag's key with the names of the diagrams it lists, as [`tags`] gives them.
+fn listed(key: &str, names: &[&str]) -> (String, Vec<String>) {
+    (key.to_string(), names.iter().map(|n| n.to_string()).collect())
+}
+
+/// The id of the type tag of `key` in `st`, when it has one.
+fn tag_id(st: &Store, key: &str) -> Option<Uuid> {
+    st.alive().find(|t| tag_key(st, *t).as_deref() == Some(key)).map(|t| st.uuid(t).unwrap())
+}
+
 /// The tags whose names start as a type tag's do, whatever holds them.
 fn tagged_like_a_type(st: &Store) -> usize {
     st.alive()
@@ -134,35 +146,102 @@ fn an_untyped_structure_diagram_is_a_class_diagram_and_er_has_no_type() {
     assert_eq!(stored(&plain), stored(&packages));
 }
 
-/// A diagram is listed by one type tag at most: set twice, changed, and set back to the default,
-/// which no tag lists, a tag left listing nothing going. Setting the type it has changes nothing
-/// and makes no undo step; each change is one undo step.
+/// Setting a type lists the diagram in that type's tag alone, the default's included, so a change
+/// from one listed type to another is the diagram leaving one tag and joining another (AR-956): set
+/// twice, changed, and set to the default. A type tag stays once made, listing nothing. Setting the
+/// type it is listed under changes nothing and makes no undo step; each change is one undo step.
 #[test]
-fn a_diagram_is_in_one_type_tag_at_most_and_the_default_in_none() {
+fn a_type_set_lists_the_diagram_in_its_tag_alone_the_default_included() {
     let (mut s, pkg) = shop();
     let a = diagram(&mut s, &pkg, "A", Some(PACKAGE_DIAGRAM_TYPE));
     let b = diagram(&mut s, &pkg, "B", Some(PACKAGE_DIAGRAM_TYPE));
-    assert_eq!(tags(s.doc()), [("package".to_string(), vec!["A".to_string(), "B".to_string()])], "one tag lists both");
+    assert_eq!(tags(s.doc()), [listed("package", &["A", "B"])], "one tag lists both");
     let set = |s: &mut Session, d: &str, ty: &str| run(s, "diagram.set-type", json!({ "diagram": d, "type": ty }));
     assert_eq!(set(&mut s, &a, OBJECT_DIAGRAM_TYPE), json!({ "id": a, "type": "object" }));
-    assert_eq!(tags(s.doc()), [("object".to_string(), vec!["A".to_string()]), ("package".to_string(), vec!["B".to_string()])]);
-    // The type it has already: nothing changes, and no undo step is made.
+    assert_eq!(tags(s.doc()), [listed("object", &["A"]), listed("package", &["B"])]);
+    // The type it is listed under already: nothing changes, and no undo step is made.
     let (before, steps) = (state(s.doc()), s.revision());
     set(&mut s, &a, OBJECT_DIAGRAM_TYPE);
     assert_eq!((state(s.doc()), s.revision()), (before, steps), "setting the type it has changes nothing");
     set(&mut s, &b, OBJECT_DIAGRAM_TYPE);
-    assert_eq!(tags(s.doc()), [("object".to_string(), vec!["A".to_string(), "B".to_string()])], "the package tag, empty, went");
+    assert_eq!(tags(s.doc()), [listed("object", &["A", "B"]), listed("package", &[])], "the package tag stays, listing nothing");
     set(&mut s, &a, CLASS_DIAGRAM_TYPE);
     set(&mut s, &b, CLASS_DIAGRAM_TYPE);
-    assert_eq!(tags(s.doc()), [], "a class diagram is in no tag, and the empty object tag went");
-    assert_eq!(tagged_like_a_type(s.doc()), 0);
+    assert_eq!(tags(s.doc()), [listed("class", &["A", "B"]), listed("object", &[]), listed("package", &[])], "the class tag lists both");
     assert_eq!((type_of(&mut s, &a), type_of(&mut s, &b)), (json!("class"), json!("class")));
-    // One undo step takes B back to an object diagram, with its tag.
+    // One undo step takes B back to an object diagram.
     assert_eq!(s.undo_label(), Some("Set diagram type"));
     s.undo().unwrap();
-    assert_eq!(tags(s.doc()), [("object".to_string(), vec!["B".to_string()])]);
+    assert_eq!(tags(s.doc()), [listed("class", &["A"]), listed("object", &["B"]), listed("package", &[])]);
     s.redo().unwrap();
-    assert_eq!(tags(s.doc()), []);
+    assert_eq!(tags(s.doc()), [listed("class", &["A", "B"]), listed("object", &[]), listed("package", &[])]);
+}
+
+/// A diagram no type tag lists, as `diagram.add` without a type and an earlier release make it, is a
+/// class diagram. Given the class type, by `diagram.set-type` or by `diagram.add`, the class tag
+/// lists it (AR-956), so a later change of its type on another branch is a change of that tag: one
+/// undo step, and a comparison lists no change, as it was a class diagram before too.
+#[test]
+fn the_class_type_set_lists_the_diagram_in_the_class_tag_and_is_no_type_change() {
+    let (mut s, pkg) = shop();
+    let plain = diagram(&mut s, &pkg, "Plain", None);
+    assert_eq!(tags(s.doc()), [], "no tag lists a diagram made without a type");
+    let before = state(s.doc());
+    run(&mut s, "diagram.set-type", json!({ "diagram": plain, "type": "class" }));
+    assert_eq!(tags(s.doc()), [listed("class", &["Plain"])]);
+    assert_eq!(s.undo_label(), Some("Set diagram type"));
+    assert_eq!(classified(&NOTATIONS, &before, &state(s.doc()), |_| {}).unwrap(), [], "no type change, and no tag listed");
+    let explicit = diagram(&mut s, &pkg, "Explicit", Some(CLASS_DIAGRAM_TYPE));
+    assert_eq!(tags(s.doc()), [listed("class", &["Explicit", "Plain"])], "diagram.add with the class type lists it too");
+    assert_eq!((type_of(&mut s, &plain), type_of(&mut s, &explicit)), (json!("class"), json!("class")));
+}
+
+/// A type tag's id is fixed by its type (AR-956): the same in two projects whose ids come from
+/// different sources, so the tag two branches each make is one row once they are merged; another
+/// type's tag has another id, and the tag made again after its making was undone takes its id again.
+#[test]
+fn a_type_tag_has_one_id_in_every_project() {
+    let made = |from: u64, ty: &str| {
+        let mut s = NOTATIONS.new_project_session("Shop", ids(from)).unwrap();
+        let pkg = id(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+        diagram(&mut s, &pkg, "Shop", Some(ty));
+        (s, pkg)
+    };
+    let (mut here, pkg) = made(0, OBJECT_DIAGRAM_TYPE);
+    let object = tag_id(here.doc(), "object").unwrap();
+    assert_eq!(tag_id(made(1 << 40, OBJECT_DIAGRAM_TYPE).0.doc(), "object"), Some(object), "one id in both projects");
+    let package = tag_id(made(1 << 40, PACKAGE_DIAGRAM_TYPE).0.doc(), "package").unwrap();
+    assert_ne!(package, object, "each type's tag has an id of its own");
+    here.undo().unwrap();
+    assert_eq!(tag_id(here.doc(), "object"), None, "undone with the diagram it was made for");
+    diagram(&mut here, &pkg, "Again", Some(OBJECT_DIAGRAM_TYPE));
+    assert_eq!(tag_id(here.doc(), "object"), Some(object), "made again under the same id");
+}
+
+/// A diagram two type tags list, as a merge of two type changes leaves it, is reported as the
+/// project opens, as its kind's notation's problem (AR-956): the diagram, the tags in the order of
+/// its kind's types, and its words. Until its type is set it reads as the first of those types;
+/// setting its type lists it by one tag and mends it.
+#[test]
+fn a_diagram_two_type_tags_list_is_reported_as_the_project_opens() {
+    let (mut s, pkg) = shop();
+    let orders = diagram(&mut s, &pkg, "Orders", Some(OBJECT_DIAGRAM_TYPE));
+    diagram(&mut s, &pkg, "Layers", Some(PACKAGE_DIAGRAM_TYPE));
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut st, &state(s.doc()), &tables, &junctions).unwrap();
+    // As a merge leaves it: the package tag lists Orders too.
+    let tag = |st: &Store, key: &str| st.by_uuid(tag_id(st, key).unwrap()).unwrap();
+    let (d, package, object) = (st.by_uuid(Uuid::parse(&orders).unwrap()).unwrap(), tag(&st, "package"), tag(&st, "object"));
+    st.push(package, archforge_core::tag::ELEMENT, archforge_mof::Value::Ref(d)).unwrap();
+    let mut opened = NOTATIONS.session_from_rows_diagnosed(&state(&st), ids(1 << 41), |_| {}).unwrap();
+    let message = "the diagram has more than one type: package, object".to_string();
+    let reported = OpenProblem { notation: "UML", owner: Some(d), code: "diagram_type_conflict", objects: vec![package, object], message };
+    assert_eq!(opened.problems, [reported]);
+    assert_eq!(type_of(&mut opened.session, &orders), json!("package"), "the first of its kind's types listed");
+    run(&mut opened.session, "diagram.set-type", json!({ "diagram": orders, "type": "object" }));
+    assert_eq!(NOTATIONS.open_problems(opened.session.doc()), [], "its type set, it is listed by one tag");
+    assert_eq!(type_of(&mut opened.session, &orders), json!("object"));
 }
 
 /// Undo of `diagram.add` with a type takes the diagram and its tag's entry in one step: the tag
@@ -212,24 +291,25 @@ fn a_type_the_kind_does_not_have_is_refused_naming_those_it_has() {
     assert_eq!((e.key.as_deref(), e.reason), (Some("type"), Some(Reason::NotAPlainWord)));
 }
 
-/// Removing a diagram takes it off its type tag, and the tag goes when it lists nothing more: by
-/// `diagram.remove`, plain or with a new empty diagram in a default's place, which is a class
-/// diagram, and by the removal of the profile the diagram is of; undo brings both back. A package
-/// removed hands its diagram up to its owner, and the diagram keeps its type.
+/// Removing a diagram takes it off its type tag, which stays, listing nothing, so a branch that still
+/// lists a diagram there is never left listing it in a tag gone (AR-956): by `diagram.remove`, plain
+/// or with a new empty diagram in a default's place, which is a class diagram no tag lists, and by
+/// the removal of the profile the diagram is of; undo brings it back. A package removed hands its
+/// diagram up to its owner, and the diagram keeps its type. A project with tags listing nothing opens.
 #[test]
 fn a_removed_diagram_leaves_its_type_tag() {
     let (mut s, pkg) = shop();
     let a = diagram(&mut s, &pkg, "A", Some(OBJECT_DIAGRAM_TYPE));
     let b = diagram(&mut s, &pkg, "B", Some(OBJECT_DIAGRAM_TYPE));
     run(&mut s, "diagram.remove", json!({ "diagram": b }));
-    assert_eq!(tags(s.doc()), [("object".to_string(), vec!["A".to_string()])]);
+    assert_eq!(tags(s.doc()), [listed("object", &["A"])]);
     // A profile's diagram goes with the profile.
     let profile = id(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
     let shown = id(&mut s, "uml.profile.diagram", json!({ "profile": profile }));
     run(&mut s, "diagram.set-type", json!({ "diagram": shown, "type": "package" }));
     let before = state(s.doc());
     run(&mut s, "element.remove", json!({ "ids": [profile] }));
-    assert_eq!(tags(s.doc()), [("object".to_string(), vec!["A".to_string()])], "the package tag went with the profile's diagram");
+    assert_eq!(tags(s.doc()), [listed("object", &["A"]), listed("package", &[])], "the profile's diagram left the package tag");
     s.undo().unwrap();
     assert_eq!(state(s.doc()), before);
     run(&mut s, "element.remove", json!({ "ids": [profile] }));
@@ -244,13 +324,16 @@ fn a_removed_diagram_leaves_its_type_tag() {
     let at = s.token();
     let read = json!({ "history": at.history, "revision": at.revision });
     let out = run(&mut s, "diagram.remove", json!({ "diagram": a, "create_replacement": { "name": "Again" }, "expected_revision": read }));
-    assert_eq!(tags(s.doc()), [], "the last object diagram went, and its tag");
+    assert_eq!(tags(s.doc()), [listed("object", &[]), listed("package", &[])], "the last object diagram went, and its tag stays");
     assert_eq!(type_of(&mut s, out["replacement"].as_str().unwrap()), json!("class"));
+    let opened = NOTATIONS.session_from_rows(&state(s.doc()), ids(1 << 40)).unwrap();
+    assert_eq!(tags(opened.doc()), [listed("object", &[]), listed("package", &[])], "a project with tags listing nothing opens");
 }
 
 /// A comparison reads a diagram's type change as the diagram's, `Changed` with the type it had and
-/// has, and never lists a type tag: neither as a type is first set, nor as one tag gives way to
-/// another, nor as a typed diagram is added, which is listed as the diagram alone.
+/// has, and never lists a type tag: neither as a type is first set, nor as the diagram leaves one
+/// tag for another and leaves it listing nothing, nor as a typed diagram is added or removed, each
+/// listed as the diagram alone.
 #[test]
 fn a_comparison_reads_a_type_change_as_the_diagrams_never_a_tags() {
     let (mut s, pkg) = shop();
@@ -270,9 +353,16 @@ fn a_comparison_reads_a_type_change_as_the_diagrams_never_a_tags() {
     let before = state(s.doc());
     run(&mut s, "diagram.set-type", json!({ "diagram": d, "type": "class" }));
     assert_eq!(changes(&mut s, &before), [(d.clone(), ChangeKind::Changed, Some("Shop packages".into()), retyped("object", "class"))]);
+    assert_eq!(tags(s.doc()), [listed("class", &["Shop packages"]), listed("object", &[]), listed("package", &[])], "the empty tags stay");
     let before = state(s.doc());
     let added = diagram(&mut s, &pkg, "Shop objects", Some(OBJECT_DIAGRAM_TYPE));
     let found = changes(&mut s, &before);
-    assert!(found.contains(&(added, ChangeKind::Added, Some("Shop objects".into()), None)), "{found:?}");
+    assert!(found.contains(&(added.clone(), ChangeKind::Added, Some("Shop objects".into()), None)), "{found:?}");
     assert!(found.iter().all(|f| f.3.is_none()), "an added diagram has no type change: {found:?}");
+    // Removed, the last object diagram leaves its tag listing nothing, which is listed no more.
+    let before = state(s.doc());
+    run(&mut s, "diagram.remove", json!({ "diagram": added }));
+    let found = changes(&mut s, &before);
+    assert!(found.contains(&(added, ChangeKind::Removed, Some("Shop objects".into()), None)), "{found:?}");
+    assert!(found.iter().all(|f| f.3.is_none()), "a removed diagram has no type change: {found:?}");
 }
