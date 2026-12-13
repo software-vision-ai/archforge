@@ -378,7 +378,8 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
 }
 
 /// The arrows walk on from a row of More tools Tab reached, and Enter presses the row that has the
-/// focus, never one left behind; focus Tab moves out of the menu leaves no row for Enter.
+/// focus, never one left behind; focus Tab moves out of the menu leaves no row for Enter, and the
+/// arrows do not pull it back.
 #[test]
 fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_picks() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -402,6 +403,11 @@ fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_pic
     h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id("workspace.tools.note")));
     h.run();
     assert_eq!(focused_row(&h), None, "no row has the focus");
+    let note = archforge_shell_api::widgets::egui_id("workspace.tools.note");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h), None, "an arrow does not pull the focus back into the menu");
+    h.ctx.memory_mut(|m| m.request_focus(note));
+    h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note, "Enter presses Note, which has the focus");
     assert_ne!(armed(&h).1, uml_classifier::Classifier::Enumeration, "and arms no row the focus left");

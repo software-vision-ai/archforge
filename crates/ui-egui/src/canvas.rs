@@ -2036,8 +2036,15 @@ fn more_tools_menu(
     let row_id = |row: &crate::kinds::ModelRow| format!("workspace.tools.more-tools.{}", row.key);
     let focused = ui.memory(|m| m.focused());
     let at_focus = focused.and_then(|f| laid.iter().position(|(row, _, _)| archforge_shell_api::widgets::egui_id(&row_id(row)) == f));
-    let (down, up) =
-        ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)));
+    // The arrows are the menu's while the focus is on a row, on its button or nowhere; focus Tab
+    // took to another control keeps them.
+    let button = archforge_shell_api::widgets::egui_id("workspace.tools.more-tools");
+    let owns = focused.is_none_or(|f| f == button) || at_focus.is_some();
+    let (down, up) = if owns {
+        ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)))
+    } else {
+        (false, false)
+    };
     let last = laid.len().saturating_sub(1);
     let reach = match (down, up) {
         (true, _) => Some(at_focus.map_or(0, |f| (f + 1).min(last))),
