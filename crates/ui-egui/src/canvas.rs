@@ -2054,6 +2054,10 @@ fn more_tools_menu(
         focus = Some(focus.map_or(0, |f| f.saturating_sub(1)));
     }
     shell.canvas.menu_focus = focus;
+    // The menu walks its rows itself: egui moves the keyboard's focus by the arrows no further.
+    if down || up {
+        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
     let mut picked = focus.filter(|_| enter).and_then(|f| laid.get(f)).map(|(row, _, _)| *row);
     // Taller than its room, the list scrolls with the wheel, and keeps the arrows' row in sight,
     // also when the canvas shrinks under it.
@@ -2091,6 +2095,14 @@ fn more_tools_menu(
         let word = (row.word)();
         let resp = control(shell, ui, &format!("workspace.tools.more-tools.{}", row.key), "menu-item", at.intersect(list), true)
             .accessible_name(word.as_str());
+        // One row has the keys: the arrows give the keyboard's focus to the row they reach, and a
+        // row Tab reaches is the one they walk from, so Enter picks the row that shows it has them.
+        if focus == Some(*i) && (down || up) {
+            resp.request_focus();
+        } else if resp.has_focus() && !(down || up) && focus != Some(*i) {
+            focus = Some(*i);
+            shell.canvas.menu_focus = focus;
+        }
         if resp.hovered() || focus == Some(*i) {
             paint.rect_filled(*at, 6.0, p.page);
         }

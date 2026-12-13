@@ -332,3 +332,23 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "Class, the first row, is armed");
     assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Class, "as a class");
 }
+
+/// A row of More tools Tab reached is the one the arrows walk from, and the row they reach takes
+/// the keyboard's focus: Enter arms the highlighted row, never the one Tab left behind.
+#[test]
+fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_picks() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [_, package, _] = diagram_of_each_type(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), package);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    let class = archforge_shell_api::widgets::egui_id("workspace.tools.more-tools.model.class");
+    h.ctx.memory_mut(|m| m.request_focus(class));
+    h.run();
+    assert_eq!(h.state().canvas.menu_focus, Some(0), "Class, which Tab reached, is the arrows' row");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.menu_focus, Some(1), "the arrows move to Interface");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(more_rows(&h).is_empty(), "Enter picks and closes More");
+    assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Interface, "the highlighted Interface is armed, not Class");
+}
