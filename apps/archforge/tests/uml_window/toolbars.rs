@@ -466,3 +466,22 @@ fn a_wheel_that_scrolls_nothing_in_more_tools_keeps_the_rows_focus() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(armed(&h).1, uml_classifier::Classifier::Interface, "and Enter picks Interface");
 }
+
+/// In the smallest window a slow wheel over More tools, a fraction of a point a frame, adds up and
+/// scrolls the list.
+#[test]
+fn a_slow_wheel_over_more_tools_adds_up_and_scrolls_it() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
+    let [_, _, object] = diagram_of_each_type(&mut h);
+    h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    archforge_ui_egui::canvas::open(h.state_mut(), object);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    // Its foot: a row is recorded clipped to the list, so its top stays at the list's top.
+    let foot = |h: &Harness<'static, Shell>| rect_of(h, "workspace.tools.more-tools.model.package").bottom();
+    let (start, at) = (foot(&h), rect_of(&h, "workspace.tools.more-tools.model.package").center());
+    for _ in 0..40 {
+        wheel(&mut h, at, -0.25);
+    }
+    assert!(foot(&h) < start - 5.0, "forty slow wheels move Package up: its foot at {} from {start}", foot(&h));
+}

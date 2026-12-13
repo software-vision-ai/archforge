@@ -2088,13 +2088,13 @@ fn more_tools_menu(
     let mut kept = reach.or(at_focus);
     let most = (tallest - shown).max(0.0);
     let wheeled = (offset - wheel).clamp(0.0, most);
-    // A wheel that moves nothing, the list all in sight or at its end, keeps the row's focus.
-    if (wheeled - offset.clamp(0.0, most)).abs() > 0.5 {
-        offset = wheeled;
-        if let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
-            ui.memory_mut(|m| m.surrender_focus(archforge_shell_api::widgets::egui_id(&row_id(row))));
-            kept = None;
-        }
+    // Every bit of a wheel scrolls, however slow the gesture; one that moves nothing, the list all
+    // in sight or at its end, keeps the row's focus.
+    let moved = (wheeled - offset.clamp(0.0, most)).abs() > f32::EPSILON;
+    offset = wheeled;
+    if moved && let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
+        ui.memory_mut(|m| m.surrender_focus(archforge_shell_api::widgets::egui_id(&row_id(row))));
+        kept = None;
     }
     if let Some((_, _, top)) = kept.and_then(|f| laid.get(f)) {
         if *top < offset {
