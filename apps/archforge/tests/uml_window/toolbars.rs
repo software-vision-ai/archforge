@@ -354,8 +354,8 @@ fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     assert_eq!(more_rows(&h).first().map(String::as_str), Some("model.package"), "opened again, it lists the object diagram's rows from the top");
 }
 
-/// Reached with Tab and opened with Enter, More tools takes the next Enter for the row the arrows
-/// reach: the button does not keep the focus and press itself closed. Escape from a row gives the
+/// Reached with Tab and opened with Enter, More tools gives its first row the focus, and the next
+/// Enter picks it: the button does not keep the focus and press itself closed. Escape from a row gives the
 /// focus back to the button.
 #[test]
 fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_enter() {
@@ -368,7 +368,7 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(!more_rows(&h).is_empty(), "Enter on the focused button opens More");
-    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.class"), "with the focus on its first row");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(more_rows(&h).is_empty(), "the next Enter picks and closes More");
     assert_eq!(
@@ -382,7 +382,6 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
     h.ctx.memory_mut(|m| m.request_focus(id));
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     assert_eq!(focused_row(&h).as_deref(), Some("model.class"), "a row has the focus");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(more_rows(&h).is_empty(), "Escape closes More");
@@ -425,4 +424,26 @@ fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_pic
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note, "Enter presses Note, which has the focus");
     assert_ne!(armed(&h).1, uml_classifier::Classifier::Enumeration, "and arms no row the focus left");
+}
+
+/// In the smallest window a row of More tools cut off at the menu's foot that gets the focus by
+/// Tab, not by the arrows, scrolls wholly into sight: Enter never arms a row whose word is hidden.
+#[test]
+fn a_row_of_more_tools_cut_off_that_tab_reaches_scrolls_wholly_into_sight() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
+    let [_, _, object] = diagram_of_each_type(&mut h);
+    h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    archforge_ui_egui::canvas::open(h.state_mut(), object);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    let cut = more_rows(&h)
+        .into_iter()
+        .find(|row| rect_of(&h, &format!("workspace.tools.more-tools.{row}")).height() < 33.0)
+        .expect("a row cut off at the menu's foot");
+    let id = archforge_shell_api::widgets::egui_id(&format!("workspace.tools.more-tools.{cut}"));
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run();
+    assert_eq!(focused_row(&h).as_deref(), Some(cut.as_str()), "{cut} has the focus");
+    let at = rect_of(&h, &format!("workspace.tools.more-tools.{cut}"));
+    assert!(at.height() >= 33.0, "{cut} at {at:?} is wholly in sight");
 }

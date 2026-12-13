@@ -1860,10 +1860,13 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
         if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
-            // Opened from the keyboard, the button lets the focus go, so the next Enter reaches the
-            // menu's row and does not press the button again.
+            // Opening, the button lets the focus go, so the next Enter reaches the menu and does
+            // not press the button again; opened from the keyboard, the menu gives its first row the
+            // focus once the key that opened it is let go.
             if !open {
                 resp.surrender_focus();
+                let keys = ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+                ui.data_mut(|d| d.insert_temp(resp.id, keys));
             }
         }
     }
@@ -2063,22 +2066,34 @@ fn more_tools_menu(
         (false, false)
     };
     let last = laid.len().saturating_sub(1);
+    // Opened from the keyboard, its first row takes the focus, a frame after the key that opened
+    // it, which would press that row too.
+    let first = ui.input(|i| !i.key_pressed(egui::Key::Enter) && !i.key_pressed(egui::Key::Space))
+        && ui.data_mut(|d| d.remove_temp::<bool>(button)).unwrap_or(false);
     let reach = match (down, up) {
         (true, _) => Some(at_focus.map_or(0, |f| (f + 1).min(last))),
         (_, true) => Some(at_focus.map_or(0, |f| f.saturating_sub(1))),
+        _ if first => Some(0),
         _ => None,
     };
     // The menu walks its rows itself: egui moves the focus by the arrows no further.
     if reach.is_some() {
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
     }
-    // Taller than its room, the list scrolls with the wheel over the menu, and brings the row an
-    // arrow reaches into sight.
+    // Taller than its room, the list scrolls with the wheel over the menu, and keeps the row with
+    // the focus wholly in sight, however it came there: the arrows, Tab, a smaller window. The
+    // wheel is the pointer's way through the list, so it lets that row's focus go.
     let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o);
-    if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
-        offset -= ui.input(|i| i.smooth_scroll_delta.y);
+    let wheel = if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
+    let mut kept = reach.or(at_focus);
+    if wheel != 0.0 {
+        offset -= wheel;
+        if let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
+            ui.memory_mut(|m| m.surrender_focus(archforge_shell_api::widgets::egui_id(&row_id(row))));
+            kept = None;
+        }
     }
-    if let Some((_, _, top)) = reach.and_then(|f| laid.get(f)) {
+    if let Some((_, _, top)) = kept.and_then(|f| laid.get(f)) {
         if *top < offset {
             offset = *top;
         } else if top + ROW > offset + shown {
