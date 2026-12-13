@@ -355,7 +355,8 @@ fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
 }
 
 /// Reached with Tab and opened with Enter, More tools takes the next Enter for the row the arrows
-/// reach: the button does not keep the focus and press itself closed.
+/// reach: the button does not keep the focus and press itself closed. Escape from a row gives the
+/// focus back to the button.
 #[test]
 fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_enter() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -375,6 +376,19 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
         (archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), uml_classifier::Classifier::Class),
         "Class, the first row, is armed"
     );
+
+    // Escape from a row closes More and hands the focus back to its button, where Enter opens it
+    // again.
+    h.ctx.memory_mut(|m| m.request_focus(id));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.class"), "a row has the focus");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(more_rows(&h).is_empty(), "Escape closes More");
+    assert_eq!(h.ctx.memory(|m| m.focused()), Some(id), "and gives the focus back to its button");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!more_rows(&h).is_empty(), "where Enter opens it again");
 }
 
 /// The arrows walk on from a row of More tools Tab reached, and Enter presses the row that has the

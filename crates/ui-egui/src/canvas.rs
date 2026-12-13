@@ -1684,6 +1684,14 @@ const MORE: &str = "toolbar.more";
 /// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
 
+/// The control id of the More tools button.
+const MORE_TOOLS_BUTTON: &str = "workspace.tools.more-tools";
+
+/// The control id of `row` in More tools.
+fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
+    format!("{MORE_TOOLS_BUTTON}.{}", row.key)
+}
+
 /// The start of the id More tools keeps its scroll by, among the menus'
 /// (`panels::State::menu_scroll`), followed by the type it opened on.
 const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
@@ -1849,7 +1857,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
         ux::icon_in(&paint, Rect::from_min_size(pos2(b.left() + 34.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
         let hint = tr("More tools");
-        let resp = control(shell, ui, "workspace.tools.more-tools", "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
+        let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
         if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
             // Opened from the keyboard, the button lets the focus go, so the next Enter reaches the
@@ -1967,6 +1975,15 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         // Closed, it opens again at its top.
         shell.panels.menu_scroll = None;
     }
+    // Escape from a row of More tools, whichever key handler closed the menu, hands the keyboard's
+    // focus back to its button; egui has let the row's focus go already, so the row is the one
+    // that had it the frame before.
+    if let Some((_, rows)) = more_tools
+        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ui.memory(|m| rows.iter().flatten().any(|row| m.had_focus_last_frame(archforge_shell_api::widgets::egui_id(&more_tools_row(row)))))
+    {
+        ui.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(MORE_TOOLS_BUTTON)));
+    }
 }
 
 /// The menu More tools opens above its button `anchor` on the canvas `r`: the rows of `kind`'s
@@ -2033,12 +2050,12 @@ fn more_tools_menu(
     // to the next or the previous row, down each column in turn, and Enter presses the row that has
     // it, as it presses any control. A row out of sight is no control, so it holds no focus and Enter
     // picks nothing hidden; focus moved elsewhere leaves no row behind.
-    let row_id = |row: &crate::kinds::ModelRow| format!("workspace.tools.more-tools.{}", row.key);
+    let row_id = more_tools_row;
     let focused = ui.memory(|m| m.focused());
     let at_focus = focused.and_then(|f| laid.iter().position(|(row, _, _)| archforge_shell_api::widgets::egui_id(&row_id(row)) == f));
     // The arrows are the menu's while the focus is on a row, on its button or nowhere; focus Tab
     // took to another control keeps them.
-    let button = archforge_shell_api::widgets::egui_id("workspace.tools.more-tools");
+    let button = archforge_shell_api::widgets::egui_id(MORE_TOOLS_BUTTON);
     let owns = focused.is_none_or(|f| f == button) || at_focus.is_some();
     let (down, up) = if owns {
         ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)))
