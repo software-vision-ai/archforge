@@ -6,7 +6,9 @@
 //! project: one tag per type, held by the Model and named [`TAG_PREFIX`] and the type's key
 //! (`archforge.diagram-type.package`), lists the diagrams of that type. A diagram no type tag lists
 //! is of its kind's default type. Each state has one form: a diagram is listed by one type tag at
-//! most and never by its default's, and a type tag that lists nothing is gone.
+//! most and never by its default's, and a type tag that lists nothing is gone. A type tag's value
+//! is [`TAG_MARK`], so a tag someone else named alike is never taken for one: never listed under,
+//! emptied away, or left out of a comparison.
 
 use archforge_core::{MODEL, TAG, model, tag};
 use archforge_mof::{Invalid, Obj, Store, Value};
@@ -14,10 +16,16 @@ use archforge_mof::{Invalid, Obj, Store, Value};
 /// The start of a type tag's name, the type's key after it: `archforge.diagram-type.package`.
 pub const TAG_PREFIX: &str = "archforge.diagram-type.";
 
+/// The value of every type tag, which tells it from another tag of the same name.
+pub const TAG_MARK: &str = "archforge.diagram-type";
+
 /// The type's key the type tag `t` stands for: its name after [`TAG_PREFIX`]. None for any other
-/// object, and for a tag the Model does not hold.
+/// object, for a tag the Model does not hold, and for one whose value is not [`TAG_MARK`].
 pub fn tag_key(store: &Store, t: Obj) -> Option<String> {
     if store.class_of(t).ok()? != TAG || store.container(t).ok()??.1 != model::TAG {
+        return None;
+    }
+    if store.get(t, tag::VALUE).ok()?.as_str()? != TAG_MARK {
         return None;
     }
     let name = store.get(t, tag::NAME).ok()?;
@@ -74,6 +82,7 @@ fn new_tag(store: &mut Store, key: &str) -> Result<Obj, Invalid> {
     let m = model_of(store).ok_or_else(|| Invalid::Refused("the project has no model to hold a diagram's type".into()))?;
     let t = store.create(TAG)?;
     store.set(t, tag::NAME, Value::str(&format!("{TAG_PREFIX}{key}")))?;
+    store.set(t, tag::VALUE, Value::str(TAG_MARK))?;
     store.push(m, model::TAG, Value::Ref(t))?;
     Ok(t)
 }

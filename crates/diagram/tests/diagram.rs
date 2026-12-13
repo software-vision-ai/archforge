@@ -1167,3 +1167,26 @@ fn the_highest_number_forgotten_never_goes_down() {
     assert!(tokens.spent(first, "d").is_none() && tokens.spent(second, "d").is_none(), "both forgotten");
     assert!(!tokens.vouches_for(second, "d2"));
 }
+
+/// A tag of the Model named as a type tag is but not marked as one, as another tool may leave, is
+/// never taken for a type tag (AR-956): a diagram given that type is listed by a new type tag of
+/// its own, and going back to its default type leaves the other tag as it was.
+#[test]
+fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
+    let mut st = bound_store(toy::counter_ids());
+    let (model, package, diagram, _) = bound(&mut st);
+    let other = st.create(archforge_core::TAG).unwrap();
+    st.set(other, archforge_core::tag::NAME, Value::str(&format!("{}package", types::TAG_PREFIX))).unwrap();
+    st.push(other, archforge_core::tag::ELEMENT, Value::Ref(package)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(other)).unwrap();
+    assert_eq!(types::tag_key(&st, other), None, "unmarked, it is no type tag");
+    let typed: &[&'static str] = &["class", "package"];
+    assert_eq!(types::type_of(&st, diagram, typed), Some("class"));
+    types::set(&mut st, diagram, Some("package")).unwrap();
+    assert_eq!(types::type_of(&st, diagram, typed), Some("package"));
+    assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)], "the other tag lists what it did");
+    types::set(&mut st, diagram, None).unwrap();
+    assert_eq!(types::type_of(&st, diagram, typed), Some("class"));
+    assert!(st.is_alive(other), "the other tag stays as the diagram goes back to its default");
+    assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)]);
+}
