@@ -1963,7 +1963,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
 /// between, each with what it makes as the kind draws it ([`DiagramKind::row_face`]) and its word.
 /// Rows that do not fit between the canvas's top and the button go on in a column beside, as many
 /// columns as fit across the canvas; past those the rows scroll with the wheel over the menu, so a
-/// small canvas never puts one out of reach.
+/// small canvas never puts one out of reach. The arrow keys walk the rows, scrolling the one they
+/// reach into sight, and Enter picks it.
 /// A pick arms its tool with its choice, as the Model menu's row does, and closes the menu; a press
 /// elsewhere or Escape closes it, and the canvas takes nothing from that press.
 ///
@@ -1983,11 +1984,11 @@ fn more_tools_menu(
     let paint = ui.painter().clone();
     let column = 248.0_f32.min(r.width() - 16.0).max(ROW);
     let columns = ((r.width() - 16.0) / column).floor().max(1.0) as usize;
-    // Each row's column and top in the list under the eyebrow, and each hairline's; a row that would
-    // go past the room above the button starts the next column while one more fits across.
     // Under the band of the path and Effective contents at the canvas's top, which it never covers.
     let ceiling = r.top() + 52.0;
     let room = (anchor.top() - 8.0 - ceiling - 40.0 - 12.0).max(ROW);
+    // Each row's column and top in the list under the eyebrow, and each hairline's; a row that would
+    // go past the room above the button starts the next column while one more fits across.
     let (mut at_column, mut top, mut tallest) = (0_usize, 0.0_f32, 0.0_f32);
     let (mut laid, mut hairlines) = (Vec::new(), Vec::new());
     for section in rows {
@@ -2010,10 +2011,37 @@ fn more_tools_menu(
     let y = (anchor.top() - 8.0 - size.y).max(ceiling);
     let m = Rect::from_min_size(pos2(x, y), size);
     let list = Rect::from_min_size(pos2(m.left(), m.top() + 40.0), vec2(size.x, shown));
-    // Taller than its room, the list scrolls with the wheel over the menu.
+    // The keys: the arrows walk the rows, down each column in turn, and Enter picks the row they
+    // are on.
+    let (down, up, enter) = ui.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+        )
+    });
+    let last = laid.len().saturating_sub(1);
+    let mut focus = shell.canvas.menu_focus.map(|f| f.min(last));
+    if down {
+        focus = Some(focus.map_or(0, |f| (f + 1).min(last)));
+    }
+    if up {
+        focus = Some(focus.map_or(0, |f| f.saturating_sub(1)));
+    }
+    shell.canvas.menu_focus = focus;
+    let mut picked = focus.filter(|_| enter).and_then(|f| laid.get(f)).map(|(row, _, _)| *row);
+    // Taller than its room, the list scrolls with the wheel over the menu, and brings the row the
+    // arrows reach into sight.
     let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| of == SCROLL).map_or(0.0, |(_, o)| *o);
     if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
         offset -= ui.input(|i| i.smooth_scroll_delta.y);
+    }
+    if let Some((_, _, top)) = focus.filter(|_| down || up).and_then(|f| laid.get(f)) {
+        if *top < offset {
+            offset = *top;
+        } else if top + ROW > offset + shown {
+            offset = top + ROW - shown;
+        }
     }
     let offset = offset.clamp(0.0, (tallest - shown).max(0.0));
     shell.panels.menu_scroll = Some((SCROLL.to_string(), offset));
@@ -2029,18 +2057,19 @@ fn more_tools_menu(
     // Each row in sight, its place and its face, then its word in a column after the widest face.
     let placed: Vec<_> = laid
         .into_iter()
-        .map(|(row, c, top)| {
-            (row, Rect::from_min_size(pos2(list.left() + column * c as f32 + 8.0, list.top() + top - offset), vec2(column - 16.0, ROW - 2.0)))
+        .enumerate()
+        .map(|(i, (row, c, top))| {
+            let at = Rect::from_min_size(pos2(list.left() + column * c as f32 + 8.0, list.top() + top - offset), vec2(column - 16.0, ROW - 2.0));
+            (i, row, at)
         })
-        .filter(|(_, at)| list.intersects(*at))
+        .filter(|(_, _, at)| list.intersects(*at))
         .collect();
     let mut face = 0.0_f32;
-    let mut picked = None;
-    for (row, at) in &placed {
+    for (i, row, at) in &placed {
         let word = (row.word)();
         let resp = control(shell, ui, &format!("workspace.tools.more-tools.{}", row.key), "menu-item", at.intersect(list), true)
             .accessible_name(word.as_str());
-        if resp.hovered() {
+        if resp.hovered() || focus == Some(*i) {
             paint.rect_filled(*at, 6.0, p.page);
         }
         face = face.max(kind.row_face(&paint, p, row.key, at.left_center() + vec2(10.0, 0.0), p.text_secondary).unwrap_or(0.0));
@@ -2049,11 +2078,12 @@ fn more_tools_menu(
         }
     }
     let words = 10.0 + face + if face > 0.0 { 14.0 } else { 0.0 };
-    for (row, at) in &placed {
+    for (_, row, at) in &placed {
         ux::text_mid(&paint, at.left() + words, at.center().y, &(row.word)(), types::UI, p.text, Some(at.width() - words - 16.0));
     }
     if let Some(row) = picked {
         shell.panels.menu_scroll = None;
+        shell.canvas.menu_focus = None;
         crate::model_menu::pick(shell, Some(kind.kind()), row);
         return;
     }

@@ -26,10 +26,10 @@ pub(crate) fn kind_of(shell: &Shell, store: &Store, d: Obj) -> Option<&'static d
     archforge_shell_api::kinds::kind_of(shell.kinds, store, d)
 }
 
-/// Whether the canvas's open popover is a menu the keys walk, as the shell's kinds answer
-/// (`archforge_shell_api::kinds::popover_takes_keys`).
+/// Whether the canvas's open popover is a menu the keys walk: the toolbar's More tools, or one the
+/// shell's kinds answer for (`archforge_shell_api::kinds::popover_takes_keys`).
 pub(crate) fn popover_takes_keys(shell: &Shell) -> bool {
-    archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
+    shell.canvas.popover == Some(crate::canvas::MORE_TOOLS) || archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
 }
 
 /// The kind of the diagram the canvas shows, among the shell's kinds.

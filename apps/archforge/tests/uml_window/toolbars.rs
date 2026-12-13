@@ -227,3 +227,29 @@ fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last
         assert!(more_rows(&h).is_empty(), "{theme:?}: the last row picks and closes More");
     }
 }
+
+/// In the smallest window the arrow keys walk More tools down to its last row, which the list
+/// scrolls wholly into sight, and Enter picks it; the canvas takes none of those keys.
+#[test]
+fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
+    let [_, _, object] = diagram_of_each_type(&mut h);
+    h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    archforge_ui_egui::canvas::open(h.state_mut(), object);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    let last = "model.relate.package-merge";
+    assert!(!more_rows(&h).iter().any(|row| row == last), "{last} waits out of sight");
+    // The first press reaches the first row, each other the next.
+    for _ in 0..14 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    }
+    assert_eq!(h.state().canvas.menu_focus, Some(13), "the arrows reach the fourteenth row");
+    let at = rect_of(&h, &format!("workspace.tools.more-tools.{last}"));
+    assert!(at.height() >= 33.0, "{last} at {at:?} is wholly in sight");
+    let tool = h.state().canvas.tool;
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(more_rows(&h).is_empty(), "Enter picks and closes More");
+    assert_ne!(h.state().canvas.tool, tool, "the pick arms its tool");
+    assert_eq!(h.state().canvas.menu_focus, None, "the menu's keys are let go");
+}
