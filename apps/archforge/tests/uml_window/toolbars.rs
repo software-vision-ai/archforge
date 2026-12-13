@@ -132,3 +132,51 @@ fn a_class_picked_in_more_on_a_package_diagram_is_placed_as_one_undo_step() {
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: armed");
     }
 }
+
+/// On a canvas too short for an object diagram's More tools in one column, the rows go on in a
+/// column beside: every row is drawn whole on the canvas, above the button, and each still picks.
+/// The mid-height window has no room left over for the fifteen rows of one column.
+#[test]
+fn more_tools_on_a_short_canvas_goes_on_in_a_column_beside_and_hides_no_row() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 640.0));
+        let [_, _, object] = diagram_of_each_type(&mut h);
+        archforge_ui_egui::canvas::open(h.state_mut(), object);
+        h.run();
+        press(&mut h, "workspace.tools.more-tools");
+        let canvas = rect_of(&h, "workspace.canvas");
+        let button = rect_of(&h, "workspace.tools.more-tools");
+        let rows = more_rows(&h);
+        assert_eq!(rows.len(), 14, "{theme:?}: Package and the thirteen relationships");
+        let mut lefts = std::collections::BTreeSet::new();
+        for row in &rows {
+            let at = rect_of(&h, &format!("workspace.tools.more-tools.{row}"));
+            assert!(canvas.contains_rect(at), "{theme:?}: {row} at {at:?} is on the canvas {canvas:?}");
+            assert!(at.bottom() <= button.top(), "{theme:?}: {row} at {at:?} is above the button {button:?}");
+            lefts.insert(at.left() as i32);
+        }
+        assert!(lefts.len() > 1, "{theme:?}: the rows go on in a second column");
+        let last = rows.last().unwrap().clone();
+        press(&mut h, &format!("workspace.tools.more-tools.{last}"));
+        assert!(more_rows(&h).is_empty(), "{theme:?}: the last row picks and closes More");
+    }
+}
+
+/// A tool's menu of kinds open on a class diagram closes when the diagram becomes a package
+/// diagram, whose bar has no such tool: hidden, it would still take the keys its menu takes.
+#[test]
+fn a_tools_menu_open_when_its_diagram_changes_type_closes_with_its_focus() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [class, _, _] = diagram_of_each_type(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), class);
+    h.run();
+    press(&mut h, "workspace.tools.classifier-kinds");
+    assert!(h.state().canvas.popover.is_some(), "the classifier's menu of kinds is open");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    let retype = serde_json::json!({ "diagram": class.to_string(), "type": archforge_uml::PACKAGE_DIAGRAM_TYPE });
+    h.state_mut().session.as_mut().unwrap().execute("diagram.set-type", &retype).unwrap();
+    h.run();
+    assert!(!toolbar(&h).0.iter().any(|id| id == "classifier-kinds"), "a package diagram's bar has no classifier tool");
+    assert_eq!(h.state().canvas.popover, None, "its menu closes");
+    assert_eq!(h.state().canvas.menu_focus, None, "and holds no key");
+}

@@ -1701,12 +1701,13 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         shell.canvas.tool = Tool::Select;
         shell.canvas.popover = None;
     }
-    // A popover of another kind's chevron, from the diagram shown before, closes: hidden, it
-    // would still hold the keys its menu takes.
+    // A popover of a chevron the bar no longer shows, from the diagram shown before or its type
+    // before, closes: hidden, it would still hold the keys its menu takes.
+    let ty = crate::kinds::active_type(shell);
     if let Some(open) = shell.canvas.popover
         && open != MORE
         && open != MORE_TOOLS
-        && !kind.is_some_and(|k| k.tools().iter().any(|t| t.chevron.is_some_and(|(key, _)| key == open)))
+        && !kind.is_some_and(|k| k.tools_for(ty).iter().any(|t| t.chevron.is_some_and(|(key, _)| key == open)))
     {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
@@ -1714,6 +1715,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let at = layout(shell);
     if shell.canvas.popover == Some(MORE_TOOLS) && at.more.is_none() {
         shell.canvas.popover = None;
+        shell.canvas.menu_focus = None;
     }
     let fits = 16.0 + at.width + 16.0 <= r.width();
     if fits && shell.canvas.popover == Some(MORE) {
@@ -1959,6 +1961,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
 /// The menu More tools opens above its button `anchor` on the canvas `r`: the rows of `kind`'s
 /// Model menu that arm the tools the diagram's type leaves off the bar, by section with a hairline
 /// between, each with what it makes as the kind draws it ([`DiagramKind::row_face`]) and its word.
+/// Rows that do not fit between the canvas's top and the button go on in a column beside, so a
+/// short canvas never hides one.
 /// A pick arms its tool with its choice, as the Model menu's row does, and closes the menu; a press
 /// elsewhere or Escape closes it, and the canvas takes nothing from that press.
 ///
@@ -1974,9 +1978,28 @@ fn more_tools_menu(
 ) {
     const ROW: f32 = 36.0;
     const SEPARATOR: f32 = 13.0;
+    const COLUMN: f32 = 248.0;
     let paint = ui.painter().clone();
-    let count: usize = rows.iter().map(Vec::len).sum();
-    let size = vec2(248.0, 40.0 + count as f32 * ROW + rows.len().saturating_sub(1) as f32 * SEPARATOR + 4.0 + 8.0);
+    // Each row's column and top under the eyebrow, and each hairline's; a row that would go past
+    // the room above the button starts the next column.
+    let room = (anchor.top() - 8.0 - (r.top() + 8.0) - 40.0 - 12.0).max(ROW);
+    let (mut column, mut top, mut tallest) = (0_usize, 0.0_f32, 0.0_f32);
+    let (mut laid, mut hairlines) = (Vec::new(), Vec::new());
+    for section in rows {
+        for (j, row) in section.iter().enumerate() {
+            let rule = j == 0 && top > 0.0;
+            if top > 0.0 && top + if rule { SEPARATOR } else { 0.0 } + ROW > room {
+                (column, top) = (column + 1, 0.0);
+            } else if rule {
+                hairlines.push((column, top + SEPARATOR / 2.0 - 1.0));
+                top += SEPARATOR;
+            }
+            laid.push((*row, column, top));
+            top += ROW;
+            tallest = tallest.max(top);
+        }
+    }
+    let size = vec2(COLUMN * (column + 1) as f32, 40.0 + tallest + 12.0);
     let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + 8.0, (r.right() - size.x - 8.0).max(r.left() + 8.0));
     let y = (anchor.top() - 8.0 - size.y).max(r.top() + 8.0);
     let m = Rect::from_min_size(pos2(x, y), size);
@@ -1984,20 +2007,17 @@ fn more_tools_menu(
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("More tools").to_uppercase(), types::EYEBROW, p.text_secondary, Some(size.x - 32.0));
-    // Each row's place and its face, then its word in a column after the widest face.
-    let mut top = m.top() + 40.0;
-    let mut placed = Vec::new();
-    for (i, section) in rows.iter().enumerate() {
-        if i > 0 {
-            let y = top + SEPARATOR / 2.0 - 1.0;
-            paint.line_segment([pos2(m.left() + 16.0, y), pos2(m.right() - 16.0, y)], Stroke::new(1.0, p.border));
-            top += SEPARATOR;
-        }
-        for row in section {
-            placed.push((*row, Rect::from_min_size(pos2(m.left() + 8.0, top), vec2(size.x - 16.0, ROW - 2.0))));
-            top += ROW;
-        }
+    for (c, y) in hairlines {
+        let (left, y) = (m.left() + COLUMN * c as f32, m.top() + 40.0 + y);
+        paint.line_segment([pos2(left + 16.0, y), pos2(left + COLUMN - 16.0, y)], Stroke::new(1.0, p.border));
     }
+    // Each row's place and its face, then its word in a column after the widest face.
+    let placed: Vec<_> = laid
+        .into_iter()
+        .map(|(row, c, top)| {
+            (row, Rect::from_min_size(pos2(m.left() + COLUMN * c as f32 + 8.0, m.top() + 40.0 + top), vec2(COLUMN - 16.0, ROW - 2.0)))
+        })
+        .collect();
     let mut face = 0.0_f32;
     let mut picked = None;
     for (row, at) in &placed {
