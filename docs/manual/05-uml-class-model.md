@@ -58,6 +58,14 @@ The one at its bottom right adds a member, such as an attribute.
 
 After it places a card or draws a line, a tool hands back to **Select**.
 
+The toolbar follows the diagram's type. A class diagram shows all three tools. A package diagram
+shows **Package** and **Relationship**, and an object diagram the classifier tool. On a package or
+object diagram, **More tools** (three dots and a chevron) after them opens every tool its toolbar
+leaves out, each kind on its own row: choose one and click the canvas, as with the tool itself. Any
+diagram can still hold any element.
+
+<!-- picture: workspace-toolbar-package-more light | A package diagram's toolbar, Package and Relationship, with More tools open on the classifier kinds it leaves out -->
+
 Keys are written for macOS, with Windows and Linux in brackets: ⌘↩ (Ctrl Enter) means the
 Command key and Return on a Mac, and the Control key and Enter elsewhere.
 

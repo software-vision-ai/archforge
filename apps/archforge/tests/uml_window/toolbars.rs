@@ -1,0 +1,134 @@
+//! A UML structure diagram's toolbar by its type (AR-961): a class diagram's every tool, a package
+//! diagram's Package and Relationship, an object diagram's classifier tool, each but the class
+//! diagram's with More tools, which opens the rest.
+
+use super::*;
+
+/// A package Sales with a diagram of each type, the class diagram's first; their ids.
+fn diagram_of_each_type(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3] {
+    let s = h.state_mut().session.as_mut().unwrap();
+    let sales = s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value["id"].as_str().unwrap().to_string();
+    [archforge_uml::CLASS_DIAGRAM_TYPE, archforge_uml::PACKAGE_DIAGRAM_TYPE, archforge_uml::OBJECT_DIAGRAM_TYPE].map(|ty| {
+        let add = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": ty, "type": ty });
+        archforge_mof::Uuid::parse(s.execute("diagram.add", &add).unwrap().value["id"].as_str().unwrap()).unwrap()
+    })
+}
+
+/// The ids of the toolbar's buttons the last frame drew, in order, and the bar's width: from the
+/// left of Select to the right of Arrange diagram.
+fn toolbar(h: &Harness<'static, Shell>) -> (Vec<String>, f32) {
+    let buttons: Vec<_> = h.state().widgets().iter().filter(|w| w.kind == "button" && w.id.starts_with("workspace.tools.")).collect();
+    let ids = buttons.iter().map(|w| w.id.trim_start_matches("workspace.tools.").to_string()).collect();
+    let left = rect_of(h, "workspace.tools.select").left();
+    let right = rect_of(h, "workspace.tools.arrange").right();
+    (ids, right - left)
+}
+
+/// Clicks the control `id`.
+fn press(h: &mut Harness<'static, Shell>, id: &str) {
+    let at = rect_of(h, id).center();
+    click(h, at);
+}
+
+/// The rows More tools shows, by their Model menu ids.
+fn more_rows(h: &Harness<'static, Shell>) -> Vec<String> {
+    let prefix = "workspace.tools.more-tools.";
+    h.state().widgets().iter().filter_map(|w| w.id.strip_prefix(prefix)).map(str::to_string).collect()
+}
+
+/// At 1440 × 900, as the design's frame, with Models and Properties open: a class diagram's toolbar
+/// holds every tool and no More; a package diagram's Package and Relationship, an object diagram's
+/// classifier tool, each then More tools. No type's bar is wider than the class diagram's, so the
+/// minimap and its zoom stay open beside each. More lists every tool its type's bar leaves out, as
+/// the Model menu's rows with each kind, and only those. In light and dark.
+#[test]
+fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_holds_the_rest() {
+    let classifiers = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type"];
+    let relationships = [
+        "model.relate.association",
+        "model.relate.directed",
+        "model.relate.aggregation",
+        "model.relate.composition",
+        "model.relate.generalization",
+        "model.relate.dependency",
+        "model.relate.realization",
+        "model.relate.association-class",
+        "model.relate.n-ary",
+        "model.relate.template-binding",
+        "model.relate.package-import",
+        "model.relate.package-access",
+        "model.relate.package-merge",
+    ];
+    let shared = ["select", "pan", "note", "link", "grid", "arrange"];
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+        let [class, package, object] = diagram_of_each_type(&mut h);
+        h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+        let mut class_width = None;
+        let types: [(_, &[&str], Vec<&str>); 3] = [
+            (class, &["classifier", "classifier-kinds", "package", "relationship", "relationship-kinds"], vec![]),
+            (package, &["package", "relationship", "relationship-kinds", "more-tools"], classifiers.to_vec()),
+            (object, &["classifier", "classifier-kinds", "more-tools"], ["model.package"].into_iter().chain(relationships).collect()),
+        ];
+        for (d, own, more) in types {
+            archforge_ui_egui::canvas::open(h.state_mut(), d);
+            h.run();
+            let (ids, width) = toolbar(&h);
+            let kinds: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).filter(|id| !shared.contains(id)).collect();
+            assert_eq!(kinds, own.iter().copied().collect(), "{theme:?} {d}: the type's own tools");
+            let class_width = *class_width.get_or_insert(width);
+            assert!(width <= class_width, "{theme:?} {d}: {width} wide, a class diagram's {class_width}");
+            for open in ["workspace.minimap.fit", "workspace.zoom.in", "workspace.zoom.out"] {
+                assert!(h.state().widgets().iter().any(|w| w.id == open), "{theme:?} {d}: {open} shows beside the toolbar");
+            }
+            if more.is_empty() {
+                continue;
+            }
+            assert!(more_rows(&h).is_empty(), "{theme:?} {d}: More is closed until pressed");
+            press(&mut h, "workspace.tools.more-tools");
+            assert_eq!(more_rows(&h), more, "{theme:?} {d}: More lists every tool the bar leaves out");
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(more_rows(&h).is_empty(), "{theme:?} {d}: Escape closes More");
+        }
+    }
+}
+
+/// On a package diagram a class picked in More is placed by a click on the canvas, in the
+/// diagram's package, More in the accent while its tool is armed; one Undo takes the class and its
+/// card back. A data type picked there arms the same tool with its kind. In light and dark.
+#[test]
+fn a_class_picked_in_more_on_a_package_diagram_is_placed_as_one_undo_step() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+        let [_, package, _] = diagram_of_each_type(&mut h);
+        archforge_ui_egui::canvas::open(h.state_mut(), package);
+        h.run();
+        let classes_and_nodes = |h: &Harness<'static, Shell>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let count = |class| st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).count();
+            (count(archforge_uml::CLASS), count(archforge_diagram::NODE))
+        };
+        let before = classes_and_nodes(&h);
+        press(&mut h, "workspace.tools.more-tools");
+        press(&mut h, "workspace.tools.more-tools.model.class");
+        assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: Class armed");
+        assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Class, "{theme:?}: as a class");
+        assert!(more_rows(&h).is_empty(), "{theme:?}: the pick closes More");
+        press(&mut h, "workspace.canvas");
+        assert_eq!(classes_and_nodes(&h), (before.0 + 1, before.1 + 1), "{theme:?}: a class and its card");
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!(s.undo_label(), Some("Add class"), "{theme:?}: one step");
+        let placed = s.doc().by_uuid(h.state().canvas.rename.as_ref().expect("named in place").element).unwrap();
+        let sales = s.doc().get(s.doc().by_uuid(package).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+        assert_eq!(archforge_uml::commands::package_of(s.doc(), placed), sales, "{theme:?}: in the diagram's package");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(classes_and_nodes(&h), before, "{theme:?}: one Undo takes both back");
+        // Another kind from More arms the same tool with it.
+        press(&mut h, "workspace.tools.more-tools");
+        press(&mut h, "workspace.tools.more-tools.model.data-type");
+        assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::DataType, "{theme:?}: as a data type");
+        assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "{theme:?}: armed");
+    }
+}

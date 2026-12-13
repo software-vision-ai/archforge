@@ -259,7 +259,7 @@ fn import(from: String, to: String, visibility: &str) -> serde_json::Value {
 }
 
 /// A short line with the kind's marks between `a` and `b`, over `fill`.
-fn sample(paint: &egui::Painter, a: Pos2, b: Pos2, kind: Relate, ink: ux::Colour, fill: ux::Colour) {
+pub(crate) fn sample(paint: &egui::Painter, a: Pos2, b: Pos2, kind: Relate, ink: ux::Colour, fill: ux::Colour) {
     let ([start, end], dashed) = kind.look();
     let stroke = Stroke::new(1.2, ink);
     let z = 0.7;

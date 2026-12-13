@@ -616,6 +616,7 @@ str		Note	Note
 str		Link note	Link note
 str		Grid	Grid
 str		Arrange diagram	Arrange diagram
+str		More tools	More tools
 str		Effective contents	Effective contents
 str		Show the whole package's effective contents, read only	Show the whole package's effective contents, read only
 str		Back to the authored diagram	Back to the authored diagram

@@ -617,6 +617,7 @@ str		Note	Note
 str		Link note	Lier une note
 str		Grid	Grille
 str		Arrange diagram	Organiser le diagramme
+str		More tools	Plus d’outils
 str		Effective contents	Contenu effectif
 str		Show the whole package's effective contents, read only	Afficher le contenu effectif de tout le paquetage, en lecture seule
 str		Back to the authored diagram	Revenir au diagramme créé

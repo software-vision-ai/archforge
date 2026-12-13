@@ -171,8 +171,15 @@ pub trait DiagramKind: Sync {
     fn types(&self) -> &'static [DiagramType] {
         &[]
     }
-    /// Its tools, in toolbar order.
+    /// Its tools, in toolbar order: every one its diagrams take, on their toolbar or in its More.
     fn tools(&self) -> &'static [KindTool];
+    /// Its tools on the toolbar of a diagram of the type `ty` (none: a kind without types), in
+    /// toolbar order; the toolbar's More opens the rows of the Model menu whose tools it leaves out
+    /// ([`more_rows`]). By default every tool, which leaves More out.
+    fn tools_for(&self, ty: Option<&DiagramType>) -> &'static [KindTool] {
+        let _ = ty;
+        self.tools()
+    }
     /// Its rows of the Model menu while one of its diagrams shows, by section, in the menu's order:
     /// one for each thing its tools make, as data ([`ModelRow`]): the shell makes each entry, which
     /// arms the tool as its toolbar button and popover do. The menu adds Note and Link note after
@@ -229,6 +236,13 @@ pub trait DiagramKind: Sync {
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {
         let _ = (cx, paint, p, key, b, ink, active);
         false
+    }
+    /// Draws the face of the Model menu's row `key` ([`ModelRow::key`]) from `at`, the middle of its
+    /// left edge, in the toolbar's More: what it makes, an icon or a line; gives how wide it drew,
+    /// which sets where the rows' words begin. None, and by default: no face.
+    fn row_face(&self, paint: &egui::Painter, p: &Palette, key: &str, at: Pos2, ink: crate::ux::Colour) -> Option<f32> {
+        let _ = (paint, p, key, at, ink);
+        None
     }
     /// A tool's hover text when it names what the tool makes now; none takes its `hint`.
     fn tool_hint(&self, cx: &CtxRef, key: &str) -> Option<String> {
@@ -526,6 +540,18 @@ pub fn diagram_type(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -
     types.iter().find(|t| t.key == key)
 }
 
+/// The rows of `kind`'s Model menu that arm a tool its toolbar for a diagram of the type `ty`
+/// leaves out ([`DiagramKind::tools_for`]), by section, empty sections dropped: what the toolbar's
+/// More opens, so every tool of the kind stays a pick away on every type. Empty: no More.
+pub fn more_rows(kind: &dyn DiagramKind, ty: Option<&DiagramType>) -> Vec<Vec<&'static ModelRow>> {
+    let shown = kind.tools_for(ty);
+    let left_out = |row: &&'static ModelRow| match row.tool {
+        canvas::Tool::Place(key) | canvas::Tool::Connect(key) => !shown.iter().any(|t| t.key == key),
+        _ => false,
+    };
+    kind.menu_rows().iter().map(|section| section.iter().filter(left_out).collect::<Vec<_>>()).filter(|rows| !rows.is_empty()).collect()
+}
+
 /// The icon of the diagram `d`: its kind's.
 pub fn diagram_icon(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -> &'static Icon {
     let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -537,6 +563,18 @@ pub fn diagram_icon(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -
 /// from a diagram of another kind still holds the keys until the toolbar closes it.
 pub fn popover_takes_keys(kinds: &[&'static dyn DiagramKind], canvas: &canvas::State) -> bool {
     canvas.popover.is_some_and(|key| kinds.iter().any(|k| k.popover_takes_keys(key)))
+}
+
+/// The type of the diagram `canvas` shows in the open project's `session`, among the types of its
+/// kind of `kinds` ([`diagram_type`]).
+pub fn active_type(
+    kinds: &[&'static dyn DiagramKind],
+    canvas: &canvas::State,
+    session: Option<&archforge_engine::Session<Store, ProjectView>>,
+) -> Option<&'static DiagramType> {
+    let session = session?;
+    let d = session.doc().by_uuid(canvas.active?)?;
+    diagram_type(kinds, session.doc(), d)
 }
 
 /// The kind of the diagram `canvas` shows in the open project's `session`, among `kinds`.

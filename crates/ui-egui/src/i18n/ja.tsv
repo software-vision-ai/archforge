@@ -617,6 +617,7 @@ str		Note	ノート
 str		Link note	ノートをリンク
 str		Grid	グリッド
 str		Arrange diagram	ダイアグラムを整列
+str		More tools	その他のツール
 str		Effective contents	実効コンテンツ
 str		Show the whole package's effective contents, read only	パッケージ全体の実効コンテンツを読み取り専用で表示
 str		Back to the authored diagram	作成した図に戻る

@@ -17,7 +17,7 @@
 
 use archforge_mof::{Obj, Store};
 
-pub(crate) use archforge_shell_api::kinds::{DiagramKind, MenuRow, ModelRow, Press, ToolUse, diagram_icon};
+pub(crate) use archforge_shell_api::kinds::{DiagramKind, DiagramType, MenuRow, ModelRow, Press, ToolUse, diagram_icon};
 
 use crate::Shell;
 
@@ -35,4 +35,9 @@ pub(crate) fn popover_takes_keys(shell: &Shell) -> bool {
 /// The kind of the diagram the canvas shows, among the shell's kinds.
 pub(crate) fn active_kind(shell: &Shell) -> Option<&'static dyn DiagramKind> {
     archforge_shell_api::kinds::active_kind(shell.kinds, &shell.canvas, shell.session.as_ref())
+}
+
+/// The type of the diagram the canvas shows, among its kind's types.
+pub(crate) fn active_type(shell: &Shell) -> Option<&'static DiagramType> {
+    archforge_shell_api::kinds::active_type(shell.kinds, &shell.canvas, shell.session.as_ref())
 }
