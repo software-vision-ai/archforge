@@ -530,7 +530,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     toast(shell, ui, p, r);
     if minimap_shown(shell, r) {
         minimap(shell, ui, p, r, bounds, &view);
-    } else if r.width() >= 16.0 + layout(crate::kinds::active_kind(shell)).width + 16.0 + 28.0 + MINIMAP_GAP.x {
+    } else if r.width() >= 16.0 + layout(shell).width + 16.0 + 28.0 + MINIMAP_GAP.x {
         // Its button, where the toolbar leaves room for it: live when the user folded the minimap,
         // not available when the canvas is too small for it.
         let b = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - 28.0, r.bottom() - MINIMAP_GAP.y - 26.0), vec2(28.0, 26.0));
@@ -1598,13 +1598,15 @@ const TOOLS: [(&str, &ux::Icon, &str); 4] = [
     ("link", &icons::TOOL_LINK_NOTE, "Link note"),
 ];
 
-/// Where the toolbar's parts sit, from its left, for the tools of the open diagram's kind: Select
-/// and Pan, a divider, the kind's tools (each with a chevron followed by it, a wide one twice as wide),
-/// Note and Link note, a divider, the view group (the status marks where the kind has them, and
-/// the grid), a divider and Arrange.
+/// Where the toolbar's parts sit, from its left, for the tools of the open diagram's kind and type:
+/// Select and Pan, a divider, the type's tools (each with a chevron followed by it, a wide one twice
+/// as wide) and More where the type leaves some of the kind's out, Note and Link note, a divider,
+/// the view group (the status marks where the kind has them, and the grid), a divider and Arrange.
 struct Layout {
-    /// Each kind tool's x, and the x after them, where Note goes.
-    kind_tools: Vec<f32>,
+    /// The type's tools, each with its x; More's x where it shows, with the rows it opens by
+    /// section; and the x after them, where Note goes.
+    kind_tools: Vec<(&'static archforge_shell_api::kinds::KindTool, f32)>,
+    more: Option<(f32, Vec<Vec<&'static crate::kinds::ModelRow>>)>,
     note: f32,
     /// The view group's x and its toggles, each with its hover text.
     group: f32,
@@ -1613,17 +1615,25 @@ struct Layout {
     width: f32,
 }
 
-/// The toolbar's layout for `kind`'s tools: where each sits and how wide the bar is.
-fn layout(kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Layout {
+/// The toolbar's layout for the tools of the open diagram's kind and type: where each sits and how
+/// wide the bar is.
+fn layout(shell: &Shell) -> Layout {
+    let kind = crate::kinds::active_kind(shell);
+    let ty = crate::kinds::active_type(shell);
     let mut x = 86.0;
     let mut kind_tools = Vec::new();
-    for t in kind.map(|k| k.tools()).unwrap_or(&[]) {
-        kind_tools.push(x);
+    for t in kind.map(|k| k.tools_for(ty)).unwrap_or(&[]) {
+        kind_tools.push((t, x));
         x += match (t.chevron.is_some(), t.wide) {
             (true, true) => 82.0,
             (true, false) => 50.0,
             (false, _) => 34.0,
         };
+    }
+    // More, as wide as a tool with its chevron.
+    let more = kind.map(|k| archforge_shell_api::kinds::more_rows(k, ty)).filter(|rows| !rows.is_empty()).map(|rows| (x, rows));
+    if more.is_some() {
+        x += 50.0;
     }
     let mut toggles = Vec::new();
     if let Some(hint) = kind.and_then(|k| k.status_marks()) {
@@ -1632,7 +1642,7 @@ fn layout(kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Layout {
     toggles.push(("grid", tr("Grid")));
     let group = x + 79.0;
     let arrange = group + 2.0 + 34.0 * toggles.len() as f32 + 6.0 + 8.0;
-    Layout { kind_tools, note: x, group, toggles, arrange, width: arrange + 32.0 + 7.0 }
+    Layout { kind_tools, more, note: x, group, toggles, arrange, width: arrange + 32.0 + 7.0 }
 }
 
 /// Whether the minimap is drawn open: when the user has it open and the canvas has room for it
@@ -1645,7 +1655,7 @@ fn minimap_shown(shell: &Shell, r: Rect) -> bool {
 /// Whether the canvas `r` has room for the minimap, open or folded: wide enough beside the toolbar
 /// and tall enough for its box above the margin.
 pub(crate) fn minimap_room(shell: &Shell, r: Rect) -> bool {
-    let wide = r.width() >= 16.0 + layout(crate::kinds::active_kind(shell)).width + 16.0 + MINIMAP.x + MINIMAP_GAP.x;
+    let wide = r.width() >= 16.0 + layout(shell).width + 16.0 + MINIMAP.x + MINIMAP_GAP.x;
     wide && r.height() >= MINIMAP.y + MINIMAP_GAP.y
 }
 
@@ -1670,9 +1680,26 @@ pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
 /// More shows the parts the canvas has no room for (AR-907).
 const MORE: &str = "toolbar.more";
 
+/// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
+/// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
+pub const MORE_TOOLS: &str = "toolbar.more-tools";
+
+/// The control id of the More tools button.
+const MORE_TOOLS_BUTTON: &str = "workspace.tools.more-tools";
+
+/// The control id of `row` in More tools.
+fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
+    format!("{MORE_TOOLS_BUTTON}.{}", row.key)
+}
+
+/// The start of the id More tools keeps its scroll by, among the menus'
+/// (`panels::State::menu_scroll`), followed by the type it opened on.
+const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
+
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
-/// tools, Note and Link note, the status marks and grid toggles, and Arrange diagram; those that
-/// change the model are off while a version or Effective contents show. On a canvas too narrow for
+/// tools for its type with More tools where the type leaves some out (AR-961), Note and Link note,
+/// the status marks and grid toggles, and Arrange diagram; those that change the model are off
+/// while a version or Effective contents show. On a canvas too narrow for
 /// all of them between its margins, the bar ends after the kind's tools in More, which opens the
 /// rest in a bar of their own above its end, as they sit on the whole bar; a pick there, a press
 /// elsewhere or Escape closes it (AR-907).
@@ -1686,16 +1713,21 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         shell.canvas.tool = Tool::Select;
         shell.canvas.popover = None;
     }
-    // A popover of another kind's chevron, from the diagram shown before, closes: hidden, it
-    // would still hold the keys its menu takes.
+    // A popover of a chevron the bar no longer shows, from the diagram shown before or its type
+    // before, closes: hidden, it would still hold the keys its menu takes.
+    let ty = crate::kinds::active_type(shell);
     if let Some(open) = shell.canvas.popover
         && open != MORE
-        && !kind.is_some_and(|k| k.tools().iter().any(|t| t.chevron.is_some_and(|(key, _)| key == open)))
+        && open != MORE_TOOLS
+        && !kind.is_some_and(|k| k.tools_for(ty).iter().any(|t| t.chevron.is_some_and(|(key, _)| key == open)))
     {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
     }
-    let at = layout(kind);
+    let at = layout(shell);
+    if shell.canvas.popover == Some(MORE_TOOLS) && at.more.is_none() {
+        shell.canvas.popover = None;
+    }
     let fits = 16.0 + at.width + 16.0 <= r.width();
     if fits && shell.canvas.popover == Some(MORE) {
         shell.canvas.popover = None;
@@ -1768,7 +1800,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
     // The kind's own tools; a wide one is twice as wide, so what it draws reads.
     let mut chevrons = Vec::new();
-    for (tool, x) in kind.map(|k| k.tools()).unwrap_or(&[]).iter().zip(at.kind_tools.iter().copied()) {
+    for (tool, x) in at.kind_tools.iter().copied() {
         let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(t.min, x) };
         let picked = match tool.use_ {
             crate::kinds::ToolUse::Place => Tool::Place(tool.key),
@@ -1801,6 +1833,41 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         if let Some(chevron) = tool.chevron {
             let at = t.left() + x + b.width() + 2.0;
             chevrons.push((chevron, picked, Rect::from_min_size(pos2(at, t.top() + 9.0), vec2(14.0, 32.0))));
+        }
+    }
+    // More tools, where the type leaves some of its kind's tools off the bar: a menu of them above
+    // it, as their tools' chevrons open theirs; in the accent while it is open or one is armed.
+    let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(48.0, 32.0)), rows));
+    if let Some((b, _)) = more_tools {
+        let open = shell.canvas.popover == Some(MORE_TOOLS);
+        let armed = matches!(shell.canvas.tool, Tool::Place(key) | Tool::Connect(key) if !at.kind_tools.iter().any(|(tool, _)| tool.key == key));
+        if armed {
+            paint.rect_filled(b, 8.0, p.accent_tint);
+        }
+        let ink = if open || armed {
+            p.accent
+        } else if read_only {
+            p.text_muted
+        } else {
+            p.text_secondary
+        };
+        // Three round dots, the mark for more, then the chevron of a menu.
+        for dx in [-6.0, 0.0, 6.0] {
+            paint.circle_filled(pos2(b.left() + 16.0 + dx, b.center().y), 1.75, ink);
+        }
+        ux::icon_in(&paint, Rect::from_min_size(pos2(b.left() + 34.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
+        let hint = tr("More tools");
+        let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
+        if resp.clicked() {
+            shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
+            // Opening, the button lets the focus go, so the next Enter reaches the menu and does
+            // not press the button again; opened from the keyboard, the menu gives its first row the
+            // focus once the key that opened it is let go.
+            if !open {
+                resp.surrender_focus();
+                let keys = ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+                ui.data_mut(|d| d.insert_temp(resp.id, keys));
+            }
         }
     }
     paint.rect_filled(divider(t.min, 75.0), 0.0, p.border);
@@ -1903,6 +1970,191 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     if let (Some(kind), Some((key, chevron))) = (kind, open_at) {
         shell.cx(|cx| kind.popover(cx, ui, p, r, chevron, key));
     }
+    if let (Some(kind), Some((b, rows))) = (kind, more_tools)
+        && shell.canvas.popover == Some(MORE_TOOLS)
+    {
+        more_tools_menu(shell, ui, p, r, b, kind, rows);
+    } else if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL)) {
+        // Closed, it opens again at its top.
+        shell.panels.menu_scroll = None;
+    }
+    // Escape from a row of More tools, whichever key handler closed the menu, hands the keyboard's
+    // focus back to its button; egui has let the row's focus go already, so the row is the one
+    // that had it the frame before.
+    if let Some((_, rows)) = more_tools
+        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ui.memory(|m| rows.iter().flatten().any(|row| m.had_focus_last_frame(archforge_shell_api::widgets::egui_id(&more_tools_row(row)))))
+    {
+        ui.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(MORE_TOOLS_BUTTON)));
+    }
+}
+
+/// The menu More tools opens above its button `anchor` on the canvas `r`: the rows of `kind`'s
+/// Model menu that arm the tools the diagram's type leaves off the bar, by section with a hairline
+/// between, each with what it makes as the kind draws it ([`DiagramKind::row_face`]) and its word.
+/// Rows that do not fit between the canvas's top and the button go on in a column beside, as many
+/// columns as fit across the canvas; past those the rows scroll with the wheel over the menu, so a
+/// small canvas never puts one out of reach. The arrow keys move the keyboard's focus along the
+/// rows, scrolling the one they reach into sight, and Enter presses the row that has it.
+/// A pick arms its tool with its choice, as the Model menu's row does, and closes the menu; a press
+/// elsewhere or Escape closes it, and the canvas takes nothing from that press.
+///
+/// [`DiagramKind::row_face`]: crate::kinds::DiagramKind::row_face
+fn more_tools_menu(
+    shell: &mut Shell,
+    ui: &egui::Ui,
+    p: &Palette,
+    r: Rect,
+    anchor: Rect,
+    kind: &'static dyn crate::kinds::DiagramKind,
+    rows: &[Vec<&'static crate::kinds::ModelRow>],
+) {
+    const ROW: f32 = 36.0;
+    const SEPARATOR: f32 = 13.0;
+    // Its scroll is kept under the type it opened on: another type's, the diagram retyped or
+    // another opened while it was open, belongs to a list no longer shown, so it closes.
+    let scroll = format!("{MORE_TOOLS_SCROLL}:{}", crate::kinds::active_type(shell).map_or("", |t| t.key));
+    if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL) && *of != scroll) {
+        shell.canvas.popover = None;
+        shell.panels.menu_scroll = None;
+        return;
+    }
+    let paint = ui.painter().clone();
+    let column = 248.0_f32.min(r.width() - 16.0).max(ROW);
+    let columns = ((r.width() - 16.0) / column).floor().max(1.0) as usize;
+    // Under the band of the path and Effective contents at the canvas's top, which it never covers.
+    let ceiling = r.top() + 52.0;
+    let room = (anchor.top() - 8.0 - ceiling - 40.0 - 12.0).max(ROW);
+    // Each row's column and top in the list under the eyebrow, and each hairline's; a row that would
+    // go past the room above the button starts the next column while one more fits across.
+    let (mut at_column, mut top, mut tallest) = (0_usize, 0.0_f32, 0.0_f32);
+    let (mut laid, mut hairlines) = (Vec::new(), Vec::new());
+    for section in rows {
+        for (j, row) in section.iter().enumerate() {
+            let rule = j == 0 && top > 0.0;
+            if top > 0.0 && top + if rule { SEPARATOR } else { 0.0 } + ROW > room && at_column + 1 < columns {
+                (at_column, top) = (at_column + 1, 0.0);
+            } else if rule {
+                hairlines.push((at_column, top + SEPARATOR / 2.0 - 1.0));
+                top += SEPARATOR;
+            }
+            laid.push((*row, at_column, top));
+            top += ROW;
+            tallest = tallest.max(top);
+        }
+    }
+    let shown = tallest.min(room);
+    let size = vec2(column * (at_column + 1) as f32, 40.0 + shown + 12.0);
+    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + 8.0, (r.right() - size.x - 8.0).max(r.left() + 8.0));
+    let y = (anchor.top() - 8.0 - size.y).max(ceiling);
+    let m = Rect::from_min_size(pos2(x, y), size);
+    let list = Rect::from_min_size(pos2(m.left(), m.top() + 40.0), vec2(size.x, shown));
+    // The keys walk the rows by egui's keyboard focus, the one thing they keep: an arrow gives it
+    // to the next or the previous row, down each column in turn, and Enter presses the row that has
+    // it, as it presses any control. A row out of sight is no control, so it holds no focus and Enter
+    // picks nothing hidden; focus moved elsewhere leaves no row behind.
+    let row_id = more_tools_row;
+    let focused = ui.memory(|m| m.focused());
+    let at_focus = focused.and_then(|f| laid.iter().position(|(row, _, _)| archforge_shell_api::widgets::egui_id(&row_id(row)) == f));
+    // The arrows are the menu's while the focus is on a row, on its button or nowhere; focus Tab
+    // took to another control keeps them.
+    let button = archforge_shell_api::widgets::egui_id(MORE_TOOLS_BUTTON);
+    let owns = focused.is_none_or(|f| f == button) || at_focus.is_some();
+    let (down, up) = if owns {
+        ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)))
+    } else {
+        (false, false)
+    };
+    let last = laid.len().saturating_sub(1);
+    // Opened from the keyboard, its first row takes the focus, a frame after the key that opened
+    // it, which would press that row too.
+    let first = ui.input(|i| !i.key_pressed(egui::Key::Enter) && !i.key_pressed(egui::Key::Space))
+        && ui.data_mut(|d| d.remove_temp::<bool>(button)).unwrap_or(false);
+    let reach = match (down, up) {
+        (true, _) => Some(at_focus.map_or(0, |f| (f + 1).min(last))),
+        (_, true) => Some(at_focus.map_or(0, |f| f.saturating_sub(1))),
+        _ if first => Some(0),
+        _ => None,
+    };
+    // The menu walks its rows itself: egui moves the focus by the arrows no further.
+    if reach.is_some() {
+        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
+    // Taller than its room, the list scrolls with the wheel over the menu, and keeps the row with
+    // the focus wholly in sight, however it came there: the arrows, Tab, a smaller window. The
+    // wheel is the pointer's way through the list, so it lets that row's focus go.
+    let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o);
+    let wheel = if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
+    let mut kept = reach.or(at_focus);
+    let most = (tallest - shown).max(0.0);
+    let wheeled = (offset - wheel).clamp(0.0, most);
+    // Every bit of a wheel scrolls, however slow the gesture; one that moves nothing, the list all
+    // in sight or at its end, keeps the row's focus.
+    let moved = (wheeled - offset.clamp(0.0, most)).abs() > f32::EPSILON;
+    offset = wheeled;
+    if moved && let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
+        ui.memory_mut(|m| m.surrender_focus(archforge_shell_api::widgets::egui_id(&row_id(row))));
+        kept = None;
+    }
+    if let Some((_, _, top)) = kept.and_then(|f| laid.get(f)) {
+        if *top < offset {
+            offset = *top;
+        } else if top + ROW > offset + shown {
+            offset = top + ROW - shown;
+        }
+    }
+    let offset = offset.clamp(0.0, (tallest - shown).max(0.0));
+    shell.panels.menu_scroll = Some((scroll, offset));
+    ux::shadow(&paint, m, 10.0, p.shadow);
+    paint.rect_filled(m, 10.0, p.surface);
+    paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("More tools").to_uppercase(), types::EYEBROW, p.text_secondary, Some(size.x - 32.0));
+    let paint = paint.with_clip_rect(list);
+    for (c, y) in hairlines {
+        let (left, y) = (list.left() + column * c as f32, list.top() + y - offset);
+        paint.line_segment([pos2(left + 16.0, y), pos2(left + column - 16.0, y)], Stroke::new(1.0, p.border));
+    }
+    // Each row in sight, its place and its face, then its word in a column after the widest face.
+    let placed: Vec<_> = laid
+        .into_iter()
+        .enumerate()
+        .map(|(i, (row, c, top))| {
+            let at = Rect::from_min_size(pos2(list.left() + column * c as f32 + 8.0, list.top() + top - offset), vec2(column - 16.0, ROW - 2.0));
+            (i, row, at)
+        })
+        .filter(|(_, _, at)| list.intersects(*at))
+        .collect();
+    let mut face = 0.0_f32;
+    let mut picked = None;
+    for (i, row, at) in &placed {
+        let word = (row.word)();
+        let resp = control(shell, ui, &row_id(row), "menu-item", at.intersect(list), true).accessible_name(word.as_str());
+        if reach == Some(*i) {
+            resp.request_focus();
+        }
+        if resp.hovered() || resp.has_focus() || reach == Some(*i) {
+            paint.rect_filled(*at, 6.0, p.page);
+        }
+        face = face.max(kind.row_face(&paint, p, row.key, at.left_center() + vec2(10.0, 0.0), p.text_secondary).unwrap_or(0.0));
+        if resp.clicked() {
+            picked = Some(*row);
+        }
+    }
+    let words = 10.0 + face + if face > 0.0 { 14.0 } else { 0.0 };
+    for (_, row, at) in &placed {
+        ux::text_mid(&paint, at.left() + words, at.center().y, &(row.word)(), types::UI, p.text, Some(at.width() - words - 16.0));
+    }
+    if let Some(row) = picked {
+        shell.panels.menu_scroll = None;
+        crate::model_menu::pick(shell, Some(kind.kind()), row);
+        return;
+    }
+    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos) || anchor.contains(pos)));
+    if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        shell.canvas.popover = None;
+        shell.panels.menu_scroll = None;
+    }
+    shell.canvas.dismissing |= outside;
 }
 
 /// The height a command grows a node to, [`archforge_diagram::figure::Card::height`], is the one the
@@ -1937,5 +2189,5 @@ fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
 /// say their own words, which the scan reads from each kind (`kinds::DiagramKind::tools`).
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    TOOLS.iter().map(|(_, _, hint)| *hint).chain(["Grid", "Arrange diagram"])
+    TOOLS.iter().map(|(_, _, hint)| *hint).chain(["Grid", "Arrange diagram", "More tools"])
 }

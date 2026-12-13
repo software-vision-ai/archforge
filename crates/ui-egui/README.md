@@ -45,11 +45,12 @@ centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's
 table cards and crow's foot lines; its geometry that names no shell, the view's mapping and where lines, marks, handles and end texts sit, is `archforge-shell-api`'s `canvas`), notes, links and labels, pan and zoom, the minimap with the zoom control, the canvas
-toolbar, whose tools after Select and Pan are the open diagram kind's (`kinds::DiagramKind`, the
+toolbar, whose tools after Select and Pan are the open diagram kind's for its type, with More tools
+opening the Model menu's rows of the tools the type leaves off the bar (AR-961) (`kinds::DiagramKind`, the
 interface in `archforge-shell-api`'s `kinds` with the data types it hands across, what one frame's
 drawing reads (`canvas::Drawing`) and what a press asks for (`editing::Action`), re-exported under
 their old paths, while the shell keeps the kinds of the screens parts it is given (`Shell::new`) and
-asks them through thin forwarders over the whole shell (`kinds::kind_of`, `kinds::active_kind`,
+asks them through thin forwarders over the whole shell (`kinds::kind_of`, `kinds::active_kind`, `kinds::active_type`,
 `kinds::popover_takes_keys`): its tools, each placing or connecting, and the hooks the gestures run: place, connect, a line dropped
 on empty canvas, rename in place and where the name typed goes on a card it draws, open at a card's row, its adorner, the rows its element menu adds
 with what each does, the live line, a

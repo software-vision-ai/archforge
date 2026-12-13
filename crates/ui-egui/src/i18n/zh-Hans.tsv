@@ -617,6 +617,7 @@ str		Note	备注
 str		Link note	链接备注
 str		Grid	网格
 str		Arrange diagram	整理图
+str		More tools	更多工具
 str		Effective contents	有效内容
 str		Show the whole package's effective contents, read only	以只读方式显示整个包的有效内容
 str		Back to the authored diagram	返回所创作的图

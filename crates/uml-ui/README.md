@@ -11,7 +11,9 @@ the stored merges that make a model invalid as stored for the shell's banner, ea
 Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
 overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
-AR-957). Each screen reaches the shell through the
+AR-957, and its toolbar: a class diagram's every tool, a package diagram's Package and
+Relationship, an object diagram's classifier tool, the rest in the toolbar's More with the face
+of each row, AR-961). Each screen reaches the shell through the
 narrow context (`archforge_shell_api::cx`), never the whole shell, and draws through the design,
 `ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
 Every text it says goes through the catalogues; the rows only UML's screens name are its own, in

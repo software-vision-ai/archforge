@@ -90,25 +90,33 @@ fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<String> {
 /// The UML structure diagram in the shell.
 pub struct UmlKind;
 
-const TOOLS: &[KindTool] = &[
-    KindTool {
-        key: crate::uml_classifier::TOOL,
-        icon: &icons::TOOL_CLASS,
-        hint: "Class",
-        use_: ToolUse::Place,
-        chevron: Some((crate::uml_classifier::KINDS, "Classifier kinds")),
-        wide: false,
-    },
-    KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, wide: false },
-    KindTool {
-        key: "relationship",
-        icon: &icons::TOOL_RELATIONSHIP,
-        hint: "Relationship",
-        use_: ToolUse::Connect,
-        chevron: Some(("relationship-kinds", "Relationship kinds")),
-        wide: true,
-    },
-];
+/// The classifier tool: a class, or the kind its chevron's menu chose.
+const CLASSIFIER_TOOL: KindTool = KindTool {
+    key: crate::uml_classifier::TOOL,
+    icon: &icons::TOOL_CLASS,
+    hint: "Class",
+    use_: ToolUse::Place,
+    chevron: Some((crate::uml_classifier::KINDS, "Classifier kinds")),
+    wide: false,
+};
+const PACKAGE_TOOL: KindTool = KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, wide: false };
+const RELATIONSHIP_TOOL: KindTool = KindTool {
+    key: "relationship",
+    icon: &icons::TOOL_RELATIONSHIP,
+    hint: "Relationship",
+    use_: ToolUse::Connect,
+    chevron: Some(("relationship-kinds", "Relationship kinds")),
+    wide: true,
+};
+
+/// Every tool of a UML structure diagram, a class diagram's toolbar.
+const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL];
+/// A package diagram's toolbar: packages and the relationships between them; its More opens the
+/// classifier tool's kinds.
+const PACKAGE_TOOLS: &[KindTool] = &[PACKAGE_TOOL, RELATIONSHIP_TOOL];
+/// An object diagram's toolbar until objects come: the classifier tool; its More opens Package and
+/// the Relationship tool's kinds.
+const OBJECT_TOOLS: &[KindTool] = &[CLASSIFIER_TOOL];
 
 /// A row of the Model menu that arms the classifier tool with `$kind`, as the tool's own menu does.
 macro_rules! classifier_row {
@@ -183,6 +191,34 @@ impl DiagramKind for UmlKind {
 
     fn tools(&self) -> &'static [KindTool] {
         TOOLS
+    }
+
+    /// A class diagram's toolbar has every tool; a package diagram's Package and Relationship, an
+    /// object diagram's the classifier tool, each with More for the rest (AR-961).
+    fn tools_for(&self, ty: Option<&archforge_shell_api::kinds::DiagramType>) -> &'static [KindTool] {
+        match ty.map(|t| t.key) {
+            Some(archforge_uml::PACKAGE_DIAGRAM_TYPE) => PACKAGE_TOOLS,
+            Some(archforge_uml::OBJECT_DIAGRAM_TYPE) => OBJECT_TOOLS,
+            _ => TOOLS,
+        }
+    }
+
+    /// The face of a Model menu row in the toolbar's More: the kind of classifier it places, a
+    /// package, or the kind of relationship it draws, as their tools' menus show them.
+    fn row_face(&self, paint: &egui::Painter, p: &Palette, key: &str, at: egui::Pos2, ink: crate::ux::Colour) -> Option<f32> {
+        let icon = |icon: &crate::ux::Icon| {
+            crate::ux::icon_mid(paint, at + egui::vec2(8.0, 0.0), icon, ink);
+            16.0
+        };
+        if key == "model.package" {
+            return Some(icon(&icons::PACKAGE));
+        }
+        if let Some(kind) = Classifier::ALL.into_iter().find(|k| key.strip_prefix("model.") == Some(k.key())) {
+            return Some(icon(kind.icon()));
+        }
+        let kind = Relate::ALL.into_iter().find(|k| key.strip_prefix("model.relate.") == Some(k.key()))?;
+        crate::uml_relate::sample(paint, at, at + egui::vec2(44.0, 0.0), kind, ink, p.surface);
+        Some(44.0)
     }
 
     /// The classifier tool's kinds and Package, then the Relationship tool's kinds in its sections.

@@ -617,6 +617,7 @@ str		Note	Notiz
 str		Link note	Notiz verbinden
 str		Grid	Raster
 str		Arrange diagram	Diagramm anordnen
+str		More tools	Weitere Werkzeuge
 str		Effective contents	Effektiver Inhalt
 str		Show the whole package's effective contents, read only	Den effektiven Inhalt des ganzen Pakets anzeigen, schreibgeschützt
 str		Back to the authored diagram	Zurück zum erstellten Diagramm

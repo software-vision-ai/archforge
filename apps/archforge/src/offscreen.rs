@@ -217,6 +217,22 @@ screens! {
     /// The same with Sales details added beside Sales, Sales's default, and Delete pressed on
     /// Sales: the default-deletion dialog, its replacement not chosen yet (AR-646).
     "workspace-diagram-delete-default" => WorkspaceDiagramDeleteDefault,
+    /// Each type's toolbar (AR-961), with the Diagrams explorer and Properties saying the type of
+    /// the diagram open: the class diagram Orders with its classes and their association, every
+    /// tool on its toolbar.
+    "workspace-toolbar-class" => WorkspaceToolbarClass,
+    /// The package diagram Sales with its packages, an import and a dependency between them:
+    /// Package and Relationship on its toolbar, then More tools.
+    "workspace-toolbar-package" => WorkspaceToolbarPackage,
+    /// The same with More tools open: the classifier tool's kinds, which the package diagram's
+    /// toolbar leaves out.
+    "workspace-toolbar-package-more" => WorkspaceToolbarPackageMore,
+    /// The object diagram Orders at checkout, empty until objects come: the classifier tool on its
+    /// toolbar, then More tools.
+    "workspace-toolbar-object" => WorkspaceToolbarObject,
+    /// The same with More tools open: Package and the Relationship tool's kinds, which the object
+    /// diagram's toolbar leaves out.
+    "workspace-toolbar-object-more" => WorkspaceToolbarObjectMore,
     /// The sample class model with Chat ready (B2): the intro, the context chips, the composer
     /// with Claude's badge, Allow changes off.
     "workspace-chat" => WorkspaceChat,
@@ -1209,6 +1225,19 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_diagrams(&mut shell)?;
         if screen == Screen::WorkspaceDiagramDeleteDefault {
             sample_default_delete(&mut shell)?;
+        }
+    }
+    let toolbar = match screen {
+        Screen::WorkspaceToolbarClass => Some(archforge_uml::CLASS_DIAGRAM_TYPE),
+        Screen::WorkspaceToolbarPackage | Screen::WorkspaceToolbarPackageMore => Some(archforge_uml::PACKAGE_DIAGRAM_TYPE),
+        Screen::WorkspaceToolbarObject | Screen::WorkspaceToolbarObjectMore => Some(archforge_uml::OBJECT_DIAGRAM_TYPE),
+        _ => None,
+    };
+    if let Some(ty) = toolbar {
+        testing::adopt_project(&mut shell);
+        sample_type_toolbars(&mut shell, ty)?;
+        if matches!(screen, Screen::WorkspaceToolbarPackageMore | Screen::WorkspaceToolbarObjectMore) {
+            shell.canvas.popover = Some(archforge_ui_egui::canvas::MORE_TOOLS);
         }
     }
     if screen == Screen::WorkspaceClassSizing {
@@ -2969,6 +2998,76 @@ fn sample_diagrams(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
+/// A diagram of each type of a UML structure diagram (AR-961): the package diagram Sales showing
+/// its packages Orders, Billing and Shipping, Orders importing Billing and Shipping depending on
+/// Orders; the class diagram Orders showing Customer, Order and OrderLine, Order with its
+/// attributes, joined by associations; and the object diagram Orders at checkout, empty. Opens the
+/// one of type `ty`, nothing selected, with the Diagrams explorer and Properties, which show its
+/// type.
+fn sample_type_toolbars(shell: &mut Shell, ty: &str) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let sales = run(session, "uml.package.add", json!({ "name": "Sales" }))?;
+    let package_diagram =
+        run(session, "diagram.add", json!({ "kind": kind, "element": sales, "name": "Sales", "type": archforge_uml::PACKAGE_DIAGRAM_TYPE }))?;
+    let mut packages = Vec::new();
+    for (name, x, y) in [("Orders", 120, 120), ("Billing", 560, 120), ("Shipping", 120, 420)] {
+        let package = run(session, "uml.package.add", json!({ "name": name, "parent": sales }))?;
+        let node = run(session, "diagram.place", json!({ "diagram": package_diagram, "element": package, "x": x, "y": y }))?;
+        packages.push((package, node));
+    }
+    let [(orders, orders_node), (billing, billing_node), (shipping, shipping_node)] = &packages[..] else {
+        return Err("the sample needs three packages".to_string());
+    };
+    let at = session.token();
+    let revision = json!({ "history": at.history, "revision": at.revision });
+    let import = json!({ "importing_package": orders, "imported_package": billing, "visibility": "public", "expected_revision": revision });
+    let import = run(session, "uml.package-import.add", import)?;
+    run(session, "diagram.connect", json!({ "diagram": package_diagram, "element": import, "source": orders_node, "target": billing_node }))?;
+    let uses = json!({ "client": shipping, "supplier": orders, "diagram": package_diagram, "source": shipping_node, "target": orders_node });
+    run(session, "uml.dependency.add", uses)?;
+    let class_diagram =
+        run(session, "diagram.add", json!({ "kind": kind, "element": orders, "name": "Orders", "type": archforge_uml::CLASS_DIAGRAM_TYPE }))?;
+    let mut classes = Vec::new();
+    let members: [(&str, &[&str], i32); 3] =
+        [("Customer", &["name", "email"], 80), ("Order", &["number", "placedAt", "total"], 360), ("OrderLine", &["quantity"], 640)];
+    for (name, attributes, x) in members {
+        let class = run(session, "uml.class.add", json!({ "package": orders, "name": name }))?;
+        for a in attributes {
+            run(session, "uml.attribute.add", json!({ "class": class, "name": a }))?;
+        }
+        let node = run(session, "diagram.place", json!({ "diagram": class_diagram, "element": class, "x": x, "y": 160 }))?;
+        classes.push((class, node));
+    }
+    for (pair, name) in classes.windows(2).zip(["places", "holds"]) {
+        let [(from, source), (to, target)] = pair else { continue };
+        let association = run(session, "uml.association.add", json!({ "from": from, "to": to, "name": name }))?;
+        run(session, "diagram.connect", json!({ "diagram": class_diagram, "element": association, "source": source, "target": target }))?;
+    }
+    let object_diagram = run(
+        session,
+        "diagram.add",
+        json!({ "kind": kind, "element": orders, "name": "Orders at checkout", "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
+    )?;
+    let open = match ty {
+        archforge_uml::PACKAGE_DIAGRAM_TYPE => package_diagram,
+        archforge_uml::OBJECT_DIAGRAM_TYPE => object_diagram,
+        _ => class_diagram,
+    };
+    session.execute("view.select", &json!({ "ids": [] })).map_err(|e| format!("view.select: {e:?}"))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let d = archforge_mof::Uuid::parse(&open).ok_or_else(|| "the diagram's id does not parse".to_string())?;
+    archforge_ui_egui::canvas::open(shell, d);
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    Ok(())
+}
+
 /// Over the Diagrams explorer's sample, a second diagram of Sales, Sales details, and the
 /// default-deletion dialog opened on Sales, Sales's default, as Delete on its row opens it.
 fn sample_default_delete(shell: &mut Shell) -> Result<(), String> {
@@ -4213,6 +4312,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every screen whose canvas shows a UML structure diagram at 1440 × 900, whatever its type and
+    /// the panels beside it, keeps the minimap and its zoom open beside the toolbar, unless the
+    /// screen folded the minimap or shows Effective contents, which show neither (AR-961).
+    #[test]
+    fn every_uml_screen_keeps_the_minimap_and_zoom_open_at_1440_by_900() {
+        let mut checked = 0;
+        let mut closed = Vec::new();
+        for (name, screen) in SCREENS.iter().copied() {
+            let h = drawn(1440.0, 900.0, 1.0, ThemeKind::Light, screen).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let shell = h.state();
+            let kinds = testing::kinds(shell);
+            let shows_uml = shell
+                .session
+                .as_ref()
+                .zip(shell.canvas.active)
+                .and_then(|(s, d)| archforge_shell_api::kinds::kind_of(kinds, s.doc(), s.doc().by_uuid(d)?))
+                .is_some_and(|k| k.kind() == archforge_uml::STRUCTURE_DIAGRAM);
+            let drawn = |id: &str| shell.widgets().iter().any(|w| w.id == id);
+            if !shows_uml || !drawn("workspace.canvas") || !shell.canvas.minimap_open || shell.canvas.inspecting_effective() {
+                continue;
+            }
+            checked += 1;
+            closed.extend(
+                ["workspace.minimap.fit", "workspace.zoom.in", "workspace.zoom.out"]
+                    .into_iter()
+                    .filter(|id| !drawn(id))
+                    .map(|id| format!("{name}: {id}")),
+            );
+        }
+        assert!(checked > 0, "a screen shows a UML structure diagram");
+        assert!(closed.is_empty(), "screens without the minimap or its zoom: {closed:#?}");
     }
 
     /// An automation id with each segment that is an element's id or a number written `*`, the

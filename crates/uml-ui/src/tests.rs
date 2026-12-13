@@ -4970,3 +4970,35 @@ fn a_structure_diagrams_types_are_umls_own() {
     }
     set_language("en");
 }
+
+/// Each type's toolbar with its More leaves no tool of a UML structure diagram out of reach: a
+/// class diagram's holds every tool and needs no More, a package diagram's leaves the classifier
+/// tool's kinds to More, an object diagram's Package and the Relationship tool's kinds; and every
+/// row More may show draws what it makes beside its word (AR-961).
+#[test]
+fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
+    use archforge_shell_api::kinds::{DiagramKind as _, more_rows};
+    let kind = crate::uml_ui::UmlKind;
+    let keys = |rows: Vec<Vec<&'static archforge_shell_api::kinds::ModelRow>>| rows.into_iter().flatten().map(|r| r.key).collect::<Vec<_>>();
+    let ty = |key: &str| kind.types().iter().find(|t| t.key == key);
+    let tools = |key: &str| kind.tools_for(ty(key)).iter().map(|t| t.key).collect::<Vec<_>>();
+    assert_eq!(tools(archforge_uml::CLASS_DIAGRAM_TYPE), ["classifier", "package", "relationship"]);
+    assert!(more_rows(&kind, ty(archforge_uml::CLASS_DIAGRAM_TYPE)).is_empty(), "a class diagram needs no More");
+    assert_eq!(tools(archforge_uml::PACKAGE_DIAGRAM_TYPE), ["package", "relationship"]);
+    assert_eq!(
+        keys(more_rows(&kind, ty(archforge_uml::PACKAGE_DIAGRAM_TYPE))),
+        ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type"]
+    );
+    assert_eq!(tools(archforge_uml::OBJECT_DIAGRAM_TYPE), ["classifier"]);
+    let every: Vec<&str> = kind.menu_rows().iter().flat_map(|s| s.iter()).map(|r| r.key).collect();
+    let object = keys(more_rows(&kind, ty(archforge_uml::OBJECT_DIAGRAM_TYPE)));
+    assert_eq!(object, every.iter().copied().filter(|k| k.starts_with("model.package") || k.starts_with("model.relate.")).collect::<Vec<_>>());
+    let ctx = egui::Context::default();
+    ctx.begin_pass(egui::RawInput::default());
+    let paint = egui::Painter::new(ctx.clone(), egui::LayerId::background(), egui::Rect::EVERYTHING);
+    let p = crate::ux::LIGHT;
+    for key in every {
+        assert!(kind.row_face(&paint, &p, key, egui::Pos2::ZERO, p.text).is_some(), "{key} has a face in More");
+    }
+    ctx.end_pass().textures_delta.clear();
+}

@@ -17,6 +17,11 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
 - SD-7: the type in the window (AR-957): New diagram asks a UML structure diagram's type after its
   kind (an ER diagram skips it), the Diagrams explorer says each diagram's type on its row, and
   Properties shows a diagram's type and changes it in one undo step.
+- SD-8: one toolbar per type (AR-961): a class diagram's toolbar holds every tool, a package
+  diagram's Package and Relationship, an object diagram's the classifier tool; on a package or
+  object diagram More tools (three dots and a chevron) opens every tool the bar leaves out, by
+  kind. A tool picked there places as from its own button, in one undo step. Agents are not
+  affected: `diagram.place` places any structure element on any type.
 
 ## How to get to it (user POV)
 
@@ -24,7 +29,9 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   strip's **+** → New diagram → UML structure diagram → Class, Package or Object diagram.
 - A diagram's type: its row in the Diagrams explorer (muted, at the right), and Properties → Type
   with the diagram open and nothing selected.
-- The canvas tools at the bottom (classifier tool, relationship tool) on an open diagram.
+- The canvas tools at the bottom (classifier tool, relationship tool) on an open diagram; which of
+  them show depends on the diagram's type, and More tools (`workspace.tools.more-tools`) opens the
+  rest.
 - Models explorer → **+** for a package.
 - Agents: the `uml_*` and `diagram_*` MCP tools, which run the same commands.
 
@@ -96,6 +103,24 @@ folder so the steps are part of the proof.
     `$V app engine.undo '{}'` once: `diagram.get` gives the type before, and the undo label is the
     step before it.
   - Kept: save, close and reopen; the explorer's rows say the same types.
+- Toolbars by type (SD-8), with a package `P` holding a package diagram `D` (made through
+  `diagram.add` with `"type":"package"`) opened by a double click in the Diagrams explorer:
+  - The bar: `$V app ui.inspect '{}'` lists `workspace.tools.package`, `.relationship` and
+    `.more-tools`, and no `workspace.tools.classifier`; on a class diagram it lists
+    `.classifier`, `.package` and `.relationship` and no `.more-tools`; on an object diagram
+    `.classifier` and `.more-tools`. `$V shot toolbar-package` shows the short bar.
+  - More: click `workspace.tools.more-tools`; `ui.inspect` lists the menu's rows as
+    `workspace.tools.more-tools.model.class` to `.model.primitive-type` (on an object diagram
+    `.model.package` and `.model.relate.*`). `$V shot more-open` shows them with their icons.
+  - Place from More: click `workspace.tools.more-tools.model.class`, then the empty canvas;
+    `document.inspect` gives `"undo": "Add class"` and `diagram.get` one more node.
+    `$V app engine.undo '{}'` once: the class and its node are gone (`uml.class.list` on `P`).
+    Redo it, then save, close and reopen: `diagram.get` and `uml.class.list` still have it.
+  - Compared: save before and after placing; Versions → the newer version lists the class as
+    added.
+  - Agents: `$V exec diagram.place '{"diagram":"<D>","element":"<a class id>","x":300,"y":300}'`
+    places a class on the package diagram, and on an object diagram likewise: the type limits the
+    toolbar, never what a diagram may hold.
 
 ## Gotchas
 
@@ -115,3 +140,6 @@ folder so the steps are part of the proof.
   are `workspace.new-diagram.diagram-type.<type>`.
 - Properties shows the open diagram only while nothing is selected: press Escape on the canvas
   first.
+- The canvas's other More (`workspace.tools.more`, three dots with no chevron) is the narrow
+  window's overflow of Note, Link note and the view group; More tools is
+  `workspace.tools.more-tools`, and it never folds into the overflow.

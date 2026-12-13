@@ -39,6 +39,7 @@ mod profiles;
 mod properties;
 mod properties_keys;
 mod read_only;
+mod toolbars;
 mod version_chip;
 mod version_details;
 mod words;

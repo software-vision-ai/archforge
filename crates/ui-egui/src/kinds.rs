@@ -17,7 +17,7 @@
 
 use archforge_mof::{Obj, Store};
 
-pub(crate) use archforge_shell_api::kinds::{DiagramKind, MenuRow, ModelRow, Press, ToolUse, diagram_icon};
+pub(crate) use archforge_shell_api::kinds::{DiagramKind, DiagramType, MenuRow, ModelRow, Press, ToolUse, diagram_icon};
 
 use crate::Shell;
 
@@ -26,13 +26,18 @@ pub(crate) fn kind_of(shell: &Shell, store: &Store, d: Obj) -> Option<&'static d
     archforge_shell_api::kinds::kind_of(shell.kinds, store, d)
 }
 
-/// Whether the canvas's open popover is a menu the keys walk, as the shell's kinds answer
-/// (`archforge_shell_api::kinds::popover_takes_keys`).
+/// Whether the canvas's open popover is a menu the keys walk: the toolbar's More tools, or one the
+/// shell's kinds answer for (`archforge_shell_api::kinds::popover_takes_keys`).
 pub(crate) fn popover_takes_keys(shell: &Shell) -> bool {
-    archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
+    shell.canvas.popover == Some(crate::canvas::MORE_TOOLS) || archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
 }
 
 /// The kind of the diagram the canvas shows, among the shell's kinds.
 pub(crate) fn active_kind(shell: &Shell) -> Option<&'static dyn DiagramKind> {
     archforge_shell_api::kinds::active_kind(shell.kinds, &shell.canvas, shell.session.as_ref())
+}
+
+/// The type of the diagram the canvas shows, among its kind's types.
+pub(crate) fn active_type(shell: &Shell) -> Option<&'static DiagramType> {
+    archforge_shell_api::kinds::active_type(shell.kinds, &shell.canvas, shell.session.as_ref())
 }
