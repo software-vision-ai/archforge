@@ -8,7 +8,7 @@ use super::*;
 use crate::version_details::compare::results::{Failure, Held, Key, Origin, failure};
 use crate::versions::Compared;
 use archforge_notations::differences::{
-    Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named,
+    Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named, Retyped,
 };
 
 const VIEW: &str = "workspace.version-details.view";
@@ -1165,6 +1165,27 @@ fn a_conversion_is_said_on_its_row_as_both_kinds() {
         assert_eq!(said("en", " became "), english);
         assert_eq!(said("de", " wurde zu ").len(), 2, "in German");
         said("en", " became ");
+    });
+}
+
+/// A diagram whose type changed is said on its row by both types' keys, never as a tag's change
+/// (AR-956). In German too.
+#[test]
+fn a_type_change_is_said_on_its_diagrams_row() {
+    in_both(|h, host| {
+        before_and_after(h, host);
+        let (row, key) = (h.state().versions.changes[0].clone(), h.state().versions.compared.clone().unwrap());
+        let retyped = Some(Retyped { from: "class", to: "package" });
+        let row = Difference { area: Area::Diagram, kind: ChangeKind::Changed, name: Some("Shop packages".into()), retyped, ..row };
+        crate::versions::settle_changes(h.state_mut(), key, Ok(vec![row]));
+        let mut said = |language: &str, words: &str| {
+            h.state_mut().state.language = language.into();
+            h.run_steps(2);
+            h.query_all_by_label_contains(words).filter_map(|n| n.accesskit_node().label()).collect::<Vec<_>>()
+        };
+        assert_eq!(said("en", "Shop packages"), ["Shop packages: type class → package, Commerce platform, Changed"]);
+        assert_eq!(said("de", "Shop packages: Typ class → package").len(), 1, "in German");
+        said("en", "Shop packages");
     });
 }
 

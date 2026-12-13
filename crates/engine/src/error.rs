@@ -766,6 +766,8 @@ pub struct NotOneOf {
 pub enum WordPlace {
     /// A diagram's kind, which the notations know.
     DiagramKind,
+    /// A diagram's type within its kind, which the kind's notation names (AR-956).
+    DiagramType,
     /// A text slot a label shows, which the line's element has.
     TextSlot,
     /// The sort direction of an ER index column.

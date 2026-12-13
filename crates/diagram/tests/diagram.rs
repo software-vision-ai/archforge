@@ -203,7 +203,7 @@ fn round_trip(s: &mut S, cmd: &str, p: &Json) {
 #[test]
 fn the_registry_and_the_metamodel_are_what_the_spec_says() {
     let reg = registry();
-    assert!(reg.ids().filter(|i| i.starts_with("diagram.")).count() == 20 && reg.ids().any(|i| i == "view.open-diagram"));
+    assert!(reg.ids().filter(|i| i.starts_with("diagram.")).count() == 21 && reg.ids().any(|i| i == "view.open-diagram"));
     let m = metamodel().unwrap();
     assert_eq!(m.classes.len(), 9, "with View, the abstract end of an edge, and a package's default-diagram binding");
     assert_eq!(m.data_types.len(), 7, "the five primitives, LabelPlace and Routing");

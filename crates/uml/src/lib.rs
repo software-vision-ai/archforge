@@ -92,6 +92,18 @@ pub fn universe() -> Result<Arc<Universe>, MetaError> {
 /// holding a diagram of the earlier `uml.class` kind is refused, never read as this one (AR-551).
 pub const STRUCTURE_DIAGRAM: &str = "uml.structure";
 
+/// The key of a class diagram, the type a UML structure diagram has unless it has another
+/// (AR-956).
+pub const CLASS_DIAGRAM_TYPE: &str = "class";
+/// The key of a package diagram, a UML structure diagram of packages (UML Annex A).
+pub const PACKAGE_DIAGRAM_TYPE: &str = "package";
+/// The key of an object diagram, a UML structure diagram of instances (UML Annex A).
+pub const OBJECT_DIAGRAM_TYPE: &str = "object";
+/// The types of a UML structure diagram (UML Annex A, B.3.2), the default first, as their keys:
+/// one kind with three types, each kept in a core tag ([`archforge_diagram::types`]), so a
+/// release without types still opens the project.
+pub const STRUCTURE_TYPES: [&str; 3] = [CLASS_DIAGRAM_TYPE, PACKAGE_DIAGRAM_TYPE, OBJECT_DIAGRAM_TYPE];
+
 /// The kinds of classifier a UML structure diagram places, each a card with its members: a class, an
 /// interface, an enumeration, whose members are its literals, a data type, a value without
 /// identity with attributes and operations as a class has, a primitive type, a value with no
@@ -160,6 +172,12 @@ impl Notation for UmlNotation {
     /// The one diagram kind UML draws: the UML structure diagram.
     fn kinds(&self) -> &'static [&'static str] {
         &[STRUCTURE_DIAGRAM]
+    }
+
+    /// A UML structure diagram is a class, package or object diagram, a class diagram unless said
+    /// otherwise ([`STRUCTURE_TYPES`]).
+    fn types(&self, kind: &str) -> &'static [&'static str] {
+        if kind == STRUCTURE_DIAGRAM { &STRUCTURE_TYPES } else { &[] }
     }
 
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the

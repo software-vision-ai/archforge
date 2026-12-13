@@ -551,6 +551,7 @@ str		The name changed from {from} to {to}.	Der Name hat sich von {from} zu {to} 
 str		The kind changed from {from} to {to}.	Die Art hat sich von {from} zu {to} geändert.
 str		{was} {name} became {now}	{was} {name} wurde zu {now}
 str		{was} {name} became {now} {keyword}	{was} {name} wurde zu {now} {keyword}
+str		{name}: type {was} → {now}	{name}: Typ {was} → {now}
 str		{property} changed from {from} to {to}.	{property} hat sich von {from} zu {to} geändert.
 str		{property} is only on the Before side.	{property} ist nur auf der Seite Vorher vorhanden.
 str		{property} is only on the After side.	{property} ist nur auf der Seite Nachher vorhanden.

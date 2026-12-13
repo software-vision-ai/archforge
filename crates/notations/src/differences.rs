@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{Grid, LABEL, POINT, STYLE, diagram, diagram_of, edge, node, node_tree};
+use archforge_diagram::{DIAGRAM, DiagramView, Grid, LABEL, POINT, ProjectView, STYLE, diagram, diagram_of, edge, node, node_tree, types};
 use archforge_mof::compare::{CompareError, MAX_COMPARED, RowChange, compare};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows, restore_into_empty, snapshot};
 use archforge_mof::schema::{Junction, Table};
@@ -54,6 +54,19 @@ pub struct Difference {
     /// What a relationship was before it became another kind, when it is one (402-M); none for any
     /// other item.
     pub converted: Option<Converted>,
+    /// The type a diagram had and has, when its type changed (AR-956); none for any other item.
+    pub retyped: Option<Retyped>,
+}
+
+/// A diagram whose type changed within its kind, for a view to word as "Shop packages: type class →
+/// package". A type is stored in a core tag, so the tag's own change is never listed: the diagram's
+/// is ([`types`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retyped {
+    /// The key of the type it had, as its notation names it: `class`.
+    pub from: &'static str,
+    /// The key of the type it has.
+    pub to: &'static str,
 }
 
 /// A relationship that became another kind between the same two ends in the same order, as a
@@ -325,11 +338,39 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
         let keyword = labels::keyword(&new, to);
         became.insert(is, Converted { from: was, class, worded_by: worded_by(&old, from, class), now_worded_by: worded_by(&new, to, now), keyword });
     }
+    let mut retyped = retypes(&notations.view(), &old, &new, &mut kinds);
     let named = |((id, class), kind): ((Uuid, ClassId), ChangeKind)| {
         let (name, path) = name_and_path(if kind == ChangeKind::Removed { &old } else { &new }, id);
-        Difference { id, class, area: area_of(class), kind, name, path, converted: became.remove(&id) }
+        Difference { id, class, area: area_of(class), kind, name, path, converted: became.remove(&id), retyped: retyped.remove(&id) }
     };
     Ok(kinds.into_iter().map(named).collect())
+}
+
+/// Takes the type tags out of `kinds`, as each stores its diagrams' types and is no change of its
+/// own (AR-956), and marks each diagram on both sides whose type differs as changed; gives what each
+/// of those had and has. A diagram's type is read as `view` reads it: the kind's default when no
+/// type tag lists it.
+fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, Retyped> {
+    let type_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| types::tag_key(st, t).is_some()));
+    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !type_tag(*id));
+    let typed = |st: &Store| -> BTreeMap<Uuid, &'static str> {
+        let diagrams = st.alive().filter(|o| st.class_of(*o).ok() == Some(DIAGRAM));
+        diagrams.filter_map(|d| Some((st.uuid(d).ok()?, types::type_of(st, d, view.types(&text_of(st, d, diagram::KIND)))?))).collect()
+    };
+    let (had, has) = (typed(old), typed(new));
+    let mut out = BTreeMap::new();
+    for (id, to) in has {
+        if let Some(from) = had.get(&id).copied().filter(|from| *from != to) {
+            kinds.insert((id, DIAGRAM), ChangeKind::Changed);
+            out.insert(id, Retyped { from, to });
+        }
+    }
+    out
+}
+
+/// The text `prop` of `obj` holds; empty when it holds none.
+fn text_of(store: &Store, obj: Obj, prop: PropId) -> String {
+    store.get(obj, prop).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// The kinds a relationship is converted among (`uml.relationship.convert`): an ordinary

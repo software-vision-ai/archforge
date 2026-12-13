@@ -1981,6 +1981,7 @@ fn found(n: u8) -> archforge_notations::differences::Difference {
         name: None,
         path: vec![],
         converted: None,
+        retyped: None,
     }
 }
 

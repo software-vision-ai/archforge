@@ -345,6 +345,46 @@ fn stereotype_applications_and_their_values_are_saved_and_opened_again() {
     assert!(archforge_uml::applications::values_shown(st, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap()), "the diagram's choice comes back");
 }
 
+/// AR-956: class, package and object diagrams are saved through a real dolt with no table or column
+/// added, the model's fingerprint and every diagram's kind as they were, their types in core tags;
+/// closed and opened again, each reports the type it had.
+#[test]
+fn diagram_types_are_saved_in_core_tags_and_opened_again() {
+    let env = Env::new("diagram-types");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Types", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    for (name, ty) in [("Shop classes", None), ("Shop packages", Some(archforge_uml::PACKAGE_DIAGRAM_TYPE)), ("Shop objects", Some("object"))] {
+        let mut p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name });
+        if let Some(ty) = ty {
+            p["type"] = json!(ty);
+        }
+        run(&mut s, "diagram.add", p);
+    }
+    let heads = |s: &mut Session| {
+        let list = s.execute("diagram.list", &json!({})).unwrap().value;
+        let mut heads: Vec<(String, String, String)> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["name"].as_str().unwrap().into(), d["kind"].as_str().unwrap().into(), d["type"].as_str().unwrap().into()))
+            .collect();
+        heads.sort();
+        heads
+    };
+    let made = heads(&mut s);
+    let structure = archforge_uml::STRUCTURE_DIAGRAM.to_string();
+    let expected = [("Shop classes", "class"), ("Shop objects", "object"), ("Shop packages", "package")]
+        .map(|(name, ty)| (name.to_string(), structure.clone(), ty.to_string()));
+    assert_eq!(made, expected);
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Types").expect("a project with typed diagrams opens");
+    assert_eq!(heads(&mut back), made, "each diagram's kind and type come back");
+}
+
 /// Saved, closed and opened again through the project, the rows come back and a session is made
 /// of them, or the reason it is not.
 fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: &Store, message: &str) -> Result<Session, String> {

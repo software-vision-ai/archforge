@@ -32,6 +32,13 @@ pub trait Notation: Send + Sync + 'static {
     fn kinds(&self) -> &'static [&'static str] {
         &[]
     }
+    /// The types a diagram of `kind`, one of its kinds, may have, the default first: a UML
+    /// structure diagram's class, package and object (AR-956). None by default: a kind without
+    /// types. A diagram's type is kept in core tags ([`crate::types`]).
+    fn types(&self, kind: &str) -> &'static [&'static str] {
+        let _ = kind;
+        &[]
+    }
     /// Whether a diagram of `kind` must be of an element.
     fn needs_element(&self, kind: &str) -> bool {
         let _ = kind;
@@ -533,6 +540,11 @@ impl DiagramView for ProjectView {
 
     fn kinds(&self) -> Vec<&'static str> {
         self.notations.iter().flat_map(|n| n.kinds().iter().copied()).collect()
+    }
+
+    /// As the notation whose diagrams are of `kind` says; none for a kind no notation has.
+    fn types(&self, kind: &str) -> &'static [&'static str] {
+        self.of_kind(kind).map_or(&[], |n| n.types(kind))
     }
 
     /// Diagrams are members of the project's Model, beside what they show.
