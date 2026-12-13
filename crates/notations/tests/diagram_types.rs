@@ -366,3 +366,29 @@ fn a_comparison_reads_a_type_change_as_the_diagrams_never_a_tags() {
     assert!(found.contains(&(added, ChangeKind::Removed, Some("Shop objects".into()), None)), "{found:?}");
     assert!(found.iter().all(|f| f.3.is_none()), "a removed diagram has no type change: {found:?}");
 }
+
+/// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
+/// agent's `diagram_place` runs, places a package and a classifier of every kind on a class, a
+/// package and an object diagram alike.
+#[test]
+fn diagram_place_places_every_structure_element_on_every_type() {
+    let (mut s, pkg) = shop();
+    let elements = [
+        id(&mut s, "uml.package.add", json!({ "name": "Billing", "parent": pkg })),
+        id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Order" })),
+        id(&mut s, "uml.interface.add", json!({ "package": pkg, "name": "Payable" })),
+        id(&mut s, "uml.enumeration.add", json!({ "package": pkg, "name": "Status" })),
+        id(&mut s, "uml.data-type.add", json!({ "package": pkg, "name": "Money" })),
+        id(&mut s, "uml.primitive-type.add", json!({ "package": pkg, "name": "Sku" })),
+    ];
+    for ty in STRUCTURE_TYPES {
+        let d = diagram(&mut s, &pkg, ty, Some(ty));
+        for (i, element) in elements.iter().enumerate() {
+            let x = 120 + 260 * i;
+            run(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": 120 }));
+        }
+        let shown = run(&mut s, "diagram.get", json!({ "diagram": d }));
+        let placed: Vec<&str> = shown["nodes"].as_array().unwrap().iter().filter_map(|n| n["element"].as_str()).collect();
+        assert_eq!(placed, elements.iter().map(String::as_str).collect::<Vec<_>>(), "{ty}: every element placed");
+    }
+}
