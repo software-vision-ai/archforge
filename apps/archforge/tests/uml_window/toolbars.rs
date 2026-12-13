@@ -36,6 +36,32 @@ fn more_rows(h: &Harness<'static, Shell>) -> Vec<String> {
     h.state().widgets().iter().filter_map(|w| w.id.strip_prefix(prefix)).map(str::to_string).collect()
 }
 
+/// The row of More tools that holds the keyboard's focus, by its Model menu id.
+fn focused_row(h: &Harness<'static, Shell>) -> Option<String> {
+    let focused = h.ctx.memory(|m| m.focused())?;
+    let prefix = "workspace.tools.more-tools.";
+    let id = |row: &str| archforge_shell_api::widgets::egui_id(&format!("{prefix}{row}"));
+    more_rows(h).into_iter().find(|row| id(row) == focused)
+}
+
+/// The tool armed and the kind of classifier it places.
+fn armed(h: &Harness<'static, Shell>) -> (archforge_shell_api::canvas::Tool, uml_classifier::Classifier) {
+    (h.state().canvas.tool, uml_of(h.state()).classifier)
+}
+
+/// A wheel of `dy` points with the pointer at `at`.
+fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
+    h.event(egui::Event::PointerMoved(at));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, dy),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run();
+}
+
 /// At 1440 × 900, as the design's frame, with Models and Properties open: a class diagram's toolbar
 /// holds every tool and no More; a package diagram's Package and Relationship, an object diagram's
 /// classifier tool, each then More tools. No type's bar is wider than the class diagram's, so the
@@ -228,8 +254,9 @@ fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last
     }
 }
 
-/// In the smallest window the arrow keys walk More tools down to its last row, which the list
-/// scrolls wholly into sight, and Enter picks it; the canvas takes none of those keys.
+/// In the smallest window the arrow keys move the keyboard's focus down More tools to its last row,
+/// which the list scrolls wholly into sight, and Enter presses it; the canvas takes none of those
+/// keys.
 #[test]
 fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -240,24 +267,46 @@ fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
     press(&mut h, "workspace.tools.more-tools");
     let last = "model.relate.package-merge";
     assert!(!more_rows(&h).iter().any(|row| row == last), "{last} waits out of sight");
-    // The first press reaches the first row, each other the next.
-    for _ in 0..14 {
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.package"), "the first press reaches the first row");
+    for _ in 0..13 {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     }
-    assert_eq!(h.state().canvas.menu_focus, Some(13), "the arrows reach the fourteenth row");
+    assert_eq!(focused_row(&h).as_deref(), Some(last), "one press moves one row, to the fourteenth");
     let at = rect_of(&h, &format!("workspace.tools.more-tools.{last}"));
     assert!(at.height() >= 33.0, "{last} at {at:?} is wholly in sight");
-    let tool = h.state().canvas.tool;
+    let before = armed(&h);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(more_rows(&h).is_empty(), "Enter picks and closes More");
-    assert_ne!(h.state().canvas.tool, tool, "the pick arms its tool");
-    assert_eq!(h.state().canvas.menu_focus, None, "the menu's keys are let go");
+    assert_ne!(armed(&h).0, before.0, "the pick arms its tool");
 }
 
-/// The row the arrows are on in More tools stays wholly in sight when the window shrinks until the
-/// menu scrolls; the wheel over the menu lets that row go, and Enter then picks nothing.
+/// A row with the keyboard's focus that the wheel, or a window shrinking under the menu, takes out
+/// of sight lets the focus go: Enter then presses no hidden row. One still in sight keeps it, and
+/// shows it.
 #[test]
-fn the_arrows_row_in_more_tools_stays_in_sight_as_the_window_shrinks_until_the_wheel_lets_it_go() {
+fn a_row_of_more_tools_out_of_sight_holds_no_focus_and_enter_picks_nothing_hidden() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
+    let [_, _, object] = diagram_of_each_type(&mut h);
+    h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    archforge_ui_egui::canvas::open(h.state_mut(), object);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.package"), "Package has the focus");
+    let menu = rect_of(&h, "workspace.tools.more-tools.model.package").center();
+    for _ in 0..10 {
+        wheel(&mut h, menu, -60.0);
+    }
+    assert!(!more_rows(&h).iter().any(|row| row == "model.package"), "the wheel takes Package out of sight");
+    assert_eq!(focused_row(&h), None, "and its focus with it");
+    let before = armed(&h);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(armed(&h), before, "Enter arms nothing");
+    assert!(!more_rows(&h).is_empty(), "and More stays open");
+
+    // The last row reached in a large window, the window shrinks: it is in sight and has the
+    // focus, or it has none.
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
     let [_, _, object] = diagram_of_each_type(&mut h);
     h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
@@ -267,30 +316,22 @@ fn the_arrows_row_in_more_tools_stays_in_sight_as_the_window_shrinks_until_the_w
     for _ in 0..14 {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     }
-    let last = "model.relate.package-merge";
+    assert_eq!(focused_row(&h).as_deref(), Some("model.relate.package-merge"), "the last row has the focus");
     h.set_size(egui::vec2(640.0, 400.0));
     h.run();
-    assert_eq!(h.state().canvas.menu_focus, Some(13), "the arrows are still on the last row");
-    let at = rect_of(&h, &format!("workspace.tools.more-tools.{last}"));
-    assert!(at.height() >= 33.0, "{last} at {at:?} is wholly in sight in the smaller window");
-    h.event(egui::Event::PointerMoved(at.center()));
-    h.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, 40.0),
-        modifiers: egui::Modifiers::NONE,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
-    h.run();
-    assert_eq!(h.state().canvas.menu_focus, None, "the wheel lets the arrows' row go");
-    let tool = h.state().canvas.tool;
-    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    assert_eq!(h.state().canvas.tool, tool, "Enter picks nothing then");
-    assert!(!more_rows(&h).is_empty(), "and More stays open");
+    match focused_row(&h) {
+        Some(row) => assert!(more_rows(&h).contains(&row), "{row}, with the focus, is in sight"),
+        None => {
+            let before = armed(&h);
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(armed(&h), before, "with no row's focus, Enter arms nothing");
+        }
+    }
 }
 
-/// More tools open on a package diagram closes, letting its arrows' row go, when the diagram
-/// becomes an object diagram, whose More lists other rows: Enter then arms nothing.
+/// More tools open on a package diagram closes when the diagram becomes an object diagram, whose
+/// More lists other rows, and its row lets the focus go: Enter then arms nothing. Opened again, it
+/// lists the object diagram's rows from the top.
 #[test]
 fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -299,22 +340,22 @@ fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     h.run();
     press(&mut h, "workspace.tools.more-tools");
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-    assert_eq!(h.state().canvas.menu_focus, Some(0), "the arrows are on Class");
+    assert_eq!(focused_row(&h).as_deref(), Some("model.class"), "Class has the focus");
     let retype = serde_json::json!({ "diagram": package.to_string(), "type": archforge_uml::OBJECT_DIAGRAM_TYPE });
     h.state_mut().session.as_mut().unwrap().execute("diagram.set-type", &retype).unwrap();
     h.run();
     assert!(more_rows(&h).is_empty(), "More closes");
     assert_eq!(h.state().canvas.popover, None, "nothing is open");
-    assert_eq!(h.state().canvas.menu_focus, None, "and no row is held");
-    let tool = h.state().canvas.tool;
+    assert_eq!(h.ctx.memory(|m| m.focused()), None, "and no row keeps the focus");
+    let before = armed(&h);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    assert_eq!(h.state().canvas.tool, tool, "Enter arms nothing");
+    assert_eq!(armed(&h), before, "Enter arms nothing");
     press(&mut h, "workspace.tools.more-tools");
     assert_eq!(more_rows(&h).first().map(String::as_str), Some("model.package"), "opened again, it lists the object diagram's rows from the top");
 }
 
 /// Reached with Tab and opened with Enter, More tools takes the next Enter for the row the arrows
-/// are on: the button does not keep the focus and press itself closed.
+/// reach: the button does not keep the focus and press itself closed.
 #[test]
 fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_enter() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -329,12 +370,15 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(more_rows(&h).is_empty(), "the next Enter picks and closes More");
-    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "Class, the first row, is armed");
-    assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Class, "as a class");
+    assert_eq!(
+        armed(&h),
+        (archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), uml_classifier::Classifier::Class),
+        "Class, the first row, is armed"
+    );
 }
 
-/// A row of More tools Tab reached is the one the arrows walk from, and the row they reach takes
-/// the keyboard's focus: Enter arms the highlighted row, never the one Tab left behind.
+/// The arrows walk on from a row of More tools Tab reached, and Enter presses the row that has the
+/// focus, never one left behind; focus Tab moves out of the menu leaves no row for Enter.
 #[test]
 fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_picks() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -342,13 +386,23 @@ fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_pic
     archforge_ui_egui::canvas::open(h.state_mut(), package);
     h.run();
     press(&mut h, "workspace.tools.more-tools");
-    let class = archforge_shell_api::widgets::egui_id("workspace.tools.more-tools.model.class");
-    h.ctx.memory_mut(|m| m.request_focus(class));
+    let row = |key: &str| archforge_shell_api::widgets::egui_id(&format!("workspace.tools.more-tools.{key}"));
+    h.ctx.memory_mut(|m| m.request_focus(row("model.class")));
     h.run();
-    assert_eq!(h.state().canvas.menu_focus, Some(0), "Class, which Tab reached, is the arrows' row");
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-    assert_eq!(h.state().canvas.menu_focus, Some(1), "the arrows move to Interface");
+    assert_eq!(focused_row(&h).as_deref(), Some("model.interface"), "the arrows walk on from Class to Interface");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(more_rows(&h).is_empty(), "Enter picks and closes More");
-    assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::Interface, "the highlighted Interface is armed, not Class");
+    assert_eq!(armed(&h).1, uml_classifier::Classifier::Interface, "the focused Interface is armed, not Class");
+
+    // Focus moved out of the menu leaves no row for Enter.
+    press(&mut h, "workspace.tools.more-tools");
+    h.ctx.memory_mut(|m| m.request_focus(row("model.enumeration")));
+    h.run();
+    h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id("workspace.tools.note")));
+    h.run();
+    assert_eq!(focused_row(&h), None, "no row has the focus");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note, "Enter presses Note, which has the focus");
+    assert_ne!(armed(&h).1, uml_classifier::Classifier::Enumeration, "and arms no row the focus left");
 }

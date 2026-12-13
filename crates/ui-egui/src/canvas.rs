@@ -1719,7 +1719,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let at = layout(shell);
     if shell.canvas.popover == Some(MORE_TOOLS) && at.more.is_none() {
         shell.canvas.popover = None;
-        shell.canvas.menu_focus = None;
     }
     let fits = 16.0 + at.width + 16.0 <= r.width();
     if fits && shell.canvas.popover == Some(MORE) {
@@ -1853,7 +1852,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let resp = control(shell, ui, "workspace.tools.more-tools", "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
         if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
-            shell.canvas.menu_focus = None;
             // Opened from the keyboard, the button lets the focus go, so the next Enter reaches the
             // menu's row and does not press the button again.
             if !open {
@@ -1976,8 +1974,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
 /// between, each with what it makes as the kind draws it ([`DiagramKind::row_face`]) and its word.
 /// Rows that do not fit between the canvas's top and the button go on in a column beside, as many
 /// columns as fit across the canvas; past those the rows scroll with the wheel over the menu, so a
-/// small canvas never puts one out of reach. The arrow keys walk the rows, scrolling the one they
-/// reach into sight, and Enter picks it.
+/// small canvas never puts one out of reach. The arrow keys move the keyboard's focus along the
+/// rows, scrolling the one they reach into sight, and Enter presses the row that has it.
 /// A pick arms its tool with its choice, as the Model menu's row does, and closes the menu; a press
 /// elsewhere or Escape closes it, and the canvas takes nothing from that press.
 ///
@@ -1994,11 +1992,10 @@ fn more_tools_menu(
     const ROW: f32 = 36.0;
     const SEPARATOR: f32 = 13.0;
     // Its scroll is kept under the type it opened on: another type's, the diagram retyped or
-    // another opened while it was open, would carry a row of a list no longer shown, so it closes.
+    // another opened while it was open, belongs to a list no longer shown, so it closes.
     let scroll = format!("{MORE_TOOLS_SCROLL}:{}", crate::kinds::active_type(shell).map_or("", |t| t.key));
     if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL) && *of != scroll) {
         shell.canvas.popover = None;
-        shell.canvas.menu_focus = None;
         shell.panels.menu_scroll = None;
         return;
     }
@@ -2032,37 +2029,32 @@ fn more_tools_menu(
     let y = (anchor.top() - 8.0 - size.y).max(ceiling);
     let m = Rect::from_min_size(pos2(x, y), size);
     let list = Rect::from_min_size(pos2(m.left(), m.top() + 40.0), vec2(size.x, shown));
-    // The keys: the arrows walk the rows, down each column in turn, and Enter picks the row they
-    // are on.
-    let (down, up, enter) = ui.input_mut(|i| {
-        (
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-        )
-    });
-    // The wheel over the menu scrolls it and lets the arrows' row go, so the row they are on is
-    // always in sight.
-    let hovered = ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at)));
-    let wheel = if hovered { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
+    // The keys walk the rows by egui's keyboard focus, the one thing they keep: an arrow gives it
+    // to the next or the previous row, down each column in turn, and Enter presses the row that has
+    // it, as it presses any control. A row out of sight is no control, so it holds no focus and Enter
+    // picks nothing hidden; focus moved elsewhere leaves no row behind.
+    let row_id = |row: &crate::kinds::ModelRow| format!("workspace.tools.more-tools.{}", row.key);
+    let focused = ui.memory(|m| m.focused());
+    let at_focus = focused.and_then(|f| laid.iter().position(|(row, _, _)| archforge_shell_api::widgets::egui_id(&row_id(row)) == f));
+    let (down, up) =
+        ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)));
     let last = laid.len().saturating_sub(1);
-    let mut focus = shell.canvas.menu_focus.map(|f| f.min(last)).filter(|_| wheel == 0.0);
-    if down {
-        focus = Some(focus.map_or(0, |f| (f + 1).min(last)));
-    }
-    if up {
-        focus = Some(focus.map_or(0, |f| f.saturating_sub(1)));
-    }
-    shell.canvas.menu_focus = focus;
-    // The menu walks its rows itself: egui moves the keyboard's focus by the arrows no further.
-    if down || up {
+    let reach = match (down, up) {
+        (true, _) => Some(at_focus.map_or(0, |f| (f + 1).min(last))),
+        (_, true) => Some(at_focus.map_or(0, |f| f.saturating_sub(1))),
+        _ => None,
+    };
+    // The menu walks its rows itself: egui moves the focus by the arrows no further.
+    if reach.is_some() {
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
     }
-    let mut picked = focus.filter(|_| enter).and_then(|f| laid.get(f)).map(|(row, _, _)| *row);
-    // Taller than its room, the list scrolls with the wheel, and keeps the arrows' row in sight,
-    // also when the canvas shrinks under it.
-    let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o) - wheel;
-    if let Some((_, _, top)) = focus.and_then(|f| laid.get(f)) {
+    // Taller than its room, the list scrolls with the wheel over the menu, and brings the row an
+    // arrow reaches into sight.
+    let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o);
+    if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
+        offset -= ui.input(|i| i.smooth_scroll_delta.y);
+    }
+    if let Some((_, _, top)) = reach.and_then(|f| laid.get(f)) {
         if *top < offset {
             offset = *top;
         } else if top + ROW > offset + shown {
@@ -2091,19 +2083,14 @@ fn more_tools_menu(
         .filter(|(_, _, at)| list.intersects(*at))
         .collect();
     let mut face = 0.0_f32;
+    let mut picked = None;
     for (i, row, at) in &placed {
         let word = (row.word)();
-        let resp = control(shell, ui, &format!("workspace.tools.more-tools.{}", row.key), "menu-item", at.intersect(list), true)
-            .accessible_name(word.as_str());
-        // One row has the keys: the arrows give the keyboard's focus to the row they reach, and a
-        // row Tab reaches is the one they walk from, so Enter picks the row that shows it has them.
-        if focus == Some(*i) && (down || up) {
+        let resp = control(shell, ui, &row_id(row), "menu-item", at.intersect(list), true).accessible_name(word.as_str());
+        if reach == Some(*i) {
             resp.request_focus();
-        } else if resp.has_focus() && !(down || up) && focus != Some(*i) {
-            focus = Some(*i);
-            shell.canvas.menu_focus = focus;
         }
-        if resp.hovered() || focus == Some(*i) {
+        if resp.hovered() || resp.has_focus() || reach == Some(*i) {
             paint.rect_filled(*at, 6.0, p.page);
         }
         face = face.max(kind.row_face(&paint, p, row.key, at.left_center() + vec2(10.0, 0.0), p.text_secondary).unwrap_or(0.0));
@@ -2117,14 +2104,12 @@ fn more_tools_menu(
     }
     if let Some(row) = picked {
         shell.panels.menu_scroll = None;
-        shell.canvas.menu_focus = None;
         crate::model_menu::pick(shell, Some(kind.kind()), row);
         return;
     }
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos) || anchor.contains(pos)));
     if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         shell.canvas.popover = None;
-        shell.canvas.menu_focus = None;
         shell.panels.menu_scroll = None;
     }
     shell.canvas.dismissing |= outside;
