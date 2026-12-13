@@ -447,3 +447,22 @@ fn a_row_of_more_tools_cut_off_that_tab_reaches_scrolls_wholly_into_sight() {
     let at = rect_of(&h, &format!("workspace.tools.more-tools.{cut}"));
     assert!(at.height() >= 33.0, "{cut} at {at:?} is wholly in sight");
 }
+
+/// On a package diagram, whose More tools shows all its rows, a wheel over the menu moves nothing
+/// and the row with the focus keeps it: Enter still picks it.
+#[test]
+fn a_wheel_that_scrolls_nothing_in_more_tools_keeps_the_rows_focus() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+    let [_, package, _] = diagram_of_each_type(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), package);
+    h.run();
+    press(&mut h, "workspace.tools.more-tools");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.interface"), "Interface has the focus");
+    let at = rect_of(&h, "workspace.tools.more-tools.model.interface").center();
+    wheel(&mut h, at, -20.0);
+    assert_eq!(focused_row(&h).as_deref(), Some("model.interface"), "a wheel that moves nothing keeps it");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(armed(&h).1, uml_classifier::Classifier::Interface, "and Enter picks Interface");
+}

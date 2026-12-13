@@ -2086,8 +2086,11 @@ fn more_tools_menu(
     let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o);
     let wheel = if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
     let mut kept = reach.or(at_focus);
-    if wheel != 0.0 {
-        offset -= wheel;
+    let most = (tallest - shown).max(0.0);
+    let wheeled = (offset - wheel).clamp(0.0, most);
+    // A wheel that moves nothing, the list all in sight or at its end, keeps the row's focus.
+    if (wheeled - offset.clamp(0.0, most)).abs() > 0.5 {
+        offset = wheeled;
         if let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
             ui.memory_mut(|m| m.surrender_focus(archforge_shell_api::widgets::egui_id(&row_id(row))));
             kept = None;
