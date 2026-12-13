@@ -6,7 +6,7 @@
 
 use archforge_engine::{CommandError, Ctx, Document, EngineError, Facts, Options, Params, Registry, Session, View, always, cmd};
 use archforge_mof::toy::{self, *};
-use archforge_mof::{Delta, Invalid, NameKind, Obj, Op, Problem, Store, TypeRef, Value};
+use archforge_mof::{Delta, Invalid, NameKind, Obj, Op, Problem, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 fn s(v: &str) -> Value {
@@ -278,6 +278,30 @@ fn destroy_takes_the_subtree_repairs_references_and_refuses_required_ones() {
     assert_eq!(st.live(), 2, "the package and the association");
     assert!(st.by_name(NAMED_ELEMENT_NAME, "customer").is_empty());
     assert!(matches!(st.get(sm.param, NAMED_ELEMENT_NAME), Err(Invalid::Dead(_))));
+}
+
+/// An id whose object is gone, destroyed or its making undone, may be taken by a new object made
+/// with `create_with_uuid`, as a diagram type tag made again under its fixed id is (AR-956); an id
+/// a live object holds is refused. The id names the live object, whichever came back last: undoing
+/// the new one's making, then the old one's going, brings the old one back under it.
+#[test]
+fn an_id_whose_object_is_gone_may_be_taken_again() {
+    let mut st = store();
+    let id = Uuid::v7(1_761_670_800_000, [7; 10]);
+    let first = st.create_with_uuid(PACKAGE, id).unwrap();
+    assert!(matches!(st.create_with_uuid(PACKAGE, id), Err(Invalid::Refused(_))), "a live object holds it");
+    st.begin();
+    st.destroy(first).unwrap();
+    let gone = st.end().unwrap();
+    st.begin();
+    let second = st.create_with_uuid(PACKAGE, id).unwrap();
+    let made = st.end().unwrap();
+    assert_ne!(second, first);
+    assert_eq!(st.by_uuid(id), Some(second));
+    st.apply(&Store::invert(&made)).unwrap();
+    assert_eq!(st.by_uuid(id), None);
+    st.apply(&Store::invert(&gone)).unwrap();
+    assert_eq!(st.by_uuid(id), Some(first), "the first is back under its id");
 }
 
 /// Applies the delta's inverse and checks the picture is exactly the one before.
