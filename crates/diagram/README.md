@@ -71,12 +71,22 @@ A diagram has a type within its kind where its notation names types for the kind
 (`Notation::types`, the default first; UML's structure diagram: class, package, object; AR-956),
 kept in core tags so a release without types still opens the project (`types`): one tag per type,
 held by the Model and named `archforge.diagram-type.<key>`, lists the diagrams of that type, and a
-diagram no type tag lists is of the kind's default. One form per state: a diagram is in one type
-tag at most and never in its default's, and a type tag left listing nothing goes, as a diagram's
-type changes (`types::set`, which `diagram.add` and `diagram.set-type` call) and as a diagram is
-removed, by `diagram.remove` or with its element (`remove_views_of`). No diagram field and no kind
-word changes, so the saved model's fingerprint stays. A comparison lists a type change as the
-diagram's, never as its tag's.
+diagram no type tag lists (made without a type, or by a release without types) is of the kind's
+default. The tags are kept so that a merge of two branches, row by row as Dolt merges, never loses
+a type change unseen. Setting a type lists the diagram in that type's tag alone, the default's
+included (`types::set`, which `diagram.add` with a type and `diagram.set-type` call), so a change
+from a listed type is one listing gone and one added: two branches changing one diagram's type
+apart merge into a diagram two tags list, which reads as the first of them in the kind's order of
+types and is reported as the project opens (`types::open_problems`), until its type is set again.
+A type tag stays once made, listing nothing or not: a diagram leaves its tag only as its type
+changes and as it is removed, by `diagram.remove` or with its element (`remove_views_of`), so no
+branch lists a diagram in a tag another removed. A type tag is made under an id fixed by its key, a
+version 8 UUID of FNV-1a hashes of its name, so the tag two branches each make is one row once
+merged and never two tags of one name; a tag found by its name and mark is used whatever its id.
+Two branches adding to one tag's list at once still conflict in Dolt, as any two additions to one
+list do. No diagram field and no kind word changes, so the saved model's fingerprint stays. A
+comparison lists a type change as the diagram's, never as its tag's, and no change at all for a
+class diagram the class tag comes to list.
 
 **The metaclasses.** `Diagram` (kind, name, element, node, edge, style), `Node` (element, kind,
 text, x, y, width, height, child, style), `Edge` (element, source, target, waypoint, label, style),
@@ -100,7 +110,7 @@ tables.
 | `commands::{Placement, placement, check_line, draw_line, edges_showing}` | a relationship's line drawn by a command that adds or reuses the relationship (AR-700): `placement(store, params)` reads the `diagram`, `source` and `target` a call names, none without a diagram; `check_line` checks that the nodes show the relationship's ends and `draw_line` draws its line with its name, each as `diagram.connect` refuses one, typed; `edges_showing(store, diagram, element)` the lines that show it |
 | `metamodel`, `universe_with`, `with_slabs` | the metamodel; a universe of it and others; the slabs joined to a `CompositeSlabs` |
 | `remove_views_of`, `destroy_node_with_edges`, `views_of`, `edges_on`, `node_tree`, `diagram_of` | the cascades and the walks they rest on |
-| `types::{TAG_PREFIX, TAG_MARK, tag_key, type_of, set}` | a diagram's type in core tags (AR-956): the start of a type tag's name; the value that marks a tag as a type tag; the key a marked tag of the Model stands for, none for any other object, a tag named alike without the mark included; `type_of(store, diagram, types)` the first of the kind's `types` a type tag lists the diagram under, else the default, none for a kind without types; `set(store, diagram, key)` lists it by the tag of `key` alone, made in the Model when there is none, or by none for the default, a tag left listing nothing going, the type it has changing nothing, and gives how many tags went |
+| `types::{TAG_PREFIX, TAG_MARK, tag_key, type_of, set, open_problems}` | a diagram's type in core tags (AR-956): the start of a type tag's name; the value that marks a tag as a type tag; the key a marked tag of the Model stands for, none for any other object, a tag named alike without the mark included; `type_of(store, diagram, types)` the type of the kind's `types` a type tag lists the diagram under, the first of them in that order when two or more do, else the default, none for a kind without types; `set(store, diagram, key) -> Result<(), Invalid>` lists it by the tag of `key` alone, the default's included, made in the Model under its fixed id when there is none (a fresh one when a live object holds that id), or by none, as a diagram is removed, a tag it leaves staying and the listing it has changing nothing; `open_problems(store, view)` each diagram two or more type tags list as its kind's notation's `OpenProblem`, code `diagram_type_conflict`, naming the tags in the kind's order of types, in the order of the diagrams' ids |
 | `Grid`, `Hit`, `Rect`, `grid::Visible`, `grid::drawing_order` | `Grid::build(store, diagram)`, `Grid::build_with(store, diagram, behind)` (the top-level nodes `behind` takes drawn and hit under the others, `grid::drawing_order`), `hit(x, y)`, `sort_drawn(nodes)` (nodes put in the drawing order), `hit_keeping(x, y, keep)` (looking through the nodes `keep` leaves out), `visible(rect)`: the spatial index of one diagram, its lines routed as drawn |
 | `arrange::arrange` | `arrange(sizes, lines) -> Vec<(f64, f64)>`: boxes in layers along their lines, crossings few, groups side by side, lone boxes in rows |
 | `route`, `Way`, `route::{way_of, spreads}` | `route(way, from, to, at, via, boxes) -> Vec<(f64, f64)>`: a line straight, at right angles, around the other boxes, or curved; `way_of` reads an edge's routing (its own, else its diagram's); `spreads(store, diagram, rect)` places every line's ends along its boxes' sides, once per diagram |
@@ -153,7 +163,8 @@ notation's elements it does not describe yet (`NotDescribable`). A list longer t
 limit stays untyped, as the engine's limit on a call's size refuses one that long first.
 
 **Tests.** `archforge-notations/tests/diagram_types.rs` holds the types', over UML's, as the toy
-metamodel has no core tags. `tests/diagram.rs`, over the MOF core's toy metamodel with a test notation of classes and
+metamodel has no core tags; `apps/archforge/tests/saved_model.rs` merges two branches' type changes
+through a real Dolt. `tests/diagram.rs`, over the MOF core's toy metamodel with a test notation of classes and
 generalizations: the registry and the metamodel; every command's round trip; refusals that name
 their key and change nothing, with their reasons typed; the cascades on the store with the delta inverted back; the grid's
 topmost node, nearest edge and viewport; the rules over hand-made data; the sweep; seeded random

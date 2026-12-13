@@ -23,8 +23,9 @@ is taken back by the inverse ops, inside or outside the engine; if taking back f
 marks itself corrupt and refuses every change until the project is opened again. Lower bounds are
 not enforced per change (a half-built object is legal while editing): `validate` reports them, with
 duplicate sibling names. Reference lists must be unique (the builder refuses `is_unique = false` on
-a reference), since the referrer index is a set. Ids are UUIDv7 from the host's clock and randomness; handles never leave the
-process. Caps: 10 million live objects, 1 million ops per change set, 1 million values per list.
+a reference), since the referrer index is a set. Ids are UUIDv7 from the host's clock and randomness, or given to
+`create_with_uuid`: a saved object's, or a fixed id of the caller's (a diagram type tag's), which a live object
+must not hold, though one whose object is gone may be taken again; handles never leave the process. Caps: 10 million live objects, 1 million ops per change set, 1 million values per list.
 
 **Public API.**
 

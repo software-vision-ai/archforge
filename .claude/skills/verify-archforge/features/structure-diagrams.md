@@ -61,7 +61,9 @@ folder so the steps are part of the proof.
   - Undo and redo: `$V app engine.undo '{}'` takes the diagram and its tag entry; `engine.redo`
     brings both back.
   - Change: `$V exec diagram.set-type '{"diagram":"<id>","type":"object"}'` is one undo step
-    labelled "Set diagram type"; the type it has already changes nothing.
+    labelled "Set diagram type"; the type it is listed under already changes nothing. Setting
+    `class` on `Domain`, which no tag lists, lists it in the class tag in one undo step, and
+    Versions shows no type change for it.
   - Refusal: `"type":"sequence"`, or any type on an `er` diagram, is refused under `type` naming
     the kind's types, and changes nothing.
   - Kept: save, close and reopen (save-and-reopen.md); `diagram.list` gives the same types.
@@ -81,5 +83,8 @@ folder so the steps are part of the proof.
 - An association's name is not drawn on the line by default; check it with a read, not the picture.
 - `uml.class.list` needs `package`.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
-  null. A class diagram is in no tag; only a package or object diagram is in an
-  `archforge.diagram-type.<type>` tag of the Model.
+  null. A diagram made without a type is a class diagram in no tag; one given a type, class
+  included, is in the `archforge.diagram-type.<type>` tag of the Model, which stays once made,
+  under an id fixed by its type. Two branches retyping one diagram apart merge into a diagram two
+  tags list, which reads as the first in class, package, object order and is reported as the
+  project opens (AR-956; covered by `saved_model.rs`, not shown in the window).

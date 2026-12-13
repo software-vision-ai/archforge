@@ -212,7 +212,8 @@ fn select<V: DiagramView>(ctx: &mut C<'_, V>, objs: Vec<Obj>) {
 // Diagrams.
 
 /// `diagram.add`: a diagram of a kind a notation knows, named, of an element where its kind is,
-/// of a type its kind has or of the kind's default type (AR-956); a kind that is no plain word or
+/// of a type its kind has, listed in that type's tag, the default's included, or without one of
+/// the kind's default type, in no tag (AR-956); a kind that is no plain word or
 /// none the notations know, an element missing where the kind needs one, one the kind cannot be
 /// of, and a type the kind does not have, refused with its reason typed. The element's first
 /// diagram of a kind its notation binds becomes its default in the same step (AR-579).
@@ -230,7 +231,7 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let name = str_of(p, "name");
     check_text("name", name, MAX_NAME)?;
     let ty = str_of(p, "type");
-    let typed = if ty.is_empty() { None } else { type_key(ctx.view, kind, ty)? };
+    let typed = if ty.is_empty() { None } else { Some(type_key(ctx.view, kind, ty)?) };
     let (element, binds) = if str_of(p, "element").is_empty() {
         if ctx.view.needs_element(kind) {
             let none = Reason::IdEmpty { kind: "element" };
@@ -255,10 +256,10 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 }
 
 /// The type `ty`, under `type`, for a diagram of `kind`: one of the types its notation names for
-/// the kind. Gives its key, none for the kind's default, which no type tag lists. Refused with its
-/// reason typed: a word that is no plain identifier, and one the kind does not have, naming the
-/// types it has, none for a kind without types.
-fn type_key<V: DiagramView>(view: &V, kind: &str, ty: &str) -> Result<Option<&'static str>, CommandError> {
+/// the kind, the default included. Refused with its reason typed: a word that is no plain
+/// identifier, and one the kind does not have, naming the types it has, none for a kind without
+/// types.
+fn type_key<V: DiagramView>(view: &V, kind: &str, ty: &str) -> Result<&'static str, CommandError> {
     check_kind("type", ty, "type")?;
     let types = view.types(kind);
     let Some(found) = types.iter().copied().find(|t| *t == ty) else {
@@ -269,16 +270,17 @@ fn type_key<V: DiagramView>(view: &V, kind: &str, ty: &str) -> Result<Option<&'s
         };
         return Err(not_one_of("type", said, WordPlace::DiagramType, ty, types));
     };
-    Ok((types.first() != Some(&found)).then_some(found))
+    Ok(found)
 }
 
-/// `diagram.set-type`: a diagram's type within its kind changed to another its kind has, in one
-/// step (AR-956); the type it has already changes nothing. Refused as `diagram.add` refuses a type.
+/// `diagram.set-type`: a diagram's type within its kind set to one its kind has, in one step
+/// (AR-956), the diagram listed in that type's tag, the default's included; the type it is listed
+/// under already changes nothing. Refused as `diagram.add` refuses a type.
 fn diagram_set_type<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
     let ty = str_of(p, "type");
     let typed = type_key(ctx.view, &kind_of(ctx.doc, d), ty)?;
-    crate::types::set(ctx.doc, d, typed).map_err(fail)?;
+    crate::types::set(ctx.doc, d, Some(typed)).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, d)?, "type": ty }))
 }
 
@@ -411,8 +413,8 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for b in &extra {
                 gone = gone.saturating_add(archforge_core::destroy_with_links(st, *b)?);
             }
-            // The diagram leaves its type tag, which goes when it lists nothing more.
-            gone = gone.saturating_add(crate::types::set(st, d, None)?);
+            // The diagram leaves its type tag, which stays.
+            crate::types::set(st, d, None)?;
             Ok((gone.saturating_add(archforge_core::destroy_with_links(st, d)?), r))
         })
         .map_err(fail)?;
