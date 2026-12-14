@@ -5263,6 +5263,31 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
 }
 
+/// The search lists each object by its header, as its row says it, `don : Person`, `: Person`,
+/// `:` and `bare`, with the object's icon, its kind then its package, `Object · Snapshots`; a
+/// stereotype application, an instance specification too, never (AR-936).
+#[test]
+fn the_search_lists_each_object_by_its_header_and_never_an_application() {
+    let (tc, ids) = objects_model(2, false);
+    let st = tc.session.as_ref().unwrap().doc();
+    for (key, header, package) in [
+        ("don", "don : Person", "Snapshots"),
+        ("someone", ": Person", "Snapshots"),
+        ("jim", "jim : Person, Employee", "Snapshots"),
+        ("nothing", ":", "Snapshots"),
+        ("bare", "bare", "Snapshots"),
+        ("p01", "p01 : Person", "Crowd"),
+    ] {
+        let e = UmlUi.entry(st, st.by_uuid(ids[key]).unwrap()).unwrap_or_else(|| panic!("the search lists {header}"));
+        assert_eq!((e.label.as_str(), e.detail.as_str()), (header, format!("Object · {package}").as_str()));
+        assert!(*e.icon == crate::ux::icons::OBJECT, "{header} has the object's icon");
+    }
+    let instances: Vec<archforge_mof::Obj> = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).collect();
+    assert_eq!(instances.len(), 5 + 2 + 1, "the model holds the application besides the objects");
+    let listed = instances.iter().filter(|o| UmlUi.entry(st, **o).is_some()).count();
+    assert_eq!(listed, 5 + 2, "every object is listed, the application never");
+}
+
 /// New ▸ Object on a package, and `+` with something of the package selected, each add an
 /// anonymous, unclassified object there as one undo step, its name opened for typing in Models;
 /// renamed in place, it takes the name, and an empty one keeps it anonymous.

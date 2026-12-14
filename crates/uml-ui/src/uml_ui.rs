@@ -1225,8 +1225,9 @@ impl NotationUi for UmlUi {
         class(store, dragged) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::is_within(store, to, dragged)
     }
 
-    /// A package or a classifier as the search lists it: its icon, its name and its kind with its
-    /// package.
+    /// A package, a classifier or an object as the search lists it: its icon, its name, an object's
+    /// header as its row says it (AR-936), and its kind with its package. A stereotype application
+    /// is never listed.
     fn entry(&self, store: &Store, o: Obj) -> Option<Entry> {
         match class(store, o)? {
             c if c == archforge_uml::PACKAGE => {
@@ -1264,6 +1265,12 @@ impl NotationUi for UmlUi {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
                 let detail = if at.is_empty() { tr("Generalization set") } else { format!("{} · {at}", tr("Generalization set")) };
                 Some(Entry { icon: &icons::GENERALIZATION_SET, order: 3, label: name(store, o), detail })
+            }
+            // After the classifiers, so a class's name finds the class before its objects.
+            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
+                let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
+                let detail = if at.is_empty() { tr("Object") } else { format!("{} · {at}", tr("Object")) };
+                Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
             _ => None,
         }

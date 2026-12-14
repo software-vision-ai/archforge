@@ -2,7 +2,8 @@
 //! package's classifiers and generalization sets, its label its header (`don : Person`,
 //! `archforge_uml::objects::header`), opening onto its slots, one row each (`name = "Don"`), as a
 //! class opens onto its attributes. A stereotype application is never a row: only the objects a
-//! package holds are listed (`archforge_uml::objects::objects`).
+//! package holds are listed (`archforge_uml::objects::objects`). The search finds an object by the
+//! same header, `Object · Snapshots` beside it, after the classifiers (AR-936).
 //!
 //! An object's Properties hold its name, which renames it and, emptied, makes it anonymous; its
 //! package, a pick moving it there; and its classifiers in their order, each removed from its row and
