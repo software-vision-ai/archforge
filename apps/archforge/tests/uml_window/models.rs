@@ -673,6 +673,53 @@ fn the_search_finds_an_object_by_its_header_and_goes_to_its_row_in_models() {
     assert!(painted(&h).iter().any(|t| t == "No matches"), "undone, nothing is found: {:?}", painted(&h));
 }
 
+/// The search finds a link by its ends, a role finding the link that plays it, `don —father/son—
+/// jim`, its kind then its package after it, `Link · Snapshots`; an object's name finds the
+/// object first and its link after it. Enter on the link selects it and shows its row in Models,
+/// its package opened; its add undone, the search finds nothing for `father` (AR-934).
+#[test]
+fn the_search_finds_a_link_by_its_ends_and_goes_to_its_row_in_models() {
+    let (mut h, _) = related_sample();
+    let [snapshots, person, don] = person_snapshots(&mut h);
+    let link = {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let (snapshots, person) = (snapshots.to_string(), person.to_string());
+        let jim = run("uml.object.add", serde_json::json!({ "package": snapshots, "name": "jim", "classifiers": [person] }));
+        let a = run("uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" }));
+        run("uml.association.set-end", serde_json::json!({ "association": a, "end": 0, "role": "father" }));
+        run("uml.association.set-end", serde_json::json!({ "association": a, "end": 1, "role": "son" }));
+        archforge_mof::Uuid::parse(&run("uml.link.add", serde_json::json!({ "association": a, "ends": [don.to_string(), jim] }))).unwrap()
+    };
+    let found = |label: &str, detail: &str| (label.to_string(), detail.to_string());
+    assert_eq!(search_found(&h, "father"), [found("don —father/son— jim", "Link · Snapshots")], "a role finds its link");
+    assert_eq!(
+        search_found(&h, "don"),
+        [found("don : Person", "Object · Snapshots"), found("don —father/son— jim", "Link · Snapshots")],
+        "the object first, then its link"
+    );
+    // Nothing selected and Snapshots folded, the link has no row in sight.
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+    h.state_mut().explorer.expanded.remove(&snapshots);
+    h.run();
+    let row = format!("workspace.explorer.row.{link}");
+    assert!(!drawn(&h, &row), "Snapshots is folded");
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), "father");
+    h.run();
+    assert!(painted(&h).iter().any(|t| t == "Link · Snapshots"), "the list says what it is and where");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(!h.state().home_search.open, "Enter went to it");
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(selection(&h), vec![st.by_uuid(link).unwrap()], "selected");
+    assert!(drawn(&h, &row), "its row shows in Models, its package opened");
+    // Its add undone, the search finds nothing for father.
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), "father");
+    h.run();
+    assert!(painted(&h).iter().any(|t| t == "No matches"), "undone, nothing is found: {:?}", painted(&h));
+}
+
 /// AR-933, a probe in release: how long the search takes to make its index of a model of 500
 /// objects of Person and 1,000 links of the association parenthood between them, `p000 : Person`
 /// and `p000 —father/son— p001`, against one of 1,500 classes. The index folds every character it
@@ -719,7 +766,7 @@ fn the_search_indexes_500_objects_and_1000_links_within_a_fifth_more_than_1500_c
     let (long, short) = (classes(|i| format!("CustomerAccount{i:04}")), classes(|i| format!("C{i:04}")));
     // Each model with what its index must list, so the time is of the work done.
     let models = [
-        ("500 objects and 1,000 links", &instances, &[("Object ·", 500)][..]),
+        ("500 objects and 1,000 links", &instances, &[("Object ·", 500), ("Link ·", 1000)][..]),
         ("1,500 classes CustomerAccount0000", &long, &[("Class ·", 1500)][..]),
         ("1,500 classes C0000", &short, &[("Class ·", 1500)][..]),
     ];

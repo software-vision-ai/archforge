@@ -31,8 +31,9 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   (`don —father/son— jim`), which the filter matches; selected, a link is titled so under `Link ·
   in package … · model`, and it has no name to rename (AR-968). The search in the bar finds an
   object by its header, `Object · <package>` beside it, a class's name listing the class before
-  its objects; Enter selects it and shows its row in Models (AR-936). Object cards on a diagram
-  come with AR-156's next stories.
+  its objects; Enter selects it and shows its row in Models (AR-936). It finds a link by its ends,
+  `Link · <package>` beside it, after the objects, and Enter selects the link the same way
+  (AR-934). Object cards on a diagram come with AR-156's next stories.
 
 ## How to get to it (user POV)
 
@@ -175,7 +176,11 @@ folder so the steps are part of the proof.
     as `A`, then `$V exec uml.link.add "{\"association\":\"$A\",\"ends\":[\"<don>\",\"<jim>\"]}"`:
     `Shop`'s rows end with `don —placedBy— jim`, with the link icon, after the objects.
     `$V exec uml.association.set-end "{\"association\":\"$A\",\"end\":1,\"role\":\"buyer\"}"` makes
-    it `don —/buyer— jim`; filtering `buyer` keeps the root, `Shop` and the link. Click its row:
+    it `don —/buyer— jim`; filtering `buyer` keeps the root, `Shop` and the link. Clear the
+    filter and fold `Shop`'s row; in `workspace.header.search` type `buyer`: the list shows `don
+    —/buyer— jim` with `Link · Shop`. Type `don`: `don : Order` comes first, the link after it.
+    Click the link's result (`workspace.header.search.result.1`): it is selected and its row shows
+    in Models, `Shop` open again (AR-934). Click its row:
     Properties' title is `don —/buyer— jim`, its kind line `Link · in package Shop · model`, its
     Link section `A link of the association placedBy.`, and F2 opens nothing. `$V app engine.undo '{}'` twice takes the role away, then the row. The offscreen
     screen `workspace-links` adds a link to itself, a 3-ary link and a link in a second package.

@@ -3,7 +3,9 @@
 //! `archforge_uml::links::row_text`), which the filter matches. It opens onto nothing: its slots
 //! are its ends, which its text says. It has no name, so it never renames in place, and Delete
 //! removes it with its slots, which go unsaid. Its Properties say what it is and where, `Link · in
-//! package Snapshots · model`, under the same text, and which association it is a link of.
+//! package Snapshots · model`, under the same text, and which association it is a link of. The
+//! search finds a link by the same text, `Link · Snapshots` beside it, after the objects, and
+//! chosen, it brings into view the object its first end names (AR-934).
 
 use archforge_mof::{Obj, Store};
 use archforge_uml::links;
