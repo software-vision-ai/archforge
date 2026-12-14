@@ -37,8 +37,8 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (214 on 2026-12-13, five
-  more with the object tools of AA-7, not yet counted); id 3's
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (219 on 2026-12-14, the five
+  object tools of AA-7 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
   string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
