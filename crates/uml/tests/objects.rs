@@ -10,7 +10,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, EngineError, Instance, ObjectsName, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
-use archforge_uml::{ALONE, SLOT, instance_specification, objects, profiles, registry, slot, typed_element};
+use archforge_uml::{ALONE, INSTANCE_SPECIFICATION, SLOT, instance_specification, objects, profiles, registry, slot, typed_element};
 use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
@@ -512,4 +512,95 @@ fn an_objects_header_and_its_slots_read_as_its_row_and_card_say_them() {
     let held = objects::slots(st, obj(st, &application));
     assert_eq!(held.len(), 1, "the application holds its value's slot");
     assert_eq!(objects::object_of(st, held[0]), None, "an application's slot is no object's");
+}
+
+/// The ids `uml.object.instances` gives for `classifier`, in its order.
+fn instances(s: &mut S, classifier: &str) -> Vec<String> {
+    let out = s.execute("uml.object.instances", &json!({ "classifier": classifier })).unwrap();
+    out.value["objects"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// A classifier's instances are the objects that name it among their classifiers (AR-970): an
+/// object of two classifiers under each, a subclass's object under the subclass alone, a literal,
+/// a stereotype application and an instance no package holds never. They come by package, in Models' order, then in each
+/// package's order, whatever order they were made or moved in; each is said with its id, its name,
+/// its header and its package. A reclassification takes one away as one undo step.
+#[test]
+fn a_classifiers_instances_are_the_objects_it_classifies_itself_by_package_then_in_its_order() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let add = |s: &mut S, package: &str, name: &str, classifiers: &[&str]| {
+        run(s, "uml.object.add", json!({ "package": package, "name": name, "classifiers": classifiers }))
+    };
+    let fay = add(&mut s, &w.billing, "fay", &[&w.customer]);
+    let don = add(&mut s, &w.sales, "don", &[&w.customer]);
+    let eve = add(&mut s, &w.sales, "eve", &[&w.customer, &w.payable]);
+    let odd = add(&mut s, &w.sales, "", &[&w.payable]);
+    let gil = add(&mut s, &w.billing, "gil", &[&w.customer]);
+    run(&mut s, "uml.object.move", json!({ "object": gil, "package": w.sales }));
+    let st = add(&mut s, &w.sales, "st", &[&w.status]);
+    run(&mut s, "uml.literal.add", json!({ "enumeration": w.status, "name": "Active" }));
+    run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
+    run(&mut s, "uml.stereotype.apply", json!({ "element": w.customer, "stereotype": w.entity }));
+    assert_eq!(
+        instances(&mut s, &w.customer),
+        [don.as_str(), eve.as_str(), gil.as_str(), fay.as_str()],
+        "Sales before Billing, gil moved to Sales' end"
+    );
+    assert_eq!(instances(&mut s, &w.payable), [eve.as_str(), odd.as_str()], "eve under each of her classifiers");
+    assert!(instances(&mut s, &w.person).is_empty(), "Customer's objects are not Person's");
+    assert_eq!(instances(&mut s, &w.status), [st.as_str()], "a literal is no instance");
+    let store = s.doc();
+    let ids = |found: Vec<Obj>| found.into_iter().map(|o| store.uuid(o).unwrap().to_string()).collect::<Vec<_>>();
+    assert!(objects::instances_of(store, obj(store, &w.entity)).is_empty(), "the application is no object");
+    assert_eq!(
+        ids(objects::instances_of(store, obj(store, &w.customer))),
+        [don.as_str(), eve.as_str(), gil.as_str(), fay.as_str()],
+        "the command lists what the model reads"
+    );
+    let said = s.execute("uml.object.instances", &json!({ "classifier": w.payable })).unwrap().value;
+    let expected = json!({ "objects": [
+        { "id": eve, "name": "eve", "header": "eve : Customer, Payable", "package": { "id": w.sales, "name": "Sales" } },
+        { "id": odd, "name": "", "header": ": Payable", "package": { "id": w.sales, "name": "Sales" } },
+    ] });
+    assert_eq!(said, expected);
+    let undo = s.undo_label().map(str::to_string);
+    instances(&mut s, &w.customer);
+    assert_eq!(s.undo_label().map(str::to_string), undo, "a read keeps no step");
+    run(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable] }));
+    assert_eq!(instances(&mut s, &w.customer), [eve.as_str(), gil.as_str(), fay.as_str()]);
+    assert_eq!(instances(&mut s, &w.payable), [don.as_str(), eve.as_str(), odd.as_str()]);
+    s.undo().unwrap();
+    assert_eq!(instances(&mut s, &w.customer), [don.as_str(), eve.as_str(), gil.as_str(), fay.as_str()], "undo gives don back");
+    // An instance no package holds, as a file may keep one, is no object.
+    let mut st = reopened(&s, 1 << 42);
+    let stray = st.create(INSTANCE_SPECIFICATION).unwrap();
+    st.push(stray, instance_specification::CLASSIFIER, Value::Ref(obj(&st, &w.customer))).unwrap();
+    assert!(!objects::instances_of(&st, obj(&st, &w.customer)).contains(&stray), "the stray instance is left out");
+    assert_eq!(objects::instances_of(&st, obj(&st, &w.customer)).len(), 4);
+}
+
+/// `uml.object.instances` answers for every kind of classifier an object may have, a built-in
+/// type and an association class among them, and refuses anything else under `classifier` with
+/// its reason typed, as a classifier list does: a package, a stereotype, an association, an id
+/// that is none or names nothing.
+#[test]
+fn instances_are_asked_of_a_classifier_and_anything_else_is_refused_typed() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let any = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "any", "classifiers": [w.integer, w.line, w.money, w.code] }));
+    for c in [&w.integer, &w.line, &w.money, &w.code] {
+        assert_eq!(instances(&mut s, c), [any.as_str()], "{c}");
+    }
+    let not_one = |name: &str, kind| Reason::ClassifiesNoObject { name: name.into(), kind };
+    for (given, reason, english) in [
+        (w.sales.clone(), not_one("Sales", "package"), "Sales is a package"),
+        (w.entity.clone(), not_one("Entity", "stereotype"), "Entity is a stereotype"),
+        (w.places.clone(), not_one("places", "association"), "places is an association"),
+        ("nope".to_string(), Reason::NoElement { id: "nope".into() }, "\"nope\" is not an id"),
+    ] {
+        let e = refusal(&mut s, "uml.object.instances", json!({ "classifier": given }));
+        assert_eq!((e.reason, e.key.as_deref()), (Some(reason), Some("classifier")), "{given}: {}", e.message);
+        assert!(e.message.contains(english), "{given}: {}", e.message);
+    }
 }

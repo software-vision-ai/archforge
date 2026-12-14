@@ -5362,6 +5362,156 @@ fn deleting_an_object_says_its_slots_go_with_it() {
     set_language("en");
 }
 
+// A classifier's instances in its Properties (AR-970).
+
+/// The Instances section of the selected classifier alone, drawn as its Properties draw it, at the
+/// window's right from the top: a class's whole panel says Models ▸ New inside, which the harness's
+/// faces cannot draw. The offscreen screens draw the whole panel.
+fn instances_alone(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
+    let mut h = testing::harness(tc, "en", theme == Appearance::Dark, size, |cx, ui, p| {
+        let full = ui.max_rect();
+        let r = egui::Rect::from_min_max(egui::pos2(full.right() - PANEL_WIDTH, full.top()), full.max);
+        let selected = cx.session.as_ref().and_then(|s| s.view().selection.first().copied().filter(|o| s.doc().is_alive(*o)));
+        let classifier = selected.filter(|o| cx.session.as_ref().is_some_and(|s| s.doc().class_of(*o).is_ok_and(archforge_uml::is_classifier)));
+        if let Some(c) = classifier {
+            crate::uml_objects::instances_section(cx, ui, p, r, 0.0, c);
+        }
+    })
+    .unwrap();
+    h.run();
+    h
+}
+
+/// The rows of a classifier's Instances the last frame drew, by the objects' ids, top to bottom.
+fn instance_rows(h: &Harness<'static, TestContext>) -> Vec<Uuid> {
+    let stem = format!("{}.", crate::uml_objects::INSTANCE_ROW_ID);
+    let mut rows: Vec<(f32, Uuid)> =
+        h.state().registry.entries().iter().filter_map(|e| Some((e.rect[1], Uuid::parse(e.id.strip_prefix(&stem)?)?))).collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Person's Instances read `Instances · 5`: the objects it classifies itself, jim among them as a
+/// Person and an Employee, by package in Models' order, then in each package's order, each row its
+/// header; those of Crowd, another package than Person's, say `Crowd` after it on their row. A
+/// click on a row selects the object and opens its package's rows in Models. In light and dark.
+#[test]
+fn a_classifiers_instances_list_its_objects_and_a_click_selects_one() {
+    use archforge_shell_api::cx::Request;
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (tc, ids) = objects_model(2, false);
+        let mut h = instances_alone(tc, theme, egui::vec2(900.0, 1200.0));
+        select(h.state_mut(), &ids["Person"].to_string());
+        h.run();
+        assert!(painted(&h).iter().any(|t| t == "Instances · 5"), "{theme:?}: {:?}", painted(&h));
+        let expected: Vec<Uuid> = ["don", "someone", "jim", "p00", "p01"].iter().map(|k| ids[*k]).collect();
+        assert_eq!(instance_rows(&h), expected, "{theme:?}");
+        let boxes = text_boxes(&h);
+        let at = |text: &str| boxes.iter().filter(|(t, _)| t == text).map(|(_, r)| *r).collect::<Vec<_>>();
+        for header in ["don : Person", ": Person", "jim : Person, Employee", "p00 : Person", "p01 : Person"] {
+            assert_eq!(at(header).len(), 1, "{theme:?}: {header}");
+        }
+        let crowd = at("Crowd");
+        assert_eq!(crowd.len(), 2, "{theme:?}: Crowd after each of its two objects alone");
+        let p00 = at("p00 : Person")[0];
+        assert!(crowd[0].left() > p00.right() && (crowd[0].center().y - p00.center().y).abs() < 1.0, "{theme:?}: on p00's row, after it");
+        let jim = rect_of(&h, &format!("{}.{}", crate::uml_objects::INSTANCE_ROW_ID, ids["jim"])).center();
+        h.state_mut().requests.clear();
+        click(&mut h, jim);
+        let st = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![st.by_uuid(ids["jim"]).unwrap()], "{theme:?}");
+        let opened = h.state().requests.iter().any(|r| matches!(r, Request::ExpandRows(rows) if rows.contains(&ids["Snapshots"])));
+        assert!(opened, "{theme:?}: its package opens in Models: {:?}", h.state().requests);
+    }
+}
+
+/// A classifier's Instances follow its objects: Employee's lists jim; jim reclassified as Person
+/// alone, it lists none and says so; undone, jim again; an object of Employee added in Crowd, two.
+/// An association class and a nested class list theirs as any classifier does.
+#[test]
+fn a_classifiers_instances_grow_and_shrink_with_its_objects_and_undo() {
+    let (tc, ids) = objects_model(0, false);
+    let mut h = instances_alone(tc, Appearance::Light, egui::vec2(900.0, 1200.0));
+    select(h.state_mut(), &ids["Employee"].to_string());
+    h.run();
+    let shows = |h: &Harness<'static, TestContext>, text: &str| painted(h).iter().any(|t| t == text);
+    assert!(shows(&h, "Instances · 1") && instance_rows(&h) == [ids["jim"]], "{:?}", painted(&h));
+    let execute = |h: &mut Harness<'static, TestContext>, cmd: &str, p: serde_json::Value| {
+        let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e:?}"));
+        h.run();
+        out.value["id"].as_str().and_then(Uuid::parse)
+    };
+    let (person, employee) = (ids["Person"].to_string(), ids["Employee"].to_string());
+    execute(&mut h, "uml.object.set", serde_json::json!({ "object": ids["jim"].to_string(), "classifiers": [person] }));
+    assert!(shows(&h, "Instances · 0") && !painted(&h).iter().any(|t| t.starts_with("jim")), "{:?}", painted(&h));
+    assert!(shows(&h, "No object is an instance of Employee."), "{:?}", painted(&h));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert!(shows(&h, "Instances · 1") && instance_rows(&h) == [ids["jim"]]);
+    let crowd = ids["Crowd"].to_string();
+    let kim = execute(&mut h, "uml.object.add", serde_json::json!({ "package": crowd, "name": "kim", "classifiers": [employee] })).unwrap();
+    select(h.state_mut(), &ids["Employee"].to_string());
+    h.run();
+    assert!(shows(&h, "Instances · 2") && instance_rows(&h) == [ids["jim"], kim], "{:?}", painted(&h));
+    // An association class and a nested class, each with an object.
+    let snapshots = ids["Snapshots"].to_string();
+    let line = execute(&mut h, "uml.association-class.add", serde_json::json!({ "from": person, "to": employee, "name": "Line" })).unwrap();
+    let nested = execute(&mut h, "uml.nested.add", serde_json::json!({ "owner": person, "name": "Address" })).unwrap();
+    for (classifier, object) in [(line, "l1"), (nested, "home")] {
+        let made =
+            execute(&mut h, "uml.object.add", serde_json::json!({ "package": snapshots, "name": object, "classifiers": [classifier.to_string()] }));
+        select(h.state_mut(), &classifier.to_string());
+        h.run();
+        assert!(shows(&h, "Instances · 1") && instance_rows(&h) == [made.unwrap()], "{object}: {:?}", painted(&h));
+    }
+}
+
+/// A classifier no object instantiates says so on a muted line under `Instances · 0`, and the body
+/// reaches that line, though it holds no control, so Properties scrolls down to it.
+#[test]
+fn no_instance_is_said_on_a_line_the_body_reaches() {
+    let (mut tc, ids) = objects_model(0, false);
+    let order = run(&mut tc, "uml.class.add", serde_json::json!({ "package": ids["Snapshots"].to_string(), "name": "Order" })).unwrap();
+    select(&mut tc, order["id"].as_str().unwrap());
+    let h = instances_alone(tc, Appearance::Light, egui::vec2(900.0, 700.0));
+    let said = text_boxes(&h).into_iter().find(|(t, _)| t == "No object is an instance of Order.").map(|(_, r)| r);
+    let said = said.unwrap_or_else(|| panic!("{:?}", painted(&h)));
+    assert!(h.state().registry.reach() >= said.bottom(), "the body reaches {said:?}: {}", h.state().registry.reach());
+}
+
+/// An association class's Properties end with its Instances, as a class's do.
+#[test]
+fn an_association_classs_properties_end_with_its_instances() {
+    let (mut tc, ids) = objects_model(0, false);
+    let (person, employee, snapshots) = (ids["Person"].to_string(), ids["Employee"].to_string(), ids["Snapshots"].to_string());
+    let line = run(&mut tc, "uml.association-class.add", serde_json::json!({ "from": person, "to": employee, "name": "Line" })).unwrap();
+    let line = line["id"].as_str().unwrap().to_string();
+    let l1 = run(&mut tc, "uml.object.add", serde_json::json!({ "package": snapshots, "name": "l1", "classifiers": [line] })).unwrap();
+    select(&mut tc, &line);
+    let h = properties(tc, Appearance::Light, egui::vec2(900.0, 2000.0));
+    assert!(painted(&h).iter().any(|t| t == "Instances · 1") && painted(&h).iter().any(|t| t == "l1 : Line"), "{:?}", painted(&h));
+    assert_eq!(instance_rows(&h), [Uuid::parse(l1["id"].as_str().unwrap()).unwrap()]);
+    let operations = painted(&h).iter().position(|t| t.starts_with("Operations")).unwrap();
+    let instances = painted(&h).iter().position(|t| t == "Instances · 1").unwrap();
+    assert!(instances > operations, "after its members");
+}
+
+/// Sixty of Person's objects are sixty rows under `Instances · 60`, each a row's height below the
+/// last, every one drawn so Properties scrolls to the last as it does for any long section.
+#[test]
+fn sixty_instances_are_sixty_rows_one_under_another() {
+    let (tc, ids) = objects_model(57, false);
+    let mut h = instances_alone(tc, Appearance::Light, egui::vec2(900.0, 3200.0));
+    select(h.state_mut(), &ids["Person"].to_string());
+    h.run();
+    assert!(painted(&h).iter().any(|t| t == "Instances · 60"), "{:?}", painted(&h));
+    let rows = instance_rows(&h);
+    assert_eq!(rows.len(), 60);
+    assert_eq!(rows.last(), Some(&ids["p56"]));
+    let tops: Vec<f32> = rows.iter().map(|id| rect_of(&h, &format!("{}.{id}", crate::uml_objects::INSTANCE_ROW_ID)).top()).collect();
+    assert!(tops.windows(2).all(|w| (w[1] - w[0] - archforge_shell_api::panels::ROW).abs() < 0.5), "{tops:?}");
+}
+
 /// Release only (AR-969): how long Models takes to build the rows of one open package holding 500
 /// objects, each `pNNN : Person`, against one holding 500 classes, in the same model. Each is timed
 /// 9 times, alternating, and given as its median and range; the objects' rows take at most twice

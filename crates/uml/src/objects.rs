@@ -22,14 +22,14 @@
 //! or a literal's slots yet.
 //!
 //! The commands (AR-962) add an object to a package, rename, move and reclassify it, and list a
-//! package's objects; `element.remove` removes one with its slots. An object is named, or
-//! anonymous with an empty name, its name told apart, whatever the case, from the other objects
-//! of its package alone ([`crate::names`]). Its classifiers are any of the model's
-//! [`crate::CLASSIFIERS`], none twice and at most [`MAX_CLASSIFIERS`], parsed once from a call
-//! (`classifiers_param`): never a stereotype, which is applied instead, nor an association,
+//! package's objects, or a classifier's instances (AR-970); `element.remove` removes one with its
+//! slots. An object is named, or anonymous with an empty name, its name told apart, whatever the
+//! case, from the other objects of its package alone ([`crate::names`]). Its classifiers are any of
+//! the model's [`crate::CLASSIFIERS`], none twice and at most [`MAX_CLASSIFIERS`], parsed once from
+//! a call (`classifiers_param`): never a stereotype, which is applied instead, nor an association,
 //! whose instance is a link, not made yet. Reclassified, an object keeps every slot one of its new
-//! classifiers still has a feature for; a slot only the classifiers it had have goes with them
-//! when empty, and refuses the change while it holds a value (`stranded`). No command reaches a
+//! classifiers still has a feature for; a slot only the classifiers it had have goes with them when
+//! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
 
 use std::collections::BTreeSet;
@@ -312,6 +312,22 @@ pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
     crate::commands::members(store, package, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION)
 }
 
+/// The objects `classifier` classifies itself (AR-970), never a specializing classifier's, a
+/// stereotype application or a literal, found from its referrers: by package, in the order Models
+/// lists the packages ([`crate::commands::all_packages`]), then in each package's order
+/// ([`objects`]). Those of a package that walk misses, as a file may give a profile objects, come
+/// last.
+pub fn instances_of(store: &Store, classifier: Obj) -> Vec<Obj> {
+    let found: BTreeSet<Obj> = classified_by(store, classifier).filter(|o| is_object(store, *o)).collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let mut holders: BTreeSet<Obj> = found.iter().filter_map(|o| holder(store, *o)).collect();
+    let mut packages: Vec<Obj> = crate::commands::all_packages(store).into_iter().filter(|p| holders.remove(p)).collect();
+    packages.extend(holders);
+    packages.into_iter().flat_map(|p| objects(store, p)).filter(|o| found.contains(o)).collect()
+}
+
 /// The classifiers `o` is an instance of, in its order.
 pub fn classifiers_of(store: &Store, o: Obj) -> Vec<Obj> {
     store.list(o, instance_specification::CLASSIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|c| store.is_alive(*c)).collect()
@@ -391,6 +407,15 @@ fn classifier_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> 
     Some(refuse(key, said).because(Reason::ClassifiesNoObject { name: name.into(), kind }))
 }
 
+/// The classifier an object may have that `id` names, under `key` ([`classifier_refusal`]); an id
+/// that is none, or names nothing live, typed as [`Reason::NoElement`].
+fn classifier_named(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
+    let none = |said: String| refuse(key, said).because(Reason::NoElement { id: short(id) });
+    let Some(uuid) = Uuid::parse(id) else { return Err(none(format!("{:?} is not an id", short(id)))) };
+    let Some(o) = store.by_uuid(uuid).filter(|o| store.is_alive(*o)) else { return Err(none(format!("there is no element {}", short(id)))) };
+    classifier_refusal(store, key, o).map_or(Ok(o), Err)
+}
+
 /// The classifiers under `key`, none when it is left out: an array of at most [`MAX_CLASSIFIERS`]
 /// items, each a classifier's id as text, or an object with its `id` as the reads give them
 /// (`{id, name}`), named once, each one an object may have ([`classifier_refusal`]). Every refusal
@@ -416,12 +441,7 @@ fn classifiers_param(store: &Store, p: &Params, key: &str) -> Result<Option<Vec<
             let said = "an item gives no id; the list holds the ids of classifiers";
             return Err(refuse(key, said).because(Reason::IdEmpty { kind: "classifier" }));
         }
-        let none = |said: String| refuse(key, said).because(Reason::NoElement { id: short(id) });
-        let Some(uuid) = Uuid::parse(id) else { return Err(none(format!("{:?} is not an id", short(id)))) };
-        let Some(o) = store.by_uuid(uuid).filter(|o| store.is_alive(*o)) else { return Err(none(format!("there is no element {}", short(id)))) };
-        if let Some(refused) = classifier_refusal(store, key, o) {
-            return Err(refused);
-        }
+        let o = classifier_named(store, key, id)?;
         if out.contains(&o) {
             let twice = Reason::NamedTwice { kind: "classifier", name: short(id) };
             return Err(refuse(key, format!("{} is named twice; name each classifier once", short(id))).because(twice));
@@ -578,6 +598,20 @@ fn object_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "objects": objects(store, pkg).into_iter().map(|o| object_json(store, o)).collect::<Vec<_>>() }))
 }
 
+/// `uml.object.instances`: the objects a classifier classifies itself, in [`instances_of`]'s order,
+/// each with its id, its name, empty when it is anonymous, its header and its package as
+/// `{id, name}`.
+fn object_instances(ctx: &mut C<'_>, p: &Params) -> R {
+    let store = &*ctx.doc;
+    let classifier = classifier_named(store, "classifier", text(p, "classifier"))?;
+    let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
+    let said = |o: Obj| {
+        let package = holder(store, o).map(|pk| json!({ "id": id(pk), "name": name_of(store, pk) }));
+        json!({ "id": id(o), "name": name_of(store, o), "header": header(store, o), "package": package })
+    };
+    Ok(json!({ "objects": instances_of(store, classifier).into_iter().map(said).collect::<Vec<_>>() }))
+}
+
 /// The lines `uml.object.add` and `uml.object.set` say a classifier list with.
 macro_rules! classifiers_line {
     () => {
@@ -642,6 +676,15 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "package: string; the package's id; its objects in its order, each with its id, its name, empty when anonymous, and its classifiers as {id, name}",
             has_packages,
             object_list
+        ),
+        cmd!(
+            query "uml.object.instances",
+            "List instances",
+            &["Object"],
+            None,
+            "classifier: string; the id of a classifier an object may have: a class, an interface, a data type, an enumeration, a primitive type, a built-in one among them, or an association class; the objects it classifies itself, never those of a classifier specializing it, by package in Models' order, then in each package's order, each with its id, its name, empty when anonymous, its header as its row says it (don : Person), and its package as {id, name}",
+            has_packages,
+            object_instances
         ),
     ]
 }

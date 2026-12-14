@@ -152,7 +152,16 @@ folder so the steps are part of the proof.
   - Slots: no command sets a slot yet, so an object with slots comes from a file or the offscreen
     screen `workspace-objects` (`cargo xtask shot --screen workspace-objects`), where don opens
     onto `name = "Don"` and `age = 42` and Delete's dialog says `2 slots go with it.`
-  - Agents: `$V exec uml.object.list "{\"package\":\"$P\"}"` lists what Models shows.
+  - Instances (AR-970): select `Order` in Models; its Properties end with `Instances · 3`, a row
+    for each of the three objects Order classifies, reading as its row in Models does, with the
+    object icon; an object of another package says that package's path, muted, after its header.
+    Click `workspace.properties.class.instance.<jim>`: jim is selected and its row shows in Models.
+    While jim is a Customer, Customer's lists him alone. Take Customer from him on his panel:
+    Customer's reads `Instances · 0` and `No object is an instance of Customer.`, and
+    `$V app engine.undo '{}'` lists him again. The offscreen screens `workspace-instances` and
+    `workspace-instances-many` show 3 and 60.
+  - Agents: `$V exec uml.object.list "{\"package\":\"$P\"}"` lists what Models shows, and
+    `$V exec uml.object.instances "{\"classifier\":\"$O\"}"` what Order's Instances show.
 
 ## Gotchas
 

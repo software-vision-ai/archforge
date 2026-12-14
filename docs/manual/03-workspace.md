@@ -198,6 +198,13 @@ object deletes its slots with it, and the dialog counts them.
 
 <!-- picture: workspace-objects light | Models with the package Snapshots open: its classes, then the objects don : Person, open onto its slots, : Person, jim : Person, Employee and :, don's Properties on the right -->
 
+A classifier's **Properties** end with its **Instances**, the objects it classifies itself. Person's
+include jim : Person, Employee but not an object of Employee alone. Each row reads as the object's
+header, followed by its package when that is not the classifier's own. Click a row to
+select the object and show it in Models. A long list scrolls with the rest of the panel.
+
+<!-- picture: workspace-instances light | Person's Properties scrolled to their end: Instances · 3, the rows don : Person, : Person and jim : Person, Employee -->
+
 When **Diagrams** or **Models** holds more than fits, it scrolls under the filter field. With the
 keyboard, Tab and Shift+Tab move through its rows (and a group's **+**, a row's arrow) and the list
 follows, so every row can be reached; while a row has the keyboard, Page Up and Page Down move it

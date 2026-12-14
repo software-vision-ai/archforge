@@ -1279,8 +1279,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   share a name, whatever the case, while an object may share a class's. `uml_object_rename`
   renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
   package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
-  holds a value; `uml_object_list` lists a package's objects with their classifiers. An object is
-  removed with its slots by `element_remove`; one another object's value names stays.
+  holds a value; `uml_object_list` lists a package's objects with their classifiers, and
+  `uml_object_instances` a classifier's instances: the objects it classifies itself, not those of
+  its subclasses, each with its header and package. An object is removed with its slots by
+  `element_remove`; one another object's value names stays.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any
   classifier under a package or a classifier, keeping its id, members, relationships and the types

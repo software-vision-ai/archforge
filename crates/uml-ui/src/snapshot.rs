@@ -101,6 +101,11 @@ pub mod uml_nesting {
     pub use crate::uml_nesting::{NESTED_ADD_ID, NESTED_ROW_ID, OWNER_ID, add_nested, owner_rows};
 }
 
+/// Objects: the id stem of a classifier's Instances rows (AR-970).
+pub mod uml_objects {
+    pub use crate::uml_objects::INSTANCE_ROW_ID;
+}
+
 /// Profiles: their sections' ids, the editors, the profile diagram, the refusals and the profiles
 /// the sample builder puts in.
 pub mod uml_profiles {

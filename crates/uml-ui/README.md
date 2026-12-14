@@ -7,7 +7,8 @@ interfaces, enumerations, data types and primitive types in Models and the searc
 bodies and editors for members, ends, constraints, qualifiers, template parameters and bindings,
 nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
-opening onto its slots, with Properties for its name, package and classifiers (AR-969), its problems,
+opening onto its slots, with Properties for its name, package and classifiers (AR-969), and a
+classifier's instances at the end of its Properties, a click selecting one (AR-970), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
 Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
