@@ -29,8 +29,8 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A session over a store with the project's Model, named Family.
-fn session() -> S {
+/// A store over the core, the diagrams and UML, its ids counted up from `start`.
+fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
         CompositeSlabs::new()
@@ -40,7 +40,12 @@ fn session() -> S {
             .unwrap(),
     )
     .unwrap();
-    let mut st = Store::new(universe, Box::new(slabs), ids(0));
+    Store::new(universe, Box::new(slabs), ids(start))
+}
+
+/// A session over a store with the project's Model, named Family.
+fn session() -> S {
+    let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
     st.set(model, archforge_core::named_element::NAME, Value::str("Family")).unwrap();
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
@@ -485,4 +490,52 @@ fn a_link_is_neither_an_object_nor_an_instance_of_its_association() {
     let out = s.execute("uml.object.instances", &json!({ "classifier": f.person })).unwrap().value;
     let names: Vec<&str> = out["objects"].as_array().unwrap().iter().filter_map(|o| o["name"].as_str()).collect();
     assert_eq!(names, ["don", "sue"], "a Person's own instances are objects, never the link");
+}
+
+/// A link reads by its ends (AR-968): a binary one its objects with their ends' roles between
+/// them, in the association's order, `don —father/son— jim`, the slash kept where one end has no
+/// role and the association's name where neither has, a dash alone with no name either; a link to
+/// itself names its object twice; an anonymous object reads by its header; a 3-ary one is its
+/// association's name with its objects in parentheses; and an end a file left without an object
+/// reads `?`.
+#[test]
+fn a_link_reads_by_its_ends_and_their_roles() {
+    let mut s = session();
+    let f = family(&mut s);
+    let association = |s: &mut S, name: &str, roles: [&str; 2]| {
+        let a = run(s, "uml.association.add", json!({ "from": f.person, "to": f.person, "name": name }));
+        for (end, role) in roles.into_iter().enumerate().filter(|(_, r)| !r.is_empty()) {
+            run(s, "uml.association.set-end", json!({ "association": a, "end": end, "role": role }));
+        }
+        a
+    };
+    let mentoring = association(&mut s, "mentoring", ["", "mentee"]);
+    let friendship = association(&mut s, "friendship", ["", ""]);
+    let nameless = association(&mut s, "", ["", ""]);
+    let someone = run(&mut s, "uml.object.add", json!({ "package": f.family, "name": "", "classifiers": [f.person] }));
+    let link = |s: &mut S, a: &str, ends: Json| run(s, "uml.link.add", json!({ "association": a, "ends": ends }));
+    let made = [
+        (link(&mut s, &f.parenthood, json!([f.don, f.jim])), "don —father/son— jim"),
+        (link(&mut s, &mentoring, json!([f.don, f.jim])), "don —/mentee— jim"),
+        (link(&mut s, &friendship, json!([f.don, f.jim])), "don —friendship— jim"),
+        (link(&mut s, &nameless, json!([f.don, f.jim])), "don — jim"),
+        (link(&mut s, &f.parenthood, json!([f.don, f.don])), "don —father/son— don"),
+        (link(&mut s, &f.parenthood, json!([someone, f.jim])), ": Person —father/son— jim"),
+        (link(&mut s, &f.walk, json!([f.don, f.jim, f.rex])), "walk(don, jim, rex)"),
+    ];
+    let st = s.doc();
+    for (id, text) in &made {
+        assert_eq!(links::row_text(st, obj(st, id)), *text);
+    }
+    // jim's end left without an object, as a file may leave it.
+    let (first, _) = &made[0];
+    let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect::<Vec<_>>();
+    let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect::<Vec<_>>();
+    let saved = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1 << 40);
+    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    let son_slot = objects::slots(&st, obj(&st, first))[1];
+    let value = st.list(son_slot, slot::VALUE).unwrap()[0].as_ref().unwrap();
+    st.destroy(value).unwrap();
+    assert_eq!(links::row_text(&st, obj(&st, first)), "don —father/son— ?");
 }

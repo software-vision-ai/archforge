@@ -198,6 +198,17 @@ object deletes its slots with it, and the dialog counts them.
 
 <!-- picture: workspace-objects light | Models with the package Snapshots open: its classes, then the objects don : Person, open onto its slots, : Person, jim : Person, Employee and :, don's Properties on the right -->
 
+A package's links follow its objects, each named by its ends. `don —father/son— jim` is a link
+whose association gives don's end the role father and jim's the role son. With a role at one end
+only it reads `don —/son— jim`, and with no role it takes the association's name, `don —parenthood—
+jim`. A link from an object to itself names it twice, and a link of three objects or more reads
+`walk(don, jim, rex)`. An end left without an object, as a file may leave it, reads `?`. The filter
+matches the whole row, so typing a role or an object's name finds its links. A link has no name of
+its own to edit. Its **Properties** name it by its ends and say which package holds it and which
+association it is a link of. Deleting it deletes nothing else.
+
+<!-- picture: workspace-links light | Models with the package Snapshots open: its objects, then the links don —father/son— jim, don —father/son— don and walk(don, jim, rex), and Crowd's link p00 —father/son— p01 below; the first link's Properties on the right -->
+
 A classifier's **Properties** end with its **Instances**, the objects it classifies itself. Person's
 include jim : Person, Employee but not an object of Employee alone. Each row reads as the object's
 header, followed by its package when that is not the classifier's own. Click a row to

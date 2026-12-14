@@ -282,6 +282,24 @@ pub const OBJECT: Icon = Icon {
         L([4.0, 7.0], [12.0, 7.0]),
     ],
 };
+/// A link between objects in the Models tree (AR-968): two small cards joined by a line, as a link
+/// joins its objects' cards.
+pub const LINK: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.3,
+    standard_size: None,
+    segments: &[
+        L([1.0, 5.0], [5.0, 5.0]),
+        L([5.0, 5.0], [5.0, 11.0]),
+        L([5.0, 11.0], [1.0, 11.0]),
+        L([1.0, 11.0], [1.0, 5.0]),
+        L([11.0, 5.0], [15.0, 5.0]),
+        L([15.0, 5.0], [15.0, 11.0]),
+        L([15.0, 11.0], [11.0, 11.0]),
+        L([11.0, 11.0], [11.0, 5.0]),
+        L([5.0, 8.0], [11.0, 8.0]),
+    ],
+};
 /// An enumeration's literal in the Models tree: one row of the enumeration's list.
 pub const LITERAL: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.3, standard_size: None, segments: &[L([3.0, 8.0], [5.0, 8.0]), L([7.5, 8.0], [13.0, 8.0])] };
@@ -356,7 +374,7 @@ mod tests {
     /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
-        let icons: [(&str, Icon); 22] = [
+        let icons: [(&str, Icon); 23] = [
             ("MOVE_UP", MOVE_UP),
             ("MOVE_DOWN", MOVE_DOWN),
             ("TOOL_CLASS", TOOL_CLASS),
@@ -376,6 +394,7 @@ mod tests {
             ("STEREOTYPE", STEREOTYPE),
             ("GENERALIZATION_SET", GENERALIZATION_SET),
             ("OBJECT", OBJECT),
+            ("LINK", LINK),
             ("LITERAL", LITERAL),
             ("PACKAGE", PACKAGE),
             ("CLASS_DIAGRAM", CLASS_DIAGRAM),
