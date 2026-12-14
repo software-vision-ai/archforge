@@ -79,8 +79,9 @@ pub(crate) fn index(
         if let Some(f) = folds.kept.get(text) {
             return f.clone();
         }
-        let f = last.remove(text).unwrap_or_else(|| Arc::new(crate::home_search::fold(text)));
-        folds.kept.insert(text.to_string(), f.clone());
+        // A text the last index held moves over with its key; only a new one is copied and folded.
+        let (key, f) = last.remove_entry(text).unwrap_or_else(|| (text.to_string(), Arc::new(crate::home_search::fold(text))));
+        folds.kept.insert(key, f.clone());
         f
     };
     let mut out = Vec::new();
