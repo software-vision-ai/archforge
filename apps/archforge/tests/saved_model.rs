@@ -345,6 +345,53 @@ fn stereotype_applications_and_their_values_are_saved_and_opened_again() {
     assert!(archforge_uml::applications::values_shown(st, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap()), "the diagram's choice comes back");
 }
 
+/// AR-962: objects made by the object commands, named, anonymous, classified by one classifier, by
+/// two and by none, one moved and one reclassified, are saved, closed and opened again through a
+/// real dolt with no table changed, the project's check on open passing; each comes back with its
+/// package, name and classifiers in order, and an object sharing a class's name still opens.
+#[test]
+fn objects_are_saved_and_opened_again_with_their_names_and_classifiers() {
+    let env = Env::new("objects");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Objects", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    let named = run(&mut s, "uml.interface.add", json!({ "package": family, "name": "Named" }));
+    let don = run(&mut s, "uml.object.add", json!({ "package": family, "name": "don", "classifiers": [person] }));
+    let both = run(&mut s, "uml.object.add", json!({ "package": family, "name": "Person", "classifiers": [named, person] }));
+    let anonymous = run(&mut s, "uml.object.add", json!({ "package": family, "classifiers": [person] }));
+    let bare = run(&mut s, "uml.object.add", json!({ "package": family }));
+    run(&mut s, "uml.object.move", json!({ "object": bare, "package": archive }));
+    run(&mut s, "uml.object.set", json!({ "object": anonymous, "classifiers": [named] }));
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let back = save_and_reopen(&env, &schema, &path, s.doc(), "Objects").expect("a project with objects opens");
+    assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema));
+    let st = back.doc();
+    let at = |id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let read = |pkg: &str| -> Vec<(String, String, Vec<String>)> {
+        archforge_uml::objects::objects(st, at(pkg))
+            .into_iter()
+            .map(|o| {
+                let name = |o| st.get(o, archforge_uml::named_element::NAME).unwrap().as_str().unwrap_or_default().to_string();
+                (st.uuid(o).unwrap().to_string(), name(o), archforge_uml::objects::classifiers_of(st, o).into_iter().map(name).collect())
+            })
+            .collect()
+    };
+    let objects = |list: &[(&str, &str, &[&str])]| -> Vec<(String, String, Vec<String>)> {
+        list.iter().map(|(id, n, cs)| (id.to_string(), n.to_string(), cs.iter().map(|c| c.to_string()).collect())).collect()
+    };
+    assert_eq!(
+        read(&family),
+        objects(&[(&don, "don", &["Person"]), (&both, "Person", &["Named", "Person"]), (&anonymous, "", &["Named"])]),
+        "Family's objects back, in order, with their classifiers"
+    );
+    assert_eq!(read(&archive), objects(&[(&bare, "", &[])]), "the moved object back in Archive, unclassified");
+}
+
 /// AR-956: class, package and object diagrams are saved through a real dolt with no table or column
 /// added, the model's fingerprint and every diagram's kind as they were, their types in core tags;
 /// closed and opened again, each reports the type it had.

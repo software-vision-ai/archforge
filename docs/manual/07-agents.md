@@ -1272,6 +1272,15 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a class or of a generalization. Generalizations to different classes are refused. A set is
   removed with `element_remove`, which keeps its generalizations; a set left with no member goes
   with its last one. A generalization in a set cannot be reconnected until it is taken out.
+- **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
+  none or more of the model's classes, interfaces, data types, enumerations, primitive types or
+  association classes, abstract and built-in ones among them; never a stereotype, which is applied
+  instead, nor an association, whose instance would be a link. Two objects of one package never
+  share a name, whatever the case, while an object may share a class's. `uml_object_rename`
+  renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
+  package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
+  holds a value; `uml_object_list` lists a package's objects with their classifiers. An object is
+  removed with its slots by `element_remove`; one another object's value names stays.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any
   classifier under a package or a classifier, keeping its id, members, relationships and the types

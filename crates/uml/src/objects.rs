@@ -20,20 +20,36 @@
 //! are told apart, by different names, and counts them otherwise, the literals the same way when no
 //! object stands in the way, and says to change them in the file, as no command changes an object
 //! or a literal's slots yet.
+//!
+//! The commands (AR-962) add an object to a package, rename, move and reclassify it, and list a
+//! package's objects; `element.remove` removes one with its slots. An object is named, or
+//! anonymous with an empty name, its name told apart, whatever the case, from the other objects
+//! of its package alone ([`crate::names`]). Its classifiers are any of the model's
+//! [`crate::CLASSIFIERS`], none twice and at most [`MAX_CLASSIFIERS`], parsed once from a call
+//! (`classifiers_param`): never a stereotype, which is applied instead, nor an association,
+//! whose instance is a link, not made yet. Reclassified, an object keeps every slot one of its new
+//! classifiers still has a feature for; a slot only the classifiers it had have goes with them
+//! when empty, and refuses the change while it holds a value (`stranded`). No command reaches a
+//! stereotype application through these.
 
 use std::collections::BTreeSet;
 
-use archforge_engine::{CommandError, Instance, ObjectsMisfit, ObjectsName, Reason};
-use archforge_mof::{Obj, Store, TypeRef, Value};
+use archforge_diagram::ProjectView;
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, cmd};
+use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use serde_json::{Value as Json, json};
 
 use crate::applications::{Misfit, misfit};
-use crate::commands::{name_of, refuse};
+use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, set_name, short, text, uuid_of, what, with_article};
 use crate::profiles::is_kind;
 use crate::reads::Reads;
 use crate::{
-    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package, slot,
-    typed_element,
+    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package,
+    slot, typed_element,
 };
+
+type C<'a> = Ctx<'a, Store, ProjectView>;
+type R = Result<Json, CommandError>;
 
 /// The most objects a refusal names one by one; past it they are counted.
 const MAX_NAMED: usize = 2;
@@ -149,19 +165,19 @@ fn refusal(
 
 /// The refusal, under `key`, to remove `root` with what it holds, in one removal that takes along
 /// `taken`, every element it takes with what that holds, while an object depends on any of it: one
-/// it classifies that stays, as nothing in `taken` holds it, as `Person classifies the objects bob
+/// it classifies that stays, as `taken` does not hold it, as `Person classifies the objects bob
 /// and alice; change them in the file first`, typed as [`Reason::ObjectsClassified`]; else one
-/// whose slot holds a value of a property `root` holds, the object outside `root`, as the store
-/// would take the property before the slot, as `age is set on the object carol; change it in the
-/// file first`, or a literal, as `code is set on the literal Active; change it in the file first`,
-/// typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing, nor does a slot no instance
-/// holds, as a hand-edited file may keep one: either goes with its property, so without a refusal
-/// it gives those slots of the properties `root` holds, for the removal to take along before them.
-/// Only a classifier is asked what it classifies, and only a structural feature for its slots
-/// (AR-948).
+/// that stays whose slot holds a value of a property `root` holds, as `age is set on the object
+/// carol; change it in the file first`, or a literal, as `code is set on the literal Active; change
+/// it in the file first`, typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing, nor does
+/// a slot no instance holds, as a hand-edited file may keep one, nor a slot of an object that goes
+/// too (AR-962): each goes with its property, so without a refusal it gives those slots of the
+/// properties `root` holds that `root` does not hold itself, for the removal to take along before
+/// them, as the store would take the property before the slot. Only a classifier is asked what it
+/// classifies, and only a structural feature for its slots (AR-948).
 pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj>) -> Result<Vec<Obj>, CommandError> {
     let held = archforge_diagram::within(store, root).unwrap_or_default();
-    let goes = |o: Obj| store.container(o).ok().flatten().is_some_and(|(holder, _)| taken.contains(&holder));
+    let goes = |o: Obj| taken.contains(&o);
     let classified = |c: Obj| {
         let objects = classified_by(store, c).filter(|o| !goes(*o)).collect();
         let name = || name_of(store, c);
@@ -174,7 +190,8 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     let mut empty = Vec::new();
     for p in held.iter().copied().filter(|o| is_kind(store, *o, STRUCTURAL_FEATURE)) {
         let (set, idle): (Vec<ObjectSlot>, Vec<ObjectSlot>) = slots_of(store, p).partition(|s| is_set(store, s.slot));
-        let objects = set.iter().map(|s| s.object).filter(|o| !store.contains(root, *o)).collect();
+        let (going, staying): (Vec<ObjectSlot>, Vec<ObjectSlot>) = set.into_iter().partition(|s| goes(s.object));
+        let objects = staying.iter().map(|s| s.object).collect();
         let name = || name_of(store, p);
         let said = |on: &str, _| format!("{} is set on {on}", name());
         let reason = |objects, count, kind| Reason::ObjectsSet { name: name().into(), objects, count, kind };
@@ -182,6 +199,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
             return Err(refused);
         }
         empty.extend(idle.into_iter().map(|s| s.slot));
+        empty.extend(going.into_iter().filter(|s| !store.contains(root, s.object)).map(|s| s.slot));
         empty.extend(defined_by(store, p).filter(|(_, holder)| holder.is_none()).map(|(s, _)| s));
     }
     Ok(empty)
@@ -279,4 +297,315 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     let repeated = misfits.into_iter().map(|(_, o)| o).collect();
     let said = |on: &str, n: usize| format!("{on} {} {name} to one value twice", if n == 1 { "sets" } else { "set" });
     refusal(store, "unique", &repeated, said, |objects, count, kind| Reason::ObjectsRepeat { name: name.as_str().into(), objects, count, kind })
+}
+
+// The commands (AR-962).
+
+/// The most classifiers an object has.
+pub const MAX_CLASSIFIERS: usize = 32;
+
+/// Why a command that changes an object is not available.
+pub const NO_OBJECTS: &str = "There is no object yet.";
+
+/// The objects `package` holds, in its order.
+pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
+    crate::commands::members(store, package, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION)
+}
+
+/// The classifiers `o` is an instance of, in its order.
+pub fn classifiers_of(store: &Store, o: Obj) -> Vec<Obj> {
+    store.list(o, instance_specification::CLASSIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|c| store.is_alive(*c)).collect()
+}
+
+/// Available while the model holds an object, else [`NO_OBJECTS`].
+fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+    if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
+}
+
+/// The package that holds the object `o`.
+fn holder(store: &Store, o: Obj) -> Option<Obj> {
+    store.container(o).ok().flatten().map(|(p, _)| p)
+}
+
+/// The refusal, under `key`, of `o` as an object's classifier, none for one of the model's
+/// [`crate::CLASSIFIERS`], an abstract one and a built-in type among them: a template parameter's
+/// own classifier, typed as [`Reason::ParameterElement`]; a UML metaclass, typed as
+/// [`Reason::UmlOwn`]; and an element of another kind, typed as [`Reason::ClassifiesNoObject`], a
+/// stereotype, which is applied instead, and an association, whose instance is a link, each said
+/// in its own words.
+fn classifier_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> {
+    if let Some((said, reason)) = crate::templates::parameter_element_why(store, o) {
+        return Some(refuse(key, said).because(reason));
+    }
+    if let Some(refused) = crate::profiles::library_refusal(store, key, o) {
+        return Some(refused);
+    }
+    if store.class_of(o).is_ok_and(crate::is_classifier) {
+        return None;
+    }
+    let (name, kind) = (crate::applications::name_or_id(store, o), what(store, o));
+    let said = match kind {
+        "stereotype" => format!("{name} is a stereotype, which is applied to an element (uml.stereotype.apply) and classifies no object"),
+        "association" => format!("{name} is an association; an object of it is a link, which is not supported yet"),
+        _ => format!(
+            "{name} is {}; an object's classifiers are classes, interfaces, data types, enumerations, primitive types and association classes",
+            with_article(kind)
+        ),
+    };
+    Some(refuse(key, said).because(Reason::ClassifiesNoObject { name: name.into(), kind }))
+}
+
+/// The classifiers under `key`, none when it is left out: an array of at most [`MAX_CLASSIFIERS`]
+/// items, each a classifier's id as text, or an object with its `id` as the reads give them
+/// (`{id, name}`), named once, each one an object may have ([`classifier_refusal`]). Every refusal
+/// is typed.
+fn classifiers_param(store: &Store, p: &Params, key: &str) -> Result<Option<Vec<Obj>>, CommandError> {
+    let Some(items) = p.get(key).and_then(Json::as_array) else { return Ok(None) };
+    if items.len() > MAX_CLASSIFIERS {
+        let most = Reason::TooMany { kind: "classifier", max: MAX_CLASSIFIERS };
+        return Err(refuse(key, format!("an object has at most {MAX_CLASSIFIERS} classifiers; {} were given", items.len())).because(most));
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if let Some(extra) = item.as_object().and_then(|o| o.keys().find(|k| *k != "id" && *k != "name")) {
+            let said = format!("{} is not a key of a classifier here; an object holds id and name", short(extra));
+            return Err(refuse(key, said).because(Reason::NotAnItemKey { key: short(extra) }));
+        }
+        let Some(id) = item.as_str().or_else(|| item.get("id").and_then(Json::as_str)) else {
+            let item = short(&item.to_string());
+            let said = format!("{item} is not a classifier's id; the list holds ids as text, or objects with an id as the reads give them");
+            return Err(refuse(key, said).because(Reason::IdsExpected { kind: "classifier" }));
+        };
+        if id.is_empty() {
+            let said = "an item gives no id; the list holds the ids of classifiers";
+            return Err(refuse(key, said).because(Reason::IdEmpty { kind: "classifier" }));
+        }
+        let none = |said: String| refuse(key, said).because(Reason::NoElement { id: short(id) });
+        let Some(uuid) = Uuid::parse(id) else { return Err(none(format!("{:?} is not an id", short(id)))) };
+        let Some(o) = store.by_uuid(uuid).filter(|o| store.is_alive(*o)) else { return Err(none(format!("there is no element {}", short(id)))) };
+        if let Some(refused) = classifier_refusal(store, key, o) {
+            return Err(refused);
+        }
+        if out.contains(&o) {
+            let twice = Reason::NamedTwice { kind: "classifier", name: short(id) };
+            return Err(refuse(key, format!("{} is named twice; name each classifier once", short(id))).because(twice));
+        }
+        out.push(o);
+    }
+    Ok(Some(out))
+}
+
+/// `name` checked for an object of `package` other than `except`: an empty one, the name of an
+/// anonymous object, always; any other a name ([`check_name`]) no other object there has, whatever
+/// the case, typed as [`Reason::NameTaken`].
+fn check_object_name(store: &Store, package: Option<Obj>, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
+    if name.is_empty() { Ok(()) } else { check_name(store, package, INSTANCE_SPECIFICATION, name, except) }
+}
+
+/// The structural features `classifiers` have: each one's own attributes, association ends it
+/// owns among them, and those of the classifiers it specializes, at any depth.
+fn features(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
+    let owned = |c: Obj| match crate::members::member_lists(store, c) {
+        Some((attributes, _)) => store.list(c, attributes).unwrap_or_default().iter().filter_map(Value::as_ref).collect(),
+        None => Vec::new(),
+    };
+    classifiers.iter().flat_map(|c| std::iter::once(*c).chain(crate::modifiers::generals_of(store, *c))).flat_map(owned).collect()
+}
+
+/// The slots of the object `o` that taking the classifiers `to` for `was` strands: each of a
+/// feature one of `was` has and none of `to` has ([`features`]), given to go with the change while
+/// empty. One that holds a value refuses the change under `classifiers`, the first in the object's
+/// order, as `loyalty is set on the object don, and no classifier given has loyalty; change it in
+/// the file first`, typed as [`Reason::ObjectsSet`]. A slot of a feature none of `was` has either is
+/// no change of this one's, and stays.
+fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, CommandError> {
+    let (had, has) = (features(store, was), features(store, to));
+    let mut empty = Vec::new();
+    for s in store.list(o, instance_specification::SLOT).unwrap_or_default().iter().filter_map(Value::as_ref) {
+        let Some(feature) = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) else { continue };
+        if !had.contains(&feature) || has.contains(&feature) {
+            continue;
+        }
+        if !is_set(store, s) {
+            empty.push(s);
+            continue;
+        }
+        let name = name_of(store, feature);
+        let said = |on: &str, _| format!("{name} is set on {on}, and no classifier given has {name}");
+        let reason = |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind };
+        if let Some(refused) = refusal(store, "classifiers", &BTreeSet::from([o]), said, reason) {
+            return Err(refused);
+        }
+    }
+    Ok(empty)
+}
+
+/// `uml.object.add`: an object in a package, named or anonymous, an instance of the classifiers
+/// given, in their order; selected.
+fn object_add(ctx: &mut C<'_>, p: &Params) -> R {
+    let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
+    let name = text(p, "name");
+    check_object_name(ctx.doc, Some(pkg), name, None)?;
+    let classifiers = classifiers_param(ctx.doc, p, "classifiers")?.unwrap_or_default();
+    let o = ctx
+        .doc
+        .transaction(|st| {
+            let o = st.create(INSTANCE_SPECIFICATION)?;
+            st.set(o, crate::named_element::NAME, Value::str(name))?;
+            for c in &classifiers {
+                st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
+            }
+            st.push(pkg, package::PACKAGED_ELEMENT, Value::Ref(o))?;
+            Ok(o)
+        })
+        .map_err(fail)?;
+    ctx.view.selection = vec![o];
+    Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
+}
+
+/// `uml.object.rename`: an object renamed, or made anonymous by an empty name.
+fn object_rename(ctx: &mut C<'_>, p: &Params) -> R {
+    let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
+    let name = text(p, "name");
+    check_object_name(ctx.doc, holder(ctx.doc, o), name, Some(o))?;
+    set_name(ctx.doc, o, name)?;
+    Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
+}
+
+/// `uml.object.move`: an object into another package, keeping its id, name, classifiers and slots;
+/// selected. Into its own package it changes nothing.
+fn object_move(ctx: &mut C<'_>, p: &Params) -> R {
+    let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
+    let to = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
+    if holder(ctx.doc, o) == Some(to) {
+        return Ok(json!({ "id": uuid_of(ctx.doc, o)? }));
+    }
+    check_object_name(ctx.doc, Some(to), &name_of(ctx.doc, o), Some(o))?;
+    // A move that would take stereotype applications out of their profile's scope is refused
+    // (AR-134), as a file may apply one to an object.
+    let uses = crate::profiles::moving_uses(ctx.doc, o, to);
+    if !uses.is_empty() {
+        return Err(crate::profiles::stranding(ctx.doc, "package", o, &uses));
+    }
+    ctx.doc
+        .transaction(|st| {
+            if let Some((owner, prop)) = st.container(o)? {
+                st.remove_value(owner, prop, &Value::Ref(o))?;
+            }
+            st.push(to, package::PACKAGED_ELEMENT, Value::Ref(o))
+        })
+        .map_err(fail)?;
+    ctx.view.selection = vec![o];
+    Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
+}
+
+/// `uml.object.set`: an object changed, each field left out keeping its value: its classifiers
+/// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]).
+/// The classifiers it has already are no change.
+fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
+    let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
+    if let Some(to) = classifiers_param(ctx.doc, p, "classifiers")? {
+        let was = classifiers_of(ctx.doc, o);
+        if was != to {
+            let empty = stranded(ctx.doc, o, &was, &to)?;
+            ctx.doc
+                .transaction(|st| {
+                    while !st.list(o, instance_specification::CLASSIFIER)?.is_empty() {
+                        st.remove_at(o, instance_specification::CLASSIFIER, 0)?;
+                    }
+                    for c in &to {
+                        st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
+                    }
+                    for s in &empty {
+                        st.destroy(*s)?;
+                    }
+                    Ok(())
+                })
+                .map_err(fail)?;
+        }
+    }
+    Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
+}
+
+/// An object as `uml.object.list` gives it: its id, its name, empty when it is anonymous, and its
+/// classifiers, each `{id, name}`.
+fn object_json(store: &Store, o: Obj) -> Json {
+    let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
+    let classifiers: Vec<Json> = classifiers_of(store, o).into_iter().map(|c| json!({ "id": id(c), "name": name_of(store, c) })).collect();
+    json!({ "id": id(o), "name": name_of(store, o), "classifiers": classifiers })
+}
+
+/// `uml.object.list`: a package's objects, in its order.
+fn object_list(ctx: &mut C<'_>, p: &Params) -> R {
+    let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
+    let store = &*ctx.doc;
+    Ok(json!({ "objects": objects(store, pkg).into_iter().map(|o| object_json(store, o)).collect::<Vec<_>>() }))
+}
+
+/// The lines `uml.object.add` and `uml.object.set` say a classifier list with.
+macro_rules! classifiers_line {
+    () => {
+        "each an id or an {id, name} object as the reads give them, named once, at most 32: the model's classes, abstract ones among them, interfaces, data types, enumerations, primitive types, the built-in ones among them, and association classes; never a stereotype, which is applied instead, nor an association, whose instance is a link, not supported yet"
+    };
+}
+
+/// The object commands; an object is removed with its slots through `element.remove`.
+pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
+    vec![
+        cmd!(
+            "uml.object.add",
+            "Add object",
+            &["Object"],
+            None,
+            concat!(
+                "package: string; the id of the package that holds it\n",
+                "name: string = \"\"; its name, free among the package's objects whatever the case, a class's name among the names it may have; nothing for an anonymous object\n",
+                "classifiers: array = []; what it is an instance of, in order, ",
+                classifiers_line!()
+            ),
+            has_packages,
+            object_add
+        ),
+        cmd!(
+            "uml.object.rename",
+            "Rename object",
+            &["Object"],
+            None,
+            "object: string; the object's id\nname: string; the new name, free among its package's objects whatever the case; nothing makes it anonymous",
+            has_objects,
+            object_rename
+        ),
+        cmd!(
+            "uml.object.move",
+            "Move object",
+            &["Object"],
+            None,
+            "object: string; the object's id\npackage: string; the id of the package it goes into, where its name is free among the objects; it keeps its id, name, classifiers and slots",
+            has_objects,
+            object_move
+        ),
+        cmd!(
+            "uml.object.set",
+            "Set object",
+            &["Object"],
+            None,
+            concat!(
+                "object: string; the object's id; every field left out keeps its value\n",
+                "classifiers: array?; its classifiers in place of those it has, in order, ",
+                classifiers_line!(),
+                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; left out, kept"
+            ),
+            has_objects,
+            object_set
+        ),
+        cmd!(
+            query "uml.object.list",
+            "List objects",
+            &["Object"],
+            None,
+            "package: string; the package's id; its objects in its order, each with its id, its name, empty when anonymous, and its classifiers as {id, name}",
+            has_packages,
+            object_list
+        ),
+    ]
 }

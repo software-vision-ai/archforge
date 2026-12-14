@@ -246,6 +246,11 @@ pub enum Reason {
     /// A literal or an object that values objects, or literals, set of a property name, so it
     /// stays (AR-948).
     ObjectsName(Box<ObjectsName>),
+    /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
+    /// `"stereotype"` or `"association"`, classifies no object: an object's classifiers are the
+    /// model's classes, interfaces, data types, enumerations, primitive types and association
+    /// classes (AR-962).
+    ClassifiesNoObject { name: Box<str>, kind: &'static str },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.

@@ -31,6 +31,7 @@ str		There is no association or association class yet.	还没有关联或关联�
 str		There is no n-ary association yet.	还没有多元关联。
 str		There is no generalization yet.	还没有泛化。
 str		There is no generalization set yet.	还没有泛化集。
+str		There is no object yet.	还没有对象。
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	还没有类、接口、枚举、数据类型、基本类型、关联类或包。
 str		There is no constraint yet.	还没有约束。
 str		There is no class, interface or data type yet.	还没有类、接口或数据类型。
@@ -112,6 +113,7 @@ str	refusal	a stereotype	构造型
 str	refusal	an attribute	属性
 str	refusal	an operation	操作
 str	refusal	a literal	字面量
+str	refusal	an object	对象
 str	refusal	a qualifier	限定符
 str	refusal	a template parameter	模板参数
 str	refusal	a generalization set	泛化集
@@ -273,6 +275,9 @@ str		This stereotype is in no profile.	此构造型不在任何配置文件中�
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} 是构造型的扩展端。请改为从该构造型扩展的内容中去掉这个元类。
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
 str		{name} is not an object. No package holds it.	{name} 不是对象。它不属于任何包。
+str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} 是构造型。它应用于元素，不对任何对象分类。
+str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} 是关联。它的对象将是链接，Archforge 尚不创建链接。
+str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} 是{what}，不对任何对象分类。只有类、接口和各种数据类型才可以。
 plural		{n} object sets {name}.	{name} 在 {n} 个对象上设有值。
 plural		{n} literal sets {name}.	{name} 在 {n} 个字面量上设有值。
 plural		The object {objects} sets {name}.	{name} 在对象 {objects} 上设有值。

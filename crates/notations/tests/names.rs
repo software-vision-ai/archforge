@@ -271,6 +271,32 @@ fn a_removed_package_hands_up_an_element_of_its_own_name() {
     reopens(st).unwrap();
 }
 
+/// Objects are told apart by name within their package, whatever the case (AR-962): two named
+/// alike are refused by every command that names, adds, moves or hands one up, while an object
+/// shares its name with a class and anonymous objects never clash. The project opens again
+/// throughout, by the same rule.
+#[test]
+fn objects_named_alike_are_refused_while_one_shares_a_class_name_and_anonymous_ones_never_clash() {
+    let (mut s, sales) = project();
+    run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let order = run(&mut s, "uml.object.add", json!({ "package": sales, "name": "order" }));
+    run(&mut s, "uml.object.add", json!({ "package": sales }));
+    let anonymous = run(&mut s, "uml.object.add", json!({ "package": sales }));
+    reopens(s.doc()).unwrap();
+    refused(&mut s, "uml.object.add", json!({ "package": sales, "name": "ORDER" }), "there is an object named order already");
+    refused(&mut s, "uml.object.rename", json!({ "object": anonymous, "name": "Order" }), "there is an object named order already");
+    let billing = run(&mut s, "uml.package.add", json!({ "parent": sales, "name": "Billing" }));
+    let other = run(&mut s, "uml.object.add", json!({ "package": billing, "name": "Order" }));
+    refused(&mut s, "uml.object.move", json!({ "object": other, "package": sales }), "there is an object named order already");
+    refused(&mut s, "element.remove", json!({ "ids": [billing] }), "Sales has an object named order already");
+    run(&mut s, "uml.object.rename", json!({ "object": order, "name": "" }));
+    run(&mut s, "element.remove", json!({ "ids": [billing] }));
+    let st = s.doc();
+    let (sales, other) = [&sales, &other].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap()).into();
+    assert_eq!(archforge_uml::objects::objects(st, sales).last(), Some(&other), "Order is handed up to Sales");
+    reopens(st).unwrap();
+}
+
 /// The id of the generalization set generalization `g` is in.
 fn set_of(s: &Session, g: &str) -> String {
     let st = s.doc();
@@ -303,6 +329,7 @@ fn the_project_opens_by_the_rule_the_commands_ask() {
         archforge_uml::PARAMETER,
         archforge_uml::ENUMERATION_LITERAL,
         archforge_uml::GENERALIZATION_SET,
+        archforge_uml::INSTANCE_SPECIFICATION,
     ];
     for c in own {
         assert_eq!(NOTATIONS.name_kind(c), Some(NameKind::Class(c)), "{}", u.class_name(c));

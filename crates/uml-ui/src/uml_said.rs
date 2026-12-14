@@ -32,6 +32,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "attribute" => tr_ctx("refusal", "an attribute"),
         "operation" => tr_ctx("refusal", "an operation"),
         "literal" => tr_ctx("refusal", "a literal"),
+        "object" => tr_ctx("refusal", "an object"),
         "qualifier" => tr_ctx("refusal", "a qualifier"),
         "template parameter" => tr_ctx("refusal", "a template parameter"),
         "generalization set" => tr_ctx("refusal", "a generalization set"),
@@ -316,7 +317,7 @@ fn limit_said(limit: &ResourceLimit) -> Option<String> {
 /// check gives; none for another reason.
 pub(crate) fn disabled(reason: &str) -> Option<String> {
     use archforge_uml::{
-        applications, bindings, commands, constraints, generalization_sets, members, nary, nesting, profiles, qualifiers, templates,
+        applications, bindings, commands, constraints, generalization_sets, members, nary, nesting, objects, profiles, qualifiers, templates,
     };
     Some(match reason {
         commands::NO_PACKAGES => tr("There is no package yet."),
@@ -328,6 +329,7 @@ pub(crate) fn disabled(reason: &str) -> Option<String> {
         nary::NO_NARY => tr("There is no n-ary association yet."),
         generalization_sets::NO_GENERALIZATIONS => tr("There is no generalization yet."),
         generalization_sets::NO_SETS => tr("There is no generalization set yet."),
+        objects::NO_OBJECTS => tr("There is no object yet."),
         constraints::NO_CONTEXTS => tr("There is no class, interface, enumeration, data type, primitive type, association class or package yet."),
         constraints::NO_CONSTRAINTS => tr("There is no constraint yet."),
         templates::NO_TEMPLATES => tr("There is no class, interface or data type yet."),
@@ -419,6 +421,17 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             fmt(&set, &[("name", name)])
         }
         Reason::NotA { kind: "object", name } => fmt(&tr("{name} is not an object. No package holds it."), &[("name", name)]),
+        Reason::ClassifiesNoObject { name, kind: "stereotype" } => {
+            fmt(&tr("{name} is a stereotype. It is applied to an element and classifies no object."), &[("name", name)])
+        }
+        Reason::ClassifiesNoObject { name, kind: "association" } => {
+            fmt(&tr("{name} is an association. An object of it would be a link, which Archforge does not make yet."), &[("name", name)])
+        }
+        Reason::ClassifiesNoObject { name, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            let said = tr("{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.");
+            fmt(&said, &[("name", name), ("what", &what)])
+        }
         Reason::ObjectsSet { .. }
         | Reason::ObjectsClassified { .. }
         | Reason::ObjectsMisfit(_)

@@ -13,6 +13,9 @@ Manual: `docs/manual/07-agents.md`.
 - AA-5: `--read-only` offers only reading tools and refuses the rest.
 - AA-6: the diagram tools carry a structure diagram's type: `diagram_add` takes `type`,
   `diagram_set_type` changes it, and `diagram_list` and `diagram_get` give it back.
+- AA-7: the object tools make, name, classify, move, list and remove objects in a package:
+  `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
+  and `element_remove` taking an object with its slots.
 
 ## How to get to it (user POV)
 
@@ -34,12 +37,25 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (214 on 2026-12-13); id 3's
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (219 on 2026-12-14, the five
+  object tools of AA-7 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
   string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
   `instructions` name `diagram_set_type`. With a project open, `diagram_list` and `diagram_get`
   answer a `type` for every diagram (structure-diagrams.md, SD-6).
+- AA-7, objects, through `$V exec` with a project open: `uml.package.add {"name": "Sales"}`, two
+  `uml.class.add` in it, Person (an attribute `age`) and Order, then
+  `uml.object.add {"package": <Sales>, "name": "don", "classifiers": [<Person>]}` and
+  `uml.object.add {"package": <Sales>}` (anonymous). Result: `uml.object.list {"package": <Sales>}`
+  gives both in that order, don with `classifiers` `[{id, name: "Person"}]`, the other with name
+  `""`; a third `uml.object.add` named `DON` is refused "there is an object named don already",
+  while one named `Person` is made. `uml.object.rename` don to `Don`, `uml.object.set` its
+  `classifiers` to `[<Order>, <Person>]`, and `uml.object.move` it into a new package each answer
+  its id, each one undo step (`$V app document.inspect`). `uml.object.set` with a stereotype's id
+  in `classifiers` is refused, saying the stereotype classifies no object. Finally `element.remove {"ids": [<don>]}`
+  takes it with its slots, and undo brings it back. The same calls as tools through `$V mcp`
+  (`uml_object_add` and the rest) answer alike. Not yet driven.
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools

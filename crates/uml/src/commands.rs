@@ -284,8 +284,9 @@ pub fn classifiers(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 /// What an element is, as a refusal names it: a class, an interface, an enumeration, a data type, a
-/// primitive type, an association class, a package, a literal; an association, a generalization
-/// and an association end, which may have no name, so a refusal names them by it (AR-807).
+/// primitive type, an association class, a package, a literal, an object (AR-962); an association,
+/// a generalization and an association end, which may have no name, so a refusal names them by it
+/// (AR-807).
 pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
     match store.class_of(o).ok() {
         Some(c) if c == CLASS => "class",
@@ -305,6 +306,7 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == crate::CONSTRAINT => "constraint",
         Some(c) if c == crate::PROFILE => "profile",
         Some(c) if c == crate::STEREOTYPE => "stereotype",
+        Some(c) if c == INSTANCE_SPECIFICATION && crate::objects::is_object(store, o) => "object",
         _ => "element",
     }
 }
@@ -1060,8 +1062,9 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
 /// operations, literals, primitive types, associations, generalizations, dependencies, interface
 /// realizations, association classes, constraints, generalization sets, template parameters,
-/// profiles, stereotypes, template bindings and package imports), each with what it holds (an enumeration its literals, a
-/// data type or an association class its attributes and operations, an association its ends) and the
+/// profiles, stereotypes, template bindings, package imports and objects), each with what it holds (an enumeration its literals, a
+/// data type or an association class its attributes and operations, an association its ends, an
+/// object its slots) and the
 /// diagrams, nodes and lines that show them (`element.remove`, through [`crate::UmlNotation`]). A
 /// nested package hands what it holds up to its parent first, and its diagrams up (owner decision); a
 /// top-level package takes them along. Either takes its default-diagram binding along, with no
@@ -1091,7 +1094,10 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
-/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]). An element
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); an object
+/// named in the same removal goes with them, its slots before the property, and one another
+/// object's value names stays while that one does ([`crate::objects::named_refusal`]); a stereotype
+/// application's instance is not removed on its own (AR-962). An element
 /// named with one that takes it along, as a class with the package with no parent holding it, goes
 /// with that one and is checked as part of it, never on its own (AR-948). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
@@ -1128,6 +1134,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::TEMPLATE_BINDING,
         crate::PACKAGE_IMPORT,
         crate::PACKAGE_MERGE,
+        INSTANCE_SPECIFICATION,
     ];
     // Template parameters a binding stands in the way of stay: one it substitutes, or a template's
     // last while a binding names its signature (AR-130). A template going too takes its parameters
@@ -1164,7 +1171,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         if let Some(refused) = crate::profiles::removal_problem_with(store, *o, &named) {
             return Err(refused);
         }
-        if !removable.contains(&class) || end {
+        // Of the InstanceSpecifications only an object goes on its own, never a stereotype
+        // application, which goes with its element (AR-962).
+        let no_object = class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, *o);
+        if !removable.contains(&class) || end || no_object {
             return Err(not_removable(store, *o));
         }
         if Some(*o) == root_package(store) {

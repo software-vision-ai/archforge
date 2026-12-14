@@ -1,0 +1,467 @@
+//! Objects through the engine (AR-962): an object added to a package, named or anonymous, and
+//! classified by none, one or several of the model's classifiers, an abstract class and a built-in
+//! type among them; renamed, moved and reclassified, each one undo step; listed; removed with its
+//! slots by `element.remove`. A classifier no object takes, a name another object of the package
+//! has whatever the case, and a value a reclassification would strand are refused, each with its
+//! reason typed, changing nothing. A stereotype application stays out of reach.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::ProjectView;
+use archforge_engine::{CommandError, EngineError, Instance, ObjectsName, Options, Reason, Session};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_uml::values::{self, Value as Given};
+use archforge_uml::{ALONE, SLOT, instance_specification, objects, profiles, registry, slot, typed_element};
+use serde_json::{Value as Json, json};
+
+type S = Session<Store, ProjectView>;
+
+/// Ids counted up from `start`, so two stores never share one.
+fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
+    let mut n = start;
+    Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    })
+}
+
+/// A store over the core, the diagrams and UML.
+fn store(start: u64) -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = archforge_diagram::with_slabs(
+        CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .unwrap()
+            .with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default()))
+            .unwrap(),
+    )
+    .unwrap();
+    Store::new(universe, Box::new(slabs), ids(start))
+}
+
+/// A session over `st`.
+fn session_over(st: Store) -> S {
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// A session over a store with the project's Model, named Shop.
+fn session() -> S {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    st.set(model, archforge_core::named_element::NAME, Value::str("Shop")).unwrap();
+    session_over(st)
+}
+
+/// `s`'s model copied, as saving and reopening copies it, for a test to give objects slots, which
+/// no command sets yet.
+fn reopened(s: &S, start: u64) -> Store {
+    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(start);
+    rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    st
+}
+
+/// Runs `cmd`, which must succeed, and gives the id it made or named.
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// The refusal of `cmd`, which changes neither the model nor its history.
+fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
+    let (before, undo) = (picture(s.doc()), s.undo_label().map(str::to_string));
+    match s.execute(cmd, &p) {
+        Err(EngineError::Failed { error, .. }) => {
+            assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
+            assert_eq!(s.undo_label().map(str::to_string), undo, "{cmd} {p} left the history as it was");
+            error
+        }
+        Err(other) => panic!("{cmd} {p}: not a refusal: {other}"),
+        Ok(_) => panic!("{cmd} {p} was carried out; it should be refused"),
+    }
+}
+
+/// The element with the id `id`.
+fn obj(st: &Store, id: &str) -> Obj {
+    st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+/// Every live object with its class, container and stored values.
+fn picture(st: &Store) -> Vec<String> {
+    let u = st.universe();
+    st.alive()
+        .map(|o| {
+            let class = st.class_of(o).unwrap();
+            let values: Vec<String> = u
+                .info(class)
+                .unwrap()
+                .stored
+                .iter()
+                .map(|p| format!("{:?}", st.list(o, *p).ok().or_else(|| st.get(o, *p).ok().map(|v| vec![v]))))
+                .collect();
+            format!("{o:?} {class:?} {:?} {values:?}", st.container(o).unwrap())
+        })
+        .collect()
+}
+
+/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it
+/// made it. Gives the id it made or named.
+fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
+    let before = picture(s.doc());
+    let id = run(s, cmd, p);
+    let after = picture(s.doc());
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo of {cmd}");
+    s.redo().unwrap();
+    assert_eq!(picture(s.doc()), after, "redo of {cmd}");
+    id
+}
+
+/// The objects `uml.object.list` gives for `package`.
+fn listed(s: &mut S, package: &str) -> Vec<Json> {
+    let out = s.execute("uml.object.list", &json!({ "package": package })).unwrap();
+    out.value["objects"].as_array().unwrap().clone()
+}
+
+/// The ids of the classifiers the object `object` of `package` is listed with.
+fn classifiers(s: &mut S, package: &str, object: &str) -> Vec<String> {
+    let listed = listed(s, package);
+    let it = listed.iter().find(|o| o["id"] == json!(object)).unwrap();
+    it["classifiers"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// A slot of `instance` for `feature` holding `given`, each typed by the feature's type, as a file
+/// may give one.
+fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj {
+    let s = st.create(SLOT).unwrap();
+    st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
+    let ty = st.get(feature, typed_element::TYPE).unwrap().as_ref();
+    for v in given {
+        let spec = values::make(st, v, ty).unwrap();
+        st.push(s, slot::VALUE, Value::Ref(spec)).unwrap();
+    }
+    st.push(instance, instance_specification::SLOT, Value::Ref(s)).unwrap();
+    s
+}
+
+/// The slots `instance` holds, each with its feature and its number of values.
+fn slots(st: &Store, instance: Obj) -> Vec<(Obj, Obj, usize)> {
+    st.list(instance, instance_specification::SLOT)
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_ref())
+        .map(|s| (s, st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref().unwrap(), st.list(s, slot::VALUE).unwrap().len()))
+        .collect()
+}
+
+/// A model with the packages Sales and Billing; in Sales the abstract class Person (name : String,
+/// age : Integer, friend : Person [0..1]), Customer specializing it (loyalty : Integer) and Order,
+/// the interface Payable, the data type Money, the enumeration Status, the primitive type Code, the
+/// association places from Customer to Order and the association class Line between Order and
+/// Customer; the built-in Integer; the profile Persistence with the stereotype Entity, extending
+/// Class.
+struct Shop {
+    sales: String,
+    billing: String,
+    person: String,
+    customer: String,
+    order: String,
+    payable: String,
+    money: String,
+    status: String,
+    code: String,
+    integer: String,
+    places: String,
+    line: String,
+    persistence: String,
+    entity: String,
+    name: String,
+    age: String,
+    friend: String,
+    loyalty: String,
+}
+
+fn shop(s: &mut S) -> Shop {
+    let sales = run(s, "uml.package.add", json!({ "name": "Sales" }));
+    let billing = run(s, "uml.package.add", json!({ "name": "Billing" }));
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": sales, "name": name }));
+    let (person, customer, order) = (class(s, "Person"), class(s, "Customer"), class(s, "Order"));
+    run(s, "uml.class.set", json!({ "class": person, "abstract": true }));
+    run(s, "uml.generalization.add", json!({ "specific": customer, "general": person }));
+    let attribute = |s: &mut S, class: &str, name: &str, ty: &str, m: &str| {
+        run(s, "uml.attribute.add", json!({ "class": class, "name": name, "type": ty, "multiplicity": m }))
+    };
+    let name = attribute(s, &person, "name", "String", "");
+    let age = attribute(s, &person, "age", "Integer", "");
+    let friend = attribute(s, &person, "friend", &person, "0..1");
+    let loyalty = attribute(s, &customer, "loyalty", "Integer", "");
+    let payable = run(s, "uml.interface.add", json!({ "package": sales, "name": "Payable" }));
+    let money = run(s, "uml.data-type.add", json!({ "package": sales, "name": "Money" }));
+    let status = run(s, "uml.enumeration.add", json!({ "package": sales, "name": "Status" }));
+    let code = run(s, "uml.primitive-type.add", json!({ "package": sales, "name": "Code" }));
+    let types = s.execute("uml.type.list", &json!({})).unwrap().value["types"].clone();
+    let integer = types.as_array().unwrap().iter().find(|t| t["name"] == "Integer").unwrap()["id"].as_str().unwrap().to_string();
+    let places = run(s, "uml.association.add", json!({ "from": customer, "to": order, "name": "places" }));
+    let line = run(s, "uml.association-class.add", json!({ "from": order, "to": customer, "name": "Line" }));
+    let persistence = run(s, "uml.profile.add", json!({ "name": "Persistence" }));
+    let entity = run(s, "uml.stereotype.add", json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] }));
+    Shop {
+        sales,
+        billing,
+        person,
+        customer,
+        order,
+        payable,
+        money,
+        status,
+        code,
+        integer,
+        places,
+        line,
+        persistence,
+        entity,
+        name,
+        age,
+        friend,
+        loyalty,
+    }
+}
+
+/// An object is added anonymous, with no classifier, or named, with one or two; the new one is
+/// selected, and the list gives the package's objects in its order, each with its name and its
+/// classifiers as `{id, name}`.
+#[test]
+fn an_object_is_added_named_or_anonymous_with_no_one_or_two_classifiers_and_listed() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let nobody = run(&mut s, "uml.object.add", json!({ "package": w.sales }));
+    assert_eq!(s.view().selection, vec![obj(s.doc(), &nobody)], "the new object is selected");
+    let don = one_step(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    let eve = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "eve", "classifiers": [w.customer, w.payable] }));
+    let customer = json!({ "id": w.customer, "name": "Customer" });
+    let expected = vec![
+        json!({ "id": nobody, "name": "", "classifiers": [] }),
+        json!({ "id": don, "name": "don", "classifiers": [customer] }),
+        json!({ "id": eve, "name": "eve", "classifiers": [customer, { "id": w.payable, "name": "Payable" }] }),
+    ];
+    assert_eq!(listed(&mut s, &w.sales), expected);
+    assert!(listed(&mut s, &w.billing).is_empty(), "Billing holds none");
+    let st = s.doc();
+    assert!([&nobody, &don, &eve].iter().all(|o| objects::is_object(st, obj(st, o))), "each is an object");
+}
+
+/// Every kind of classifier the model has classifies an object, an abstract class and a built-in
+/// type among them, in the order given; the classifiers as the list gives them, `{id, name}`, are
+/// taken back as they are.
+#[test]
+fn every_kind_of_classifier_classifies_an_object_an_abstract_class_and_a_built_in_type_among_them() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let all = [&w.person, &w.customer, &w.payable, &w.money, &w.status, &w.code, &w.integer, &w.line];
+    let o = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "any", "classifiers": all }));
+    assert_eq!(classifiers(&mut s, &w.sales, &o), all.map(String::clone));
+    let read = listed(&mut s, &w.sales)[0]["classifiers"].as_array().unwrap().iter().rev().cloned().collect::<Vec<_>>();
+    one_step(&mut s, "uml.object.set", json!({ "object": o, "classifiers": read }));
+    let reversed: Vec<String> = all.iter().rev().map(|c| c.to_string()).collect();
+    assert_eq!(classifiers(&mut s, &w.sales, &o), reversed);
+}
+
+/// Every classifier refused, by `uml.object.add` and by `uml.object.set` alike, carries its reason
+/// typed beside the English, under `classifiers`, changing nothing: a stereotype, which is applied
+/// and classifies no object; an association, alone or beside a class, as a link is not made yet;
+/// another kind of element; one named twice; more than 32; an id malformed, of nothing, or of an
+/// element gone; an empty id; an item that is no id; an item with a key other than `id` and `name`;
+/// a template parameter's own classifier; and a UML metaclass.
+#[test]
+fn every_classifier_refused_carries_its_reason_typed() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    let gone = run(&mut s, "uml.class.add", json!({ "package": w.billing, "name": "Gone" }));
+    run(&mut s, "element.remove", json!({ "ids": [gone] }));
+    let t = s.execute("uml.template-parameter.add", &json!({ "classifier": w.order, "name": "T" })).unwrap().value["element"].clone();
+    let metaclass = profiles::metaclasses_of(s.doc(), obj(s.doc(), &w.persistence))[0];
+    let metaclass = s.doc().uuid(metaclass).unwrap().to_string();
+    let many: Vec<String> = (0..=32).map(|i| run(&mut s, "uml.class.add", json!({ "package": w.billing, "name": format!("C{i}") }))).collect();
+    let not_one = |name: &str, kind| Reason::ClassifiesNoObject { name: name.into(), kind };
+    for (given, reason, english) in [
+        (json!([w.entity]), not_one("Entity", "stereotype"), "Entity is a stereotype"),
+        (json!([w.places]), not_one("places", "association"), "places is an association; an object of it is a link"),
+        (json!([w.customer, w.places]), not_one("places", "association"), "places is an association"),
+        (json!([w.sales]), not_one("Sales", "package"), "is a package; an object's classifiers are classes"),
+        (json!([w.customer, w.customer]), Reason::NamedTwice { kind: "classifier", name: w.customer.clone() }, "is named twice"),
+        (json!(many), Reason::TooMany { kind: "classifier", max: 32 }, "an object has at most 32 classifiers; 33 were given"),
+        (json!(["nope"]), Reason::NoElement { id: "nope".into() }, "\"nope\" is not an id"),
+        (json!([gone]), Reason::NoElement { id: gone.clone() }, "there is no element"),
+        (json!([""]), Reason::IdEmpty { kind: "classifier" }, "an item gives no id"),
+        (json!([7]), Reason::IdsExpected { kind: "classifier" }, "7 is not a classifier's id"),
+        (json!([{ "id": w.customer, "kind": "class" }]), Reason::NotAnItemKey { key: "kind".into() }, "kind is not a key"),
+        (json!([t]), Reason::ParameterElement { name: "T".into(), template: "Order".into() }, "is the template parameter T of Order"),
+        (json!([metaclass]), Reason::UmlOwn { metaclass: Some("Class".into()) }, "is the UML metaclass Class"),
+    ] {
+        let add = json!({ "package": w.sales, "name": "x", "classifiers": given });
+        let set = json!({ "object": don, "classifiers": given });
+        for (cmd, p) in [("uml.object.add", add), ("uml.object.set", set)] {
+            let e = refusal(&mut s, cmd, p.clone());
+            assert_eq!((e.reason, e.key.as_deref()), (Some(reason.clone()), Some("classifiers")), "{cmd} {p}: {}", e.message);
+            assert!(e.message.contains(english), "{cmd} {p}: {}", e.message);
+        }
+    }
+}
+
+/// An object's name is told apart, whatever the case, from the other objects of its package by
+/// `uml.object.add`, `uml.object.rename` and `uml.object.move`, typed as a name an object has; it
+/// may be a class's, and objects without a name never clash. Renamed in another case it keeps its
+/// place; renamed to nothing it is anonymous, its name free again.
+#[test]
+fn an_objects_name_is_told_apart_from_its_packages_objects_whatever_the_case_never_from_a_class() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don" }));
+    run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "Customer" }));
+    let nobody = run(&mut s, "uml.object.add", json!({ "package": w.sales }));
+    run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "" }));
+    let other = run(&mut s, "uml.object.add", json!({ "package": w.billing, "name": "DON" }));
+    let taken = Reason::NameTaken { kind: "object", name: "don".into() };
+    for (cmd, p) in [
+        ("uml.object.add", json!({ "package": w.sales, "name": "Don" })),
+        ("uml.object.rename", json!({ "object": nobody, "name": "DON" })),
+        ("uml.object.move", json!({ "object": other, "package": w.sales })),
+    ] {
+        let e = refusal(&mut s, cmd, p.clone());
+        assert_eq!((e.reason, e.key.as_deref()), (Some(taken.clone()), Some("name")), "{cmd} {p}");
+        assert_eq!(e.message, "there is an object named don already", "{cmd} {p}");
+    }
+    let e = refusal(&mut s, "uml.object.rename", json!({ "object": don, "name": " don" }));
+    assert_eq!(e.reason, Some(Reason::EdgeSpace), "{}", e.message);
+    one_step(&mut s, "uml.object.rename", json!({ "object": don, "name": "Don" }));
+    assert_eq!(listed(&mut s, &w.sales)[0]["name"], "Don", "renamed in place");
+    one_step(&mut s, "uml.object.rename", json!({ "object": don, "name": "" }));
+    assert_eq!(listed(&mut s, &w.sales)[0]["name"], "", "anonymous");
+    run(&mut s, "uml.object.move", json!({ "object": other, "package": w.sales }));
+}
+
+/// An object moves into another package keeping its id, name and classifiers, as one undo step,
+/// selected; into its own package it changes nothing. An id that names no object is refused for
+/// what it names: a class as no object, a stereotype application as one.
+#[test]
+fn an_object_moves_to_another_package_keeping_its_name_and_classifiers() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    run(&mut s, "uml.object.add", json!({ "package": w.billing, "name": "eve" }));
+    let undo = s.undo_label().map(str::to_string);
+    run(&mut s, "uml.object.move", json!({ "object": don, "package": w.sales }));
+    assert_eq!(s.undo_label().map(str::to_string), undo, "a move into its own package keeps no step");
+    one_step(&mut s, "uml.object.move", json!({ "object": don, "package": w.billing }));
+    assert!(listed(&mut s, &w.sales).is_empty());
+    let moved = listed(&mut s, &w.billing);
+    assert_eq!(moved[1], json!({ "id": don, "name": "don", "classifiers": [{ "id": w.customer, "name": "Customer" }] }));
+    assert_eq!(s.view().selection, vec![obj(s.doc(), &don)], "the moved object is selected");
+    let e = refusal(&mut s, "uml.object.move", json!({ "object": w.customer, "package": w.sales }));
+    assert_eq!(e.message, format!("{} is not an object", w.customer));
+    run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
+    let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.customer, "stereotype": w.entity }));
+    for (cmd, p) in [
+        ("uml.object.rename", json!({ "object": application, "name": "x" })),
+        ("uml.object.move", json!({ "object": application, "package": w.billing })),
+        ("uml.object.set", json!({ "object": application, "classifiers": [] })),
+    ] {
+        assert_eq!(refusal(&mut s, cmd, p).reason, Some(Reason::IsApplication), "{cmd}");
+    }
+}
+
+/// `uml.object.set` replaces an object's classifiers, as one undo step; left out, they are kept
+/// and nothing changes. A slot a new classifier still has, owned or inherited, stays; one only the
+/// classifiers it had have goes with them when empty, and refuses the change while it holds a value,
+/// typed as a property set on the object; a slot none of the classifiers it had has is no change of
+/// this one's and stays.
+#[test]
+fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    let carol = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "carol", "classifiers": [w.customer] }));
+    let odd = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "odd", "classifiers": [w.payable] }));
+    let undo = s.undo_label().map(str::to_string);
+    run(&mut s, "uml.object.set", json!({ "object": don }));
+    run(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.customer] }));
+    assert_eq!(s.undo_label().map(str::to_string), undo, "the classifiers it has are no change");
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable, w.money] }));
+    assert_eq!(classifiers(&mut s, &w.sales, &don), [w.payable.clone(), w.money.clone()]);
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [] }));
+    assert!(classifiers(&mut s, &w.sales, &don).is_empty());
+    run(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.customer] }));
+    // Slots, as a file gives them: don's age (Person's, inherited) and loyalty (Customer's) set and
+    // name empty; carol's loyalty empty; odd's loyalty set, though Payable has none.
+    let mut st = reopened(&s, 1 << 40);
+    let o = |st: &Store, id: &str| obj(st, id);
+    let (age, loyalty, name) = (o(&st, &w.age), o(&st, &w.loyalty), o(&st, &w.name));
+    let (d, c, x) = (o(&st, &don), o(&st, &carol), o(&st, &odd));
+    set_slot(&mut st, d, age, &[Given::Integer(30)]);
+    set_slot(&mut st, d, loyalty, &[Given::Integer(7)]);
+    set_slot(&mut st, d, name, &[]);
+    let idle = set_slot(&mut st, c, loyalty, &[]);
+    set_slot(&mut st, x, loyalty, &[Given::Integer(1)]);
+    let mut s = session_over(st);
+    let held = slots(s.doc(), d);
+    let stranded = |name: &str| Reason::ObjectsSet { name: name.into(), objects: Box::new(["don".into()]), count: 1, kind: Instance::Object };
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.person] }));
+    assert_eq!((e.reason, e.key.as_deref()), (Some(stranded("loyalty")), Some("classifiers")));
+    assert_eq!(e.message, "loyalty is set on the object don, and no classifier given has loyalty; change it in the file first");
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable] }));
+    assert_eq!(e.reason, Some(stranded("age")), "the first slot stranded with a value: {}", e.message);
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable, w.customer] }));
+    assert_eq!(slots(s.doc(), d), held, "Customer has every slot don holds, inherited ones among them");
+    one_step(&mut s, "uml.object.set", json!({ "object": carol, "classifiers": [w.person] }));
+    assert!(slots(s.doc(), c).is_empty() && !s.doc().is_alive(idle), "the empty slot went with Customer");
+    s.undo().unwrap();
+    assert_eq!(slots(s.doc(), c), [(idle, loyalty, 0)], "undo brings it back");
+    one_step(&mut s, "uml.object.set", json!({ "object": odd, "classifiers": [w.money] }));
+    assert_eq!(slots(s.doc(), x).len(), 1, "a slot Payable did not have either is no change of this one's");
+}
+
+/// `element.remove` removes an object with its slots and their values, as one undo step; with the
+/// class that classifies it, or the attribute it sets, it goes in the same step. An object another
+/// object's value names stays while that one does, typed; a stereotype application's instance stays
+/// out of reach, as UML does not remove it on its own.
+#[test]
+fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    let eve = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "eve", "classifiers": [w.customer] }));
+    let fay = run(&mut s, "uml.object.add", json!({ "package": w.billing, "name": "fay", "classifiers": [w.customer] }));
+    let mut st = reopened(&s, 1 << 40);
+    let (d, e, f) = (obj(&st, &don), obj(&st, &eve), obj(&st, &fay));
+    let (age, friend, loyalty) = (obj(&st, &w.age), obj(&st, &w.friend), obj(&st, &w.loyalty));
+    set_slot(&mut st, d, age, &[Given::Integer(30)]);
+    set_slot(&mut st, e, friend, &[Given::Instance(d)]);
+    set_slot(&mut st, f, loyalty, &[Given::Integer(3)]);
+    let mut s = session_over(st);
+    let named = refusal(&mut s, "element.remove", json!({ "ids": [don] }));
+    let reason = ObjectsName { named: "don".into(), property: "friend".into(), objects: Box::new(["eve".into()]), count: 1, kind: Instance::Object };
+    assert_eq!(named.reason, Some(Reason::ObjectsName(Box::new(reason))), "{}", named.message);
+    let before = picture(s.doc());
+    s.execute("element.remove", &json!({ "ids": [eve, don] })).unwrap();
+    let st = s.doc();
+    assert!(!st.is_alive(d) && !st.is_alive(e), "both went");
+    assert!(st.alive().all(|o| st.class_of(o).ok() != Some(SLOT) || st.container(o).unwrap().map(|(h, _)| h) == Some(f)), "with their slots");
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo brings them back with their slots and values");
+    s.redo().unwrap();
+    // An attribute goes with the object that sets it, and a classifier with the object it
+    // classifies, each in one step.
+    run(&mut s, "element.remove", json!({ "ids": [w.loyalty, fay] }));
+    assert!(!s.doc().is_alive(f) && !s.doc().is_alive(loyalty));
+    let gil = run(&mut s, "uml.object.add", json!({ "package": w.billing, "name": "gil", "classifiers": [w.money] }));
+    run(&mut s, "element.remove", json!({ "ids": [w.money, gil] }));
+    // A stereotype application's instance is no object to remove.
+    run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
+    let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.order, "stereotype": w.entity }));
+    let e = refusal(&mut s, "element.remove", json!({ "ids": [application] }));
+    assert!(matches!(e.reason, Some(Reason::ElementNotRemovable { .. })), "{}", e.message);
+}
