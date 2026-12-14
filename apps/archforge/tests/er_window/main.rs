@@ -1378,14 +1378,16 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::commands::{ARRANGED, DIAGRAM_ELEMENT, NOTE, NOTE_LINK, STYLED};
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
-        Accepted, BindingFault, DefaultKind, End, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf, ObjectsMisfit,
-        ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
+        Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf,
+        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit,
+        Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
     let named = [
         "class|association class|interface|enumeration|data type|primitive type|built-in type|package|profile|stereotype|applied stereotype",
-        "metaclass|element|attribute|operation|literal|object|qualifier|property|subsetted property|redefined property|template parameter",
+        "metaclass|element|attribute|operation|literal|object|link|end|link end|qualifier|property|subsetted property|redefined property",
+        "template parameter",
         "generalization|generalization set|realization|binding|association|association end|dependency|constraint|constrained element",
         "UML structure diagram|schema|table|column|relationship|domain|enum type|enum literal|sequence|view|key|primary key|unique constraint",
         "foreign key|foreign key column|check|index|index column|subtype|key column|skill|diagram|node|edge|label|waypoint|nesting level",
@@ -1417,6 +1419,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
             Reason::NamesExpected { kind: w },
             Reason::ItemsExpected { kind: w },
             Reason::NotA { kind: w, name: name() },
+            Reason::NotAnObject { name: name().into(), kind: w },
             Reason::IdEmpty { kind: w },
             Reason::NoPlace { kind: w, at: 9, last: 2 },
             Reason::CoordinateNotANumber { axis: w },
@@ -1518,8 +1521,13 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3, kind: Instance::Object },
         Reason::ObjectsSet { name: "code".into(), objects: Box::new(["Active".into()]), count: 1, kind: Instance::Literal },
         Reason::ObjectsSet { name: "code".into(), objects: Box::new([]), count: 3, kind: Instance::Literal },
-        Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2 },
-        Reason::ObjectsClassified { name: "Person".into(), objects: Box::new([]), count: 3 },
+        Reason::ObjectsSet { name: "son".into(), objects: Box::new([]), count: 2, kind: Instance::Link },
+        Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2, kind: Instance::Object },
+        Reason::ObjectsClassified { name: "Person".into(), objects: Box::new([]), count: 3, kind: Instance::Object },
+        Reason::ObjectsClassified { name: "parenthood".into(), objects: Box::new([]), count: 1, kind: Instance::Link },
+        Reason::EndCount { association: "parenthood".into(), ends: 2, given: 1 },
+        Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() })),
+        Reason::LinkObject { name: "Ownership".into() },
         Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
             name: "nickname".into(),
             objects: Box::new(["alice".into()]),

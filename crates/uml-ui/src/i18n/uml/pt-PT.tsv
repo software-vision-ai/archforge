@@ -32,6 +32,7 @@ str		There is no n-ary association yet.	Ainda não há nenhuma associação n-á
 str		There is no generalization yet.	Ainda não há nenhuma generalização.
 str		There is no generalization set yet.	Ainda não há nenhum conjunto de generalização.
 str		There is no object yet.	Ainda não há nenhum objeto.
+str		There is no link yet.	Ainda não há nenhuma ligação.
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	Ainda não há nenhuma classe, interface, enumeração, tipo de dados, tipo primitivo, classe de associação ou pacote.
 str		There is no constraint yet.	Ainda não há nenhuma restrição.
 str		There is no class, interface or data type yet.	Ainda não há nenhuma classe, interface ou tipo de dados.
@@ -114,6 +115,7 @@ str	refusal	an attribute	um atributo
 str	refusal	an operation	uma operação
 str	refusal	a literal	um literal
 str	refusal	an object	um objeto
+str	refusal	a link	uma ligação
 str	refusal	a qualifier	um qualificador
 str	refusal	a template parameter	um parâmetro de modelo
 str	refusal	a generalization set	um conjunto de generalização
@@ -276,14 +278,32 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} tem valores em {n} elemento. Retire-os primeiro.|{name} tem valores em {n} elementos. Retire-os primeiro.
 str		{name} is not an object. No package holds it.	{name} não é um objeto. Nenhum pacote o contém.
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} é um estereótipo. Aplica-se a um elemento e não classifica nenhum objeto.
-str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} é uma associação. Um objeto dela seria uma ligação, que o Archforge ainda não cria.
+str		{name} is an association. Its instances are links between objects, never objects.	{name} é uma associação. As suas instâncias são ligações entre objetos, nunca objetos.
+str		{name} is not an association.	{name} não é uma associação.
+str		{name} is not a link.	{name} não é uma ligação.
+str		{name} is not one of the association's ends.	{name} não é uma das extremidades da associação.
+str		{name} is {what}, not an object.	{name} é {what}, não um objeto.
+plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
+str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
+str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} é uma classe de associação. A sua ligação seria também um objeto, que o Archforge ainda não cria.
+str		There is no end {at}. Give a place from 0 to {last}.	Não existe a extremidade {at}. Indique uma posição de 0 a {last}.
+str		The end {name} is given twice. Give each end one object.	A extremidade {name} é indicada duas vezes. Indique um objeto para cada extremidade.
+str		Give each end with its object, or every object by its id in the order of the ends.	Indique cada extremidade com o seu objeto, ou cada objeto pelo seu identificador pela ordem das extremidades.
+str		Give each object by its id.	Indique cada objeto pelo seu identificador.
+str		Give the end by its place or its id.	Indique a extremidade pela sua posição ou pelo seu identificador.
+str		No object is given. Give its id.	Não foi indicado nenhum objeto. Indique o seu identificador.
+str		No end is given. Give its place or its id.	Não foi indicada nenhuma extremidade. Indique a sua posição ou o seu identificador.
 str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} é {what}, que não classifica nenhum objeto. Só o fazem as classes, as interfaces e os tipos de dados de qualquer espécie.
 plural		{n} object sets {name}.	{name} tem valores definidos em {n} objeto.|{name} tem valores definidos em {n} objetos.
 plural		{n} literal sets {name}.	{name} tem valores definidos em {n} literal.|{name} tem valores definidos em {n} literais.
 plural		The object {objects} sets {name}.	{name} tem valores definidos no objeto {objects}.|{name} tem valores definidos nos objetos {objects}.
+plural		{n} link has an object at {name}.	{n} ligação tem um objeto em {name}.|{n} ligações têm um objeto em {name}.
+plural		The link {links} has an object at {name}.	A ligação {links} tem um objeto em {name}.|As ligações {links} têm um objeto em {name}.
 plural		The literal {literals} sets {name}.	{name} tem valores definidos no literal {literals}.|{name} tem valores definidos nos literais {literals}.
 plural		{name} classifies {n} object.	{name} classifica {n} objeto.|{name} classifica {n} objetos.
 plural		{name} classifies the object {objects}.	{name} classifica o objeto {objects}.|{name} classifica os objetos {objects}.
+plural		{name} classifies {n} link.	{name} classifica {n} ligação.|{name} classifica {n} ligações.
+plural		{name} classifies the link {links}.	{name} classifica a ligação {links}.|{name} classifica as ligações {links}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Os valores em {n} objeto não cabem em {name} [{bounds}].|Os valores em {n} objetos não cabem em {name} [{bounds}].
 plural		Values on {n} literal don't fit {name} [{bounds}].	Os valores em {n} literal não cabem em {name} [{bounds}].|Os valores em {n} literais não cabem em {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Os valores no objeto {objects} não cabem em {name} [{bounds}].|Os valores nos objetos {objects} não cabem em {name} [{bounds}].
@@ -297,6 +317,7 @@ plural		{n} literal sets {property} to {named}.	{n} literal define {property} co
 plural		The object {objects} sets {property} to {named}.	O objeto {objects} define {property} como {named}.|Os objetos {objects} definem {property} como {named}.
 plural		The literal {literals} sets {property} to {named}.	O literal {literals} define {property} como {named}.|Os literais {literals} definem {property} como {named}.
 plural		Change it in the file first.	Altere-o primeiro no ficheiro.|Altere-os primeiro no ficheiro.
+plural		Remove it first.	Remova-a primeiro.|Remova-as primeiro.
 plural		Values on {n} element don't fit {name} [{bounds}].	Os valores em {n} elemento não cabem em {name} [{bounds}].|Os valores em {n} elementos não cabem em {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento define {name} duas vezes com o mesmo valor.|{n} elementos definem {name} duas vezes com o mesmo valor.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	O literal {literal} é o valor de {property} em «{stereotype}» sobre {element}. Defina primeiro outro valor aí.
@@ -870,6 +891,7 @@ str		Slot · model	Ranhura · modelo
 str		This slot	Esta ranhura
 str		On this slot · {n}	Nesta ranhura · {n}
 plural		{n} slot goes with it.	{n} ranhura vai com ele.|{n} ranhuras vão com ele.
+plural		{n} link goes with it.	{n} ligação vai com ele.|{n} ligações vão com ele.
 str		A slot goes with its object. No command changes an object's slots yet.	Uma ranhura vai com o seu objeto. Ainda nenhum comando altera as ranhuras de um objeto.
 str		Classifiers · {n}	Classificadores · {n}
 str		Add classifier	Adicionar classificador

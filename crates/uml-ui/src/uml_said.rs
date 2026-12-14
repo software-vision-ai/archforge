@@ -1,7 +1,8 @@
 //! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
 //! give, each in the words of the editor or the canvas that meets it (relationships, templates and
 //! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion, its lines and the model's references to it),
+//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion, its lines and the model's references to it,
+//! objects and links),
 //! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, a merge check that reached its limits, and the
 //! reasons a UML command is not available now, and the kinds of element only UML's commands name
 //! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
@@ -33,6 +34,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "operation" => tr_ctx("refusal", "an operation"),
         "literal" => tr_ctx("refusal", "a literal"),
         "object" => tr_ctx("refusal", "an object"),
+        "link" => tr_ctx("refusal", "a link"),
         "qualifier" => tr_ctx("refusal", "a qualifier"),
         "template parameter" => tr_ctx("refusal", "a template parameter"),
         "generalization set" => tr_ctx("refusal", "a generalization set"),
@@ -317,7 +319,7 @@ fn limit_said(limit: &ResourceLimit) -> Option<String> {
 /// check gives; none for another reason.
 pub(crate) fn disabled(reason: &str) -> Option<String> {
     use archforge_uml::{
-        applications, bindings, commands, constraints, generalization_sets, members, nary, nesting, objects, profiles, qualifiers, templates,
+        applications, bindings, commands, constraints, generalization_sets, links, members, nary, nesting, objects, profiles, qualifiers, templates,
     };
     Some(match reason {
         commands::NO_PACKAGES => tr("There is no package yet."),
@@ -330,6 +332,7 @@ pub(crate) fn disabled(reason: &str) -> Option<String> {
         generalization_sets::NO_GENERALIZATIONS => tr("There is no generalization yet."),
         generalization_sets::NO_SETS => tr("There is no generalization set yet."),
         objects::NO_OBJECTS => tr("There is no object yet."),
+        links::NO_LINKS => tr("There is no link yet."),
         constraints::NO_CONTEXTS => tr("There is no class, interface, enumeration, data type, primitive type, association class or package yet."),
         constraints::NO_CONSTRAINTS => tr("There is no constraint yet."),
         templates::NO_TEMPLATES => tr("There is no class, interface or data type yet."),
@@ -425,7 +428,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             fmt(&tr("{name} is a stereotype. It is applied to an element and classifies no object."), &[("name", name)])
         }
         Reason::ClassifiesNoObject { name, kind: "association" } => {
-            fmt(&tr("{name} is an association. An object of it would be a link, which Archforge does not make yet."), &[("name", name)])
+            fmt(&tr("{name} is an association. Its instances are links between objects, never objects."), &[("name", name)])
         }
         Reason::ClassifiesNoObject { name, kind } => {
             let what = archforge_shell_api::panels::a_kind(uis, kind)?;
@@ -437,20 +440,60 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         | Reason::ObjectsMisfit(_)
         | Reason::ObjectsRepeat { .. }
         | Reason::ObjectsName(_) => objects_said(reason)?,
-        other => return crate::uml_stereotypes::said(uis, other),
+        other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }
 
-/// What objects, or literals, hold that stands in the way, named, one or two, or counted, then where
-/// to change them, as no command changes an object or a literal's slots yet (AR-948); none for
+/// A link's refusal (AR-964): what is no association, no link, none of an association's ends or no
+/// object where one is taken; a link given another number of objects than its association has
+/// ends, an object of another classifier at an end, an end given twice or at no place, ends or
+/// objects given in another shape; and an association class, whose link is not made yet. None for
 /// another reason.
+fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
+    Some(match reason {
+        Reason::NotA { kind: "association", name } => fmt(&tr("{name} is not an association."), &[("name", name)]),
+        Reason::NotA { kind: "link", name } => fmt(&tr("{name} is not a link."), &[("name", name)]),
+        Reason::NotA { kind: "association end", name } => fmt(&tr("{name} is not one of the association's ends."), &[("name", name)]),
+        Reason::NotAnObject { name, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            fmt(&tr("{name} is {what}, not an object."), &[("name", name), ("what", &what)])
+        }
+        Reason::EndCount { association, ends, .. } => {
+            let n = u64::try_from(*ends).ok()?;
+            let line =
+                trn("A link of {association} has an object at its {n} end.", "A link of {association} has an object at each of its {n} ends.", n);
+            fmt(&line, &[("association", association)])
+        }
+        Reason::EndMisfit(m) => {
+            fmt(&tr("{object} is not an instance of {type}, the type of the end {end}."), &[("object", &m.object), ("type", &m.ty), ("end", &m.end)])
+        }
+        Reason::LinkObject { name } => {
+            fmt(&tr("{name} is an association class. Its link would be an object too, which Archforge does not make yet."), &[("name", name)])
+        }
+        Reason::NoPlace { kind: "end", at, last } => {
+            fmt(&tr("There is no end {at}. Give a place from 0 to {last}."), &[("at", &at.to_string()), ("last", &last.to_string())])
+        }
+        Reason::NamedTwice { kind: "end", name } => fmt(&tr("The end {name} is given twice. Give each end one object."), &[("name", name)]),
+        Reason::ItemsExpected { kind: "link end" } => tr("Give each end with its object, or every object by its id in the order of the ends."),
+        Reason::IdsExpected { kind: "object" } => tr("Give each object by its id."),
+        Reason::IdsExpected { kind: "association end" } => tr("Give the end by its place or its id."),
+        Reason::IdEmpty { kind: "object" } => tr("No object is given. Give its id."),
+        Reason::IdEmpty { kind: "association end" } => tr("No end is given. Give its place or its id."),
+        _ => return None,
+    })
+}
+
+/// What objects, links or literals hold that stands in the way, named, one or two, or counted, then
+/// where to change them, as no command changes an object or a literal's slots yet (AR-948), or, for
+/// links, to remove them first, as `element.remove` removes a link (AR-964); none for another
+/// reason.
 fn objects_said(reason: &Reason) -> Option<String> {
-    use archforge_engine::Instance::{Literal, Object};
+    use archforge_engine::Instance::{Link, Literal, Object};
     let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
         Reason::ObjectsSet { name, objects, count, kind } | Reason::ObjectsRepeat { name, objects, count, kind } => {
             (objects, *count, *kind, vec![("name", name)])
         }
-        Reason::ObjectsClassified { name, objects, count } => (objects, *count, Object, vec![("name", name)]),
+        Reason::ObjectsClassified { name, objects, count, kind } => (objects, *count, *kind, vec![("name", name)]),
         Reason::ObjectsMisfit(m) => (&m.objects, m.count, m.kind, vec![("name", &m.name), ("bounds", &m.bounds)]),
         Reason::ObjectsName(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("named", &l.named)]),
         _ => return None,
@@ -462,8 +505,14 @@ fn objects_said(reason: &Reason) -> Option<String> {
         (Reason::ObjectsSet { .. }, Object, true) => trn("The object {objects} sets {name}.", "The objects {objects} set {name}.", n),
         (Reason::ObjectsSet { .. }, Literal, false) => trn("{n} literal sets {name}.", "{n} literals set {name}.", n),
         (Reason::ObjectsSet { .. }, Literal, true) => trn("The literal {literals} sets {name}.", "The literals {literals} set {name}.", n),
-        (Reason::ObjectsClassified { .. }, _, false) => trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n),
-        (Reason::ObjectsClassified { .. }, _, true) => trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n),
+        (Reason::ObjectsSet { .. }, Link, false) => trn("{n} link has an object at {name}.", "{n} links have an object at {name}.", n),
+        (Reason::ObjectsSet { .. }, Link, true) => trn("The link {links} has an object at {name}.", "The links {links} have an object at {name}.", n),
+        (Reason::ObjectsClassified { .. }, Object, false) => trn("{name} classifies {n} object.", "{name} classifies {n} objects.", n),
+        (Reason::ObjectsClassified { .. }, Object, true) => {
+            trn("{name} classifies the object {objects}.", "{name} classifies the objects {objects}.", n)
+        }
+        (Reason::ObjectsClassified { .. }, Link, false) => trn("{name} classifies {n} link.", "{name} classifies {n} links.", n),
+        (Reason::ObjectsClassified { .. }, Link, true) => trn("{name} classifies the link {links}.", "{name} classifies the links {links}.", n),
         (Reason::ObjectsMisfit(_), Object, false) => {
             trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n)
         }
@@ -499,8 +548,13 @@ fn objects_said(reason: &Reason) -> Option<String> {
         _ => return None,
     };
     let list = crate::uml_sets::and_list(objects);
-    args.extend([("objects", list.as_str()), ("literals", list.as_str())]);
-    Some(format!("{} {}", fmt(&said, &args), trn("Change it in the file first.", "Change them in the file first.", n)))
+    args.extend([("objects", list.as_str()), ("links", list.as_str()), ("literals", list.as_str())]);
+    let then = if kind == Link {
+        trn("Remove it first.", "Remove them first.", n)
+    } else {
+        trn("Change it in the file first.", "Change them in the file first.", n)
+    };
+    Some(format!("{} {}", fmt(&said, &args), then))
 }
 
 /// A relationship's rule broken, in the words the canvas says it with; none for a reason or a kind

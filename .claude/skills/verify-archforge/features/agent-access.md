@@ -16,6 +16,8 @@ Manual: `docs/manual/07-agents.md`.
 - AA-7: the object tools make, name, classify, move, list and remove objects in a package:
   `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
   `uml_object_instances` listing a classifier's instances, and `element_remove` taking an object
+  with its slots and the links at it. The link tools join objects along an association:
+  `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove` taking a link
   with its slots.
 
 ## How to get to it (user POV)
@@ -38,8 +40,8 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (220 on 2026-12-14, the six
-  object tools of AA-7 among them); id 3's
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (223 on 2026-12-14, the six
+  object tools and the three link tools of AA-7 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
   string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
@@ -62,6 +64,20 @@ Preconditions: a run with a project open.
   `element.remove {"ids": [<don>]}`
   takes it with its slots, and undo brings it back. The same calls as tools through `$V mcp`
   (`uml_object_add` and the rest) answer alike. Not yet driven.
+- AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
+  association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
+  its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and
+  jim of Person. `uml.link.add {"association": <parenthood>, "ends": [<don>, <jim>]}` answers the
+  link's id, one undo step; `uml.link.list {"object": <don>}` gives it with `association`
+  `{id, name: "parenthood"}` and `ends` `[{end: {name: "father"}, object: {name: "don"}},
+  {end: {name: "son"}, object: {name: "jim"}}]`, and `uml.object.list` still gives two objects.
+  `uml.link.add` with one object is refused, saying a link of parenthood has an object at each of
+  its 2 ends; with a class's id at an end, saying it is a class, not an object.
+  `uml.link.reconnect {"link": <link>, "end": 1, "object": <don>}` makes a link from don to
+  himself. `element.remove {"ids": [<parenthood>]}` is refused, saying parenthood classifies 1
+  link; `element.remove {"ids": [<don>]}` takes the link with him, and undo brings both back. In
+  the window, deleting don lists "1 link goes with it." The same calls as tools through `$V mcp`
+  (`uml_link_add` and the rest) answer alike. Not yet driven.
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools

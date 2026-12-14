@@ -392,6 +392,107 @@ fn objects_are_saved_and_opened_again_with_their_names_and_classifiers() {
     assert_eq!(read(&archive), objects(&[(&bare, "", &[])]), "the moved object back in Archive, unclassified");
 }
 
+/// AR-964: links made by the link commands, of a binary association, of a 3-ary one and from an
+/// object to itself, one reconnected, are saved, closed and opened again through a real dolt with
+/// no table changed; each comes back in its package, in order, with its association and the object
+/// at each end in the ends' order, and none comes back as an object.
+#[test]
+fn links_are_saved_and_opened_again_with_their_ends() {
+    let env = Env::new("links");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Links", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    let dog = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Dog" }));
+    let parenthood = run(&mut s, "uml.association.add", json!({ "from": person, "to": person, "name": "parenthood" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": parenthood, "end": 0, "role": "father" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": parenthood, "end": 1, "role": "son" }));
+    let walk = run(&mut s, "uml.association.add-nary", json!({ "classes": [person, person, dog], "name": "walk" }));
+    let object = |s: &mut Session, name: &str, of: &str| run(s, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [of] }));
+    let (don, jim, sue, rex) =
+        (object(&mut s, "don", &person), object(&mut s, "jim", &person), object(&mut s, "sue", &person), object(&mut s, "rex", &dog));
+    let fathers = run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": [don, jim] }));
+    run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": [sue, sue] }));
+    run(&mut s, "uml.link.add", json!({ "association": walk, "ends": [don, sue, rex] }));
+    run(&mut s, "uml.link.reconnect", json!({ "link": fathers, "end": 0, "object": sue }));
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let listed = |s: &mut Session| s.execute("uml.link.list", &json!({})).unwrap().value;
+    let made = listed(&mut s);
+    let back = save_and_reopen(&env, &schema, &path, s.doc(), "Links").expect("a project with links opens");
+    assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema));
+    let mut back = back;
+    assert_eq!(listed(&mut back), made, "every link back, in order, with its association and ends");
+    let ends: Vec<Vec<&str>> = made["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["ends"].as_array().unwrap().iter().map(|e| e["object"]["name"].as_str().unwrap()).collect())
+        .collect();
+    assert_eq!(ends, [vec!["sue", "jim"], vec!["sue", "sue"], vec!["don", "sue", "rex"]]);
+    let st = back.doc();
+    let at = |id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let names: Vec<String> = archforge_uml::objects::objects(st, at(&family))
+        .into_iter()
+        .map(|o| st.get(o, archforge_uml::named_element::NAME).unwrap().as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(names, ["don", "jim", "sue", "rex"], "the links come back as no objects");
+    assert_eq!(archforge_uml::links::links(st, at(&family)).len(), 3);
+}
+
+/// AR-964, a probe: 500 objects and 1,000 links between them, made by the link commands, saved,
+/// written and committed through a real dolt in at most half a second. Run it in release:
+/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
+    const OBJECTS: usize = 500;
+    const LINKS: usize = 1000;
+    let env = Env::new("link-scale");
+    let schema = schema();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Scale", ids(0)).unwrap();
+    let world = run(&mut s, "uml.package.add", json!({ "name": "World" }));
+    let names = ["Customer", "Order", "Product", "Invoice", "Address"];
+    let classes: Vec<String> = names.iter().map(|n| run(&mut s, "uml.class.add", json!({ "package": world, "name": n }))).collect();
+    // Binary associations between neighbouring classes, every end `*`.
+    let associations: Vec<(String, usize, usize)> = (0..names.len())
+        .map(|i| {
+            let (from, to) = (i, (i + 1) % names.len());
+            let a = run(&mut s, "uml.association.add", json!({ "from": classes[from], "to": classes[to], "name": format!("r{i}") }));
+            for end in [0, 1] {
+                run(&mut s, "uml.association.set-end", json!({ "association": a, "end": end, "multiplicity": "*" }));
+            }
+            (a, from, to)
+        })
+        .collect();
+    let mut by_class: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+    for k in 0..OBJECTS {
+        let c = k % names.len();
+        let name = format!("{}{k}", names[c].to_lowercase());
+        by_class[c].push(run(&mut s, "uml.object.add", json!({ "package": world, "name": name, "classifiers": [classes[c]] })));
+    }
+    for k in 0..LINKS {
+        let (a, from, to) = &associations[k % associations.len()];
+        let (fs, ts, n) = (&by_class[*from], &by_class[*to], k / associations.len());
+        let (x, y) = (&fs[n % fs.len()], &ts[(n / fs.len() + n) % ts.len()]);
+        run(&mut s, "uml.link.add", json!({ "association": a, "ends": [x, y] }));
+    }
+    let rows = rows_of(s.doc(), &schema);
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Scale", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let started = std::time::Instant::now();
+    project.write_model(&schema, &rows).unwrap();
+    assert!(project.commit("Scale").unwrap());
+    let saved = started.elapsed();
+    project.close().unwrap();
+    let count = rows.len();
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("LINK SCALE ({build}): {OBJECTS} objects and {LINKS} links, {count} rows, written and committed in {saved:?}");
+    assert!(saved <= std::time::Duration::from_millis(500), "saving took {saved:?}, over half a second");
+}
+
 /// AR-956: class, package and object diagrams are saved through a real dolt with no table or column
 /// added, the model's fingerprint and every diagram's kind as they were, their types in core tags;
 /// closed and opened again, each reports the type it had.

@@ -1275,14 +1275,25 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied
-  instead, nor an association, whose instance would be a link. Two objects of one package never
+  instead, nor an association, whose instance is a link. Two objects of one package never
   share a name, whatever the case, while an object may share a class's. `uml_object_rename`
   renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
   package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
   holds a value; `uml_object_list` lists a package's objects with their classifiers, and
   `uml_object_instances` a classifier's instances: the objects it classifies itself, not those of
-  its subclasses, each with its header and package. An object is removed with its slots by
-  `element_remove`; one another object's value names stays.
+  its subclasses, each with its header and package. An object is removed with its slots and the
+  links at it by `element_remove`; one another object's value names stays.
+- **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
+  each end: `ends` lists the objects by id in the order of the association's ends, or as
+  `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
+  end's type or of a classifier that specializes it; one object at several ends makes a link to
+  itself. The link goes in the package given, or in the package of the object at its first end.
+  An association class makes no link yet, as its link would be an object too, and a qualified end
+  takes no qualifier value. `uml_link_reconnect` moves one end of a link, by its place, onto
+  another object; `uml_link_list` lists links by package or by object, each with its association
+  and the object at each end. A link is removed with its slots by `element_remove`; an association
+  or an end a link has stays until the link goes. A link is never an object: it is not listed,
+  counted or named as one.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any
   classifier under a package or a classifier, keeping its id, members, relationships and the types

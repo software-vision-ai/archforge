@@ -32,6 +32,7 @@ str		There is no n-ary association yet.	Es gibt noch keine n-äre Assoziation.
 str		There is no generalization yet.	Es gibt noch keine Generalisierung.
 str		There is no generalization set yet.	Es gibt noch keine Generalisierungsmenge.
 str		There is no object yet.	Es gibt noch kein Objekt.
+str		There is no link yet.	Es gibt noch keinen Link.
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	Es gibt noch keine Klasse, Schnittstelle, Aufzählung, Assoziationsklasse, keinen Datentyp, keinen primitiven Typ und kein Paket.
 str		There is no constraint yet.	Es gibt noch keine Einschränkung.
 str		There is no class, interface or data type yet.	Es gibt noch keine Klasse, keine Schnittstelle und keinen Datentyp.
@@ -114,6 +115,7 @@ str	refusal	an attribute	ein Attribut
 str	refusal	an operation	eine Operation
 str	refusal	a literal	ein Literal
 str	refusal	an object	ein Objekt
+str	refusal	a link	ein Link
 str	refusal	a qualifier	ein Qualifizierer
 str	refusal	a template parameter	ein Template-Parameter
 str	refusal	a generalization set	eine Generalisierungsmenge
@@ -276,14 +278,32 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} hat Werte an {n} Element. Diese zuerst entfernen.|{name} hat Werte an {n} Elementen. Diese zuerst entfernen.
 str		{name} is not an object. No package holds it.	{name} ist kein Objekt. Kein Paket enthält es.
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} ist ein Stereotyp. Er wird auf ein Element angewendet und klassifiziert kein Objekt.
-str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} ist eine Assoziation. Ein Objekt davon wäre ein Link, den Archforge noch nicht anlegt.
+str		{name} is an association. Its instances are links between objects, never objects.	{name} ist eine Assoziation. Ihre Instanzen sind Links zwischen Objekten, nie Objekte.
+str		{name} is not an association.	{name} ist keine Assoziation.
+str		{name} is not a link.	{name} ist kein Link.
+str		{name} is not one of the association's ends.	{name} ist keines der Enden der Assoziation.
+str		{name} is {what}, not an object.	{name} ist {what}, kein Objekt.
+plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
+str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
+str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
+str		There is no end {at}. Give a place from 0 to {last}.	Es gibt kein Ende {at}. Geben Sie eine Stelle von 0 bis {last} an.
+str		The end {name} is given twice. Give each end one object.	Das Ende {name} ist doppelt angegeben. Geben Sie jedem Ende ein Objekt.
+str		Give each end with its object, or every object by its id in the order of the ends.	Geben Sie jedes Ende mit seinem Objekt an oder jedes Objekt mit seiner ID in der Reihenfolge der Enden.
+str		Give each object by its id.	Geben Sie jedes Objekt mit seiner ID an.
+str		Give the end by its place or its id.	Geben Sie das Ende mit seiner Stelle oder seiner ID an.
+str		No object is given. Give its id.	Es ist kein Objekt angegeben. Geben Sie seine ID an.
+str		No end is given. Give its place or its id.	Es ist kein Ende angegeben. Geben Sie seine Stelle oder seine ID an.
 str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} ist {what} und klassifiziert kein Objekt. Das tun nur Klassen, Schnittstellen und Datentypen jeder Art.
 plural		{n} object sets {name}.	{name} ist in {n} Objekt gesetzt.|{name} ist in {n} Objekten gesetzt.
 plural		{n} literal sets {name}.	{name} ist in {n} Literal gesetzt.|{name} ist in {n} Literalen gesetzt.
 plural		The object {objects} sets {name}.	{name} ist im Objekt {objects} gesetzt.|{name} ist in den Objekten {objects} gesetzt.
+plural		{n} link has an object at {name}.	{n} Link hat ein Objekt an {name}.|{n} Links haben ein Objekt an {name}.
+plural		The link {links} has an object at {name}.	Der Link {links} hat ein Objekt an {name}.|Die Links {links} haben ein Objekt an {name}.
 plural		The literal {literals} sets {name}.	{name} ist im Literal {literals} gesetzt.|{name} ist in den Literalen {literals} gesetzt.
 plural		{name} classifies {n} object.	{name} klassifiziert {n} Objekt.|{name} klassifiziert {n} Objekte.
 plural		{name} classifies the object {objects}.	{name} klassifiziert das Objekt {objects}.|{name} klassifiziert die Objekte {objects}.
+plural		{name} classifies {n} link.	{name} klassifiziert {n} Link.|{name} klassifiziert {n} Links.
+plural		{name} classifies the link {links}.	{name} klassifiziert den Link {links}.|{name} klassifiziert die Links {links}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Die Werte in {n} Objekt passen nicht zu {name} [{bounds}].|Die Werte in {n} Objekten passen nicht zu {name} [{bounds}].
 plural		Values on {n} literal don't fit {name} [{bounds}].	Die Werte in {n} Literal passen nicht zu {name} [{bounds}].|Die Werte in {n} Literalen passen nicht zu {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Die Werte im Objekt {objects} passen nicht zu {name} [{bounds}].|Die Werte in den Objekten {objects} passen nicht zu {name} [{bounds}].
@@ -297,6 +317,7 @@ plural		{n} literal sets {property} to {named}.	{n} Literal setzt {property} auf
 plural		The object {objects} sets {property} to {named}.	Das Objekt {objects} setzt {property} auf {named}.|Die Objekte {objects} setzen {property} auf {named}.
 plural		The literal {literals} sets {property} to {named}.	Das Literal {literals} setzt {property} auf {named}.|Die Literale {literals} setzen {property} auf {named}.
 plural		Change it in the file first.	Ändern Sie es zuerst in der Datei.|Ändern Sie sie zuerst in der Datei.
+plural		Remove it first.	Entfernen Sie ihn zuerst.|Entfernen Sie sie zuerst.
 plural		Values on {n} element don't fit {name} [{bounds}].	Die Werte an {n} Element passen nicht zu {name} [{bounds}].|Die Werte an {n} Elementen passen nicht zu {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} Element setzt {name} zweimal auf denselben Wert.|{n} Elemente setzen {name} zweimal auf denselben Wert.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Das Literal {literal} ist der Wert von {property} in «{stereotype}» auf {element}. Setzen Sie dort zuerst einen anderen Wert.
@@ -870,6 +891,7 @@ str		Slot · model	Slot · Modell
 str		This slot	Dieser Slot
 str		On this slot · {n}	An diesem Slot · {n}
 plural		{n} slot goes with it.	{n} Slot geht mit.|{n} Slots gehen mit.
+plural		{n} link goes with it.	{n} Link geht mit.|{n} Links gehen mit.
 str		A slot goes with its object. No command changes an object's slots yet.	Ein Slot geht mit seinem Objekt. Noch ändert kein Befehl die Slots eines Objekts.
 str		Classifiers · {n}	Klassifikatoren · {n}
 str		Add classifier	Klassifikator hinzufügen

@@ -24,7 +24,7 @@ pub use cmd::{
     expected_revision, expected_revision_if_given,
 };
 pub use error::{
-    Accepted, AppliedTo, BindingFault, CommandError, DefaultKind, End, EngineError, GenerationRule, InUse, Instance, InvalidStoredModel,
+    Accepted, AppliedTo, BindingFault, CommandError, DefaultKind, End, EndMisfit, EngineError, GenerationRule, InUse, Instance, InvalidStoredModel,
     LiteralValued, MappingRule, MergeViolation, Named, NoProperty, NotOneOf, ObjectsMisfit, ObjectsName, Parameter, Reason, ResourceLimit,
     SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WholeLimit, WordPlace,
 };
