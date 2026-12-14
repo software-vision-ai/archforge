@@ -592,7 +592,7 @@ fn help(ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, text: &str) -> f32 {
 
 /// A row of a list in Properties with its text, its edit button and a remove button; gives what was
 /// pressed: (edit, remove).
-fn list_row(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, row: Rect, id: &str, text: &str, remove_hint: &str) -> (bool, bool) {
+pub(crate) fn list_row(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, row: Rect, id: &str, text: &str, remove_hint: &str) -> (bool, bool) {
     let paint = ui.painter().clone();
     let resp = control_cx(cx, ui, id, "row", row, true).accessible_name(text);
     if resp.contains_pointer() {

@@ -5035,3 +5035,365 @@ fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
     }
     ctx.end_pass().textures_delta.clear();
 }
+
+// Objects in Models and Properties (AR-969).
+
+/// A context whose root package holds the package Snapshots, with the classes Person (name :
+/// String, age : Integer) and Employee, Employee specializing Person in the generalization set
+/// kind, then the objects don : Person, : Person, jim : Person, Employee, `:` and bare, in that
+/// order; and the package Crowd with `crowd` objects p00 : Person, p01 : Person and on. The profile
+/// Persistence, applied to Snapshots, puts «Entity» on Person with its table set, so the model holds
+/// a stereotype application with a slot of its own. With `slots`, the project reopened with don's
+/// slots name = "Don" and age = 30, which no command sets yet. Gives the context and the ids by name.
+fn objects_model(crowd: usize, slots: bool) -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
+    let mut tc = context();
+    let mut ids = std::collections::BTreeMap::new();
+    {
+        let s = tc.session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| {
+            let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+            out.value["id"].as_str().map(|id| Uuid::parse(id).unwrap())
+        };
+        let id = |u: Option<Uuid>| u.unwrap().to_string();
+        let snapshots = id(run("uml.package.add", serde_json::json!({ "name": "Snapshots" })));
+        let crowd_package = id(run("uml.package.add", serde_json::json!({ "name": "Crowd" })));
+        let person = id(run("uml.class.add", serde_json::json!({ "package": snapshots, "name": "Person" })));
+        let employee = id(run("uml.class.add", serde_json::json!({ "package": snapshots, "name": "Employee" })));
+        let name = id(run("uml.attribute.add", serde_json::json!({ "class": person, "name": "name", "type": "String" })));
+        let age = id(run("uml.attribute.add", serde_json::json!({ "class": person, "name": "age", "type": "Integer" })));
+        let g = id(run("uml.generalization.add", serde_json::json!({ "specific": employee, "general": person })));
+        let set = id(run("uml.generalization-set.add", serde_json::json!({ "generalizations": [g], "name": "kind" })));
+        let persistence = id(run("uml.profile.add", serde_json::json!({ "name": "Persistence" })));
+        let entity = id(run("uml.stereotype.add", serde_json::json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] })));
+        run("uml.attribute.add", serde_json::json!({ "class": entity, "name": "table", "type": "String" }));
+        run("uml.profile.apply", serde_json::json!({ "package": snapshots, "profile": persistence }));
+        run("uml.stereotype.apply", serde_json::json!({ "element": person, "stereotype": entity }));
+        let value = serde_json::json!({ "element": person, "stereotype": entity, "property": "table", "values": ["people"] });
+        run("uml.stereotype.set-value", value);
+        let mut object = |key: &str, package: &str, name: &str, classifiers: &[&str]| {
+            let made = id(run("uml.object.add", serde_json::json!({ "package": package, "name": name, "classifiers": classifiers })));
+            ids.insert(key.to_string(), Uuid::parse(&made).unwrap());
+        };
+        object("don", &snapshots, "don", &[&person]);
+        object("someone", &snapshots, "", &[&person]);
+        object("jim", &snapshots, "jim", &[&person, &employee]);
+        object("nothing", &snapshots, "", &[]);
+        object("bare", &snapshots, "bare", &[]);
+        for i in 0..crowd {
+            object(&format!("p{i:02}"), &crowd_package, &format!("p{i:02}"), &[&person]);
+        }
+        for (key, value) in [("Snapshots", snapshots), ("Crowd", crowd_package), ("Person", person), ("Employee", employee)] {
+            ids.insert(key.to_string(), Uuid::parse(&value).unwrap());
+        }
+        for (key, value) in [("name", name), ("age", age), ("kind", set), ("Persistence", persistence)] {
+            ids.insert(key.to_string(), Uuid::parse(&value).unwrap());
+        }
+    }
+    if slots {
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let mut made: u64 = 0;
+        let made_ids = Box::new(move || {
+            made += 1;
+            let mut r = [0xee; 10];
+            r[2..].copy_from_slice(&made.to_be_bytes());
+            Uuid::v7(1_761_670_800_000, r)
+        });
+        let mut st = archforge_notations::NOTATIONS.store(made_ids).unwrap();
+        let now = archforge_mof::rows::snapshot(tc.session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
+        archforge_mof::rows::restore(&mut st, &now, &tables, &junctions).unwrap();
+        let don = st.by_uuid(ids["don"]).unwrap();
+        for (feature, value) in [("name", archforge_uml::values::Value::String("Don".into())), ("age", archforge_uml::values::Value::Integer(30))] {
+            let f = st.by_uuid(ids[feature]).unwrap();
+            let ty = st.get(f, archforge_uml::typed_element::TYPE).unwrap().as_ref();
+            let slot = st.create(archforge_uml::SLOT).unwrap();
+            st.set(slot, archforge_uml::slot::DEFINING_FEATURE, archforge_mof::Value::Ref(f)).unwrap();
+            let spec = archforge_uml::values::make(&mut st, &value, ty).unwrap();
+            st.push(slot, archforge_uml::slot::VALUE, archforge_mof::Value::Ref(spec)).unwrap();
+            st.push(don, archforge_uml::instance_specification::SLOT, archforge_mof::Value::Ref(slot)).unwrap();
+        }
+        let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+        let mut n: u64 = 0;
+        let fresh = Box::new(move || {
+            n += 1;
+            let mut r = [0xdd; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            Uuid::v7(1_761_670_900_000, r)
+        });
+        tc.session = Some(archforge_notations::NOTATIONS.session_from_rows(&rows, fresh).unwrap());
+    }
+    (tc, ids)
+}
+
+/// The rows Models gives for the package `package` with the filter `filter` and the rows `open`
+/// opened.
+fn package_tree(tc: &TestContext, package: Uuid, filter: &str, open: &[Uuid]) -> Vec<archforge_shell_api::notation_ui::Row> {
+    let st = tc.session.as_ref().unwrap().doc();
+    let expanded: std::collections::BTreeSet<Uuid> = open.iter().copied().collect();
+    UmlUi.tree(st, st.by_uuid(package).unwrap(), &archforge_shell_api::notation_ui::Tree::new(st, filter, &expanded))
+}
+
+/// The labels of `rows` of `kind`, in their order.
+fn labels_of(rows: &[archforge_shell_api::notation_ui::Row], kind: &str) -> Vec<String> {
+    rows.iter().filter(|r| r.kind == kind).map(|r| r.label.clone()).collect()
+}
+
+/// 64 objects in a package are 64 object rows, one under the package each, though the model also
+/// holds a stereotype application, an instance specification with a slot, which is never a row.
+#[test]
+fn sixty_four_objects_in_a_package_are_sixty_four_rows_and_a_stereotype_application_none() {
+    let (tc, ids) = objects_model(64, false);
+    let rows = package_tree(&tc, ids["Crowd"], "", &[ids["Crowd"]]);
+    let objects = labels_of(&rows, "object");
+    assert_eq!(objects.len(), 64);
+    assert_eq!(objects.first().map(String::as_str), Some("p00 : Person"));
+    assert_eq!(objects.last().map(String::as_str), Some("p63 : Person"));
+    assert!(rows.iter().filter(|r| r.kind == "object").all(|r| r.depth == 1 && !r.expandable), "rows of the package, with no slot to open");
+    let st = tc.session.as_ref().unwrap().doc();
+    let instances = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).count();
+    assert_eq!(instances, 64 + 5 + 1, "the model holds the application besides the objects");
+    let everywhere = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"], ids["Person"]]);
+    assert_eq!(labels_of(&everywhere, "object").len(), 5, "Snapshots lists its own five objects and no application");
+    // Folded, the package opens onto them.
+    let st = tc.session.as_ref().unwrap().doc();
+    assert!(UmlUi.has_children(st, st.by_uuid(ids["Crowd"]).unwrap()));
+}
+
+/// An object's row says its header: its name then its classifiers, `don : Person`, `jim : Person,
+/// Employee`; anonymous, `: Person`; anonymous and unclassified, `:`; named and unclassified, its
+/// name alone. Its row comes after its package's classifiers and generalization sets.
+#[test]
+fn an_object_row_says_its_header_after_its_packages_classifiers_and_sets() {
+    let (tc, ids) = objects_model(0, false);
+    let rows = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"]]);
+    assert_eq!(labels_of(&rows, "object"), ["don : Person", ": Person", "jim : Person, Employee", ":", "bare"]);
+    let kinds: Vec<&str> = rows.iter().skip(1).map(|r| r.kind).collect();
+    let first_object = kinds.iter().position(|k| *k == "object").unwrap();
+    assert!(kinds[..first_object].contains(&"class") && kinds[..first_object].contains(&"generalization-set"), "{kinds:?}");
+    assert!(kinds[first_object..].iter().all(|k| *k == "object"), "the objects come last: {kinds:?}");
+}
+
+/// An object with slots opens onto them, one row each under it, its feature then its values as a
+/// card writes them, `name = "Don"`; folded, it builds none. An object without slots does not open.
+#[test]
+fn an_open_object_lists_its_slots_under_it() {
+    let (tc, ids) = objects_model(0, true);
+    let folded = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"]]);
+    let don = folded.iter().find(|r| r.label == "don : Person").unwrap();
+    assert!(don.expandable && !don.expanded, "don opens");
+    assert!(labels_of(&folded, "slot").is_empty(), "folded, no slot shows");
+    assert!(folded.iter().filter(|r| r.kind == "object" && r.label != "don : Person").all(|r| !r.expandable), "the others hold no slot");
+    let open = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"], ids["don"]]);
+    let at = open.iter().position(|r| r.label == "don : Person").unwrap();
+    let under: Vec<(&str, &str, u8)> = open[at + 1..at + 3].iter().map(|r| (r.kind, r.label.as_str(), r.depth)).collect();
+    assert_eq!(under, [("slot", "name = \"Don\"", 2), ("slot", "age = 30", 2)]);
+    assert_eq!(open[at + 3].label, ": Person", "then the next object");
+    let st = tc.session.as_ref().unwrap().doc();
+    let don = st.by_uuid(ids["don"]).unwrap();
+    assert!(UmlUi.has_children(st, don) && UmlUi.foldable(st, st.by_uuid(ids["Snapshots"]).unwrap()).contains(&don));
+    // A slot sits under its object, in its package.
+    let slot = archforge_uml::objects::slots(st, don)[0];
+    assert_eq!(UmlUi.parents(st, slot), vec![don, st.by_uuid(ids["Snapshots"]).unwrap(), archforge_uml::commands::root_package(st).unwrap()]);
+}
+
+/// The filter matches an object's whole row, so `p42` finds `p42 : Person` and the package path
+/// above it, and nothing else; a slot's text finds its object's row too. Revealing an object opens
+/// its package path, and `+` beside it adds into its package.
+#[test]
+fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
+    let (tc, ids) = objects_model(60, true);
+    let st = tc.session.as_ref().unwrap().doc();
+    let root = archforge_uml::commands::root_package(st).unwrap();
+    let root_id = st.uuid(root).unwrap();
+    let rows = package_tree(&tc, root_id, "p42", &[]);
+    let shown: Vec<(&str, &str)> = rows.iter().map(|r| (r.kind, r.label.as_str())).collect();
+    assert_eq!(shown, [("package", "Commerce platform"), ("package", "Crowd"), ("object", "p42 : Person")]);
+    assert!(rows[..2].iter().all(|r| r.expanded), "its path is open");
+    let rows = package_tree(&tc, root_id, "\"Don\"", &[]);
+    let shown: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(shown, ["Commerce platform", "Snapshots", "don : Person", "name = \"Don\""], "a slot's text finds it under its object");
+    let p42 = st.by_uuid(ids["p42"]).unwrap();
+    assert_eq!(UmlUi.parents(st, p42), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
+    let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+}
+
+/// New ▸ Object on a package, and `+` with something of the package selected, each add an
+/// anonymous, unclassified object there as one undo step, its name opened for typing in Models;
+/// renamed in place, it takes the name, and an empty one keeps it anonymous.
+#[test]
+fn new_object_adds_an_anonymous_unclassified_object_named_in_place() {
+    use archforge_shell_api::cx::Request;
+    let (mut tc, ids) = objects_model(0, false);
+    let st = tc.session.as_ref().unwrap().doc();
+    let crowd = st.by_uuid(ids["Crowd"]).unwrap();
+    let inside = UmlUi.inside(st, crowd).unwrap();
+    assert_eq!(inside.kinds.last().map(|(k, w, _)| (*k, w.as_str())), Some(("object", "Object")), "New ▸ offers Object last");
+    let before = revision(&tc);
+    let made = tc.cx(|cx| UmlUi.add_inside(cx, "object", crowd)).unwrap().unwrap();
+    assert_eq!(revision(&tc), before + 1, "one step");
+    let st = tc.session.as_ref().unwrap().doc();
+    let o = st.by_uuid(made).unwrap();
+    assert!(archforge_uml::objects::is_object(st, o) && archforge_uml::objects::header(st, o) == ":", "anonymous and unclassified");
+    assert_eq!(UmlUi.rename(st, o), Some(("uml.object.rename", "object")), "renamed in place by its own command");
+    assert!(tc.requests.iter().any(|r| matches!(r, Request::NameInModels(id, name) if *id == made && name.is_empty())), "{:?}", tc.requests);
+    // `+` beside an object adds another into the same package.
+    let added = tc.cx(|cx| UmlUi.add(cx, "object", Some(o))).unwrap().unwrap();
+    let st = tc.session.as_ref().unwrap().doc();
+    assert_eq!(archforge_uml::commands::package_of(st, st.by_uuid(added.id).unwrap()), Some(crowd));
+    assert!(added.parents.contains(&ids["Crowd"]), "its package opens");
+    run(&mut tc, "uml.object.rename", serde_json::json!({ "object": made.to_string(), "name": "kim" })).unwrap();
+    assert!(tc.cx(|cx| !archforge_shell_api::panels::refuse_empty_name_cx(cx, "uml.object.rename", "")), "an empty name is an anonymous one");
+}
+
+/// An object's Properties: its kind line names its package, its title is its header, and its name
+/// field holds its own name; renamed there, emptied to anonymous, given a classifier from the
+/// model's and one taken away, and moved to another package, each one undo step. A slot's Properties
+/// are its object's. In light and dark.
+#[test]
+fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (tc, ids) = objects_model(0, true);
+        let mut h = properties(tc, theme, egui::vec2(900.0, 700.0));
+        select(h.state_mut(), &ids["don"].to_string());
+        h.run();
+        let words = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            UmlUi.words(st, st.by_uuid(ids["don"]).unwrap()).unwrap()
+        };
+        assert_eq!(
+            (words.kind.as_str(), words.name.as_str(), words.word.as_str()),
+            ("Object · in package Snapshots · model", "don : Person", "Object")
+        );
+        assert!(painted(&h).iter().any(|t| t == "don"), "{theme:?}: the field holds its name, not its header");
+        assert!(painted(&h).iter().any(|t| t == "Classifiers · 1") && painted(&h).iter().any(|t| t == "Person · Class"), "{:?}", painted(&h));
+        let header = |h: &Harness<'static, TestContext>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            archforge_uml::objects::header(st, st.by_uuid(ids["don"]).unwrap())
+        };
+        let one_step = |h: &mut Harness<'static, TestContext>, before: &str, after: &str| {
+            assert_eq!(header(h), after, "{theme:?}");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!(header(h), before, "{theme:?}: one undo step");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+        };
+        // Renamed, then emptied: anonymous.
+        retype(&mut h, "workspace.properties.name", "donald");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        one_step(&mut h, "don : Person", "donald : Person");
+        retype(&mut h, "workspace.properties.name", "");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.state().panels.notice, None, "{theme:?}: an empty name is no refusal");
+        one_step(&mut h, "donald : Person", ": Person");
+        // A classifier added from the model's, after those it has.
+        let at = rect_of(&h, crate::uml_objects::CLASSIFIER_ADD_ID).center();
+        click(&mut h, at);
+        let choices: Vec<String> = h
+            .state()
+            .registry
+            .entries()
+            .iter()
+            .filter(|e| e.id.starts_with(&format!("{}.", crate::uml_objects::CLASSIFIER_ADD_ID)))
+            .map(|e| e.id.clone())
+            .collect();
+        // The model's classifiers it does not have, the built-in types the model uses among them,
+        // never a stereotype or UML's own metaclass Class.
+        let offered: Vec<String> = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            crate::uml_objects::classifier_choices(st, st.by_uuid(ids["don"]).unwrap()).into_iter().map(|(_, l, _)| l).collect()
+        };
+        assert_eq!(offered, ["Employee", "Integer", "String"], "{theme:?}");
+        assert_eq!(choices.len(), offered.len(), "{theme:?}: a row each");
+        let at = offered.iter().position(|l| l == "Employee").unwrap();
+        let employee = rect_of(&h, &format!("{}.{at}", crate::uml_objects::CLASSIFIER_ADD_ID)).center();
+        click(&mut h, employee);
+        one_step(&mut h, ": Person", ": Person, Employee");
+        // Person taken away from its row.
+        let remove = rect_of(&h, &format!("{}.{}.remove", crate::uml_objects::CLASSIFIER_ROW_ID, ids["Person"])).center();
+        click(&mut h, remove);
+        one_step(&mut h, ": Person, Employee", ": Employee");
+        // Moved to Crowd.
+        let at = rect_of(&h, crate::uml_objects::PACKAGE_ID).center();
+        click(&mut h, at);
+        let crowd = text_boxes(&h).into_iter().find(|(t, _)| t.ends_with("Crowd")).unwrap().1.center();
+        let before = revision(h.state());
+        click(&mut h, crowd);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let don = st.by_uuid(ids["don"]).unwrap();
+        assert_eq!(archforge_uml::commands::package_of(st, don), st.by_uuid(ids["Crowd"]), "{theme:?}: moved");
+        assert_eq!(revision(h.state()), before + 1, "{theme:?}: in one step");
+        assert_eq!(UmlUi.words(st, don).unwrap().kind, "Object · in package Crowd · model");
+        // A slot shows its object's panel.
+        let slot = archforge_uml::objects::slots(st, don)[0];
+        let slot_id = st.uuid(slot).unwrap();
+        assert_eq!(UmlUi.heading(st, slot).as_deref(), Some("Object"));
+        assert_eq!(UmlUi.words(st, slot).unwrap().name, "name = \"Don\"");
+        select(h.state_mut(), &slot_id.to_string());
+        h.run();
+        assert!(self::ids(&h).contains(&crate::uml_objects::PACKAGE_ID.to_string()), "{theme:?}: its object's panel");
+        // An unclassified object says how to classify it.
+        select(h.state_mut(), &ids["nothing"].to_string());
+        h.run();
+        assert!(painted(&h).iter().any(|t| t == "Classifiers · 0"), "{theme:?}");
+        assert!(painted(&h).iter().any(|t| t.starts_with("None yet. Add the classifiers")), "{theme:?}: {:?}", painted(&h));
+    }
+}
+
+/// Deleting an object says what goes with it, its slots counted, `2 slots go with it.`; an
+/// anonymous one is named by its header; a slot is not deleted on its own, and Models says why.
+#[test]
+fn deleting_an_object_says_its_slots_go_with_it() {
+    let (tc, ids) = objects_model(0, true);
+    let st = tc.session.as_ref().unwrap().doc();
+    let of = |key: &str| st.by_uuid(ids[key]).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["2 slots go with it."]);
+    assert!(UmlUi.consequences(UIS, st, of("jim")).is_empty(), "jim holds no slot");
+    assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("someone")), ": Person");
+    assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("nothing")), ":");
+    let slot = archforge_uml::objects::slots(st, of("don"))[0];
+    assert_eq!(UmlUi.remove_refusal(UIS, st, slot).as_deref(), Some("A slot goes with its object. No command changes an object's slots yet."));
+    assert_eq!(UmlUi.remove_refusal(UIS, st, of("don")), None, "an object is removed");
+    let one = |n| archforge_shell_api::i18n::trn("{n} slot goes with it.", "{n} slots go with it.", n);
+    assert_eq!(one(1), "1 slot goes with it.");
+    set_language("de");
+    assert_eq!(one(1), "1 Slot geht mit.");
+    assert_eq!(one(2), "2 Slots gehen mit.");
+    set_language("en");
+}
+
+/// Release only (AR-969): how long Models takes to build the rows of one open package holding 500
+/// objects, each `pNNN : Person`, against one holding 500 classes, in the same model. Each is timed
+/// 9 times, alternating, and given as its median and range; the objects' rows take at most twice
+/// the classes'. Run with `cargo test -p archforge-uml-ui --release --lib -- --ignored --nocapture
+/// models_rows_of_500`.
+#[test]
+#[ignore = "run with --release for the numbers"]
+fn models_rows_of_500_objects_against_500_classes() {
+    let (mut tc, ids) = objects_model(500, false);
+    let classes = run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Classes" })).unwrap();
+    let classes_id = classes["id"].as_str().unwrap().to_string();
+    for i in 0..500 {
+        run(&mut tc, "uml.class.add", serde_json::json!({ "package": classes_id, "name": format!("C{i:03}") })).unwrap();
+    }
+    let classes = Uuid::parse(&classes_id).unwrap();
+    let millis = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    let (mut objects, mut kinds) = (Vec::new(), Vec::new());
+    for _ in 0..9 {
+        for (package, kind, times) in [(ids["Crowd"], "object", &mut objects), (classes, "class", &mut kinds)] {
+            let started = std::time::Instant::now();
+            let rows = package_tree(&tc, package, "", &[package]);
+            times.push(millis(started.elapsed()));
+            assert_eq!(rows.iter().filter(|r| r.kind == kind).count(), 500, "{kind}");
+        }
+    }
+    let median = |times: &mut Vec<f64>| {
+        times.sort_by(f64::total_cmp);
+        (times[times.len() / 2], times[0], times[times.len() - 1])
+    };
+    let (o, olow, ohigh) = median(&mut objects);
+    let (c, clow, chigh) = median(&mut kinds);
+    println!("500 objects: median {o:.3} ms, range {olow:.3} to {ohigh:.3} ms");
+    println!("500 classes: median {c:.3} ms, range {clow:.3} to {chigh:.3} ms");
+    assert!(o <= 2.0 * c, "500 objects' rows take {o:.3} ms, more than twice 500 classes' {c:.3} ms");
+}

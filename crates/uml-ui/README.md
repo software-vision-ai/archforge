@@ -5,7 +5,9 @@ shell through the shell's interfaces (`archforge-shell-api`), and nothing of the
 screens part, `UML`, gives the shell UML's notation (`NotationUi`: its packages, classes,
 interfaces, enumerations, data types and primitive types in Models and the search, Properties'
 bodies and editors for members, ends, constraints, qualifiers, template parameters and bindings,
-nested classifiers, generalization sets, profiles and the stereotypes applied, its problems,
+nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
+of their package after its classifiers and generalization sets, each its header, `don : Person`,
+opening onto its slots, with Properties for its name, package and classifiers (AR-969), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
 Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and

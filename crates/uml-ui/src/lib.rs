@@ -28,6 +28,7 @@ mod uml_merges;
 mod uml_nary;
 mod uml_nav_route;
 mod uml_nesting;
+mod uml_objects;
 mod uml_package;
 mod uml_package_nav;
 mod uml_panel;

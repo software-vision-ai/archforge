@@ -1,0 +1,250 @@
+//! Objects in the shell (AR-969): an object is an ordinary row of its package in Models, after the
+//! package's classifiers and generalization sets, its label its header (`don : Person`,
+//! `archforge_uml::objects::header`), opening onto its slots, one row each (`name = "Don"`), as a
+//! class opens onto its attributes. A stereotype application is never a row: only the objects a
+//! package holds are listed (`archforge_uml::objects::objects`).
+//!
+//! An object's Properties hold its name, which renames it and, emptied, makes it anonymous; its
+//! package, a pick moving it there; and its classifiers in their order, each removed from its row and
+//! another added from the model's classifiers. Each change is one undo step through the
+//! `uml.object.*` commands. A slot's row shows its object's panel, as a member's shows its class's.
+
+use archforge_mof::{Obj, Store, Uuid};
+use archforge_uml::objects;
+use egui::{Rect, pos2, vec2};
+use serde_json::json;
+
+use crate::uml_classifier::Classifier;
+use crate::uml_state::menus;
+use crate::ux::{self, Palette, icons, types};
+use archforge_shell_api::cx::Ctx;
+use archforge_shell_api::i18n::{fmt, tr, trn};
+use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
+use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, run_cx, section_cx};
+
+/// The Package select's id; its menu's rows add `.{i}`.
+pub const PACKAGE_ID: &str = "workspace.properties.object.package";
+/// The Classifiers section's `+`, its menu's rows `.{i}`; each classifier's row is
+/// [`CLASSIFIER_ROW_ID`]`.{id}`, with `.edit` and `.remove`.
+pub const CLASSIFIER_ADD_ID: &str = "workspace.properties.object.classifiers.add";
+pub const CLASSIFIER_ROW_ID: &str = "workspace.properties.object.classifier";
+
+fn name(store: &Store, o: Obj) -> String {
+    archforge_core::name_of(store, o)
+}
+
+/// Whether `o` is an object, which an object's row, words and panel are for.
+pub(crate) fn is_object(store: &Store, o: Obj) -> bool {
+    objects::is_object(store, o)
+}
+
+/// Whether the object `o` holds a slot, so its row opens.
+pub(crate) fn has_slots(store: &Store, o: Obj) -> bool {
+    !objects::slots(store, o).is_empty()
+}
+
+/// The package that holds the object `o`, or the object whose slot `o` is: where it belongs in
+/// Models and where `+` adds beside it.
+pub(crate) fn home_of(store: &Store, o: Obj) -> Option<Obj> {
+    let object = objects::object_of(store, o).unwrap_or(o);
+    is_object(store, object).then(|| archforge_uml::commands::package_of(store, object)).flatten()
+}
+
+/// The rows of the objects `package` holds, at `depth`, in its order: each object's row, its header
+/// its label, then, when open, a row for each of its slots. A row whose text holds the filter shows,
+/// and an object with a slot that does.
+pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    objects::objects(store, package).into_iter().flat_map(|o| object_rows(store, o, depth, t)).collect()
+}
+
+/// An object's row and, when open, its slots' rows. A folded row builds none of them.
+fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    let mut under = Vec::new();
+    if t.filtering() || t.open(o) {
+        for s in objects::slots(store, o) {
+            let label = objects::slot_text(store, s);
+            if t.matches(&label) {
+                under.extend(t.row(s, depth.saturating_add(1), "slot", &icons::ATTRIBUTE, label));
+            }
+        }
+    }
+    let label = objects::header(store, o);
+    if !t.matches(&label) && under.is_empty() {
+        return Vec::new();
+    }
+    let expandable = if t.filtering() { !under.is_empty() } else { has_slots(store, o) };
+    let expanded = expandable && t.open(o);
+    let mut out: Vec<Row> = t.row(o, depth, "object", &icons::OBJECT, label).map(|row| Row { expandable, expanded, ..row }).into_iter().collect();
+    if expanded {
+        out.extend(under);
+    }
+    out
+}
+
+/// How Properties names the object `o`: `Object · in package Snapshots · model`, its title its
+/// header.
+pub(crate) fn words(store: &Store, o: Obj) -> Words {
+    let package = archforge_uml::commands::package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
+    Words {
+        kind: fmt(&tr("Object · in package {package} · model"), &[("package", &package)]),
+        word: tr("Object"),
+        this: tr("This object"),
+        on_this: tr("On this object · {n}"),
+        name: objects::header(store, o),
+    }
+}
+
+/// How Properties names the slot `s`, its title its row's text.
+pub(crate) fn slot_words(store: &Store, s: Obj) -> Words {
+    Words {
+        kind: tr("Slot · model"), word: tr("Slot"), this: tr("This slot"), on_this: tr("On this slot · {n}"), name: objects::slot_text(store, s)
+    }
+}
+
+/// What goes with the object `o` that the delete dialog says: its slots, counted.
+pub(crate) fn slots_going(store: &Store, o: Obj) -> Option<String> {
+    let n = objects::slots(store, o).len();
+    (n > 0).then(|| trn("{n} slot goes with it.", "{n} slots go with it.", u64::try_from(n).unwrap_or(u64::MAX)))
+}
+
+/// Why a slot is not removed from Models: it goes with its object, and no command changes an
+/// object's slots yet.
+pub(crate) fn slot_refusal(store: &Store, s: Obj) -> Option<String> {
+    objects::object_of(store, s).map(|_| tr("A slot goes with its object. No command changes an object's slots yet."))
+}
+
+/// The classifiers the object `o` may take besides those it has, each with its label and the note
+/// after it in the menu: its kind, and where two share a name, whatever the case, its package's
+/// path too, so they are told apart. A template parameter's classifier and UML's own metaclasses
+/// are none of the model's; sorted by name.
+pub(crate) fn classifier_choices(store: &Store, o: Obj) -> Vec<(Obj, String, String)> {
+    let has = objects::classifiers_of(store, o);
+    let mut out: Vec<(Obj, String, String)> = store
+        .alive()
+        .filter(|c| store.class_of(*c).is_ok_and(archforge_uml::is_classifier) && !has.contains(c))
+        .filter(|c| !archforge_uml::templates::is_parameter_element(store, *c) && !archforge_uml::profiles::in_library(store, *c))
+        .filter_map(|c| Some((c, name(store, c), Classifier::of(store, c)?.word())))
+        .filter(|(_, label, _)| !label.is_empty())
+        .collect();
+    out.sort_by_key(|(_, label, _)| label.to_lowercase());
+    let shared = |i: usize| {
+        let at = |j: usize| out.get(j).map(|(_, l, _)| l.to_lowercase());
+        let here = at(i);
+        (i > 0 && at(i - 1) == here) || at(i + 1) == here
+    };
+    let clashing: Vec<bool> = (0..out.len()).map(shared).collect();
+    for ((c, _, note), clash) in out.iter_mut().zip(clashing) {
+        if clash {
+            let home = archforge_uml::nesting::home_package(store, *c).map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
+            *note = format!("{note} · {}", home.join(PATH_SEP));
+        }
+    }
+    out
+}
+
+/// Writes `classifiers` as the object's, in their order, one undo step; a refusal is the panel's
+/// notice.
+fn set_classifiers(cx: &mut Ctx, object: Uuid, classifiers: Vec<Uuid>) {
+    let ids: Vec<String> = classifiers.iter().map(Uuid::to_string).collect();
+    match run_cx(cx, "uml.object.set", json!({ "object": object.to_string(), "classifiers": ids })) {
+        Ok(_) => cx.panels.notice = None,
+        Err(e) => cx.panels.notice = Some(e),
+    }
+}
+
+/// An object's Properties: its Name, which renames it, empty making it anonymous, beside its
+/// Package, a pick moving it there; then its Classifiers in their order, `+` adding one of the
+/// model's, each row's edit selecting it and its remove taking it away.
+pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
+    let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let width = (r.width() - 2.0 * PAD).max(0.0);
+    let left = r.left() + PAD;
+    let half = ((width - 8.0) / 2.0).max(0.0);
+    let own = name(store, o);
+    let here = archforge_uml::commands::package_of(store, o).map(|pk| crate::uml_panel::package_parts(store, pk)).unwrap_or_default();
+    let classifiers: Vec<(Uuid, String, Option<Classifier>)> =
+        objects::classifiers_of(store, o).into_iter().filter_map(|c| Some((store.uuid(c).ok()?, name(store, c), Classifier::of(store, c)))).collect();
+    // The name field edits its own name, never the header the title shows.
+    let named = Subject { name: own, ..subject.clone() };
+    archforge_shell_api::panels::name_field_cx(cx, ui, p, pos2(left, y), half, &named, "uml.object.rename", "object");
+    let package = archforge_shell_api::panels::path_select_field_cx(
+        cx,
+        ui,
+        p,
+        pos2(left + half + 8.0, y),
+        half,
+        PACKAGE_ID,
+        &tr("Package"),
+        &here,
+        menus::OBJECT_PACKAGE,
+    );
+    y += 17.0 + FIELD + 18.0;
+    let title = fmt(&tr("Classifiers · {n}"), &[("n", &classifiers.len().to_string())]);
+    let add = Rect::from_min_size(pos2(r.right() - PAD - 28.0, y + 11.0), vec2(28.0, 28.0));
+    match section_cx(cx, ui, p, r, y, &title, Some((CLASSIFIER_ADD_ID, "Add classifier"))) {
+        Some(next) => y = next - 6.0,
+        None => {
+            cx.panels.menu = if cx.panels.menu == Some(menus::OBJECT_CLASSIFIER) { None } else { Some(menus::OBJECT_CLASSIFIER) };
+            y += 44.0;
+        }
+    }
+    if classifiers.is_empty() {
+        let paint = ui.painter().clone();
+        let none = tr("None yet. Add the classifiers it is an instance of with +.");
+        let g = ux::galley_rows(&paint, &none, types::CAPTION, p.text_muted, Some(width), 3);
+        let tall = g.size().y;
+        paint.galley(pos2(left, y + 4.0), g, p.text_muted.into());
+        y += tall + 14.0;
+    }
+    let ids: Vec<Uuid> = classifiers.iter().map(|(c, _, _)| *c).collect();
+    for (c, label, kind) in &classifiers {
+        let row = Rect::from_min_size(pos2(left, y), vec2(width, ROW));
+        let text = kind.map_or_else(|| label.clone(), |k| format!("{label} · {}", k.word()));
+        let (edit, remove) = crate::uml_sets::list_row(cx, ui, p, row, &format!("{CLASSIFIER_ROW_ID}.{c}"), &text, "Remove classifier");
+        if remove {
+            set_classifiers(cx, id, ids.iter().copied().filter(|x| x != c).collect());
+        } else if edit {
+            archforge_shell_api::panels::select_element_cx(cx, *c);
+        }
+        y += ROW;
+    }
+    // The menus last, over what is below them.
+    if cx.panels.menu == Some(menus::OBJECT_CLASSIFIER) {
+        let choices = cx.session.as_ref().map(|s| classifier_choices(s.doc(), o)).unwrap_or_default();
+        let items: Vec<String> = choices.iter().map(|(_, l, _)| l.clone()).collect();
+        let notes: Vec<String> = choices.iter().map(|(_, _, n)| n.clone()).collect();
+        let picked = archforge_shell_api::panels::menu_noted_cx(cx, ui, p, add, CLASSIFIER_ADD_ID, &items, &notes, &[]);
+        let picked = picked.and_then(|i| choices.get(i)).and_then(|(c, _, _)| cx.session.as_ref().and_then(|s| s.doc().uuid(*c).ok()));
+        if let Some(c) = picked {
+            set_classifiers(cx, id, ids.iter().copied().chain([c]).collect());
+        }
+    }
+    if cx.panels.menu == Some(menus::OBJECT_PACKAGE) {
+        let choices: Vec<(Uuid, Vec<String>)> = cx
+            .session
+            .as_ref()
+            .map(|s| {
+                let store = s.doc();
+                let all = archforge_uml::commands::all_packages(store);
+                all.into_iter().filter_map(|pk| Some((store.uuid(pk).ok()?, crate::uml_panel::package_parts(store, pk)))).collect()
+            })
+            .unwrap_or_default();
+        let paths: Vec<Vec<String>> = choices.iter().map(|(_, n)| n.clone()).collect();
+        if let Some(i) = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, package, PACKAGE_ID, &paths)
+            && let Some((to, _)) = choices.get(i)
+        {
+            match run_cx(cx, "uml.object.move", json!({ "object": id.to_string(), "package": to.to_string() })) {
+                Ok(_) => cx.panels.notice = None,
+                Err(e) => cx.panels.notice = Some(e),
+            }
+        }
+    }
+}
+
+/// The words this module hands to `tr` by a name rather than a literal, for the catalogue's
+/// coverage test: the Classifiers section's `+` hint and its rows' remove hint.
+#[cfg(feature = "snapshot")]
+pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
+    ["Add classifier", "Remove classifier"].into_iter()
+}

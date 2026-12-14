@@ -324,6 +324,14 @@ screens! {
     /// generalizations to Payment grouped in the set method {complete, disjoint}, its dashed line
     /// across them and its label beside it; the set selected, its Properties open (AR-129).
     "workspace-generalization-sets" => WorkspaceGeneralizationSets,
+    /// The sample class model with the package Snapshots open in Models: the classes Person and
+    /// Employee, then the objects don : Person, open onto its slots name = "Don" and age = 42,
+    /// : Person, jim : Person, Employee and the anonymous, unclassified `:`; don selected, its
+    /// Properties open (AR-969).
+    "workspace-objects" => WorkspaceObjects,
+    /// The same with jim selected and its Classifiers `+` open on the model's classifiers it does
+    /// not have (AR-969).
+    "workspace-object-classifiers" => WorkspaceObjectClassifiers,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -1438,6 +1446,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_generalization_sets(&mut shell)?;
     }
+    if matches!(screen, Screen::WorkspaceObjects | Screen::WorkspaceObjectClassifiers) {
+        testing::adopt_project(&mut shell);
+        testing::cx(&mut shell, uml_ui::open_sample)?;
+        sample_uml_objects(&mut shell, screen)?;
+    }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -2278,6 +2291,83 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
     shell.canvas.fit_pending = false;
     shell.canvas.zoom = 0.75;
     shell.canvas.pan = egui::vec2(-470.0, -230.0);
+    Ok(())
+}
+
+/// In the sample class model, the package Snapshots with the classes Person (name : String, age :
+/// Integer) and Employee, and the objects don : Person, : Person, jim : Person, Employee and `:`;
+/// don's slots name = "Don" and age = 42 set in the store, as no command sets a slot yet, and the
+/// project opened again from that model. Snapshots and don are open in Models; don is selected, or
+/// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969).
+fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
+    use archforge_mof::Value;
+    use archforge_uml::values::Value as Said;
+    use serde_json::json;
+    let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
+    let top = top.ok_or_else(|| "the sample needs its diagram open".to_string())?;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let snapshots = run(session, "uml.package.add", json!({ "name": "Snapshots" }))?;
+    let person = run(session, "uml.class.add", json!({ "package": snapshots, "name": "Person" }))?;
+    let employee = run(session, "uml.class.add", json!({ "package": snapshots, "name": "Employee" }))?;
+    let name = run(session, "uml.attribute.add", json!({ "class": person, "name": "name", "type": "String" }))?;
+    let age = run(session, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }))?;
+    let mut objects = Vec::new();
+    for (named, classifiers) in [("don", vec![&person]), ("", vec![&person]), ("jim", vec![&person, &employee]), ("", vec![])] {
+        let made = run(session, "uml.object.add", json!({ "package": snapshots, "name": named, "classifiers": classifiers }))?;
+        objects.push(made);
+    }
+    run(session, "view.select", json!({ "ids": [] }))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
+    let mut made: u64 = 0;
+    let ids = Box::new(move || {
+        made += 1;
+        let mut r = [0xee; 10];
+        r[2..].copy_from_slice(&made.to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_670_800_000, r)
+    });
+    let mut st = archforge_notations::NOTATIONS.store(ids)?;
+    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).map_err(|e| e.to_string())?;
+    let obj = |st: &archforge_mof::Store, id: &str| archforge_mof::Uuid::parse(id).and_then(|u| st.by_uuid(u)).ok_or("the sample's ids");
+    let don = obj(&st, objects.first().ok_or("don")?)?;
+    for (feature, said) in [(&name, Said::String("Don".into())), (&age, Said::Integer(42))] {
+        let f = obj(&st, feature)?;
+        let ty = st.get(f, archforge_uml::typed_element::TYPE).map_err(|e| e.to_string())?.as_ref();
+        let slot = st.create(archforge_uml::SLOT).map_err(|e| e.to_string())?;
+        st.set(slot, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(f)).map_err(|e| e.to_string())?;
+        let spec = archforge_uml::values::make(&mut st, &said, ty).map_err(|e| e.to_string())?;
+        st.push(slot, archforge_uml::slot::VALUE, Value::Ref(spec)).map_err(|e| e.to_string())?;
+        st.push(don, archforge_uml::instance_specification::SLOT, Value::Ref(slot)).map_err(|e| e.to_string())?;
+    }
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).map_err(|e| e.to_string())?;
+    shell.close_project();
+    shell.open_project(archforge_ui_egui::Opened {
+        name: "Commerce platform".into(),
+        path: "/Users/robin/Documents/Archforge/Commerce platform.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    testing::adopt_project(shell);
+    archforge_ui_egui::canvas::open(shell, top);
+    let uuid = |id: &str| archforge_mof::Uuid::parse(id).ok_or_else(|| "the sample's ids".to_string());
+    let (snapshots, don) = (uuid(&snapshots)?, uuid(objects.first().ok_or("don")?)?);
+    shell.explorer.expanded.extend([snapshots, don]);
+    if let Some(root) = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok())) {
+        shell.explorer.expanded.insert(root);
+    }
+    let selected = if screen == Screen::WorkspaceObjectClassifiers { objects.get(2).ok_or("jim")?.clone() } else { don.to_string() };
+    testing::run(shell, "view.select", json!({ "ids": [selected] }))?;
+    if screen == Screen::WorkspaceObjectClassifiers {
+        shell.panels.menu = Some(menus::OBJECT_CLASSIFIER);
+    }
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    shell.canvas.fit_pending = true;
     Ok(())
 }
 

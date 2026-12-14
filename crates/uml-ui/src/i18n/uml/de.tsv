@@ -862,6 +862,19 @@ str		No other generalization to {general}	Keine weitere Generalisierung zu {gene
 str		None of these is in a set yet.	Keine davon ist schon in einer Menge.
 str		Not in a set yet.	Noch in keiner Menge.
 str		On this generalization set · {n}	An dieser Generalisierungsmenge · {n}
+str		Object	Objekt
+str		Object · in package {package} · model	Objekt · im Paket {package} · Modell
+str		This object	Dieses Objekt
+str		On this object · {n}	An diesem Objekt · {n}
+str		Slot · model	Slot · Modell
+str		This slot	Dieser Slot
+str		On this slot · {n}	An diesem Slot · {n}
+plural		{n} slot goes with it.	{n} Slot geht mit.|{n} Slots gehen mit.
+str		A slot goes with its object. No command changes an object's slots yet.	Ein Slot geht mit seinem Objekt. Noch ändert kein Befehl die Slots eines Objekts.
+str		Classifiers · {n}	Klassifikatoren · {n}
+str		Add classifier	Klassifikator hinzufügen
+str		Remove classifier	Klassifikator entfernen
+str		None yet. Add the classifiers it is an instance of with +.	Noch keine. Mit + die Klassifikatoren hinzufügen, deren Instanz es ist.
 str		Overlapping	Überlappend
 str		Remove from set	Aus der Menge entfernen
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	Dieselbe Aktion wie Generalisierungsmenge anlegen … im Kontextmenü ({chord}). Nur Generalisierungen zu einer Klasse bilden eine Menge; eine gemischte Auswahl sperrt sie und sagt warum.
