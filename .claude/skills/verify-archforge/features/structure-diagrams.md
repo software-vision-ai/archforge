@@ -27,7 +27,10 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   Person, Employee`, `:`), opening onto its slots (`name = "Don"`); the filter matches the whole
   row; New ▸ Object adds an anonymous, unclassified object named in place; Properties rename it,
   move it and add or take away its classifiers, each one undo step; Delete removes it with its
-  slots, the dialog counting them. Object cards on a diagram come with AR-156's next stories.
+  slots, the dialog counting them. A package's links are rows after its objects, each by its ends
+  (`don —father/son— jim`), which the filter matches; selected, a link is titled so under `Link ·
+  in package … · model`, and it has no name to rename (AR-968). Object cards on a diagram come with
+  AR-156's next stories.
 
 ## How to get to it (user POV)
 
@@ -160,6 +163,14 @@ folder so the steps are part of the proof.
     Customer's reads `Instances · 0` and `No object is an instance of Customer.`, and
     `$V app engine.undo '{}'` lists him again. The offscreen screens `workspace-instances` and
     `workspace-instances-many` show 3 and 60.
+  - Links (AR-968): `$V exec uml.association.add "{\"from\":\"$O\",\"to\":\"$C\",\"name\":\"placedBy\"}"`
+    as `A`, then `$V exec uml.link.add "{\"association\":\"$A\",\"ends\":[\"<don>\",\"<jim>\"]}"`:
+    `Shop`'s rows end with `don —placedBy— jim`, with the link icon, after the objects.
+    `$V exec uml.association.set-end "{\"association\":\"$A\",\"end\":1,\"role\":\"buyer\"}"` makes
+    it `don —/buyer— jim`; filtering `buyer` keeps the root, `Shop` and the link. Click its row:
+    Properties' title is `don —/buyer— jim`, its kind line `Link · in package Shop · model`, its
+    Link section `A link of the association placedBy.`, and F2 opens nothing. `$V app engine.undo '{}'` twice takes the role away, then the row. The offscreen
+    screen `workspace-links` adds a link to itself, a 3-ary link and a link in a second package.
   - Agents: `$V exec uml.object.list "{\"package\":\"$P\"}"` lists what Models shows, and
     `$V exec uml.object.instances "{\"classifier\":\"$O\"}"` what Order's Instances show.
 
@@ -173,6 +184,7 @@ folder so the steps are part of the proof.
 - `uml.class.list` needs `package`.
 - An object's row reads its header, but its name field holds its own name: type the name alone. A
   slot's row is not deleted on its own; Models says it goes with its object.
+- A link's row reads its ends and has no name: F2 and a second click open no field on it.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
   null. A diagram made without a type is a class diagram in no tag; one given a type, class
   included, is in the `archforge.diagram-type.<type>` tag of the Model, which stays once made,

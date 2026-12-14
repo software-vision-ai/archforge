@@ -887,6 +887,12 @@ str		Object	オブジェクト
 str		Object · in package {package} · model	オブジェクト · パッケージ {package} 内 · モデル
 str		This object	このオブジェクト
 str		On this object · {n}	このオブジェクト · {n}
+str	uml	Link	リンク
+str		Link · in package {package} · model	リンク · パッケージ {package} 内 · モデル
+str		This link	このリンク
+str		On this link · {n}	このリンク · {n}
+str		A link of the association {association}.	関連 {association} のリンクです。
+str		A link of an association without a name.	名前のない関連のリンクです。
 str		Slot · model	スロット · モデル
 str		This slot	このスロット
 str		On this slot · {n}	このスロット · {n}

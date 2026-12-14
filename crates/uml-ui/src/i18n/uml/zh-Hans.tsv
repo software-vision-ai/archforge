@@ -887,6 +887,12 @@ str		Object	对象
 str		Object · in package {package} · model	对象 · 位于包 {package} · 模型
 str		This object	此对象
 str		On this object · {n}	此对象上 · {n}
+str	uml	Link	链接
+str		Link · in package {package} · model	链接 · 位于包 {package} · 模型
+str		This link	此链接
+str		On this link · {n}	此链接上 · {n}
+str		A link of the association {association}.	关联 {association} 的链接。
+str		A link of an association without a name.	一个无名关联的链接。
 str		Slot · model	槽 · 模型
 str		This slot	此槽
 str		On this slot · {n}	此槽上 · {n}

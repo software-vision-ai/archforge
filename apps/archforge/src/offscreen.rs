@@ -339,6 +339,11 @@ screens! {
     /// title near the top of Properties and the rows going on below it, each of Crowd's with
     /// Crowd after its header (AR-970).
     "workspace-instances-many" => WorkspaceInstancesMany,
+    /// The same with the class Dog and the object rex : Dog in Snapshots, and its links after its
+    /// objects, each by its ends: don —father/son— jim, don —father/son— don and walk(don, jim,
+    /// rex); the package Crowd open below it on p00 : Person, p01 : Person and p00 —father/son—
+    /// p01; don —father/son— jim selected, its Properties open (AR-968).
+    "workspace-links" => WorkspaceLinks,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -1456,7 +1461,14 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_generalization_sets(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceObjects | Screen::WorkspaceObjectClassifiers | Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany) {
+    if matches!(
+        screen,
+        Screen::WorkspaceObjects
+            | Screen::WorkspaceObjectClassifiers
+            | Screen::WorkspaceInstances
+            | Screen::WorkspaceInstancesMany
+            | Screen::WorkspaceLinks
+    ) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_uml_objects(&mut shell, screen)?;
@@ -2310,7 +2322,11 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
 /// project opened again from that model. Snapshots and don are open in Models; don is selected, or
 /// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969), or Person for
 /// `WorkspaceInstances`, and for `WorkspaceInstancesMany` too, with the package Crowd holding p00
-/// : Person to p56 : Person (AR-970).
+/// : Person to p56 : Person (AR-970). For `WorkspaceLinks`, Snapshots holds the class Dog and the
+/// object rex : Dog too, the association parenthood from Person, role father, to Person, role
+/// son, the 3-ary association walk among Person, Person and Dog, and the links don —father/son—
+/// jim, selected, don —father/son— don and walk(don, jim, rex); the package Crowd, open, holds p00
+/// : Person, p01 : Person and the link p00 —father/son— p01; don stays folded (AR-968).
 fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_mof::Value;
     use archforge_uml::values::Value as Said;
@@ -2337,6 +2353,26 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         for i in 0..57 {
             run(session, "uml.object.add", json!({ "package": crowd, "name": format!("p{i:02}"), "classifiers": [&person] }))?;
         }
+    }
+    // The links (AR-968), and the package Crowd that holds one, opened below.
+    let mut links = None;
+    if screen == Screen::WorkspaceLinks {
+        let dog = run(session, "uml.class.add", json!({ "package": snapshots, "name": "Dog" }))?;
+        let rex = run(session, "uml.object.add", json!({ "package": snapshots, "name": "rex", "classifiers": [&dog] }))?;
+        let parenthood = run(session, "uml.association.add", json!({ "from": person, "to": person, "name": "parenthood" }))?;
+        for (end, role) in [(0, "father"), (1, "son")] {
+            run(session, "uml.association.set-end", json!({ "association": parenthood, "end": end, "role": role }))?;
+        }
+        let walk = run(session, "uml.association.add-nary", json!({ "classes": [&person, &person, &dog], "name": "walk" }))?;
+        let crowd = run(session, "uml.package.add", json!({ "name": "Crowd" }))?;
+        let p00 = run(session, "uml.object.add", json!({ "package": crowd, "name": "p00", "classifiers": [&person] }))?;
+        let p01 = run(session, "uml.object.add", json!({ "package": crowd, "name": "p01", "classifiers": [&person] }))?;
+        let (don, jim) = (objects.first().ok_or("don")?.clone(), objects.get(2).ok_or("jim")?.clone());
+        let selected = run(session, "uml.link.add", json!({ "association": parenthood, "ends": [&don, &jim] }))?;
+        for (association, ends) in [(&parenthood, vec![&don, &don]), (&walk, vec![&don, &jim, &rex]), (&parenthood, vec![&p00, &p01])] {
+            run(session, "uml.link.add", json!({ "association": association, "ends": ends }))?;
+        }
+        links = Some((crowd, selected));
     }
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
@@ -2374,13 +2410,21 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     archforge_ui_egui::canvas::open(shell, top);
     let uuid = |id: &str| archforge_mof::Uuid::parse(id).ok_or_else(|| "the sample's ids".to_string());
     let (snapshots, don) = (uuid(&snapshots)?, uuid(objects.first().ok_or("don")?)?);
-    shell.explorer.expanded.extend([snapshots, don]);
+    shell.explorer.expanded.insert(snapshots);
+    // don stays folded among the links, so Crowd's link shows below them.
+    if links.is_none() {
+        shell.explorer.expanded.insert(don);
+    }
     if let Some(root) = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok())) {
         shell.explorer.expanded.insert(root);
     }
-    let selected = match screen {
-        Screen::WorkspaceObjectClassifiers => objects.get(2).ok_or("jim")?.clone(),
-        Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany => person,
+    let selected = match (screen, links) {
+        (Screen::WorkspaceObjectClassifiers, _) => objects.get(2).ok_or("jim")?.clone(),
+        (Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany, _) => person,
+        (_, Some((crowd, link))) => {
+            shell.explorer.expanded.insert(uuid(&crowd)?);
+            link
+        }
         _ => don.to_string(),
     };
     testing::run(shell, "view.select", json!({ "ids": [selected] }))?;

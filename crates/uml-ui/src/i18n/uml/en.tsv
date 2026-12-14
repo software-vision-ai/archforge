@@ -886,6 +886,12 @@ str		Object	Object
 str		Object · in package {package} · model	Object · in package {package} · model
 str		This object	This object
 str		On this object · {n}	On this object · {n}
+str	uml	Link	Link
+str		Link · in package {package} · model	Link · in package {package} · model
+str		This link	This link
+str		On this link · {n}	On this link · {n}
+str		A link of the association {association}.	A link of the association {association}.
+str		A link of an association without a name.	A link of an association without a name.
 str		Slot · model	Slot · model
 str		This slot	This slot
 str		On this slot · {n}	On this slot · {n}

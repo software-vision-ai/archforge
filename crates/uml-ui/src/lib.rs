@@ -24,6 +24,7 @@ mod uml_diagram_types;
 mod uml_findings;
 mod uml_imports;
 mod uml_inline;
+mod uml_links;
 mod uml_merges;
 mod uml_nary;
 mod uml_nav_route;

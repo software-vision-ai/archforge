@@ -543,6 +543,64 @@ fn an_objects_row_says_its_header_and_renames_by_its_own_name_in_models() {
     assert_eq!(h.state().session.as_ref().unwrap().revision(), before + 1, "in one step");
 }
 
+/// A link's row in Models says its ends, `don —/buyer— jim`, after its package's objects; a click
+/// selects it, and Properties title it so under `Link · in package Commerce · model`, naming its
+/// association. It has no name: neither a second click nor F2 opens a field on it, as both do on
+/// an object's row. Delete removes it at once, as one undo step, and undo brings its row back
+/// (AR-968).
+#[test]
+fn a_links_row_says_its_ends_selects_it_and_never_opens_a_name() {
+    let (mut h, _) = related_sample();
+    let commerce = named(&h, archforge_uml::PACKAGE, "Commerce");
+    let (order, customer) = (named(&h, archforge_uml::CLASS, "Order"), named(&h, archforge_uml::CLASS, "Customer"));
+    let (don, link) = {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let package = commerce.to_string();
+        let don = run("uml.object.add", serde_json::json!({ "package": package, "name": "don", "classifiers": [order.to_string()] }));
+        let jim = run("uml.object.add", serde_json::json!({ "package": package, "name": "jim", "classifiers": [customer.to_string()] }));
+        let a = run("uml.association.add", serde_json::json!({ "from": order.to_string(), "to": customer.to_string(), "name": "placedBy" }));
+        run("uml.association.set-end", serde_json::json!({ "association": a, "end": 1, "role": "buyer" }));
+        let link = run("uml.link.add", serde_json::json!({ "association": a, "ends": [&don, &jim] }));
+        (archforge_mof::Uuid::parse(&don).unwrap(), archforge_mof::Uuid::parse(&link).unwrap())
+    };
+    h.state_mut().explorer.expanded.insert(commerce);
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+    let said = |h: &Harness<'static, Shell>, text: &str| painted(h).iter().filter(|t| *t == text).count();
+    assert_eq!(said(&h, "don —/buyer— jim"), 1, "its row says its ends");
+    let row = rect_of(&h, &format!("workspace.explorer.row.{link}")).center();
+    click(&mut h, row);
+    let selected = h.state().session.as_ref().unwrap().view().selection.clone();
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(selected, vec![st.by_uuid(link).unwrap()], "a click selects it");
+    assert_eq!(said(&h, "don —/buyer— jim"), 2, "Properties title it by its ends too");
+    assert_eq!(said(&h, "Link · in package Commerce · model"), 1);
+    assert_eq!(said(&h, "A link of the association placedBy."), 1);
+    // No name to open, by a second click or by F2, where an object's row opens its own.
+    for (id, opens) in [(don, true), (link, false)] {
+        let at = rect_of(&h, &format!("workspace.explorer.row.{id}")).center();
+        click(&mut h, at);
+        click(&mut h, at);
+        assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.target), opens.then_some(id), "a second click on {id}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().explorer.focused = true;
+        key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+        assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.target), opens.then_some(id), "F2 on {id}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
+    // Delete removes it at once, one step; undo brings its row back.
+    let before = h.state().session.as_ref().unwrap().revision();
+    archforge_ui_egui::explorer::remove_selection(h.state_mut());
+    h.run();
+    assert!(h.state().explorer.delete.is_none(), "nothing goes with it to ask about");
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), before + 1, "in one step");
+    assert_eq!(said(&h, "don —/buyer— jim"), 0, "its row is gone");
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(said(&h, "don —/buyer— jim"), 1, "undone, its row is back");
+}
+
 /// The package Types is not removed from Models while it keeps the built-in types, which Models
 /// does not show: Delete says why under the tree, in the user's words, and nothing changes. Its
 /// rows agree with what it is said to hold: emptied of what the user put there, it holds nothing

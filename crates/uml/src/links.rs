@@ -71,7 +71,10 @@ pub fn is_link<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
 
 /// The association that classifies the link `l`, the first when a file gives it several.
 pub fn association_of(store: &Store, l: Obj) -> Option<Obj> {
-    crate::objects::classifiers_of(store, l).into_iter().find(|c| store.class_of(*c).ok() == Some(ASSOCIATION))
+    store
+        .walk(l, instance_specification::CLASSIFIER)
+        .filter_map(|v| v.as_ref())
+        .find(|c| store.is_alive(*c) && store.class_of(*c).ok() == Some(ASSOCIATION))
 }
 
 /// The links `package` holds, in its order.
@@ -89,15 +92,27 @@ fn slot_for(store: &Store, l: Obj, end: Obj) -> Option<Obj> {
 
 /// The object the slot `s` names: the instance of its first value, an InstanceValue's.
 fn named_by(store: &Store, s: Obj) -> Option<Obj> {
-    let v = store.list(s, slot::VALUE).ok()?.first().and_then(Value::as_ref).filter(|v| store.class_of(*v).ok() == Some(INSTANCE_VALUE))?;
+    let v = store.walk(s, slot::VALUE).next()?.as_ref().filter(|v| store.class_of(*v).ok() == Some(INSTANCE_VALUE))?;
     store.get(v, instance_value::INSTANCE).ok()?.as_ref().filter(|o| store.is_alive(*o))
 }
 
 /// The ends of the link `l`, in its association's order, each with the object its slot names;
 /// none for an end with no slot, or one naming nothing, as a file may leave it.
 pub fn link_ends(store: &Store, l: Obj) -> Vec<(Obj, Option<Obj>)> {
-    let Some(a) = association_of(store, l) else { return Vec::new() };
-    crate::nary::ends(store, a).into_iter().map(|e| (e, slot_for(store, l, e).and_then(|s| named_by(store, s)))).collect()
+    association_of(store, l).map(|a| ends_of(store, l, a)).unwrap_or_default()
+}
+
+/// The ends of the link `l` of the association `a`, as [`link_ends`] gives them, its slots read
+/// once for them all.
+fn ends_of(store: &Store, l: Obj, a: Obj) -> Vec<(Obj, Option<Obj>)> {
+    let slots: Vec<(Obj, Obj)> = store
+        .walk(l, instance_specification::SLOT)
+        .filter_map(|v| v.as_ref())
+        .filter(|s| store.is_alive(*s))
+        .filter_map(|s| Some((store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?, s)))
+        .collect();
+    let object_at = |e: Obj| slots.iter().find(|(feature, _)| *feature == e).and_then(|(_, s)| named_by(store, *s));
+    crate::nary::ends(store, a).into_iter().map(|e| (e, object_at(e))).collect()
 }
 
 /// The links with the object `o` at an end, each once, found from the values that name it: a
@@ -159,7 +174,31 @@ pub fn all_links(store: &Store) -> Vec<Obj> {
     in_models_order(store, &store.alive().filter(|o| is_link(store, *o)).collect())
 }
 
-/// An object as a refusal names it: its name, or its header when it has none, `: Person`.
+/// The link `l` as its row in Models says it (AR-968), for its Properties, the search and the
+/// comparison to say alike: the objects at its ends, in its association's order, each by its name,
+/// or its header when it has none, `: Person`, or `?` at an end a file left without one. A binary
+/// link puts its ends' roles between its objects, in the same order, `don —father/son— jim`, the
+/// slash kept when one end has no role, `don —/son— jim`; with neither role, its association's
+/// name, `don —parenthood— jim`, and with no name either, the dash alone, `don — jim`. A link from
+/// an object to itself names it twice, `don —father/son— don`. A link of three ends or more is its
+/// association's name with its objects in parentheses, `walk(don, jim, rex)`.
+pub fn row_text(store: &Store, l: Obj) -> String {
+    let a = association_of(store, l);
+    let ends = a.map(|a| ends_of(store, l, a)).unwrap_or_default();
+    let object = |o: Option<Obj>| o.map_or_else(|| "?".to_string(), |o| object_said(store, o));
+    let association = || a.map(|a| name_of(store, a)).unwrap_or_default();
+    let [(from_end, from), (to_end, to)] = ends.as_slice() else {
+        let objects: Vec<String> = ends.iter().map(|(_, o)| object(*o)).collect();
+        return format!("{}({})", association(), objects.join(", "));
+    };
+    let roles = [name_of(store, *from_end), name_of(store, *to_end)];
+    let between = if roles.iter().all(String::is_empty) { association() } else { roles.join("/") };
+    let (from, to) = (object(*from), object(*to));
+    if between.is_empty() { format!("{from} — {to}") } else { format!("{from} —{between}— {to}") }
+}
+
+/// An object as a refusal and a link's text name it: its name, or its header when it has none,
+/// `: Person`.
 fn object_said(store: &Store, o: Obj) -> String {
     let name = name_of(store, o);
     if name.is_empty() { crate::objects::header(store, o) } else { name }

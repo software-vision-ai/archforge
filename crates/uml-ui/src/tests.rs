@@ -5409,34 +5409,181 @@ fn deleting_an_object_says_its_slots_go_with_it() {
 }
 
 /// Deleting an object says the links at it go with it, counted, a link from it to itself once, `2
-/// links go with it.`; a link is no row of its package and no instance of its association, so the
-/// package's object rows stay as they were (AR-964).
+/// links go with it.`; a link is no instance of its association (AR-964). Deleting a link says
+/// nothing more, its slots going with it unsaid, and nothing keeps it (AR-968).
 #[test]
-fn deleting_an_object_says_its_links_go_with_it_and_a_link_is_no_row() {
-    let (mut tc, ids) = objects_model(0, false);
-    {
-        let s = tc.session.as_mut().unwrap();
-        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}")).value["id"].clone();
-        let (person, don, jim) = (ids["Person"].to_string(), ids["don"].to_string(), ids["jim"].to_string());
-        let parenthood = run("uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" }));
-        run("uml.link.add", serde_json::json!({ "association": parenthood, "ends": [don, jim] }));
-        run("uml.link.add", serde_json::json!({ "association": parenthood, "ends": [don, don] }));
-    }
+fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
+    let (tc, ids) = links_model();
     let st = tc.session.as_ref().unwrap().doc();
     let of = |key: &str| st.by_uuid(ids[key]).unwrap();
-    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["2 links go with it."]);
-    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 link goes with it."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["3 links go with it."], "jim's, its own and the walk");
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["2 links go with it."]);
     assert!(UmlUi.consequences(UIS, st, of("bare")).is_empty(), "bare has no link");
-    let rows = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"]]);
-    assert_eq!(labels_of(&rows, "object"), ["don : Person", ": Person", "jim : Person, Employee", ":", "bare"]);
-    let st = tc.session.as_ref().unwrap().doc();
-    let parenthood = archforge_uml::links::all_links(st).first().and_then(|l| archforge_uml::links::association_of(st, *l)).unwrap();
-    assert!(archforge_uml::objects::instances_of(st, parenthood).is_empty(), "a link is no instance an association lists");
+    assert!(UmlUi.consequences(UIS, st, of("don-jim")).is_empty(), "a link's slots go unsaid");
+    assert_eq!(UmlUi.remove_refusal(UIS, st, of("don-jim")), None, "a link is removed");
+    assert!(archforge_uml::objects::instances_of(st, of("parenthood")).is_empty(), "a link is no instance an association lists");
     let one = |n| archforge_shell_api::i18n::trn("{n} link goes with it.", "{n} links go with it.", n);
     set_language("de");
     assert_eq!(one(1), "1 Link geht mit.");
     assert_eq!(one(2), "2 Links gehen mit.");
     set_language("en");
+}
+
+// Links in Models (AR-968).
+
+/// [`objects_model`] with two objects in Crowd, then the class Dog and the object rex : Dog in
+/// Snapshots; the association parenthood from Person, role father, to Person, role son; the 3-ary
+/// association walk among Person, Person and Dog; and the links don —father/son— jim, don
+/// —father/son— don and walk(don, jim, rex) in Snapshots, and p00 —father/son— p01 in Crowd. Gives
+/// the context and the ids by name, each link's by its ends, `don-jim`, `don-don`, `walk` and
+/// `p00-p01`.
+fn links_model() -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
+    let (mut tc, mut ids) = objects_model(2, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| {
+        let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+        Uuid::parse(out.value["id"].as_str().unwrap()).unwrap()
+    };
+    let (snapshots, person) = (ids["Snapshots"].to_string(), ids["Person"].to_string());
+    let dog = run("uml.class.add", serde_json::json!({ "package": snapshots, "name": "Dog" })).to_string();
+    let rex = run("uml.object.add", serde_json::json!({ "package": snapshots, "name": "rex", "classifiers": [dog] }));
+    let parenthood = run("uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" }));
+    run("uml.association.set-end", serde_json::json!({ "association": parenthood.to_string(), "end": 0, "role": "father" }));
+    run("uml.association.set-end", serde_json::json!({ "association": parenthood.to_string(), "end": 1, "role": "son" }));
+    let walk = run("uml.association.add-nary", serde_json::json!({ "classes": [person, person, dog], "name": "walk" }));
+    ids.insert("rex".into(), rex);
+    ids.insert("parenthood".into(), parenthood);
+    for (key, association, ends) in [
+        ("don-jim", parenthood, ["don", "jim"].as_slice()),
+        ("don-don", parenthood, &["don", "don"]),
+        ("walk", walk, &["don", "jim", "rex"]),
+        ("p00-p01", parenthood, &["p00", "p01"]),
+    ] {
+        let ends: Vec<String> = ends.iter().map(|e| ids[*e].to_string()).collect();
+        let made = run("uml.link.add", serde_json::json!({ "association": association.to_string(), "ends": ends }));
+        ids.insert(key.into(), made);
+    }
+    (tc, ids)
+}
+
+/// A package's links are rows of the package after its objects, in its order, each by its ends:
+/// `don —father/son— jim`, a link to itself naming its object twice, and a 3-ary one its
+/// association's name with its objects, `walk(don, jim, rex)`; each with the link's icon, opening
+/// onto nothing and dragged nowhere. A link sits in its own package's rows alone, and a package
+/// holding only links opens onto them. The stereotype application on Person, an instance
+/// specification too, is never a row.
+#[test]
+fn links_are_rows_of_their_package_after_its_objects_each_by_its_ends() {
+    let (mut tc, ids) = links_model();
+    let rows = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"]]);
+    assert_eq!(labels_of(&rows, "object"), ["don : Person", ": Person", "jim : Person, Employee", ":", "bare", "rex : Dog"]);
+    assert_eq!(labels_of(&rows, "link"), ["don —father/son— jim", "don —father/son— don", "walk(don, jim, rex)"]);
+    let kinds: Vec<&str> = rows.iter().map(|r| r.kind).collect();
+    let first_link = kinds.iter().position(|k| *k == "link").unwrap();
+    assert!(kinds[..first_link].contains(&"object") && kinds[first_link..].iter().all(|k| *k == "link"), "the links come last: {kinds:?}");
+    let links: Vec<&archforge_shell_api::notation_ui::Row> = rows.iter().filter(|r| r.kind == "link").collect();
+    assert!(links.iter().all(|r| r.depth == 1 && !r.expandable && !r.draggable && *r.icon == crate::ux::icons::LINK), "plain rows of the package");
+    assert_eq!(links.iter().map(|r| r.id).collect::<Vec<_>>(), [ids["don-jim"], ids["don-don"], ids["walk"]], "in the package's order");
+    let crowd = package_tree(&tc, ids["Crowd"], "", &[ids["Crowd"]]);
+    assert_eq!(labels_of(&crowd, "link"), ["p00 —father/son— p01"], "Crowd lists its own link alone");
+    // No row for the application: every row's element is a package, a classifier, a member, a
+    // set, an object or a link.
+    let st = tc.session.as_ref().unwrap().doc();
+    let instances = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).count();
+    assert_eq!(instances, 6 + 2 + 4 + 1, "the model holds the application besides the objects and links");
+    let root = st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap();
+    let all = package_tree(&tc, root, "", &[root, ids["Snapshots"], ids["Crowd"]]);
+    let instance_rows = all.iter().filter(|r| st.class_of(r.obj).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).count();
+    assert_eq!(instance_rows, 6 + 2 + 4, "a row for each object and link, none for the application");
+    // A package holding only a link opens onto it.
+    let only = run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Only links" })).unwrap()["id"].as_str().unwrap().to_string();
+    let ends = [ids["p00"].to_string(), ids["p01"].to_string()];
+    run(&mut tc, "uml.link.add", serde_json::json!({ "association": ids["parenthood"].to_string(), "ends": ends, "package": only })).unwrap();
+    let only = Uuid::parse(&only).unwrap();
+    let st = tc.session.as_ref().unwrap().doc();
+    assert!(UmlUi.has_children(st, st.by_uuid(only).unwrap()));
+    let folded = package_tree(&tc, only, "", &[]);
+    assert!(folded[0].expandable && !folded[0].expanded && folded.len() == 1, "it opens, folded until opened");
+    assert_eq!(labels_of(&package_tree(&tc, only, "", &[only]), "link"), ["p00 —father/son— p01"]);
+}
+
+/// The filter matches a link's whole row: a role finds every link that plays it, with the package
+/// path above each, and a link's own text finds it alone. Revealing a link opens its package path,
+/// and `+` beside it adds into its package.
+#[test]
+fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
+    let (tc, ids) = links_model();
+    let st = tc.session.as_ref().unwrap().doc();
+    let root = archforge_uml::commands::root_package(st).unwrap();
+    let root_id = st.uuid(root).unwrap();
+    let shown =
+        |filter: &str| -> Vec<(&'static str, String)> { package_tree(&tc, root_id, filter, &[]).into_iter().map(|r| (r.kind, r.label)).collect() };
+    let row = |kind: &'static str, label: &str| (kind, label.to_string());
+    assert_eq!(
+        shown("father"),
+        [
+            row("package", "Commerce platform"),
+            row("package", "Snapshots"),
+            row("link", "don —father/son— jim"),
+            row("link", "don —father/son— don"),
+            row("package", "Crowd"),
+            row("link", "p00 —father/son— p01"),
+        ]
+    );
+    assert_eq!(shown("son— don"), [row("package", "Commerce platform"), row("package", "Snapshots"), row("link", "don —father/son— don")]);
+    assert_eq!(
+        shown("WALK("),
+        [row("package", "Commerce platform"), row("package", "Snapshots"), row("link", "walk(don, jim, rex)")],
+        "whatever the case"
+    );
+    let link = st.by_uuid(ids["p00-p01"]).unwrap();
+    assert_eq!(UmlUi.parents(st, link), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
+    let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+}
+
+/// A link selected is named by its ends, under its kind line, `Link · in package Snapshots ·
+/// model`, and a sentence that asks about it says the same; its Properties name the association it
+/// is a link of; it has no name, so it never renames in place.
+#[test]
+fn a_link_selected_is_named_by_its_ends_and_never_renames() {
+    let (tc, ids) = links_model();
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (mut tc, ids) = links_model();
+        select(&mut tc, &ids["walk"].to_string());
+        let mut h = properties(tc, theme, egui::vec2(900.0, 400.0));
+        h.run();
+        assert!(painted(&h).iter().any(|t| t == "A link of the association walk."), "{theme:?}: {:?}", painted(&h));
+    }
+    let st = tc.session.as_ref().unwrap().doc();
+    for (key, package, text) in [("don-jim", "Snapshots", "don —father/son— jim"), ("p00-p01", "Crowd", "p00 —father/son— p01")] {
+        let link = st.by_uuid(ids[key]).unwrap();
+        let words = UmlUi.words(st, link).unwrap();
+        let kind = format!("Link · in package {package} · model");
+        assert_eq!((words.kind.as_str(), words.word.as_str(), words.name.as_str()), (kind.as_str(), "Link", text));
+        assert_eq!((words.this.as_str(), words.on_this.as_str()), ("This link", "On this link · {n}"));
+        assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, link), text, "the delete dialog names it so");
+        assert_eq!(UmlUi.rename(st, link), None, "no name to rename");
+    }
+    set_language("de");
+    let words = UmlUi.words(st, st.by_uuid(ids["walk"]).unwrap()).unwrap();
+    assert_eq!((words.kind.as_str(), words.name.as_str()), ("Link · im Paket Snapshots · Modell", "walk(don, jim, rex)"));
+    set_language("en");
+}
+
+/// Adding a link adds its row, as one undo step: undone, the row goes, and redone, it comes back.
+#[test]
+fn undoing_a_link_add_takes_its_row_away_and_redo_brings_it_back() {
+    let (mut tc, ids) = links_model();
+    let links = |tc: &TestContext| labels_of(&package_tree(tc, ids["Snapshots"], "", &[ids["Snapshots"]]), "link");
+    let ends = [ids["jim"].to_string(), ids["don"].to_string()];
+    run(&mut tc, "uml.link.add", serde_json::json!({ "association": ids["parenthood"].to_string(), "ends": ends })).unwrap();
+    let all = ["don —father/son— jim", "don —father/son— don", "walk(don, jim, rex)", "jim —father/son— don"];
+    assert_eq!(links(&tc), all);
+    tc.session.as_mut().unwrap().undo().unwrap();
+    assert_eq!(links(&tc), all[..3]);
+    tc.session.as_mut().unwrap().redo().unwrap();
+    assert_eq!(links(&tc), all);
 }
 
 // A classifier's instances in its Properties (AR-970).
@@ -5662,4 +5809,51 @@ fn models_rows_of_500_objects_against_500_classes() {
     println!("500 objects: median {o:.3} ms, range {olow:.3} to {ohigh:.3} ms");
     println!("500 classes: median {c:.3} ms, range {clow:.3} to {chigh:.3} ms");
     assert!(o <= 2.0 * c, "500 objects' rows take {o:.3} ms, more than twice 500 classes' {c:.3} ms");
+}
+
+/// Release only (AR-968): how long Models takes to build the rows of one open package holding 1,000
+/// links, each `pNN —father/son— pMM` between Crowd's 50 objects, against one holding 1,000
+/// classes, in the same model. Each is timed 9 times, alternating, and given as its median and
+/// range; the links' rows take at most twice the classes'. Run with `cargo test -p
+/// archforge-uml-ui --release --lib -- --ignored --nocapture models_rows_of_1000`.
+#[test]
+#[ignore = "run with --release for the numbers"]
+fn models_rows_of_1000_links_against_1000_classes() {
+    let (mut tc, ids) = objects_model(50, false);
+    let person = ids["Person"].to_string();
+    let parenthood = run(&mut tc, "uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" })).unwrap();
+    let parenthood = parenthood["id"].as_str().unwrap().to_string();
+    for (end, role) in [(0, "father"), (1, "son")] {
+        run(&mut tc, "uml.association.set-end", serde_json::json!({ "association": parenthood, "end": end, "role": role })).unwrap();
+    }
+    let package = |tc: &mut TestContext, name: &str| {
+        let made = run(tc, "uml.package.add", serde_json::json!({ "name": name })).unwrap();
+        made["id"].as_str().unwrap().to_string()
+    };
+    let (links, classes) = (package(&mut tc, "Links"), package(&mut tc, "Classes"));
+    for i in 0..1000 {
+        let ends = [ids[&format!("p{:02}", i % 50)].to_string(), ids[&format!("p{:02}", (i / 50 + i + 1) % 50)].to_string()];
+        run(&mut tc, "uml.link.add", serde_json::json!({ "association": parenthood, "ends": ends, "package": links })).unwrap();
+        run(&mut tc, "uml.class.add", serde_json::json!({ "package": classes, "name": format!("C{i:04}") })).unwrap();
+    }
+    let (links, classes) = (Uuid::parse(&links).unwrap(), Uuid::parse(&classes).unwrap());
+    let millis = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    let (mut link_times, mut class_times) = (Vec::new(), Vec::new());
+    for _ in 0..9 {
+        for (package, kind, times) in [(links, "link", &mut link_times), (classes, "class", &mut class_times)] {
+            let started = std::time::Instant::now();
+            let rows = package_tree(&tc, package, "", &[package]);
+            times.push(millis(started.elapsed()));
+            assert_eq!(rows.iter().filter(|r| r.kind == kind).count(), 1000, "{kind}");
+        }
+    }
+    let median = |times: &mut Vec<f64>| {
+        times.sort_by(f64::total_cmp);
+        (times[times.len() / 2], times[0], times[times.len() - 1])
+    };
+    let (l, llow, lhigh) = median(&mut link_times);
+    let (c, clow, chigh) = median(&mut class_times);
+    println!("1000 links: median {l:.3} ms, range {llow:.3} to {lhigh:.3} ms");
+    println!("1000 classes: median {c:.3} ms, range {clow:.3} to {chigh:.3} ms");
+    assert!(l <= 2.0 * c, "1,000 links' rows take {l:.3} ms, more than twice 1,000 classes' {c:.3} ms");
 }

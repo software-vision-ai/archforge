@@ -8,7 +8,9 @@ bodies and editors for members, ends, constraints, qualifiers, template paramete
 nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 opening onto its slots, with Properties for its name, package and classifiers (AR-969), and a
-classifier's instances at the end of its Properties, a click selecting one (AR-970), its problems,
+classifier's instances at the end of its Properties, a click selecting one (AR-970), its links,
+rows of their package after its objects, each by its ends, `don —father/son— jim`, named so in
+Properties under their kind line and never renamed (AR-968), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
 Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
