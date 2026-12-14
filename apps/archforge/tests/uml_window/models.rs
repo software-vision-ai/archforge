@@ -475,6 +475,74 @@ fn a_second_click_and_f2_open_the_name_of_a_class_an_interface_and_a_package_in_
     }
 }
 
+/// An object's row in Models says its header, `don : Order`, and a second click and F2 open its own
+/// name for typing, never the header; typed there, the name renames it, and an anonymous one opens
+/// empty. New ▸ Object on its package adds one anonymous and unclassified, its name opened in
+/// place; Delete on an object without slots removes it as one undo step (AR-969).
+#[test]
+fn an_objects_row_says_its_header_and_renames_by_its_own_name_in_models() {
+    let (mut h, _) = related_sample();
+    let commerce = named(&h, archforge_uml::PACKAGE, "Commerce");
+    let order = named(&h, archforge_uml::CLASS, "Order");
+    let made = |h: &mut Harness<'static, Shell>, name: &str| {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let params = serde_json::json!({ "package": commerce.to_string(), "name": name, "classifiers": [order.to_string()] });
+        let out = s.execute("uml.object.add", &params).unwrap();
+        archforge_mof::Uuid::parse(out.value["id"].as_str().unwrap()).unwrap()
+    };
+    let don = made(&mut h, "don");
+    let someone = made(&mut h, "");
+    h.state_mut().explorer.expanded.insert(commerce);
+    h.run();
+    for (id, header, name) in [(don, "don : Order", "don"), (someone, ": Order", "")] {
+        assert!(painted(&h).iter().any(|t| t == header), "its row says {header}");
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
+        h.state_mut().explorer.focused = true;
+        h.run();
+        let row = rect_of(&h, &format!("workspace.explorer.row.{id}")).center();
+        click(&mut h, row);
+        let rename = h.state().explorer.rename.clone().unwrap_or_else(|| panic!("a second click opens {header}'s name"));
+        assert_eq!((rename.target, rename.text.as_str()), (id, name));
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.state_mut().explorer.focused = true;
+        key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+        let rename = h.state().explorer.rename.clone().unwrap_or_else(|| panic!("F2 opens {header}'s name"));
+        assert_eq!((rename.target, rename.text.as_str()), (id, name));
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
+    // Typed in place, the name renames it.
+    h.state_mut().explorer.focused = true;
+    key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+    h.event(egui::Event::Text("eve".into()));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(archforge_uml::objects::header(st, st.by_uuid(someone).unwrap()), "eve : Order");
+    // New ▸ Object on Commerce, from its row's menu.
+    let before = h.state().session.as_ref().unwrap().revision();
+    let row = rect_of(&h, &format!("workspace.explorer.row.{commerce}")).center();
+    right_click(&mut h, row);
+    let at = rect_of(&h, "workspace.explorer.contextMenu.newInside").center();
+    click(&mut h, at);
+    let at = rect_of(&h, "workspace.explorer.contextMenu.newInside.object").center();
+    click(&mut h, at);
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), before + 1, "one step");
+    let rename = h.state().explorer.rename.clone().expect("its name opens in place");
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(archforge_uml::objects::header(st, st.by_uuid(rename.target).unwrap()), ":", "anonymous and unclassified");
+    assert_eq!(rename.text, "");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    // Delete on don, which holds no slot, removes it at once.
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [don.to_string()] })).unwrap();
+    let before = h.state().session.as_ref().unwrap().revision();
+    archforge_ui_egui::explorer::remove_selection(h.state_mut());
+    h.run();
+    assert!(h.state().explorer.delete.is_none(), "nothing goes with it to ask about");
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert!(st.by_uuid(don).is_none_or(|o| !st.is_alive(o)), "removed");
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), before + 1, "in one step");
+}
+
 /// The package Types is not removed from Models while it keeps the built-in types, which Models
 /// does not show: Delete says why under the tree, in the user's words, and nothing changes. Its
 /// rows agree with what it is said to hold: emptied of what the user put there, it holds nothing

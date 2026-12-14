@@ -465,3 +465,51 @@ fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
     let e = refusal(&mut s, "element.remove", json!({ "ids": [application] }));
     assert!(matches!(e.reason, Some(Reason::ElementNotRemovable { .. })), "{}", e.message);
 }
+
+/// An object's header names it, then its classifiers in their order (AR-969): `don : Customer`,
+/// `eve : Customer, Payable`; anonymous, `: Customer`, or `:` with no classifier; named and
+/// unclassified, its name alone. A slot reads its feature, then its values as a card writes them,
+/// in their order, a String's in quotes, an instance's by its name; an empty one ends at `=`. Each
+/// slot is found with its object, a stereotype application's with none.
+#[test]
+fn an_objects_header_and_its_slots_read_as_its_row_and_card_say_them() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let add = |s: &mut S, name: &str, classifiers: &[&str]| {
+        run(s, "uml.object.add", json!({ "package": w.sales, "name": name, "classifiers": classifiers }))
+    };
+    let don = add(&mut s, "don", &[&w.customer]);
+    let eve = add(&mut s, "eve", &[&w.customer, &w.payable]);
+    let someone = add(&mut s, "", &[&w.customer]);
+    let nothing = add(&mut s, "", &[]);
+    let bare = add(&mut s, "bare", &[]);
+    let st = s.doc();
+    let header = |id: &str| objects::header(st, obj(st, id));
+    assert_eq!(header(&don), "don : Customer");
+    assert_eq!(header(&eve), "eve : Customer, Payable");
+    assert_eq!(header(&someone), ": Customer");
+    assert_eq!(header(&nothing), ":");
+    assert_eq!(header(&bare), "bare");
+    let mut st = reopened(&s, 1 << 41);
+    let (d, e) = (obj(&st, &don), obj(&st, &eve));
+    let (name, age, friend, loyalty) = (obj(&st, &w.name), obj(&st, &w.age), obj(&st, &w.friend), obj(&st, &w.loyalty));
+    let named = set_slot(&mut st, d, name, &[Given::String("Don \"the Don\"".into())]);
+    let aged = set_slot(&mut st, d, age, &[Given::Integer(30), Given::Integer(31)]);
+    let friendly = set_slot(&mut st, e, friend, &[Given::Instance(d)]);
+    let empty = set_slot(&mut st, d, loyalty, &[]);
+    assert_eq!(objects::slots(&st, d), vec![named, aged, empty], "in the object's order");
+    assert_eq!(objects::slot_text(&st, named), r#"name = "Don \"the Don\"""#);
+    assert_eq!(objects::slot_text(&st, aged), "age = 30, 31");
+    assert_eq!(objects::slot_text(&st, friendly), "friend = don");
+    assert_eq!(objects::slot_text(&st, empty), "loyalty =");
+    assert_eq!([named, friendly].map(|x| objects::object_of(&st, x)), [Some(d), Some(e)]);
+    let mut s = session_over(st);
+    run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
+    run(&mut s, "uml.attribute.add", json!({ "class": w.entity, "name": "table", "type": "String" }));
+    let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.order, "stereotype": w.entity }));
+    run(&mut s, "uml.stereotype.set-value", json!({ "element": w.order, "stereotype": w.entity, "property": "table", "values": ["orders"] }));
+    let st = s.doc();
+    let held = objects::slots(st, obj(st, &application));
+    assert_eq!(held.len(), 1, "the application holds its value's slot");
+    assert_eq!(objects::object_of(st, held[0]), None, "an application's slot is no object's");
+}

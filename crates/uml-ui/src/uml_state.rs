@@ -77,6 +77,9 @@ pub mod menus {
     pub const NESTED_KIND: MenuId = uml("nested-kind");
     /// The package a package sits in (AR-102).
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
+    /// The package an object sits in, and the classifiers its Classifiers `+` offers (AR-969).
+    pub const OBJECT_PACKAGE: MenuId = uml("object-package");
+    pub const OBJECT_CLASSIFIER: MenuId = uml("object-classifier");
     /// The diagram a package opens to, its default (AR-584).
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).

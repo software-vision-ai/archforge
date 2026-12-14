@@ -862,6 +862,19 @@ str		No other generalization to {general}	Nenhuma outra generalização para {ge
 str		None of these is in a set yet.	Nenhuma está ainda num conjunto.
 str		Not in a set yet.	Ainda não está em nenhum conjunto.
 str		On this generalization set · {n}	Neste conjunto de generalização · {n}
+str		Object	Objeto
+str		Object · in package {package} · model	Objeto · no pacote {package} · modelo
+str		This object	Este objeto
+str		On this object · {n}	Neste objeto · {n}
+str		Slot · model	Ranhura · modelo
+str		This slot	Esta ranhura
+str		On this slot · {n}	Nesta ranhura · {n}
+plural		{n} slot goes with it.	{n} ranhura vai com ele.|{n} ranhuras vão com ele.
+str		A slot goes with its object. No command changes an object's slots yet.	Uma ranhura vai com o seu objeto. Ainda nenhum comando altera as ranhuras de um objeto.
+str		Classifiers · {n}	Classificadores · {n}
+str		Add classifier	Adicionar classificador
+str		Remove classifier	Remover classificador
+str		None yet. Add the classifiers it is an instance of with +.	Nenhum ainda. Adicione com + os classificadores de que é instância.
 str		Overlapping	Sobreposto
 str		Remove from set	Remover do conjunto
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	A mesma ação que Criar conjunto de generalização… do menu de contexto ({chord}). Só generalizações para uma classe formam um conjunto; uma seleção mista desativa-a e diz porquê.

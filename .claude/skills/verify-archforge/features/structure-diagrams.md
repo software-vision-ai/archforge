@@ -22,6 +22,12 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   object diagram More tools (three dots and a chevron) opens every tool the bar leaves out, by
   kind. A tool picked there places as from its own button, in one undo step. Agents are not
   affected: `diagram.place` places any structure element on any type.
+- SD-9: objects in Models and Properties (AR-969): a package's objects are rows of the package after
+  its classifiers and generalization sets, each its header (`don : Person`, `: Person`, `jim :
+  Person, Employee`, `:`), opening onto its slots (`name = "Don"`); the filter matches the whole
+  row; New ▸ Object adds an anonymous, unclassified object named in place; Properties rename it,
+  move it and add or take away its classifiers, each one undo step; Delete removes it with its
+  slots, the dialog counting them. Object cards on a diagram come with AR-156's next stories.
 
 ## How to get to it (user POV)
 
@@ -32,7 +38,8 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
 - The canvas tools at the bottom (classifier tool, relationship tool) on an open diagram; which of
   them show depends on the diagram's type, and More tools (`workspace.tools.more-tools`) opens the
   rest.
-- Models explorer → **+** for a package.
+- Models explorer → **+** for a package; a package's row → right click → New ▸ Object, or **+**
+  with something of the package selected, for an object (SD-9).
 - Agents: the `uml_*` and `diagram_*` MCP tools, which run the same commands.
 
 ## Driving it with verify-archforge
@@ -121,6 +128,31 @@ folder so the steps are part of the proof.
   - Agents: `$V exec diagram.place '{"diagram":"<D>","element":"<a class id>","x":300,"y":300}'`
     places a class on the package diagram, and on an object diagram likewise: the type limits the
     toolbar, never what a diagram may hold.
+- Objects in Models and Properties (SD-9), after the batch, with the package's id as `P` and
+  Order's and Customer's ids as `O` and `C`:
+  - Add: `$V exec uml.object.add "{\"package\":\"$P\",\"name\":\"don\",\"classifiers\":[\"$O\"]}"`,
+    the same with `"name":""`, and once with `"classifiers":["$O","$C"]` and `"name":"jim"`. Click
+    `workspace.explorers.models` and open `Shop`'s row by its arrow; `$V shot models-objects`
+    shows `Order` and `Customer`, then `don : Order`, `: Order` and `jim : Order, Customer`, each
+    with the object icon, below the classes.
+  - Filter: click `workspace.explorer.filter`, `app_type` `jim`: the tree keeps the root, `Shop`
+    and `jim : Order, Customer` only. Clear it.
+  - Rename in place: click `don`'s row (`workspace.explorer.row.<id>`), then press F2; the field
+    opens with `don`, not the header. Type `donald` and Enter: the row reads `donald : Order` and
+    `document.inspect` gives `"undo": "Rename object"`. An anonymous object's F2 opens empty.
+  - New ▸ Object: right click `Shop`'s row, `workspace.explorer.contextMenu.newInside` →
+    `.newInside.object`: a row `:` appears with its name open, empty; Escape keeps it anonymous.
+  - Properties: with `jim` selected, the panel's title is `jim : Order, Customer`, its kind line
+    `Object · in package Shop · model`. `workspace.properties.object.classifier.<C>.remove` takes
+    Customer away in one undo step; `workspace.properties.object.classifiers.add` opens the
+    model's classifiers, each with its kind, and a pick adds it after the others;
+    `workspace.properties.object.package` → a package moves it there, keeping its id. Clearing
+    `workspace.properties.name` and Enter makes it anonymous. Each step is one
+    `$V app engine.undo '{}'`.
+  - Slots: no command sets a slot yet, so an object with slots comes from a file or the offscreen
+    screen `workspace-objects` (`cargo xtask shot --screen workspace-objects`), where don opens
+    onto `name = "Don"` and `age = 42` and Delete's dialog says `2 slots go with it.`
+  - Agents: `$V exec uml.object.list "{\"package\":\"$P\"}"` lists what Models shows.
 
 ## Gotchas
 
@@ -130,6 +162,8 @@ folder so the steps are part of the proof.
   draw every relationship between the placed elements.
 - An association's name is not drawn on the line by default; check it with a read, not the picture.
 - `uml.class.list` needs `package`.
+- An object's row reads its header, but its name field holds its own name: type the name alone. A
+  slot's row is not deleted on its own; Models says it goes with its object.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
   null. A diagram made without a type is a class diagram in no tag; one given a type, class
   included, is in the `archforge.diagram-type.<type>` tag of the Model, which stays once made,

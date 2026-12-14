@@ -862,6 +862,19 @@ str		No other generalization to {general}	没有其他指向 {general} 的泛化
 str		None of these is in a set yet.	这些都尚未属于任何集合。
 str		Not in a set yet.	尚未属于任何集合。
 str		On this generalization set · {n}	此泛化集上 · {n}
+str		Object	对象
+str		Object · in package {package} · model	对象 · 位于包 {package} · 模型
+str		This object	此对象
+str		On this object · {n}	此对象上 · {n}
+str		Slot · model	槽 · 模型
+str		This slot	此槽
+str		On this slot · {n}	此槽上 · {n}
+plural		{n} slot goes with it.	{n} 个槽将一并删除。
+str		A slot goes with its object. No command changes an object's slots yet.	槽随其对象一起删除。目前还没有更改对象槽的命令。
+str		Classifiers · {n}	分类器 · {n}
+str		Add classifier	添加分类器
+str		Remove classifier	移除分类器
+str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
 str		Overlapping	重叠
 str		Remove from set	从集合中移除
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	与上下文菜单中的 创建泛化集…（{chord}）相同。只有指向同一个类的泛化才能组成集合；混合选择会禁用它并说明原因。

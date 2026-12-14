@@ -282,6 +282,13 @@ fn name_of(store: &Store, obj: Obj) -> String {
     archforge_core::name_of(store, obj)
 }
 
+/// A row's name opened for typing in place: the element's own name, as its rename command takes it,
+/// never the row's label, which may say more (an object's `don : Person`).
+fn rename_of(shell: &Shell, row: &Row) -> Rename {
+    let name = shell.session.as_ref().map(|s| name_of(s.doc(), row.obj)).unwrap_or_default();
+    Rename::new(row.id, name, false)
+}
+
 /// The model's members each notation lists at the top, with their notation, in the model's order.
 fn tops(uis: &[&'static dyn NotationUi], store: &Store) -> Vec<(Obj, &'static dyn NotationUi)> {
     let Some(model) = archforge_core::skills::model_of(store) else { return Vec::new() };
@@ -830,7 +837,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
             // A second click on the selected row opens its name, as the design's inline edit,
             // when its notation renames it.
             if renames(shell, row.obj) {
-                shell.explorer.rename = Some(Rename::new(row.id, row.label.clone(), false));
+                shell.explorer.rename = Some(rename_of(shell, row));
             }
         } else {
             select(shell, Some(row.id));
@@ -957,7 +964,7 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option
         } else if right && row.expandable {
             shell.explorer.expanded.insert(row.id);
         } else if rename && row.kind != "skill" && renames(shell, row.obj) {
-            shell.explorer.rename = Some(Rename::new(row.id, row.label.clone(), false));
+            shell.explorer.rename = Some(rename_of(shell, row));
         } else if delete {
             remove_selection(shell);
         }

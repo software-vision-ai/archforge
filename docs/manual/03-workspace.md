@@ -185,6 +185,19 @@ what matches. **+** adds what fits the selection, with its name ready to type: p
 it, Escape to cancel. If a name is refused, the reason shows under it and the field keeps what you
 typed, still ready for typing: correct it and press Enter, or press Escape to keep the old name.
 
+A package's objects are rows of the package, after its classifiers and generalization sets. Each
+row reads as the object's header: `don : Person` for an object named don of the class Person,
+`: Person` for one without a name, `jim : Person, Employee` for one of two classes, and `:` for one
+of no class yet. An object with slots opens onto them, one row each, such as `name = "Don"`. The
+filter matches the whole row, so typing a class's name finds its objects too. **New ▸ Object** on
+a package, or **+** with something of the package selected, adds an object with no name and no
+class, its name ready to type; leave it empty to keep the object anonymous. Its **Properties**
+rename it, move it to another **Package**, and list its **Classifiers** in order: **+** adds one of
+the model's classifiers and each row's × takes its classifier away, each one undo step. Deleting an
+object deletes its slots with it, and the dialog counts them.
+
+<!-- picture: workspace-objects light | Models with the package Snapshots open: its classes, then the objects don : Person, open onto its slots, : Person, jim : Person, Employee and :, don's Properties on the right -->
+
 When **Diagrams** or **Models** holds more than fits, it scrolls under the filter field. With the
 keyboard, Tab and Shift+Tab move through its rows (and a group's **+**, a row's arrow) and the list
 follows, so every row can be reached; while a row has the keyboard, Page Up and Page Down move it

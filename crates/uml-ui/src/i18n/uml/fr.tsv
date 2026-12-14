@@ -862,6 +862,19 @@ str		No other generalization to {general}	Aucune autre généralisation vers {ge
 str		None of these is in a set yet.	Aucune n'est encore dans un ensemble.
 str		Not in a set yet.	Dans aucun ensemble pour l'instant.
 str		On this generalization set · {n}	Sur cet ensemble de généralisations · {n}
+str		Object	Objet
+str		Object · in package {package} · model	Objet · dans le paquetage {package} · modèle
+str		This object	Cet objet
+str		On this object · {n}	Sur cet objet · {n}
+str		Slot · model	Emplacement · modèle
+str		This slot	Cet emplacement
+str		On this slot · {n}	Sur cet emplacement · {n}
+plural		{n} slot goes with it.	{n} emplacement part avec lui.|{n} emplacements partent avec lui.
+str		A slot goes with its object. No command changes an object's slots yet.	Un emplacement part avec son objet. Aucune commande ne modifie encore les emplacements d’un objet.
+str		Classifiers · {n}	Classificateurs · {n}
+str		Add classifier	Ajouter un classificateur
+str		Remove classifier	Retirer le classificateur
+str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.
 str		Overlapping	Chevauchant
 str		Remove from set	Retirer de l'ensemble
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	La même action que Créer un ensemble de généralisations… du menu contextuel ({chord}). Seules des généralisations vers une même classe forment un ensemble ; une sélection mixte la désactive et dit pourquoi.

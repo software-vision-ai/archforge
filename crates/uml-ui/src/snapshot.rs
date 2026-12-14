@@ -152,5 +152,18 @@ pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)> {
             vec![$((stringify!($name), crate::$name::texts().into_iter().collect::<Vec<&'static str>>())),*]
         };
     }
-    lists!(uml_ui, uml_panel, uml_relate, uml_sets, uml_qualifiers, uml_templates, uml_bindings, uml_nary, uml_nesting, uml_profiles, uml_stereotypes)
+    lists!(
+        uml_ui,
+        uml_panel,
+        uml_relate,
+        uml_sets,
+        uml_qualifiers,
+        uml_templates,
+        uml_bindings,
+        uml_nary,
+        uml_nesting,
+        uml_profiles,
+        uml_stereotypes,
+        uml_objects
+    )
 }

@@ -861,6 +861,19 @@ str		No other generalization to {general}	No other generalization to {general}
 str		None of these is in a set yet.	None of these is in a set yet.
 str		Not in a set yet.	Not in a set yet.
 str		On this generalization set · {n}	On this generalization set · {n}
+str		Object	Object
+str		Object · in package {package} · model	Object · in package {package} · model
+str		This object	This object
+str		On this object · {n}	On this object · {n}
+str		Slot · model	Slot · model
+str		This slot	This slot
+str		On this slot · {n}	On this slot · {n}
+plural		{n} slot goes with it.	{n} slot goes with it.|{n} slots go with it.
+str		A slot goes with its object. No command changes an object's slots yet.	A slot goes with its object. No command changes an object's slots yet.
+str		Classifiers · {n}	Classifiers · {n}
+str		Add classifier	Add classifier
+str		Remove classifier	Remove classifier
+str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Overlapping	Overlapping
 str		Remove from set	Remove from set
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.

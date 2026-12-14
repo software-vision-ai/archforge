@@ -268,6 +268,20 @@ pub const GENERALIZATION_SET: Icon = Icon {
         L([11.5, 11.5], [13.0, 11.5]),
     ],
 };
+/// An object, UML's instance specification, in the Models tree and the menus (AR-969): a card
+/// whose name is underlined, as its header is.
+pub const OBJECT: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.3,
+    standard_size: None,
+    segments: &[
+        L([1.0, 2.0], [15.0, 2.0]),
+        L([15.0, 2.0], [15.0, 14.0]),
+        L([15.0, 14.0], [1.0, 14.0]),
+        L([1.0, 14.0], [1.0, 2.0]),
+        L([4.0, 7.0], [12.0, 7.0]),
+    ],
+};
 /// An enumeration's literal in the Models tree: one row of the enumeration's list.
 pub const LITERAL: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.3, standard_size: None, segments: &[L([3.0, 8.0], [5.0, 8.0]), L([7.5, 8.0], [13.0, 8.0])] };
@@ -342,7 +356,7 @@ mod tests {
     /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
-        let icons: [(&str, Icon); 21] = [
+        let icons: [(&str, Icon); 22] = [
             ("MOVE_UP", MOVE_UP),
             ("MOVE_DOWN", MOVE_DOWN),
             ("TOOL_CLASS", TOOL_CLASS),
@@ -361,6 +375,7 @@ mod tests {
             ("PROFILE", PROFILE),
             ("STEREOTYPE", STEREOTYPE),
             ("GENERALIZATION_SET", GENERALIZATION_SET),
+            ("OBJECT", OBJECT),
             ("LITERAL", LITERAL),
             ("PACKAGE", PACKAGE),
             ("CLASS_DIAGRAM", CLASS_DIAGRAM),

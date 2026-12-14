@@ -862,6 +862,19 @@ str		No other generalization to {general}	{general} への他の汎化はあり�
 str		None of these is in a set yet.	どれもまだセットに属していません。
 str		Not in a set yet.	まだどのセットにも属していません。
 str		On this generalization set · {n}	この汎化セット · {n}
+str		Object	オブジェクト
+str		Object · in package {package} · model	オブジェクト · パッケージ {package} 内 · モデル
+str		This object	このオブジェクト
+str		On this object · {n}	このオブジェクト · {n}
+str		Slot · model	スロット · モデル
+str		This slot	このスロット
+str		On this slot · {n}	このスロット · {n}
+plural		{n} slot goes with it.	{n} 個のスロットも一緒に削除されます。
+str		A slot goes with its object. No command changes an object's slots yet.	スロットはそのオブジェクトと一緒に扱われます。オブジェクトのスロットを変更するコマンドはまだありません。
+str		Classifiers · {n}	分類子 · {n}
+str		Add classifier	分類子を追加
+str		Remove classifier	分類子を外す
+str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。
 str		Overlapping	重複
 str		Remove from set	セットから外す
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	コンテキストメニューの 汎化セットを作成…（{chord}）と同じ操作です。1 つのクラスへの汎化だけがセットになり、混在した選択では無効になり理由を示します。

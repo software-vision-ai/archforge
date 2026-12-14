@@ -48,6 +48,8 @@ const TYPES_HELP: &str = "Types: primitive types, enumerations and data types of
 
 /// The kinds Models' New ▸ makes in a package (F2): a package and a profile, then the classifiers.
 const PACKAGE_KINDS: [&str; 2] = ["package", "profile"];
+/// The key of New ▸ Object in a package (AR-969).
+const OBJECT_KIND: &str = "object";
 
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
@@ -225,8 +227,8 @@ pub(crate) fn foldable(store: &Store, profile: Obj) -> Vec<Obj> {
     out
 }
 
-/// What Models' New ▸ offers on a package (F2) or a profile: a package, a profile and the
-/// classifiers in a package; a stereotype in a profile.
+/// What Models' New ▸ offers on a package (F2) or a profile: a package, a profile, the
+/// classifiers and an object (AR-969) in a package; a stereotype in a profile.
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
     let owner = name(store, o);
     let heading = fmt(&tr("New in {name}"), &[("name", &owner)]);
@@ -246,6 +248,7 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
     let mut kinds: Vec<(&'static str, String, &'static ux::Icon)> =
         vec![(PACKAGE_KINDS[0], tr("Package"), &icons::PACKAGE), (PACKAGE_KINDS[1], tr_ctx("uml", "Profile"), &icons::PROFILE)];
     kinds.extend(Classifier::ALL.iter().map(|k| (k.key(), k.word(), k.icon())));
+    kinds.push((OBJECT_KIND, tr("Object"), &icons::OBJECT));
     Some(archforge_shell_api::notation_ui::Inside {
         word: tr("New"),
         heading,
@@ -257,10 +260,15 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
 }
 
 /// Makes what New ▸ `key` names inside the package or profile `o`, named afresh among what it holds
-/// of that kind, as one undo step; Models opens the rows above it and its name for typing.
+/// of that kind, or an object with no name, as one undo step; Models opens the rows above it and its
+/// name for typing.
 pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String>> {
     let store = cx.session.as_ref()?.doc();
     let id = store.uuid(o).ok()?.to_string();
+    // An object is made anonymous and unclassified, its name typed in place (AR-969).
+    if key == OBJECT_KIND && store.class_of(o).ok() == Some(archforge_uml::PACKAGE) {
+        return Some(made_in_place(cx, "uml.object.add", json!({ "package": id }), String::new()));
+    }
     let taken = |class: archforge_mof::ClassId| {
         archforge_uml::nesting::names_under(store, o)
             .into_iter()

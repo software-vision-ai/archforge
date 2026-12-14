@@ -317,6 +317,42 @@ pub fn classifiers_of(store: &Store, o: Obj) -> Vec<Obj> {
     store.list(o, instance_specification::CLASSIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|c| store.is_alive(*c)).collect()
 }
 
+/// An object as its row in Models and its card's header say it (UML 2.5.1 §9.8.4): its name, then
+/// ` : ` and its classifiers' names in their order, joined by `, `: `don : Person`,
+/// `jim : Person, Employee`; anonymous, `: Person`, and `:` with no classifier either; named and
+/// unclassified, its name alone, `don`.
+pub fn header(store: &Store, o: Obj) -> String {
+    let own = name_of(store, o);
+    let classifiers: Vec<String> = classifiers_of(store, o).into_iter().map(|c| name_of(store, c)).collect();
+    match (own.is_empty(), classifiers.is_empty()) {
+        (false, true) => own,
+        (true, true) => ":".to_string(),
+        (true, false) => format!(": {}", classifiers.join(", ")),
+        (false, false) => format!("{own} : {}", classifiers.join(", ")),
+    }
+}
+
+/// The slots the object `o` holds, in its order.
+pub fn slots(store: &Store, o: Obj) -> Vec<Obj> {
+    store.list(o, instance_specification::SLOT).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|s| store.is_alive(*s)).collect()
+}
+
+/// The object that holds the slot `s`, none for anything else, a stereotype application's slot
+/// among them.
+pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
+    let (holder, prop) = store.container(s).ok().flatten()?;
+    (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
+}
+
+/// A slot as its row in Models and an object card's row say it: its feature's name, ` = `, then
+/// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
+/// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`.
+pub fn slot_text(store: &Store, s: Obj) -> String {
+    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).map(|f| name_of(store, f)).unwrap_or_default();
+    let values: Vec<String> = values_of(store, s).map(|v| crate::values::show(store, v)).collect();
+    if values.is_empty() { format!("{feature} =") } else { format!("{feature} = {}", values.join(", ")) }
+}
+
 /// Available while the model holds an object, else [`NO_OBJECTS`].
 fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
