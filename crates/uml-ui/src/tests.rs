@@ -5425,6 +5425,45 @@ fn a_classifiers_instances_list_its_objects_and_a_click_selects_one() {
     }
 }
 
+/// An object of another package whose header is wider than most of the row, but fits beside its
+/// short package's name, shows whole, never cut short, `Crowd` after it on its row: the header is
+/// cut only where the path needs the room.
+#[test]
+fn a_long_header_beside_a_short_package_shows_whole() {
+    /// The galleys painted whose text starts with `stem`: their box and whether they were cut.
+    fn cut(h: &Harness<'static, TestContext>, stem: &str) -> Vec<(egui::Rect, bool)> {
+        fn walk(s: &egui::Shape, stem: &str, out: &mut Vec<(egui::Rect, bool)>) {
+            match s {
+                egui::Shape::Text(t) if t.galley.text().starts_with(stem) => {
+                    out.push((egui::Rect::from_min_size(t.pos, t.galley.size()), t.galley.elided));
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, stem, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, stem, &mut out));
+        out
+    }
+    let name = "loyalbuyer24";
+    let (mut tc, ids) = objects_model(1, false);
+    {
+        let s = tc.session.as_mut().unwrap();
+        let p00 = ids["p00"].to_string();
+        s.execute("uml.object.rename", &serde_json::json!({ "object": p00, "name": name })).unwrap();
+    }
+    let mut h = instances_alone(tc, Appearance::Light, egui::vec2(900.0, 1200.0));
+    select(h.state_mut(), &ids["Person"].to_string());
+    h.run();
+    let shown = cut(&h, name);
+    let [(at, elided)] = shown.as_slice() else { panic!("one header row: {shown:?}") };
+    assert!(!elided, "the header shows whole beside Crowd: {at:?}");
+    let room = PANEL_WIDTH - 2.0 * 16.0 - 44.0;
+    assert!(at.width() > room * 0.6, "wider than the 60 % it once kept: {at:?}");
+    let crowd = text_boxes(&h).into_iter().find(|(t, r)| t == "Crowd" && (r.center().y - at.center().y).abs() < 1.0);
+    assert!(crowd.is_some_and(|(_, r)| r.left() > at.right()), "Crowd after it on its row");
+}
+
 /// A classifier's Instances follow its objects: Employee's lists jim; jim reclassified as Person
 /// alone, it lists none and says so; undone, jim again; an object of Employee added in Crowd, two.
 /// An association class and a nested class list theirs as any classifier does.

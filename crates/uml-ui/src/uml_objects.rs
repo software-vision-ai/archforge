@@ -283,9 +283,14 @@ pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rec
         }
         let mid = row.center().y;
         ux::icon_mid(&paint, pos2(row.left() + 17.0, mid), &icons::OBJECT, p.text_secondary);
-        // The header keeps most of the row; the package after it takes what is left.
+        // The header takes all the row the package path does not need, and at least 60 % of it,
+        // so a short package never cuts a header that fits beside it; the path takes what is left.
         let room = (width - 44.0).max(0.0);
-        let shown = ux::text_mid(&paint, row.left() + 34.0, mid, header, types::UI, p.text, Some(if package.is_some() { room * 0.6 } else { room }));
+        let header_room = package.as_ref().map_or(room, |parts| {
+            let path = ux::galley(&paint, &parts.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
+            (room - path - 8.0).max(room * 0.6)
+        });
+        let shown = ux::text_mid(&paint, row.left() + 34.0, mid, header, types::UI, p.text, Some(header_room));
         if let Some(parts) = package {
             let rest = row.right() - 10.0 - (shown.right() + 8.0);
             if rest > 24.0 {
