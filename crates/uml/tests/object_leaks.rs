@@ -673,7 +673,10 @@ fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
     assert!(profiles::applications_of(s.doc(), obj(s.doc(), &w.entity)).is_empty(), "Entity is applied to nothing");
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.entity] }));
     assert_eq!(refused.message, "Entity classifies the object ghost; change it in the file first");
-    assert_eq!(refused.reason, Some(Reason::ObjectsClassified { name: "Entity".into(), objects: Box::new(["ghost".into()]), count: 1 }));
+    assert_eq!(
+        refused.reason,
+        Some(Reason::ObjectsClassified { name: "Entity".into(), objects: Box::new(["ghost".into()]), count: 1, kind: Instance::Object })
+    );
     let persistence = id_of(s.doc(), profiles::profile_of(s.doc(), obj(s.doc(), &w.entity)).unwrap());
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [persistence] }));
     assert!(matches!(refused.reason, Some(Reason::ObjectsClassified { count: 1, .. })), "{}", refused.message);
@@ -688,7 +691,8 @@ fn removing_a_class_names_the_objects_that_depend_on_it() {
     let mut alone = session_over(reopened(&s, 1 << 46));
     let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person] }));
     assert_eq!(refused.message, "Person classifies the objects bob and alice; change them in the file first");
-    let named = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
+    let named =
+        Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
     assert_eq!(refused.reason, Some(named));
     let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person, w.alice, w.bob] }));
     assert_eq!(refused.message, "age is set on the object carol; change it in the file first");
@@ -820,7 +824,7 @@ fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
         let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
         assert_eq!(refused.reason, set, "top {top}: {}", refused.message);
         let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.person] }));
-        let classified = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["dave".into()]), count: 1 };
+        let classified = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["dave".into()]), count: 1, kind: Instance::Object };
         assert_eq!(refused.reason, Some(classified), "top {top}: {}", refused.message);
         let refused = refusal(&mut s, "element.remove", json!({ "ids": [retired] }));
         assert_eq!(refused.reason, Some(naming("Retired", "status", &["dave"], 1)), "top {top}: {}", refused.message);

@@ -8,7 +8,9 @@
 //! - a package; a property (an attribute, an association's end and a qualifier: an association
 //!   class's attributes and its ends' roles are all its properties); an operation; a parameter;
 //!   an enumeration literal; a generalization set; an object, an instance specification in a
-//!   package, anonymous with no name, which never clashes (AR-962): each a kind of its own;
+//!   package, anonymous with no name, which never clashes (AR-962): each a kind of its own; a link,
+//!   an instance specification an association classifies, is the same kind as an object, as UML
+//!   gives both one metaclass, and is anonymous, as no command names one (AR-964);
 //! - any other metaclass is a kind of its own, as UML's default rule has it;
 //! - a profile is a package's kind (AR-134); a stereotype, the hidden UML library's metaclass
 //!   classes (each in the library alone, which is unnamed), a stereotype's `base_` attributes

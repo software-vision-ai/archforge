@@ -229,13 +229,14 @@ pub enum Reason {
     /// The stereotype property `name` has values set on this many elements, so it stays, and keeps
     /// its type.
     ValuesSet { name: String, elements: usize },
-    /// The property `name` is set on `count` objects, or literals as `kind` says, so it stays and
-    /// keeps its type: `objects` names them while there are at most two told apart, else none, as
-    /// they are counted (AR-948).
+    /// The property `name` is set on `count` objects, or links or literals as `kind` says, so it
+    /// stays and keeps its type: `objects` names them while there are at most two told apart, else
+    /// none, as they are counted (AR-948); a link sets an end of its association (AR-964).
     ObjectsSet { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
-    /// The classifier `name` classifies `count` objects, so it stays: `objects` names them while
-    /// there are at most two told apart, else none, as they are counted (AR-948).
-    ObjectsClassified { name: Box<str>, objects: Box<[String]>, count: usize },
+    /// The classifier `name` classifies `count` objects, or links as `kind` says, so it stays:
+    /// `objects` names them while there are at most two told apart, else none, as they are counted
+    /// (AR-948); an association classifies links (AR-964).
+    ObjectsClassified { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
     /// The values objects, or literals, set of a property do not fit the bounds it would take, so
     /// it keeps its own (AR-948).
     ObjectsMisfit(Box<ObjectsMisfit>),
@@ -251,6 +252,19 @@ pub enum Reason {
     /// model's classes, interfaces, data types, enumerations, primitive types and association
     /// classes (AR-962).
     ClassifiesNoObject { name: Box<str>, kind: &'static str },
+    /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
+    /// `"class"` or `"link"`, is given where an object is taken: at a link's end (AR-964), or as
+    /// what an object command changes.
+    NotAnObject { name: Box<str>, kind: &'static str },
+    /// A link of the association `association` has an object at each of its `ends`, in their
+    /// order, and `given` objects were given (AR-964).
+    EndCount { association: Box<str>, ends: usize, given: usize },
+    /// The object at a link's end is no instance of the end's type, nor of a classifier that
+    /// specializes it (AR-964).
+    EndMisfit(Box<EndMisfit>),
+    /// The association class `name` has links that are objects too, link objects, which are not
+    /// made yet (AR-964).
+    LinkObject { name: Box<str> },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.
@@ -950,15 +964,29 @@ pub struct ObjectsName {
     pub kind: Instance,
 }
 
-/// What the instances an objects' refusal names or counts are (AR-948): objects, or an
+/// What the instances an objects' refusal names or counts are (AR-948): objects, links, or an
 /// enumeration's literals, which UML makes instances too, so a file may give them slots. One
-/// refusal names one kind, its objects before its literals.
+/// refusal names one kind, its objects before its links and its links before its literals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
-    /// An InstanceSpecification by its metaclass itself, whatever holds it.
+    /// An InstanceSpecification by its metaclass itself, whatever holds it, that is no link.
     Object,
+    /// An InstanceSpecification an association classifies, whose slots name the objects at its
+    /// ends (AR-964).
+    Link,
     /// An enumeration's literal.
     Literal,
+}
+
+/// What a [`Reason::EndMisfit`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndMisfit {
+    /// The object's name, or its id when it has none.
+    pub object: Box<str>,
+    /// The end's name, its role, or its place among the ends when it has none.
+    pub end: Box<str>,
+    /// The name of the end's type.
+    pub ty: Box<str>,
 }
 
 /// What a [`Reason::NoProperty`] names; boxed in the reason, so the error stays small.

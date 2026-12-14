@@ -31,6 +31,7 @@ str		There is no n-ary association yet.	There is no n-ary association yet.
 str		There is no generalization yet.	There is no generalization yet.
 str		There is no generalization set yet.	There is no generalization set yet.
 str		There is no object yet.	There is no object yet.
+str		There is no link yet.	There is no link yet.
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	There is no class, interface, enumeration, data type, primitive type, association class or package yet.
 str		There is no constraint yet.	There is no constraint yet.
 str		There is no class, interface or data type yet.	There is no class, interface or data type yet.
@@ -113,6 +114,7 @@ str	refusal	an attribute	an attribute
 str	refusal	an operation	an operation
 str	refusal	a literal	a literal
 str	refusal	an object	an object
+str	refusal	a link	a link
 str	refusal	a qualifier	a qualifier
 str	refusal	a template parameter	a template parameter
 str	refusal	a generalization set	a generalization set
@@ -275,14 +277,32 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} has values on {n} element. Remove those first.|{name} has values on {n} elements. Remove those first.
 str		{name} is not an object. No package holds it.	{name} is not an object. No package holds it.
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} is a stereotype. It is applied to an element and classifies no object.
-str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} is an association. An object of it would be a link, which Archforge does not make yet.
+str		{name} is an association. Its instances are links between objects, never objects.	{name} is an association. Its instances are links between objects, never objects.
+str		{name} is not an association.	{name} is not an association.
+str		{name} is not a link.	{name} is not a link.
+str		{name} is not one of the association's ends.	{name} is not one of the association's ends.
+str		{name} is {what}, not an object.	{name} is {what}, not an object.
+plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
+str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
+str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
+str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
+str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.
+str		Give each end with its object, or every object by its id in the order of the ends.	Give each end with its object, or every object by its id in the order of the ends.
+str		Give each object by its id.	Give each object by its id.
+str		Give the end by its place or its id.	Give the end by its place or its id.
+str		No object is given. Give its id.	No object is given. Give its id.
+str		No end is given. Give its place or its id.	No end is given. Give its place or its id.
 str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.
 plural		{n} object sets {name}.	{n} object sets {name}.|{n} objects set {name}.
 plural		{n} literal sets {name}.	{n} literal sets {name}.|{n} literals set {name}.
 plural		The object {objects} sets {name}.	The object {objects} sets {name}.|The objects {objects} set {name}.
+plural		{n} link has an object at {name}.	{n} link has an object at {name}.|{n} links have an object at {name}.
+plural		The link {links} has an object at {name}.	The link {links} has an object at {name}.|The links {links} have an object at {name}.
 plural		The literal {literals} sets {name}.	The literal {literals} sets {name}.|The literals {literals} set {name}.
 plural		{name} classifies {n} object.	{name} classifies {n} object.|{name} classifies {n} objects.
 plural		{name} classifies the object {objects}.	{name} classifies the object {objects}.|{name} classifies the objects {objects}.
+plural		{name} classifies {n} link.	{name} classifies {n} link.|{name} classifies {n} links.
+plural		{name} classifies the link {links}.	{name} classifies the link {links}.|{name} classifies the links {links}.
 plural		Values on {n} object don't fit {name} [{bounds}].	Values on {n} object don't fit {name} [{bounds}].|Values on {n} objects don't fit {name} [{bounds}].
 plural		Values on {n} literal don't fit {name} [{bounds}].	Values on {n} literal don't fit {name} [{bounds}].|Values on {n} literals don't fit {name} [{bounds}].
 plural		Values on the object {objects} don't fit {name} [{bounds}].	Values on the object {objects} don't fit {name} [{bounds}].|Values on the objects {objects} don't fit {name} [{bounds}].
@@ -296,6 +316,7 @@ plural		{n} literal sets {property} to {named}.	{n} literal sets {property} to {
 plural		The object {objects} sets {property} to {named}.	The object {objects} sets {property} to {named}.|The objects {objects} set {property} to {named}.
 plural		The literal {literals} sets {property} to {named}.	The literal {literals} sets {property} to {named}.|The literals {literals} set {property} to {named}.
 plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
+plural		Remove it first.	Remove it first.|Remove them first.
 plural		Values on {n} element don't fit {name} [{bounds}].	Values on {n} element don't fit {name} [{bounds}].|Values on {n} elements don't fit {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} element sets {name} to one value twice.|{n} elements set {name} to one value twice.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.
@@ -869,6 +890,7 @@ str		Slot · model	Slot · model
 str		This slot	This slot
 str		On this slot · {n}	On this slot · {n}
 plural		{n} slot goes with it.	{n} slot goes with it.|{n} slots go with it.
+plural		{n} link goes with it.	{n} link goes with it.|{n} links go with it.
 str		A slot goes with its object. No command changes an object's slots yet.	A slot goes with its object. No command changes an object's slots yet.
 str		Classifiers · {n}	Classifiers · {n}
 str		Add classifier	Add classifier

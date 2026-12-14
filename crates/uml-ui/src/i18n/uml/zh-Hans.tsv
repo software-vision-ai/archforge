@@ -32,6 +32,7 @@ str		There is no n-ary association yet.	还没有多元关联。
 str		There is no generalization yet.	还没有泛化。
 str		There is no generalization set yet.	还没有泛化集。
 str		There is no object yet.	还没有对象。
+str		There is no link yet.	还没有链接。
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	还没有类、接口、枚举、数据类型、基本类型、关联类或包。
 str		There is no constraint yet.	还没有约束。
 str		There is no class, interface or data type yet.	还没有类、接口或数据类型。
@@ -114,6 +115,7 @@ str	refusal	an attribute	属性
 str	refusal	an operation	操作
 str	refusal	a literal	字面量
 str	refusal	an object	对象
+str	refusal	a link	链接
 str	refusal	a qualifier	限定符
 str	refusal	a template parameter	模板参数
 str	refusal	a generalization set	泛化集
@@ -276,14 +278,32 @@ str		{name} is a stereotype's extension end. Drop the metaclass from what the st
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
 str		{name} is not an object. No package holds it.	{name} 不是对象。它不属于任何包。
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} 是构造型。它应用于元素，不对任何对象分类。
-str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} 是关联。它的对象将是链接，Archforge 尚不创建链接。
+str		{name} is an association. Its instances are links between objects, never objects.	{name} 是关联。它的实例是对象之间的链接，而不是对象。
+str		{name} is not an association.	{name} 不是关联。
+str		{name} is not a link.	{name} 不是链接。
+str		{name} is not one of the association's ends.	{name} 不是该关联的端。
+str		{name} is {what}, not an object.	{name} 是{what}，不是对象。
+plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
+str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
+str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} 是关联类。它的链接也将是对象，Archforge 尚不创建这种链接。
+str		There is no end {at}. Give a place from 0 to {last}.	没有端 {at}。请给出 0 到 {last} 之间的位置。
+str		The end {name} is given twice. Give each end one object.	端 {name} 给出了两次。请为每个端给出一个对象。
+str		Give each end with its object, or every object by its id in the order of the ends.	请给出每个端及其对象，或按端的顺序用 ID 给出每个对象。
+str		Give each object by its id.	请用 ID 给出每个对象。
+str		Give the end by its place or its id.	请用位置或 ID 给出端。
+str		No object is given. Give its id.	未给出对象。请给出其 ID。
+str		No end is given. Give its place or its id.	未给出端。请给出其位置或 ID。
 str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} 是{what}，不对任何对象分类。只有类、接口和各种数据类型才可以。
 plural		{n} object sets {name}.	{name} 在 {n} 个对象上设有值。
 plural		{n} literal sets {name}.	{name} 在 {n} 个字面量上设有值。
 plural		The object {objects} sets {name}.	{name} 在对象 {objects} 上设有值。
+plural		{n} link has an object at {name}.	{n} 个链接在 {name} 上有对象。
+plural		The link {links} has an object at {name}.	链接 {links} 在 {name} 上有对象。
 plural		The literal {literals} sets {name}.	{name} 在字面量 {literals} 上设有值。
 plural		{name} classifies {n} object.	{name} 是 {n} 个对象的分类器。
 plural		{name} classifies the object {objects}.	{name} 是对象 {objects} 的分类器。
+plural		{name} classifies {n} link.	{name} 是 {n} 个链接的分类器。
+plural		{name} classifies the link {links}.	{name} 是链接 {links} 的分类器。
 plural		Values on {n} object don't fit {name} [{bounds}].	{n} 个对象上的值不符合 {name} [{bounds}]。
 plural		Values on {n} literal don't fit {name} [{bounds}].	{n} 个字面量上的值不符合 {name} [{bounds}]。
 plural		Values on the object {objects} don't fit {name} [{bounds}].	对象 {objects} 上的值不符合 {name} [{bounds}]。
@@ -297,6 +317,7 @@ plural		{n} literal sets {property} to {named}.	{n} 个字面量将 {property} �
 plural		The object {objects} sets {property} to {named}.	对象 {objects} 将 {property} 设为 {named}。
 plural		The literal {literals} sets {property} to {named}.	字面量 {literals} 将 {property} 设为 {named}。
 plural		Change it in the file first.	请先在文件中更改。
+plural		Remove it first.	请先删除。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 plural		{n} element sets {name} to one value twice.	{n} 个元素为 {name} 设置了两次同一个值。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	字面量 {literal} 是 {element} 上 «{stereotype}» 中 {property} 的值。请先在那里设置另一个值。
@@ -870,6 +891,7 @@ str		Slot · model	槽 · 模型
 str		This slot	此槽
 str		On this slot · {n}	此槽上 · {n}
 plural		{n} slot goes with it.	{n} 个槽将一并删除。
+plural		{n} link goes with it.	{n} 个链接将一并删除。
 str		A slot goes with its object. No command changes an object's slots yet.	槽随其对象一起删除。目前还没有更改对象槽的命令。
 str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器

@@ -1168,11 +1168,11 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
 /// (AR-948).
 #[test]
 fn a_classifier_of_objects_is_said_in_the_chosen_language() {
-    use archforge_engine::Reason;
+    use archforge_engine::{Instance, Reason};
     let _tc = context();
     let said = |objects: &[&str], count: usize| {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
-        archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count })
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count, kind: Instance::Object })
     };
     assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Change it in the file first."));
     assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person classifies the objects bob and alice. Change them in the file first."));
@@ -1198,18 +1198,15 @@ fn an_instance_no_package_holds_is_said_as_no_object_in_the_chosen_language() {
 }
 
 /// An element given as an object's classifier that classifies no object is said from its reason in
-/// the chosen language: a stereotype as applied instead, an association as making a link, and any
-/// other by its kind (AR-962); an object named as taken is said as an object.
+/// the chosen language: a stereotype as applied instead, an association as classifying links, and
+/// any other by its kind (AR-962, AR-964); an object named as taken is said as an object.
 #[test]
 fn what_classifies_no_object_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
     let _tc = context();
     let said = |name: &str, kind| archforge_shell_api::panels::said(UIS, &Reason::ClassifiesNoObject { name: name.into(), kind });
     assert_eq!(said("Entity", "stereotype").as_deref(), Some("Entity is a stereotype. It is applied to an element and classifies no object."));
-    assert_eq!(
-        said("places", "association").as_deref(),
-        Some("places is an association. An object of it would be a link, which Archforge does not make yet.")
-    );
+    assert_eq!(said("places", "association").as_deref(), Some("places is an association. Its instances are links between objects, never objects."));
     assert_eq!(
         said("Sales", "package").as_deref(),
         Some("Sales is a package, which classifies no object. Only classes, interfaces and data types of any kind do.")
@@ -1227,6 +1224,55 @@ fn what_classifies_no_object_is_said_in_the_chosen_language() {
         Some("Sales ist ein Paket und klassifiziert kein Objekt. Das tun nur Klassen, Schnittstellen und Datentypen jeder Art.")
     );
     assert!(taken().is_some_and(|t| t.contains("ein Objekt")), "{:?}", taken());
+    set_language("en");
+}
+
+/// What links stand in the way of is said from its reason in the chosen language, never as
+/// objects to change in the file: an association that classifies links, and an end a link has an
+/// object at, each followed by removing them first, as a link is removed (AR-964).
+#[test]
+fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
+    use archforge_engine::{Instance, Reason};
+    let _tc = context();
+    let classified = |count: usize| {
+        archforge_shell_api::panels::said(
+            UIS,
+            &Reason::ObjectsClassified { name: "places".into(), objects: Box::new([]), count, kind: Instance::Link },
+        )
+    };
+    let set = |count: usize| {
+        archforge_shell_api::panels::said(UIS, &Reason::ObjectsSet { name: "son".into(), objects: Box::new([]), count, kind: Instance::Link })
+    };
+    assert_eq!(classified(1).as_deref(), Some("places classifies 1 link. Remove it first."));
+    assert_eq!(classified(2).as_deref(), Some("places classifies 2 links. Remove them first."));
+    assert_eq!(set(3).as_deref(), Some("3 links have an object at son. Remove them first."));
+    set_language("de");
+    assert_eq!(classified(2).as_deref(), Some("places klassifiziert 2 Links. Entfernen Sie sie zuerst."));
+    set_language("en");
+}
+
+/// A link refused is said from its reason in the chosen language: another number of objects than
+/// its association has ends, an object of another classifier at an end, an element that is no
+/// object, and an association class, whose link is an object too (AR-964).
+#[test]
+fn a_link_refused_is_said_in_the_chosen_language() {
+    use archforge_engine::{EndMisfit, Reason};
+    let _tc = context();
+    let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
+    let count = Reason::EndCount { association: "father/son".into(), ends: 2, given: 1 };
+    let misfit = Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() }));
+    let no_object = Reason::NotAnObject { name: "Person".into(), kind: "class" };
+    let link_object = Reason::LinkObject { name: "Line".into() };
+    assert_eq!(said(&count).as_deref(), Some("A link of father/son has an object at each of its 2 ends."));
+    assert_eq!(said(&misfit).as_deref(), Some("rex is not an instance of Person, the type of the end son."));
+    assert_eq!(said(&no_object).as_deref(), Some("Person is a class, not an object."));
+    assert_eq!(
+        said(&link_object).as_deref(),
+        Some("Line is an association class. Its link would be an object too, which Archforge does not make yet.")
+    );
+    set_language("fr");
+    assert_eq!(said(&misfit).as_deref(), Some("rex n’est pas une instance de Person, le type de l’extrémité son."));
+    assert_eq!(said(&no_object).as_deref(), Some("Person est une classe, pas un objet."));
     set_language("en");
 }
 
@@ -5359,6 +5405,37 @@ fn deleting_an_object_says_its_slots_go_with_it() {
     set_language("de");
     assert_eq!(one(1), "1 Slot geht mit.");
     assert_eq!(one(2), "2 Slots gehen mit.");
+    set_language("en");
+}
+
+/// Deleting an object says the links at it go with it, counted, a link from it to itself once, `2
+/// links go with it.`; a link is no row of its package and no instance of its association, so the
+/// package's object rows stay as they were (AR-964).
+#[test]
+fn deleting_an_object_says_its_links_go_with_it_and_a_link_is_no_row() {
+    let (mut tc, ids) = objects_model(0, false);
+    {
+        let s = tc.session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}")).value["id"].clone();
+        let (person, don, jim) = (ids["Person"].to_string(), ids["don"].to_string(), ids["jim"].to_string());
+        let parenthood = run("uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" }));
+        run("uml.link.add", serde_json::json!({ "association": parenthood, "ends": [don, jim] }));
+        run("uml.link.add", serde_json::json!({ "association": parenthood, "ends": [don, don] }));
+    }
+    let st = tc.session.as_ref().unwrap().doc();
+    let of = |key: &str| st.by_uuid(ids[key]).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["2 links go with it."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 link goes with it."]);
+    assert!(UmlUi.consequences(UIS, st, of("bare")).is_empty(), "bare has no link");
+    let rows = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"]]);
+    assert_eq!(labels_of(&rows, "object"), ["don : Person", ": Person", "jim : Person, Employee", ":", "bare"]);
+    let st = tc.session.as_ref().unwrap().doc();
+    let parenthood = archforge_uml::links::all_links(st).first().and_then(|l| archforge_uml::links::association_of(st, *l)).unwrap();
+    assert!(archforge_uml::objects::instances_of(st, parenthood).is_empty(), "a link is no instance an association lists");
+    let one = |n| archforge_shell_api::i18n::trn("{n} link goes with it.", "{n} links go with it.", n);
+    set_language("de");
+    assert_eq!(one(1), "1 Link geht mit.");
+    assert_eq!(one(2), "2 Links gehen mit.");
     set_language("en");
 }
 

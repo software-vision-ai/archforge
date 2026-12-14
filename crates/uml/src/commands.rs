@@ -84,6 +84,7 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 /// The element the id under `key` names, of `class` (`what` names it in a refusal). An
 /// InstanceSpecification no package holds is no object: a stereotype application is refused as
 /// one, typed as [`Reason::IsApplication`], and any other as no object, typed as [`Reason::NotA`].
+/// Nor is a link, refused as one, typed as [`Reason::NotAnObject`] (AR-964).
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
@@ -94,6 +95,11 @@ pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: 
             return Err(refuse(key, format!("{} is a stereotype application, not {what}", text(p, key))).because(Reason::IsApplication));
         }
         let name = crate::applications::name_or_id(store, obj);
+        if crate::links::is_link(store, obj) {
+            return Err(
+                refuse(key, format!("{} is a link, not {what}", text(p, key))).because(Reason::NotAnObject { name: name.into(), kind: "link" })
+            );
+        }
         return Err(refuse(key, format!("{} is not {what}; no package holds it", text(p, key))).because(Reason::NotA { kind: "object", name }));
     }
     // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
@@ -284,9 +290,9 @@ pub fn classifiers(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 /// What an element is, as a refusal names it: a class, an interface, an enumeration, a data type, a
-/// primitive type, an association class, a package, a literal, an object (AR-962); an association,
-/// a generalization and an association end, which may have no name, so a refusal names them by it
-/// (AR-807).
+/// primitive type, an association class, a package, a literal, an object (AR-962), a link (AR-964);
+/// an association, a generalization and an association end, which may have no name, so a refusal
+/// names them by it (AR-807).
 pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
     match store.class_of(o).ok() {
         Some(c) if c == CLASS => "class",
@@ -307,6 +313,7 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == crate::PROFILE => "profile",
         Some(c) if c == crate::STEREOTYPE => "stereotype",
         Some(c) if c == INSTANCE_SPECIFICATION && crate::objects::is_object(store, o) => "object",
+        Some(c) if c == INSTANCE_SPECIFICATION && crate::links::is_link(store, o) => "link",
         _ => "element",
     }
 }
@@ -1097,7 +1104,9 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); an object
 /// named in the same removal goes with them, its slots before the property, and one another
 /// object's value names stays while that one does ([`crate::objects::named_refusal`]); a stereotype
-/// application's instance is not removed on its own (AR-962). An element
+/// application's instance is not removed on its own (AR-962). A link goes with its slots and their
+/// values, and an object that goes takes the links at it along, before it, while an association,
+/// or an end, a link that stays has stays, refused naming the links (AR-964). An element
 /// named with one that takes it along, as a class with the package with no parent holding it, goes
 /// with that one and is checked as part of it, never on its own (AR-948). An element UML does not
 /// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
@@ -1171,9 +1180,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         if let Some(refused) = crate::profiles::removal_problem_with(store, *o, &named) {
             return Err(refused);
         }
-        // Of the InstanceSpecifications only an object goes on its own, never a stereotype
-        // application, which goes with its element (AR-962).
-        let no_object = class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, *o);
+        // Of the InstanceSpecifications only an object or a link goes on its own, never a
+        // stereotype application, which goes with its element (AR-962, AR-964).
+        let no_object = class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, *o) && !crate::links::is_link(store, *o);
         if !removable.contains(&class) || end || no_object {
             return Err(not_removable(store, *o));
         }
@@ -1208,6 +1217,13 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
     let roots: Vec<Obj> = roots.iter().copied().chain(apart(store, &roots, with.clone(), &classes)).collect();
     let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
+    // The links at an object that goes go too, with their slots and values, so they stand in the
+    // way of nothing that goes with them (AR-964).
+    let links: Vec<Obj> = crate::links::at_any(store, doomed.iter().copied().filter(|o| crate::objects::is_object(store, *o)))
+        .into_iter()
+        .filter(|l| !doomed.contains(l))
+        .collect();
+    doomed.extend(links.iter().flat_map(|l| archforge_diagram::within(store, *l).unwrap_or_default()));
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
         empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
@@ -1320,6 +1336,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // removing a set keeps its generalizations.
     let emptied = crate::generalization_sets::emptied_by(store, &all);
     all.extend(emptied);
+    // The links at an object that goes go before it, as their values name it (AR-964).
+    let all: Vec<Obj> = links.into_iter().chain(all).collect();
     // A stereotype application goes with the element it applies to (AR-134), before anything else:
     // its values need the stereotype's properties, which a profile, a stereotype or a property
     // named in the same removal takes away (AR-805).

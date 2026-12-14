@@ -1024,7 +1024,7 @@ impl NotationUi for UmlUi {
     /// classifiers at any depth, by the names they read by, `Order::Priority` (AR-132), and the
     /// stereotype applications on it and on what it takes along, `«Entity» on Order` (AR-135), an
     /// element without a name by its kind as the notations of `uis` name it. An object's slots go
-    /// with it, counted (AR-969).
+    /// with it, counted (AR-969), and so do the links at it (AR-964).
     fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
         let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
         let relationships = archforge_uml::commands::relationships_going(store, &[obj]).len();
@@ -1038,9 +1038,13 @@ impl NotationUi for UmlUi {
         if relationships > 0 {
             said.push(trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships)));
         }
-        // An object's slots (AR-969).
+        // An object's slots (AR-969), and the links at it (AR-964).
         if crate::uml_objects::is_object(store, obj) {
             said.extend(crate::uml_objects::slots_going(store, obj));
+            let links = archforge_uml::links::links_of(store, obj).len();
+            if links > 0 {
+                said.push(trn("{n} link goes with it.", "{n} links go with it.", n(links)));
+            }
         }
         if !nested.is_empty() {
             let count = n(nested.len());

@@ -51,6 +51,7 @@ mod generated;
 pub mod import_findings;
 pub mod imports;
 pub mod limits;
+pub mod links;
 pub mod matches;
 pub mod members;
 pub mod merge;
@@ -470,6 +471,7 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(bindings::specs());
     specs.extend(applications::specs());
     specs.extend(objects::specs());
+    specs.extend(links::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
     specs.extend(archforge_core::skills::specs::<ProjectView>());
     archforge_engine::Registry::with_commit_check(specs, revalidation::commit_check)

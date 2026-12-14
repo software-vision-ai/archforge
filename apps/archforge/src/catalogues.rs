@@ -828,5 +828,5 @@ fn every_reason_a_command_is_not_available_has_its_row() {
             "no row keyed by {reason:?}"
         );
     }
-    assert_eq!(reasons.len(), 27, "the reasons found: {reasons:?}");
+    assert_eq!(reasons.len(), 28, "the reasons found: {reasons:?}");
 }

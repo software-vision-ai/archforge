@@ -1,15 +1,18 @@
 //! Objects (AR-915): an object is UML's InstanceSpecification (UML 2.5.1 §9.9.9) that a package
-//! holds, whatever classifies it, a stereotype included. Two things a model holds are
-//! InstanceSpecifications already and neither is an object: an enumeration's literal, whose
-//! metaclass EnumerationLiteral specializes InstanceSpecification, and a stereotype application,
+//! holds and no association classifies, whatever else does, a stereotype included. Three things a
+//! model holds are InstanceSpecifications already and none is an object: an enumeration's literal,
+//! whose metaclass EnumerationLiteral specializes InstanceSpecification; a stereotype application,
 //! which the project's Model holds at its top level, or nothing holds
-//! ([`crate::applications::stereotype_of`]). An object is told from both by its metaclass itself
-//! and by where it sits, never by a mark kept beside it.
+//! ([`crate::applications::stereotype_of`]); and a link, which an association classifies
+//! ([`crate::links`], AR-964). An object is told from each by its metaclass itself, by where it
+//! sits and by what classifies it, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
 //! literal or an object one of its values names ([`named_refusal`]), and such a property keeps a
-//! type its values read in and bounds they fit ([`reshape_refusal`]). An empty slot holds no value
+//! type its values read in and bounds they fit ([`reshape_refusal`]). A link's are guarded alike,
+//! the association that classifies it and the ends its slots name objects at, and it is named as a
+//! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
 //! ([`removal_refusal`]). An InstanceSpecification no package holds
 //! that is no stereotype application, as a file may hold one at the Model's top level or in
@@ -27,7 +30,7 @@
 //! case, from the other objects of its package alone ([`crate::names`]). Its classifiers are any of
 //! the model's [`crate::CLASSIFIERS`], none twice and at most [`MAX_CLASSIFIERS`], parsed once from
 //! a call (`classifiers_param`): never a stereotype, which is applied instead, nor an association,
-//! whose instance is a link, not made yet. Reclassified, an object keeps every slot one of its new
+//! whose instance is a link ([`crate::links`]). Reclassified, an object keeps every slot one of its new
 //! classifiers still has a feature for; a slot only the classifiers it had have goes with them when
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
@@ -55,11 +58,9 @@ type R = Result<Json, CommandError>;
 const MAX_NAMED: usize = 2;
 
 /// Whether `o` is an object: an InstanceSpecification, by its metaclass itself, that a package
-/// holds.
+/// holds and no association classifies, as one classifies a link ([`crate::links::is_link`]).
 pub fn is_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
-    store.is_alive(o)
-        && store.class_of(o).ok() == Some(INSTANCE_SPECIFICATION)
-        && store.container(o).ok().flatten().is_some_and(|(_, prop)| prop == package::PACKAGED_ELEMENT)
+    crate::links::packaged(store, o) && !crate::links::by_association(store, o)
 }
 
 /// Whether what `o` depends on is guarded as an object's is: an InstanceSpecification, an
@@ -85,9 +86,15 @@ pub(crate) fn in_guarded_slot(store: &Store, v: Obj) -> bool {
         .is_some_and(|(holder, _)| guarded(store, holder))
 }
 
-/// Whether `o` is an enumeration literal, which a refusal names as a literal, never as an object.
-fn is_literal(store: &Store, o: Obj) -> bool {
-    store.class_of(o).ok() == Some(ENUMERATION_LITERAL)
+/// What a refusal names `o` as: a literal, a link, or else an object.
+fn instance_kind(store: &Store, o: Obj) -> Instance {
+    if store.class_of(o).ok() == Some(ENUMERATION_LITERAL) {
+        Instance::Literal
+    } else if crate::links::is_link(store, o) {
+        Instance::Link
+    } else {
+        Instance::Object
+    }
 }
 
 /// The guarded instances ([`guarded`]) `classifier` classifies, by their metaclass itself: never a
@@ -129,10 +136,11 @@ fn is_set(store: &Store, slot: Obj) -> bool {
     values_of(store, slot).next().is_some()
 }
 
-/// The refusal under `key` for `instances`: its objects, else its literals, one kind to a refusal
-/// ([`Instance`]); `said` given them in words, `the objects bob and alice`, `the literal Active` or
-/// `3 objects`, and how many there are, then `; change them in the file first`, or `it` for one, as
-/// no command changes an object or a literal's slots yet; and `reason` given their names, while
+/// The refusal under `key` for `instances`: its objects, else its links, else its literals, one
+/// kind to a refusal ([`Instance`]); `said` given them in words, `the objects bob and alice`, `the
+/// literal Active` or `3 links`, and how many there are, then `; change them in the file first`, or
+/// `it` for one, as no command changes an object or a literal's slots yet, or, for links, `; remove
+/// them first`, as `element.remove` removes a link (AR-964); and `reason` given their names, while
 /// there are at most two told apart, by different names, else none, how many, and their kind. None
 /// when there are none.
 fn refusal(
@@ -142,12 +150,14 @@ fn refusal(
     said: impl FnOnce(&str, usize) -> String,
     reason: impl FnOnce(Box<[String]>, usize, Instance) -> Reason,
 ) -> Option<CommandError> {
-    let (literals, objects): (Vec<Obj>, Vec<Obj>) = instances.iter().partition(|o| is_literal(store, **o));
-    let (named, kind, (one, many)) =
-        if objects.is_empty() { (literals, Instance::Literal, ("literal", "literals")) } else { (objects, Instance::Object, ("object", "objects")) };
-    if named.is_empty() {
-        return None;
-    }
+    let kinds: Vec<(Obj, Instance)> = instances.iter().map(|o| (*o, instance_kind(store, *o))).collect();
+    let kind = [Instance::Object, Instance::Link, Instance::Literal].into_iter().find(|k| kinds.iter().any(|(_, i)| i == k))?;
+    let named: Vec<Obj> = kinds.into_iter().filter(|(_, i)| *i == kind).map(|(o, _)| o).collect();
+    let (one, many) = match kind {
+        Instance::Object => ("object", "objects"),
+        Instance::Link => ("link", "links"),
+        Instance::Literal => ("literal", "literals"),
+    };
     let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| name_of(store, *o)).collect();
     let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
     let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
@@ -160,13 +170,15 @@ fn refusal(
         n => format!("{n} {many}"),
     };
     let them = if count == 1 { "it" } else { "them" };
-    Some(refuse(key, format!("{}; change {them} in the file first", said(&on, count))).because(reason(names.into(), count, kind)))
+    let then = if kind == Instance::Link { format!("remove {them} first") } else { format!("change {them} in the file first") };
+    Some(refuse(key, format!("{}; {then}", said(&on, count))).because(reason(names.into(), count, kind)))
 }
 
 /// The refusal, under `key`, to remove `root` with what it holds, in one removal that takes along
 /// `taken`, every element it takes with what that holds, while an object depends on any of it: one
 /// it classifies that stays, as `taken` does not hold it, as `Person classifies the objects bob
-/// and alice; change them in the file first`, typed as [`Reason::ObjectsClassified`]; else one
+/// and alice; change them in the file first`, or a link an association classifies, as `places
+/// classifies 2 links; remove them first` (AR-964), typed as [`Reason::ObjectsClassified`]; else one
 /// that stays whose slot holds a value of a property `root` holds, as `age is set on the object
 /// carol; change it in the file first`, or a literal, as `code is set on the literal Active; change
 /// it in the file first`, typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing, nor does
@@ -182,7 +194,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
         let objects = classified_by(store, c).filter(|o| !goes(*o)).collect();
         let name = || name_of(store, c);
         let said = |on: &str, _| format!("{} classifies {on}", name());
-        refusal(store, key, &objects, said, |objects, count, _| Reason::ObjectsClassified { name: name().into(), objects, count })
+        refusal(store, key, &objects, said, |objects, count, kind| Reason::ObjectsClassified { name: name().into(), objects, count, kind })
     };
     if let Some(refused) = held.iter().copied().filter(|o| is_kind(store, *o, CLASSIFIER)).find_map(classified) {
         return Err(refused);
@@ -227,7 +239,7 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
     };
     let mut found = None;
     for l in taken.iter().copied().filter(|l| guarded(store, *l)) {
-        if let Some((p, _)) = naming(l).find(|(_, o)| !is_literal(store, *o)) {
+        if let Some((p, _)) = naming(l).find(|(_, o)| instance_kind(store, *o) != Instance::Literal) {
             found = Some((l, p));
             break;
         }
@@ -268,7 +280,9 @@ pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) 
 /// setting one value twice, under `unique`, as `the object alice sets friends to one value twice;
 /// change it in the file first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values
 /// keep their type and fit, and for bounds and uniqueness the edit leaves as they are, so a project
-/// whose values already break them takes every other edit.
+/// whose values already break them takes every other edit. A link's slot for an end is never
+/// asked of bounds or uniqueness: it names its one object whatever the end's bounds, which count
+/// the links at an object instead (AR-964).
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     if let Some(refused) = retype_refusal(store, "type", property, ty) {
         return Some(refused);
@@ -283,6 +297,7 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     let checked = (if raised { bounds.0 } else { 0 }, if lowered { bounds.1 } else { None });
     let name = name_of(store, property);
     let misfits: Vec<(Misfit, Obj)> = slots_of(store, property)
+        .filter(|s| !crate::links::is_link(store, s.object))
         .filter_map(|s| Some((misfit(store, &values_of(store, s.slot).collect::<Vec<_>>(), checked, made_unique)?, s.object)))
         .collect();
     let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();
@@ -307,9 +322,12 @@ pub const MAX_CLASSIFIERS: usize = 32;
 /// Why a command that changes an object is not available.
 pub const NO_OBJECTS: &str = "There is no object yet.";
 
-/// The objects `package` holds, in its order.
+/// The objects `package` holds, in its order, never a link.
 pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
     crate::commands::members(store, package, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION)
+        .into_iter()
+        .filter(|o| !crate::links::by_association(store, *o))
+        .collect()
 }
 
 /// The objects `classifier` classifies itself (AR-970), never a specializing classifier's, a
@@ -370,7 +388,7 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].
-fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+pub(crate) fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
 }
 
@@ -383,8 +401,8 @@ fn holder(store: &Store, o: Obj) -> Option<Obj> {
 /// [`crate::CLASSIFIERS`], an abstract one and a built-in type among them: a template parameter's
 /// own classifier, typed as [`Reason::ParameterElement`]; a UML metaclass, typed as
 /// [`Reason::UmlOwn`]; and an element of another kind, typed as [`Reason::ClassifiesNoObject`], a
-/// stereotype, which is applied instead, and an association, whose instance is a link, each said
-/// in its own words.
+/// stereotype, which is applied instead, and an association, whose instance is a link
+/// ([`crate::links`]), each said in its own words.
 fn classifier_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> {
     if let Some((said, reason)) = crate::templates::parameter_element_why(store, o) {
         return Some(refuse(key, said).because(reason));
@@ -398,7 +416,7 @@ fn classifier_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> 
     let (name, kind) = (crate::applications::name_or_id(store, o), what(store, o));
     let said = match kind {
         "stereotype" => format!("{name} is a stereotype, which is applied to an element (uml.stereotype.apply) and classifies no object"),
-        "association" => format!("{name} is an association; an object of it is a link, which is not supported yet"),
+        "association" => format!("{name} is an association; an object of it is a link, which uml.link.add makes between objects"),
         _ => format!(
             "{name} is {}; an object's classifiers are classes, interfaces, data types, enumerations, primitive types and association classes",
             with_article(kind)
@@ -615,7 +633,7 @@ fn object_instances(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.object.add` and `uml.object.set` say a classifier list with.
 macro_rules! classifiers_line {
     () => {
-        "each an id or an {id, name} object as the reads give them, named once, at most 32: the model's classes, abstract ones among them, interfaces, data types, enumerations, primitive types, the built-in ones among them, and association classes; never a stereotype, which is applied instead, nor an association, whose instance is a link, not supported yet"
+        "each an id or an {id, name} object as the reads give them, named once, at most 32: the model's classes, abstract ones among them, interfaces, data types, enumerations, primitive types, the built-in ones among them, and association classes; never a stereotype, which is applied instead, nor an association, whose instance is a link, made by uml.link.add"
     };
 }
 
