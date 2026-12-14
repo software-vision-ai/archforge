@@ -575,12 +575,16 @@ fn object_move(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.object.set`: an object changed, each field left out keeping its value: its classifiers
 /// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]).
-/// The classifiers it has already are no change.
+/// The classifiers it has already are no change. A link with it at an end keeps finding it an
+/// instance of that end's type ([`crate::links::reclassify_refusal`]).
 fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
     if let Some(to) = classifiers_param(ctx.doc, p, "classifiers")? {
         let was = classifiers_of(ctx.doc, o);
         if was != to {
+            if let Some(refused) = crate::links::reclassify_refusal(ctx.doc, "classifiers", o, &to) {
+                return Err(refused);
+            }
             let empty = stranded(ctx.doc, o, &was, &to)?;
             ctx.doc
                 .transaction(|st| {

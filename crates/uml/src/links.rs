@@ -112,6 +112,24 @@ fn at(store: &Store, o: Obj) -> impl Iterator<Item = Obj> + '_ {
     })
 }
 
+/// The refusal, under `key`, of giving the object `o` the classifiers `to`: none while every link
+/// with `o` at an end still finds it an instance of that end's type, or of a classifier that
+/// specializes it, so a link never holds an object its end does not take; else the first misfit,
+/// typed as [`Reason::EndMisfit`].
+pub(crate) fn reclassify_refusal(store: &Store, key: &str, o: Obj, to: &[Obj]) -> Option<CommandError> {
+    let links: BTreeSet<Obj> = at(store, o).collect();
+    let misfit = links.into_iter().flat_map(|l| link_ends(store, l)).find_map(|(end, object)| {
+        let ty = crate::nary::end_type(store, end).filter(|_| object == Some(o))?;
+        (!to.iter().any(|c| crate::relations::specializes(store, *c, ty))).then_some((end, ty))
+    })?;
+    let (end, ty) = misfit;
+    let (object, end, ty) = (object_said(store, o), end_said(store, end), name_of(store, ty));
+    let said = format!(
+        "{object} would be no instance of {ty}, nor of a classifier that specializes it, which the end {end} of its link takes; reconnect or remove the link first"
+    );
+    Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
+}
+
 /// The links with any of `objects` at an end, each once: what a removal of the objects takes
 /// along (AR-964).
 pub(crate) fn at_any(store: &Store, objects: impl IntoIterator<Item = Obj>) -> BTreeSet<Obj> {

@@ -283,6 +283,28 @@ fn what_does_not_fit_an_end_is_refused_typed() {
     assert!(matches!(refused.reason, Some(Reason::NotAnObject { kind: "link", .. })), "an object command takes no link: {:?}", refused.reason);
 }
 
+/// An object a link has at an end keeps fitting it: reclassified so it is no instance of the end's
+/// type, nor of one specializing it, it is refused, typed as the misfit, and keeps its classifiers;
+/// reclassified as another that still fits, as jim from Employee to Person, it changes.
+#[test]
+fn reclassifying_an_object_a_link_has_keeps_it_fitting_its_end() {
+    let mut s = session();
+    let f = family(&mut s);
+    run(&mut s, "uml.link.add", json!({ "association": f.parenthood, "ends": [f.don, f.jim] }));
+    let dog = run(&mut s, "uml.class.add", json!({ "package": f.family, "name": "Hound" }));
+    for to in [json!([]), json!([dog])] {
+        let refused = refusal(&mut s, "uml.object.set", json!({ "object": f.don, "classifiers": to }));
+        assert_eq!(refused.key.as_deref(), Some("classifiers"), "{to}");
+        let misfit = Reason::EndMisfit(Box::new(EndMisfit { object: "don".into(), end: "father".into(), ty: "Person".into() }));
+        assert_eq!(refused.reason, Some(misfit), "{to}: {}", refused.message);
+        let st = s.doc();
+        assert_eq!(objects::header(st, obj(st, &f.don)), "don : Person", "{to}: unchanged");
+    }
+    run(&mut s, "uml.object.set", json!({ "object": f.jim, "classifiers": [f.person] }));
+    let st = s.doc();
+    assert_eq!(objects::header(st, obj(st, &f.jim)), "jim : Person", "a Person still fits the son end");
+}
+
 /// A link has one object at each end: fewer or more are refused, typed with how many the
 /// association takes; so is an end given twice, one at no place, and an item with another key.
 #[test]
