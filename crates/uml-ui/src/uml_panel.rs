@@ -269,7 +269,7 @@ pub(crate) fn member_of(store: &Store, o: Obj) -> Option<(Obj, MemberKind)> {
 /// built-in type's (400-17b), then a class's Abstract, No subclasses (final) and
 /// No redefinition (leaf) for every kind but a built-in type (AR-137, AR-138), then a class's, an interface's or a data type's
 /// attributes and operations, or an enumeration's literals, each with its editor; a primitive type
-/// has none.
+/// has none. Its constraints, then its instances, close it (AR-970).
 pub(crate) fn class_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
     let (Some(class), Some(class_id)) = (subject.obj, subject.id) else { return };
     let kind = cx.session.as_ref().and_then(|s| Classifier::of(s.doc(), class)).unwrap_or_default();
@@ -334,8 +334,10 @@ pub(crate) fn class_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     }
     // Its constraints, a built-in type's aside (AR-133).
     if cx.session.as_ref().is_some_and(|s| archforge_uml::constraints::is_context(s.doc(), class)) {
-        crate::uml_constraints::section_of(cx, ui, p, r, y + 4.0, class, class_id);
+        y = crate::uml_constraints::section_of(cx, ui, p, r, y + 4.0, class, class_id);
     }
+    // The objects it classifies (AR-970).
+    crate::uml_objects::instances_section(cx, ui, p, r, y + 4.0, class);
     // The owner menu and the visibility menu last, over the sections.
     crate::uml_nesting::owner_menu(cx, ui, p, field, class, class_id);
     if let Some(field) = visibility {
@@ -872,7 +874,7 @@ fn default_choices(store: &Store, package: Obj) -> Vec<(Obj, String)> {
 /// A package's path below the root package by its names, `sales › orders`, or the root's name for
 /// the root:
 /// short enough for a note, and still telling packages apart, since every one sits under the root.
-fn path_below_root(store: &Store, package: Obj) -> Vec<String> {
+pub(crate) fn path_below_root(store: &Store, package: Obj) -> Vec<String> {
     let root = archforge_uml::commands::root_package(store);
     let parent = |p: Obj| archforge_uml::commands::package_of(store, p).filter(|up| Some(*up) != root);
     path_parts(package, parent, |p| name(store, p))

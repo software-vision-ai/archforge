@@ -875,6 +875,8 @@ str		Classifiers · {n}	Klassifikatoren · {n}
 str		Add classifier	Klassifikator hinzufügen
 str		Remove classifier	Klassifikator entfernen
 str		None yet. Add the classifiers it is an instance of with +.	Noch keine. Mit + die Klassifikatoren hinzufügen, deren Instanz es ist.
+str		Instances · {n}	Instanzen · {n}
+str		No object is an instance of {name}.	Kein Objekt ist eine Instanz von {name}.
 str		Overlapping	Überlappend
 str		Remove from set	Aus der Menge entfernen
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	Dieselbe Aktion wie Generalisierungsmenge anlegen … im Kontextmenü ({chord}). Nur Generalisierungen zu einer Klasse bilden eine Menge; eine gemischte Auswahl sperrt sie und sagt warum.

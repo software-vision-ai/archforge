@@ -15,7 +15,8 @@ Manual: `docs/manual/07-agents.md`.
   `diagram_set_type` changes it, and `diagram_list` and `diagram_get` give it back.
 - AA-7: the object tools make, name, classify, move, list and remove objects in a package:
   `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
-  and `element_remove` taking an object with its slots.
+  `uml_object_instances` listing a classifier's instances, and `element_remove` taking an object
+  with its slots.
 
 ## How to get to it (user POV)
 
@@ -37,7 +38,7 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (219 on 2026-12-14, the five
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (220 on 2026-12-14, the six
   object tools of AA-7 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
@@ -53,7 +54,12 @@ Preconditions: a run with a project open.
   while one named `Person` is made. `uml.object.rename` don to `Don`, `uml.object.set` its
   `classifiers` to `[<Order>, <Person>]`, and `uml.object.move` it into a new package each answer
   its id, each one undo step (`$V app document.inspect`). `uml.object.set` with a stereotype's id
-  in `classifiers` is refused, saying the stereotype classifies no object. Finally `element.remove {"ids": [<don>]}`
+  in `classifiers` is refused, saying the stereotype classifies no object.
+  `uml.object.instances {"classifier": <Person>}` gives the objects Person classifies, by package,
+  each with `id`, `name`, `header` (`Don : Order, Person` after the set above) and `package`
+  `{id, name}`; once don is set to `[<Order>]` alone, Person's list leaves him out and Order's has
+  him. Given a package's id it is refused, saying the package classifies no object. Finally
+  `element.remove {"ids": [<don>]}`
   takes it with its slots, and undo brings it back. The same calls as tools through `$V mcp`
   (`uml_object_add` and the rest) answer alike. Not yet driven.
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with

@@ -875,6 +875,8 @@ str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器
 str		Remove classifier	移除分类器
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
+str		Instances · {n}	实例 · {n}
+str		No object is an instance of {name}.	没有对象是 {name} 的实例。
 str		Overlapping	重叠
 str		Remove from set	从集合中移除
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	与上下文菜单中的 创建泛化集…（{chord}）相同。只有指向同一个类的泛化才能组成集合；混合选择会禁用它并说明原因。

@@ -875,6 +875,8 @@ str		Classifiers · {n}	分類子 · {n}
 str		Add classifier	分類子を追加
 str		Remove classifier	分類子を外す
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。
+str		Instances · {n}	インスタンス · {n}
+str		No object is an instance of {name}.	{name} のインスタンスであるオブジェクトはありません。
 str		Overlapping	重複
 str		Remove from set	セットから外す
 str		Same action as the context menu's Create generalization set… ({chord}). Only generalizations to one class form a set; a mixed selection disables it and says why.	コンテキストメニューの 汎化セットを作成…（{chord}）と同じ操作です。1 つのクラスへの汎化だけがセットになり、混在した選択では無効になり理由を示します。

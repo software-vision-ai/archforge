@@ -63,6 +63,14 @@ impl Registry {
         self.reach
     }
 
+    /// Counts `bottom`, the foot of something a body draws that is no control, such as a section's
+    /// last line of text, in how far the body reaches, so the body scrolls down to it.
+    pub fn reach_past(&mut self, bottom: f32) {
+        if bottom.is_finite() {
+            self.reach = self.reach.max(bottom);
+        }
+    }
+
     /// The widgets of the most recent frame (the frame in progress once it has drawn any).
     pub fn entries(&self) -> &[Entry] {
         if self.current.is_empty() { &self.last } else { &self.current }

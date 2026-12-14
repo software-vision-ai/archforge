@@ -8,6 +8,9 @@
 //! package, a pick moving it there; and its classifiers in their order, each removed from its row and
 //! another added from the model's classifiers. Each change is one undo step through the
 //! `uml.object.*` commands. A slot's row shows its object's panel, as a member's shows its class's.
+//!
+//! A classifier's Properties end with its Instances (AR-970): the objects it classifies itself, a
+//! row each, a click selecting one ([`instances_section`]).
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::objects;
@@ -20,7 +23,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
-use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, run_cx, section_cx};
+use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
 
 /// The Package select's id; its menu's rows add `.{i}`.
 pub const PACKAGE_ID: &str = "workspace.properties.object.package";
@@ -28,6 +31,8 @@ pub const PACKAGE_ID: &str = "workspace.properties.object.package";
 /// [`CLASSIFIER_ROW_ID`]`.{id}`, with `.edit` and `.remove`.
 pub const CLASSIFIER_ADD_ID: &str = "workspace.properties.object.classifiers.add";
 pub const CLASSIFIER_ROW_ID: &str = "workspace.properties.object.classifier";
+/// A classifier's Instances: each object's row is [`INSTANCE_ROW_ID`]`.{id}` (AR-970).
+pub const INSTANCE_ROW_ID: &str = "workspace.properties.class.instance";
 
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
@@ -240,6 +245,66 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             }
         }
     }
+}
+
+/// A classifier's Instances at `y` (AR-970), titled `Instances · n`: the objects it classifies
+/// itself ([`objects::instances_of`]), a row each, the object's icon and header, then, muted, its
+/// package's path below the root when that is not the classifier's own package. A click selects
+/// the object, its package's rows opening in Models. Every row is drawn, however many, and the
+/// body scrolls to them as it does for any long section; with none, a line says so. Gives the y
+/// under it.
+pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, classifier: Obj) -> f32 {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
+    let home = archforge_uml::nesting::home_package(store, classifier);
+    let rows: Vec<(Uuid, String, Option<Vec<String>>)> = objects::instances_of(store, classifier)
+        .into_iter()
+        .filter_map(|o| {
+            let elsewhere = archforge_uml::commands::package_of(store, o).filter(|pk| Some(*pk) != home);
+            Some((store.uuid(o).ok()?, objects::header(store, o), elsewhere.map(|pk| crate::uml_panel::path_below_root(store, pk))))
+        })
+        .collect();
+    let none = fmt(&tr("No object is an instance of {name}."), &[("name", &name(store, classifier))]);
+    let title = fmt(&tr("Instances · {n}"), &[("n", &rows.len().to_string())]);
+    let mut y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
+    let paint = ui.painter().clone();
+    let width = (r.width() - 2.0 * PAD).max(0.0);
+    if rows.is_empty() {
+        let g = ux::galley_rows(&paint, &none, types::CAPTION, p.text_muted, Some(width), 3);
+        let tall = g.size().y;
+        paint.galley(pos2(r.left() + PAD, y + 4.0), g, p.text_muted.into());
+        y += tall + 14.0;
+    }
+    for (id, header, package) in &rows {
+        let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
+        let said = package.as_ref().map_or_else(|| header.clone(), |parts| format!("{header} · {}", parts.join(PATH_SEP)));
+        let resp = control_cx(cx, ui, &format!("{INSTANCE_ROW_ID}.{id}"), "row", row, true).accessible_name(said);
+        if resp.contains_pointer() {
+            paint.rect_filled(row, 6.0, p.page);
+        }
+        let mid = row.center().y;
+        ux::icon_mid(&paint, pos2(row.left() + 17.0, mid), &icons::OBJECT, p.text_secondary);
+        // The header takes all the row the package path does not need, and at least 60 % of it,
+        // so a short package never cuts a header that fits beside it; the path takes what is left.
+        let room = (width - 44.0).max(0.0);
+        let header_room = package.as_ref().map_or(room, |parts| {
+            let path = ux::galley(&paint, &parts.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
+            (room - path - 8.0).max(room * 0.6)
+        });
+        let shown = ux::text_mid(&paint, row.left() + 34.0, mid, header, types::UI, p.text, Some(header_room));
+        if let Some(parts) = package {
+            let rest = row.right() - 10.0 - (shown.right() + 8.0);
+            if rest > 24.0 {
+                ux::text_mid_front(&paint, shown.right() + 8.0, mid, parts, PATH_SEP, types::UI, p.text_muted, rest);
+            }
+        }
+        if resp.clicked() {
+            archforge_shell_api::panels::select_element_cx(cx, *id);
+        }
+        y += ROW;
+    }
+    // The section's title and its line of none hold no control: the body reaches them all the same.
+    cx.registry.reach_past(y);
+    y + 10.0
 }
 
 /// The words this module hands to `tr` by a name rather than a literal, for the catalogue's

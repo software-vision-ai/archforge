@@ -15,8 +15,8 @@ use archforge_er_ui::snapshot::{er_indexes, er_keys, er_place, er_table};
 // UML's screens' modules, as their crate's `snapshot` lists them for the tool.
 use archforge_uml_ui::snapshot::uml_state::{menus, uml_mut};
 use archforge_uml_ui::snapshot::{
-    uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_package_nav, uml_panel, uml_profiles, uml_qualifiers,
-    uml_relate, uml_stereotypes, uml_templates, uml_ui,
+    uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_objects, uml_package_nav, uml_panel, uml_profiles,
+    uml_qualifiers, uml_relate, uml_stereotypes, uml_templates, uml_ui,
 };
 
 /// Declares [`Screen`] and [`SCREENS`] from one list, so every screen has its name and its place
@@ -332,6 +332,13 @@ screens! {
     /// The same with jim selected and its Classifiers `+` open on the model's classifiers it does
     /// not have (AR-969).
     "workspace-object-classifiers" => WorkspaceObjectClassifiers,
+    /// The same with Person selected, its Properties scrolled to their end, Instances · 3: don :
+    /// Person, : Person and jim : Person, Employee (AR-970).
+    "workspace-instances" => WorkspaceInstances,
+    /// The same with 57 more of Person's objects in the package Crowd, Instances · 60, their
+    /// title near the top of Properties and the rows going on below it, each of Crowd's with
+    /// Crowd after its header (AR-970).
+    "workspace-instances-many" => WorkspaceInstancesMany,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -680,6 +687,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if screen == Screen::WorkspaceTemplateInUse {
         testing::cx(harness.state_mut(), uml_samples::remove_sample);
         harness.run();
+    }
+    if matches!(screen, Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany) {
+        instances_in_view(&mut harness)?;
     }
     if versions::SCREENS.contains(&screen) {
         versions::reach(&mut harness, screen)?;
@@ -1446,7 +1456,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_generalization_sets(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceObjects | Screen::WorkspaceObjectClassifiers) {
+    if matches!(screen, Screen::WorkspaceObjects | Screen::WorkspaceObjectClassifiers | Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_uml_objects(&mut shell, screen)?;
@@ -2298,7 +2308,9 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
 /// Integer) and Employee, and the objects don : Person, : Person, jim : Person, Employee and `:`;
 /// don's slots name = "Don" and age = 42 set in the store, as no command sets a slot yet, and the
 /// project opened again from that model. Snapshots and don are open in Models; don is selected, or
-/// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969).
+/// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969), or Person for
+/// `WorkspaceInstances`, and for `WorkspaceInstancesMany` too, with the package Crowd holding p00
+/// : Person to p56 : Person (AR-970).
 fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_mof::Value;
     use archforge_uml::values::Value as Said;
@@ -2319,6 +2331,12 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     for (named, classifiers) in [("don", vec![&person]), ("", vec![&person]), ("jim", vec![&person, &employee]), ("", vec![])] {
         let made = run(session, "uml.object.add", json!({ "package": snapshots, "name": named, "classifiers": classifiers }))?;
         objects.push(made);
+    }
+    if screen == Screen::WorkspaceInstancesMany {
+        let crowd = run(session, "uml.package.add", json!({ "name": "Crowd" }))?;
+        for i in 0..57 {
+            run(session, "uml.object.add", json!({ "package": crowd, "name": format!("p{i:02}"), "classifiers": [&person] }))?;
+        }
     }
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
@@ -2360,7 +2378,11 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     if let Some(root) = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok())) {
         shell.explorer.expanded.insert(root);
     }
-    let selected = if screen == Screen::WorkspaceObjectClassifiers { objects.get(2).ok_or("jim")?.clone() } else { don.to_string() };
+    let selected = match screen {
+        Screen::WorkspaceObjectClassifiers => objects.get(2).ok_or("jim")?.clone(),
+        Screen::WorkspaceInstances | Screen::WorkspaceInstancesMany => person,
+        _ => don.to_string(),
+    };
     testing::run(shell, "view.select", json!({ "ids": [selected] }))?;
     if screen == Screen::WorkspaceObjectClassifiers {
         shell.panels.menu = Some(menus::OBJECT_CLASSIFIER);
@@ -2368,6 +2390,24 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// Properties scrolled so the selected classifier's Instances begin near the body's top, their
+/// title and first rows in view, or as far as the body goes (AR-970).
+fn instances_in_view(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    let first = {
+        let session = h.state().session.as_ref().ok_or("the screen needs a session")?;
+        let st = session.doc();
+        let classifier = session.view().selection.first().copied().ok_or("nothing is selected")?;
+        let o = archforge_uml::objects::instances_of(st, classifier).into_iter().next().ok_or("the classifier has no instance")?;
+        format!("{}.{}", uml_objects::INSTANCE_ROW_ID, st.uuid(o).map_err(|e| e.to_string())?)
+    };
+    let body = h.state().panels.body.ok_or("Properties drew no body")?;
+    let row = testing::registry(h.state()).laid_out(archforge_ui_egui::widgets::egui_id(&first)).ok_or("the first instance was not laid out")?;
+    // The section's title sits 44 points above its first row.
+    h.state_mut().panels.scroll += row.top() - body.top() - 56.0;
+    h.run();
     Ok(())
 }
 

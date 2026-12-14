@@ -1426,11 +1426,12 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     if association_class {
         use crate::uml_panel::{MemberKind, members_section};
         let y = members_section(cx, ui, p, r, y, o, id, MemberKind::Attribute);
-        let y = members_section(cx, ui, p, r, y + 4.0, o, id, MemberKind::Operation);
-        // Its constraints, as the class it is (AR-133).
+        let mut y = members_section(cx, ui, p, r, y + 4.0, o, id, MemberKind::Operation);
+        // Its constraints, then its instances, as the class it is (AR-133, AR-970).
         if cx.session.as_ref().is_some_and(|s| archforge_uml::constraints::is_context(s.doc(), o)) {
-            crate::uml_constraints::section_of(cx, ui, p, r, y + 4.0, o, id);
+            y = crate::uml_constraints::section_of(cx, ui, p, r, y + 4.0, o, id);
         }
+        crate::uml_objects::instances_section(cx, ui, p, r, y + 4.0, o);
     }
 }
 
