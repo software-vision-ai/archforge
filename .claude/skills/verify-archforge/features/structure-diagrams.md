@@ -185,6 +185,12 @@ folder so the steps are part of the proof.
 - An object's row reads its header, but its name field holds its own name: type the name alone. A
   slot's row is not deleted on its own; Models says it goes with its object.
 - A link's row reads its ends and has no name: F2 and a second click open no field on it.
+- Driving the window in the background (computer-use `app_*` tools), F2 and Delete reach no
+  window: check rename with a second click on a selected row, and the delete dialog only with
+  full-screen control (or its uml-ui test). A click on a row already selected opens its name: press
+  Escape before the next step.
+- `workspace.explorers.models` toggles the explorer: clicking it while Models is open closes it.
+  After a reopen the tree is folded; open the model's and the package's rows by their arrows.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
   null. A diagram made without a type is a class diagram in no tag; one given a type, class
   included, is in the `archforge.diagram-type.<type>` tag of the Model, which stays once made,
