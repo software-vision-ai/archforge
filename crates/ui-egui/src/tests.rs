@@ -13292,7 +13292,12 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     assert_eq!(rows(&h), [(0, "sales".to_string()), (1, "Party".to_string()), (1, "Customer".to_string())]);
     assert!(ids(&h).iter().any(|i| *i == format!("workspace.explorer.row.{party_id}")), "the class has a row");
     // The search finds a class as its notation lists it.
-    let index = crate::project_search::index(h.state().kinds, h.state().notation_uis, h.state().session.as_ref().unwrap().doc());
+    let index = crate::project_search::index(
+        h.state().kinds,
+        h.state().notation_uis,
+        h.state().session.as_ref().unwrap().doc(),
+        &mut crate::project_search::Folds::default(),
+    );
     let (_, found) = crate::project_search::hits(&index, "part");
     assert!(found.iter().any(|e| e.label == "Party" && e.detail == "Class · sales"), "{:?}", found.iter().map(|e| &e.label).collect::<Vec<_>>());
     // Properties: the class's own words and its notation's section.
