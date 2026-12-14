@@ -601,6 +601,155 @@ fn a_links_row_says_its_ends_selects_it_and_never_opens_a_name() {
     assert_eq!(said(&h, "don —/buyer— jim"), 1, "undone, its row is back");
 }
 
+/// The package Snapshots added to the sample model, with the class Person and its objects `:
+/// Person`, then `Person`, which has the class's name and no classifier, then `don : Person`, added
+/// last. Gives Snapshots's, Person's and don's ids.
+fn person_snapshots(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3] {
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let snapshots = run("uml.package.add", serde_json::json!({ "name": "Snapshots" }));
+    let person = run("uml.class.add", serde_json::json!({ "package": snapshots, "name": "Person" }));
+    run("uml.object.add", serde_json::json!({ "package": snapshots, "name": "", "classifiers": [person] }));
+    run("uml.object.add", serde_json::json!({ "package": snapshots, "name": "Person", "classifiers": [] }));
+    let don = run("uml.object.add", serde_json::json!({ "package": snapshots, "name": "don", "classifiers": [person] }));
+    h.run();
+    [snapshots, person, don].map(|id| archforge_mof::Uuid::parse(&id).unwrap())
+}
+
+/// The elements the search finds for `query` in the open project, each its label and its detail, in
+/// the list's order.
+fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(String, String)> {
+    let index = archforge_ui_egui::testing::search_index(
+        archforge_ui_egui::testing::kinds(h.state()),
+        archforge_ui_egui::testing::notation_uis(h.state()),
+        h.state().session.as_ref().unwrap().doc(),
+    );
+    archforge_ui_egui::testing::search_hits(&index, query).1.into_iter().map(|e| (e.label.clone(), e.detail.clone())).collect()
+}
+
+/// Whether the last frame drew the control `id`.
+fn drawn(h: &Harness<'static, Shell>, id: &str) -> bool {
+    h.state().widgets().iter().any(|w| w.id == id)
+}
+
+/// The search finds an object by its header, `don : Person`, its kind then its package after it,
+/// `Object · Snapshots`. A search for a class's name lists the class first and its objects after
+/// it, an object with the class's name too. Enter on `don` selects it and shows its row in Models,
+/// its package opened; its add undone, the search finds nothing for `don` (AR-936).
+#[test]
+fn the_search_finds_an_object_by_its_header_and_goes_to_its_row_in_models() {
+    let (mut h, _) = related_sample();
+    let [snapshots, _, don] = person_snapshots(&mut h);
+    let found = |label: &str, detail: &str| (label.to_string(), detail.to_string());
+    assert_eq!(
+        search_found(&h, "Person"),
+        [
+            found("Person", "Class · Snapshots"),
+            found("Person", "Object · Snapshots"),
+            found(": Person", "Object · Snapshots"),
+            found("don : Person", "Object · Snapshots"),
+        ],
+        "the class first, then its objects"
+    );
+    // Nothing selected and Snapshots folded, don has no row in sight.
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+    h.state_mut().explorer.expanded.remove(&snapshots);
+    h.run();
+    let row = format!("workspace.explorer.row.{don}");
+    assert!(!drawn(&h, &row), "Snapshots is folded");
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), "don");
+    h.run();
+    assert!(painted(&h).iter().any(|t| t == "don : Person") && painted(&h).iter().any(|t| t == "Object · Snapshots"), "the list says it");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(!h.state().home_search.open, "Enter went to it");
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(selection(&h), vec![st.by_uuid(don).unwrap()], "selected");
+    assert!(drawn(&h, &row), "its row shows in Models, its package opened");
+    // Its add undone, the search finds nothing for don.
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), "don");
+    h.run();
+    assert!(painted(&h).iter().any(|t| t == "No matches"), "undone, nothing is found: {:?}", painted(&h));
+}
+
+/// AR-933, a probe in release: how long the search takes to make its index of a model of 500
+/// objects of Person and 1,000 links of the association parenthood between them, `p000 : Person`
+/// and `p000 —father/son— p001`, against one of 1,500 classes. The index folds every character it
+/// lists, so the classes' names are as long as the objects' and links' labels on average, 19
+/// characters, `CustomerAccount0000`, and the objects and links take at most 1.2 times those
+/// classes. Classes named in 5 characters, `C0000`, are timed too, for the record. Each model is
+/// indexed 9 times, alternating, and given as its median and range. Run with `cargo test --release
+/// -p archforge --test uml_window -- --ignored --nocapture the_search_indexes_500_objects`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn the_search_indexes_500_objects_and_1000_links_within_a_fifth_more_than_1500_classes() {
+    let shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
+    let (kinds, uis) = (archforge_ui_egui::testing::kinds(&shell), archforge_ui_egui::testing::notation_uis(&shell));
+    let session = || {
+        let ids = test_ids();
+        archforge_notations::NOTATIONS.new_project_session("Scale", Box::new(move || ids())).unwrap()
+    };
+    let run = |s: &mut archforge_notations::Session, cmd: &str, p: serde_json::Value| {
+        s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e:?}")).value["id"].as_str().unwrap_or_default().to_string()
+    };
+    let mut instances = session();
+    let world = run(&mut instances, "uml.package.add", serde_json::json!({ "name": "World" }));
+    let person = run(&mut instances, "uml.class.add", serde_json::json!({ "package": world, "name": "Person" }));
+    let parenthood = run(&mut instances, "uml.association.add", serde_json::json!({ "from": person, "to": person, "name": "parenthood" }));
+    for (end, role) in [(0, "father"), (1, "son")] {
+        run(&mut instances, "uml.association.set-end", serde_json::json!({ "association": parenthood, "end": end, "role": role }));
+    }
+    let objects: Vec<String> = (0..500)
+        .map(|i| run(&mut instances, "uml.object.add", serde_json::json!({ "package": world, "name": format!("p{i:03}"), "classifiers": [person] })))
+        .collect();
+    for i in 0..1000 {
+        let ends = [&objects[i % 500], &objects[(i / 500 + i + 1) % 500]];
+        run(&mut instances, "uml.link.add", serde_json::json!({ "association": parenthood, "ends": ends, "package": world }));
+    }
+    // 1,500 classes, each named by `name`, in a package World as the objects and links are.
+    let classes = |name: fn(usize) -> String| {
+        let mut s = session();
+        let world = run(&mut s, "uml.package.add", serde_json::json!({ "name": "World" }));
+        for i in 0..1500 {
+            run(&mut s, "uml.class.add", serde_json::json!({ "package": world, "name": name(i) }));
+        }
+        s
+    };
+    let (long, short) = (classes(|i| format!("CustomerAccount{i:04}")), classes(|i| format!("C{i:04}")));
+    // Each model with what its index must list, so the time is of the work done.
+    let models = [
+        ("500 objects and 1,000 links", &instances, &[("Object ·", 500)][..]),
+        ("1,500 classes CustomerAccount0000", &long, &[("Class ·", 1500)][..]),
+        ("1,500 classes C0000", &short, &[("Class ·", 1500)][..]),
+    ];
+    let mut times: [Vec<f64>; 3] = Default::default();
+    for _ in 0..9 {
+        for ((_, s, listed), times) in models.iter().zip(&mut times) {
+            let started = std::time::Instant::now();
+            let index = archforge_ui_egui::testing::search_index(kinds, uis, s.doc());
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+            for &(kind, n) in listed.iter() {
+                assert_eq!(index.iter().filter(|e| e.detail.starts_with(kind)).count(), n, "the index lists {n} {kind}");
+            }
+        }
+    }
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("SEARCH INDEX ({build}), 9 runs each, alternating:");
+    let mut medians = [0.0; 3];
+    for ((what, s, _), (times, median)) in models.iter().zip(times.iter_mut().zip(&mut medians)) {
+        times.sort_by(f64::total_cmp);
+        *median = times[times.len() / 2];
+        let index = archforge_ui_egui::testing::search_index(kinds, uis, s.doc());
+        let chars = index.iter().map(|e| e.label.chars().count()).sum::<usize>() as f64 / index.len() as f64;
+        let (low, high) = (times[0], times[times.len() - 1]);
+        println!("{what}: {} listed, {chars:.1} characters a label: median {median:.3} ms, range {low:.3} to {high:.3} ms", index.len());
+    }
+    let [i, c, short] = medians;
+    println!("ratio {:.2} to the classes named as long, {:.2} to the classes named in 5 characters", i / c, i / short);
+    assert!(i <= 1.2 * c, "500 objects and 1,000 links take {i:.3} ms, more than 1.2 times 1,500 classes' {c:.3} ms");
+}
+
 /// The package Types is not removed from Models while it keeps the built-in types, which Models
 /// does not show: Delete says why under the tree, in the user's words, and nothing changes. Its
 /// rows agree with what it is said to hold: emptied of what the user put there, it holds nothing
