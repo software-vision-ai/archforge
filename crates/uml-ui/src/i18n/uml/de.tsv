@@ -31,6 +31,7 @@ str		There is no association or association class yet.	Es gibt noch keine Assozi
 str		There is no n-ary association yet.	Es gibt noch keine n-äre Assoziation.
 str		There is no generalization yet.	Es gibt noch keine Generalisierung.
 str		There is no generalization set yet.	Es gibt noch keine Generalisierungsmenge.
+str		There is no object yet.	Es gibt noch kein Objekt.
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	Es gibt noch keine Klasse, Schnittstelle, Aufzählung, Assoziationsklasse, keinen Datentyp, keinen primitiven Typ und kein Paket.
 str		There is no constraint yet.	Es gibt noch keine Einschränkung.
 str		There is no class, interface or data type yet.	Es gibt noch keine Klasse, keine Schnittstelle und keinen Datentyp.
@@ -112,6 +113,7 @@ str	refusal	a stereotype	ein Stereotyp
 str	refusal	an attribute	ein Attribut
 str	refusal	an operation	eine Operation
 str	refusal	a literal	ein Literal
+str	refusal	an object	ein Objekt
 str	refusal	a qualifier	ein Qualifizierer
 str	refusal	a template parameter	ein Template-Parameter
 str	refusal	a generalization set	eine Generalisierungsmenge
@@ -273,6 +275,9 @@ str		This stereotype is in no profile.	Dieser Stereotyp liegt in keinem Profil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} ist das Erweiterungsende eines Stereotyps. Stattdessen die Metaklasse aus dem entfernen, was der Stereotyp erweitert.
 plural		{name} has values on {n} element. Remove those first.	{name} hat Werte an {n} Element. Diese zuerst entfernen.|{name} hat Werte an {n} Elementen. Diese zuerst entfernen.
 str		{name} is not an object. No package holds it.	{name} ist kein Objekt. Kein Paket enthält es.
+str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} ist ein Stereotyp. Er wird auf ein Element angewendet und klassifiziert kein Objekt.
+str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} ist eine Assoziation. Ein Objekt davon wäre ein Link, den Archforge noch nicht anlegt.
+str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} ist {what} und klassifiziert kein Objekt. Das tun nur Klassen, Schnittstellen und Datentypen jeder Art.
 plural		{n} object sets {name}.	{name} ist in {n} Objekt gesetzt.|{name} ist in {n} Objekten gesetzt.
 plural		{n} literal sets {name}.	{name} ist in {n} Literal gesetzt.|{name} ist in {n} Literalen gesetzt.
 plural		The object {objects} sets {name}.	{name} ist im Objekt {objects} gesetzt.|{name} ist in den Objekten {objects} gesetzt.

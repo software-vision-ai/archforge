@@ -469,6 +469,7 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(profiles::specs());
     specs.extend(bindings::specs());
     specs.extend(applications::specs());
+    specs.extend(objects::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
     specs.extend(archforge_core::skills::specs::<ProjectView>());
     archforge_engine::Registry::with_commit_check(specs, revalidation::commit_check)

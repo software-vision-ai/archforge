@@ -30,6 +30,7 @@ str		There is no association or association class yet.	There is no association o
 str		There is no n-ary association yet.	There is no n-ary association yet.
 str		There is no generalization yet.	There is no generalization yet.
 str		There is no generalization set yet.	There is no generalization set yet.
+str		There is no object yet.	There is no object yet.
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	There is no class, interface, enumeration, data type, primitive type, association class or package yet.
 str		There is no constraint yet.	There is no constraint yet.
 str		There is no class, interface or data type yet.	There is no class, interface or data type yet.
@@ -111,6 +112,7 @@ str	refusal	a stereotype	a stereotype
 str	refusal	an attribute	an attribute
 str	refusal	an operation	an operation
 str	refusal	a literal	a literal
+str	refusal	an object	an object
 str	refusal	a qualifier	a qualifier
 str	refusal	a template parameter	a template parameter
 str	refusal	a generalization set	a generalization set
@@ -272,6 +274,9 @@ str		This stereotype is in no profile.	This stereotype is in no profile.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.
 plural		{name} has values on {n} element. Remove those first.	{name} has values on {n} element. Remove those first.|{name} has values on {n} elements. Remove those first.
 str		{name} is not an object. No package holds it.	{name} is not an object. No package holds it.
+str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} is a stereotype. It is applied to an element and classifies no object.
+str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} is an association. An object of it would be a link, which Archforge does not make yet.
+str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.
 plural		{n} object sets {name}.	{n} object sets {name}.|{n} objects set {name}.
 plural		{n} literal sets {name}.	{n} literal sets {name}.|{n} literals set {name}.
 plural		The object {objects} sets {name}.	The object {objects} sets {name}.|The objects {objects} set {name}.

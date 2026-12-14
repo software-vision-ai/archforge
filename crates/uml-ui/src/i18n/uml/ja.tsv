@@ -31,6 +31,7 @@ str		There is no association or association class yet.	関連や関連クラス�
 str		There is no n-ary association yet.	多項関連はまだありません。
 str		There is no generalization yet.	汎化はまだありません。
 str		There is no generalization set yet.	汎化セットはまだありません。
+str		There is no object yet.	オブジェクトはまだありません。
 str		There is no class, interface, enumeration, data type, primitive type, association class or package yet.	クラス、インターフェース、列挙、データ型、プリミティブ型、関連クラス、パッケージはまだありません。
 str		There is no constraint yet.	制約はまだありません。
 str		There is no class, interface or data type yet.	クラス、インターフェース、データ型はまだありません。
@@ -112,6 +113,7 @@ str	refusal	a stereotype	ステレオタイプ
 str	refusal	an attribute	属性
 str	refusal	an operation	操作
 str	refusal	a literal	リテラル
+str	refusal	an object	オブジェクト
 str	refusal	a qualifier	限定子
 str	refusal	a template parameter	テンプレートパラメーター
 str	refusal	a generalization set	汎化セット
@@ -273,6 +275,9 @@ str		This stereotype is in no profile.	このステレオタイプはどのプ�
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} はステレオタイプの拡張端です。代わりに、ステレオタイプが拡張するものからそのメタクラスを外してください。
 plural		{name} has values on {n} element. Remove those first.	{name} には {n} 個の要素で値が設定されています。先にそれらを外してください。
 str		{name} is not an object. No package holds it.	{name} はオブジェクトではありません。どのパッケージにも属していません。
+str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} はステレオタイプです。要素に適用するもので、オブジェクトを分類しません。
+str		{name} is an association. An object of it would be a link, which Archforge does not make yet.	{name} は関連です。そのオブジェクトはリンクになりますが、Archforge はまだリンクを作成しません。
+str		{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.	{name} は{what}で、オブジェクトを分類しません。分類するのは、クラス、インターフェース、あらゆる種類のデータ型だけです。
 plural		{n} object sets {name}.	{name} は {n} 個のオブジェクトで設定されています。
 plural		{n} literal sets {name}.	{name} は {n} 個のリテラルで設定されています。
 plural		The object {objects} sets {name}.	{name} はオブジェクト {objects} で設定されています。

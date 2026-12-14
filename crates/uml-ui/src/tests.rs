@@ -1197,6 +1197,39 @@ fn an_instance_no_package_holds_is_said_as_no_object_in_the_chosen_language() {
     set_language("en");
 }
 
+/// An element given as an object's classifier that classifies no object is said from its reason in
+/// the chosen language: a stereotype as applied instead, an association as making a link, and any
+/// other by its kind (AR-962); an object named as taken is said as an object.
+#[test]
+fn what_classifies_no_object_is_said_in_the_chosen_language() {
+    use archforge_engine::Reason;
+    let _tc = context();
+    let said = |name: &str, kind| archforge_shell_api::panels::said(UIS, &Reason::ClassifiesNoObject { name: name.into(), kind });
+    assert_eq!(said("Entity", "stereotype").as_deref(), Some("Entity is a stereotype. It is applied to an element and classifies no object."));
+    assert_eq!(
+        said("places", "association").as_deref(),
+        Some("places is an association. An object of it would be a link, which Archforge does not make yet.")
+    );
+    assert_eq!(
+        said("Sales", "package").as_deref(),
+        Some("Sales is a package, which classifies no object. Only classes, interfaces and data types of any kind do.")
+    );
+    let taken = || archforge_shell_api::panels::said(UIS, &Reason::NameTaken { kind: "object", name: "don".into() });
+    let taken_en = taken().unwrap_or_default();
+    assert!(taken_en.contains("an object") && taken_en.contains("don"), "{taken_en}");
+    set_language("de");
+    assert_eq!(
+        said("Entity", "stereotype").as_deref(),
+        Some("Entity ist ein Stereotyp. Er wird auf ein Element angewendet und klassifiziert kein Objekt.")
+    );
+    assert_eq!(
+        said("Sales", "package").as_deref(),
+        Some("Sales ist ein Paket und klassifiziert kein Objekt. Das tun nur Klassen, Schnittstellen und Datentypen jeder Art.")
+    );
+    assert!(taken().is_some_and(|t| t.contains("ein Objekt")), "{:?}", taken());
+    set_language("en");
+}
+
 /// Bounds the values objects set do not fit, refused for a property, are said from their own
 /// reason in the chosen language, never as values to clear, as too few take another value: the
 /// objects named, one or two, or counted, then where to change them (AR-948).

@@ -6,9 +6,9 @@
 //!
 //! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
 //! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
-//! attribute) and an InstanceValue in a slot naming another object. No command makes objects yet,
-//! so they are put into the store directly, after the rest of the model is made by the commands.
-//! What an object depends on, its class, its slots' features and the literals they name, is kept
+//! attribute) and an InstanceValue in a slot naming another object. No command sets an object's
+//! slots yet, so the objects are put into the store directly, after the rest of the model is made
+//! by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
 //! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
 //! attribute an object sets or a literal its values name, and giving such an attribute another
 //! type or bounds its values break, each refused naming the objects, an object's empty slot going
@@ -418,16 +418,23 @@ fn removing_a_class_takes_an_objects_empty_slot_of_its_attribute_along() {
     assert_eq!(picture(s.doc()), before, "undo brings back Person and the empty slot");
 }
 
-/// Removing an attribute together with the objects that set it is refused as an object is not
-/// removed yet; with the package that holds them at the project's top level, the attribute, or its
-/// class, goes with that package, objects and all, in either order, leaving a model that opens.
-/// Never an untyped store error.
+/// Removing an attribute together with the objects that set it takes them along, their slots
+/// first, in either order (AR-962); with the package that holds them at the project's top level,
+/// the attribute, or its class, goes with that package, objects and all, in either order. Each
+/// leaves a model that opens, never an untyped store error.
 #[test]
-fn removing_an_attribute_with_the_objects_that_set_it_is_refused_alike() {
+fn removing_an_attribute_with_the_objects_that_set_it_takes_them_along() {
     let (s, w) = world_without_ghost();
     let mut with_objects = session_over(reopened(&s, 1 << 46));
-    let refused = refusal(&mut with_objects, "element.remove", json!({ "ids": [w.age, w.alice, w.bob, w.carol] }));
-    assert_eq!(refused.reason, Some(Reason::ElementNotRemovable { name: "alice".into() }), "{}", refused.message);
+    let going = [&w.age, &w.alice, &w.bob, &w.carol].map(|id| obj(with_objects.doc(), id));
+    for ids in [[&w.age, &w.alice, &w.bob, &w.carol], [&w.carol, &w.bob, &w.alice, &w.age]] {
+        run(&mut with_objects, "element.remove", json!({ "ids": ids }));
+        let st = with_objects.doc();
+        assert!(going.iter().all(|o| !st.is_alive(*o)), "{ids:?}");
+        assert!(slots(st).iter().all(|(_, f, _, _)| *f != Some(going[0])), "no slot of age is left: {ids:?}");
+        assert_eq!(st.first_problem(), None, "{ids:?}");
+        with_objects.undo().unwrap();
+    }
     let mut st = reopened(&s, 1 << 47);
     let commerce = obj(&st, &w.commerce);
     let (parent, prop) = st.container(commerce).unwrap().unwrap();
@@ -672,9 +679,9 @@ fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
     assert!(matches!(refused.reason, Some(Reason::ObjectsClassified { count: 1, .. })), "{}", refused.message);
 }
 
-/// Removing a class is refused naming the objects it classifies, in store order, and naming them in
-/// the same removal is refused as no command removes an object yet; once none is left, an object of
-/// a specializing class that sets its attribute refuses it, as the attribute would go with it.
+/// Removing a class is refused naming the objects it classifies, in store order; named in the same
+/// removal, they go along with it (AR-962), and an object of a specializing class that sets its
+/// attribute refuses it, as the attribute would go with it.
 #[test]
 fn removing_a_class_names_the_objects_that_depend_on_it() {
     let (s, w) = world_without_ghost();
@@ -684,12 +691,6 @@ fn removing_a_class_names_the_objects_that_depend_on_it() {
     let named = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2 };
     assert_eq!(refused.reason, Some(named));
     let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person, w.alice, w.bob] }));
-    assert_eq!(refused.reason, Some(Reason::ElementNotRemovable { name: "alice".into() }), "{}", refused.message);
-    let mut st = reopened(&s, 1 << 47);
-    st.destroy(obj(&st, &w.alice)).unwrap();
-    st.destroy(obj(&st, &w.bob)).unwrap();
-    let mut carol = session_over(st);
-    let refused = refusal(&mut carol, "element.remove", json!({ "ids": [w.person] }));
     assert_eq!(refused.message, "age is set on the object carol; change it in the file first");
     assert_eq!(
         refused.reason,
