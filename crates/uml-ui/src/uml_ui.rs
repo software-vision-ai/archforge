@@ -1225,9 +1225,9 @@ impl NotationUi for UmlUi {
         class(store, dragged) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::is_within(store, to, dragged)
     }
 
-    /// A package, a classifier or an object as the search lists it: its icon, its name, an object's
-    /// header as its row says it (AR-936), and its kind with its package. A stereotype application
-    /// is never listed.
+    /// A package, a classifier, an object or a link as the search lists it: its icon, its name, an
+    /// object's header and a link's ends as their rows say them (AR-936, AR-934), and its kind with
+    /// its package. A stereotype application is never listed.
     fn entry(&self, store: &Store, o: Obj) -> Option<Entry> {
         match class(store, o)? {
             c if c == archforge_uml::PACKAGE => {
@@ -1272,18 +1272,27 @@ impl NotationUi for UmlUi {
                 let detail = if at.is_empty() { tr("Object") } else { format!("{} · {at}", tr("Object")) };
                 Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
+            // After the objects, so an object's name finds the object before its links.
+            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_link(store, o) => {
+                let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
+                let detail = if at.is_empty() { tr_ctx("uml", "Link") } else { format!("{} · {at}", tr_ctx("uml", "Link")) };
+                Some(Entry { icon: &icons::LINK, order: 5, label: archforge_uml::links::row_text(store, o), detail })
+            }
             _ => None,
         }
     }
 
-    /// A member's class, a literal's enumeration or a slot's object, which the canvas brings into
-    /// view for it.
+    /// A member's class, a literal's enumeration, a slot's object or the object a link's first end
+    /// names (AR-934), which the canvas brings into view for it.
     fn shown(&self, store: &Store, o: Obj) -> Option<Obj> {
         if archforge_uml::generalization_sets::is_set(store, o) {
             return archforge_uml::generalization_sets::general_of(store, o);
         }
         if let Some(object) = archforge_uml::objects::object_of(store, o) {
             return Some(object);
+        }
+        if archforge_uml::links::is_link(store, o) {
+            return archforge_uml::links::link_ends(store, o).first().and_then(|(_, object)| *object);
         }
         Some(owner_of(store, o).unwrap_or(o))
     }

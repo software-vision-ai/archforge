@@ -5611,6 +5611,32 @@ fn undoing_a_link_add_takes_its_row_away_and_redo_brings_it_back() {
     assert_eq!(links(&tc), all);
 }
 
+/// The search lists each link by its ends, as its row says it, `don —father/son— jim` and
+/// `walk(don, jim, rex)`, with the link's icon, its kind then its package, `Link · Snapshots`; the
+/// stereotype application never. Chosen, a link brings into view the object its first end names,
+/// on a diagram that shows that object (AR-934).
+#[test]
+fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
+    let (tc, ids) = links_model();
+    let st = tc.session.as_ref().unwrap().doc();
+    let of = |key: &str| st.by_uuid(ids[key]).unwrap();
+    for (key, text, package, first) in [
+        ("don-jim", "don —father/son— jim", "Snapshots", "don"),
+        ("don-don", "don —father/son— don", "Snapshots", "don"),
+        ("walk", "walk(don, jim, rex)", "Snapshots", "don"),
+        ("p00-p01", "p00 —father/son— p01", "Crowd", "p00"),
+    ] {
+        let e = UmlUi.entry(st, of(key)).unwrap_or_else(|| panic!("the search lists {text}"));
+        assert_eq!((e.label.as_str(), e.detail.as_str()), (text, format!("Link · {package}").as_str()));
+        assert!(*e.icon == crate::ux::icons::LINK, "{text} has the link's icon");
+        assert_eq!(UmlUi.shown(st, of(key)), Some(of(first)), "{text} shows {first}");
+    }
+    let instances: Vec<archforge_mof::Obj> = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).collect();
+    assert_eq!(instances.len(), 6 + 2 + 4 + 1, "the model holds the application besides the objects and links");
+    let listed = instances.iter().filter(|o| UmlUi.entry(st, **o).is_some()).count();
+    assert_eq!(listed, 6 + 2 + 4, "every object and link is listed, the application never");
+}
+
 // A classifier's instances in its Properties (AR-970).
 
 /// The Instances section of the selected classifier alone, drawn as its Properties draw it, at the
