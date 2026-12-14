@@ -74,7 +74,9 @@ pub(crate) fn index(
     store: &Store,
     folds: &mut Folds,
 ) -> Vec<Entry> {
-    let mut last = std::mem::take(&mut folds.kept);
+    // Sized as the last index, so moving its texts over never grows the map.
+    let room = folds.kept.len();
+    let mut last = std::mem::replace(&mut folds.kept, HashMap::with_capacity(room));
     let mut fold = |text: &str| -> Arc<Folded> {
         if let Some(f) = folds.kept.get(text) {
             return f.clone();
