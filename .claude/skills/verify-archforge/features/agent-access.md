@@ -63,7 +63,9 @@ Preconditions: a run with a project open.
   him. Given a package's id it is refused, saying the package classifies no object. Finally
   `element.remove {"ids": [<don>]}`
   takes it with its slots, and undo brings it back. The same calls as tools through `$V mcp`
-  (`uml_object_add` and the rest) answer alike. Not yet driven.
+  (`uml_object_add` and the rest) answer alike. Driven 2026-12-14 on main ed150900, with Family in
+  place of Sales and Person, Employee and Dog in place of Person and Order; `uml.object.set` is the
+  undo step `Set object`.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and
@@ -77,7 +79,8 @@ Preconditions: a run with a project open.
   himself. `element.remove {"ids": [<parenthood>]}` is refused, saying parenthood classifies 1
   link; `element.remove {"ids": [<don>]}` takes the link with him, and undo brings both back. In
   the window, deleting don lists "1 link goes with it." The same calls as tools through `$V mcp`
-  (`uml_link_add` and the rest) answer alike. Not yet driven.
+  (`uml_link_add` and the rest) answer alike. Driven 2026-12-14 on main ed150900, with a 3-ary link
+  `walk` beside it; the delete dialog was not, as Delete reaches no background window (Gotchas).
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools
@@ -91,3 +94,5 @@ Preconditions: a run with a project open.
   to verify a run.
 - The bridge needs the run's HOME to find the control token; `$V mcp` sets it.
 - One JSON-RPC message per line; stdin closing ends the server.
+- A `tools/call` answers the command's whole reply as text: `content[0].text` parses to
+  `{"result": ..., "undo": ...}`, so read `.result.links`, not `.links`.
