@@ -419,6 +419,24 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
     Some(ReadOnly { kind: store.universe().class_name(class), text: said(store, v, MAX_DEPTH, usize::MAX) })
 }
 
+/// A value as it may be given again: null, the text that gives it, or one no text gives back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    Null,
+    /// As it is typed ([`text`]).
+    Text(String),
+    ReadOnly(ReadOnly),
+}
+
+/// How the value specification `v` may be given again.
+pub fn held(store: &Store, v: Obj) -> Held {
+    match read_only(store, v) {
+        Some(whole) => Held::ReadOnly(whole),
+        None if stored(store, v) == Some(Value::Null) => Held::Null,
+        None => Held::Text(text(store, v)),
+    }
+}
+
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.
 fn one_body(store: &Store, v: Obj) -> bool {
     let count = |prop| store.list_len(v, prop).unwrap_or_default();

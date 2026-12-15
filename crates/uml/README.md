@@ -330,7 +330,7 @@ subsets_candidates, redefines_candidates, redefines_leaf, subsets_problem, redef
 property's default value read by its type, derived, read only, ordered, unique, and the properties
 it subsets and redefines, set by `uml.attribute.add`/`set` and `uml.association.set-end`, checked
 against UML's rules before anything changes, every default and target refused typed for an interface to say (AR-466, AR-475); the card's and the line's notation, `figures::end_role`
-and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
+and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, reread, read_only, ReadOnly, held, Held, MAX_TEXT}`
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
 back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
@@ -342,7 +342,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, read_values, set_slot}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, listed, Listed, read_values, set_slot}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -360,7 +360,8 @@ its classifiers no longer have among them, refused with `HasNone` when there is 
 object may have a value for, in order, with its id, name, owner, type, multiplicity, whether it is inherited, how many slots
 the object has for it and its values, null without a slot and `{kind, text}` for a read-only one, then each feature a
 slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram shows each
-one's type, `type_shown`; `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
+one's type, `type_shown`; `listed` gives an interface the same rows, whose values `values::held` tells as they may be
+given again: null, a text, or read only (AR-954); `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),
