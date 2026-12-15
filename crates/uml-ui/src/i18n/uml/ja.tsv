@@ -913,6 +913,24 @@ str		A slot goes with its object, or when its attribute is cleared.	スロット
 str		Classifiers · {n}	分類子 · {n}
 str		Add classifier	分類子を追加
 str		Remove classifier	分類子を外す
+str		Slots · {n}	スロット · {n}
+str		No classifier gives the object an attribute yet.	このオブジェクトに属性を与える分類子はまだありません。
+str		not shown	表示なし
+str		explicitly null	明示的に null
+str		read only, {value}	読み取り専用、{value}
+str		{name} is explicitly null	{name} は明示的に null
+str		{name}, value {n}	{name}、値 {n}
+str		Add value	値を追加
+str		Add a value of {name}	{name} の値を追加
+str		Remove value {n} of {name}	{name} の値 {n} を外す
+str		Clear the slot of {name}	{name} のスロットを消去
+str		Replace…	置き換え…
+str		Replace the value of {name}	{name} の値を置き換え
+str		Show type on this diagram	この図に型を表示
+str		Show the type of {name} on this diagram	この図に {name} の型を表示
+str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引用符は文字列の一部です。二重引用符は \" と表記されます。バックスラッシュなしで入力しても同じに読まれます。
+str		No classifier gives the object this attribute any more. Its slot can only be cleared.	このオブジェクトにこの属性を与える分類子はもうありません。スロットは消去しかできません。
+str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	このオブジェクトには、この属性のスロットが 1 つではなく {n} 個あります。値を与えるには、まず消去してください。
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。
 str		Instances · {n}	インスタンス · {n}
 str		No object is an instance of {name}.	{name} のインスタンスであるオブジェクトはありません。

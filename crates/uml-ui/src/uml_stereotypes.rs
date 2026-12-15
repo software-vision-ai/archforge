@@ -644,7 +644,7 @@ fn write_values(cx: &mut Ctx, element: Uuid, s_id: Uuid, p_id: Uuid, values: Vec
 }
 
 /// The open UML structure diagram, when one is open.
-fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
+pub(crate) fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
     let id = cx.canvas.active?;
     let store = cx.session.as_ref()?.doc();
     let d = store.by_uuid(id)?;

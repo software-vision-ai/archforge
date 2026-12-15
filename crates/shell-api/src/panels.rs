@@ -499,7 +499,7 @@ pub fn select_field_cx(
 /// menu is open and the select holds the keyboard, the arrows and Escape stay with it: the arrows
 /// move the menu's row and never walk the keyboard to another control, and Escape closes the menu
 /// back onto the select. Once the menu is shut they move the keyboard again (AR-866).
-fn select_pressed(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, menu: MenuId) {
+pub fn select_pressed(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, menu: MenuId) {
     let open = cx.panels.menu == Some(menu);
     if resp.clicked() && !(open && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
         cx.panels.menu = if open { None } else { Some(menu) };

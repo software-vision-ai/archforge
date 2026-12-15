@@ -913,6 +913,24 @@ str		A slot goes with its object, or when its attribute is cleared.	槽会随其
 str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器
 str		Remove classifier	移除分类器
+str		Slots · {n}	槽 · {n}
+str		No classifier gives the object an attribute yet.	尚无分类器为该对象提供属性。
+str		not shown	未显示
+str		explicitly null	显式为 null
+str		read only, {value}	只读，{value}
+str		{name} is explicitly null	{name} 显式为 null
+str		{name}, value {n}	{name}，值 {n}
+str		Add value	添加值
+str		Add a value of {name}	添加 {name} 的值
+str		Remove value {n} of {name}	移除 {name} 的值 {n}
+str		Clear the slot of {name}	清除 {name} 的槽
+str		Replace…	替换…
+str		Replace the value of {name}	替换 {name} 的值
+str		Show type on this diagram	在此图中显示类型
+str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型
+str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引号是文本的一部分。其中的双引号写作 \"；不加反斜杠输入，读取结果相同。
+str		No classifier gives the object this attribute any more. Its slot can only be cleared.	已没有分类器为该对象提供此属性。其槽只能清除。
+str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	该对象的此属性有 {n} 个槽，而不是一个。请先清除它们，再给出值。
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
 str		Instances · {n}	实例 · {n}
 str		No object is an instance of {name}.	没有对象是 {name} 的实例。

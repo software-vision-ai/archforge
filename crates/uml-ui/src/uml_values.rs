@@ -1,7 +1,7 @@
 //! The controls a value is given with in Properties, by its feature's type: a select of true and
 //! false or of an enumeration's literals, or a field for any other value, a refusal under it. What
-//! states a value has, and what is written when, is the own matter of what shows them, as a
-//! stereotype's values do ([`crate::uml_stereotypes`]).
+//! states a value has, and what is written when, is the own matter of what shows them: a
+//! stereotype's values ([`crate::uml_stereotypes`]) and an object's slots ([`crate::uml_slots`]).
 
 use archforge_mof::{Obj, Store};
 use archforge_uml::values::ValueForm;
@@ -96,7 +96,7 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
         .margin(egui::Margin::ZERO)
         .font(types::SMALL.font())
         .text_color(p.text.into())
-        .hint_text(egui::RichText::new(f.hint).color(p.text_muted))
+        .hint_text(egui::RichText::new(f.hint).color(p.text_muted).font(types::SMALL.font()))
         .char_limit(archforge_uml::values::MAX_TEXT)
         .event_filter(egui::EventFilter { escape: f.escapes, horizontal_arrows: true, vertical_arrows: true, tab: false })
         .desired_width(inner.width());

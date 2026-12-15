@@ -29,6 +29,10 @@ Shift+Delete of OD-4, and OD-5. Their window tests cover them.
   back. Without a value the card is its header alone.
 - OD-9: `uml.slot.show-type` has one diagram show the type of one value, `age : Integer = 42`. The
   choice is saved, another diagram keeps its own, and a comparison lists it as the diagram's change.
+- OD-10: an object's Properties give it its values (AR-954). *Slots · n* lists every attribute its
+  classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
+  *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
+  step; a refused value stays in its field with the reason.
 
 ## How to get to it (user POV)
 
@@ -95,6 +99,16 @@ Then:
   nothing: a diagram that does not show don, and an attribute don has no value for. After a save, Versions,
   Working changes lists a further `show-type` as *Family: type of don.name shown*, with nothing
   under Model elements. Save, close and reopen: the rows are the same.
+- Editor (OD-10): select don's card and open Properties (`workspace.rail.properties`). The controls are
+  `workspace.properties.slot.<attribute id>.` and `value.0`, `null`, `clear`, `add`, `type`; the ids
+  are those `uml.slot.list` gives. Click age's field, type `43`, Enter: `diagram.get` gives `age : Integer = 43`,
+  `document.inspect` names one undo step, undo gives 42 back and redo 43. Type `old`: the field keeps
+  it, ringed, with the reason, and `uml.slot.list` still says 43; Escape gives it up. **null** on
+  `name`: the row reads `name = null`; again: the row goes. Give an attribute `tags` of String `[0..*]`
+  the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
+  with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
+  `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
+- Compare OD-10 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
 - Compare OD-8 and OD-9 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 

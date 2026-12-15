@@ -196,8 +196,9 @@ rename it, move it to another **Package**, and list its **Classifiers** in order
 the model's classifiers and each row's × takes its classifier away, each one undo step. Deleting an
 object deletes its slots with it, and the dialog counts them.
 
-Nothing in the window sets an object's values yet. An agent does: ask in **Chat**, or see
-[What the agent can do](07-agents.md#what-the-agent-can-do).
+Properties also give an object its values, under **Slots**: see
+[Objects on a diagram](05-uml-class-model.md#objects-on-a-diagram). Select a slot's row to find its
+attribute there.
 
 <!-- picture: workspace-objects light | Models with the package Snapshots open: its classes, then the objects don : Person, open onto its slots, : Person, jim : Person, Employee and :, don's Properties on the right -->
 

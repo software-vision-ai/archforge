@@ -2705,9 +2705,34 @@ colon and the classes; leave it empty for an object without a name. Delete takes
 diagram and keeps the object; ⇧⌫ asks, then deletes the object from the model, with its slots and
 the links at it.
 
+You give an object its values in **Properties**, under **Slots**. It lists every attribute that the
+object's classes have or inherit, each with its type, and counts those the object has something for.
+Fill in what matters and leave the rest at *not shown*: the card lists only what you filled in.
+
+- Pick a *Boolean* or a value of an enumeration from a list. Type any other value and press Enter or
+  leave the field. Escape gives up what you typed.
+- **null** beside the attribute's name says that the value is null. The word *null* typed into a
+  *String* is text. Press **null** again, or type a value, to end it.
+- An attribute that may have several values has a field for each, so a value may hold a comma.
+  **Add value** adds one, and the cross beside a value removes it.
+- The bin beside the attribute's name clears it, as emptying its field does. The attribute then
+  leaves the card.
+- **Show type on this diagram** is there while a diagram that shows the object is open.
+- A value that the field cannot take stays in it, with the reason under it, and the object keeps the
+  value it had.
+- Quotes are part of a text. Do not type quotes around it: the card adds them.
+
+Some values come from a file and cannot be typed, such as the expression `bites / visits`. They are
+shown with a lock. **Replace…** opens a field, and the value stays until you enter another one. An
+attribute that the object's classes no longer have comes last with a warning, and can only be cleared.
+
+A slot's row in **Models** shows the same list with its attribute marked.
+
+<!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared -->
+
 No tool places an object from the window yet. An agent does: ask in **Chat**, or see
-[What the agent can do](07-agents.md#what-the-agent-can-do). An agent also sets the values and
-chooses the types a diagram shows. The card shows no links; they are in **Models**.
+[What the agent can do](07-agents.md#what-the-agent-can-do). The card shows no links; they are in
+**Models**.
 
 ### Cards
 
@@ -2800,7 +2825,7 @@ diagrams, are not drawn. Within structure, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, the type of each shown or not per diagram; the links between them in **Models**. |
+| Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram; the links between them in **Models**. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
 
