@@ -132,6 +132,7 @@ fn er_and_uml_commands() -> Vec<archforge_engine::CommandSpec<Store, ProjectView
     specs.extend(archforge_uml::bindings::specs());
     specs.extend(archforge_uml::applications::specs());
     specs.extend(archforge_uml::objects::specs());
+    specs.extend(archforge_uml::slots::specs());
     specs.extend(archforge_uml::links::specs());
     specs
 }

@@ -1975,6 +1975,50 @@ fn an_object_goes_by_its_header() {
     }
 }
 
+/// An object's value set reads as its slot added, `age = 42`, on the object, and the value in it
+/// (AR-952). Set again it is one change, the value's, its path naming the object and the attribute:
+/// the slot and the value keep their ids. Made null the value is another, under a path that says
+/// so, and cleared the slot goes, named by what it said.
+#[test]
+fn a_changed_slot_names_its_object_and_its_attribute() {
+    let (mut s, family, person) = family();
+    let age = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age" }));
+    let don = object(&mut s, &family, "don", &[&person]);
+    let mut step = |command: &str, values: Json| {
+        let before = state(&s);
+        let mut p = json!({ "object": don, "feature": age });
+        if !values.is_null() {
+            p["values"] = values;
+        }
+        run(&mut s, command, p);
+        differences(&before, &state(&s))
+    };
+    let all = |found: &[Difference]| -> Vec<(ChangeKind, String, String)> {
+        let mut all: Vec<_> = found
+            .iter()
+            .map(|d| {
+                assert_eq!((d.area, &d.path[..3]), (Area::Model, &["Commerce", "Commerce", "Family"].map(String::from)[..]));
+                (d.kind, d.name.clone().unwrap_or_default(), d.path[3..].join(" / "))
+            })
+            .collect();
+        all.sort_by(|a, b| a.2.cmp(&b.2));
+        all
+    };
+    let row = |kind, name: &str, path: &str| (kind, name.to_string(), path.to_string());
+    let (added, changed, removed) = (ChangeKind::Added, ChangeKind::Changed, ChangeKind::Removed);
+    let set = step("uml.slot.set", json!(["42"]));
+    assert_eq!(all(&set), [row(added, "age = 42", "don : Person"), row(added, "42", "don : Person / age = 42")]);
+    let again = step("uml.slot.set", json!(["43"]));
+    assert_eq!(all(&again), [row(changed, "43", "don : Person / age = 43")]);
+    assert_eq!(again[0].id, set.iter().find(|d| d.name.as_deref() == Some("42")).unwrap().id, "the same value");
+    let null = step("uml.slot.set", json!([null]));
+    let mut kinds: Vec<_> = null.iter().map(|d| (d.kind, d.path.last().unwrap().as_str())).collect();
+    kinds.sort_by_key(|k| k.1);
+    assert_eq!(kinds, [(removed, "age = 43"), (added, "age = null")]);
+    let cleared = step("uml.slot.clear", Json::Null);
+    assert_eq!(all(&cleared)[0], row(removed, "age = null", "don : Person"));
+}
+
 /// An object placed on a diagram is a change of that diagram's layout alone, its box named by the
 /// object's header (AR-942).
 #[test]
