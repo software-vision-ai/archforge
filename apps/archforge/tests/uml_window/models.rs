@@ -802,6 +802,7 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
             let lists = |h: &Harness<'static, Shell>| painted(h).contains(&renamed);
             run(h, "uml.package.rename", serde_json::json!({ "package": world, "name": renamed }));
             edited.push(slowest(h));
+            assert!(archforge_ui_egui::testing::search_holds(h.state(), &renamed), "{what}: the timed edit made the index again");
             assert!(!lists(h), "{what}: {renamed} shows only in the open search");
             let modifiers = egui::Modifiers::COMMAND;
             h.event(egui::Event::Key { key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers });

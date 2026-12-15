@@ -251,6 +251,11 @@ pub fn search_index(kinds: &[&'static dyn DiagramKind], uis: &[&'static dyn Nota
     crate::project_search::index(kinds, uis, store)
 }
 
+/// Whether the index `shell` holds now lists `label`, the index left as it is.
+pub fn search_holds(shell: &Shell, label: &str) -> bool {
+    shell.home_search.index.iter().any(|e| e.label == label)
+}
+
 /// What the search finds in `index` for `query`: the diagrams, then the elements.
 pub fn search_hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<&'a Entry>) {
     crate::project_search::hits(index, query)

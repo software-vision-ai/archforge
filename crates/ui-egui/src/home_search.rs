@@ -41,7 +41,7 @@ pub struct Search {
     /// Where the list was opened (a project's folder, none for Home): moving elsewhere closes it.
     scope: Option<std::path::PathBuf>,
     /// The open project's index, and the project and model revision it was made from.
-    index: Vec<crate::project_search::Entry>,
+    pub(crate) index: Vec<crate::project_search::Entry>,
     indexed: Option<(std::path::PathBuf, u64)>,
 }
 
