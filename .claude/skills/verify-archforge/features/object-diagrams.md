@@ -8,8 +8,8 @@ Not run yet: the steps below are written from the code and its window tests (AR-
 
 ## Sub-features
 
-- OD-1: `diagram.place` puts an object on a package's structure diagram as a card as wide as its
-  header needs, in one undo step; undo takes the card away and redo brings the same one back.
+- OD-1: `diagram.place` puts an object on a package's structure diagram as a card with room
+  for its whole header, in one undo step; undo takes the card away and redo brings the same one back.
 - OD-2: the header in its forms: `don : Person`, `: Person`, `jim : Person, Employee`, `:`, and the
   name alone for an object of no class; the name semibold, the classifiers after it muted, an
   abstract one's name slanted, one underline under all of it. On a narrow card the name is cut
@@ -78,6 +78,6 @@ Then:
 
 - A card is sized once, when it is placed: renaming the object or adding a class later cuts the
   header instead of widening the card.
-- A card as wide as its header has no room to spare, and text stops shrinking at 50 % zoom, so just
-  below it most headers are cut: at 45 % a card placed for `don : Person` reads `… : Person`.
+- Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
+  header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.
 - `diagram.get` gives the whole header in `title`, never the cut one: only a picture shows a cut.

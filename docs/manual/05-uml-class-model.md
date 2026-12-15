@@ -2681,7 +2681,7 @@ card does.
 
 <!-- picture: workspace-object-cards light | Snapshots's object diagram: cards headed don : Person, : Person, jim : Person, Employee, acme : Party with Party slanted, : Party, : and rex, each underlined; theCusto… : Person, Employee with its name cut to fit; boss : Person of the package Payroll, dimmed -->
 
-A new card is as wide as its header needs. On a card too narrow for it the object's name is cut
+A new card has room for its whole header, also when you zoom out to 40 %. On a card too narrow for it the object's name is cut
 first, as in *theCusto… : Person, Employee*, so that the classes stay whole; drag a corner to make
 the card wider. Below 50 % zoom the card shows its header alone, in the middle.
 

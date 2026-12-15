@@ -31,8 +31,8 @@ use archforge_mof::{Obj, Store, Value};
 
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE,
-    INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind,
-    association, behavioral_feature, class, classifier, dependency, generalization, interface_realization, literal_integer,
+    INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, OBJECT_SPARE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING,
+    VisibilityKind, association, behavioral_feature, class, classifier, dependency, generalization, interface_realization, literal_integer,
     literal_unlimited_natural, multiplicity_element, named_element, operation, package_import, package_merge, parameter, property, typed_element,
 };
 
@@ -637,11 +637,11 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
-/// and its title's width between the card's insets, a whole number no less than
-/// [`OBJECT_MIN_WIDTH`] and no more than a node may be.
+/// and its title's width with [`OBJECT_SPARE`] between the card's insets, a whole number no less
+/// than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
 pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
     let card = object_card(store, o, diagram);
-    let width = f64::from(card.title.width() + 2.0 * CARD_INSET).ceil();
+    let width = f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil();
     (width.clamp(OBJECT_MIN_WIDTH, MAX_SIZE), f64::from(card.height()).min(MAX_SIZE))
 }
 

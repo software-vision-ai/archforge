@@ -154,6 +154,10 @@ pub const PRIMITIVE_TYPE_SIZE: (f64, f64) = (240.0, 66.0);
 pub const PACKAGE_SIZE: (f64, f64) = (240.0, 148.0);
 /// The narrowest an object's card is placed: its eyebrow whole over a short title.
 pub const OBJECT_MIN_WIDTH: f64 = 120.0;
+/// The room an object's card is placed with for its title, over the title's own width: a quarter
+/// more. A title shrinks with its card down to 50 % zoom and no further, so this keeps it whole to
+/// 40 %.
+pub const OBJECT_SPARE: f32 = 1.25;
 
 /// UML in a project's view: UML structure diagrams of a package showing its
 /// classes, interfaces and data types as plain cards with their attributes and operations, its
@@ -253,7 +257,7 @@ impl Notation for UmlNotation {
         }
     }
 
-    /// An object's card as wide as its title (AR-942); any other element its class's size.
+    /// An object's card by the width of its title (AR-942); any other element its class's size.
     fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
         if objects::is_object(store, element) {
             return figures::object_size(store, element, diagram);

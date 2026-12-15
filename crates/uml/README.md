@@ -41,7 +41,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; `UmlNotation`, `ALONE`,
-`STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
+`STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
 there, removed with its literals through `element.remove`; `uml.data-type.{add, rename, move,
@@ -73,8 +73,8 @@ and `uml.stereotype.show-values` do for the nodes on diagrams that show values (
 members' visibility, type and multiplicity, abstract names slanted, static members underlined; an interface's and a data
 type's the same under `«interface»` and `«dataType»`; a primitive type's `«primitive»` over its
 name and no compartment; an object's, an InstanceSpecification that is an object and never a link or
-a stereotype's application, its title `don : Person` under Object, no compartment, its new node as
-wide as the title by `object_size`, worked out without a font (AR-942); an enumeration's with
+a stereotype's application, its title `don : Person` under Object, no compartment, its new node
+a quarter wider than the title by `object_size`, worked out without a font (AR-942); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
 name, roles, multiplicities, an arrow at every end it navigates to and a diamond at the whole of

@@ -654,7 +654,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   ends.
 - **Objects on a UML structure diagram**: `diagram_place` puts an object of any package on a
   package's UML structure diagram as a card headed by its underlined header, such as `don :
-  Person`. A card placed without a `width` is as wide as that header needs, and one placed without
+  Person`. A card placed without a `width` has room for that whole header, and one placed without
   a `height` is as high as it needs; renaming the object later leaves the card's size as it is.
   The object stays in its package. A link, a slot and an applied stereotype have no card and are
   refused, and a profile's diagram shows no object.

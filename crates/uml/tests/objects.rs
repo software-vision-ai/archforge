@@ -722,11 +722,11 @@ fn only_an_object_is_placed_and_never_on_a_profiles_diagram() {
     assert_eq!([&don, &link, &application, &literal].map(|id| drawn(id)), [true, false, false, false]);
 }
 
-/// A new object's card is as wide as its header needs, never narrower than 120 nor wider than a
+/// A new object's card is a quarter wider than its header, never narrower than 120 nor wider than a
 /// node may be, and as tall as its header; a width and a height named still win, and a longer name
 /// later leaves the card as it was placed.
 #[test]
-fn a_new_objects_card_is_as_wide_as_its_header() {
+fn a_new_objects_card_is_sized_by_its_header() {
     let mut s = session();
     let w = shop(&mut s);
     let d = diagram(&mut s, &w.sales);
@@ -738,12 +738,12 @@ fn a_new_objects_card_is_as_wide_as_its_header() {
         p.as_object_mut().unwrap().extend(size.as_object().unwrap().clone());
         run(&mut s, "diagram.place", p);
         let node = nodes(&mut s, &d).pop().unwrap();
-        let needs = objects::title(s.doc(), obj(s.doc(), &o)).width() + 2.0 * CARD_INSET;
+        let needs = objects::title(s.doc(), obj(s.doc(), &o)).width() * 1.25 + 2.0 * CARD_INSET;
         (node["width"].as_f64().unwrap(), node["height"].as_f64().unwrap(), f64::from(needs), o)
     };
     let (width, height, needs, object) = placed("theCustomerOfTheYear", &[&w.customer, &w.payable], json!({}));
     assert_eq!((width, height), (needs.ceil(), f64::from(CARD_HEADER)));
-    assert!((300.0..500.0).contains(&width), "{width}");
+    assert!((400.0..600.0).contains(&width), "{width}");
     assert_eq!(placed("", &[], json!({})).0, OBJECT_MIN_WIDTH);
     assert_eq!(placed("", &wide.iter().map(String::as_str).collect::<Vec<_>>(), json!({})).0, MAX_SIZE);
     let (width, height, ..) = placed("wide", &[&w.customer], json!({ "width": 300, "height": 90 }));

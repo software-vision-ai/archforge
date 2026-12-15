@@ -133,8 +133,8 @@ fn the_search_goes_to_an_objects_card() {
     assert!(h.ctx.content_rect().contains(at.center()), "in view: {at:?}");
 }
 
-/// A card placed without a size shows its whole title, whatever it is called, drawn with its
-/// details at every zoom.
+/// A card placed without a size shows its whole title, whatever it is called: with its details, and
+/// alone one zoom step below them, where it no longer shrinks with the card.
 #[test]
 fn a_placed_objects_card_shows_its_whole_title() {
     let (mut h, [_, d, person, ..]) = objects_shown(ThemeKind::Light);
@@ -147,7 +147,7 @@ fn a_placed_objects_card_shows_its_whole_title() {
         let at = json!({ "diagram": d, "element": o, "x": 400, "y": 80 * i });
         cards.push(s.execute("diagram.place", &at).unwrap().value["id"].as_str().unwrap().to_string());
     }
-    for zoom in [0.5, 0.8, 1.0, 1.25] {
+    for zoom in [0.41, 0.5, 0.8, 1.0, 1.25] {
         at_zoom(&mut h, zoom);
         for (card, name) in cards.iter().zip(names) {
             let title = format!("{name} : Person");
