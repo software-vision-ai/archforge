@@ -727,7 +727,7 @@ fn the_search_finds_a_link_by_its_ends_and_goes_to_its_row_in_models() {
 /// part: after an edit, when the search makes its index again though it is closed, after the keys
 /// that open it, and after each of two letters typed; the slowest of the three frames after each. 9
 /// alternating runs each, given as the median and range. The bar is one screen refresh, 16 ms, for
-/// that frame in either model. Run with `cargo test --release -p archforge --test uml_window --
+/// that frame in every run. Run with `cargo test --release -p archforge --test uml_window --
 /// --ignored --nocapture the_search_draws_500_objects`.
 #[test]
 #[ignore = "a measurement, in release"]
@@ -757,20 +757,28 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
     for i in 0..1500 {
         run(h, "uml.class.add", serde_json::json!({ "package": class_world, "name": format!("C{i:04}") }));
     }
-    // Each model, its package, and what each letter typed must show.
+    // Each model, its package, the rows it must list, and what each letter typed must show.
     let mut models = [
-        ("500 objects and 1,000 links", instances, world, [("p", "p000 : Person"), ("1", "p100 : Person")]),
-        ("1,500 classes", classes, class_world, [("c", "C0000"), ("1", "C1000")]),
+        (
+            "500 objects and 1,000 links",
+            instances,
+            world,
+            &[("Object · World", 500), ("Link · World", 1000)][..],
+            [("p", "p000 : Person"), ("1", "p100 : Person")],
+        ),
+        ("1,500 classes", classes, class_world, &[("Class · World", 1500)][..], [("c", "C0000"), ("1", "C1000")]),
     ];
     // Every object and link, or every class, is there to find, and the second letter finds its row.
     // Nothing selected and World folded, only the search shows them.
-    for (what, h, world, [(first, _), (second, shows)]) in &mut models {
+    for (what, h, world, rows, [(first, _), (second, shows)]) in &mut models {
         let index = archforge_ui_egui::testing::search_index(
             archforge_ui_egui::testing::kinds(h.state()),
             archforge_ui_egui::testing::notation_uis(h.state()),
             h.state().session.as_ref().unwrap().doc(),
         );
-        assert_eq!(index.iter().filter(|e| e.detail.ends_with(" · World") && e.label != "Person").count(), 1500, "{what}");
+        for &(kind, n) in rows.iter() {
+            assert_eq!(index.iter().filter(|e| e.detail == kind).count(), n, "{what}: {n} rows {kind}");
+        }
         assert!(search_found(h, &format!("{first}{second}")).iter().any(|(label, _)| label == shows), "{what}: {shows} is found");
         run(h, "view.select", serde_json::json!({ "ids": [] }));
         h.state_mut().explorer.expanded.remove(&archforge_mof::Uuid::parse(world).unwrap());
@@ -788,7 +796,7 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
     };
     let mut times: [[Vec<f64>; 4]; 2] = Default::default();
     for k in 0..9 {
-        for ((what, h, world, typed), [edited, opened, first, second]) in models.iter_mut().zip(&mut times) {
+        for ((what, h, world, _, typed), [edited, opened, first, second]) in models.iter_mut().zip(&mut times) {
             // The search opens with the package's new name listed, and a letter typed takes it off.
             let renamed = format!("World{k}");
             let lists = |h: &Harness<'static, Shell>| painted(h).contains(&renamed);
@@ -824,8 +832,8 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
             t.sort_by(f64::total_cmp);
             let median = t[t.len() / 2];
             println!("{what}, {when}: median {median:.3} ms, range {:.3} to {:.3} ms", t[0], t[t.len() - 1]);
-            if median > 16.0 {
-                over.push(format!("{what}, {when}: {median:.3} ms"));
+            if t[t.len() - 1] > 16.0 {
+                over.push(format!("{what}, {when}: {:.3} ms", t[t.len() - 1]));
             }
         }
     }
