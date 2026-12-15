@@ -43,6 +43,7 @@ mod uml_stereotypes;
 mod uml_supplier;
 mod uml_templates;
 mod uml_ui;
+mod uml_values;
 mod ux;
 
 #[cfg(feature = "snapshot")]
