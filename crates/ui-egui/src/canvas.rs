@@ -21,7 +21,7 @@ use serde_json::json;
 pub(crate) use archforge_shell_api::canvas::{
     CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height, card_palette,
     colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, grid, ink_for, line_mark, look_of, name_from_afar, open_cx,
-    real, refs, row_at, say, with_draft, zoom_by,
+    real, refs, row_at, say, title_line, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
@@ -896,10 +896,11 @@ fn draw_node(
 
 /// A card as its notation describes it, at `rect` and zoom `z`, in its card palette `p` with a
 /// border `border` wide ([`card_palette`]): its fill and its outline, dashed for an element of
-/// another scope; from [`DETAIL_ZOOM`] its eyebrow, its name and braces (none while `renaming`, its
-/// field over them), the header's line and its rows ([`draw_rows`]), and its name alone below it.
+/// another scope; from [`DETAIL_ZOOM`] its eyebrow, its title and braces (none while `renaming`, its
+/// field over them), the line between the header and its rows ([`draw_rows`]), which a card of no
+/// compartment goes without, and its title alone below it.
 /// The authored canvas and the temporary scene of Effective contents draw their cards through it.
-fn paint_card(
+pub(crate) fn paint_card(
     paint: &egui::Painter,
     p: &Palette,
     border: f32,
@@ -918,29 +919,29 @@ fn paint_card(
         paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), StrokeKind::Inside);
     }
     if z < DETAIL_ZOOM {
-        name_from_afar(&inner, &card.title.text(), rect, z, p.text);
+        name_from_afar(&inner, &card.title, rect, z, p);
         return;
     }
-    let room = Some((rect.width() - 2.0 * CARD_INSET * z).max(0.0));
+    let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
     let eyebrow = eyebrow_case(&say(&card.eyebrow));
-    ux::text(&inner, rect.min + vec2(CARD_INSET, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), p.card_ink, room);
+    ux::text(&inner, rect.min + vec2(CARD_INSET, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), p.card_ink, Some(room));
     if !renaming {
-        let name = if card.slanted { ux::text_slanted } else { ux::text };
         // Braces after the name (`{final}`) in the smaller keyword style, on its baseline; the name
         // gives up room so they always show.
         let braces = card.braces.as_deref().map(|b| ux::galley(&inner, b, types::SMALL.scaled(z), p.text_secondary, None));
         let gap = 5.0 * z;
-        let room = room.map(|w| (w - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0));
-        let at = name(&inner, rect.min + vec2(CARD_INSET, 30.0) * z, &card.title.text(), types::SECTION.scaled(z), p.text, room);
+        let room = (room - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0);
+        let line = title_line(&inner, &card.title, types::SECTION.scaled(z), p, card.slanted, room);
+        let at = line.paint(&inner, rect.min + vec2(CARD_INSET, 30.0) * z);
         if let Some(b) = braces {
             inner.galley(pos2(at.right() + gap, at.top() + 9.0 * z), b, p.text_secondary.into());
         }
     }
     let line_y = rect.top() + CARD_HEADER * z;
-    if line_y < rect.bottom() {
+    if !card.compartments.is_empty() && line_y < rect.bottom() {
         inner.rect_filled(Rect::from_min_size(pos2(rect.left(), line_y), vec2(rect.width(), 1.0)), 0.0, p.card_line);
     }
-    draw_rows(&inner, p, card, rect, z, key_status, room);
+    draw_rows(&inner, p, card, rect, z, key_status, Some(room));
 }
 
 /// How far over a result card's top, or its package tab's, its origin is written, in diagram units
@@ -1004,7 +1005,7 @@ pub(crate) fn draw_result(
             let (mut tab, _, _) = package_tab(paint, rect, &card.title.text(), z, look.text);
             tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
             package_frame(paint, &look, rect, tab, z, border, look.card_edge, card.elsewhere);
-            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.title.text(), rect, z, look.text);
+            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.title, rect, z, &look);
         } else {
             paint_card(paint, &look, border, card, rect, z, key_status, false);
         }
