@@ -3,16 +3,22 @@
 //! specification typed by the feature's type, kept as a property's default and read back as it was
 //! typed and as a card writes it; an InstanceValue read back as a literal only when it refers to
 //! one (AR-943); nothing typed is no value; a value its form does not read, or one too long, is
-//! refused naming the value and the form, its reason typed.
+//! refused naming the value and the form, its reason typed. Null is a value of its own, which no
+//! text reads as, and a value no text rewrites without loss is told with its kind and what it says
+//! (AR-952).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{DefaultKind, Reason, WholeLimit};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value as MofValue};
 use archforge_uml::modifiers::{default_shown, default_text, default_within, set_default};
-use archforge_uml::values::{MAX_TEXT, Value, ValueError, ValueForm, form_of, make, parse, show, stored, text, text_within};
+use archforge_uml::values::{
+    MAX_TEXT, ReadOnly, Value, ValueError, ValueForm, form_of, make, parse, read_only, reread, show, stored, text, text_within,
+};
 use archforge_uml::{
-    CLASS, ENUMERATION, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INSTANCE_VALUE, PACKAGE, PRIMITIVE_TYPE, PROPERTY, class, enumeration,
-    instance_value, named_element, package, property, typed_element,
+    CLASS, DURATION, DURATION_INTERVAL, ENUMERATION, ENUMERATION_LITERAL, EXPRESSION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERVAL, LITERAL_NULL,
+    OPAQUE_EXPRESSION, PACKAGE, PRIMITIVE_TYPE, PROPERTY, STRING_EXPRESSION, TIME_EXPRESSION, TIME_INTERVAL, class, duration, duration_interval,
+    enumeration, expression, instance_specification, instance_value, interval, named_element, opaque_expression, package, property,
+    string_expression, time_expression, time_interval, typed_element,
 };
 
 /// A store over the core, the diagrams and UML, its ids counted up.
@@ -444,4 +450,140 @@ fn a_new_default_replaces_the_old_and_none_takes_it_away() {
     set_default(&mut shop.st, p, None).unwrap();
     assert_eq!(default_text(&shop.st, p), "");
     assert_eq!(default_shown(&shop.st, p), None);
+}
+
+/// Null is a value of its own, kept as a LiteralNull typed by the feature's type: it reads back as
+/// null whatever form it is read again in, is written `null`, and is no text typed. The word null
+/// typed is what its form reads: a String's text, an expression's body, and nothing a number reads.
+#[test]
+fn null_is_a_value_of_its_own_that_no_text_reads_as() {
+    let mut shop = Shop::new();
+    let string = shop.built_in("String");
+    let null = make(&mut shop.st, &Value::Null, Some(string)).unwrap();
+    assert_eq!((shop.st.class_of(null).unwrap(), type_of(&shop.st, null)), (LITERAL_NULL, Some(string)));
+    assert_eq!((stored(&shop.st, null), read_only(&shop.st, null)), (Some(Value::Null), None));
+    assert_eq!((text(&shop.st, null), show(&shop.st, null)), (String::new(), "null".to_string()));
+    let forms = [ValueForm::Integer, ValueForm::Boolean, ValueForm::String, ValueForm::Enumeration(shop.colour), ValueForm::Opaque];
+    for form in forms {
+        assert_eq!(reread(&shop.st, form, null), Ok(Some(Value::Null)), "{form:?}");
+    }
+    assert_eq!(parse(&shop.st, ValueForm::String, "null"), Ok(Some(Value::String("null".into()))));
+    assert_eq!(parse(&shop.st, ValueForm::Opaque, "null"), Ok(Some(Value::Opaque("null".into()))));
+    assert!(matches!(parse(&shop.st, ValueForm::Integer, "null"), Err(ValueError::Malformed(..))));
+    let typed = make(&mut shop.st, &Value::String("null".into()), Some(string)).unwrap();
+    assert_eq!(show(&shop.st, typed), "\"null\"", "the String, in its quotes");
+}
+
+/// A value specification of `class` held by nothing, as a file may hold one in a slot.
+fn spec(st: &mut Store, class: ClassId) -> Obj {
+    st.create(class).unwrap()
+}
+
+/// The value specification that keeps `value`.
+fn kept(st: &mut Store, value: Value) -> Obj {
+    make(st, &value, None).unwrap()
+}
+
+/// An opaque expression with the bodies `bodies`, in the languages `languages`.
+fn opaque(st: &mut Store, bodies: &[&str], languages: &[&str]) -> Obj {
+    let o = spec(st, OPAQUE_EXPRESSION);
+    for b in bodies {
+        st.push(o, opaque_expression::BODY, MofValue::str(b)).unwrap();
+    }
+    for l in languages {
+        st.push(o, opaque_expression::LANGUAGE, MofValue::str(l)).unwrap();
+    }
+    o
+}
+
+/// A value no text typed in its place keeps whole is read only, told with its metaclass and what it
+/// says as UML writes it (UML 2.5.1, 8.3 and 8.4): an expression's symbol and operands, a string
+/// expression's parts, every body of an opaque expression behind its language, the value inside a
+/// time or duration value, an interval's two ends. A value its own text gives back whole is not.
+#[test]
+fn a_value_no_text_rewrites_without_loss_is_told_with_its_kind_and_what_it_says() {
+    let mut shop = Shop::new();
+    let colour = shop.colour;
+    let st = &mut shop.st;
+    let told = |st: &Store, v: Obj, kind: &str, text: &str, shown: &str| {
+        assert_eq!(read_only(st, v), Some(ReadOnly { kind: kind.into(), text: text.into() }), "{kind}");
+        assert_eq!(show(st, v), shown, "{kind}");
+    };
+    let one = kept(st, Value::Integer(1));
+    let name = kept(st, Value::String("Don".into()));
+    let plus = spec(st, EXPRESSION);
+    told(st, plus, "Expression", "", "Expression");
+    st.set(plus, expression::SYMBOL, MofValue::str("plus")).unwrap();
+    told(st, plus, "Expression", "plus", "plus");
+    for operand in [one, name] {
+        st.push(plus, expression::OPERAND, MofValue::Ref(operand)).unwrap();
+    }
+    told(st, plus, "Expression", "plus(1, \"Don\")", "plus(1, \"Don\")");
+
+    let whole = spec(st, STRING_EXPRESSION);
+    for part in ["Mr ", "Don"] {
+        let part = kept(st, Value::String(part.into()));
+        st.push(whole, expression::OPERAND, MofValue::Ref(part)).unwrap();
+    }
+    told(st, whole, "StringExpression", "Mr Don", "Mr Don");
+    let outer = spec(st, STRING_EXPRESSION);
+    st.push(outer, string_expression::SUB_EXPRESSION, MofValue::Ref(whole)).unwrap();
+    told(st, outer, "StringExpression", "Mr Don", "Mr Don");
+
+    let several = opaque(st, &["a > 0", "a.positive()"], &["OCL", "Java"]);
+    told(st, several, "OpaqueExpression", "{OCL} a > 0; {Java} a.positive()", "{OCL} a > 0; {Java} a.positive()");
+    let spoken = opaque(st, &["a > 0"], &["OCL"]);
+    told(st, spoken, "OpaqueExpression", "{OCL} a > 0", "{OCL} a > 0");
+    let silent = opaque(st, &[], &[]);
+    told(st, silent, "OpaqueExpression", "", "OpaqueExpression");
+    let plain = opaque(st, &["a > 0"], &[]);
+    assert_eq!((read_only(st, plain), show(st, plain)), (None, "a > 0".to_string()));
+
+    let (day, week) = (kept(st, Value::Opaque("1 day".into())), kept(st, Value::Opaque("7 days".into())));
+    let least = spec(st, DURATION);
+    st.set(least, duration::EXPR, MofValue::Ref(day)).unwrap();
+    told(st, least, "Duration", "1 day", "1 day");
+    let most = spec(st, DURATION);
+    st.set(most, duration::EXPR, MofValue::Ref(week)).unwrap();
+    let lasting = spec(st, DURATION_INTERVAL);
+    st.set(lasting, duration_interval::MIN, MofValue::Ref(least)).unwrap();
+    st.set(lasting, duration_interval::MAX, MofValue::Ref(most)).unwrap();
+    told(st, lasting, "DurationInterval", "1 day..7 days", "1 day..7 days");
+    let noon = kept(st, Value::Opaque("12:00".into()));
+    let at = spec(st, TIME_EXPRESSION);
+    st.set(at, time_expression::EXPR, MofValue::Ref(noon)).unwrap();
+    told(st, at, "TimeExpression", "12:00", "12:00");
+    let between = spec(st, TIME_INTERVAL);
+    st.set(between, time_interval::MIN, MofValue::Ref(at)).unwrap();
+    st.set(between, time_interval::MAX, MofValue::Ref(at)).unwrap();
+    told(st, between, "TimeInterval", "12:00..12:00", "12:00..12:00");
+    let range = spec(st, INTERVAL);
+    st.set(range, interval::MIN, MofValue::Ref(one)).unwrap();
+    st.set(range, interval::MAX, MofValue::Ref(range)).unwrap();
+    let shown = read_only(st, range).unwrap().text;
+    assert!(shown.starts_with("1..1..") && shown.len() < 60, "an interval a file ends in itself is read no deeper than it is said: {shown}");
+
+    let nothing = spec(st, INSTANCE_VALUE);
+    told(st, nothing, "InstanceValue", "", "InstanceValue");
+    let red = archforge_uml::commands::literals(st, colour)[0];
+    for value in [Value::Integer(3), Value::Real(2.5), Value::Boolean(true), Value::Unlimited(None), Value::String("x".into()), Value::Literal(red)] {
+        let v = kept(st, value.clone());
+        assert_eq!(read_only(st, v), None, "{value:?}");
+    }
+}
+
+/// A value that names an object is read only too, as no text names one: its object's name typed
+/// would be that text. It is written by its object's name, or by its header when it has none.
+#[test]
+fn a_value_that_names_an_object_is_told_by_its_name_or_its_header() {
+    let mut shop = Shop::new();
+    let order = shop.order;
+    let st = &mut shop.st;
+    let o = st.create(INSTANCE_SPECIFICATION).unwrap();
+    st.push(o, instance_specification::CLASSIFIER, MofValue::Ref(order)).unwrap();
+    let v = kept(st, Value::Instance(o));
+    let told = |text: &str| Some(ReadOnly { kind: "InstanceValue".into(), text: text.into() });
+    assert_eq!((read_only(st, v), show(st, v)), (told(": Order"), ": Order".to_string()));
+    st.set(o, named_element::NAME, MofValue::str("o1")).unwrap();
+    assert_eq!((read_only(st, v), show(st, v)), (told("o1"), "o1".to_string()));
 }

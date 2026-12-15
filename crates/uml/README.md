@@ -328,7 +328,7 @@ subsets_candidates, redefines_candidates, redefines_leaf, subsets_problem, redef
 property's default value read by its type, derived, read only, ordered, unique, and the properties
 it subsets and redefines, set by `uml.attribute.add`/`set` and `uml.association.set-end`, checked
 against UML's rules before anything changes, every default and target refused typed for an interface to say (AR-466, AR-475); the card's and the line's notation, `figures::end_role`
-and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, MAX_TEXT}`
+and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
 back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
@@ -336,7 +336,10 @@ String's inner double quote typed and written `\"`, every other backslash kept a
 typed by its feature's type, a default kept across a type change or an end reconnected following it, and an InstanceValue
 read back as `Value::Literal` only when it refers to an enumeration's literal, any other instance as `Value::Instance`,
 AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit number refused as
-`ValueError::PastLimit`, naming the limit, AR-944),
+`ValueError::PastLimit`, naming the limit, AR-944; null a value of its own, `Value::Null`, a LiteralNull no text reads as,
+written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
+place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
+interval or one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -796,7 +799,8 @@ default typed as its property, and the same default retyped across a type change
 card writes it; nothing typed is no value; a malformed or too-long value refused with its sentence and typed reason; a
 String's inner quotes written escaped and read back as the same value (AR-937); every value specification typed by its
 feature's type, and an InstanceValue of an instance other than a literal read back as that instance (AR-943); an
-Integer's largest and smallest and an UnlimitedNatural's largest read, one past each refused naming the limit (AR-944).
+Integer's largest and smallest and an UnlimitedNatural's largest read, one past each refused naming the limit (AR-944);
+null a value no text reads as, and each read-only kind told with its metaclass and what it says (AR-952).
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No
