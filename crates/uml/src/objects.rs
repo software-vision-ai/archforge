@@ -129,7 +129,7 @@ fn slots_of(store: &Store, feature: Obj) -> impl Iterator<Item = ObjectSlot> + '
 }
 
 /// The values `slot` holds, in their order, read one by one from the stored list.
-fn values_of(store: &Store, slot: Obj) -> impl Iterator<Item = Obj> + '_ {
+pub(crate) fn values_of(store: &Store, slot: Obj) -> impl Iterator<Item = Obj> + '_ {
     store.listed(slot, slot::VALUE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|v| store.is_alive(*v))
 }
 
@@ -427,12 +427,18 @@ fn classifier_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> 
     Some(refuse(key, said).because(Reason::ClassifiesNoObject { name: name.into(), kind }))
 }
 
-/// The classifier an object may have that `id` names, under `key` ([`classifier_refusal`]); an id
-/// that is none, or names nothing live, typed as [`Reason::NoElement`].
-fn classifier_named(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
+/// The live element `id` names, under `key`; an id that is none, or names nothing live, typed as
+/// [`Reason::NoElement`].
+pub(crate) fn element_named(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
     let none = |said: String| refuse(key, said).because(Reason::NoElement { id: short(id) });
     let Some(uuid) = Uuid::parse(id) else { return Err(none(format!("{:?} is not an id", short(id)))) };
-    let Some(o) = store.by_uuid(uuid).filter(|o| store.is_alive(*o)) else { return Err(none(format!("there is no element {}", short(id)))) };
+    store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| none(format!("there is no element {}", short(id))))
+}
+
+/// The classifier an object may have that `id` names, under `key` ([`element_named`],
+/// [`classifier_refusal`]).
+fn classifier_named(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
+    let o = element_named(store, key, id)?;
     classifier_refusal(store, key, o).map_or(Ok(o), Err)
 }
 

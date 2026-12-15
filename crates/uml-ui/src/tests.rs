@@ -1276,6 +1276,35 @@ fn a_link_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// A slot refused is said from its reason in the chosen language: a feature its object's classifiers do
+/// not have, a name several share, several slots for one feature, none to clear, and values a slot
+/// does not take, none given or null beside another (AR-952).
+#[test]
+fn a_slot_refused_is_said_in_the_chosen_language() {
+    use archforge_engine::{Reason, SlotRule, ValueMisfit, Values};
+    let _tc = context();
+    let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
+    let slot = |why| Reason::SlotRefused { object: "don : Person".into(), feature: "age".into(), why };
+    let values = |misfit| Reason::Values(Box::new(Values { property: "age".into(), misfit }));
+    for (reason, words) in [
+        (slot(SlotRule::NotItsFeature), "No classifier of the object don : Person has age."),
+        (slot(SlotRule::SharedName), "Several attributes of the object don : Person are named age. Give the id of one."),
+        (slot(SlotRule::HasSeveral), "The object don : Person has several slots for age. Clear them first."),
+        (slot(SlotRule::HasNone), "The object don : Person has no slot for age, so there is nothing to clear."),
+        (values(ValueMisfit::Missing), "No value of age is given. Give one, or clear its slot."),
+        (values(ValueMisfit::NullAmongValues), "Null stands alone: age is null or holds values, never both."),
+    ] {
+        assert_eq!(said(&reason).as_deref(), Some(words), "{reason:?}");
+    }
+    set_language("fr");
+    assert_eq!(said(&slot(SlotRule::HasNone)).as_deref(), Some("L’objet don : Person n’a pas d’emplacement pour age, il n’y a donc rien à effacer."));
+    assert_eq!(
+        said(&values(ValueMisfit::Missing)).as_deref(),
+        Some("Aucune valeur de age n’est indiquée. Indiquez-en une ou effacez son emplacement.")
+    );
+    set_language("en");
+}
+
 /// Bounds the values objects set do not fit, refused for a property, are said from their own
 /// reason in the chosen language, never as values to clear, as too few take another value: the
 /// objects named, one or two, or counted, then where to change them (AR-948).

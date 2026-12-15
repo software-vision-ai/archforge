@@ -369,7 +369,7 @@ pub fn shown(store: &Store, instance: Obj, property: Obj) -> Option<String> {
     (!all.is_empty()).then(|| all.join(", "))
 }
 
-/// Why typed values do not fit their property.
+/// Why typed values do not fit their property, a stereotype's or an object's feature.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueProblem {
     /// More than [`MAX_VALUES`].
@@ -382,6 +382,10 @@ pub enum ValueProblem {
     Count(usize, u64, Option<u64>),
     /// The same value twice in a unique property: the value as typed.
     Twice(String),
+    /// No value given for an object's feature, none at all or one of nothing but spaces (AR-952).
+    Missing,
+    /// Null beside another value of an object's feature (AR-952).
+    NullAmongValues,
 }
 
 impl ValueProblem {
@@ -401,6 +405,10 @@ impl ValueProblem {
                 format!("the multiplicity of {p}, [{}], does not allow {n} {values}", bounds_text(*lower, *upper))
             }
             ValueProblem::Twice(v) => format!("{p} is unique and holds {v:?} twice"),
+            ValueProblem::Missing => {
+                format!("no value of {p} is given; give one, or null alone, or take its slot away with uml.slot.clear")
+            }
+            ValueProblem::NullAmongValues => format!("null stands alone: {p} is null, or holds values, never both"),
         }
     }
 
@@ -433,6 +441,8 @@ impl ValueProblem {
             ValueProblem::Malformed(ValueError::PastLimit(v, limit)) => ValueMisfit::PastLimit { value: v.clone(), limit: *limit },
             ValueProblem::Count(n, lower, upper) => ValueMisfit::Count { given: *n, lower: *lower, upper: *upper },
             ValueProblem::Twice(v) => ValueMisfit::Twice { value: v.clone() },
+            ValueProblem::Missing => ValueMisfit::Missing,
+            ValueProblem::NullAmongValues => ValueMisfit::NullAmongValues,
         };
         Values { property: name_of(store, property), misfit }
     }
@@ -472,25 +482,32 @@ pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
 /// The values typed in `texts`, read by `property`'s type, as many as its multiplicity allows and
 /// each once while it is unique. An empty list clears the property, so its default shows.
 pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
+    let out = read_some(store, property, texts)?;
+    let (lower, upper) = crate::modifiers::bounds(store, property);
+    if !out.is_empty() && u64::try_from(out.len()).is_ok_and(|n| n < lower) {
+        return Err(ValueProblem::Count(out.len(), lower, upper));
+    }
+    Ok(out)
+}
+
+/// [`read_values`] of some of `feature`'s values, which may be fewer than its multiplicity asks: an
+/// object's, which describes it as far as it is known (AR-952).
+pub(crate) fn read_some(store: &Store, feature: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
     if texts.len() > MAX_VALUES {
         return Err(ValueProblem::TooMany);
     }
-    if texts.is_empty() {
-        return Ok(Vec::new());
-    }
-    let form = crate::values::form_of(store, property);
+    let form = crate::values::form_of(store, feature);
     let mut out: Vec<crate::values::Value> = Vec::with_capacity(texts.len());
     for t in texts {
         let v = crate::values::parse(store, form, t).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)?;
-        let (_, _, _, unique) = crate::modifiers::flags(store, property);
+        let (_, _, _, unique) = crate::modifiers::flags(store, feature);
         if unique && out.contains(&v) {
             return Err(ValueProblem::Twice(short(t.trim())));
         }
         out.push(v);
     }
-    let (lower, upper) = crate::modifiers::bounds(store, property);
-    let n = u64::try_from(out.len()).unwrap_or(u64::MAX);
-    if n < lower || upper.is_some_and(|u| n > u) {
+    let (lower, upper) = crate::modifiers::bounds(store, feature);
+    if upper.is_some_and(|u| u64::try_from(out.len()).map_or(true, |n| n > u)) {
         return Err(ValueProblem::Count(out.len(), lower, upper));
     }
     Ok(out)

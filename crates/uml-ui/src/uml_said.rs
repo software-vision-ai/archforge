@@ -440,6 +440,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         | Reason::ObjectsMisfit(_)
         | Reason::ObjectsRepeat { .. }
         | Reason::ObjectsName(_) => objects_said(reason)?,
+        Reason::SlotRefused { object, feature, why } => slot_said(object, feature, *why),
         other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }
@@ -481,6 +482,18 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
         Reason::IdEmpty { kind: "association end" } => tr("No end is given. Give its place or its id."),
         _ => return None,
     })
+}
+
+/// Why the feature named `feature` of the object `object` is neither set nor cleared (AR-952).
+fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
+    use archforge_engine::SlotRule::{HasNone, HasSeveral, NotItsFeature, SharedName};
+    let said = match why {
+        NotItsFeature => tr("No classifier of the object {object} has {feature}."),
+        SharedName => tr("Several attributes of the object {object} are named {feature}. Give the id of one."),
+        HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
+        HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
+    };
+    fmt(&said, &[("object", object), ("feature", feature)])
 }
 
 /// What objects, links or literals hold that stands in the way, named, one or two, or counted, then

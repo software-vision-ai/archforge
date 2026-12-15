@@ -282,6 +282,10 @@ str		{name} is not an association.	{name} is not an association.
 str		{name} is not a link.	{name} is not a link.
 str		{name} is not one of the association's ends.	{name} is not one of the association's ends.
 str		{name} is {what}, not an object.	{name} is {what}, not an object.
+str		No classifier of the object {object} has {feature}.	No classifier of the object {object} has {feature}.
+str		Several attributes of the object {object} are named {feature}. Give the id of one.	Several attributes of the object {object} are named {feature}. Give the id of one.
+str		The object {object} has several slots for {feature}. Clear them first.	The object {object} has several slots for {feature}. Clear them first.
+str		The object {object} has no slot for {feature}, so there is nothing to clear.	The object {object} has no slot for {feature}, so there is nothing to clear.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
@@ -411,6 +415,8 @@ str		One of {literals}.	One of {literals}.
 str		The enumeration {name} has no literals yet.	The enumeration {name} has no literals yet.
 str		{name} holds at most {n} values.	{name} holds at most {n} values.
 str		{name} holds each value once, and {value} is there twice.	{name} holds each value once, and {value} is there twice.
+str		No value of {name} is given. Give one, or clear its slot.	No value of {name} is given. Give one, or clear its slot.
+str		Null stands alone: {name} is null or holds values, never both.	Null stands alone: {name} is null or holds values, never both.
 str		A value is empty. Clear the field to show the default.	A value is empty. Clear the field to show the default.
 str		A value is longer than {n} characters.	A value is longer than {n} characters.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} holds [{bounds}] values; {n} is given.|{name} holds [{bounds}] values; {n} are given.
@@ -1064,6 +1070,7 @@ str		Junction	Junction
 str		LIFO	LIFO
 str		Literal boolean	Literal boolean
 str		Literal integer	Literal integer
+str		Literal null	Literal null
 str		Literal real	Literal real
 str		Literal string	Literal string
 str		Literal unlimited natural	Literal unlimited natural

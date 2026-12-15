@@ -283,6 +283,10 @@ str		{name} is not an association.	{name} ist keine Assoziation.
 str		{name} is not a link.	{name} ist kein Link.
 str		{name} is not one of the association's ends.	{name} ist keines der Enden der Assoziation.
 str		{name} is {what}, not an object.	{name} ist {what}, kein Objekt.
+str		No classifier of the object {object} has {feature}.	Kein Klassifikator des Objekts {object} hat {feature}.
+str		Several attributes of the object {object} are named {feature}. Give the id of one.	Mehrere Attribute des Objekts {object} heißen {feature}. Geben Sie die ID eines davon an.
+str		The object {object} has several slots for {feature}. Clear them first.	Das Objekt {object} hat mehrere Slots für {feature}. Leeren Sie sie zuerst.
+str		The object {object} has no slot for {feature}, so there is nothing to clear.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es nichts zu leeren.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
@@ -412,6 +416,8 @@ str		One of {literals}.	Eines von {literals}.
 str		The enumeration {name} has no literals yet.	Die Aufzählung {name} hat noch keine Literale.
 str		{name} holds at most {n} values.	{name} fasst höchstens {n} Werte.
 str		{name} holds each value once, and {value} is there twice.	{name} fasst jeden Wert einmal, und {value} steht zweimal da.
+str		No value of {name} is given. Give one, or clear its slot.	Es ist kein Wert für {name} angegeben. Geben Sie einen an oder leeren Sie den Slot.
+str		Null stands alone: {name} is null or holds values, never both.	Null steht allein: {name} ist null oder hat Werte, nie beides.
 str		A value is empty. Clear the field to show the default.	Ein Wert ist leer. Leeren Sie das Feld, um den Standardwert zu zeigen.
 str		A value is longer than {n} characters.	Ein Wert ist länger als {n} Zeichen.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} fasst [{bounds}] Werte; {n} ist angegeben.|{name} fasst [{bounds}] Werte; {n} sind angegeben.
@@ -1065,6 +1071,7 @@ str		Junction	Kreuzung
 str		LIFO	LIFO
 str		Literal boolean	Boolesches Literal
 str		Literal integer	Ganzzahl-Literal
+str		Literal null	Null-Literal
 str		Literal real	Reelles Literal
 str		Literal string	Zeichenketten-Literal
 str		Literal unlimited natural	Literal für unbegrenzte natürliche Zahl

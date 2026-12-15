@@ -435,15 +435,42 @@ fn kept_as(value: &Value) -> (ClassId, Option<(PropId, MofValue)>) {
 pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, CommandError> {
     let (class, held) = kept_as(value);
     let o = store.create(class).map_err(fail)?;
+    hold(store, o, held, ty)?;
+    Ok(o)
+}
+
+/// Writes `value`, typed by `ty`, into the value specification `v`, which keeps its id, while `v` is
+/// of the metaclass that keeps `value`; gives whether it is. A `v` that says `value` already is left
+/// as it is.
+pub(crate) fn write(store: &mut Store, v: Obj, value: &Value, ty: Option<Obj>) -> Result<bool, CommandError> {
+    let (class, held) = kept_as(value);
+    if store.class_of(v).ok() != Some(class) {
+        return Ok(false);
+    }
+    let whole = class != OPAQUE_EXPRESSION || one_body(store, v);
+    if !whole || stored(store, v).as_ref() != Some(value) {
+        hold(store, v, held, ty)?;
+    }
+    Ok(true)
+}
+
+/// Gives the value specification `v` the value `held` ([`kept_as`]) in place of the one it has, an
+/// opaque expression's every body, language and behavior among it, and the type `ty`.
+fn hold(store: &mut Store, v: Obj, held: Option<(PropId, MofValue)>, ty: Option<Obj>) -> Result<(), CommandError> {
     match held {
-        Some((prop, v)) if class == OPAQUE_EXPRESSION => {
-            store.push(o, prop, v).map_err(fail)?;
+        Some((prop, body)) if prop == opaque_expression::BODY => {
+            for list in [opaque_expression::BODY, opaque_expression::LANGUAGE] {
+                while store.list_len(v, list).map_err(fail)? > 0 {
+                    store.remove_at(v, list, 0).map_err(fail)?;
+                }
+            }
+            store.set(v, opaque_expression::BEHAVIOR, MofValue::Null).map_err(fail)?;
+            store.push(v, prop, body).map_err(fail)?;
         }
-        Some((prop, v)) => store.set(o, prop, v).map_err(fail)?,
+        Some((prop, value)) => store.set(v, prop, value).map_err(fail)?,
         None => {}
     }
-    store.set(o, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)?;
-    Ok(o)
+    store.set(v, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)
 }
 
 /// The value specification `v` as [`parse`] would give it back, an InstanceValue as the literal it

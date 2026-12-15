@@ -340,10 +340,25 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::slottable_features` (AR-952: the features an object of some classifiers may have a slot for, UML's
+`slots::{specs, slottable_features, read_values, set_slot}` (AR-952: `uml.slot.{set, clear, list}`; an object's values for
+the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
-left out, without any that another of the same classifier's features redefines, wherever the redefinition sits),
+left out, without any that another of the same classifier's features redefines, wherever the redefinition sits;
+`uml.slot.set` gives an object one feature's values, the feature by its id, or by its name while one has it, each value a
+text read by the feature's type as a stereotype's is, as many as its upper bound takes and each once while it is unique,
+fewer than its lower bound taken, as an object says what is known of it, or null alone, `[null]`, an explicit null no text
+says; it gives the object's id, the slot's and the values as the list does; the slot is edited in place, it and each value whose
+metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no
+change; refused typed: a feature none of its classifiers has, or one another replaces by redefining it, as
+`Reason::SlotRefused` with `SlotRule::NotItsFeature`, a name several have with `SharedName`, two slots for one feature, as a
+file or a merge may give, with `HasSeveral`, and values that do not fit as `Reason::Values`, no value at all as
+`ValueMisfit::Missing` and null beside another as `NullAmongValues`; `uml.slot.clear` takes every slot of a feature away, one
+its classifiers no longer have among them, refused with `HasNone` when there is none; `uml.slot.list` gives every feature an
+object may have a value for, in order, with its id, name, owner, type, multiplicity, whether it is inherited, how many slots
+the object has for it and its values, null without a slot and `{kind, text}` for a read-only one, then each feature a
+slot is left over for, marked not slottable; only an object's slots, never a link's, a stereotype application's or a
+literal's),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -805,6 +820,12 @@ String's inner quotes written escaped and read back as the same value (AR-937); 
 feature's type, and an InstanceValue of an instance other than a literal read back as that instance (AR-943); an
 Integer's largest and smallest and an UnlimitedNatural's largest read, one past each refused naming the limit (AR-944);
 null a value no text reads as, and each read-only kind told with its metaclass and what it says (AR-952).
+`tests/slots.rs` (AR-952): the slottable features of a class, of its generals at any depth, of several classifiers, of a
+data type, an interface and an association class, a redefined one left out wherever the redefinition sits, and a circle
+walked once; a value set by its feature's name or id, read and typed by its type, one undo step each; null, no value and
+the text `null` told apart; order kept and fewer than the lower bound taken; a slot and its values edited in place, their ids
+kept; every refusal typed, changing neither the model nor its history; two slots for one feature and a left-over one
+cleared; a read-only value kept by every edit elsewhere; rows read back identical.
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No

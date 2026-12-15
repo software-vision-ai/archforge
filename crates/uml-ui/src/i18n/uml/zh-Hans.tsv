@@ -283,6 +283,10 @@ str		{name} is not an association.	{name} 不是关联。
 str		{name} is not a link.	{name} 不是链接。
 str		{name} is not one of the association's ends.	{name} 不是该关联的端。
 str		{name} is {what}, not an object.	{name} 是{what}，不是对象。
+str		No classifier of the object {object} has {feature}.	对象 {object} 的分类器都没有 {feature}。
+str		Several attributes of the object {object} are named {feature}. Give the id of one.	对象 {object} 有多个名为 {feature} 的属性。请给出其中一个的 ID。
+str		The object {object} has several slots for {feature}. Clear them first.	对象 {object} 有多个 {feature} 的槽。请先清除它们。
+str		The object {object} has no slot for {feature}, so there is nothing to clear.	对象 {object} 没有 {feature} 的槽，因此没有可清除的内容。
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} 是关联类。它的链接也将是对象，Archforge 尚不创建这种链接。
@@ -412,6 +416,8 @@ str		One of {literals}.	{literals} 之一。
 str		The enumeration {name} has no literals yet.	枚举 {name} 尚无字面量。
 str		{name} holds at most {n} values.	{name} 最多包含 {n} 个值。
 str		{name} holds each value once, and {value} is there twice.	{name} 每个值只能出现一次，而 {value} 出现了两次。
+str		No value of {name} is given. Give one, or clear its slot.	未给出 {name} 的值。请给出一个值，或清除其槽。
+str		Null stands alone: {name} is null or holds values, never both.	null 只能单独出现：{name} 要么为 null，要么有值，不能两者兼有。
 str		A value is empty. Clear the field to show the default.	有一个值为空。清空该字段即可显示默认值。
 str		A value is longer than {n} characters.	有一个值超过 {n} 个字符。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} 包含 [{bounds}] 个值；给出了 {n} 个。
@@ -1065,6 +1071,7 @@ str		Junction	连接点
 str		LIFO	LIFO
 str		Literal boolean	布尔字面量
 str		Literal integer	整数字面量
+str		Literal null	空值字面量
 str		Literal real	实数字面量
 str		Literal string	字符串字面量
 str		Literal unlimited natural	无限自然数字面量

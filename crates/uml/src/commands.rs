@@ -84,11 +84,17 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 /// The element the id under `key` names, of `class` (`what` names it in a refusal). An
 /// InstanceSpecification no package holds is no object: a stereotype application is refused as
 /// one, typed as [`Reason::IsApplication`], and any other as no object, typed as [`Reason::NotA`].
-/// Nor is a link, refused as one, typed as [`Reason::NotAnObject`] (AR-964).
+/// Nor is a link (AR-964), or any element where an object is taken, a literal among them
+/// (AR-952), refused typed as [`Reason::NotAnObject`].
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
-        return Err(refuse(key, format!("{} is not {what}", text(p, key))));
+        let refused = refuse(key, format!("{} is not {what}", text(p, key)));
+        if class != INSTANCE_SPECIFICATION {
+            return Err(refused);
+        }
+        let name = crate::applications::name_or_id(store, obj).into();
+        return Err(refused.because(Reason::NotAnObject { name, kind: self::what(store, obj) }));
     }
     if class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, obj) {
         if crate::applications::is_application(store, obj) {
