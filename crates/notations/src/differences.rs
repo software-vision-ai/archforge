@@ -46,7 +46,7 @@ pub struct Difference {
     pub class: ClassId,
     pub area: Area,
     pub kind: ChangeKind,
-    /// The item's name, or what it joins or states when it has none, or for a box or line in a
+    /// The item's name, an object's header, or what it joins or states when it has none, or for a box or line in a
     /// diagram that of the element it shows; none when it has nothing to go by. A removed item's comes from the before side, any other's from the after side.
     pub name: Option<String>,
     /// The names of what contains the item, outermost first, from the same side as its name.
@@ -91,11 +91,12 @@ pub struct Converted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementCard {
     pub class: ClassId,
-    /// Its name on this side, what it joins or states when it has none, or for a box or line that
-    /// of the element it shows; none when it has nothing to go by.
+    /// Its name on this side, an object's header, what it joins or states when it has none, or for a
+    /// box or line that of the element it shows; none when it has nothing to go by.
     pub name: Option<String>,
-    /// Whether `name` is made from what it joins or states rather than being a name of its own.
-    pub made: bool,
+    /// Its own name in `name`, as `don` in an object's `don : Person`; none when `name` is other words
+    /// alone.
+    pub own: Option<String>,
     /// The stored literal its kind is worded by on this side, `(property, literal)`, as its
     /// notation words it: a package import's visibility, as a private one is a package access;
     /// none for any other element.
@@ -104,9 +105,9 @@ pub struct ElementCard {
 
 impl ElementCard {
     /// Whether the element was renamed between `other` and this card. Words made from what it joins
-    /// or states follow those, so they differ without any renaming.
+    /// or states, or from its classifiers, follow those, so they differ without any renaming.
     pub fn renamed_from(&self, other: &ElementCard) -> bool {
-        !(self.made && other.made) && self.name != other.name
+        self.own != other.own
     }
 }
 
@@ -159,8 +160,8 @@ pub enum ListKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Named {
     Said(String),
-    /// Words made from what a nameless element joins or states, which follow those: a rename of
-    /// what it joins leaves its own row as it was.
+    /// Words made from what a nameless element joins or states, or from an object's classifiers,
+    /// which follow those: a rename of what it joins leaves its own row as it was.
     Made(String),
     Unnamed,
     /// There is no owner to name.
@@ -633,9 +634,9 @@ fn read_side(side: &'static str, store: &Store, id: Uuid) -> Result<Option<(Elem
     for prop in info.stored.iter().filter(|p| universe.prop(**p).is_some_and(on_a_card)) {
         values.push((*prop, store.get(obj, *prop).map_err(unreadable)?));
     }
-    let (name, made) = resolved_name(store, obj).map_or((None, false), |(name, made)| (Some(name), made));
+    let (name, own) = resolved_name(store, obj).map_or((None, None), |(name, own)| (Some(name), own));
     let worded_by = worded_by(store, obj, class);
-    Ok(Some((ElementCard { class, name, made, worded_by }, (values, lists_of(store, obj).map_err(unreadable)?))))
+    Ok(Some((ElementCard { class, name, own, worded_by }, (values, lists_of(store, obj).map_err(unreadable)?))))
 }
 
 /// Marks each row of `side` against the rows of `other`: `gone` when `other` has no such row,
@@ -789,9 +790,10 @@ fn relationship_row(store: &Store, rel: Obj, class: ClassId, (element, end): (Op
 
 /// `obj`'s name, the words made for it, or that it has none.
 fn named(store: &Store, obj: Obj) -> Named {
-    match labels::unnamed(store, obj).filter(|_| archforge_core::name_of(store, obj).is_empty()) {
-        Some(words) => Named::Made(words),
-        None => shown_name(store, obj).map_or(Named::Unnamed, Named::Said),
+    match resolved_name(store, obj) {
+        Some((words, own)) if own.as_ref() == Some(&words) => Named::Said(words),
+        Some((words, _)) => Named::Made(words),
+        None => Named::Unnamed,
     }
 }
 
@@ -861,16 +863,18 @@ fn repaired(
     Ok((restored, rows))
 }
 
-/// The name of `obj` or the words made for it, or those of the element it shows; none when there are neither.
+/// The name of `obj`, an object's header or the words made for it, or those of the element it shows; none when there are none.
 pub fn shown_name(store: &Store, obj: Obj) -> Option<String> {
     resolved_name(store, obj).map(|(name, _)| name)
 }
 
-/// What [`shown_name`] finds, with whether those are words made rather than a name of its own.
-fn resolved_name(store: &Store, obj: Obj) -> Option<(String, bool)> {
+/// What [`shown_name`] finds, with the element's own name, none when that is empty: the words are
+/// made, rather than a name, when they are not exactly that.
+fn resolved_name(store: &Store, obj: Obj) -> Option<(String, Option<String>)> {
     let called = |o: Obj| {
-        let own = Some(archforge_core::name_of(store, o)).filter(|name| !name.is_empty()).map(|name| (name, false));
-        own.or_else(|| labels::unnamed(store, o).map(|words| (words, true)))
+        let own = Some(archforge_core::name_of(store, o)).filter(|name| !name.is_empty());
+        let words = labels::header(store, o).or_else(|| own.clone()).or_else(|| labels::unnamed(store, o))?;
+        Some((words, own))
     };
     called(obj).or_else(|| {
         called([archforge_diagram::node::ELEMENT, archforge_diagram::edge::ELEMENT].iter().find_map(|p| store.get(obj, *p).ok()?.as_ref())?)

@@ -30,7 +30,7 @@ fn state(st: &Store) -> Rows {
 }
 
 /// Applying «Entity» to Person and adding the object alice : Person are told apart in the list of
-/// changes. Alice is an InstanceSpecification named alice. The application is named by its
+/// changes. Alice goes by her header, `alice : Person`. The application is named by its
 /// stereotype and its element, `«Entity» on Person` (UML §12.3.4), and is never one more unnamed
 /// InstanceSpecification beside alice, which a view words by its class alone and so would read as
 /// an object.
@@ -57,7 +57,10 @@ fn a_comparison_tells_a_stereotype_application_from_an_object() {
     let found = classified(&NOTATIONS, &before, &state(&st), |_| {}).unwrap();
     let about = |id: &str| found.iter().find(|d| d.id.to_string() == id).cloned();
     let object = about(&alice).expect("alice is listed");
-    assert_eq!((object.class, object.kind, object.name.as_deref()), (archforge_uml::INSTANCE_SPECIFICATION, ChangeKind::Added, Some("alice")));
+    assert_eq!(
+        (object.class, object.kind, object.name.as_deref()),
+        (archforge_uml::INSTANCE_SPECIFICATION, ChangeKind::Added, Some("alice : Person"))
+    );
     let applied = about(&application).expect("the application is listed");
     assert_eq!((applied.kind, applied.name.as_deref()), (ChangeKind::Added, Some("«Entity» on Person")), "{applied:?}");
 }
