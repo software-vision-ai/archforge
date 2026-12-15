@@ -11993,7 +11993,10 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
         }
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
         h.run();
-        for (zoom, pan, step) in [(1.0, egui::vec2(-200.0, -200.0), egui::vec2(-7.0, -4.0)), (0.1, egui::vec2(20.0, 300.0), egui::vec2(-0.1, -2.0))] {
+        // The least cards each timed frame has to draw: a screenful, and every one.
+        let full = (1.0, egui::vec2(-200.0, -200.0), egui::vec2(-7.0, -4.0), 12);
+        let afar = (0.1, egui::vec2(20.0, 300.0), egui::vec2(-0.1, -2.0), CARDS);
+        for (zoom, pan, step, least) in [full, afar] {
             let canvas = &mut h.state_mut().canvas;
             (canvas.zoom, canvas.pan) = (zoom, pan);
             h.run();
@@ -12008,13 +12011,15 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
                 let started = std::time::Instant::now();
                 std::hint::black_box(h.ctx.tessellate(shapes, scale));
                 times.push((drawn + started.elapsed()).as_secs_f64() * 1000.0);
-                in_view.push(h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.canvas.node.")).count());
+                let cards: std::collections::BTreeSet<_> =
+                    h.state().widgets().iter().map(|w| w.id.clone()).filter(|id| id.starts_with("workspace.canvas.node.")).collect();
+                in_view.push(cards.len());
             }
             let canvas = &h.state().canvas;
             let moved = pan + step * FRAMES as f32;
             assert!(canvas.zoom == zoom && (canvas.pan - moved).length() < 0.1, "{what}: the view kept its zoom and took every step");
             let (fewest, most) = (in_view.iter().min().unwrap(), in_view.iter().max().unwrap());
-            assert!(*fewest > 0, "{what}, zoom {zoom}: cards in view in every timed frame");
+            assert!(*fewest >= least, "{what}, zoom {zoom}: {fewest} cards in view in a timed frame, not {least}");
             times.sort_by(f64::total_cmp);
             // The nearest rank: the shortest time that this share of the frames does not exceed.
             let percentile = |share: usize| times[(FRAMES * share).div_ceil(100) - 1];
