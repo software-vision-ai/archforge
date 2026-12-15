@@ -30,8 +30,8 @@ use archforge_mof::{Obj, Store, Value};
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION,
     PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class,
-    dependency, generalization, interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation,
-    package_import, package_merge, parameter, property, typed_element,
+    classifier, dependency, generalization, interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element,
+    operation, package_import, package_merge, parameter, property, typed_element,
 };
 
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
@@ -96,6 +96,12 @@ fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::
 /// Whether the boolean `prop` of `o` is set.
 pub(crate) fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Whether the classifier `c` is abstract. A class keeps it in a property of its own, as does an
+/// association class, which redefines the one every other classifier keeps it in.
+pub fn is_abstract(store: &Store, c: Obj) -> bool {
+    flag(store, c, class::IS_ABSTRACT) || flag(store, c, classifier::IS_ABSTRACT)
 }
 
 /// Whether a feature (an attribute or an operation) is static, a feature of its classifier rather

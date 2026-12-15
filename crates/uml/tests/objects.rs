@@ -7,10 +7,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
+use archforge_diagram::figure::CardTitle;
 use archforge_engine::{CommandError, EngineError, Instance, ObjectsName, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
-use archforge_uml::{ALONE, INSTANCE_SPECIFICATION, SLOT, instance_specification, objects, profiles, registry, slot, typed_element};
+use archforge_uml::{
+    ALONE, CLASSIFIERS, INSTANCE_SPECIFICATION, SLOT, class, classifier, instance_specification, objects, profiles, registry, slot, typed_element,
+};
 use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
@@ -512,6 +515,31 @@ fn an_objects_header_and_its_slots_read_as_its_row_and_card_say_them() {
     let held = objects::slots(st, obj(st, &application));
     assert_eq!(held.len(), 1, "the application holds its value's slot");
     assert_eq!(objects::object_of(st, held[0]), None, "an application's slot is no object's");
+}
+
+/// An object's title slants the names of its abstract classifiers alone, whatever their kind: UML
+/// keeps a class's and an association class's abstractness in one property and every other kind's
+/// in another.
+#[test]
+fn an_objects_title_slants_the_abstract_classifiers_of_every_kind() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let kinds = [&w.customer, &w.payable, &w.status, &w.money, &w.code, &w.line];
+    let o = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "any", "classifiers": kinds }));
+    let slanted = |st: &Store| match objects::title(st, obj(st, &o)) {
+        CardTitle::Instance { classifiers, .. } => classifiers.into_iter().map(|c| c.slanted).collect::<Vec<_>>(),
+        CardTitle::Named(name) => panic!("an object's title, not the name {name}"),
+    };
+    assert_eq!(slanted(s.doc()), [false; 6]);
+    let mut st = reopened(&s, 1 << 41);
+    for (i, kind) in kinds.iter().enumerate() {
+        let c = obj(&st, kind);
+        let class = st.class_of(c).unwrap();
+        assert_eq!(class, CLASSIFIERS[i], "every kind, in their order");
+        let own = [class::IS_ABSTRACT, classifier::IS_ABSTRACT].into_iter().find(|p| st.universe().has(class, *p)).unwrap();
+        st.set(c, own, Value::Bool(true)).unwrap();
+        assert_eq!(slanted(&st), std::array::from_fn::<bool, 6, _>(|at| at <= i), "{class:?}");
+    }
 }
 
 /// The ids `uml.object.instances` gives for `classifier`, in its order.

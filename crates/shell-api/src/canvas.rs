@@ -856,7 +856,7 @@ pub const COMPARTMENT_GAP: f32 = archforge_diagram::figure::COMPARTMENT_GAP;
 /// How far a compartment's first row is under the line over it: as far as a card's first row is
 /// under its header's line.
 const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
-pub const CARD_INSET: f32 = 18.0;
+pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
 pub const CARD_TEXT: f32 = 42.0;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;

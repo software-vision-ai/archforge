@@ -6,6 +6,7 @@
 //! Knows no notation: the view says what each diagram shows through [`DiagramView`], asking the
 //! [`Notation`] that owns the diagram's kind. Pure: builds for the portable target.
 
+mod advances;
 pub mod arrange;
 pub mod commands;
 pub mod defaults;
