@@ -413,8 +413,7 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for b in &extra {
                 gone = gone.saturating_add(archforge_core::destroy_with_links(st, *b)?);
             }
-            // The diagram leaves its type tag, which stays.
-            crate::types::set(st, d, None)?;
+            crate::leave_tags(st, d)?;
             Ok((gone.saturating_add(archforge_core::destroy_with_links(st, d)?), r))
         })
         .map_err(fail)?;
