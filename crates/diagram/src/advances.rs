@@ -59,9 +59,10 @@ fn covered(c: char) -> Option<usize> {
 const SQUARE: u16 = 1000;
 /// The advance taken for any other character the tables do not hold: the widest letter Inter has.
 const WIDEST: u16 = 1400;
-/// What Inter's kerning adds at most after an underscore (before a `j`). Between letters it takes
-/// away far more than it adds, and [`KERNING`] makes up for the rest.
-const AFTER_UNDERSCORE: u16 = 97;
+/// What Inter's kerning adds at most between an underscore and the next character, and before a
+/// `j`. Between letters it takes away far more than it adds, and [`KERNING`] makes up for the rest.
+const AFTER_UNDERSCORE: u16 = 34;
+const UNDERSCORE_TO_J: u16 = 97;
 /// The share a text is widened by for the few pairs of letters Inter sets apart.
 const KERNING: f32 = 1.02;
 
@@ -69,7 +70,6 @@ const KERNING: f32 = 1.02;
 fn advance(c: char, semibold: bool) -> u16 {
     let table = if semibold { &SEMIBOLD } else { &REGULAR };
     match covered(c).and_then(|at| table.get(at)) {
-        Some(a) if c == '_' => a.saturating_add(AFTER_UNDERSCORE),
         Some(a) => *a,
         None => match c {
             // An accent written after its letter is drawn over it.
@@ -83,6 +83,16 @@ fn advance(c: char, semibold: bool) -> u16 {
 /// How wide `text` is at `size`, regular or semibold: as wide as it is drawn or a little wider,
 /// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {
-    let thousandths = text.chars().map(|c| f32::from(advance(c, semibold))).sum::<f32>();
+    let mut thousandths = 0.0;
+    let mut before = None;
+    for c in text.chars() {
+        let apart = match (before, c) {
+            (Some('_'), 'j') => UNDERSCORE_TO_J,
+            (Some('_'), _) => AFTER_UNDERSCORE,
+            _ => 0,
+        };
+        thousandths += f32::from(advance(c, semibold)) + f32::from(apart);
+        before = Some(c);
+    }
     thousandths / 1000.0 * size * KERNING
 }
