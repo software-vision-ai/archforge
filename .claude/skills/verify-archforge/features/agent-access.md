@@ -19,6 +19,9 @@ Manual: `docs/manual/07-agents.md`.
   with its slots and the links at it. The link tools join objects along an association:
   `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove` taking a link
   with its slots.
+- AA-8: the slot tools give an object its values: `uml_slot_set` sets one attribute its classifiers
+  have or inherit, `uml_slot_clear` leaves it out again and `uml_slot_list` lists every attribute
+  it may have a value for, with its values.
 
 ## How to get to it (user POV)
 
@@ -41,7 +44,8 @@ Preconditions: a run with a project open.
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
   Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (223 on 2026-12-14, the six
-  object tools and the three link tools of AA-7 among them); id 3's
+  object tools and the three link tools of AA-7 among them, before the three slot tools of AA-8);
+  id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
   string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
@@ -81,6 +85,25 @@ Preconditions: a run with a project open.
   the window, deleting don lists "1 link goes with it." The same calls as tools through `$V mcp`
   (`uml_link_add` and the rest) answer alike. Driven 2026-12-14 on main ed150900, with a 3-ary link
   `walk` beside it; the delete dialog was not, as Delete reaches no background window (Gotchas).
+- AA-8, through `$V exec` with a project open: in a package Family, a class Person with
+  `uml.attribute.add` for `name` of String, `age` (Integer when no type is given) and `tags` of String with
+  `"multiplicity": "0..3"`, a class Employee specializing Person (`uml.generalization.add`) with a
+  private `salary`, and an object don of Employee.
+  - `uml.slot.list {"object": <don>}` gives `features` in the order salary, name, age, tags, each
+    with `values` null and `slots` 0; `name` says `classifier` `{id, name: "Person"}` and
+    `inherited` true, `salary` `inherited` false.
+  - `uml.slot.set {"object": <don>, "feature": "age", "values": ["42"]}` answers `{id, slot,
+    values: ["42"]}`, the undo step `Set slot`, and Models shows `age = 42` under don's row. Set to
+    `["43"]`, it answers the same `slot`. `uml.slot.set` of `name` to `[null]` lists `values`
+    `[null]` and shows `name = null`; to `["null"]` it lists `["null"]` and shows `name = "null"`.
+  - Refused, changing nothing: `values` `[]`, saying to give one or clear; `["old"]` for `age`,
+    which takes a whole number; `["a", null]` for `tags`; four tags; `feature` `colour`, saying no
+    classifier of the object don has it.
+  - `element.remove {"ids": [<age>]}` is refused, saying age is set on the object don and to clear
+    it first. `uml.slot.clear {"object": <don>, "feature": "age"}` answers don's id, `Clear slot`,
+    and the same removal goes through; `uml.slot.clear` again is refused, as there is nothing to clear.
+  - The same calls as tools through `$V mcp` (`uml_slot_set` and the rest) answer alike. Not yet
+    driven.
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools
