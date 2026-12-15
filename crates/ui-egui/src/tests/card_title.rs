@@ -152,6 +152,12 @@ fn a_title_too_wide_is_cut_in_its_name_before_its_classifiers() {
         assert_eq!(d.said(), said, "{title:?} in {room}");
         assert!(d.title().0.width() <= room.max(20.0), "{said}: {} in {room}", d.title().0);
     }
+    // A card a letter too narrow loses a letter or two, never the whole name.
+    for room in 110_u8..=130 {
+        let d = drawn(&h, &card(instance("josh", &["Person"]), vec![]), boxed(room.into(), 1.0), 1.0, palette(false));
+        assert!(d.said().starts_with('j') && d.said().ends_with(" : Person"), "{} in {room}", d.said());
+        assert!(d.title().0.width() <= f32::from(room) + 1.0, "{} in {room}", d.title().0.width());
+    }
     // At any zoom the cut is made by the same rule, from afar too, where the text stops shrinking.
     let rest = " : Person, Employee";
     for z in ZOOMS {

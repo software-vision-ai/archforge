@@ -1159,32 +1159,36 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
     let lay = |runs: &[Run<'_>], width: Option<f32>| ux::laid_out(painter, runs, width, 1, instance);
     let whole = lay(&runs, Some(room));
     let cut = whole.elided || whole.size().x > room;
-    let line = |galley, split| TitleLine { galley, cut, ty, inks, split };
+    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split };
     if !instance {
-        return line(whole, None);
+        return line(whole, cut, None);
     }
     let end = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x());
     let own = parts.iter().take_while(|part| part.own).count();
     let (name, rest) = runs.split_at(own);
     let (Some(named), false) = (name.first(), rest.is_empty()) else {
         // All of it in one ink.
-        return line(whole, Some(if rest.is_empty() { f32::INFINITY } else { 0.0 }));
+        return line(whole, cut, Some(if rest.is_empty() { f32::INFINITY } else { 0.0 }));
     };
     if cut {
         let left = room - end(&lay(rest, None));
-        for short in [lay(name, Some(left)), lay(&[Run { text: "…", ..*named }], None)] {
-            if end(&short) <= left {
-                let text: String = short.rows.iter().flat_map(|r| &r.glyphs).map(|glyph| glyph.chr).collect();
-                let joined: Vec<Run<'_>> = std::iter::once(Run { text: &text, ..*named }).chain(rest.iter().copied()).collect();
-                return line(lay(&joined, None), Some(end(&short)));
-            }
+        // egui wraps at a whole point and lets a text run half a point over it, so a name that does so
+        // is cut at the whole point below; an ellipsis is the least of it.
+        let mut shorter = [left, (left - 0.5).floor()]
+            .into_iter()
+            .map(|width| lay(name, Some(width)))
+            .chain(std::iter::once_with(|| lay(&[Run { text: "…", ..*named }], None)));
+        if let Some(short) = shorter.find(|g| end(g) <= left) {
+            let text: String = short.rows.iter().flat_map(|r| &r.glyphs).map(|glyph| glyph.chr).collect();
+            let joined: Vec<Run<'_>> = std::iter::once(Run { text: &text, ..*named }).chain(rest.iter().copied()).collect();
+            return line(lay(&joined, None), text != named.text, Some(end(&short)));
         }
     }
     // Cut inside the name, the line ends in the name's ink.
     let split = end(&lay(name, None));
     let glyphs = |g: &egui::Galley| g.rows.first().map_or(0, |r| r.glyphs.len());
     let in_name = whole.elided && glyphs(&whole) <= glyphs(&lay(name, None));
-    line(whole, Some(if in_name { f32::INFINITY } else { split }))
+    line(whole, cut, Some(if in_name { f32::INFINITY } else { split }))
 }
 
 impl TitleLine {
