@@ -43,9 +43,8 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (223 on 2026-12-14, the six
-  object tools and the three link tools of AA-7 among them, before the three slot tools of AA-8);
-  id 3's
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (226 on 2026-12-15, the six
+  object tools and the three link tools of AA-7 and the three slot tools of AA-8 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional
   string `type` (default empty), `diagram_set_type` requires `diagram` and `type`, and id 1's
@@ -86,8 +85,8 @@ Preconditions: a run with a project open.
   (`uml_link_add` and the rest) answer alike. Driven 2026-12-14 on main ed150900, with a 3-ary link
   `walk` beside it; the delete dialog was not, as Delete reaches no background window (Gotchas).
 - AA-8, through `$V exec` with a project open: in a package Family, a class Person with
-  `uml.attribute.add` for `name` of String, `age` (Integer when no type is given) and `tags` of String with
-  `"multiplicity": "0..3"`, a class Employee specializing Person (`uml.generalization.add`) with a
+  `uml.attribute.add` for `name` of String, `age` of Integer (its `type` must be given) and `tags` of
+  String with `"multiplicity": "0..3"`, a class Employee specializing Person (`uml.generalization.add`) with a
   private `salary`, and an object don of Employee.
   - `uml.slot.list {"object": <don>}` gives `features` in the order salary, name, age, tags, each
     with `values` null and `slots` 0; `name` says `classifier` `{id, name: "Person"}` and
@@ -102,8 +101,10 @@ Preconditions: a run with a project open.
   - `element.remove {"ids": [<age>]}` is refused, saying age is set on the object don and to clear
     it first. `uml.slot.clear {"object": <don>, "feature": "age"}` answers don's id, `Clear slot`,
     and the same removal goes through; `uml.slot.clear` again is refused, as there is nothing to clear.
-  - The same calls as tools through `$V mcp` (`uml_slot_set` and the rest) answer alike. Not yet
-    driven.
+  - The same calls as tools through `$V mcp` (`uml_slot_set` and the rest) answer alike. Driven
+    2026-12-15 on afbf9a07: after a save, changing `age` shows one change in Versions, named
+    `don : Employee / age = 44`, and every value is the same, in order, after a close and a reopen.
+    The removal of `age` once cleared was not driven.
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools
