@@ -452,6 +452,20 @@ fn a_comparison_lists_no_shown_type_that_no_card_shows() {
     let placed = state(s.doc());
     show(&mut s, "note");
     assert_eq!(changes(&s, &placed), [], "an attribute without a type");
+    // The attribute given a type, as no command does while a value is set, and the choice taken
+    // back: neither side showed a type.
+    let chosen = state(s.doc());
+    run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "note", "show": false }));
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut typed = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut typed, &state(s.doc()), &tables, &junctions).unwrap();
+    let named = |st: &Store, name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
+    let integer = typed.get(named(&typed, "age"), archforge_uml::typed_element::TYPE).unwrap();
+    let note = named(&typed, "note");
+    typed.set(note, archforge_uml::typed_element::TYPE, integer).unwrap();
+    let found = classified(&NOTATIONS, &chosen, &state(&typed), |_| {}).unwrap();
+    assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "the attribute's type alone: {found:?}");
+    show(&mut s, "note");
     show(&mut s, "age");
     let found = changes(&s, &bare);
     assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "the placement alone: {found:?}");

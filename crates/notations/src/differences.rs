@@ -11,6 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use archforge_diagram::grid::bounds_of;
+use archforge_diagram::marked::without_lost;
 use archforge_diagram::{DIAGRAM, DiagramView, Grid, LABEL, POINT, ProjectView, STYLE, diagram, diagram_of, edge, node, node_tree, types};
 use archforge_mof::compare::{CompareError, MAX_COMPARED, RowChange, compare};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows, restore_into_empty, snapshot};
@@ -409,8 +410,8 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 
 /// The slots, as `new` has them, whose type each diagram on both sides shows on one of them alone:
 /// those it shows in `new`, then those it showed in `old`. A slot is in neither when it is gone from
-/// `new`, which is the model's change, when its feature has no type, as its row reads the same, or
-/// when its object has no card on the diagram on both sides: a card placed or taken away is that
+/// `new`, which is the model's change, when its feature has no type on the side that would show it,
+/// or when its object has no card on the diagram on both sides: a card placed or taken away is that
 /// change, and one absent from both shows nothing.
 fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
@@ -427,9 +428,12 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
             let on = |st: &Store| st.by_uuid(*d).zip(st.by_uuid(o)).is_some_and(|(d, o)| archforge_uml::figures::shows(st, d, o));
             on(old) && on(new)
         };
-        let reads_apart = |s: &Obj| archforge_uml::slots::is_typed(new, *s) && card_stays(*s);
-        let only = |a: &BTreeSet<Uuid>, b: &BTreeSet<Uuid>| a.difference(b).filter_map(|s| new.by_uuid(*s)).filter(reads_apart).collect::<Vec<_>>();
-        let (came, went) = (only(is, was), only(was, is));
+        // Those listed on the side `on` alone, with their type there.
+        let only = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
+            let typed = listed.difference(other).filter(|s| on.by_uuid(**s).is_some_and(|s| archforge_uml::slots::is_typed(on, s)));
+            typed.filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
+        };
+        let (came, went) = (only(new, is, was), only(old, was, is));
         if !came.is_empty() || !went.is_empty() {
             out.insert(*d, (came, went));
         }
@@ -954,8 +958,8 @@ fn aligned(was: &[(PropId, Value)], is: &[(PropId, Value)], on_both: bool) -> Ve
     props.map(field).collect()
 }
 
-/// `rows` restored into a store of `notations` of their own and repaired, with the rows of the
-/// repaired store.
+/// `rows` restored into a store of `notations` of their own, as an opening reads them, and repaired,
+/// with the rows of the repaired store.
 fn repaired(
     notations: &Notations,
     side: &'static str,
@@ -971,8 +975,9 @@ fn repaired(
         next += 1;
         Uuid(next.to_be_bytes())
     });
+    let rows = without_lost(rows, tables, junctions);
     let mut restored =
-        restore_into_empty(notations.store(ids).map_err(unreadable)?, rows, tables, junctions).map_err(|e| unreadable(e.to_string()))?;
+        restore_into_empty(notations.store(ids).map_err(unreadable)?, &rows, tables, junctions).map_err(|e| unreadable(e.to_string()))?;
     repair(&mut restored);
     let rows = snapshot(&restored, tables, junctions).map_err(|e| unreadable(e.to_string()))?;
     Ok((restored, rows))

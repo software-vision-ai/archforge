@@ -431,7 +431,7 @@ pub(crate) fn slot_words(store: &Store, s: Obj, inherited: bool, typed: bool, ch
         if written >= chars {
             break;
         }
-        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, chars));
+        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, chars.saturating_sub(written)));
         written = written.saturating_add(value.chars().count());
         text.push_str(&value);
     }

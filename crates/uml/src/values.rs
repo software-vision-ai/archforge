@@ -18,6 +18,7 @@ use archforge_engine::{CommandError, DefaultKind, Reason, WholeLimit};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value as MofValue};
 
 use crate::commands::{fail, name_of, refuse, short};
+use crate::reads::Reads;
 use crate::{
     DURATION, DURATION_INTERVAL, ENUMERATION, ENUMERATION_LITERAL, EXPRESSION, INSTANCE_VALUE, INTERVAL, LITERAL_BOOLEAN, LITERAL_INTEGER,
     LITERAL_NULL, LITERAL_REAL, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, STRING_EXPRESSION, TIME_EXPRESSION, TIME_INTERVAL,
@@ -324,74 +325,140 @@ pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: us
 /// double quotes; null as `null`; a read-only value as what it says ([`read_only`]), or its
 /// metaclass when it says nothing; any other as it is typed. Never empty.
 pub fn show(store: &Store, v: Obj) -> String {
-    shown(store, v, MAX_DEPTH, usize::MAX)
+    show_within(store, v, usize::MAX)
 }
 
-/// [`show`] holding at most `chars` characters of each string the model holds, in its quotes for a
-/// String: a row cut shorter reads no more of it ([`text_within`]).
-pub(crate) fn show_within(store: &Store, v: Obj, chars: usize) -> String {
-    shown(store, v, MAX_DEPTH, chars)
+/// The first `chars` characters of [`show`]. Nothing past them is read, a string, a body or an
+/// operand among it, so a row cut shorter costs no more however large the value is.
+pub fn show_within(store: &Store, v: Obj, chars: usize) -> String {
+    let mut words = Words::new(chars);
+    write_value(store, v, MAX_DEPTH, &mut words);
+    words.text
 }
 
-/// [`show_within`] of a value `depth` values above the deepest one written.
-fn shown(store: &Store, v: Obj, depth: usize, chars: usize) -> String {
-    let Ok(class) = store.class_of(v) else { return String::new() };
+/// What a value is written into: text with room for so many characters more, which drops the rest.
+struct Words {
+    text: String,
+    room: usize,
+}
+
+impl Words {
+    /// No text yet, with room for `chars` characters.
+    fn new(chars: usize) -> Words {
+        Words { text: String::new(), room: chars }
+    }
+
+    /// Writes as much of `s` as there is room for.
+    fn push(&mut self, s: &str) {
+        for c in s.chars().take(self.room) {
+            self.text.push(c);
+            self.room = self.room.saturating_sub(1);
+        }
+    }
+
+    /// Whether nothing more is written.
+    fn is_full(&self) -> bool {
+        self.room == 0
+    }
+}
+
+/// Writes `v` as [`show`] has it, `depth` values above the deepest one written.
+fn write_value(store: &Store, v: Obj, depth: usize, words: &mut Words) {
+    let Ok(class) = store.class_of(v) else { return };
     match class {
-        c if c == LITERAL_NULL => "null".into(),
-        c if c == LITERAL_STRING => format!("\"{}\"", text_within(store, v, chars)),
+        c if c == LITERAL_NULL => words.push("null"),
+        c if c == LITERAL_STRING => {
+            words.push("\"");
+            words.push(&text_within(store, v, words.room));
+            words.push("\"");
+        }
         _ => {
-            let said = said(store, v, depth, chars);
-            if said.is_empty() { store.universe().class_name(class) } else { said }
+            let before = words.text.len();
+            write_said(store, v, depth, words);
+            if words.text.len() == before {
+                words.push(&store.universe().class_name(class));
+            }
         }
     }
 }
 
-/// What a value specification `v` says, as UML writes it (UML 2.5.1, 8.3 to 8.5): each body of an
-/// opaque expression behind its language, `{OCL} a > 0; {Java} a.positive()`; an expression's symbol
-/// with its operands, `plus(1, x)`; a string expression's parts as one text; the value inside a
-/// time or duration value; an interval's ends, `1..5`; the name of the instance an InstanceValue
-/// names, or its header when it has none; any other as it is typed. Empty when it says nothing. It
-/// holds at most `chars` characters of each string the model holds.
-fn said(store: &Store, v: Obj, depth: usize, chars: usize) -> String {
-    let inner = |v: Obj| depth.checked_sub(1).map_or_else(|| "…".to_string(), |d| shown(store, v, d, chars));
-    let under = |prop| one(store, v, prop).map(inner).unwrap_or_default();
-    let ends = |min, max| match (under(min), under(max)) {
-        (min, max) if min.is_empty() && max.is_empty() => String::new(),
-        (min, max) => format!("{min}..{max}"),
+/// Writes what a value specification `v` says, as UML writes it (UML 2.5.1, 8.3 to 8.5): each body of
+/// an opaque expression behind its language, `{OCL} a > 0; {Java} a.positive()`; an expression's
+/// symbol with its operands, `plus(1, x)`; a string expression's parts as one text; the value inside
+/// a time or duration value; an interval's ends, `1..5`; the name of the instance an InstanceValue
+/// names, or its header when it has none; any other as it is typed. Nothing when it says nothing.
+fn write_said(store: &Store, v: Obj, depth: usize, words: &mut Words) {
+    let inner = |v: Obj, words: &mut Words| match depth.checked_sub(1) {
+        Some(depth) => write_value(store, v, depth, words),
+        None => words.push("…"),
     };
-    let listed = |prop| store.list(v, prop).unwrap_or_default();
-    let held = |prop| listed(prop).iter().filter_map(MofValue::as_ref).filter(|x| store.is_alive(*x)).collect::<Vec<_>>();
+    let under = |prop, words: &mut Words| one(store, v, prop).into_iter().for_each(|v| inner(v, words));
+    let ends = |min, max, words: &mut Words| {
+        if one(store, v, min).or_else(|| one(store, v, max)).is_some() {
+            under(min, words);
+            words.push("..");
+            under(max, words);
+        }
+    };
+    let held = |prop| store.walk(v, prop).filter_map(|x| x.as_ref()).filter(|x| store.is_alive(*x));
     match store.class_of(v).ok() {
         Some(c) if c == OPAQUE_EXPRESSION => {
-            let languages = listed(opaque_expression::LANGUAGE);
-            let language = |at: usize| languages.get(at).and_then(|l| l.as_str()).filter(|l| !l.is_empty());
-            let bodies = listed(opaque_expression::BODY);
-            let body = |(at, b): (usize, &MofValue)| {
-                let b = start_of(b.as_str().unwrap_or_default(), chars);
-                language(at).map_or_else(|| b.clone(), |l| format!("{{{l}}} {b}"))
-            };
-            bodies.iter().enumerate().map(body).collect::<Vec<_>>().join("; ")
+            let mut languages = store.walk(v, opaque_expression::LANGUAGE);
+            for (at, body) in store.walk(v, opaque_expression::BODY).enumerate() {
+                if words.is_full() {
+                    break;
+                }
+                if at > 0 {
+                    words.push("; ");
+                }
+                if let Some(l) = languages.next().as_ref().and_then(MofValue::as_str).filter(|l| !l.is_empty()) {
+                    words.push("{");
+                    words.push(l);
+                    words.push("} ");
+                }
+                words.push(body.as_str().unwrap_or_default());
+            }
         }
         Some(c) if c == EXPRESSION => {
-            let symbol = store.get(v, expression::SYMBOL).ok().and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default();
-            let operands: Vec<String> = held(expression::OPERAND).into_iter().map(inner).collect();
-            if operands.is_empty() { symbol } else { format!("{symbol}({})", operands.join(", ")) }
+            words.push(store.get(v, expression::SYMBOL).ok().as_ref().and_then(MofValue::as_str).unwrap_or_default());
+            let mut any = false;
+            for operand in held(expression::OPERAND) {
+                if words.is_full() {
+                    break;
+                }
+                words.push(if any { ", " } else { "(" });
+                inner(operand, words);
+                any = true;
+            }
+            if any {
+                words.push(")");
+            }
         }
         Some(c) if c == STRING_EXPRESSION => {
-            let part = |p: Obj| match store.class_of(p).ok() {
-                Some(c) if c == LITERAL_STRING => text_within(store, p, chars),
-                _ => inner(p),
-            };
-            let parts = Some(held(string_expression::SUB_EXPRESSION)).filter(|s| !s.is_empty()).unwrap_or_else(|| held(expression::OPERAND));
-            parts.into_iter().map(part).collect()
+            let parts =
+                if held(string_expression::SUB_EXPRESSION).next().is_some() { string_expression::SUB_EXPRESSION } else { expression::OPERAND };
+            for part in held(parts) {
+                if words.is_full() {
+                    break;
+                }
+                if store.class_of(part).ok() == Some(LITERAL_STRING) {
+                    words.push(&text_within(store, part, words.room));
+                } else {
+                    inner(part, words);
+                }
+            }
         }
-        Some(c) if c == TIME_EXPRESSION => under(time_expression::EXPR),
-        Some(c) if c == DURATION => under(duration::EXPR),
-        Some(c) if c == INTERVAL => ends(interval::MIN, interval::MAX),
-        Some(c) if c == DURATION_INTERVAL => ends(duration_interval::MIN, duration_interval::MAX),
-        Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX),
-        Some(c) if c == INSTANCE_VALUE => one(store, v, instance_value::INSTANCE).map(|i| crate::links::object_said(store, i)).unwrap_or_default(),
-        _ => text_within(store, v, chars),
+        Some(c) if c == TIME_EXPRESSION => under(time_expression::EXPR, words),
+        Some(c) if c == DURATION => under(duration::EXPR, words),
+        Some(c) if c == INTERVAL => ends(interval::MIN, interval::MAX, words),
+        Some(c) if c == DURATION_INTERVAL => ends(duration_interval::MIN, duration_interval::MAX, words),
+        Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX, words),
+        Some(c) if c == INSTANCE_VALUE => {
+            if let Some(i) = one(store, v, instance_value::INSTANCE) {
+                words.push(&crate::links::object_said(store, i));
+            }
+        }
+        _ => words.push(&text_within(store, v, words.room)),
     }
 }
 
@@ -416,7 +483,9 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
         Some(_) => true,
     };
     let class = store.class_of(v).ok().filter(|_| !whole)?;
-    Some(ReadOnly { kind: store.universe().class_name(class), text: said(store, v, MAX_DEPTH, usize::MAX) })
+    let mut said = Words::new(usize::MAX);
+    write_said(store, v, MAX_DEPTH, &mut said);
+    Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
 }
 
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.

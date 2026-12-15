@@ -5,15 +5,22 @@
 //! starts with `archforge.`, which is Archforge's own, so a person's tag is never taken for one, not
 //! even one named and valued the same way, `review.<key>` with the value `review`.
 //!
-//! Dolt merges two branches row by row. Two rules keep such a merge opening:
+//! Dolt merges two branches row by row. Three rules keep such a merge opening:
 //!
 //! - A tag is made under an id fixed by its name, so the tag two branches each make is one row once
 //!   merged, never two tags of one name. A tag found by its name and mark is used whatever its id.
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
 //!   branch removed. An element leaves the list as it is removed, as it leaves every list, and a
 //!   diagram's own tag, one whose key is the diagram's id, is emptied as the diagram is removed.
+//! - An element one branch lists and the other removes leaves the list as the rows are read
+//!   ([`without_lost`]): what the tag kept about it went with it.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use archforge_core::{MODEL, TAG, model, tag};
+use archforge_mof::rows::{Cell, Rows};
+use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 
 /// The start of every mark. A tag of any other value is no marked tag.
@@ -36,7 +43,7 @@ impl Family {
         if mark.as_str() != Some(self.0) {
             return None;
         }
-        keyed(&mark, &name).map(str::to_string)
+        keyed(mark.as_str()?, name.as_str()?).map(str::to_string)
     }
 
     /// The tags of the family that list `element`, each with its key.
@@ -97,7 +104,8 @@ impl Family {
 pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
     let id = store.uuid(diagram)?.to_string();
     let Some(m) = model_of(store) else { return Ok(()) };
-    let of_diagram = |t: &Obj| marked(store, *t).is_some_and(|(mark, name)| keyed(&mark, &name) == Some(id.as_str()));
+    let of_diagram =
+        |t: &Obj| marked(store, *t).is_some_and(|(mark, name)| mark.as_str().zip(name.as_str()).and_then(|(m, n)| keyed(m, n)) == Some(id.as_str()));
     let own: Vec<Obj> = store.list(m, model::TAG)?.iter().filter_map(Value::as_ref).filter(of_diagram).collect();
     for t in own {
         for element in store.list(t, tag::ELEMENT)? {
@@ -105,6 +113,61 @@ pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
         }
     }
     Ok(())
+}
+
+/// `rows`, read in the shape `tables` and `junctions`, without the elements marked tags list that no
+/// table holds, as a merge of two branches leaves one that one of them removed. What any other tag
+/// or list names stays as it was read, so a reference lost there is still refused.
+pub fn without_lost<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
+    let lists = junctions.iter().position(|j| j.class == TAG && j.prop == tag::ELEMENT);
+    let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
+    let marked: HashSet<Uuid> = tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags)).collect();
+    let mut lost: HashSet<Uuid> = listed.iter().filter(|(t, ..)| marked.contains(t)).filter_map(|(_, _, e)| id_in(e)).collect();
+    for (t, held) in tables.iter().zip(&rows.tables) {
+        let Some(id) = t.columns.iter().position(|c| c.prop.is_none()) else { continue };
+        for element in held.iter().filter_map(|row| id_in(row.get(id)?)) {
+            lost.remove(&element);
+        }
+    }
+    if lost.is_empty() {
+        return Cow::Borrowed(rows);
+    }
+    let mut kept = rows.clone();
+    if let Some(listed) = kept.junctions.get_mut(at) {
+        listed.retain(|(t, _, e)| !(marked.contains(t) && id_in(e).is_some_and(|e| lost.contains(&e))));
+        // A list's places count up from 0 with none left out.
+        listed.sort_by_key(|(t, place, _)| (*t, *place));
+        let mut next: HashMap<Uuid, u32> = HashMap::new();
+        for (t, place, _) in listed.iter_mut().filter(|(t, ..)| marked.contains(t)) {
+            let free = next.entry(*t).or_default();
+            *place = *free;
+            *free = free.saturating_add(1);
+        }
+    }
+    Cow::Owned(kept)
+}
+
+/// The ids of the rows `tags` of the tag table `t` whose value is a mark and whose name starts with it.
+fn marked_rows(t: &Table, tags: &[Vec<Cell>]) -> impl Iterator<Item = Uuid> {
+    let column = |prop| t.columns.iter().position(|c| c.prop == prop);
+    let (id, name, value) = (column(None), column(Some(tag::NAME)), column(Some(tag::VALUE)));
+    tags.iter().filter_map(move |row| {
+        let text = |at: Option<usize>| match row.get(at?)? {
+            Cell::Text(t) => Some(&**t),
+            _ => None,
+        };
+        let mark = text(value).filter(|m| m.starts_with(RESERVED))?;
+        keyed(mark, text(name)?)?;
+        id_in(row.get(id?)?)
+    })
+}
+
+/// The id `cell` holds.
+fn id_in(cell: &Cell) -> Option<Uuid> {
+    match cell {
+        Cell::Id(u) => Some(*u),
+        _ => None,
+    }
 }
 
 /// The value and the name of the Model's tag `t` whose value starts with [`RESERVED`]: a mark and a
@@ -118,8 +181,8 @@ fn marked(store: &Store, t: Obj) -> Option<(Value, Value)> {
 }
 
 /// The key in `name`, which starts with `mark` and a dot; none when it does not, or ends there.
-fn keyed<'a>(mark: &Value, name: &'a Value) -> Option<&'a str> {
-    name.as_str()?.strip_prefix(mark.as_str()?)?.strip_prefix('.').filter(|key| !key.is_empty())
+fn keyed<'a>(mark: &str, name: &'a str) -> Option<&'a str> {
+    name.strip_prefix(mark)?.strip_prefix('.').filter(|key| !key.is_empty())
 }
 
 /// The id of the tag named `name`, the same in every project, branch and build: a version 8 UUID

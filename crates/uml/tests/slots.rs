@@ -1101,6 +1101,35 @@ fn an_association_class_s_ends_are_its_objects_own() {
     assert_eq!(card.compartments[0][0].text, "worker = don");
 }
 
+/// A value is cut as a whole, not string by string: whatever the length asked for, what is written is
+/// the start of what the value says, an expression's operands, an opaque expression's bodies and a
+/// string's parts alike.
+#[test]
+fn a_value_cut_short_is_the_start_of_the_whole() {
+    let mut st = store(0);
+    let opaque = file_value(&mut st, OPAQUE_EXPRESSION, opaque_expression::BODY, &["a > 0", "a.positive()", "ä"]);
+    for language in ["OCL", "Java", ""] {
+        st.push(opaque, opaque_expression::LANGUAGE, Value::str(language)).unwrap();
+    }
+    let string = |st: &mut Store, text: &str| file_value(st, archforge_uml::LITERAL_STRING, archforge_uml::literal_string::VALUE, &[text]);
+    let parts = st.create(archforge_uml::STRING_EXPRESSION).unwrap();
+    for part in ["one", "two"] {
+        let part = string(&mut st, part);
+        st.push(parts, expression::OPERAND, Value::Ref(part)).unwrap();
+    }
+    let sum = file_value(&mut st, EXPRESSION, expression::SYMBOL, &["plus"]);
+    let quoted = string(&mut st, "a\"b");
+    let interval = st.create(archforge_uml::INTERVAL).unwrap();
+    for operand in [opaque, quoted, parts, interval] {
+        st.push(sum, expression::OPERAND, Value::Ref(operand)).unwrap();
+    }
+    let whole = values::show(&st, sum);
+    assert_eq!(whole, "plus({OCL} a > 0; {Java} a.positive(); ä, \"a\\\"b\", onetwo, Interval)");
+    for chars in 0..=whole.chars().count() + 1 {
+        assert_eq!(values::show_within(&st, sum, chars), whole.chars().take(chars).collect::<String>(), "{chars}");
+    }
+}
+
 /// A row is cut at its end, after its feature and its type, however long its values are and however
 /// many, and it reads no more of them than it shows.
 #[test]

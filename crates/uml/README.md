@@ -330,7 +330,7 @@ subsets_candidates, redefines_candidates, redefines_leaf, subsets_problem, redef
 property's default value read by its type, derived, read only, ordered, unique, and the properties
 it subsets and redefines, set by `uml.attribute.add`/`set` and `uml.association.set-end`, checked
 against UML's rules before anything changes, every default and target refused typed for an interface to say (AR-466, AR-475); the card's and the line's notation, `figures::end_role`
-and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
+and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, show_within, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
 back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
