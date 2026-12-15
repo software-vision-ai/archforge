@@ -42,8 +42,6 @@ pub struct Search {
     scope: Option<std::path::PathBuf>,
     /// The open project's index, and the project and model revision it was made from.
     index: Vec<crate::project_search::Entry>,
-    /// The texts the index folded, kept so a rebuild folds only what is new.
-    folds: crate::project_search::Folds,
     indexed: Option<(std::path::PathBuf, u64)>,
 }
 
@@ -161,7 +159,7 @@ fn fresh_index(shell: &mut Shell) {
     let (Some(session), Some(path)) = (shell.session.as_ref(), scope(shell)) else { return };
     let key = (path, session.revision());
     if shell.home_search.indexed.as_ref() != Some(&key) {
-        shell.home_search.index = crate::project_search::index(shell.kinds, shell.notation_uis, session.doc(), &mut shell.home_search.folds);
+        shell.home_search.index = crate::project_search::index(shell.kinds, shell.notation_uis, session.doc());
         shell.home_search.indexed = Some(key);
     }
 }

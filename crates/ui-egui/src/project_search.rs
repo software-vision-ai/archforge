@@ -1,15 +1,12 @@
 //! What the top bar's search finds in an open project: its diagrams and its
 //! elements (those each notation lists, skills and notes) by name, each with what it is and where
 //! it lives. The index is made once the list opens and again only when the model changes, so typing
-//! stays quick in a large model; a rebuild folds only the texts the last index did not hold. A diagram opens in its tab; an element is selected, its row shows
+//! stays quick in a large model. A diagram opens in its tab; an element is selected, its row shows
 //! in the Models tree, and the canvas brings it into view on the open diagram, or on the first
 //! diagram that shows it. On a tab drawing a scene of Effective contents the result that holds it
 //! is brought into view and selected instead, or the canvas says it is not among them.
 
 use archforge_diagram::{DIAGRAM, NODE, diagram, node};
-use std::collections::HashMap;
-use std::sync::Arc;
-
 use archforge_mof::{Obj, Store, Uuid};
 use serde_json::json;
 
@@ -33,7 +30,7 @@ pub enum Found {
 }
 
 /// A row of the index: what it finds, its icon, its name, what it is and where, its kind's place
-/// in the list, and its name and what it is and where folded, for ranking and matching.
+/// in the list, its name folded for ranking and its words folded for matching.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub found: Found,
@@ -41,16 +38,8 @@ pub struct Entry {
     pub label: String,
     pub detail: String,
     kind: u8,
-    name: Arc<Folded>,
-    place: Arc<Folded>,
-}
-
-/// The texts the last index folded, each once however many rows share it (`Class · Shop`): the
-/// next index folds only what is new, so a rebuild after an edit costs little more than the
-/// notations' own words. Each index keeps only the texts it holds.
-#[derive(Debug, Default)]
-pub struct Folds {
-    kept: HashMap<String, Arc<Folded>>,
+    name: Folded,
+    text: Folded,
 }
 
 /// `s` cut to [`MAX_TEXT`] characters, never inside a letter: a letter the cut would part from
@@ -66,34 +55,21 @@ fn cut(s: &str) -> String {
     s.get(..end).unwrap_or_default().to_string()
 }
 
-/// The open project's diagrams and elements, in a stable order, folding only the texts `folds`
-/// does not hold yet; `folds` then holds this index's texts alone.
+/// The open project's diagrams and elements, in a stable order.
 pub(crate) fn index(
     kinds: &[&'static dyn crate::kinds::DiagramKind],
     uis: &[&'static dyn crate::notation_ui::NotationUi],
     store: &Store,
-    folds: &mut Folds,
 ) -> Vec<Entry> {
-    // Sized as the last index, so moving its texts over never grows the map.
-    let room = folds.kept.len();
-    let mut last = std::mem::replace(&mut folds.kept, HashMap::with_capacity(room));
-    let mut fold = |text: &str| -> Arc<Folded> {
-        if let Some(f) = folds.kept.get(text) {
-            return f.clone();
-        }
-        // A text the last index held moves over with its key; only a new one is copied and folded.
-        let (key, f) = last.remove_entry(text).unwrap_or_else(|| (text.to_string(), Arc::new(crate::home_search::fold(text))));
-        folds.kept.insert(key, f.clone());
-        f
-    };
     let mut out = Vec::new();
     let mut push = |found: Found, icon: &'static ux::Icon, kind: u8, label: String, detail: String| {
         if label.trim().is_empty() {
             return;
         }
         // Matched in full: the cut is only for the row, so it never parts a match from its accent.
-        let (name, place) = (fold(&label), fold(&detail));
-        out.push(Entry { found, icon, label: cut(&label), detail: cut(&detail), kind, name, place });
+        let text = crate::home_search::fold(&format!("{label}\n{detail}"));
+        let name = crate::home_search::fold(&label);
+        out.push(Entry { found, icon, label: cut(&label), detail: cut(&detail), kind, name, text });
     };
     for o in store.alive() {
         let Ok(id) = store.uuid(o) else { continue };
@@ -145,7 +121,7 @@ fn rank(e: &Entry, first: &str) -> u8 {
 /// capitals and accents: the best answers first, at most [`MAX_DIAGRAMS`] and [`MAX_ELEMENTS`].
 pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<&'a Entry>) {
     let typed = crate::home_search::Typed::words(query);
-    let mut found: Vec<&Entry> = index.iter().filter(|e| typed.in_folded(&[&e.name, &e.place])).collect();
+    let mut found: Vec<&Entry> = index.iter().filter(|e| typed.in_folded(&[&e.text])).collect();
     if let Some(first) = typed.first() {
         found.sort_by_key(|e| (rank(e, first), e.kind));
     }
@@ -229,7 +205,7 @@ mod tests {
         id(s.execute("sketch.class.add", &json!({ "package": schema, "name": "Customer_order" })).unwrap().value);
         s.execute("sketch.attribute.add", &json!({ "class": order, "name": "order_id" })).unwrap();
         s.execute("diagram.add", &json!({ "kind": crate::tests::SKETCH, "element": schema, "name": "Orders" })).unwrap();
-        let index = index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc(), &mut Folds::default());
+        let index = index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc());
         let (diagrams, elements) = hits(&index, "order");
         assert_eq!(diagrams.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["Orders"]);
         // The element named so first, then what starts so, then a word inside a name.
@@ -238,33 +214,6 @@ mod tests {
         let (_, both) = hits(&index, "ORDER_ID order");
         assert_eq!(both.len(), 1);
         assert!(hits(&index, "nothing like it").1.is_empty());
-    }
-
-    /// A rebuild that keeps the last index's folds finds what the model holds now: a renamed class
-    /// by its new name and never its old, an added one, and every row a fresh index has, in its
-    /// order; it keeps only the texts this index holds.
-    #[test]
-    fn a_rebuild_with_the_last_folds_finds_what_the_model_holds_now() {
-        let mut s = session();
-        let id = |v: serde_json::Value| v["id"].as_str().unwrap().to_string();
-        let schema = id(s.execute("sketch.package.add", &json!({ "name": "shop" })).unwrap().value);
-        let order = id(s.execute("sketch.class.add", &json!({ "package": schema, "name": "Order" })).unwrap().value);
-        s.execute("sketch.class.add", &json!({ "package": schema, "name": "Invoice" })).unwrap();
-        let (kinds, uis) = (crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis());
-        let mut folds = Folds::default();
-        assert_eq!(hits(&index(kinds, uis, s.doc(), &mut folds), "order").1.len(), 1);
-        s.execute("sketch.class.rename", &json!({ "class": order, "name": "Purchase" })).unwrap();
-        s.execute("sketch.class.add", &json!({ "package": schema, "name": "Receipt" })).unwrap();
-        let kept = index(kinds, uis, s.doc(), &mut folds);
-        let fresh = index(kinds, uis, s.doc(), &mut Folds::default());
-        let rows = |i: &[Entry], q: &str| hits(i, q).1.iter().map(|e| (e.label.clone(), e.detail.clone())).collect::<Vec<_>>();
-        assert!(rows(&kept, "order").is_empty(), "the old name is gone");
-        assert_eq!(rows(&kept, "purchase").len(), 1, "the new name is found");
-        assert_eq!(rows(&kept, "receipt").len(), 1, "the added class is found");
-        for q in ["shop", "class", "o", "invoice"] {
-            assert_eq!(rows(&kept, q), rows(&fresh, q), "{q}");
-        }
-        assert!(!folds.kept.contains_key("Order"), "a text the index no longer holds is let go");
     }
 
     /// Capitals, accents and `ß` count for nothing, and the best answers still come first.
@@ -279,7 +228,7 @@ mod tests {
             s.execute("sketch.class.add", &json!({ "package": schema, "name": name })).unwrap();
         }
         s.execute("sketch.attribute.add", &json!({ "class": check, "name": "prüfung_id" })).unwrap();
-        let index = index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc(), &mut Folds::default());
+        let index = index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc());
         let labels = |query: &str| hits(&index, query).1.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
         assert_eq!(labels("PRUFUNG"), ["Prüfung", "prüfung_id", "Kunde_prüfung"]);
         assert_eq!(labels("bestellung"), ["Bestellungen prüfen"]);
@@ -290,10 +239,7 @@ mod tests {
         // A name past the row's cut is matched in full, its last letter's accent with it.
         let long = format!("{}Cafe\u{301}", "a".repeat(116));
         s.execute("sketch.class.add", &json!({ "package": schema, "name": long })).unwrap();
-        assert_eq!(
-            hits(&super::index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc(), &mut Folds::default()), "cafe").1.len(),
-            1
-        );
+        assert_eq!(hits(&super::index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc()), "cafe").1.len(), 1);
     }
 
     /// A name starts with the first word only where the search would match it, after what folds
@@ -307,8 +253,8 @@ mod tests {
             label: label.into(),
             detail: String::new(),
             kind: 2,
-            name: Arc::new(fold(label)),
-            place: Arc::new(fold("")),
+            name: fold(label),
+            text: fold(label),
         };
         let ranks = ["Prüfung", "\u{AD}Prüfungen", "Kunde_prüfung", "Abprüfung"].map(|label| rank(&entry(label), fold("PRUFUNG").as_str()));
         assert_eq!(ranks, [0, 1, 2, 3]);

@@ -248,16 +248,7 @@ pub fn skill_target_word(view: &archforge_diagram::ProjectView, uis: &[&'static 
 /// The search's index of the diagrams and elements of `store`, by the kinds `kinds` and the
 /// notations `uis`.
 pub fn search_index(kinds: &[&'static dyn DiagramKind], uis: &[&'static dyn NotationUi], store: &Store) -> Vec<Entry> {
-    crate::project_search::index(kinds, uis, store, &mut crate::project_search::Folds::default())
-}
-
-/// What the search keeps of its last index, so the next folds only what is new.
-pub use crate::project_search::Folds as SearchFolds;
-
-/// [`search_index`] keeping `folds` from the last one, as the open search rebuilds its index after
-/// an edit.
-pub fn search_index_kept(kinds: &[&'static dyn DiagramKind], uis: &[&'static dyn NotationUi], store: &Store, folds: &mut SearchFolds) -> Vec<Entry> {
-    crate::project_search::index(kinds, uis, store, folds)
+    crate::project_search::index(kinds, uis, store)
 }
 
 /// What the search finds in `index` for `query`: the diagrams, then the elements.
