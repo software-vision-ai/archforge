@@ -11947,3 +11947,88 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
     }
     archforge_ui_egui::i18n::set_language("en");
 }
+
+/// AR-941, a probe in release: how long the window takes to draw a diagram of 500 cards while it is
+/// panned, at zoom 1.0, where about a screenful of them is in view with their rows, and at 0.1,
+/// where all of them are, by their names alone. The cards stand in 25 columns, each a class of three
+/// attributes. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
+/// and egui's tessellation of what it drew, without a screen, so without the graphics card's part.
+/// The bar is one screen refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p
+/// archforge --test uml_window -- --ignored --nocapture panning_over_500_cards`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
+    use serde_json::json;
+    const CARDS: usize = 500;
+    const FRAMES: usize = 120;
+    /// Adds a model's elements to the package it is given with the command it is given, and gives
+    /// the ids of the [`CARDS`] to place.
+    type Elements = fn(&mut dyn FnMut(&str, serde_json::Value) -> String, &str) -> Vec<String>;
+    let models: [(&str, Elements); 1] = [("500 class cards", |run, world| {
+        let class = |i| {
+            let class = run("uml.class.add", json!({ "package": world, "name": format!("C{i:03}") }));
+            for name in ["name", "status", "tags"] {
+                run("uml.attribute.add", json!({ "class": class, "name": name }));
+            }
+            class
+        };
+        (0..CARDS).map(class).collect()
+    })];
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("PANNED FRAMES ({build}), {FRAMES} at each zoom; the bar is 16 ms at p95:");
+    let mut over = Vec::new();
+    for (what, elements) in models {
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut run = |cmd: &str, p: serde_json::Value| {
+            s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e:?}")).value["id"].as_str().unwrap_or_default().to_string()
+        };
+        let world = run("uml.package.add", json!({ "name": "World" }));
+        let d = run("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": world, "name": "World" }));
+        let placed = elements(&mut run, &world);
+        assert_eq!(placed.len(), CARDS, "{what}");
+        for (i, element) in placed.iter().enumerate() {
+            let (x, y) = (i % 25 * 340, i / 25 * 220);
+            run("diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": y, "width": 260, "height": 146 }));
+        }
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
+        h.run();
+        // The least cards each timed frame has to draw: a screenful, and every one.
+        let full = (1.0, egui::vec2(-200.0, -200.0), egui::vec2(-7.0, -4.0), 12);
+        let afar = (0.1, egui::vec2(20.0, 300.0), egui::vec2(-0.1, -2.0), CARDS);
+        for (zoom, pan, step, least) in [full, afar] {
+            let canvas = &mut h.state_mut().canvas;
+            (canvas.zoom, canvas.pan) = (zoom, pan);
+            h.run();
+            let (mut times, mut in_view) = (Vec::new(), Vec::new());
+            for _ in 0..FRAMES {
+                h.state_mut().canvas.pan += step;
+                let started = std::time::Instant::now();
+                h.step();
+                let drawn = started.elapsed();
+                // Copying the shapes is the harness's work, not a frame's on screen, so it is not timed.
+                let (shapes, scale) = (h.output().shapes.clone(), h.ctx.pixels_per_point());
+                let started = std::time::Instant::now();
+                std::hint::black_box(h.ctx.tessellate(shapes, scale));
+                times.push((drawn + started.elapsed()).as_secs_f64() * 1000.0);
+                let cards: std::collections::BTreeSet<_> =
+                    h.state().widgets().iter().map(|w| w.id.clone()).filter(|id| id.starts_with("workspace.canvas.node.")).collect();
+                in_view.push(cards.len());
+            }
+            let canvas = &h.state().canvas;
+            let moved = pan + step * FRAMES as f32;
+            assert!(canvas.zoom == zoom && (canvas.pan - moved).length() < 0.1, "{what}: the view kept its zoom and took every step");
+            let (fewest, most) = (in_view.iter().min().unwrap(), in_view.iter().max().unwrap());
+            assert!(*fewest >= least, "{what}, zoom {zoom}: {fewest} cards in view in a timed frame, not {least}");
+            times.sort_by(f64::total_cmp);
+            // The nearest rank: the shortest time that this share of the frames does not exceed.
+            let percentile = |share: usize| times[(FRAMES * share).div_ceil(100) - 1];
+            let (p50, p95, max) = (percentile(50), percentile(95), percentile(100));
+            println!("{what}, zoom {zoom:.1}: p50 {p50:.3} ms, p95 {p95:.3} ms, max {max:.3} ms, {fewest} to {most} cards in view");
+            if p95 > 16.0 {
+                over.push(format!("{what}, zoom {zoom:.1}: {p95:.3} ms"));
+            }
+        }
+    }
+    assert!(over.is_empty(), "longer than one screen refresh: {over:?}");
+}

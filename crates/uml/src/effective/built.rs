@@ -7,7 +7,7 @@
 //! shows. The bytes are counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
 //! running total and the account cannot drift.
 
-use archforge_diagram::figure::{Card, Row, Text};
+use archforge_diagram::figure::{Card, CardTitle, Row, Text};
 
 use super::read::Reader;
 use super::render::{CardMap, NamedLine, Shown};
@@ -124,7 +124,8 @@ pub(super) fn shown_bytes(shown: &Shown) -> usize {
 pub(super) fn card_bytes(c: &Card) -> usize {
     let compartments = c.compartments.len().saturating_mul(size_of::<Vec<Row>>());
     let braces = c.braces.as_ref().map_or(0, String::len);
-    sum(&[size_of::<Card>(), text(&c.eyebrow), c.name.len(), compartments, braces, strings(&c.template), strings(&c.owner_path)])
+    let CardTitle::Named(name) = &c.title;
+    sum(&[size_of::<Card>(), text(&c.eyebrow), name.len(), compartments, braces, strings(&c.template), strings(&c.owner_path)])
 }
 
 /// A card's map entry's bytes but its rows': itself, the card's sources and its rows' lists.

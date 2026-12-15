@@ -436,7 +436,7 @@ fn braces_on_one_diagram_and_a_note_on_another_share_the_content() {
     let (on_d, on_d2) = (card(&s, &d), card(&s, &d2));
     assert_eq!((on_d.tone, on_d2.tone), (Tone::Braces, Tone::Constraint));
     assert_eq!(on_d.compartments[0][0].text, "{lines->notEmpty()}");
-    assert_eq!(on_d2.name, "nonEmpty");
+    assert_eq!(on_d2.title.text(), "nonEmpty");
     assert_eq!(on_d2.compartments[0][0].text, "{ lines->notEmpty() }");
     let links = |s: &S, d: &str| archforge_uml::constraints::note_links(s.doc(), obj(s.doc(), &c), obj(s.doc(), d));
     assert!(links(&s, &d).is_empty(), "braces have no links");

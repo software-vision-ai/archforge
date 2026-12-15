@@ -425,7 +425,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         Text::Plain(k) => Some(k.as_str()),
         Text::Said(..) => None,
     };
-    draw_diamond(paint, d.p, c.rect, &c.card.name, keyword, d.view.zoom, c.selected, &look_of(d.store, c.node, node::STYLE));
+    draw_diamond(paint, d.p, c.rect, &c.card.title.text(), keyword, d.view.zoom, c.selected, &look_of(d.store, c.node, node::STYLE));
     true
 }
 

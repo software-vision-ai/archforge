@@ -148,7 +148,7 @@ fn an_association_class_is_one_element_made_in_one_step_owning_two_plain_ends() 
     assert_eq!([line.ends[0].mark, line.ends[1].mark], [M::None, M::None]);
     assert!(line.ends.iter().all(|e| e.text.is_none() && e.role.is_none()), "no roles, no multiplicities");
     let card = archforge_uml::figures::card(st, a, obj(&s, &d)).unwrap();
-    assert_eq!((card.name.as_str(), card.compartments.len()), ("Review", 2));
+    assert_eq!((&*card.title.text(), card.compartments.len()), ("Review", 2));
     assert!(matches!(card.eyebrow, archforge_diagram::figure::Text::Said("Association class", _)));
     // Its classes gain no attribute, and both list it among their relationships.
     for class in &c[..2] {

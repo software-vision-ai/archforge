@@ -153,7 +153,7 @@ fn a_class_diagram_shows_its_packages_classes_and_removing_the_package_takes_the
     // A card: the class's name, its attributes and its operations.
     let st = s.doc();
     let card = archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(st, &order), obj(st, &d)).unwrap();
-    assert_eq!((card.name.as_str(), card.compartments.len()), ("Order", 2));
+    assert_eq!((&*card.title.text(), card.compartments.len()), ("Order", 2));
     // Called directly, a removal naming something UML does not remove yet changes nothing, not
     // even what comes before it in the list.
     let mut st = store();

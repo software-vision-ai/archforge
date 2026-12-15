@@ -7,7 +7,7 @@
 //! Its commands add, rename, list and read them; the shell's removal removes them. Kept as small
 //! as the interfaces allow; behind the `testing` feature, never shipped.
 
-use archforge_diagram::figure::{Card, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
 use archforge_diagram::{Notation, ProjectView, Removed, Standing};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MethodSpec, Params, Reason, always, cmd};
 use archforge_mof::schema::{Column, Junction, Table};
@@ -229,7 +229,7 @@ impl Notation for Sketch {
         };
         Some(Card {
             eyebrow: Text::Plain("Class".into()),
-            name: archforge_core::name_of(store, element),
+            title: CardTitle::Named(archforge_core::name_of(store, element)),
             compartments: vec![rows(CLASS_OWNED_ATTRIBUTE), rows(CLASS_OWNED_OPERATION)],
             more: ("+ {n} more attribute", "+ {n} more attributes"),
             hidden: 0,

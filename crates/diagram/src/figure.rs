@@ -1,5 +1,5 @@
 //! What a notation draws, described without a toolkit: a node of an element is
-//! a [`Card`] (an eyebrow, a name and compartments of rows), and an edge of an element a [`Line`]
+//! a [`Card`] (an eyebrow, a title and compartments of rows), and an edge of an element a [`Line`]
 //! (marks and texts at its ends, its dashes, its status, a note). The notation describes; the
 //! canvas draws every description alike, with the routing, the hover, the labels, the drags, the
 //! notes and the links, which stay shared.
@@ -23,12 +23,12 @@ impl Text {
 /// beside it: `Commerce platform › Orders`. Agents read paths joined by `::`.
 pub const PATH_SEP: &str = " › ";
 
-/// A node's card: its eyebrow (what kind of element it is), its name and its compartments, each a
+/// A node's card: its eyebrow (what kind of element it is), its title and its compartments, each a
 /// run of rows under a dividing line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Card {
     pub eyebrow: Text,
-    pub name: String,
+    pub title: CardTitle,
     pub compartments: Vec<Vec<Row>>,
     /// The words for the rows past the card's height, one and many, each with `{n}`.
     pub more: (&'static str, &'static str),
@@ -51,6 +51,22 @@ pub struct Card {
     /// package appearance says where it lives (AR-564). Empty for the root and for a card that
     /// tells no path.
     pub owner_path: Vec<String>,
+}
+
+/// What a card's header says under its eyebrow.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CardTitle {
+    /// The element's name.
+    Named(String),
+}
+
+impl CardTitle {
+    /// The title as one line of text.
+    pub fn text(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            CardTitle::Named(name) => name.into(),
+        }
+    }
 }
 
 /// A card's header's height in diagram units: the canvas draws a card by these five measures, and

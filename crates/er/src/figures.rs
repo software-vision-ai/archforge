@@ -3,7 +3,7 @@
 //! and a generalization as a slate line to a hollow triangle at the supertype, with the set's facts
 //! beside the first subtype's triangle. The canvas draws these descriptions.
 
-use archforge_diagram::figure::{Card, End, EndMark, Line, Row, Text};
+use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{self, name_of};
@@ -76,7 +76,7 @@ pub fn card(store: &Store, table: Obj, diagram: Obj) -> Option<Card> {
         .collect();
     Some(Card {
         eyebrow,
-        name: name_of(store, table),
+        title: CardTitle::Named(name_of(store, table)),
         compartments: vec![rows],
         more: ("+ {n} more column", "+ {n} more columns"),
         hidden: 0,

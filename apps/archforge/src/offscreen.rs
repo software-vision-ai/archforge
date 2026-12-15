@@ -2843,7 +2843,7 @@ fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name:
     let Some(Showing::Effective { reading: Standing::Published { drawing: Drawing::Scene(scene), selected, .. }, .. }) = showing else {
         return Err("no scene is published".into());
     };
-    let key = scene.cards().into_iter().find(|c| c.card.name == name).map(|c| c.key).ok_or_else(|| format!("no card {name}"))?;
+    let key = scene.cards().into_iter().find(|c| c.card.title.text() == name).map(|c| c.key).ok_or_else(|| format!("no card {name}"))?;
     *selected = Some(key);
     testing::run(shell, "view.select", serde_json::json!({ "ids": [] }))?;
     harness.run();

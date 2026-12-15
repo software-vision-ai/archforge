@@ -737,7 +737,11 @@ mod tests {
                                 _ => (None, None),
                             };
                             let card = scene.zip(key).and_then(|(scene, key)| scene.cards().into_iter().find(|c| c.key == key));
-                            assert_eq!(card.map(|c| c.card.name), Some("Customer".to_string()), "{theme:?}: the merged Customer selected");
+                            assert_eq!(
+                                card.map(|c| c.card.title.text().into_owned()),
+                                Some("Customer".to_string()),
+                                "{theme:?}: the merged Customer selected"
+                            );
                             [
                                 "Not fully verified · 1 unresolved check",
                                 "Effective result · Read only",

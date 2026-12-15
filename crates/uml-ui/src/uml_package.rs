@@ -64,7 +64,8 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let enclosed = area.is_some_and(|area| preview_enclosed(area, figures));
     let preview_at = area.filter(|_| !enclosed);
     // Its tab, over its top left, holding its name: the name as it is typed while it is renamed.
-    let name = if renaming { d.rename_text.unwrap_or(&card.name) } else { card.name.as_str() };
+    let title = card.title.text();
+    let name = if renaming { d.rename_text.unwrap_or(&title) } else { &*title };
     let (mut tab, shown, cut) = package_tab(paint, rect, name, z, p.text);
     if preview_at.is_none() && !renaming {
         tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
@@ -78,17 +79,17 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
             paint.galley(tab.min + vec2(PACKAGE_TAB_PAD * z, (tab.height() - shown.size().y) / 2.0), shown, p.text.into());
             None
         }
-        (false, None) if enclosed => Some(name_at_top(&inner, &card.name, rect, z, p.text)),
-        (false, None) => Some(name_from_afar(&inner, &card.name, rect, z, p.text)),
+        (false, None) if enclosed => Some(name_at_top(&inner, &title, rect, z, p.text)),
+        (false, None) => Some(name_from_afar(&inner, &title, rect, z, p.text)),
         (true, _) => None,
     };
     if let Some(id) = id {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.tab"), "tab", tab);
         let mut parts = d.parts.borrow_mut();
         let in_tab = preview_at.is_some() && !renaming;
-        parts.push(CardPart { rect: tab, node: id, hover: (cut && in_tab).then(|| card.name.clone()) });
+        parts.push(CardPart { rect: tab, node: id, hover: (cut && in_tab).then(|| title.to_string()) });
         if let Some((at, true)) = in_body {
-            parts.push(CardPart { rect: at, node: id, hover: Some(card.name.clone()) });
+            parts.push(CardPart { rect: at, node: id, hover: Some(title.to_string()) });
         }
     }
     // Where the package lives, under its card; the root, which no package owns, has none.
@@ -108,7 +109,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         if let Some(id) = id {
             let preview = format!("workspace.canvas.node.{id}.preview");
             widgets::record_visible(ui, registry, &preview, "image", area);
-            let whole = preview_said(d.store, &default, &card.owner_path, &card.name);
+            let whole = preview_said(d.store, &default, &card.owner_path, &title);
             d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
         }
     }

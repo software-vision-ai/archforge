@@ -234,7 +234,7 @@ fn an_enumeration_draws_its_literals_in_one_compartment_and_takes_no_attributes_
     // With no literal, one empty compartment: the card is honest about having none.
     let empty = card(&s, &status, &d);
     assert_eq!(empty.eyebrow, archforge_diagram::figure::Text::said("«enumeration»"));
-    assert_eq!((empty.name.as_str(), rows_of(&empty)), ("OrderStatus", vec![Vec::<String>::new()]));
+    assert_eq!((&*empty.title.text(), rows_of(&empty)), ("OrderStatus", vec![Vec::<String>::new()]));
     assert_eq!(empty.more, ("+ {n} more literal", "+ {n} more literals"));
     assert!(!empty.slanted);
     // An enumeration's members are its literals: no attribute, no operation.
