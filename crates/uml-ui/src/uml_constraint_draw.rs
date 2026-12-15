@@ -56,16 +56,17 @@ fn draw_constraint(paint: &egui::Painter, inner: &egui::Painter, d: &Drawing<'_>
     paint.add(egui::Shape::convex_polygon(vec![fl, pos2(fl.x, fb.y), fb], p.purple_tint, Stroke::new(border, edge)));
     paint.line_segment([fl, tr_], Stroke::new(border, look.fill.unwrap_or(p.canvas)));
     let room = Some((rect.width() - 24.0 * z - fold).max(0.0));
+    let title = card.title.text();
     if z < DETAIL_ZOOM {
-        let g = ux::galley(inner, &card.name, types::SECTION.scaled(z.max(DETAIL_ZOOM)), text_ink, room);
+        let g = ux::galley(inner, &title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), text_ink, room);
         inner.galley(rect.center() - g.size() / 2.0, g, text_ink.into());
         return;
     }
     let eyebrow = eyebrow_case(&say(&card.eyebrow));
     ux::text(inner, rect.min + vec2(12.0, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), look.stroke.unwrap_or(p.purple), room);
     let mut y = 30.0;
-    if !card.name.is_empty() {
-        ux::text(inner, rect.min + vec2(12.0, y) * z, &card.name, types::SMALL_STRONG.scaled(z), text_ink, room);
+    if !title.is_empty() {
+        ux::text(inner, rect.min + vec2(12.0, y) * z, &title, types::SMALL_STRONG.scaled(z), text_ink, room);
         y += 21.0;
     }
     for row in rows {

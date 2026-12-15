@@ -24,8 +24,9 @@ fn stored(h: &Harness<'static, Shell>) -> ((u64, u64, Option<String>, Option<Str
 fn contents(h: &Harness<'static, Shell>) -> (Vec<(String, Vec<String>, Option<String>)>, Vec<(String, String)>) {
     let (scene, _) = scene(h);
     let cards = scene.cards();
-    let lines = scene.lines().iter().map(|l| (cards[l.ends[0]].card.name.clone(), cards[l.ends[1]].card.name.clone())).collect();
-    (cards.iter().map(|c| (c.card.name.clone(), rows_on(&scene, &c.card.name), c.origin.clone())).collect(), lines)
+    let lines =
+        scene.lines().iter().map(|l| (cards[l.ends[0]].card.title.text().into_owned(), cards[l.ends[1]].card.title.text().into_owned())).collect();
+    (cards.iter().map(|c| (c.card.title.text().into_owned(), rows_on(&scene, &c.card.title.text()), c.origin.clone())).collect(), lines)
 }
 
 /// Draws frames until the active tab publishes a scene other than `old`, calling `each` on every
@@ -359,7 +360,7 @@ fn disconnected_and_cyclic_results_are_arranged_and_no_outcome_alters_the_author
         let cycle: BTreeSet<(&str, &str)> = lines.iter().map(|(from, to)| (from.as_str(), to.as_str())).collect();
         assert_eq!(cycle, BTreeSet::from([("A", "B"), ("B", "C"), ("C", "A")]), "{theme:?}: the cycle's lines");
         let (scene_now, _) = scene(&h);
-        let places: Vec<_> = scene_now.cards().iter().map(|c| (c.card.name.clone(), c.place)).collect();
+        let places: Vec<_> = scene_now.cards().iter().map(|c| (c.card.title.text().into_owned(), c.place)).collect();
         for (i, (one, p)) in places.iter().enumerate() {
             for (other, q) in &places[i + 1..] {
                 let apart = p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y;

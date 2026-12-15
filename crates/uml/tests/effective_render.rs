@@ -107,7 +107,7 @@ fn identical_authored_and_effective_values_give_identical_rows() {
         let result = of(&st, package);
         let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
         let (at, order) = card(&rendered, &[10]);
-        assert_eq!((&order.eyebrow, order.name.as_str()), (&Text::said("Class"), "Order"), "P{package}");
+        assert_eq!((&order.eyebrow, &*order.title.text()), (&Text::said("Class"), "Order"), "P{package}");
         assert_eq!(order.compartments, authored, "P{package}: the rows the authored card lists");
         let rows = &rendered.map.cards[at].rows;
         let member = |n: u8| result.members.iter().find(|m| m.key.sources() == [id(n)]).unwrap();
@@ -136,7 +136,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
     for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses")] {
         let (at, generic) = card(&rendered, &[n]);
-        assert_eq!((&generic.eyebrow, generic.name.as_str()), (&Text::Plain(metatype.into()), name), "{name}");
+        assert_eq!((&generic.eyebrow, &*generic.title.text()), (&Text::Plain(metatype.into()), name), "{name}");
         assert_eq!(generic.compartments, vec![vec![row("P".into(), false)]], "{name}: its path");
         assert_eq!(rendered.map.cards[at].card.sources.iter().map(|s| s.source).collect::<Vec<_>>(), [id(n)], "{name}");
     }

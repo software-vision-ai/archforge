@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line, PATH_SEP, Row, Text, Tone};
+use archforge_diagram::figure::{Card, CardTitle, Line, PATH_SEP, Row, Text, Tone};
 use archforge_mof::{ClassId, Obj, Store};
 
 use super::built::Built;
@@ -409,7 +409,7 @@ impl Renderer<'_> {
         };
         let card = Card {
             eyebrow,
-            name: built.text(&[name])?,
+            title: CardTitle::Named(built.text(&[name])?),
             compartments,
             more: kind.more,
             hidden,

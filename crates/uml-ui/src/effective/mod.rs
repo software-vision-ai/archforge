@@ -256,13 +256,13 @@ impl Arranged for Published {
                 };
                 // A generic card's path is its first row, the card's own.
                 let rows = card.compartments.iter().flatten().zip(map.rows.iter().flatten());
-                (card.name.clone(), kind, rows.filter(|(_, shown)| *shown.key.local != *local).collect())
+                (card.title.text().into_owned(), kind, rows.filter(|(_, shown)| *shown.key.local != *local).collect())
             }
             None => {
                 let at = rendered.map.lines.iter().position(|m| *m.key.local == *local)?;
                 let (from, to) = scene.ends.get(at).copied().flatten()?;
-                let name = |end: usize| rendered.cards.get(end).map(|c| c.name.as_str());
-                let name = archforge_shell_api::notation_ui::ends_label(name(from)?, name(to)?);
+                let name = |end: usize| rendered.cards.get(end).map(|c| c.title.text());
+                let name = archforge_shell_api::notation_ui::ends_label(&name(from)?, &name(to)?);
                 (name, tr("Effective result · Read only"), Vec::new())
             }
         };

@@ -918,7 +918,7 @@ fn paint_card(
         paint.rect_stroke(rect, 6.0 * z, Stroke::new(border, p.card_edge), StrokeKind::Inside);
     }
     if z < DETAIL_ZOOM {
-        name_from_afar(&inner, &card.name, rect, z, p.text);
+        name_from_afar(&inner, &card.title.text(), rect, z, p.text);
         return;
     }
     let room = Some((rect.width() - 2.0 * CARD_INSET * z).max(0.0));
@@ -931,7 +931,7 @@ fn paint_card(
         let braces = card.braces.as_deref().map(|b| ux::galley(&inner, b, types::SMALL.scaled(z), p.text_secondary, None));
         let gap = 5.0 * z;
         let room = room.map(|w| (w - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0));
-        let at = name(&inner, rect.min + vec2(CARD_INSET, 30.0) * z, &card.name, types::SECTION.scaled(z), p.text, room);
+        let at = name(&inner, rect.min + vec2(CARD_INSET, 30.0) * z, &card.title.text(), types::SECTION.scaled(z), p.text, room);
         if let Some(b) = braces {
             inner.galley(pos2(at.right() + gap, at.top() + 9.0 * z), b, p.text_secondary.into());
         }
@@ -1001,10 +1001,10 @@ pub(crate) fn draw_result(
         }
         let (look, border) = look_palette(p, Look::default(), card.elsewhere, card.tone != Tone::Tinted, z);
         if card.tone == Tone::Tabbed {
-            let (mut tab, _, _) = package_tab(paint, rect, &card.name, z, look.text);
+            let (mut tab, _, _) = package_tab(paint, rect, &card.title.text(), z, look.text);
             tab.set_width((PACKAGE_TAB_EMPTY * z).min(tab.width()));
             package_frame(paint, &look, rect, tab, z, border, look.card_edge, card.elsewhere);
-            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.name, rect, z, look.text);
+            name_from_afar(&paint.with_clip_rect(rect.intersect(paint.clip_rect())), &card.title.text(), rect, z, look.text);
         } else {
             paint_card(paint, &look, border, card, rect, z, key_status, false);
         }
@@ -2163,11 +2163,11 @@ fn more_tools_menu(
 #[cfg(test)]
 #[test]
 fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
-    use archforge_diagram::figure::{Card, Row, Text, Tone};
+    use archforge_diagram::figure::{Card, CardTitle, Row, Text, Tone};
     let row = || Row { mark: None, text: "x".into(), linked: false, slanted: false, underlined: false };
     let card = |compartments: Vec<Vec<Row>>| Card {
         eyebrow: Text::said("Class"),
-        name: "C".into(),
+        title: CardTitle::Named("C".into()),
         compartments,
         more: ("", ""),
         hidden: 0,

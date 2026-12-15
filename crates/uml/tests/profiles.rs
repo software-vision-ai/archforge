@@ -446,7 +446,7 @@ fn the_profile_diagram_shows_stereotypes_metaclasses_and_extensions() {
     assert!(!UmlNotation.may_show(st, pd, e) && !UmlNotation.may_show(st, pd, ext.metaclass));
     let card = UmlNotation.card(st, e, dd).unwrap();
     assert_eq!(card.compartments[0].iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["+ table : String", "+ cached : Boolean = false"]);
-    assert_eq!(UmlNotation.card(st, ext.metaclass, dd).unwrap().name, "Class");
+    assert_eq!(UmlNotation.card(st, ext.metaclass, dd).unwrap().title.text(), "Class");
     assert_eq!(UmlNotation.ends(st, ext.extension), Some((e, ext.metaclass)));
     assert_eq!(UmlNotation.line(st, ext.extension).unwrap().ends[1].mark, archforge_diagram::figure::EndMark::FilledTriangle);
     let m = st.uuid(ext.metaclass).unwrap().to_string();

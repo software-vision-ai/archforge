@@ -241,7 +241,7 @@ fn a_primitive_type_draws_its_name_alone_and_takes_no_member() {
     assert_eq!((b.width, b.height), archforge_uml::PRIMITIVE_TYPE_SIZE);
     let drawn = card(&s, &sku, &d);
     assert_eq!(drawn.eyebrow, archforge_diagram::figure::Text::said("«primitive»"));
-    assert_eq!((drawn.name.as_str(), rows_of(&drawn)), ("Sku", Vec::<Vec<String>>::new()), "no compartment at all");
+    assert_eq!((&*drawn.title.text(), rows_of(&drawn)), ("Sku", Vec::<Vec<String>>::new()), "no compartment at all");
     assert!(!drawn.slanted && !drawn.elsewhere && drawn.hidden == 0);
     for (cmd, p, members) in [
         ("uml.attribute.add", json!({ "class": sku, "name": "code", "type": "String" }), "attributes"),
@@ -538,7 +538,7 @@ fn primitive_types_with_relationships_come_back_from_their_rows_identical() {
     assert_eq!(names(archforge_uml::commands::primitive_types(&back, obj(&back, &pkg))), ["Sku", "Code"]);
     let mut back = session_over(back);
     let drawn = card(&back, &sku, &d);
-    assert_eq!((drawn.eyebrow, drawn.name.as_str(), drawn.compartments.len()), (archforge_diagram::figure::Text::said("«primitive»"), "Sku", 0));
+    assert_eq!((drawn.eyebrow, &*drawn.title.text(), drawn.compartments.len()), (archforge_diagram::figure::Text::said("«primitive»"), "Sku", 0));
     assert_eq!(type_of(&mut back, &order, "item"), json!({ "id": sku, "name": "Sku" }));
     // A built-in name after reopening still finds the one in Types: no second Integer.
     run(&mut back, "uml.attribute.add", json!({ "class": order, "name": "lines", "type": "Integer" }));

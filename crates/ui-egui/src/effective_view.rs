@@ -509,10 +509,10 @@ pub(crate) fn selected_instead(shell: &Shell, tab: Uuid) -> bool {
 fn card_name(shell: &Shell, c: &ResultCard) -> String {
     let universe = shell.session.as_ref().map(|s| s.doc().universe());
     let kind = universe.map(|u| crate::model_words::kind_label(shell.notation_uis, u, c.class)).unwrap_or_default();
-    let name = c.card.name.as_str();
+    let name = c.card.title.text();
     match c.origin.as_ref() {
-        Some(origin) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", &kind), ("name", name), ("origin", origin)]),
-        None => fmt(&tr("{kind} · {name}"), &[("kind", &kind), ("name", name)]),
+        Some(origin) => fmt(&tr("{kind} · {name} · {origin}"), &[("kind", &kind), ("name", &name), ("origin", origin)]),
+        None => fmt(&tr("{kind} · {name}"), &[("kind", &kind), ("name", &name)]),
     }
 }
 
@@ -530,7 +530,7 @@ fn line_name(cards: &[ResultCard], l: &ResultLine) -> String {
 
 /// The name of the card at `at` in a scene's `cards`, a line's end.
 fn end_name(cards: &[ResultCard], at: usize) -> String {
-    cards.get(at).map(|c| c.card.name.clone()).unwrap_or_default()
+    cards.get(at).map(|c| c.card.title.text().into_owned()).unwrap_or_default()
 }
 
 /// Where the toggle goes at the canvas `r`'s top right on diagram `d`, where `d` shows Effective

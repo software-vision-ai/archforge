@@ -1660,7 +1660,7 @@ fn scene(h: &Harness<'static, Shell>) -> (Arc<dyn Arranged>, Option<Key>) {
 fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     let (scene, _) = scene(h);
     let cards = scene.cards();
-    let at = cards.iter().position(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}"));
+    let at = cards.iter().position(|c| c.card.title.text() == name).unwrap_or_else(|| panic!("no card {name}"));
     (cards[at].key.clone(), at)
 }
 
@@ -1678,7 +1678,7 @@ fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
 /// The scene's card named `name` on the screen.
 fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
     let (scene, _) = scene(h);
-    let place = cards_shown(h, &scene).into_iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}")).place;
+    let place = cards_shown(h, &scene).into_iter().find(|c| c.card.title.text() == name).unwrap_or_else(|| panic!("no card {name}")).place;
     screen(h).rect(&place)
 }
 
@@ -1799,7 +1799,7 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
 fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
     let (scene, _) = scene(h);
     let (cards, lines) = (cards_shown(h, &scene), scene.lines());
-    let line = lines.iter().find(|l| (cards[l.ends[0]].card.name.as_str(), cards[l.ends[1]].card.name.as_str()) == (from, to));
+    let line = lines.iter().find(|l| (&*cards[l.ends[0]].card.title.text(), &*cards[l.ends[1]].card.title.text()) == (from, to));
     let line = line.unwrap_or_else(|| panic!("no line from {from} to {to}"));
     let route =
         archforge_diagram::route(archforge_diagram::Way::Straight, &cards[line.ends[0]].place, &cards[line.ends[1]].place, (0.5, 0.5), &[], &[]);
@@ -2265,12 +2265,12 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
     let (scene_now, _) = scene(h);
     let (cards, lines) = (scene_now.cards(), scene_now.lines());
     let card = |c: &archforge_shell_api::effective::ResultCard| {
-        let name = said.iter().find(|s| s.split(" · ").nth(1) == Some(c.card.name.as_str()));
-        (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.name)))
+        let name = said.iter().find(|s| s.split(" · ").nth(1) == Some(&*c.card.title.text()));
+        (c.key.clone(), name.cloned().unwrap_or_else(|| panic!("no stop for {}", c.card.title.text())))
     };
     let line = |l: &archforge_shell_api::effective::ResultLine| {
         let (kind, origin) = (l.kind.as_deref().unwrap_or_default(), l.origin.as_deref().unwrap_or_default());
-        (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.name, cards[l.ends[1]].card.name))
+        (l.key.clone(), format!("{kind} · Line from {} to {} · {origin}", cards[l.ends[0]].card.title.text(), cards[l.ends[1]].card.title.text()))
     };
     cards.iter().map(card).chain(lines.iter().map(line)).collect()
 }
@@ -3048,7 +3048,7 @@ fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_d
         gate.store(true, Ordering::SeqCst);
         answered(&mut h);
         kept(&h, "after the agent's edit");
-        assert!(scene(&h).0.cards().iter().any(|c| c.card.name == "Address"), "{theme:?}: the agent's Address in the result");
+        assert!(scene(&h).0.cards().iter().any(|c| c.card.title.text() == "Address"), "{theme:?}: the agent's Address in the result");
         let invoice = class_in(&h, "Sales", "Invoice");
         agent(&mut h, "view.select", json!({ "ids": [invoice.to_string()] }));
         for _ in 0..3 {
@@ -3520,8 +3520,8 @@ fn the_chooser_keeps_clear_of_a_result_the_canvas_wraps_to_another_row() {
         sized(&mut h, egui::vec2(1024.0, 768.0), true);
         inspecting(&mut h);
         let (scene, _) = scene(&h);
-        let arranged = scene.cards().into_iter().find(|c| c.card.name == "Money").unwrap().place;
-        let shown = cards_shown(&h, &scene).into_iter().find(|c| c.card.name == "Money").unwrap().place;
+        let arranged = scene.cards().into_iter().find(|c| c.card.title.text() == "Money").unwrap().place;
+        let shown = cards_shown(&h, &scene).into_iter().find(|c| c.card.title.text() == "Money").unwrap().place;
         assert_ne!((arranged.x, arranged.y), (shown.x, shown.y), "{theme:?}: Money wrapped to another row");
         pick_card(&mut h, "Money");
         open_source(&mut h, money);
@@ -3711,7 +3711,7 @@ fn cancel_or_a_press_outside_closes_the_chooser_and_keeps_the_view_and_the_selec
         let at = card_on_screen(&h, name).center();
         name != "Order" && canvas.contains(at) && !chooser.expand(16.0).contains(at)
     };
-    let cards: Vec<String> = scene(&h).0.cards().iter().map(|c| c.card.name.clone()).collect();
+    let cards: Vec<String> = scene(&h).0.cards().iter().map(|c| c.card.title.text().into_owned()).collect();
     let other = cards.into_iter().find(beside).expect("a card beside the chooser");
     let at = card_on_screen(&h, &other).center();
     h.event(egui::Event::PointerMoved(at));
@@ -3803,7 +3803,7 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         pick_card(&mut h, "Order");
         // The scene moved up to just under the band, where the offer will show.
         let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
-        let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
+        let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text()).top()).fold(f32::INFINITY, f32::min);
         let (pan, zoom) = view(&h);
         set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoom));
         let (tabs, before) = (h.state().canvas.tabs.clone(), history_now(&h));
@@ -3818,8 +3818,8 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
         let canvas = rect_of(&h, "workspace.canvas");
         for card in scene(&h).0.cards() {
-            let at = card_on_screen(&h, &card.card.name);
-            assert!(!at.intersects(offer), "{theme:?}: {} under the offer: {at:?} {offer:?}", card.card.name);
+            let at = card_on_screen(&h, &card.card.title.text());
+            assert!(!at.intersects(offer), "{theme:?}: {} under the offer: {at:?} {offer:?}", card.card.title.text());
         }
         let under: Vec<_> =
             text_boxes(&h).into_iter().filter(|(_, r)| canvas.contains_rect(*r) && r.intersects(offer) && !offer.contains_rect(*r)).collect();
@@ -3872,7 +3872,7 @@ fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
             let pan = view(&h).0;
             set_view(&mut h, (pan, zoomed));
             let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
-            let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name).top()).fold(f32::INFINITY, f32::min);
+            let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text()).top()).fold(f32::INFINITY, f32::min);
             set_view(&mut h, (pan - egui::vec2(0.0, top - (band + 50.0)), zoomed));
             open_source(&mut h, order);
             h.run();
@@ -3884,7 +3884,8 @@ fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
             assert!(zoom >= 1.0 && zoom <= zoomed, "{case}: never below 100 %, nor zoomed in: {zoom}");
             let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
             let (canvas, toolbar) = (rect_of(&h, "workspace.canvas"), toolbar(&h, theme));
-            let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| (c.card.name.to_string(), card_on_screen(&h, &c.card.name))).collect();
+            let cards: Vec<_> =
+                scene(&h).0.cards().iter().map(|c| (c.card.title.text().into_owned(), card_on_screen(&h, &c.card.title.text()))).collect();
             for (name, at) in &cards {
                 assert!(!at.intersects(offer), "{case}: {name} under the offer: {at:?} {offer:?}");
             }
@@ -4078,7 +4079,7 @@ fn a_result_for_an_earlier_revision_never_shows_once_a_later_one_is_asked() {
         h.run();
         let now = reading(&h);
         if let Standing::Published { drawing: Drawing::Scene(scene), .. } = &now {
-            shown.push(scene.cards().iter().map(|c| c.card.name.clone()).collect::<Vec<_>>());
+            shown.push(scene.cards().iter().map(|c| c.card.title.text().into_owned()).collect::<Vec<_>>());
         }
         if !matches!(now, Standing::Updating { .. }) && answered_at.lock().unwrap().len() == 2 {
             break;
@@ -4914,7 +4915,7 @@ fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
 /// The rows of the card named `name` in `scene`, in the card's order.
 fn rows_on(scene: &Arc<dyn Arranged>, name: &str) -> Vec<String> {
     let cards = scene.cards();
-    let card = cards.iter().find(|c| c.card.name == name).unwrap_or_else(|| panic!("no card {name}"));
+    let card = cards.iter().find(|c| c.card.title.text() == name).unwrap_or_else(|| panic!("no card {name}"));
     card.card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
 }
 
@@ -4967,7 +4968,7 @@ fn the_result_is_laid_out_anew_and_the_authored_layout_never_moves() {
             boxed(&texts, added);
         }
         let (scene, _) = scene(&h);
-        let place = scene.cards().into_iter().find(|c| c.card.name == "Order").unwrap().place;
+        let place = scene.cards().into_iter().find(|c| c.card.title.text() == "Order").unwrap().place;
         assert_ne!((place.x, place.y), (placed.x, placed.y), "{theme:?}: Order laid out anew, not at its authored place");
         assert_eq!((history(&h), rows_now(&h)), before, "{theme:?}: the authored diagram as stored while the result shows");
         toggle(&mut h);
@@ -5278,7 +5279,7 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
         }
         let band = |h: &Harness<'static, Shell>| [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
         let below = band(&h);
-        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text())).collect();
         assert!(cards.iter().all(|c| c.top() > below), "{theme:?}: the scene fitted under the band: {cards:?} {below}");
         // Order picked by its header, which shows at 100 % where its middle may lie under the
         // toolbar.
@@ -5290,7 +5291,7 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
         h.run();
         let (offer, below) = (rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)), band(&h));
         assert!(offer.top() > below, "{theme:?}: the Leave offer under the band: {offer:?} {below}");
-        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.name)).collect();
+        let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text())).collect();
         assert!(cards.iter().all(|c| c.top() > offer.bottom()), "{theme:?}: the scene under the offer: {cards:?} {offer:?}");
     }
 }

@@ -3914,9 +3914,9 @@ fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it
     });
     let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
     let Scene::Arranged(scene) = &published.scene else { panic!("{:?}", published.scene) };
-    let names: Vec<&str> = scene.rendered.cards.iter().map(|c| c.name.as_str()).collect();
+    let names: Vec<_> = scene.rendered.cards.iter().map(|c| c.title.text()).collect();
     assert_eq!((names.len(), scene.places.len()), (2, 2), "{names:?}");
-    assert!(names.contains(&"Order") && names.contains(&"Invoice"), "{names:?}");
+    assert!(names.contains(&"Order".into()) && names.contains(&"Invoice".into()), "{names:?}");
     assert_eq!(scene.ends.len(), 1, "the association's line");
     assert!(matches!(scene.ends[0], Some((a, b)) if a != b), "{:?}", scene.ends);
     assert_eq!(authored(&tc), before, "the authored nodes, waypoints and revision");
@@ -3995,7 +3995,7 @@ fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effecti
         merge(&mut tc, &top, &package);
     }
     let published = arranged(&mut tc, Uuid::parse(&sales).unwrap());
-    let key = published.cards().into_iter().find(|c| c.card.name == "Order").map(|c| c.key).expect("Order's card");
+    let key = published.cards().into_iter().find(|c| c.card.title.text() == "Order").map(|c| c.key).expect("Order's card");
     (published, key)
 }
 
@@ -4048,10 +4048,11 @@ fn each_kind_of_result_line_is_said_by_its_words() {
     id(&mut tc, "uml.package-merge.add", merge);
     let published = arranged(&mut tc, Uuid::parse(&sales).unwrap());
     let cards = published.cards();
+    let titles: Vec<_> = cards.iter().map(|c| c.card.title.text()).collect();
     let mut said: Vec<[&str; 3]> = Vec::new();
     let lines = published.lines();
     for l in &lines {
-        said.push([l.kind.as_deref().unwrap_or("no words"), &cards[l.ends[0]].card.name, &cards[l.ends[1]].card.name]);
+        said.push([l.kind.as_deref().unwrap_or("no words"), &titles[l.ends[0]], &titles[l.ends[1]]]);
     }
     said.sort_unstable();
     let mut want = [

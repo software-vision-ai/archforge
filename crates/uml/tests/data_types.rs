@@ -224,7 +224,7 @@ fn a_data_type_draws_its_attributes_and_operations_which_the_member_commands_edi
     // With no member, two empty compartments, as an empty class has.
     let empty = card(&s, &money, &d);
     assert_eq!(empty.eyebrow, archforge_diagram::figure::Text::said("«dataType»"));
-    assert_eq!((empty.name.as_str(), rows_of(&empty)), ("Money", vec![Vec::<String>::new(), Vec::new()]));
+    assert_eq!((&*empty.title.text(), rows_of(&empty)), ("Money", vec![Vec::<String>::new(), Vec::new()]));
     assert_eq!(empty.more, ("+ {n} more member", "+ {n} more members"));
     assert!(!empty.slanted);
     // Its members, each one step, in DataType's own lists.

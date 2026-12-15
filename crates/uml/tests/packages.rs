@@ -291,7 +291,7 @@ fn a_structure_diagram_shows_packages_from_anywhere_in_its_model_as_tabbed_cards
     let card = archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(&s, &orders), obj(&s, &d)).expect("a card");
     assert_eq!(card.tone, archforge_diagram::figure::Tone::Tabbed);
     assert_eq!(card.eyebrow, archforge_diagram::figure::Text::said("Package"));
-    assert_eq!(card.name, "Orders");
+    assert_eq!(card.title.text(), "Orders");
     assert!(card.compartments.is_empty() && card.hidden == 0, "no rows: its card shows its own diagram instead (AR-113)");
 }
 
@@ -900,7 +900,7 @@ fn a_package_card_builds_no_rows_however_much_it_holds() {
     }
     let card = archforge_diagram::Notation::card(&archforge_uml::UmlNotation, s.doc(), obj(&s, &crowded), obj(&s, &d)).unwrap();
     // Its card shows its own diagram in small instead (AR-113): nothing listed, nothing counted.
-    assert_eq!((card.compartments.len(), card.hidden, card.name.as_str()), (0, 0, "Crowded"));
+    assert_eq!((card.compartments.len(), card.hidden, &*card.title.text()), (0, 0, "Crowded"));
 }
 
 /// The owning path the card of the package `id` gives on diagram `d`.

@@ -24,7 +24,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::{
@@ -393,7 +393,7 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
     compartments.extend(value_compartments(store, c, diagram, &mut room, &mut hidden));
     Some(Card {
         eyebrow,
-        name: card_name(store, c, diagram),
+        title: CardTitle::Named(card_name(store, c, diagram)),
         compartments,
         more: ("+ {n} more member", "+ {n} more members"),
         hidden,
@@ -591,7 +591,7 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
     Card {
         eyebrow,
-        name: card_name(store, t, diagram),
+        title: CardTitle::Named(card_name(store, t, diagram)),
         compartments: value_compartments(store, t, diagram, &mut room, &mut hidden),
         more: ("+ {n} more member", "+ {n} more members"),
         hidden,
@@ -612,7 +612,7 @@ fn stereotype_card(store: &Store, s: Obj) -> Card {
     let properties = capped(crate::profiles::properties(store, s), &mut room, &mut hidden, |a| row(attribute_text(store, a), a));
     Card {
         eyebrow: Text::said("«stereotype»"),
-        name: name(store, s),
+        title: CardTitle::Named(name(store, s)),
         compartments: vec![properties],
         more: ("+ {n} more member", "+ {n} more members"),
         hidden,
@@ -630,7 +630,7 @@ fn stereotype_card(store: &Store, s: Obj) -> Card {
 fn metaclass_card(store: &Store, m: Obj) -> Card {
     Card {
         eyebrow: Text::said("«metaclass»"),
-        name: name(store, m),
+        title: CardTitle::Named(name(store, m)),
         compartments: Vec::new(),
         more: ("+ {n} more member", "+ {n} more members"),
         hidden: 0,
@@ -661,7 +661,7 @@ fn enumeration_card(store: &Store, e: Obj, diagram: Obj) -> Card {
     compartments.extend(value_compartments(store, e, diagram, &mut room, &mut hidden));
     Card {
         eyebrow,
-        name: card_name(store, e, diagram),
+        title: CardTitle::Named(card_name(store, e, diagram)),
         compartments,
         more: ("+ {n} more literal", "+ {n} more literals"),
         hidden,
@@ -688,7 +688,7 @@ pub fn member_ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> Option
 fn diamond_card(store: &Store, a: Obj) -> Card {
     Card {
         eyebrow: crate::applications::keywords(store, a).map_or_else(|| Text::said("N-ary association"), Text::Plain),
-        name: name(store, a),
+        title: CardTitle::Named(name(store, a)),
         compartments: Vec::new(),
         more: ("+ {n} more member", "+ {n} more members"),
         hidden: 0,
@@ -1135,7 +1135,7 @@ fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
     };
     Card {
         eyebrow: Text::said("Constraint · not evaluated"),
-        name: name(store, c),
+        title: CardTitle::Named(name(store, c)),
         compartments: vec![rows],
         more: ("+ {n} more line", "+ {n} more lines"),
         hidden: expression.lines().count().saturating_sub(MAX_EXPRESSION_LINES),
@@ -1154,7 +1154,7 @@ fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
 fn package_card(store: &Store, p: Obj) -> Card {
     Card {
         eyebrow: Text::said("Package"),
-        name: name(store, p),
+        title: CardTitle::Named(name(store, p)),
         compartments: Vec::new(),
         more: ("+ {n} more element", "+ {n} more elements"),
         hidden: 0,

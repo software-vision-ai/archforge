@@ -312,10 +312,10 @@ fn the_card_names_its_owner_where_the_owner_is_absent() {
     let st = s.doc();
     let (p, o) = (obj(st, &priority), obj(st, &order));
     let card = UmlNotation.card(st, p, obj(st, &d)).unwrap();
-    assert_eq!((card.name.as_str(), card.elsewhere), ("Priority", false));
+    assert_eq!((&*card.title.text(), card.elsewhere), ("Priority", false));
     assert_eq!(UmlNotation.nested_in(st, p), Some(o));
     assert_eq!(UmlNotation.nested_in(st, o), None);
-    assert_eq!(UmlNotation.card(st, p, obj(st, &other)).unwrap().name, "Order::Priority");
+    assert_eq!(UmlNotation.card(st, p, obj(st, &other)).unwrap().title.text(), "Order::Priority");
 }
 
 /// Nested classifiers and their owners are saved as rows and read back identical, in their order.
@@ -347,7 +347,7 @@ fn a_model_of_package_members_alone_is_unchanged() {
         assert!(!nesting::is_nested(st, c) && nesting::nested(st, c).is_empty());
         assert_eq!(nesting::qualified_name(st, c), archforge_core::name_of(st, c));
     }
-    assert_eq!(UmlNotation.card(st, obj(st, &order), obj(st, &d)).unwrap().name, "Order");
+    assert_eq!(UmlNotation.card(st, obj(st, &order), obj(st, &d)).unwrap().title.text(), "Order");
     let other = run(&mut s, "uml.package.add", json!({ "name": "other" }));
     one_step(&mut s, "uml.class.move", json!({ "class": customer, "package": other }));
 }

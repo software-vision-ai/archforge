@@ -93,7 +93,7 @@ impl Placed {
     fn new(places: Vec<archforge_diagram::Rect>) -> Placed {
         let card = archforge_diagram::figure::Card {
             eyebrow: archforge_diagram::figure::Text::said("Class"),
-            name: "Order".to_string(),
+            title: archforge_diagram::figure::CardTitle::Named("Order".to_string()),
             compartments: Vec::new(),
             more: ("", ""),
             hidden: 0,
