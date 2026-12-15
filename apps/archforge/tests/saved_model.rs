@@ -442,6 +442,38 @@ fn links_are_saved_and_opened_again_with_their_ends() {
     assert_eq!(archforge_uml::links::links(st, at(&family)).len(), 3);
 }
 
+/// AR-938: between two versions saved through a real dolt, a link reconnected is one difference and a
+/// link added another, each named by its objects and ends.
+#[test]
+fn a_comparison_of_two_saved_versions_lists_each_link_once() {
+    use archforge_notations::differences::{ChangeKind, classified};
+    let env = Env::new("link-versions");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Links", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Links", ids(0)).unwrap();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    let parenthood = run(&mut s, "uml.association.add", json!({ "from": person, "to": person, "name": "parenthood" }));
+    let [don, jim, sue] =
+        ["don", "jim", "sue"].map(|name| run(&mut s, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [person] })));
+    let fathers = run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": [don, jim] }));
+    let save = |s: &Session, message: &str| {
+        project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+        assert!(project.commit(message).unwrap());
+        head_of(&project)
+    };
+    let version = save(&s, "One link");
+    run(&mut s, "uml.link.reconnect", json!({ "link": fathers, "end": 0, "object": sue }));
+    let added = run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": [don, sue] }));
+    save(&s, "Two links");
+    let (then, now) = (project.read_model_at(&schema, &version).unwrap(), project.read_model(&schema).unwrap());
+    let found = classified(&archforge_notations::NOTATIONS, &then, &now, |_| {}).unwrap();
+    let listed: Vec<_> = found.iter().map(|d| (d.id.to_string(), d.kind, d.name.as_deref())).collect();
+    assert_eq!(listed, [(fathers, ChangeKind::Changed, Some("sue —parenthood— jim")), (added, ChangeKind::Added, Some("don —parenthood— sue"))]);
+    project.close().unwrap();
+}
+
 /// AR-964, a probe: 500 objects and 1,000 links between them, made by the link commands, saved,
 /// written and committed through a real dolt in at most half a second. Run it in release:
 /// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture`.

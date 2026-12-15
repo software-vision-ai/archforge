@@ -1,7 +1,8 @@
-//! What a comparison calls an element by more than a name of its own: an object by its header, and an
-//! element with no name by what it joins or what it states, as the notation writes it, or a package's
-//! default-diagram binding by its package and diagram. These are the same in every language, so they
-//! can be made off the interface thread; an element with nothing to say is left to go by its kind.
+//! What a comparison calls an element by more than a name of its own: an object by its header, a link
+//! by its objects and ends, and an element with no name by what it joins or what it states, as the
+//! notation writes it, or a package's default-diagram binding by its package and diagram. These are
+//! the same in every language, so they can be made off the interface thread; an element with nothing
+//! to say is left to go by its kind.
 
 use archforge_core::name_of;
 use archforge_diagram as diagram;
@@ -16,6 +17,12 @@ const LONGEST: usize = 80;
 /// other element.
 pub(crate) fn header(store: &Store, obj: Obj) -> Option<String> {
     uml::objects::is_object(store, obj).then(|| uml::objects::header(store, obj))
+}
+
+/// A link's objects and ends, as Models writes them, even when a file gave it a name:
+/// `don —father/son— jim` (AR-938); none for any other element.
+pub(crate) fn link(store: &Store, obj: Obj) -> Option<String> {
+    uml::links::is_link(store, obj).then(|| uml::links::row_text(store, obj))
 }
 
 /// The words for the nameless `obj`, on one line and cut to [`LONGEST`]; none when it has none.
@@ -84,11 +91,13 @@ fn er_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
 }
 
 /// A UML element's words: a line by its ends, a comment or constraint by what it says, a
-/// stereotype application by its stereotype and element, a value as it is typed.
+/// stereotype application by its stereotype and element, a slot by its feature and values, a value
+/// as it is typed.
 fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
     match class {
         c if c == uml::COMMENT => Some(text(store, obj, uml::comment::BODY)),
         c if c == uml::CONSTRAINT => Some(uml::constraints::braces(store, obj)),
+        c if c == uml::SLOT => Some(uml::objects::slot_text(store, obj)),
         c if c == uml::PROFILE_APPLICATION => target(store, obj, uml::profile_application::APPLIED_PROFILE).map(|p| name_of(store, p)),
         _ if let Some(stereotype) = uml::applications::stereotype_of(store, obj) => Some(applied(store, stereotype, obj)),
         // A value specification's text; empty for anything else, which then goes by its kind.

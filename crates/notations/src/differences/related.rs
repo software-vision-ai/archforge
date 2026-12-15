@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 
-use super::ClassifyError;
+use super::{ClassifyError, link_of};
 
 /// What the element `id` is connected to on each of `sides`, each once, in the order of the sides;
 /// a side it is not on adds nothing. A reference that cannot be read refuses the side, naming it.
@@ -27,6 +27,8 @@ fn on_side(store: &Store, root: Obj) -> Result<Vec<Uuid>, Invalid> {
         linked.extend(store.referrers(*obj).into_iter().map(|(from, _)| from));
         linked.extend(refers_to(store, *obj)?);
     }
+    // A link's slots and values are in no list of changes: what one of them refers to is joined by the link (AR-938).
+    let linked: BTreeSet<Obj> = linked.into_iter().map(|obj| link_of(store, obj).unwrap_or(obj)).collect();
     // What has no id any more can't be in a list of changes, so it needs no link.
     Ok(linked.difference(&inside).filter_map(|obj| store.uuid(*obj).ok()).collect())
 }
