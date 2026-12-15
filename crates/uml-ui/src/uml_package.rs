@@ -404,3 +404,18 @@ fn mini_card(paint: &egui::Painter, p: &Palette, c: &MiniCard, s: f32) {
         }
     }
 }
+
+/// A thumbnail's card has the line under its header where the card it stands for has it: not on a
+/// card of no compartment (AR-942).
+#[cfg(test)]
+#[test]
+fn a_thumbnails_card_of_no_compartment_has_no_line_under_its_header() {
+    let lines = |rows: Vec<usize>| {
+        let card = MiniCard { rect: Rect::from_min_size(Pos2::ZERO, vec2(200.0, 120.0)), look: MiniLook::Plain, rows };
+        let mut out = egui::Context::default().run_ui(egui::RawInput::default(), |ui| mini_card(ui.painter(), &ux::LIGHT, &card, 1.0));
+        out.textures_delta.clear();
+        let level = |s: &egui::Shape| matches!(s, egui::Shape::Rect(r) if r.rect.size() == vec2(200.0, 1.0));
+        out.shapes.iter().filter(|c| level(&c.shape)).count()
+    };
+    assert_eq!((lines(vec![]), lines(vec![0]), lines(vec![2, 1])), (0, 1, 1));
+}
