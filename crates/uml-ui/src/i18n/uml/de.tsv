@@ -1107,6 +1107,7 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Assoziationsklasse · {package}
+str		Object · {package}	Objekt · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	Ebenen von Besitz oder Verschachtelung
 str		units of work	Arbeitseinheiten

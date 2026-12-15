@@ -85,6 +85,13 @@ pub trait Notation: Send + Sync + 'static {
         let _ = class;
         DEFAULT_SIZE
     }
+    /// The width and height a new node of `element` takes on `diagram` when the user names none:
+    /// its class's by default; a notation whose card is as wide as what the element says answers
+    /// here. A node placed already keeps its size.
+    fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
+        let _ = diagram;
+        store.class_of(element).map_or(DEFAULT_SIZE, |class| self.default_size(class))
+    }
     /// The card a node of `element` shows on `diagram`, when the notation draws one; None draws a
     /// plain box with the element's name.
     fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
@@ -592,6 +599,15 @@ impl DiagramView for ProjectView {
 
     fn default_size(&self, class: ClassId) -> (f64, f64) {
         self.of_class(class).map(|n| n.default_size(class)).unwrap_or(DEFAULT_SIZE)
+    }
+
+    fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
+        self.of_element(store, element).map_or(DEFAULT_SIZE, |n| n.new_size(store, element, diagram))
+    }
+
+    fn title(&self, store: &Store, element: Obj, diagram: Obj) -> Option<String> {
+        let card = self.of_element(store, element)?.card(store, element, diagram)?;
+        Some(card.title.text().into_owned())
     }
 }
 

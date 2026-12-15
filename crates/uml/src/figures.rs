@@ -12,7 +12,8 @@
 //! generalization as a line to a hollow triangle at the general class; a dependency dashed, with an
 //! open arrow at its supplier; an interface realization dashed in the muted ink, with a hollow
 //! triangle at its interface; an association class as an association's line and a class's card,
-//! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; a template
+//! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; an object as
+//! a plain card with its underlined title, `don : Person`, and no compartment (AR-942); a template
 //! binding dashed, with an open arrow at its template and its `«bind» <T -> Order>` label at its
 //! middle (AR-131). An element's stereotypes (AR-135) take the place of a card's kind word (a
 //! keyword kind keeps its keyword first), start a member's row and sit at a line's middle; a diagram
@@ -24,14 +25,15 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::rules::MAX_SIZE;
 use archforge_mof::{Obj, Store, Value};
 
 use crate::{
-    ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION,
-    PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class,
-    classifier, dependency, generalization, interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element,
-    operation, package_import, package_merge, parameter, property, typed_element,
+    ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE,
+    INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind,
+    association, behavioral_feature, class, classifier, dependency, generalization, interface_realization, literal_integer,
+    literal_unlimited_natural, multiplicity_element, named_element, operation, package_import, package_merge, parameter, property, typed_element,
 };
 
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
@@ -380,6 +382,9 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
         k if k == INTERFACE => ("«interface»", "«interface» · {package}", false),
         k if k == DATA_TYPE => ("«dataType»", "«dataType» · {package}", false),
         k if k == ASSOCIATION_CLASS => ("Association class", "Association class · {package}", false),
+        // An InstanceSpecification draws a card only as an object: never a link, nor a
+        // stereotype's application.
+        k if k == INSTANCE_SPECIFICATION => return crate::objects::is_object(store, c).then(|| object_card(store, c, diagram)),
         k if k == crate::CONSTRAINT => return Some(constraint_card(store, c, diagram)),
         k if k == ASSOCIATION => return crate::nary::is_nary(store, c).then(|| diamond_card(store, c)),
         _ => return None,
@@ -608,6 +613,36 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
         template: Vec::new(),
         owner_path: Vec::new(),
     }
+}
+
+/// An object's card on `diagram` (AR-942): Object in its eyebrow, its package beside it when it is
+/// an outsider, and its title, its name and its classifiers.
+fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
+    let elsewhere = elsewhere(store, o, diagram);
+    let eyebrow = eyebrow(store, o, "Object", "Object · {package}", elsewhere);
+    let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
+    Card {
+        eyebrow,
+        title: crate::objects::title(store, o),
+        compartments: value_compartments(store, o, diagram, &mut room, &mut hidden),
+        more: ("+ {n} more member", "+ {n} more members"),
+        hidden,
+        elsewhere: elsewhere.is_some(),
+        tone: Tone::Plain,
+        slanted: false,
+        braces: None,
+        template: Vec::new(),
+        owner_path: Vec::new(),
+    }
+}
+
+/// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
+/// and its title's width between the card's insets, a whole number no less than
+/// [`OBJECT_MIN_WIDTH`] and no more than a node may be.
+pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
+    let card = object_card(store, o, diagram);
+    let width = f64::from(card.title.width() + 2.0 * CARD_INSET).ceil();
+    (width.clamp(OBJECT_MIN_WIDTH, MAX_SIZE), f64::from(card.height()).min(MAX_SIZE))
 }
 
 /// A stereotype's card on its profile's diagram (AR-134, F1): `«stereotype»` in its eyebrow, its

@@ -84,6 +84,18 @@ pub trait DiagramView: archforge_engine::View<Store> {
     fn text_slots(&self, class: ClassId) -> &'static [&'static str];
     /// A node's width and height for an element of `class` when the user names none.
     fn default_size(&self, class: ClassId) -> (f64, f64);
+    /// The width and height a new node of `element` takes on `diagram` when the user names none
+    /// ([`crate::Notation::new_size`]): its class's by default.
+    fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
+        let _ = diagram;
+        store.class_of(element).map_or(project::DEFAULT_SIZE, |class| self.default_size(class))
+    }
+    /// The title of the card a node of `element` draws on `diagram`, as one line; none where it
+    /// draws no card, as by default.
+    fn title(&self, store: &Store, element: Obj, diagram: Obj) -> Option<String> {
+        let _ = (store, element, diagram);
+        None
+    }
 }
 
 /// A universe of the diagram metamodel and the metamodels given.

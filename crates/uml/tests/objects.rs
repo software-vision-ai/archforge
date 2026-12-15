@@ -3,16 +3,19 @@
 //! type among them; renamed, moved and reclassified, each one undo step; listed; removed with its
 //! slots by `element.remove`. A classifier no object takes, a name another object of the package
 //! has whatever the case, and a value a reclassification would strand are refused, each with its
-//! reason typed, changing nothing. A stereotype application stays out of reach.
+//! reason typed, changing nothing. A stereotype application stays out of reach. An object is placed
+//! on a package's diagram as a card headed by its underlined title (AR-942).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::ProjectView;
-use archforge_diagram::figure::CardTitle;
+use archforge_diagram::figure::{CARD_HEADER, CARD_INSET, CardTitle, Text, TitleClassifier, Tone};
+use archforge_diagram::rules::MAX_SIZE;
+use archforge_diagram::{Notation, ProjectView};
 use archforge_engine::{CommandError, EngineError, Instance, ObjectsName, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, CLASSIFIERS, INSTANCE_SPECIFICATION, SLOT, class, classifier, instance_specification, objects, profiles, registry, slot, typed_element,
+    ALONE, CLASSIFIERS, INSTANCE_SPECIFICATION, OBJECT_MIN_WIDTH, SLOT, STRUCTURE_DIAGRAM, UmlNotation, class, classifier, figures,
+    instance_specification, objects, profiles, registry, slot, typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -631,4 +634,120 @@ fn instances_are_asked_of_a_classifier_and_anything_else_is_refused_typed() {
         assert_eq!((e.reason, e.key.as_deref()), (Some(reason), Some("classifier")), "{given}: {}", e.message);
         assert!(e.message.contains(english), "{given}: {}", e.message);
     }
+}
+
+/// The nodes `diagram.get` gives for the diagram `d`.
+fn nodes(s: &mut S, d: &str) -> Vec<Json> {
+    s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"].as_array().unwrap().clone()
+}
+
+/// A structure diagram of `package`.
+fn diagram(s: &mut S, package: &str) -> String {
+    run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": package, "name": "Objects" }))
+}
+
+/// An object placed on a package's diagram is one step: undone its node is gone, redone the same
+/// node stands again. The diagram lists the card by the object's header, the title it draws.
+#[test]
+fn an_object_is_placed_on_a_packages_diagram_and_listed_by_its_header() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.customer] }));
+    let someone = run(&mut s, "uml.object.add", json!({ "package": w.sales, "classifiers": [w.person] }));
+    let d = diagram(&mut s, &w.sales);
+    let node = one_step(&mut s, "diagram.place", json!({ "diagram": d, "element": don, "x": 40, "y": 60 }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": someone }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": w.customer }));
+    run(&mut s, "diagram.note", json!({ "diagram": d, "text": "why" }));
+    let listed = nodes(&mut s, &d);
+    let titles: Vec<&Json> = listed.iter().map(|n| &n["title"]).collect();
+    assert_eq!(titles, [&json!("don : Customer"), &json!(": Person"), &json!("Customer"), &Json::Null], "a note draws no card");
+    assert_eq!((&listed[0]["id"], &listed[0]["element"]), (&json!(node), &json!(don)));
+    assert_eq!((&listed[0]["x"], &listed[0]["y"]), (&json!(40.0), &json!(60.0)));
+    run(&mut s, "uml.object.rename", json!({ "object": don, "name": "josh" }));
+    assert_eq!(nodes(&mut s, &d)[0]["title"], "josh : Customer", "read from the model, never kept on the node");
+    assert_eq!(refusal(&mut s, "diagram.place", json!({ "diagram": d, "element": don })).reason, Some(Reason::ShownAlready { name: "josh".into() }));
+    s.execute("element.remove", &json!({ "ids": [don] })).unwrap();
+    assert_eq!(nodes(&mut s, &d).len(), 3, "its node goes with it");
+}
+
+/// An object's card: Object over its title, with no compartment and so no taller than its header;
+/// an outsider's says whose it is.
+#[test]
+fn an_objects_card_is_its_header_alone() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "don", "classifiers": [w.person] }));
+    let (here, away) = (diagram(&mut s, &w.sales), diagram(&mut s, &w.billing));
+    let st = s.doc();
+    let card = |d: &str| figures::card(st, obj(st, &don), obj(st, d)).unwrap();
+    assert_eq!((card(&here).eyebrow, card(&here).elsewhere), (Text::said("Object"), false));
+    let outside = Text::Said("Object · {package}", vec![("package", "Sales".into())]);
+    assert_eq!((card(&away).eyebrow, card(&away).elsewhere), (outside, true));
+    let person = TitleClassifier { name: "Person".into(), slanted: true };
+    assert_eq!(card(&here).title, CardTitle::Instance { name: "don".into(), classifiers: vec![person] });
+    assert_eq!((card(&here).compartments, card(&here).height()), (Vec::new(), CARD_HEADER));
+    assert_eq!((card(&here).tone, card(&here).slanted, card(&here).braces), (Tone::Plain, false, None));
+}
+
+/// A structure diagram shows an InstanceSpecification as an object alone: a link and a
+/// stereotype's application are outside every diagram, an enumeration's literal is of a kind no
+/// diagram shows, and a profile's diagram shows no object. None of them draws a card.
+#[test]
+fn only_an_object_is_placed_and_never_on_a_profiles_diagram() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let object = |s: &mut S, name: &str, c: &str| run(s, "uml.object.add", json!({ "package": w.sales, "name": name, "classifiers": [c] }));
+    let (don, basket) = (object(&mut s, "don", &w.customer), object(&mut s, "basket", &w.order));
+    let link = run(&mut s, "uml.link.add", json!({ "association": w.places, "ends": [don, basket] }));
+    run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
+    let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.order, "stereotype": w.entity }));
+    let literal = run(&mut s, "uml.literal.add", json!({ "enumeration": w.status, "name": "open" }));
+    let d = diagram(&mut s, &w.sales);
+    for id in [&link, &application] {
+        let refused = refusal(&mut s, "diagram.place", json!({ "diagram": d, "element": id }));
+        assert_eq!((refused.key.as_deref(), refused.reason), (Some("element"), Some(Reason::OutsideDiagram { name: id.clone() })));
+    }
+    let refused = refusal(&mut s, "diagram.place", json!({ "diagram": d, "element": literal }));
+    assert_eq!(refused.reason, Some(Reason::NotShown { name: "open".into() }));
+    let profiles = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.persistence, "name": "Persistence" }));
+    let refused = refusal(&mut s, "diagram.place", json!({ "diagram": profiles, "element": don }));
+    assert_eq!(refused.reason, Some(Reason::OutsideDiagram { name: "don".into() }));
+    let st = s.doc();
+    let drawn = |id: &str| {
+        let card = figures::card(st, obj(st, id), obj(st, &d)).is_some();
+        assert_eq!(UmlNotation.drawn_as_card(st, obj(st, id)), card, "{id}: drawn as a card when it draws one");
+        card
+    };
+    assert_eq!([&don, &link, &application, &literal].map(|id| drawn(id)), [true, false, false, false]);
+}
+
+/// A new object's card is as wide as its header needs, never narrower than 120 nor wider than a
+/// node may be, and as tall as its header; a width and a height named still win, and a longer name
+/// later leaves the card as it was placed.
+#[test]
+fn a_new_objects_card_is_as_wide_as_its_header() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let d = diagram(&mut s, &w.sales);
+    let wide: Vec<String> =
+        (0..5).map(|i| run(&mut s, "uml.class.add", json!({ "package": w.sales, "name": format!("{i}{}", "W".repeat(120)) }))).collect();
+    let mut placed = |name: &str, classifiers: &[&str], size: Json| {
+        let o = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": name, "classifiers": classifiers }));
+        let mut p = json!({ "diagram": d, "element": o });
+        p.as_object_mut().unwrap().extend(size.as_object().unwrap().clone());
+        run(&mut s, "diagram.place", p);
+        let node = nodes(&mut s, &d).pop().unwrap();
+        let needs = objects::title(s.doc(), obj(s.doc(), &o)).width() + 2.0 * CARD_INSET;
+        (node["width"].as_f64().unwrap(), node["height"].as_f64().unwrap(), f64::from(needs), o)
+    };
+    let (width, height, needs, object) = placed("theCustomerOfTheYear", &[&w.customer, &w.payable], json!({}));
+    assert_eq!((width, height), (needs.ceil(), f64::from(CARD_HEADER)));
+    assert!((300.0..500.0).contains(&width), "{width}");
+    assert_eq!(placed("", &[], json!({})).0, OBJECT_MIN_WIDTH);
+    assert_eq!(placed("", &wide.iter().map(String::as_str).collect::<Vec<_>>(), json!({})).0, MAX_SIZE);
+    let (width, height, ..) = placed("wide", &[&w.customer], json!({ "width": 300, "height": 90 }));
+    assert_eq!((width, height), (300.0, 90.0));
+    run(&mut s, "uml.object.rename", json!({ "object": object, "name": "theCustomerOfTheDecade" }));
+    assert_eq!(nodes(&mut s, &d)[0]["width"], json!(needs.ceil()), "a rename keeps the card's size");
 }

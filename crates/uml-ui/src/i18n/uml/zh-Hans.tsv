@@ -1107,6 +1107,7 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	关联类 · {package}
+str		Object · {package}	对象 · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	所有或嵌套层级
 str		units of work	工作单位

@@ -1975,6 +1975,20 @@ fn an_object_goes_by_its_header() {
     }
 }
 
+/// An object placed on a diagram is a change of that diagram's layout alone, its box named by the
+/// object's header (AR-942).
+#[test]
+fn an_object_placed_is_a_layout_change_named_by_its_header() {
+    let (mut s, family, person) = family();
+    let don = object(&mut s, &family, "don", &[&person]);
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
+    let before = state(&s);
+    let node = run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": don, "x": 0, "y": 0 }));
+    let found = differences(&before, &state(&s));
+    let told: Vec<_> = found.iter().map(|d| (d.id.to_string(), d.area, d.kind, d.name.as_deref())).collect();
+    assert_eq!(told, [(node, Area::Diagram, ChangeKind::Added, Some("don : Person"))]);
+}
+
 /// An object is renamed by its own name alone: its card says so for don made donald, and neither
 /// for don made an Employee nor for Person renamed, though its header follows both. Its row among
 /// its package's members is marked by its own change, so a rename of its class leaves it as it was.

@@ -539,7 +539,7 @@ fn diagram_place<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         check_kind("kind", role, "kind")?;
     }
     let parent = parent_in(ctx.doc, p, d)?;
-    let n = new_node(ctx.doc, p, parent, Some(e), role, ctx.view.default_size(class))?;
+    let n = new_node(ctx.doc, p, parent, Some(e), role, ctx.view.new_size(ctx.doc, e, d))?;
     select(ctx, vec![n]);
     Ok(json!({ "id": uuid_of(ctx.doc, n)? }))
 }
@@ -1164,7 +1164,9 @@ fn style_json(store: &Store, owner: Obj, prop: PropId) -> Json {
     }
 }
 
-fn node_json(store: &Store, n: Obj, depth: usize) -> Json {
+/// The node `n` of diagram `d` as `diagram.get` gives it, with the nodes in it: `title` what the card
+/// of its element is titled, null for a node that draws no card, a note's among them.
+fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usize) -> Json {
     let children: Vec<Json> = if depth > MAX_DEPTH {
         Vec::new()
     } else {
@@ -1173,12 +1175,14 @@ fn node_json(store: &Store, n: Obj, depth: usize) -> Json {
             .unwrap_or_default()
             .iter()
             .filter_map(Value::as_ref)
-            .map(|c| node_json(store, c, depth.saturating_add(1)))
+            .map(|c| node_json(view, store, d, c, depth.saturating_add(1)))
             .collect()
     };
+    let element = element_of(store, n, node::ELEMENT);
     json!({
         "id": uuid_json(store, n),
-        "element": element_of(store, n, node::ELEMENT).map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
+        "element": element.map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
+        "title": element.and_then(|e| view.title(store, e, d)),
         "kind": store.get(n, node::KIND).ok().and_then(|v| v.as_str().map(str::to_string)),
         "text": store.get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)),
         "x": real(store, n, node::X),
@@ -1253,7 +1257,8 @@ fn diagram_list<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
     let mut out = diagram_head(ctx.view, ctx.doc, d);
-    let nodes: Vec<Json> = ctx.doc.list(d, diagram::NODE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|n| node_json(ctx.doc, n, 0)).collect();
+    let nodes = ctx.doc.list(d, diagram::NODE).map_err(fail)?;
+    let nodes: Vec<Json> = nodes.iter().filter_map(Value::as_ref).map(|n| node_json(ctx.view, ctx.doc, d, n, 0)).collect();
     let edges: Vec<Json> = ctx.doc.list(d, diagram::EDGE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|e| edge_json(ctx.doc, e)).collect();
     if let Some(o) = out.as_object_mut() {
         o.insert("style".into(), style_json(ctx.doc, d, diagram::STYLE));
@@ -1266,7 +1271,7 @@ fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 /// What `diagram.remove` takes: the diagram, and for a default the diagram that replaces it (AR-640)
 /// or the name of a new empty one that does (AR-641), with the revision read.
 const REMOVE_PARAMS: &str = "diagram: string; the diagram's id\nreplacement_diagram: string = \"\"; for a default diagram, the id of another diagram of its element and kind, its element's default from now on; nothing for any other diagram\ncreate_replacement: object?; for a default diagram, instead of replacement_diagram, {\"name\": n}: a new empty diagram of its element and kind named n, its element's default from now on\nexpected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed with a replacement, and checked whenever given";
-const PLACE_PARAMS: &str = "diagram: string; the diagram's id\nelement: string; the id of the element shown\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the kind's default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the kind's default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing\nkind: string = \"\"; a role such as compartment or port, or nothing";
+const PLACE_PARAMS: &str = "diagram: string; the diagram's id\nelement: string; the id of the element shown\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the element's default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the element's default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing\nkind: string = \"\"; a role such as compartment or port, or nothing";
 const NOTE_PARAMS: &str = "diagram: string; the diagram's id\ntext: string; the note's text\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing";
 const MOVE_PARAMS: &str = "nodes: array; the ids of the nodes moved, with what they contain\ndx: number, -2000000..2000000; how far right\ndy: number, -2000000..2000000; how far down";
 const RESIZE_PARAMS: &str = "node: string; the node's id\nwidth: number, 20..10000; the new width\nheight: number, 20..10000; the new height";
