@@ -12016,7 +12016,9 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
             let (fewest, most) = (in_view.iter().min().unwrap(), in_view.iter().max().unwrap());
             assert!(*fewest > 0, "{what}, zoom {zoom}: cards in view in every timed frame");
             times.sort_by(f64::total_cmp);
-            let (p50, p95, max) = (times[FRAMES / 2], times[FRAMES * 95 / 100], times[FRAMES - 1]);
+            // The nearest rank: the shortest time that this share of the frames does not exceed.
+            let percentile = |share: usize| times[(FRAMES * share).div_ceil(100) - 1];
+            let (p50, p95, max) = (percentile(50), percentile(95), percentile(100));
             println!("{what}, zoom {zoom:.1}: p50 {p50:.3} ms, p95 {p95:.3} ms, max {max:.3} ms, {fewest} to {most} cards in view");
             if p95 > 16.0 {
                 over.push(format!("{what}, zoom {zoom:.1}: {p95:.3} ms"));
