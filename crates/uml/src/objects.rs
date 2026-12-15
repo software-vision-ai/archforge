@@ -47,6 +47,7 @@ use crate::applications::{Misfit, misfit};
 use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, set_name, short, text, uuid_of, what, with_article};
 use crate::profiles::is_kind;
 use crate::reads::Reads;
+use crate::slots::slottable_features;
 use crate::{
     CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package,
     slot, typed_element,
@@ -477,24 +478,14 @@ fn check_object_name(store: &Store, package: Option<Obj>, name: &str, except: Op
     if name.is_empty() { Ok(()) } else { check_name(store, package, INSTANCE_SPECIFICATION, name, except) }
 }
 
-/// The structural features `classifiers` have: each one's own attributes, association ends it
-/// owns among them, and those of the classifiers it specializes, at any depth.
-fn features(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
-    let owned = |c: Obj| match crate::members::member_lists(store, c) {
-        Some((attributes, _)) => store.list(c, attributes).unwrap_or_default().iter().filter_map(Value::as_ref).collect(),
-        None => Vec::new(),
-    };
-    classifiers.iter().flat_map(|c| std::iter::once(*c).chain(crate::modifiers::generals_of(store, *c))).flat_map(owned).collect()
-}
-
 /// The slots of the object `o` that taking the classifiers `to` for `was` strands: each of a
-/// feature one of `was` has and none of `to` has ([`features`]), given to go with the change while
+/// feature one of `was` has and none of `to` has ([`slottable_features`]), given to go with the change while
 /// empty. One that holds a value refuses the change under `classifiers`, the first in the object's
 /// order, as `loyalty is set on the object don, and no classifier given has loyalty; change it in
 /// the file first`, typed as [`Reason::ObjectsSet`]. A slot of a feature none of `was` has either is
 /// no change of this one's, and stays.
 fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, CommandError> {
-    let (had, has) = (features(store, was), features(store, to));
+    let (had, has) = (slottable_features(store, was), slottable_features(store, to));
     let mut empty = Vec::new();
     for s in store.list(o, instance_specification::SLOT).unwrap_or_default().iter().filter_map(Value::as_ref) {
         let Some(feature) = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) else { continue };

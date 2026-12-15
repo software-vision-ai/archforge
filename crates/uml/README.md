@@ -340,6 +340,10 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
+`slots::slottable_features` (AR-952: the features an object of some classifiers may have a slot for, UML's
+`Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
+what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
+left out, without any that another of the same classifier's features redefines, wherever the redefinition sits),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.

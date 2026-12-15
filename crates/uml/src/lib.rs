@@ -69,6 +69,7 @@ pub mod qualifiers;
 pub mod reads;
 pub mod relations;
 pub mod revalidation;
+pub mod slots;
 pub mod templates;
 pub mod values;
 
