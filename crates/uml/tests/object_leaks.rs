@@ -6,9 +6,8 @@
 //!
 //! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
 //! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
-//! attribute) and an InstanceValue in a slot naming another object. No command sets an object's
-//! slots yet, so the objects are put into the store directly, after the rest of the model is made
-//! by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
+//! attribute) and an InstanceValue in a slot naming another object, which no command writes yet, so
+//! the objects are put into the store directly, after the rest of the model is made by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
 //! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
 //! attribute an object sets or a literal its values name, and giving such an attribute another
 //! type or bounds its values break, each refused naming the objects, an object's empty slot going

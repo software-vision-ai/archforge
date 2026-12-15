@@ -5115,7 +5115,7 @@ fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
 /// order; and the package Crowd with `crowd` objects p00 : Person, p01 : Person and on. The profile
 /// Persistence, applied to Snapshots, puts «Entity» on Person with its table set, so the model holds
 /// a stereotype application with a slot of its own. With `slots`, the project reopened with don's
-/// slots name = "Don" and age = 30, which no command sets yet. Gives the context and the ids by name.
+/// slots name = "Don" and age = 30. Gives the context and the ids by name.
 fn objects_model(crowd: usize, slots: bool) -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
     let mut tc = context();
     let mut ids = std::collections::BTreeMap::new();
