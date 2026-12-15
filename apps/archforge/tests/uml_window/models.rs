@@ -757,14 +757,14 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
     for i in 0..1500 {
         run(h, "uml.class.add", serde_json::json!({ "package": class_world, "name": format!("C{i:04}") }));
     }
-    // Each model, its package, and what each letter typed must show.
+    // Each model, its package, what the search lists as it opens, and what each letter typed must show.
     let mut models = [
-        ("500 objects and 1,000 links", instances, world, [("p", "p000 : Person"), ("1", "p100 : Person")]),
-        ("1,500 classes", classes, class_world, [("c", "C0000"), ("1", "C1000")]),
+        ("500 objects and 1,000 links", instances, world, "Date", [("p", "p000 : Person"), ("1", "p100 : Person")]),
+        ("1,500 classes", classes, class_world, "C0000", [("c", "C0000"), ("1", "C1000")]),
     ];
     // Every object and link, or every class, is there to find, and the second letter finds its row.
     // Nothing selected and World folded, only the search shows them.
-    for (what, h, world, [(first, _), (second, shows)]) in &mut models {
+    for (what, h, world, _, [(first, _), (second, shows)]) in &mut models {
         let index = archforge_ui_egui::testing::search_index(
             archforge_ui_egui::testing::kinds(h.state()),
             archforge_ui_egui::testing::notation_uis(h.state()),
@@ -776,7 +776,8 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
         h.state_mut().explorer.expanded.remove(&archforge_mof::Uuid::parse(world).unwrap());
         h.run();
     }
-    // What an edit or a key starts may be drawn a frame later, so the slowest of three.
+    // What an edit or a key starts may be drawn a frame later, so the slowest of three. No frame runs
+    // untimed until the search closes, so what a step must show is drawn in its timed frames.
     let slowest = |h: &mut Harness<'static, Shell>| {
         let frames = [(); 3].map(|()| {
             let started = std::time::Instant::now();
@@ -787,15 +788,14 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
     };
     let mut times: [[Vec<f64>; 4]; 2] = Default::default();
     for k in 0..9 {
-        for ((what, h, world, typed), [edited, opened, first, second]) in models.iter_mut().zip(&mut times) {
+        for ((what, h, world, listed, typed), [edited, opened, first, second]) in models.iter_mut().zip(&mut times) {
             run(h, "uml.package.rename", serde_json::json!({ "package": world, "name": format!("World{k}") }));
             edited.push(slowest(h));
-            h.run();
+            assert!(!painted(h).iter().any(|p| p == listed), "{what}: {listed} shows only in the open search");
             let modifiers = egui::Modifiers::COMMAND;
             h.event(egui::Event::Key { key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers });
             opened.push(slowest(h));
-            h.run();
-            assert!(h.state().home_search.open, "{what}: the keys opened it");
+            assert!(painted(h).iter().any(|p| p == listed), "{what}: the keys opened it, {listed} listed");
             for ((letter, shows), t) in typed.iter().zip([first, second]) {
                 let before = painted(h).iter().any(|p| p == shows);
                 assert!(*letter != "1" || !before, "{what}: {shows} shows only once the second letter is typed");
@@ -806,7 +806,6 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
                     "{what}: {letter} typed shows {shows}: {:?}",
                     painted(h).iter().rev().take(30).collect::<Vec<_>>()
                 );
-                h.run();
             }
             key(h, egui::Key::Escape, egui::Modifiers::NONE);
             h.run();
