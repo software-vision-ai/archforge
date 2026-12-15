@@ -46,8 +46,9 @@ fn once(all: impl IntoIterator<Item = Obj>) -> Vec<Obj> {
     all.into_iter().filter(|o| seen.insert(*o)).collect()
 }
 
-/// The features an object of `classifiers` may have a slot for: what each classifier gives
-/// ([`given_by`]), in their order, each feature once.
+/// The features an object of `classifiers` may have a slot for: what each classifier gives, in
+/// their order, each feature once. A classifier gives its own and those it inherits, the nearest
+/// first, without any that another of them redefines.
 pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
     once(classifiers.iter().flat_map(|c| given_by(store, *c)))
 }
