@@ -556,6 +556,11 @@ str		The kind changed from {from} to {to}.	种类从 {from} 变为 {to}。
 str		{was} {name} became {now}	{was} {name} 变为 {now}
 str		{was} {name} became {now} {keyword}	{was} {name} 变为 {now} {keyword}
 str		{name}: type {was} → {now}	{name}：类型 {was} → {now}
+str		{name}: {what}	{name}：{what}
+str		type of {value} shown	已显示 {value} 的类型
+str		type of {value} hidden	已隐藏 {value} 的类型
+plural		type of {n} value shown	已显示 {n} 个值的类型
+plural		type of {n} value hidden	已隐藏 {n} 个值的类型
 str		{property} changed from {from} to {to}.	{property} 从 {from} 变为 {to}。
 str		{property} is only on the Before side.	{property} 仅存在于“之前”一侧。
 str		{property} is only on the After side.	{property} 仅存在于“之后”一侧。

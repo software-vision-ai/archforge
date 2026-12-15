@@ -395,7 +395,18 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// A slot as its row in Models and an object card's row say it: its feature's name, ` = `, then
+/// A slot by its object and its feature, `don.age`, the object by its header, `: Person`, when it has
+/// no name of its own.
+pub fn slot_name(store: &Store, s: Obj) -> String {
+    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let object = object_of(store, s).map(|o| match name_of(store, o) {
+        name if name.is_empty() => header(store, o),
+        name => name,
+    });
+    format!("{}.{}", object.unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
+}
+
+/// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
 /// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`.
 pub fn slot_text(store: &Store, s: Obj) -> String {

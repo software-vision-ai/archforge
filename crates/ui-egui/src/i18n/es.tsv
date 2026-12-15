@@ -556,6 +556,11 @@ str		The kind changed from {from} to {to}.	El tipo ha cambiado de {from} a {to}.
 str		{was} {name} became {now}	{was} {name} pasó a ser {now}
 str		{was} {name} became {now} {keyword}	{was} {name} pasó a ser {now} {keyword}
 str		{name}: type {was} → {now}	{name}: tipo {was} → {now}
+str		{name}: {what}	{name}: {what}
+str		type of {value} shown	tipo de {value} mostrado
+str		type of {value} hidden	tipo de {value} oculto
+plural		type of {n} value shown	tipo de {n} valor mostrado|tipos de {n} valores mostrados
+plural		type of {n} value hidden	tipo de {n} valor oculto|tipos de {n} valores ocultos
 str		{property} changed from {from} to {to}.	{property} ha cambiado de {from} a {to}.
 str		{property} is only on the Before side.	{property} solo está en el lado Antes.
 str		{property} is only on the After side.	{property} solo está en el lado Después.

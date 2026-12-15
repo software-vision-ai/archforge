@@ -8,7 +8,7 @@ use super::*;
 use crate::version_details::compare::results::{Failure, Held, Key, Origin, failure};
 use crate::versions::Compared;
 use archforge_notations::differences::{
-    Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named, Retyped,
+    Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named, Retyped, ValueTypes,
 };
 
 const VIEW: &str = "workspace.version-details.view";
@@ -1191,6 +1191,34 @@ fn a_type_change_is_said_on_its_diagrams_row() {
         said(h, "en", "Shop packages");
         crate::versions::settle_changes(h.state_mut(), key, Ok(vec![changed("Other", "unheard")]));
         assert_eq!(said(h, "en", "Other"), ["Other: type Rough sketch → unheard, Commerce platform, Changed"], "a key no kind has");
+    });
+}
+
+/// A diagram that shows other values' types is said on its row by the values, never as a tag's
+/// change (AR-953): one by its name, several by their count, shown and hidden in one line. In German
+/// too.
+#[test]
+fn the_types_a_diagram_shows_are_said_on_its_row() {
+    in_both(|h, host| {
+        before_and_after(h, host);
+        let (row, key) = (h.state().versions.changes[0].clone(), h.state().versions.compared.clone().unwrap());
+        let mut said = |language: &str, shown: &[&str], hidden: &[&str]| {
+            let names = |values: &[&str]| values.iter().map(|v| v.to_string()).collect();
+            let value_types = Some(ValueTypes { shown: names(shown), hidden: names(hidden) });
+            let changed = Difference { area: Area::Diagram, kind: ChangeKind::Changed, name: Some("Family".into()), value_types, ..row.clone() };
+            crate::versions::settle_changes(h.state_mut(), key.clone(), Ok(vec![changed]));
+            h.state_mut().state.language = language.into();
+            h.run_steps(2);
+            let rows: Vec<_> = h.query_all_by_label_contains("Family: ").filter_map(|n| n.accesskit_node().label()).collect();
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            rows[0].clone()
+        };
+        assert_eq!(said("en", &["don.age"], &[]), "Family: type of don.age shown, Commerce platform, Changed");
+        assert_eq!(said("en", &[], &["don.age"]), "Family: type of don.age hidden, Commerce platform, Changed");
+        let both = "Family: types of 2 values shown, type of jim.age hidden, Commerce platform, Changed";
+        assert_eq!(said("en", &["don.age", "don.name"], &["jim.age"]), both);
+        assert!(said("de", &["don.age"], &[]).starts_with("Family: Typ von don.age eingeblendet, "), "in German");
+        said("en", &["don.age"], &[]);
     });
 }
 

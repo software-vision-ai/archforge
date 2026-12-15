@@ -16,6 +16,7 @@ use archforge_mof::compare::{CompareError, MAX_COMPARED, RowChange, compare};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows, restore_into_empty, snapshot};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Property, Store, TypeRef, Uuid, Value};
+use archforge_uml::slot_types;
 
 use crate::{Notations, labels};
 
@@ -56,6 +57,9 @@ pub struct Difference {
     pub converted: Option<Converted>,
     /// The type a diagram had and has, when its type changed (AR-956); none for any other item.
     pub retyped: Option<Retyped>,
+    /// The values whose type a diagram shows on one side and not the other (AR-953); none for any
+    /// other item, and for a diagram that shows the same types on both.
+    pub value_types: Option<ValueTypes>,
 }
 
 /// A diagram whose type changed within its kind, for a view to word as "Shop packages: type class →
@@ -67,6 +71,17 @@ pub struct Retyped {
     pub from: &'static str,
     /// The key of the type it has.
     pub to: &'static str,
+}
+
+/// The values a diagram shows the type of and did not, and those it no longer does, for a view to
+/// word as "Family: type of don.age shown". The choice is stored in a core tag, so the tag's own
+/// change is never listed: the diagram's is ([`slot_types`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ValueTypes {
+    /// Each value whose type it shows and did not, by its object and its feature, `don.age`, sorted.
+    pub shown: Vec<String>,
+    /// Each value whose type it showed and does not, the value itself still there, the same way.
+    pub hidden: Vec<String>,
 }
 
 /// A relationship that became another kind between the same two ends in the same order, as a
@@ -341,10 +356,12 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
         became.insert(is, Converted { from: was, class, worded_by: worded_by(&old, from, class), now_worded_by: worded_by(&new, to, now), keyword });
     }
     let mut retyped = retypes(&notations.view(), &old, &new, &mut kinds);
+    let mut value_types = value_types(&old, &new, &mut kinds);
     fold_links(&old, &new, &mut kinds);
     let named = |((id, class), kind): ((Uuid, ClassId), ChangeKind)| {
         let (name, path) = name_and_path(if kind == ChangeKind::Removed { &old } else { &new }, id);
-        Difference { id, class, area: area_of(class), kind, name, path, converted: became.remove(&id), retyped: retyped.remove(&id) }
+        let (converted, retyped, value_types) = (became.remove(&id), retyped.remove(&id), value_types.remove(&id));
+        Difference { id, class, area: area_of(class), kind, name, path, converted, retyped, value_types }
     };
     Ok(kinds.into_iter().map(named).collect())
 }
@@ -366,6 +383,47 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
         if let Some(from) = had.get(&id).copied().filter(|from| *from != to) {
             kinds.insert((id, DIAGRAM), ChangeKind::Changed);
             out.insert(id, Retyped { from, to });
+        }
+    }
+    out
+}
+
+/// Takes the tags of the slot types out of `kinds`, as each stores what its diagram shows and is no
+/// change of its own (AR-953), and marks each diagram on both sides that shows other types as
+/// changed; gives what each of those shows and hides.
+fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
+    let slots_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| slot_types::is_tag(st, t)));
+    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !slots_tag(*id));
+    let mut out = BTreeMap::new();
+    for (diagram, (shown, hidden)) in slots_retyped(old, new) {
+        let named = |slots: Vec<Obj>| {
+            let mut names: Vec<String> = slots.into_iter().map(|s| archforge_uml::objects::slot_name(new, s)).collect();
+            names.sort();
+            names
+        };
+        kinds.insert((diagram, DIAGRAM), ChangeKind::Changed);
+        out.insert(diagram, ValueTypes { shown: named(shown), hidden: named(hidden) });
+    }
+    out
+}
+
+/// The slots, as `new` has them, whose type each diagram on both sides shows on one of them alone:
+/// those it shows in `new`, then those it showed in `old`. A slot gone from `new` is the model's
+/// change and in neither.
+fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
+    let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
+        let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
+        slot_types::by_diagram(st).into_iter().filter(|(d, _)| st.by_uuid(*d).is_some()).map(|(d, slots)| (d, ids(slots))).collect()
+    };
+    let (had, has) = (shown(old), shown(new));
+    let none = BTreeSet::new();
+    let mut out = BTreeMap::new();
+    for d in had.keys().chain(has.keys()).filter(|d| [old, new].iter().all(|st| st.by_uuid(**d).is_some())) {
+        let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
+        let only = |a: &BTreeSet<Uuid>, b: &BTreeSet<Uuid>| a.difference(b).filter_map(|s| new.by_uuid(*s)).collect::<Vec<_>>();
+        let (came, went) = (only(is, was), only(was, is));
+        if !came.is_empty() || !went.is_empty() {
+            out.insert(*d, (came, went));
         }
     }
     out
@@ -537,7 +595,8 @@ pub fn diagram_sides(
     let (new, new_rows) = repaired(notations, "after", after, &tables, &junctions, &repair)?;
     let holder = |store: &Store| store.by_uuid(id).and_then(|o| diagram_of(store, o)).and_then(|d| store.uuid(d).ok());
     let Some(diagram) = holder(&new).or_else(|| holder(&old)) else { return Ok(None) };
-    let changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
+    let mut changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
+    changed.extend(boxes_retyped(&old, &new, diagram));
     let (name, path) = name_and_path(if new.by_uuid(diagram).is_some() { &new } else { &old }, diagram);
     let (marks, mut apart) = marks_of(&changed, [("before", &old), ("after", &new)], diagram)?;
     let view = notations.view();
@@ -552,6 +611,16 @@ pub fn diagram_sides(
         _ => None,
     };
     Ok(Some(DiagramSides { id: diagram, name, path, before, after, marks, apart }))
+}
+
+/// The boxes of the diagram `diagram` whose object has a value whose type it shows on one side alone
+/// (AR-953): the choice is kept in a tag, and it is the box that looks different.
+fn boxes_retyped(old: &Store, new: &Store, diagram: Uuid) -> Vec<Uuid> {
+    let Some((shown, hidden)) = slots_retyped(old, new).remove(&diagram) else { return Vec::new() };
+    let Some(d) = new.by_uuid(diagram) else { return Vec::new() };
+    let objects: BTreeSet<Obj> = shown.into_iter().chain(hidden).filter_map(|s| new.container(s).ok()?.map(|(o, _)| o)).collect();
+    let shows = |(item, prop): &(Obj, PropId)| *prop == node::ELEMENT && diagram_of(new, *item) == Some(d);
+    objects.into_iter().flat_map(|o| new.referrers(o)).filter(shows).filter_map(|(n, _)| new.uuid(n).ok()).collect()
 }
 
 /// One box or line of a side, as [`marks_of`] weighs it.

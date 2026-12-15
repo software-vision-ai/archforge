@@ -556,6 +556,11 @@ str		The kind changed from {from} to {to}.	種類が {from} から {to} に変�
 str		{was} {name} became {now}	{was} {name} は {now} になりました
 str		{was} {name} became {now} {keyword}	{was} {name} は {now} {keyword} になりました
 str		{name}: type {was} → {now}	{name}: タイプ {was} → {now}
+str		{name}: {what}	{name}: {what}
+str		type of {value} shown	{value} の型を表示
+str		type of {value} hidden	{value} の型を非表示
+plural		type of {n} value shown	{n} 個の値の型を表示
+plural		type of {n} value hidden	{n} 個の値の型を非表示
 str		{property} changed from {from} to {to}.	{property} が {from} から {to} に変わりました。
 str		{property} is only on the Before side.	{property} は変更前の側にのみあります。
 str		{property} is only on the After side.	{property} は変更後の側にのみあります。

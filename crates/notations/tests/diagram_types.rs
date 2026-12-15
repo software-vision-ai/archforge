@@ -11,7 +11,7 @@ use archforge_diagram::types::{TAG_PREFIX, tag_key};
 use archforge_engine::{EngineError, NotOneOf, Reason, WordPlace};
 use archforge_mof::rows::{self, Cell, Rows};
 use archforge_mof::{Store, Uuid};
-use archforge_notations::differences::{ChangeKind, Retyped, classified};
+use archforge_notations::differences::{Area, ChangeKind, Placed, Placing, Retyped, ValueTypes, classified, diagram_sides};
 use archforge_notations::{NOTATIONS, Session};
 use archforge_uml::{CLASS_DIAGRAM_TYPE, OBJECT_DIAGRAM_TYPE, PACKAGE_DIAGRAM_TYPE, STRUCTURE_DIAGRAM, STRUCTURE_TYPES};
 use serde_json::{Value as Json, json};
@@ -365,6 +365,68 @@ fn a_comparison_reads_a_type_change_as_the_diagrams_never_a_tags() {
     let found = changes(&mut s, &before);
     assert!(found.contains(&(added, ChangeKind::Removed, Some("Shop objects".into()), None)), "{found:?}");
     assert!(found.iter().all(|f| f.3.is_none()), "a removed diagram has no type change: {found:?}");
+}
+
+/// A diagram that shows a value's type, or no longer, reads in a comparison as that diagram's change
+/// alone, with the values by their object and attribute, never as a tag's nor the model's (AR-953):
+/// as the tag is first made, as it lists another and as it lists none. Opened, the change marks the
+/// object's box as changed in the layout, and says that nothing changed in the model. A value set
+/// and its type shown are two changes, one of each; one cleared is the model's alone.
+#[test]
+fn a_comparison_reads_a_values_shown_type_as_the_diagrams_never_a_tags() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    for name in ["age", "height"] {
+        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
+    }
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let object = |s: &mut Session, name: &str, x: i32| {
+        let o = id(s, "uml.object.add", json!({ "package": pkg, "name": name, "classifiers": [person] }));
+        run(s, "uml.slot.set", json!({ "object": o, "feature": "age", "values": ["42"] }));
+        let node = id(s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+        (o, node)
+    };
+    let ((don, box_of_don), (anonymous, _)) = (object(&mut s, "don", 0), object(&mut s, "", 400));
+    let show = |s: &mut Session, object: &str, on: bool| {
+        run(s, "uml.slot.show-type", json!({ "diagram": d, "object": object, "feature": "age", "show": on }));
+    };
+    let changes = |s: &mut Session, before: &Rows| {
+        let found = classified(&NOTATIONS, before, &state(s.doc()), |_| {}).unwrap();
+        assert!(found.iter().all(|f| f.class != archforge_core::TAG), "no tag is listed: {found:?}");
+        found.into_iter().map(|f| (f.area, f.kind, f.name.unwrap_or_default(), f.value_types)).collect::<Vec<_>>()
+    };
+    let only = |shown: &[&str], hidden: &[&str]| {
+        let names = |values: &[&str]| values.iter().map(|v| v.to_string()).collect();
+        [(Area::Diagram, ChangeKind::Changed, "Family".to_string(), Some(ValueTypes { shown: names(shown), hidden: names(hidden) }))]
+    };
+    let plain = state(s.doc());
+    show(&mut s, &don, true);
+    assert_eq!(changes(&mut s, &plain), only(&["don.age"], &[]), "the tag made");
+    let typed = state(s.doc());
+    show(&mut s, &anonymous, true);
+    show(&mut s, &don, false);
+    assert_eq!(changes(&mut s, &typed), only(&[": Person.age"], &["don.age"]));
+    show(&mut s, &anonymous, false);
+    assert_eq!(changes(&mut s, &typed), only(&[], &["don.age"]), "the tag lists nothing");
+    assert_eq!(changes(&mut s, &plain), [], "shown and hidden again is no change");
+
+    let uuid = Uuid::parse(&d).unwrap();
+    let sides = diagram_sides(&NOTATIONS, &plain, &typed, uuid, |_| {}).unwrap().unwrap();
+    let node = Uuid::parse(&box_of_don).unwrap();
+    assert_eq!(sides.marks, [(node, ChangeKind::Changed)].into());
+    let layout = [Placed { id: node, kind: Placing::Changed, name: Some("don : Person".into()), line: false }];
+    assert_eq!((sides.apart.model, sides.apart.layout, sides.apart.itself), (vec![], layout.to_vec(), false));
+
+    let before = state(s.doc());
+    run(&mut s, "uml.slot.set", json!({ "object": don, "feature": "height", "values": ["180"] }));
+    run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "height", "show": true }));
+    let found = changes(&mut s, &before);
+    assert!(found.contains(&only(&["don.height"], &[])[0]), "{found:?}");
+    assert!(found.iter().any(|f| (f.0, f.1, f.2.as_str()) == (Area::Model, ChangeKind::Added, "height = 180")), "{found:?}");
+    let before = state(s.doc());
+    run(&mut s, "uml.slot.clear", json!({ "object": don, "feature": "height" }));
+    let found = changes(&mut s, &before);
+    assert!(found.iter().all(|f| f.3.is_none()), "a value gone is no type hidden: {found:?}");
 }
 
 /// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
