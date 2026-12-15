@@ -408,8 +408,10 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 }
 
 /// The slots, as `new` has them, whose type each diagram on both sides shows on one of them alone:
-/// those it shows in `new`, then those it showed in `old`. A slot gone from `new` is the model's
-/// change and in neither.
+/// those it shows in `new`, then those it showed in `old`. A slot is in neither when it is gone from
+/// `new`, which is the model's change, when its feature has no type, as its row reads the same, or
+/// when its object has no card on the diagram on both sides: a card placed or taken away is that
+/// change, and one absent from both shows nothing.
 fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
         let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
@@ -420,7 +422,13 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
     let mut out = BTreeMap::new();
     for d in had.keys().chain(has.keys()).filter(|d| [old, new].iter().all(|st| st.by_uuid(**d).is_some())) {
         let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
-        let only = |a: &BTreeSet<Uuid>, b: &BTreeSet<Uuid>| a.difference(b).filter_map(|s| new.by_uuid(*s)).collect::<Vec<_>>();
+        let card_stays = |s: Obj| {
+            let Some(o) = archforge_uml::objects::object_of(new, s).and_then(|o| new.uuid(o).ok()) else { return false };
+            let on = |st: &Store| st.by_uuid(*d).zip(st.by_uuid(o)).is_some_and(|(d, o)| archforge_uml::figures::shows(st, d, o));
+            on(old) && on(new)
+        };
+        let reads_apart = |s: &Obj| archforge_uml::slots::is_typed(new, *s) && card_stays(*s);
+        let only = |a: &BTreeSet<Uuid>, b: &BTreeSet<Uuid>| a.difference(b).filter_map(|s| new.by_uuid(*s)).filter(reads_apart).collect::<Vec<_>>();
         let (came, went) = (only(is, was), only(was, is));
         if !came.is_empty() || !went.is_empty() {
             out.insert(*d, (came, went));

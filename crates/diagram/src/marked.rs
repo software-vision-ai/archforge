@@ -1,8 +1,9 @@
 //! Tags of the shared core that keep a fact about a diagram, so an older release still opens the
 //! project: a diagram's type ([`crate::types`]), and what a notation shows one diagram's way. A
 //! [`Family`] of them has one mark. Each tag has a key, is held by the Model, is named
-//! `<mark>.<key>`, has the mark as its value and lists the elements its key holds for. A tag
-//! someone else named alike has not that value, so it is never taken for one.
+//! `<mark>.<key>`, has the mark as its value and lists the elements its key holds for. Every mark
+//! starts with `archforge.`, which is Archforge's own, so a person's tag is never taken for one, not
+//! even one named and valued the same way, `review.<key>` with the value `review`.
 //!
 //! Dolt merges two branches row by row. Two rules keep such a merge opening:
 //!
@@ -15,12 +16,15 @@
 use archforge_core::{MODEL, TAG, model, tag};
 use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 
+/// The start of every mark. A tag of any other value is no marked tag.
+const RESERVED: &str = "archforge.";
+
 /// The tags of one mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Family(&'static str);
 
 impl Family {
-    /// The family of `mark`, such as `archforge.diagram-type`.
+    /// The family of `mark`, such as `archforge.diagram-type`, which starts with `archforge.`.
     pub const fn new(mark: &'static str) -> Family {
         Family(mark)
     }
@@ -103,12 +107,14 @@ pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// The value and the name of the Model's tag `t`, a mark and a marked name if it is of a family.
+/// The value and the name of the Model's tag `t` whose value starts with [`RESERVED`]: a mark and a
+/// marked name if it is of a family.
 fn marked(store: &Store, t: Obj) -> Option<(Value, Value)> {
     if store.class_of(t).ok()? != TAG || store.container(t).ok()??.1 != model::TAG {
         return None;
     }
-    Some((store.get(t, tag::VALUE).ok()?, store.get(t, tag::NAME).ok()?))
+    let mark = store.get(t, tag::VALUE).ok().filter(|v| v.as_str().is_some_and(|m| m.starts_with(RESERVED)))?;
+    Some((mark, store.get(t, tag::NAME).ok()?))
 }
 
 /// The key in `name`, which starts with `mark` and a dot; none when it does not, or ends there.
