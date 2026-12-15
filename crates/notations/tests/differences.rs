@@ -2010,3 +2010,206 @@ fn an_object_is_renamed_by_its_own_name_alone() {
         assert_eq!(package.lists.member_changes, 1, "{command}: the object or the class, never both");
     }
 }
+
+/// The project of [`family`], whose Person is the father and the son of the association parenthood,
+/// with three objects of it.
+struct Linked {
+    s: Session,
+    family: String,
+    person: String,
+    parenthood: String,
+    don: String,
+    jim: String,
+    sue: String,
+}
+
+/// [`Linked`] with no link yet.
+fn linked() -> Linked {
+    let (mut s, family, person) = family();
+    let parenthood = run(&mut s, "uml.association.add", json!({ "from": person, "to": person, "name": "parenthood" }));
+    for (end, role) in [(0, "father"), (1, "son")] {
+        run(&mut s, "uml.association.set-end", json!({ "association": parenthood, "end": end, "role": role }));
+    }
+    let [don, jim, sue] = ["don", "jim", "sue"].map(|name| object(&mut s, &family, name, &[&person]));
+    Linked { s, family, person, parenthood, don, jim, sue }
+}
+
+/// Adds a link of `association` between the objects `ends` and gives its id.
+fn link(s: &mut Session, association: &str, ends: &[&str]) -> String {
+    run(s, "uml.link.add", json!({ "association": association, "ends": ends }))
+}
+
+/// A link added, reconnected or removed is one difference, the link's, named from its objects and
+/// ends as Models writes it (AR-938): its slots and their values are no differences of their own.
+#[test]
+fn a_link_added_reconnected_or_removed_is_one_difference() {
+    let Linked { mut s, parenthood, don, jim, sue, .. } = linked();
+    let without = state(&s);
+    let fathers = link(&mut s, &parenthood, &[&don, &jim]);
+    let added = state(&s);
+    run(&mut s, "uml.link.reconnect", json!({ "link": fathers, "end": 0, "object": sue }));
+    let reconnected = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [fathers] }));
+    let steps = [
+        (&without, &added, ChangeKind::Added, "don —father/son— jim"),
+        (&added, &reconnected, ChangeKind::Changed, "sue —father/son— jim"),
+        (&reconnected, &state(&s), ChangeKind::Removed, "sue —father/son— jim"),
+    ];
+    for (before, after, kind, name) in steps {
+        let found = differences(before, after);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(told(about(&found, &fathers)), (kind, Some(name), vec!["Commerce", "Commerce", "Family"]));
+    }
+}
+
+/// A link is named by the objects at its ends, an anonymous one by its header, and by no name a file
+/// gave it. An object's removal takes its link along, one difference each, and an object's rename
+/// is no change of its link.
+#[test]
+fn a_links_difference_is_named_by_its_ends() {
+    let Linked { mut s, family, person, parenthood, don, jim, sue } = linked();
+    let dog = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Dog" }));
+    let walk = run(&mut s, "uml.association.add-nary", json!({ "classes": [person, person, dog], "name": "walk" }));
+    let (nobody, rex) = (object(&mut s, &family, "", &[&person]), object(&mut s, &family, "rex", &[&dog]));
+    let before = state(&s);
+    let fathers = link(&mut s, &parenthood, &[&don, &nobody]);
+    let walks = link(&mut s, &walk, &[&don, &jim, &rex]);
+    let after = state(&s);
+    assert_eq!(
+        in_the_model(&differences(&before, &after)),
+        [
+            (fathers.clone(), ChangeKind::Added, Some("don —father/son— : Person"), None),
+            (walks.clone(), ChangeKind::Added, Some("walk(don, jim, rex)"), None)
+        ]
+    );
+    run(&mut s, "uml.link.reconnect", json!({ "link": walks, "end": 1, "object": sue }));
+    let moved = state(&s);
+    assert_eq!(in_the_model(&differences(&after, &moved)), [(walks, ChangeKind::Changed, Some("walk(don, sue, rex)"), None)]);
+    run(&mut s, "uml.object.rename", json!({ "object": rex, "name": "max" }));
+    let renamed = state(&s);
+    assert_eq!(in_the_model(&differences(&moved, &renamed)), [(rex, ChangeKind::Changed, Some("max : Dog"), None)]);
+    run(&mut s, "element.remove", json!({ "ids": [nobody] }));
+    assert_eq!(
+        in_the_model(&differences(&renamed, &state(&s))),
+        [(nobody, ChangeKind::Removed, Some(": Person"), None), (fathers.clone(), ChangeKind::Removed, Some("don —father/son— : Person"), None)]
+    );
+    let name =
+        |name: &str| edited(&after, |st| st.set(st.by_uuid(uuid(&fathers)).unwrap(), archforge_uml::named_element::NAME, Value::str(name)).unwrap());
+    let (first, second) = (name("first"), name("second"));
+    let words = "don —father/son— : Person";
+    assert_eq!(in_the_model(&differences(&first, &second)), [(fathers.clone(), ChangeKind::Changed, Some(words), None)]);
+    let seen = sides(&first, &second, &fathers);
+    assert!(!seen.after.unwrap().renamed_from(&seen.before.unwrap()), "a name nothing shows");
+}
+
+/// An opened link reads as its row on each side and marks the one slot whose object changed; its
+/// package lists it as changed too. An object at its end, and the end itself, are related to the
+/// link, as its slots and values are listed nowhere else.
+#[test]
+fn an_opened_link_marks_the_end_that_changed() {
+    let Linked { mut s, family, parenthood, don, jim, sue, .. } = linked();
+    let without = state(&s);
+    let fathers = link(&mut s, &parenthood, &[&don, &jim]);
+    let before = state(&s);
+    run(&mut s, "uml.link.reconnect", json!({ "link": fathers, "end": 0, "object": sue }));
+    let after = state(&s);
+    let seen = sides(&before, &after, &fathers);
+    let names = [&seen.before, &seen.after].map(|card| card.as_ref().unwrap().name.as_deref());
+    assert_eq!(names, [Some("don —father/son— jim"), Some("sue —father/son— jim")]);
+    assert!(!seen.after.as_ref().unwrap().renamed_from(seen.before.as_ref().unwrap()), "reconnected, not renamed");
+    let changed = |text: &str| (Named::Made(text.to_string()), Some(ChangeKind::Changed));
+    assert_eq!(lists(&seen.lists.before)[0], (ListKind::Members, vec![changed("father = don"), made("son = jim")]));
+    assert_eq!(lists(&seen.lists.after)[0], (ListKind::Members, vec![changed("father = sue"), made("son = jim")]));
+    assert_eq!(seen.lists.member_changes, 1);
+    let package = sides(&before, &after, &family);
+    assert!(rows_of(&package, ListKind::Members).contains(&changed("sue —father/son— jim")), "{package:?}");
+    assert_eq!(package.lists.member_changes, 1);
+
+    let st = s.doc();
+    let father = archforge_uml::nary::ends(st, st.by_uuid(uuid(&parenthood)).unwrap())[0];
+    for end in [&don, &st.uuid(father).unwrap().to_string()] {
+        assert!(related(&without, &before, end).contains(&uuid(&fathers)), "{end}");
+    }
+}
+
+/// Only what lies in a link is a part of its difference. An object's slot and its value are
+/// differences of their own, and so is a comment a link owns. A slot a file moved out of a link into an
+/// object changes the link and is listed in the object.
+#[test]
+fn only_a_links_own_parts_are_folded_into_it() {
+    use archforge_uml::{LITERAL_STRING, SLOT, instance_specification, literal_string, slot};
+    let Linked { mut s, person, parenthood, don, jim, .. } = linked();
+    let name = run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "name" }));
+    let fathers = link(&mut s, &parenthood, &[&don, &jim]);
+    let before = state(&s);
+    let at = |st: &Store, id: &str| st.by_uuid(uuid(id)).unwrap();
+    let said = |found: &[Difference]| -> Vec<(ChangeKind, Option<String>, Option<String>)> {
+        let mut said: Vec<_> = found.iter().map(|d| (d.kind, d.name.clone(), d.path.last().cloned())).collect();
+        said.sort_by(|a, b| a.1.cmp(&b.1));
+        said
+    };
+    let row = |kind, name: &str, within: &str| (kind, Some(name.to_string()), Some(within.to_string()));
+    let own = edited(&before, |st| {
+        let (s, v) = (st.create(SLOT).unwrap(), st.create(LITERAL_STRING).unwrap());
+        st.set(v, literal_string::VALUE, Value::str("Don")).unwrap();
+        st.set(s, slot::DEFINING_FEATURE, Value::Ref(at(st, &name))).unwrap();
+        st.push(s, slot::VALUE, Value::Ref(v)).unwrap();
+        st.push(at(st, &don), instance_specification::SLOT, Value::Ref(s)).unwrap();
+    });
+    assert_eq!(
+        said(&differences(&before, &own)),
+        [row(ChangeKind::Added, "Don", "name = \"Don\""), row(ChangeKind::Added, "name = \"Don\"", "don : Person")]
+    );
+    let moved = edited(&before, |st| {
+        let (l, o) = (at(st, &fathers), at(st, &don));
+        let s = archforge_uml::objects::slots(st, l)[0];
+        st.remove_value(l, instance_specification::SLOT, &Value::Ref(s)).unwrap();
+        st.push(o, instance_specification::SLOT, Value::Ref(s)).unwrap();
+        st.set(s, slot::DEFINING_FEATURE, Value::Ref(at(st, &name))).unwrap();
+    });
+    assert_eq!(
+        said(&differences(&before, &moved)),
+        [
+            row(ChangeKind::Changed, "? —father/son— jim", "Family"),
+            row(ChangeKind::Changed, "don : Person", "Family"),
+            row(ChangeKind::Changed, "name = don", "don : Person")
+        ]
+    );
+    let commented = edited(&before, |st| {
+        let c = st.create(archforge_uml::COMMENT).unwrap();
+        st.set(c, archforge_uml::comment::BODY, Value::str("Since 1970")).unwrap();
+        st.push(at(st, &fathers), archforge_uml::element::OWNED_COMMENT, Value::Ref(c)).unwrap();
+    });
+    assert_eq!(said(&differences(&before, &commented)), [row(ChangeKind::Added, "Since 1970", "don —father/son— jim")]);
+}
+
+/// A measurement, not a check: how long a comparison takes of 500 objects with and without 1,000
+/// links between them, and with every link reconnected. Run with
+/// `cargo test --release -p archforge-notations --test differences -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn comparing_500_objects_and_1000_links() {
+    const OBJECTS: usize = 500;
+    const LINKS: usize = 1000;
+    const RUNS: usize = 10;
+    let Linked { mut s, family, person, parenthood, .. } = linked();
+    let objects: Vec<String> = (0..OBJECTS).map(|k| object(&mut s, &family, &format!("person{k}"), &[&person])).collect();
+    let without = state(&s);
+    let links: Vec<String> =
+        (0..LINKS).map(|k| link(&mut s, &parenthood, &[&objects[k % OBJECTS], &objects[(k + 1 + k / OBJECTS) % OBJECTS]])).collect();
+    let with = state(&s);
+    for (k, link) in links.iter().enumerate() {
+        run(&mut s, "uml.link.reconnect", json!({ "link": link, "end": 0, "object": objects[(k + 7) % OBJECTS] }));
+    }
+    let reconnected = state(&s);
+    for (case, before, after) in [("added", &without, &with), ("reconnected", &with, &reconnected)] {
+        let (mut count, mut times) = (0, Vec::new());
+        for _ in 0..RUNS {
+            let started = std::time::Instant::now();
+            count = differences(before, after).len();
+            times.push(started.elapsed());
+        }
+        times.sort();
+        println!("{LINKS} links {case}: {count} differences, min {:?}, median {:?}, max {:?}", times[0], times[RUNS / 2], times[RUNS - 1]);
+    }
+}

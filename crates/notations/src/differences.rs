@@ -46,7 +46,7 @@ pub struct Difference {
     pub class: ClassId,
     pub area: Area,
     pub kind: ChangeKind,
-    /// The item's name, an object's header, or what it joins or states when it has none, or for a box or line in a
+    /// The item's name, an object's header, a link's objects and ends, or what it joins or states when it has none, or for a box or line in a
     /// diagram that of the element it shows; none when it has nothing to go by. A removed item's comes from the before side, any other's from the after side.
     pub name: Option<String>,
     /// The names of what contains the item, outermost first, from the same side as its name.
@@ -91,8 +91,9 @@ pub struct Converted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementCard {
     pub class: ClassId,
-    /// Its name on this side, an object's header, what it joins or states when it has none, or for a
-    /// box or line that of the element it shows; none when it has nothing to go by.
+    /// Its name on this side, an object's header, a link's objects and ends, what it joins or states
+    /// when it has none, or for a box or line that of the element it shows; none when it has nothing
+    /// to go by.
     pub name: Option<String>,
     /// Its own name in `name`, as `don` in an object's `don : Person`; none when `name` is other words
     /// alone.
@@ -160,8 +161,8 @@ pub enum ListKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Named {
     Said(String),
-    /// Words made from what a nameless element joins or states, or from an object's classifiers,
-    /// which follow those: a rename of what it joins leaves its own row as it was.
+    /// Words made from what a link or a nameless element joins or states, or from an object's
+    /// classifiers, which follow those: a rename of what it joins leaves its own row as it was.
     Made(String),
     Unnamed,
     /// There is no owner to name.
@@ -340,6 +341,7 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
         became.insert(is, Converted { from: was, class, worded_by: worded_by(&old, from, class), now_worded_by: worded_by(&new, to, now), keyword });
     }
     let mut retyped = retypes(&notations.view(), &old, &new, &mut kinds);
+    fold_links(&old, &new, &mut kinds);
     let named = |((id, class), kind): ((Uuid, ClassId), ChangeKind)| {
         let (name, path) = name_and_path(if kind == ChangeKind::Removed { &old } else { &new }, id);
         Difference { id, class, area: area_of(class), kind, name, path, converted: became.remove(&id), retyped: retyped.remove(&id) }
@@ -429,6 +431,40 @@ fn took_over(old: &Store, new: &Store, id: Uuid) -> Vec<Uuid> {
     found
 }
 
+/// Takes the parts of links ([`link_of`]) out of `kinds` and marks each link they lie in as changed,
+/// unless it was added or removed itself, so a link added, reconnected or removed is one difference
+/// (AR-938). A part outside links on a side it is on, such as a slot a file moved from a link into an
+/// object, stays listed.
+fn fold_links(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) {
+    let mut links = BTreeSet::new();
+    kinds.retain(|(id, _), kind| {
+        let on: &[&Store] = match kind {
+            ChangeKind::Added => &[new],
+            ChangeKind::Removed => &[old],
+            ChangeKind::Changed => &[old, new],
+        };
+        let found: Vec<Uuid> = on.iter().filter_map(|store| link_with(store, *id)).collect();
+        links.extend(&found);
+        found.len() < on.len()
+    });
+    for link in links {
+        kinds.entry((link, archforge_uml::INSTANCE_SPECIFICATION)).or_insert(ChangeKind::Changed);
+    }
+}
+
+/// The id of the link the item `id` of `store` is a part of ([`link_of`]).
+fn link_with(store: &Store, id: Uuid) -> Option<Uuid> {
+    store.uuid(link_of(store, store.by_uuid(id)?)?).ok()
+}
+
+/// The link `part` is a part of, as its slot or a value in one; none for anything else, a comment
+/// the link owns among them.
+fn link_of(store: &Store, part: Obj) -> Option<Obj> {
+    let holder = |o: Obj, within: PropId| store.container(o).ok().flatten().filter(|(_, prop)| *prop == within).map(|(up, _)| up);
+    let slot = holder(part, archforge_uml::slot::VALUE).unwrap_or(part);
+    holder(slot, archforge_uml::instance_specification::SLOT).filter(|link| archforge_uml::links::is_link(store, *link))
+}
+
 /// The area an item of `class` lies in. A package's default-diagram binding is stored with the
 /// diagrams but says which diagram the package opens on, so it is the model's, read as an element
 /// is and never drawn as a diagram.
@@ -465,7 +501,9 @@ pub fn element_sides(
         let mut changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
         // A part's row is its own, so a change there, such as a constraint's expression, is its holder's too, on whichever side holds it.
         let holder = |store: &Store, id: Uuid| store.container(store.by_uuid(id)?).ok()?.and_then(|(up, _)| store.uuid(up).ok());
-        let held: Vec<Uuid> = changed.iter().flat_map(|id| [holder(&old, *id), holder(&new, *id)]).flatten().collect();
+        // A link's value lies two levels in, and is the link's change as in the list of changes.
+        let up = |store: &Store, id: Uuid| [holder(store, id), link_with(store, id)];
+        let held: Vec<Uuid> = changed.iter().flat_map(|id| [up(&old, *id), up(&new, *id)]).flatten().flatten().collect();
         changed.extend(held);
         marked(&mut before_lists, &after_lists, ChangeKind::Removed, &changed);
         marked(&mut after_lists, &before_lists, ChangeKind::Added, &changed);
@@ -863,7 +901,7 @@ fn repaired(
     Ok((restored, rows))
 }
 
-/// The name of `obj`, an object's header or the words made for it, or those of the element it shows; none when there are none.
+/// The name of `obj`, an object's header, a link's objects and ends or the words made for it, or those of the element it shows; none when there are none.
 pub fn shown_name(store: &Store, obj: Obj) -> Option<String> {
     resolved_name(store, obj).map(|(name, _)| name)
 }
@@ -872,6 +910,9 @@ pub fn shown_name(store: &Store, obj: Obj) -> Option<String> {
 /// made, rather than a name, when they are not exactly that.
 fn resolved_name(store: &Store, obj: Obj) -> Option<(String, Option<String>)> {
     let called = |o: Obj| {
+        if let Some(link) = labels::link(store, o) {
+            return Some((link, None));
+        }
         let own = Some(archforge_core::name_of(store, o)).filter(|name| !name.is_empty());
         let words = labels::header(store, o).or_else(|| own.clone()).or_else(|| labels::unnamed(store, o))?;
         Some((words, own))

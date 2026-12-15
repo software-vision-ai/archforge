@@ -184,6 +184,14 @@ folder so the steps are part of the proof.
     Properties' title is `don —/buyer— jim`, its kind line `Link · in package Shop · model`, its
     Link section `A link of the association placedBy.`, and F2 opens nothing. `$V app engine.undo '{}'` twice takes the role away, then the row. The offscreen
     screen `workspace-links` adds a link to itself, a 3-ary link and a link in a second package.
+  - Compared (AR-925): give the end the role `buyer` again and save. Add an object `ann` of Customer
+    and the link of `don` and `jim` again, as `L`, then save: Versions → the newer version lists two
+    rows, `ann : Customer` and `don —/buyer— jim`, each **A**, and no row for a slot or its value.
+    `$V exec uml.link.reconnect "{\"link\":\"$L\",\"end\":1,\"object\":\"<ann>\"}"`: Working
+    changes lists one row, `don —/buyer— ann`, **C**. Click it: Before reads `don —/buyer— jim` and
+    After `don —/buyer— ann`, and only `buyer = jim` and `buyer = ann` are marked under Members.
+    Save: the newest version lists the same one row. `element.remove` on `ann`: Working changes
+    lists two rows, `ann : Customer` and `don —/buyer— ann`, each **R**.
   - Agents: `$V exec uml.object.list "{\"package\":\"$P\"}"` lists what Models shows, and
     `$V exec uml.object.instances "{\"classifier\":\"$O\"}"` what Order's Instances show.
 
