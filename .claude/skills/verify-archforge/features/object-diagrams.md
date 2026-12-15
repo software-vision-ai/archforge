@@ -4,7 +4,9 @@ A person shows an object, an instance of their classes, on a UML structure diagr
 by the object's underlined header, such as `don : Person`. Manual:
 `docs/manual/05-uml-class-model.md`, "Objects on a diagram".
 
-Not run yet: the steps below are written from the code and its window tests (AR-942).
+Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
+of OD-4. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, and OD-5.
+Their window tests cover them.
 
 ## Sub-features
 
@@ -76,6 +78,9 @@ Then:
 
 ## Gotchas
 
+- `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
+  point to the same point. Two of them are too slow for a double click, and `app_key` refuses
+  Shift+Delete.
 - A card is sized once, when it is placed: renaming the object or adding a class later cuts the
   header instead of widening the card.
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
