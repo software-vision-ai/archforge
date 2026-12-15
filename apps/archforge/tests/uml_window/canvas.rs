@@ -11952,7 +11952,8 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
 /// panned, at zoom 1.0, where about a screenful of them is in view with their rows, and at 0.1,
 /// where all of them are, by their names alone. The cards stand in 25 columns, each a class of three
 /// attributes, or each a named object of two classifiers whose title its card cuts (AR-942), which
-/// takes the most layouts. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
+/// takes the most layouts, or each such an object with values of four attributes (AR-953), two its
+/// classifiers own and two they inherit, the types of half of them shown. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
 /// and egui's tessellation of what it drew, without a screen, so without the graphics card's part.
 /// The bar is one screen refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p
 /// archforge --test uml_window -- --ignored --nocapture panning_over_500_cards`.
@@ -11980,11 +11981,31 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
         let mut object = |i| run("uml.object.add", json!({ "package": world, "name": format!("customerAccount{i:03}"), "classifiers": classifiers }));
         (0..CARDS).map(&mut object).collect()
     };
-    let models = [("500 class cards", classes), ("500 object cards", objects)];
+    let slotted: Elements = |run, world| {
+        let [party, person, employee] = ["Party", "Person", "Employee"].map(|name| run("uml.class.add", json!({ "package": world, "name": name })));
+        run("uml.generalization.add", json!({ "specific": person, "general": party }));
+        let attributes =
+            [(&party, "name", "String"), (&party, "streetName", "String"), (&person, "age", "Integer"), (&employee, "salary", "Integer")];
+        for (class, name, ty) in attributes {
+            run("uml.attribute.add", json!({ "class": class, "name": name, "type": ty }));
+        }
+        let mut object = |i: usize| {
+            let classifiers = [&person, &employee];
+            let o = run("uml.object.add", json!({ "package": world, "name": format!("customerAccount{i:03}"), "classifiers": classifiers }));
+            let values = [("name", format!("Customer {i:03}")), ("streetName", "South Crown Street, Los Angeles".into())];
+            let values = values.into_iter().chain([("age", i.to_string()), ("salary", (i * 100).to_string())]);
+            for (feature, value) in values {
+                run("uml.slot.set", json!({ "object": o, "feature": feature, "values": [value] }));
+            }
+            o
+        };
+        (0..CARDS).map(&mut object).collect()
+    };
+    let models = [("500 class cards", classes, 0), ("500 object cards", objects, 0), ("500 object cards with 4 slots each", slotted, 4)];
     let build = if cfg!(debug_assertions) { "debug" } else { "release" };
     println!("PANNED FRAMES ({build}), {FRAMES} at each zoom; the bar is 16 ms at p95:");
     let mut over = Vec::new();
-    for (what, elements) in models {
+    for (what, elements, slots) in models {
         let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
         let s = h.state_mut().session.as_mut().unwrap();
         let mut run = |cmd: &str, p: serde_json::Value| {
@@ -11996,7 +12017,13 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
         assert_eq!(placed.len(), CARDS, "{what}");
         for (i, element) in placed.iter().enumerate() {
             let (x, y) = (i % 25 * 340, i / 25 * 220);
-            run("diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": y, "width": 260, "height": 146 }));
+            run(
+                "diagram.place",
+                json!({ "diagram": d, "element": element, "x": x, "y": y, "width": 260, "height": if slots > 0 { 166 } else { 146 } }),
+            );
+            for feature in ["streetName", "age"].iter().filter(|_| slots > 0) {
+                run("uml.slot.show-type", json!({ "diagram": d, "object": element, "feature": feature, "show": true }));
+            }
         }
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
         h.run();
@@ -12007,6 +12034,10 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
             let canvas = &mut h.state_mut().canvas;
             (canvas.zoom, canvas.pan) = (zoom, pan);
             h.run();
+            if slots > 0 && zoom == 1.0 {
+                let rows = painted(&h).iter().filter(|t| t.contains(" = ")).count();
+                assert!(rows >= least * slots, "{what}: {rows} rows drawn for at least {least} cards in view");
+            }
             let (mut times, mut in_view) = (Vec::new(), Vec::new());
             for _ in 0..FRAMES {
                 h.state_mut().canvas.pan += step;
