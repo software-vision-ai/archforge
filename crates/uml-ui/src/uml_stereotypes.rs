@@ -611,7 +611,8 @@ fn value_refusal(store: &Store, property: Obj, problem: &ValueProblem) -> String
     values_said(&problem.typed(store, property))
 }
 
-/// Values that do not fit their stereotype property, in the user's words.
+/// Values that do not fit their stereotype property, or an object's feature (AR-952), in the user's
+/// words.
 fn values_said(values: &Values) -> String {
     let p_name = values.property.as_str();
     match &values.misfit {
@@ -640,6 +641,8 @@ fn values_said(values: &Values) -> String {
             )
         }
         ValueMisfit::Twice { value } => fmt(&tr("{name} holds each value once, and {value} is there twice."), &[("name", p_name), ("value", value)]),
+        ValueMisfit::Missing => fmt(&tr("No value of {name} is given. Give one, or clear its slot."), &[("name", p_name)]),
+        ValueMisfit::NullAmongValues => fmt(&tr("Null stands alone: {name} is null or holds values, never both."), &[("name", p_name)]),
     }
 }
 

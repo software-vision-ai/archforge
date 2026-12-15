@@ -2342,8 +2342,8 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
 
 /// In the sample class model, the package Snapshots with the classes Person (name : String, age :
 /// Integer) and Employee, and the objects don : Person, : Person, jim : Person, Employee and `:`;
-/// don's slots name = "Don" and age = 42 set in the store, as no command sets a slot yet, and the
-/// project opened again from that model. Snapshots and don are open in Models; don is selected, or
+/// don's slots name = "Don" and age = 42 set in the store, and the project opened again from that
+/// model. Snapshots and don are open in Models; don is selected, or
 /// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969), or Person for
 /// `WorkspaceInstances`, and for `WorkspaceInstancesMany` too, with the package Crowd holding p00
 /// : Person to p56 : Person (AR-970). For `WorkspaceLinks`, Snapshots holds the class Dog and the

@@ -1776,6 +1776,7 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::INTERFACE_REALIZATION,
     archforge_uml::LITERAL_BOOLEAN,
     archforge_uml::LITERAL_INTEGER,
+    archforge_uml::LITERAL_NULL,
     archforge_uml::LITERAL_REAL,
     archforge_uml::LITERAL_STRING,
     archforge_uml::LITERAL_UNLIMITED_NATURAL,

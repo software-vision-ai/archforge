@@ -9,25 +9,32 @@
 //! Each is kept as the value specification of its kind, typed by the feature's type ([`make`]), and
 //! read back as it was read ([`stored`]), as it is typed ([`text`]) and as a card writes it
 //! ([`show`]). An InstanceValue that refers to an instance other than a literal reads back as that
-//! instance (UML 2.5.1, 8.6.22).
+//! instance (UML 2.5.1, 8.6.22). Null is a value of its own, kept as a LiteralNull and written
+//! `null`; no text reads as it, so null typed for a String is the String `null`. A value that no
+//! text typed in its place keeps whole, as a file may hold one, is read only, told with its
+//! metaclass and what it says ([`read_only`], AR-952).
 
 use archforge_engine::{CommandError, DefaultKind, Reason, WholeLimit};
-use archforge_mof::{Obj, Store, Value as MofValue};
+use archforge_mof::{ClassId, Obj, PropId, Store, Value as MofValue};
 
 use crate::commands::{fail, name_of, refuse, short};
 use crate::{
-    ENUMERATION, ENUMERATION_LITERAL, INSTANCE_VALUE, LITERAL_BOOLEAN, LITERAL_INTEGER, LITERAL_REAL, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL,
-    OPAQUE_EXPRESSION, instance_value, literal_boolean, literal_integer, literal_real, literal_string, literal_unlimited_natural, opaque_expression,
-    typed_element,
+    DURATION, DURATION_INTERVAL, ENUMERATION, ENUMERATION_LITERAL, EXPRESSION, INSTANCE_VALUE, INTERVAL, LITERAL_BOOLEAN, LITERAL_INTEGER,
+    LITERAL_NULL, LITERAL_REAL, LITERAL_STRING, LITERAL_UNLIMITED_NATURAL, OPAQUE_EXPRESSION, STRING_EXPRESSION, TIME_EXPRESSION, TIME_INTERVAL,
+    duration, duration_interval, expression, instance_value, interval, literal_boolean, literal_integer, literal_real, literal_string,
+    literal_unlimited_natural, opaque_expression, string_expression, time_expression, time_interval, typed_element,
 };
 
 /// The longest value, in characters.
 pub const MAX_TEXT: usize = 1000;
 /// The most literals a refusal lists as the accepted ones.
 const LISTED: usize = 12;
+/// How deep a value inside a value is written ([`said`]): an interval refers to its two ends, so a
+/// file may close a circle of them.
+const MAX_DEPTH: usize = 8;
 
 /// The live element `o` names under the single reference `prop`, when it names one.
-fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
+fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
@@ -116,6 +123,8 @@ pub enum Value {
     Instance(Obj),
     /// An opaque expression's body.
     Opaque(String),
+    /// The absence of a value said explicitly, which no text reads as.
+    Null,
 }
 
 /// Why a typed value does not read.
@@ -192,8 +201,11 @@ pub fn parse(store: &Store, form: ValueForm, text: &str) -> Result<Option<Value>
 
 /// The value specification `v` read again in `form`, from its own text rather than the text typed
 /// for it: a String's text as it is kept, never escaped, so a value kept across a change of type
-/// keeps every character it had.
+/// keeps every character it had. Null is null in every form.
 pub fn reread(store: &Store, form: ValueForm, v: Obj) -> Result<Option<Value>, ValueError> {
+    if stored(store, v) == Some(Value::Null) {
+        return Ok(Some(Value::Null));
+    }
     let kept = if store.class_of(v).ok() == Some(LITERAL_STRING) {
         store.get(v, literal_string::VALUE).ok().and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default()
     } else {
@@ -261,7 +273,8 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
 }
 
 /// A value specification `v` as it is typed: a number, true or false, `*`, a String's text with each
-/// inner `"` written `\"`, a literal's name or an expression's text; empty for any other.
+/// inner `"` written `\"`, a literal's name or an expression's text; empty for null, which no text
+/// typed gives, and for any other.
 pub fn text(store: &Store, v: Obj) -> String {
     text_within(store, v, usize::MAX)
 }
@@ -303,17 +316,107 @@ pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: us
 }
 
 /// A value specification `v` as a card writes it: a String's text, its inner quotes escaped, in
-/// double quotes; any other as it is typed.
+/// double quotes; null as `null`; a read-only value as what it says ([`read_only`]), or its
+/// metaclass when it says nothing; any other as it is typed. Never empty.
 pub fn show(store: &Store, v: Obj) -> String {
-    let text = text(store, v);
-    if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text }
+    shown(store, v, MAX_DEPTH)
 }
 
-/// A new value specification holding `value`, typed by `ty` (none for none), owned by nothing yet:
-/// a literal of its kind, an InstanceValue for an enumeration's literal or another instance, an
-/// opaque expression for any other text.
-pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, CommandError> {
-    let (class, prop, v) = match value {
+/// [`show`] of a value `depth` values above the deepest one written.
+fn shown(store: &Store, v: Obj, depth: usize) -> String {
+    let Ok(class) = store.class_of(v) else { return String::new() };
+    match class {
+        c if c == LITERAL_NULL => "null".into(),
+        c if c == LITERAL_STRING => format!("\"{}\"", text(store, v)),
+        _ => {
+            let said = said(store, v, depth);
+            if said.is_empty() { store.universe().class_name(class) } else { said }
+        }
+    }
+}
+
+/// What a value specification `v` says, as UML writes it (UML 2.5.1, 8.3 to 8.5): each body of an
+/// opaque expression behind its language, `{OCL} a > 0; {Java} a.positive()`; an expression's symbol
+/// with its operands, `plus(1, x)`; a string expression's parts as one text; the value inside a
+/// time or duration value; an interval's ends, `1..5`; the name of the instance an InstanceValue
+/// names, or its header when it has none; any other as it is typed. Empty when it says nothing.
+fn said(store: &Store, v: Obj, depth: usize) -> String {
+    let inner = |v: Obj| depth.checked_sub(1).map_or_else(|| "…".to_string(), |d| shown(store, v, d));
+    let under = |prop| one(store, v, prop).map(inner).unwrap_or_default();
+    let ends = |min, max| match (under(min), under(max)) {
+        (min, max) if min.is_empty() && max.is_empty() => String::new(),
+        (min, max) => format!("{min}..{max}"),
+    };
+    let listed = |prop| store.list(v, prop).unwrap_or_default();
+    let held = |prop| listed(prop).iter().filter_map(MofValue::as_ref).filter(|x| store.is_alive(*x)).collect::<Vec<_>>();
+    match store.class_of(v).ok() {
+        Some(c) if c == OPAQUE_EXPRESSION => {
+            let languages = listed(opaque_expression::LANGUAGE);
+            let language = |at: usize| languages.get(at).and_then(|l| l.as_str()).filter(|l| !l.is_empty());
+            let bodies = listed(opaque_expression::BODY);
+            let body = |(at, b): (usize, &MofValue)| {
+                let b = b.as_str().unwrap_or_default();
+                language(at).map_or_else(|| b.to_string(), |l| format!("{{{l}}} {b}"))
+            };
+            bodies.iter().enumerate().map(body).collect::<Vec<_>>().join("; ")
+        }
+        Some(c) if c == EXPRESSION => {
+            let symbol = store.get(v, expression::SYMBOL).ok().and_then(|s| s.as_str().map(str::to_string)).unwrap_or_default();
+            let operands: Vec<String> = held(expression::OPERAND).into_iter().map(inner).collect();
+            if operands.is_empty() { symbol } else { format!("{symbol}({})", operands.join(", ")) }
+        }
+        Some(c) if c == STRING_EXPRESSION => {
+            let part = |p: Obj| match store.class_of(p).ok() {
+                Some(c) if c == LITERAL_STRING => text(store, p),
+                _ => inner(p),
+            };
+            let parts = Some(held(string_expression::SUB_EXPRESSION)).filter(|s| !s.is_empty()).unwrap_or_else(|| held(expression::OPERAND));
+            parts.into_iter().map(part).collect()
+        }
+        Some(c) if c == TIME_EXPRESSION => under(time_expression::EXPR),
+        Some(c) if c == DURATION => under(duration::EXPR),
+        Some(c) if c == INTERVAL => ends(interval::MIN, interval::MAX),
+        Some(c) if c == DURATION_INTERVAL => ends(duration_interval::MIN, duration_interval::MAX),
+        Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX),
+        Some(c) if c == INSTANCE_VALUE => one(store, v, instance_value::INSTANCE).map(|i| crate::links::object_said(store, i)).unwrap_or_default(),
+        _ => text(store, v),
+    }
+}
+
+/// A value that no text typed in its place keeps whole ([`read_only`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadOnly {
+    /// Its metaclass's name, `Expression`.
+    pub kind: String,
+    /// What it says, as UML writes it, `plus(1, x)`; empty when it says nothing.
+    pub text: String,
+}
+
+/// The value specification `v` told as a value that no text typed in its place keeps whole, as a
+/// file may hold one: an opaque expression of no body, of several or of one in a language, or one a
+/// behavior gives; an InstanceValue of an object, which no text names; and any kind [`stored`] does
+/// not read, an expression, a time or duration value or an interval among them. None for a value its
+/// own text ([`text`]) gives back, and for null.
+pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
+    let whole = match stored(store, v) {
+        None | Some(Value::Instance(_)) => false,
+        Some(Value::Opaque(_)) => one_body(store, v),
+        Some(_) => true,
+    };
+    let class = store.class_of(v).ok().filter(|_| !whole)?;
+    Some(ReadOnly { kind: store.universe().class_name(class), text: said(store, v, MAX_DEPTH) })
+}
+
+/// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.
+fn one_body(store: &Store, v: Obj) -> bool {
+    let count = |prop| store.list_len(v, prop).unwrap_or_default();
+    count(opaque_expression::BODY) == 1 && count(opaque_expression::LANGUAGE) == 0 && one(store, v, opaque_expression::BEHAVIOR).is_none()
+}
+
+/// The metaclass that keeps `value`, with its property that holds it and what that holds; no
+/// property for null, which its metaclass alone says.
+fn kept_as(value: &Value) -> (ClassId, Option<(PropId, MofValue)>) {
+    let (class, prop, held) = match value {
         Value::Integer(n) => (LITERAL_INTEGER, literal_integer::VALUE, MofValue::Int(*n)),
         Value::Real(n) => (LITERAL_REAL, literal_real::VALUE, MofValue::Real(*n)),
         Value::Boolean(b) => (LITERAL_BOOLEAN, literal_boolean::VALUE, MofValue::Bool(*b)),
@@ -321,19 +424,58 @@ pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, Co
         Value::String(s) => (LITERAL_STRING, literal_string::VALUE, MofValue::str(s)),
         Value::Literal(i) | Value::Instance(i) => (INSTANCE_VALUE, instance_value::INSTANCE, MofValue::Ref(*i)),
         Value::Opaque(s) => (OPAQUE_EXPRESSION, opaque_expression::BODY, MofValue::str(s)),
+        Value::Null => return (LITERAL_NULL, None),
     };
+    (class, Some((prop, held)))
+}
+
+/// A new value specification holding `value`, typed by `ty` (none for none), owned by nothing yet:
+/// a literal of its kind, a LiteralNull for null, an InstanceValue for an enumeration's literal or
+/// another instance, an opaque expression for any other text.
+pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, CommandError> {
+    let (class, held) = kept_as(value);
     let o = store.create(class).map_err(fail)?;
-    if class == OPAQUE_EXPRESSION {
-        store.push(o, prop, v).map_err(fail)?;
-    } else {
-        store.set(o, prop, v).map_err(fail)?;
-    }
-    store.set(o, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)?;
+    hold(store, o, held, ty)?;
     Ok(o)
 }
 
+/// Writes `value`, typed by `ty`, into the value specification `v`, which keeps its id, while `v` is
+/// of the metaclass that keeps `value`; gives whether it is. A `v` that says `value` already is left
+/// as it is.
+pub(crate) fn write(store: &mut Store, v: Obj, value: &Value, ty: Option<Obj>) -> Result<bool, CommandError> {
+    let (class, held) = kept_as(value);
+    if store.class_of(v).ok() != Some(class) {
+        return Ok(false);
+    }
+    let whole = class != OPAQUE_EXPRESSION || one_body(store, v);
+    if !whole || stored(store, v).as_ref() != Some(value) {
+        hold(store, v, held, ty)?;
+    }
+    Ok(true)
+}
+
+/// Gives the value specification `v` the value `held` ([`kept_as`]) in place of the one it has, an
+/// opaque expression's every body, language and behavior among it, and the type `ty`.
+fn hold(store: &mut Store, v: Obj, held: Option<(PropId, MofValue)>, ty: Option<Obj>) -> Result<(), CommandError> {
+    match held {
+        Some((prop, body)) if prop == opaque_expression::BODY => {
+            for list in [opaque_expression::BODY, opaque_expression::LANGUAGE] {
+                while store.list_len(v, list).map_err(fail)? > 0 {
+                    store.remove_at(v, list, 0).map_err(fail)?;
+                }
+            }
+            store.set(v, opaque_expression::BEHAVIOR, MofValue::Null).map_err(fail)?;
+            store.push(v, prop, body).map_err(fail)?;
+        }
+        Some((prop, value)) => store.set(v, prop, value).map_err(fail)?,
+        None => {}
+    }
+    store.set(v, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)
+}
+
 /// The value specification `v` as [`parse`] would give it back, an InstanceValue as the literal it
-/// refers to or, for any other instance, as [`Value::Instance`]; none for one of another kind.
+/// refers to or, for any other instance, as [`Value::Instance`], a LiteralNull as [`Value::Null`];
+/// none for one of another kind.
 pub fn stored(store: &Store, v: Obj) -> Option<Value> {
     let get = |prop| store.get(v, prop).ok();
     Some(match store.class_of(v).ok()? {
@@ -356,6 +498,7 @@ pub fn stored(store: &Store, v: Obj) -> Option<Value> {
             if store.class_of(i).ok() == Some(ENUMERATION_LITERAL) { Value::Literal(i) } else { Value::Instance(i) }
         }
         c if c == OPAQUE_EXPRESSION => Value::Opaque(text(store, v)),
+        c if c == LITERAL_NULL => Value::Null,
         _ => return None,
     })
 }
@@ -373,6 +516,7 @@ pub(crate) enum Key {
     String(String),
     Instance(Obj),
     Opaque(String),
+    Null,
     Unread(Obj),
 }
 
@@ -386,6 +530,7 @@ pub(crate) fn key(store: &Store, v: Obj) -> Key {
         Some(Value::String(s)) => Key::String(s),
         Some(Value::Literal(i) | Value::Instance(i)) => Key::Instance(i),
         Some(Value::Opaque(s)) => Key::Opaque(s),
+        Some(Value::Null) => Key::Null,
         None => Key::Unread(v),
     }
 }

@@ -1379,8 +1379,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
         Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf,
-        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit,
-        Values, WordPlace,
+        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotRule, TargetRule, TypeInUse, Unextended, Used,
+        ValueMisfit, Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
@@ -1486,6 +1486,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         ValueMisfit::Unread { value: "x".into(), accepted: Accepted::Integer },
         ValueMisfit::Count { given: 3, lower: 1, upper: Some(2) },
         ValueMisfit::Twice { value: "x".into() },
+        ValueMisfit::Missing,
+        ValueMisfit::NullAmongValues,
     ];
     out.extend(misfits.into_iter().map(|misfit| Reason::Values(Box::new(Values { property: "tags".into(), misfit }))));
     let used = [Used::Element("Order".into()), Used::Moved("Order".into()), Used::AppliedProfiles { package: "Sales".into() }];
@@ -1528,6 +1530,10 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::EndCount { association: "parenthood".into(), ends: 2, given: 1 },
         Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() })),
         Reason::LinkObject { name: "Ownership".into() },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::NotItsFeature },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::SharedName },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNone },
         Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
             name: "nickname".into(),
             objects: Box::new(["alice".into()]),

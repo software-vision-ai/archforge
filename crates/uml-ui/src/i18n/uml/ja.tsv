@@ -283,6 +283,10 @@ str		{name} is not an association.	{name} は関連ではありません。
 str		{name} is not a link.	{name} はリンクではありません。
 str		{name} is not one of the association's ends.	{name} は関連の端ではありません。
 str		{name} is {what}, not an object.	{name} は{what}で、オブジェクトではありません。
+str		No classifier of the object {object} has {feature}.	オブジェクト {object} のどの分類子にも {feature} はありません。
+str		Several attributes of the object {object} are named {feature}. Give the id of one.	オブジェクト {object} には {feature} という名前の属性が複数あります。いずれかの ID を指定してください。
+str		The object {object} has several slots for {feature}. Clear them first.	オブジェクト {object} には {feature} のスロットが複数あります。先に消去してください。
+str		The object {object} has no slot for {feature}, so there is nothing to clear.	オブジェクト {object} には {feature} のスロットがないため、消去するものがありません。
 plural		A link of {association} has an object at its {n} end.	{association} のリンクは、{n} 個の端のそれぞれにオブジェクトを 1 つ持ちます。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} は、端 {end} の型である {type} のインスタンスではありません。
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} は関連クラスです。そのリンクはオブジェクトでもありますが、Archforge はまだそれを作成しません。
@@ -318,6 +322,9 @@ plural		The object {objects} sets {property} to {named}.	オブジェクト {obj
 plural		The literal {literals} sets {property} to {named}.	リテラル {literals} が {property} を {named} に設定しています。
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Remove it first.	先に削除してください。
+plural		Clear the value first.	先に値を消去してください。
+str		Change the values first.	先に値を変更してください。
+str		Remove the repeats first.	先に重複を削除してください。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 個の要素の値が {name} [{bounds}] に合いません。
 plural		{n} element sets {name} to one value twice.	{n} 個の要素が {name} に同じ値を 2 回設定しています。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	リテラル {literal} は {element} の «{stereotype}» にある {property} の値です。先にそこへ別の値を設定してください。
@@ -412,6 +419,8 @@ str		One of {literals}.	{literals} のいずれかです。
 str		The enumeration {name} has no literals yet.	列挙 {name} にはまだリテラルがありません。
 str		{name} holds at most {n} values.	{name} が持てる値は最大 {n} 個です。
 str		{name} holds each value once, and {value} is there twice.	{name} は各値を一度だけ持ちますが、{value} が二度あります。
+str		No value of {name} is given. Give one, or clear its slot.	{name} の値が指定されていません。値を指定するか、そのスロットを消去してください。
+str		Null stands alone: {name} is null or holds values, never both.	null は単独で指定します。{name} は null か値のどちらかで、両方にはなりません。
 str		A value is empty. Clear the field to show the default.	空の値があります。既定値を表示するにはフィールドを空にしてください。
 str		A value is longer than {n} characters.	{n} 文字を超える値があります。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} が持つ値は [{bounds}] 個ですが、{n} 個が指定されています。
@@ -898,7 +907,7 @@ str		This slot	このスロット
 str		On this slot · {n}	このスロット · {n}
 plural		{n} slot goes with it.	{n} 個のスロットも一緒に削除されます。
 plural		{n} link goes with it.	{n} 個のリンクも一緒に削除されます。
-str		A slot goes with its object. No command changes an object's slots yet.	スロットはそのオブジェクトと一緒に扱われます。オブジェクトのスロットを変更するコマンドはまだありません。
+str		A slot goes with its object, or when its attribute is cleared.	スロットは、そのオブジェクトと一緒に、または属性の値が消去されたときになくなります。
 str		Classifiers · {n}	分類子 · {n}
 str		Add classifier	分類子を追加
 str		Remove classifier	分類子を外す
@@ -1065,6 +1074,7 @@ str		Junction	ジャンクション
 str		LIFO	LIFO
 str		Literal boolean	ブールリテラル
 str		Literal integer	整数リテラル
+str		Literal null	null リテラル
 str		Literal real	実数リテラル
 str		Literal string	文字列リテラル
 str		Literal unlimited natural	無制限自然数リテラル

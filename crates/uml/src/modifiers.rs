@@ -622,7 +622,8 @@ fn targets(store: &Store, items: &[Json], key: &str) -> Result<Vec<Obj>, Command
 /// modifier the call leaves out keeps its value there (a new property's the usual: no default,
 /// unique, nothing else). A default left out is kept as stored; one typed, or kept under a new type,
 /// is read by the shape's type, and one that fitted the old type but not a new one refuses the type
-/// change, naming the default, never clearing it. Every target is checked against the new shape
+/// change, naming the default, never clearing it; a null one, as a file may hold it, stays while no
+/// text is typed for it (AR-952). Every target is checked against the new shape
 /// except one the property had that the rules no longer allowed already, which never blocks an
 /// unrelated edit; a refusal names the target, why, and the properties it may name instead. Leaf
 /// is taken only while nothing redefines the property (AR-138). Every refusal carries its reason
@@ -648,6 +649,8 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
         }
         (None, None) => None,
         (Some(typed), _) => match values::parse(store, form, typed) {
+            // A null default has no text, so the empty text a read gave for it keeps it.
+            Ok(None) => current.and_then(|c| stored_default(store, c)).filter(|d| *d == values::Value::Null),
             Ok(d) => d,
             Err(_) if type_changed && !stored.is_empty() && typed.trim() == stored.trim() => return Err(type_refusal(typed)),
             Err(e) => return Err(e.refusal(store)),

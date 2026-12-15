@@ -256,6 +256,10 @@ pub enum Reason {
     /// `"class"` or `"link"`, is given where an object is taken: at a link's end (AR-964), or as
     /// what an object command changes.
     NotAnObject { name: Box<str>, kind: &'static str },
+    /// The object `object`, by its name or its header, is given no value of the feature `feature`,
+    /// or none is taken away, as `why` says (AR-952). The feature is named as the model has it, or
+    /// as asked for and cut to its first characters when the model has none.
+    SlotRefused { object: Box<str>, feature: Box<str>, why: SlotRule },
     /// A link of the association `association` has an object at each of its `ends`, in their
     /// order, and `given` objects were given (AR-964).
     EndCount { association: Box<str>, ends: usize, given: usize },
@@ -301,7 +305,8 @@ pub enum Reason {
     /// `"constraint"`, which the parameter takes; for a new diagram's element, of
     /// `"element a diagram is of"`.
     NotA { kind: &'static str, name: String },
-    /// A stereotype property's values, each as text, are no list or hold something else.
+    /// The values of a stereotype property, or of an object's feature (AR-952), each as text, are no
+    /// list or hold something else.
     ValuesExpected,
     /// No id is given where the id of an element of `kind` is taken, as `"stereotype"` or
     /// `"constraint"`, or, for a `"property"`, its id or name; an item of the lists a property
@@ -351,7 +356,7 @@ pub enum Reason {
     /// The elements named, a member with its owner as `Class::name()`, redefine the element, so it
     /// is made leaf only once their redefinitions are gone.
     Redefined(Box<[String]>),
-    /// The values given a stereotype property do not fit it.
+    /// The values given a stereotype property, or an object's feature (AR-952), do not fit it.
     Values(Box<Values>),
     /// The stereotype property `name` has values on this many `elements` that do not fit the
     /// `bounds` it would take, written as a multiplicity, as `0..1`.
@@ -798,10 +803,25 @@ pub enum WordPlace {
 /// What a [`Reason::Values`] names; boxed in the reason, so the error stays small.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Values {
-    /// The stereotype property's name.
+    /// The name of the stereotype property, or of the feature an object is given values of (AR-952).
     pub property: String,
     /// What does not fit.
     pub misfit: ValueMisfit,
+}
+
+/// Why an object's feature is neither set nor cleared, in a [`Reason::SlotRefused`] (AR-952).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotRule {
+    /// No classifier of the object has the feature, or one of its features replaces it by
+    /// redefining it, so it may have no slot for it.
+    NotItsFeature,
+    /// Several features the object may have go by the name, so one is asked for by its id.
+    SharedName,
+    /// The object has several slots for the feature, as a file or a merge may give them, where an
+    /// object has one at most, so they are cleared before it is set.
+    HasSeveral,
+    /// The object has no slot for the feature, so there is nothing to clear.
+    HasNone,
 }
 
 /// What does not fit in a [`Values`].
@@ -809,8 +829,13 @@ pub struct Values {
 pub enum ValueMisfit {
     /// More than `max` values.
     TooMany { max: usize },
-    /// A value of nothing but spaces.
+    /// A value of nothing but spaces, of a stereotype property.
     Empty,
+    /// No value for an object's feature, none at all or one of nothing but spaces: a feature
+    /// without a value has no slot (AR-952).
+    Missing,
+    /// Null beside another value, where an object's feature is null or holds values (AR-952).
+    NullAmongValues,
     /// A value longer than `max` characters.
     TooLong { max: usize },
     /// `value`, as typed and cut short, does not read as the property's type, which takes `accepted`.

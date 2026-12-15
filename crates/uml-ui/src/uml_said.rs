@@ -440,6 +440,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         | Reason::ObjectsMisfit(_)
         | Reason::ObjectsRepeat { .. }
         | Reason::ObjectsName(_) => objects_said(reason)?,
+        Reason::SlotRefused { object, feature, why } => slot_said(object, feature, *why),
         other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }
@@ -483,10 +484,22 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
     })
 }
 
+/// Why the feature named `feature` of the object `object` is neither set nor cleared (AR-952).
+fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
+    use archforge_engine::SlotRule::{HasNone, HasSeveral, NotItsFeature, SharedName};
+    let said = match why {
+        NotItsFeature => tr("No classifier of the object {object} has {feature}."),
+        SharedName => tr("Several attributes of the object {object} are named {feature}. Give the id of one."),
+        HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
+        HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
+    };
+    fmt(&said, &[("object", object), ("feature", feature)])
+}
+
 /// What objects, links or literals hold that stands in the way, named, one or two, or counted, then
-/// where to change them, as no command changes an object or a literal's slots yet (AR-948), or, for
-/// links, to remove them first, as `element.remove` removes a link (AR-964); none for another
-/// reason.
+/// what to do first: clear an object's value, change its values or remove its repeats (AR-952),
+/// remove a link (AR-964), and change a literal's values, or an object's classifiers, in the file
+/// (AR-948); none for another reason.
 fn objects_said(reason: &Reason) -> Option<String> {
     use archforge_engine::Instance::{Link, Literal, Object};
     let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
@@ -549,10 +562,12 @@ fn objects_said(reason: &Reason) -> Option<String> {
     };
     let list = crate::uml_sets::and_list(objects);
     args.extend([("objects", list.as_str()), ("links", list.as_str()), ("literals", list.as_str())]);
-    let then = if kind == Link {
-        trn("Remove it first.", "Remove them first.", n)
-    } else {
-        trn("Change it in the file first.", "Change them in the file first.", n)
+    let then = match (reason, kind) {
+        (_, Link) => trn("Remove it first.", "Remove them first.", n),
+        (Reason::ObjectsSet { .. } | Reason::ObjectsName(_), Object) => trn("Clear the value first.", "Clear the values first.", n),
+        (Reason::ObjectsMisfit(_), Object) => tr("Change the values first."),
+        (Reason::ObjectsRepeat { .. }, Object) => tr("Remove the repeats first."),
+        _ => trn("Change it in the file first.", "Change them in the file first.", n),
     };
     Some(format!("{} {}", fmt(&said, &args), then))
 }

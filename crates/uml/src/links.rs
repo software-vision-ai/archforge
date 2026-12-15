@@ -197,9 +197,9 @@ pub fn row_text(store: &Store, l: Obj) -> String {
     if between.is_empty() { format!("{from} — {to}") } else { format!("{from} —{between}— {to}") }
 }
 
-/// An object as a refusal and a link's text name it: its name, or its header when it has none,
-/// `: Person`.
-fn object_said(store: &Store, o: Obj) -> String {
+/// An object as a refusal, a link's text and a value that names it say it: its name, or its header
+/// when it has none, `: Person`.
+pub(crate) fn object_said(store: &Store, o: Obj) -> String {
     let name = name_of(store, o);
     if name.is_empty() { crate::objects::header(store, o) } else { name }
 }

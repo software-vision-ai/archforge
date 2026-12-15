@@ -1293,6 +1293,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `uml_object_instances` a classifier's instances: the objects it classifies itself, not those of
   its subclasses, each with its header and package. An object is removed with its slots and the
   links at it by `element_remove`; one another object's value names stays.
+- **An object's values**: `uml_slot_set` gives an object the `values` of one attribute its
+  classifiers have, their own or an inherited one, private ones too. Name the attribute by its id,
+  or by its name while one of them has it. Each value is text read by the attribute's type, as for
+  a stereotype's property: no more than the multiplicity allows, each once while the attribute is
+  unique. Fewer than the multiplicity asks for are taken, as an object says only what is known of
+  it. `[null]` says that the attribute is null; `["null"]` is the text null. `uml_slot_clear` leaves
+  the attribute out again. An attribute an object sets is neither removed nor given another type
+  until it is cleared, and the object keeps a classifier that has it. `uml_slot_list` lists every
+  attribute an object may have a value for, with the classifier that owns it, its type, its
+  multiplicity, whether it is inherited, and its values: null when none is set, and
+  `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
+  Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
+  the object has a value for though its classifiers no longer have it comes last, with `slottable`
+  false: clear it. No text names another object as a value yet.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its

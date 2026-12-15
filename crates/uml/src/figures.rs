@@ -123,7 +123,7 @@ pub fn visibility_mark(v: VisibilityKind) -> &'static str {
 }
 
 /// An element's visibility, when it has one the model knows.
-fn visibility_kind<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<VisibilityKind> {
+pub(crate) fn visibility_kind<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<VisibilityKind> {
     match store.get(o, named_element::VISIBILITY).ok()? {
         Value::Enum(i) => VisibilityKind::from_index(i),
         _ => None,

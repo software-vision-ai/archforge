@@ -69,6 +69,7 @@ pub mod qualifiers;
 pub mod reads;
 pub mod relations;
 pub mod revalidation;
+pub mod slots;
 pub mod templates;
 pub mod values;
 
@@ -494,6 +495,7 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(bindings::specs());
     specs.extend(applications::specs());
     specs.extend(objects::specs());
+    specs.extend(slots::specs());
     specs.extend(links::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
     specs.extend(archforge_core::skills::specs::<ProjectView>());

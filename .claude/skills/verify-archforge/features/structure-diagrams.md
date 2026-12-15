@@ -162,9 +162,11 @@ folder so the steps are part of the proof.
     `workspace.properties.object.package` → a package moves it there, keeping its id. Clearing
     `workspace.properties.name` and Enter makes it anonymous. Each step is one
     `$V app engine.undo '{}'`.
-  - Slots: no command sets a slot yet, so an object with slots comes from a file or the offscreen
-    screen `workspace-objects` (`cargo xtask shot --screen workspace-objects`), where don opens
-    onto `name = "Don"` and `age = 42` and Delete's dialog says `2 slots go with it.`
+  - Slots: nothing in the window sets a value, so set one with `uml.slot.set` (AA-8 of
+    [agent-access.md](agent-access.md)): the object's row opens onto it, `age = 42`, and the row
+    goes with `uml.slot.clear`. The offscreen screen `workspace-objects`
+    (`cargo xtask shot --screen workspace-objects`) shows don open onto `name = "Don"` and
+    `age = 42`, and Delete's dialog saying `2 slots go with it.`
   - Instances (AR-970): select `Order` in Models; its Properties end with `Instances · 3`, a row
     for each of the three objects Order classifies, reading as its row in Models does, with the
     object icon; an object of another package says that package's path, muted, after its header.

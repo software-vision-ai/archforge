@@ -507,6 +507,58 @@ fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     refused(&mut s, "uml.attribute.set", json!({ "attribute": c, "default": format!("a{most}") }), "default", &["longer than 1000"]);
 }
 
+/// The session `s` saved, its default of `p` made the null a file may hold, and opened again.
+fn with_null_default(s: &S, p: &str) -> S {
+    let (tables, junctions) = tables();
+    let mut st = store(1 << 40);
+    archforge_mof::rows::restore(&mut st, &archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let p = st.by_uuid(Uuid::parse(p).unwrap()).unwrap();
+    archforge_uml::modifiers::set_default(&mut st, p, Some(&archforge_uml::values::Value::Null)).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// A default a file holds as null is written nowhere, and every edit that types no text for it keeps
+/// the same one: a rename, an empty default sent back as it was read, a change of type, which it
+/// follows; an association end's is kept alike. A text typed for it replaces it (AR-952).
+#[test]
+fn a_null_default_a_file_holds_survives_the_edits_that_type_none() {
+    let mut s = session();
+    let (_, _, item, order, _) = shop(&mut s);
+    let a = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "note", "type": "String" }));
+    let mut s = with_null_default(&s, &a);
+    let held = |s: &S, p: &str| {
+        let v = s.doc().get(obj(s, p), archforge_uml::property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+        (v, s.doc().class_of(v).unwrap(), s.doc().get(v, archforge_uml::typed_element::TYPE).unwrap().as_ref())
+    };
+    let (null, class, _) = held(&s, &a);
+    assert_eq!((class, row(&s, &a)), (archforge_uml::LITERAL_NULL, "+ note : String".to_string()));
+    assert_eq!(read(&mut s, &order, &a)["default"], Json::Null);
+    for p in
+        [json!({ "name": "memo" }), json!({ "default": "", "name": "remark" }), json!({ "type": "Integer" }), json!({ "type": item, "default": "" })]
+    {
+        let mut p = p;
+        p["attribute"] = json!(a);
+        round_trip(&mut s, "uml.attribute.set", p.clone());
+        assert_eq!((held(&s, &a).0, held(&s, &a).1), (null, archforge_uml::LITERAL_NULL), "{p}");
+    }
+    assert_eq!(held(&s, &a).2, Some(obj(&s, &item)), "typed as its property is");
+    round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "default": "null" }));
+    assert_eq!((held(&s, &a).1, row(&s, &a).as_str()), (archforge_uml::OPAQUE_EXPRESSION, "+ remark : Item = null"), "the text typed");
+
+    let assoc = run(&mut s, "uml.association.add", json!({ "from": order, "to": item }));
+    let end = archforge_uml::figures::member_ends(s.doc(), obj(&s, &assoc)).unwrap()[1];
+    let end = s.doc().uuid(end).unwrap().to_string();
+    let mut s = with_null_default(&s, &end);
+    let (null, ..) = held(&s, &end);
+    for p in [json!({ "role": "items" }), json!({ "role": "lines", "default": "" })] {
+        let mut p = p;
+        p["association"] = json!(assoc);
+        p["end"] = json!(1);
+        round_trip(&mut s, "uml.association.set-end", p.clone());
+        assert_eq!(held(&s, &end).0, null, "{p}");
+    }
+}
+
 /// A default refused carries its reason typed beside the unchanged English, under the parameter it
 /// is about: one too long, one each type's default does not read, a whole number past its type's
 /// limit (AR-944), and one a new type does not fit, typed anew or left out (AR-475).

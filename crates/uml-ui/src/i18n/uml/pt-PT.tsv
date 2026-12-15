@@ -283,6 +283,10 @@ str		{name} is not an association.	{name} não é uma associação.
 str		{name} is not a link.	{name} não é uma ligação.
 str		{name} is not one of the association's ends.	{name} não é uma das extremidades da associação.
 str		{name} is {what}, not an object.	{name} é {what}, não um objeto.
+str		No classifier of the object {object} has {feature}.	Nenhum classificador do objeto {object} tem {feature}.
+str		Several attributes of the object {object} are named {feature}. Give the id of one.	Vários atributos do objeto {object} chamam-se {feature}. Indique o identificador de um deles.
+str		The object {object} has several slots for {feature}. Clear them first.	O objeto {object} tem várias ranhuras para {feature}. Limpe-as primeiro.
+str		The object {object} has no slot for {feature}, so there is nothing to clear.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nada para limpar.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} é uma classe de associação. A sua ligação seria também um objeto, que o Archforge ainda não cria.
@@ -318,6 +322,9 @@ plural		The object {objects} sets {property} to {named}.	O objeto {objects} defi
 plural		The literal {literals} sets {property} to {named}.	O literal {literals} define {property} como {named}.|Os literais {literals} definem {property} como {named}.
 plural		Change it in the file first.	Altere-o primeiro no ficheiro.|Altere-os primeiro no ficheiro.
 plural		Remove it first.	Remova-a primeiro.|Remova-as primeiro.
+plural		Clear the value first.	Limpe primeiro o valor.|Limpe primeiro os valores.
+str		Change the values first.	Altere primeiro os valores.
+str		Remove the repeats first.	Remova primeiro as repetições.
 plural		Values on {n} element don't fit {name} [{bounds}].	Os valores em {n} elemento não cabem em {name} [{bounds}].|Os valores em {n} elementos não cabem em {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento define {name} duas vezes com o mesmo valor.|{n} elementos definem {name} duas vezes com o mesmo valor.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	O literal {literal} é o valor de {property} em «{stereotype}» sobre {element}. Defina primeiro outro valor aí.
@@ -412,6 +419,8 @@ str		One of {literals}.	Um de {literals}.
 str		The enumeration {name} has no literals yet.	A enumeração {name} ainda não tem literais.
 str		{name} holds at most {n} values.	{name} contém no máximo {n} valores.
 str		{name} holds each value once, and {value} is there twice.	{name} contém cada valor uma vez, e {value} está lá duas vezes.
+str		No value of {name} is given. Give one, or clear its slot.	Não foi indicado nenhum valor de {name}. Indique um ou limpe a sua ranhura.
+str		Null stands alone: {name} is null or holds values, never both.	Null fica sozinho: {name} é null ou contém valores, nunca ambos.
 str		A value is empty. Clear the field to show the default.	Um valor está vazio. Limpe o campo para mostrar o predefinido.
 str		A value is longer than {n} characters.	Um valor tem mais de {n} caracteres.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contém [{bounds}] valores; foi dado {n}.|{name} contém [{bounds}] valores; foram dados {n}.
@@ -898,7 +907,7 @@ str		This slot	Esta ranhura
 str		On this slot · {n}	Nesta ranhura · {n}
 plural		{n} slot goes with it.	{n} ranhura vai com ele.|{n} ranhuras vão com ele.
 plural		{n} link goes with it.	{n} ligação vai com ele.|{n} ligações vão com ele.
-str		A slot goes with its object. No command changes an object's slots yet.	Uma ranhura vai com o seu objeto. Ainda nenhum comando altera as ranhuras de um objeto.
+str		A slot goes with its object, or when its attribute is cleared.	Uma ranhura vai com o seu objeto, ou quando o seu atributo é limpo.
 str		Classifiers · {n}	Classificadores · {n}
 str		Add classifier	Adicionar classificador
 str		Remove classifier	Remover classificador
@@ -1065,6 +1074,7 @@ str		Junction	Junção
 str		LIFO	LIFO
 str		Literal boolean	Literal booleano
 str		Literal integer	Literal inteiro
+str		Literal null	Literal nulo
 str		Literal real	Literal real
 str		Literal string	Literal de cadeia
 str		Literal unlimited natural	Literal natural ilimitado
