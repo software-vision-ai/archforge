@@ -857,6 +857,8 @@ pub const COMPARTMENT_GAP: f32 = archforge_diagram::figure::COMPARTMENT_GAP;
 /// under its header's line.
 const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
 pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
+/// Where a row's text starts when the row keeps room for a mark before it
+/// ([`archforge_diagram::figure::Lead`]).
 pub const CARD_TEXT: f32 = 42.0;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;
@@ -1270,7 +1272,7 @@ pub fn with_draft(card: &mut archforge_diagram::figure::Card, compartment: usize
     match row {
         None => {
             if let Some(rows) = card.compartments.get_mut(compartment) {
-                rows.push(archforge_diagram::figure::Row { mark: None, text: String::new(), linked: false, slanted: false, underlined: false });
+                rows.push(archforge_diagram::figure::Row::plain(String::new()));
             }
         }
         Some(index) => {

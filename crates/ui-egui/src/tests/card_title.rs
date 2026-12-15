@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, CardTitle, Row, Text, TitleClassifier, Tone};
+use archforge_diagram::figure::{Card, CardTitle, Lead, Row, Text, TitleClassifier, Tone};
 use archforge_shell_api::canvas::{Look, look_palette};
 
 use super::*;
-use crate::canvas::{CARD_HEADER, CARD_INSET, DETAIL_ZOOM, paint_card, title_line};
+use crate::canvas::{CARD_HEADER, CARD_INSET, CARD_TEXT, DETAIL_ZOOM, paint_card, title_line};
 use crate::ux::{Palette, palette};
 
 /// A classifier by its name, slanted when the name ends in `*`.
@@ -229,7 +229,7 @@ fn a_named_title_has_no_underline() {
 #[test]
 fn a_card_of_no_compartment_draws_no_line_under_its_header() {
     let h = harness(ThemeKind::Light);
-    let row = Row { mark: None, text: "name".into(), linked: false, slanted: false, underlined: false };
+    let row = Row::plain("name".into());
     let levels = |compartments: Vec<Vec<Row>>, height: f32| {
         let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(200.0, height));
         let d = drawn(&h, &card(instance("don", &["Person"]), compartments), rect, 1.0, palette(false));
@@ -348,4 +348,47 @@ fn a_titles_letters_are_as_wide_as_the_real_fonts() {
         }
     });
     out.textures_delta.clear();
+}
+
+/// A row that keeps no room for a mark starts at the card's inset, where its header's texts do, and
+/// any other past that room, at every zoom that draws rows. The row that counts those that do not
+/// fit starts where the rows above it do.
+#[test]
+fn a_flush_row_starts_at_the_cards_inset() {
+    let h = harness(ThemeKind::Light);
+    let flush = || Row { lead: Lead::Flush, ..Row::plain("age = 30".into()) };
+    let starts = |rows: Vec<Row>, z: f32, height: f32| {
+        let c = Card { more: ("+ {n} more", "+ {n} more"), ..card(instance("don", &["Person"]), vec![rows]) };
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(200.0, height) * z);
+        let d = drawn(&h, &c, rect, z, palette(false));
+        let rows = d.texts.iter().filter(|(_, s)| s[0].0.contains("age") || s[0].0.contains("more"));
+        rows.map(|(line, s)| (s[0].0.clone(), ((line.left() - rect.left()) / z).round())).collect::<Vec<_>>()
+    };
+    let at = |text: &str, x: f32| (text.to_string(), x);
+    for z in [0.6, 1.0, 2.0] {
+        assert_eq!(starts(vec![flush(), Row::plain("age : Integer".into())], z, 200.0), [at("age = 30", CARD_INSET), at("age : Integer", CARD_TEXT)]);
+    }
+    assert_eq!(starts(vec![flush(), flush(), flush()], 1.0, 120.0), [at("age = 30", CARD_INSET), at("+ 2 more", CARD_INSET)]);
+    assert_eq!(starts(vec![Row::plain("age".into()), Row::plain("age".into())], 1.0, 98.0), [at("+ 2 more", CARD_TEXT)]);
+}
+
+/// A value too long for its card is cut at its end, filling the card up to its inset, so what comes
+/// before it stays: one long word is cut inside it, where a plain row gives up the whole word.
+#[test]
+fn a_row_cut_anywhere_keeps_its_start_and_fills_the_card() {
+    let h = harness(ThemeKind::Light);
+    let text = format!("streetName : String = \"{}\"", "Crown".repeat(30));
+    let said = |cut_anywhere: bool, z: f32| {
+        let row = Row { lead: Lead::Flush, cut_anywhere, ..Row::plain(text.clone()) };
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(260.0, 120.0) * z);
+        let d = drawn(&h, &card(instance("don", &["Person"]), vec![vec![row]]), rect, z, palette(false));
+        let (line, stretches) = d.texts.iter().find(|(_, s)| s[0].0.starts_with("streetName")).unwrap();
+        (stretches[0].0.clone(), (rect.right() - line.right()) / z)
+    };
+    for z in [0.6, 1.0, 2.0] {
+        let (cut, left) = said(true, z);
+        assert!(cut.starts_with("streetName : String = \"Crown") && cut.ends_with('…'), "at {z}: {cut}");
+        assert!((CARD_INSET - 1.0..CARD_INSET + 14.0).contains(&left), "at {z} it ends {left} before the edge");
+    }
+    assert_eq!(said(false, 1.0).0, "streetName : String = …");
 }

@@ -349,19 +349,20 @@ pub fn galley_rows(painter: &egui::Painter, text: &str, ty: Type, color: Colour,
     laid_out(painter, &[Run { text, ty, color, slanted: false }], width, rows, false)
 }
 
-/// How a member's text is set beside its plain form, either or both: slanted (abstract) and
-/// underlined (static).
+/// How a row's text is set beside its plain form: slanted (an abstract member), underlined (a static
+/// one), and cut at any character where it does not fit rather than between two words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Marks {
     pub slanted: bool,
     pub underlined: bool,
+    pub cut_anywhere: bool,
 }
 
 /// [`text`] with its `marks`. The underline runs under the glyphs drawn, from the first to the end
 /// of the last (the ellipsis of a cut text too), a little under their baseline, in the text's
 /// colour and as thick as the text is large, so it reads in either appearance and at every zoom.
 pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>, marks: Marks) -> Rect {
-    let g = laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, false);
+    let g = laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, marks.cut_anywhere);
     let rect = Rect::from_min_size(at, g.size());
     if marks.underlined {
         for row in &g.rows {

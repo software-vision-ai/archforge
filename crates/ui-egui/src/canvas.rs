@@ -11,7 +11,7 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{EndMark, Tone};
+use archforge_diagram::figure::{EndMark, Lead, Tone};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -1104,6 +1104,15 @@ fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     }
 }
 
+/// Where the text of `row` starts, in units from its card's left: at the inset, or past the room its
+/// [`Lead`] keeps for a mark.
+fn text_start(row: &archforge_diagram::figure::Row) -> f32 {
+    match row.lead {
+        Lead::Flush => CARD_INSET,
+        Lead::Mark(_) | Lead::Room => CARD_TEXT,
+    }
+}
+
 /// A card's compartments under its header: a row a pitch apart, half a pitch and a dividing line
 /// between compartments. When a row does not fit the card's height, the rows from the last place
 /// that fits are said in one muted row there, whichever compartment they are in, or at the card's
@@ -1127,13 +1136,13 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                 inner.rect_filled(Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), 1.0)), 0.0, p.card_line);
             }
             Slot::Row(row) => {
-                if key_status && let Some(b) = row.mark {
+                if key_status && let Lead::Mark(b) = row.lead {
                     ux::text(inner, pos2(rect.left() + CARD_INSET * z, y + z), b, types::CAPTION.scaled(z), p.card_ink, None);
                 }
-                let text_x = rect.left() + CARD_TEXT * z;
+                let text_x = rect.left() + text_start(row) * z;
                 let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { 18.0 * z } else { 0.0 }).max(0.0);
-                // An abstract operation slanted, a static member underlined.
-                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined };
+                // An abstract operation slanted, a static member underlined, a value cut anywhere.
+                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, cut_anywhere: row.cut_anywhere };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
                 if row.linked {
                     ux::icon(inner, pos2(drawn.right() + 6.0 * z, y + 6.0 * z), &icons::LINK, 12.0 * z, p.text_secondary);
@@ -1151,9 +1160,14 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
     // In the last place that fits; with none, a row's height above the card's foot while that is
     // still under the header; on a card shorter still, at the right of its eyebrow's line.
     let place = cue.and_then(|i| slots.get(i)).map(|(top, _)| *top).or(Some(height - CARD_ROW).filter(|top| *top >= CARD_HEADER - 4.0));
+    // It starts where the row whose place it takes would, so it lines up with those above it.
+    let start = match cue.or(first).and_then(|i| slots.get(i)) {
+        Some((_, Slot::Row(row))) => text_start(row),
+        _ => CARD_TEXT,
+    };
     match place {
         Some(top) => {
-            ux::text(inner, pos2(rect.left() + CARD_TEXT * z, rect.top() + top * z), &text, types::UI.scaled(z), p.text_muted, room);
+            ux::text(inner, pos2(rect.left() + start * z, rect.top() + top * z), &text, types::UI.scaled(z), p.text_muted, room);
         }
         None => {
             let style = types::CAPTION.scaled(z);
@@ -2164,8 +2178,8 @@ fn more_tools_menu(
 #[cfg(test)]
 #[test]
 fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
-    use archforge_diagram::figure::{Card, CardTitle, Row, Text, Tone};
-    let row = || Row { mark: None, text: "x".into(), linked: false, slanted: false, underlined: false };
+    use archforge_diagram::figure::{Card, CardTitle, Row, Text};
+    let row = || Row::plain("x".into());
     let card = |compartments: Vec<Vec<Row>>| Card {
         eyebrow: Text::said("Class"),
         title: CardTitle::Named("C".into()),

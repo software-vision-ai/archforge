@@ -190,11 +190,22 @@ pub enum Tone {
     Diamond,
 }
 
-/// A row of a compartment: a mark before it (such as `PK`, shown while the status marks are on),
-/// its text, and whether it is linked to another element.
+/// What a card's row keeps before its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lead {
+    /// The room of a mark, with the mark in it, such as `PK`, while the status marks are on.
+    Mark(&'static str),
+    /// The room of a mark, empty, so the row lines up with those that have one.
+    Room,
+    /// Nothing: the text starts at the card's inset ([`CARD_INSET`]).
+    Flush,
+}
+
+/// A row of a compartment: what it keeps before its text, its text, and whether it is linked to
+/// another element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
-    pub mark: Option<&'static str>,
+    pub lead: Lead,
     pub text: String,
     pub linked: bool,
     /// Slanted: an abstract operation.
@@ -202,6 +213,16 @@ pub struct Row {
     /// Underlined: a static attribute or operation (UML's notation for a feature of the classifier
     /// itself, not of its instances).
     pub underlined: bool,
+    /// Cut at any character where the card is too narrow for it, rather than between two words, as a
+    /// value may be one long word.
+    pub cut_anywhere: bool,
+}
+
+impl Row {
+    /// A row of `text` alone, with the room of a mark before it, cut between words.
+    pub fn plain(text: String) -> Row {
+        Row { lead: Lead::Room, text, linked: false, slanted: false, underlined: false, cut_anywhere: false }
+    }
 }
 
 /// A mark at a line's end.

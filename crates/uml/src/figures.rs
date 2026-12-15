@@ -392,7 +392,7 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
     let elsewhere = elsewhere(store, c, diagram);
     let eyebrow = eyebrow(store, c, here, away, elsewhere);
     // A static member underlined, an abstract operation slanted: a static abstract one is both.
-    let row = |text, member, slanted| Row { mark: None, text, linked: false, slanted, underlined: is_static(store, member) };
+    let row = |text, member, slanted| Row { slanted, underlined: is_static(store, member), ..Row::plain(text) };
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
     // An association's end a class owns draws as the line's role, not as a row: the members'
     // attributes leave it out. A member's stereotypes go before its text (AR-135).
@@ -546,7 +546,7 @@ fn value_compartments(store: &Store, c: Obj, diagram: Obj, room: &mut usize, hid
     if !crate::applications::values_shown(store, diagram) {
         return Vec::new();
     }
-    let plain = |text: String| Row { mark: None, text: cut(text), linked: false, slanted: false, underlined: false };
+    let plain = |text: String| Row::plain(cut(text));
     crate::applications::value_rows(store, c)
         .into_iter()
         .map(|(heading, rows)| {
@@ -649,7 +649,7 @@ pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
 /// name, and its properties as a class's attributes, its extensions' ends left out.
 fn stereotype_card(store: &Store, s: Obj) -> Card {
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let row = |text, member| Row { mark: None, text, linked: false, slanted: false, underlined: is_static(store, member) };
+    let row = |text, member| Row { underlined: is_static(store, member), ..Row::plain(text) };
     let properties = capped(crate::profiles::properties(store, s), &mut room, &mut hidden, |a| row(attribute_text(store, a), a));
     Card {
         eyebrow: Text::said("«stereotype»"),
@@ -691,13 +691,7 @@ fn enumeration_card(store: &Store, e: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, e, diagram);
     let eyebrow = eyebrow(store, e, "«enumeration»", "«enumeration» · {package}", elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let literals = capped(crate::commands::literals(store, e), &mut room, &mut hidden, |l| Row {
-        mark: None,
-        text: cut(name(store, l)),
-        linked: false,
-        slanted: false,
-        underlined: false,
-    });
+    let literals = capped(crate::commands::literals(store, e), &mut room, &mut hidden, |l| Row::plain(cut(name(store, l))));
     let mut compartments = vec![literals];
     compartments.extend(value_compartments(store, e, diagram, &mut room, &mut hidden));
     Card {
@@ -1156,9 +1150,8 @@ const MAX_EXPRESSION_LINES: usize = 64;
 fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
     let form = crate::constraints::shown_on(store, diagram, c).map(|(_, f)| f);
     let expression = crate::constraints::expression(store, c);
-    let plain = |text: String| Row { mark: None, text, linked: false, slanted: false, underlined: false };
     let (tone, rows) = if form == Some(crate::constraints::Form::Braces) {
-        (Tone::Braces, vec![plain(cut(crate::constraints::braces(store, c)))])
+        (Tone::Braces, vec![Row::plain(cut(crate::constraints::braces(store, c)))])
     } else {
         let lines: Vec<&str> = expression.lines().collect();
         let last = lines.len().saturating_sub(1);
@@ -1169,7 +1162,7 @@ fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
             .map(|(i, l)| {
                 let open = if i == 0 { "{ " } else { "  " };
                 let close = if i == last { " }" } else { "" };
-                plain(cut(format!("{open}{l}{close}")))
+                Row::plain(cut(format!("{open}{l}{close}")))
             })
             .collect();
         (Tone::Constraint, rows)
