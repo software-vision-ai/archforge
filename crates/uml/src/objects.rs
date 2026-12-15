@@ -38,6 +38,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
+use archforge_diagram::figure::{CardTitle, TitleClassifier};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, cmd};
 use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
@@ -351,19 +352,19 @@ pub fn classifiers_of(store: &Store, o: Obj) -> Vec<Obj> {
     store.list(o, instance_specification::CLASSIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|c| store.is_alive(*c)).collect()
 }
 
-/// An object as its row in Models and its card's header say it (UML 2.5.1 §9.8.4): its name, then
-/// ` : ` and its classifiers' names in their order, joined by `, `: `don : Person`,
-/// `jim : Person, Employee`; anonymous, `: Person`, and `:` with no classifier either; named and
-/// unclassified, its name alone, `don`.
+/// An object's title, as its card's header draws it (UML 2.5.1 §9.8.4): its name and its
+/// classifiers in their order, an abstract one slanted.
+pub fn title(store: &Store, o: Obj) -> CardTitle {
+    let classifiers = classifiers_of(store, o).into_iter();
+    let classifiers = classifiers.map(|c| TitleClassifier { name: name_of(store, c), slanted: crate::figures::is_abstract(store, c) }).collect();
+    CardTitle::Instance { name: name_of(store, o), classifiers }
+}
+
+/// An object as its row in Models and its card's header say it: [`title`] as one line,
+/// `don : Person`, `jim : Person, Employee`; anonymous, `: Person`, and `:` with no classifier
+/// either; named and unclassified, its name alone, `don`.
 pub fn header(store: &Store, o: Obj) -> String {
-    let own = name_of(store, o);
-    let classifiers: Vec<String> = classifiers_of(store, o).into_iter().map(|c| name_of(store, c)).collect();
-    match (own.is_empty(), classifiers.is_empty()) {
-        (false, true) => own,
-        (true, true) => ":".to_string(),
-        (true, false) => format!(": {}", classifiers.join(", ")),
-        (false, false) => format!("{own} : {}", classifiers.join(", ")),
-    }
+    title(store, o).text().into_owned()
 }
 
 /// The slots the object `o` holds, in its order.

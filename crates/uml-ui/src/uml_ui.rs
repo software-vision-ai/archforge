@@ -436,12 +436,13 @@ impl DiagramKind for UmlKind {
         crate::uml_relate::reconnect(cx, element, source, to_node, at);
     }
 
-    /// Renames a card's element in place: a package or a classifier,
-    /// through its own command.
+    /// Renames a card's element in place: a package, a classifier or an object, through its own
+    /// command. An object's name alone is typed, never its classifiers, and none makes it anonymous.
     fn rename(&self, cx: &mut Ctx, element: Uuid, name: &str) -> Result<(), String> {
         let store = cx.session.as_ref().map(|s| s.doc());
         let (cmd, key) = match store.and_then(|st| st.by_uuid(element).map(|o| (st, o))) {
             Some((st, o)) if class(st, o) == Some(archforge_uml::PACKAGE) => ("uml.package.rename", "package"),
+            Some((st, o)) if crate::uml_objects::is_object(st, o) => ("uml.object.rename", "object"),
             Some((st, o)) => Classifier::of(st, o).unwrap_or_default().rename_command(),
             None => Classifier::Class.rename_command(),
         };
@@ -453,17 +454,19 @@ impl DiagramKind for UmlKind {
         crate::uml_package::name_field(paint, store, node, rect, text, z)
     }
 
-    /// A class, an interface, an enumeration, a data type, or a package on the diagram, goes from the model with
-    /// ⇧⌫ (AR-95).
+    /// A class, an interface, an enumeration, a data type, a package or an object on the diagram goes
+    /// from the model with ⇧⌫ (AR-95).
     fn deletes(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element)
             || matches!(class(store, element), Some(c) if c == archforge_uml::PACKAGE || c == archforge_uml::CONSTRAINT)
             || archforge_uml::nary::is_nary(store, element)
+            || crate::uml_objects::is_object(store, element)
     }
 
-    /// A package on a UML structure diagram renames in place with a double click, as a class does.
+    /// A package or an object on a UML structure diagram renames in place with a double click, as a
+    /// class does.
     fn renames_in_place(&self, store: &Store, element: Obj) -> bool {
-        class(store, element) == Some(archforge_uml::PACKAGE)
+        class(store, element) == Some(archforge_uml::PACKAGE) || crate::uml_objects::is_object(store, element)
     }
 
     /// A double click anywhere on a constraint's braces or note opens its editor (AR-133).

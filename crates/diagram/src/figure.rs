@@ -58,17 +58,78 @@ pub struct Card {
 pub enum CardTitle {
     /// The element's name.
     Named(String),
+    /// An instance: its name, empty for an anonymous one, and what it is an instance of, in
+    /// order. Drawn underlined, the name stronger than the rest: `don : Person`.
+    Instance { name: String, classifiers: Vec<TitleClassifier> },
+}
+
+/// A classifier an instance's title names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitleClassifier {
+    pub name: String,
+    /// Slanted: an abstract classifier.
+    pub slanted: bool,
+}
+
+/// A piece of a title set in one style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TitlePart<'a> {
+    pub text: &'a str,
+    /// The element's own name, stronger than what says its kind.
+    pub own: bool,
+    pub slanted: bool,
 }
 
 impl CardTitle {
+    /// The title in pieces, in order, which are its text joined: the one spelling of a title, for
+    /// what reads it, what measures it and what draws it. An instance's is its name, ` : ` and its
+    /// classifiers joined by `, `; `: Person` when it is anonymous, `don` when nothing classifies
+    /// it, and `:` with neither.
+    pub fn parts(&self) -> Vec<TitlePart<'_>> {
+        let own = |text| TitlePart { text, own: true, slanted: false };
+        let rest = |text| TitlePart { text, own: false, slanted: false };
+        let (name, classifiers) = match self {
+            CardTitle::Named(name) => return vec![own(name)],
+            CardTitle::Instance { name, classifiers } => (name.as_str(), classifiers),
+        };
+        let mut parts = Vec::with_capacity(classifiers.len().saturating_mul(2).saturating_add(1));
+        if !name.is_empty() {
+            parts.push(own(name));
+        }
+        for (i, c) in classifiers.iter().enumerate() {
+            parts.push(rest(match (i, name.is_empty()) {
+                (0, true) => ": ",
+                (0, false) => " : ",
+                _ => ", ",
+            }));
+            parts.push(TitlePart { text: &c.name, own: false, slanted: c.slanted });
+        }
+        if parts.is_empty() {
+            parts.push(rest(":"));
+        }
+        parts
+    }
+
     /// The title as one line of text.
     pub fn text(&self) -> std::borrow::Cow<'_, str> {
         match self {
             CardTitle::Named(name) => name.into(),
+            CardTitle::Instance { .. } => self.parts().iter().map(|p| p.text).collect::<String>().into(),
         }
+    }
+
+    /// How wide the title is drawn on one line, in diagram units, worked out without a font: that
+    /// width or a little more, so a card this wide between its insets ([`CARD_INSET`]) shows it
+    /// whole.
+    pub fn width(&self) -> f32 {
+        self.parts().iter().map(|p| crate::advances::width(p.text, p.own, CARD_TITLE_SIZE)).sum()
     }
 }
 
+/// The size a card's title is set in, in diagram units.
+pub const CARD_TITLE_SIZE: f32 = 20.0;
+/// How far a card's header and its marks are from its sides.
+pub const CARD_INSET: f32 = 18.0;
 /// A card's header's height in diagram units: the canvas draws a card by these five measures, and
 /// a command grows a node by them ([`Card::height`]).
 pub const CARD_HEADER: f32 = 66.0;
@@ -234,5 +295,47 @@ impl Default for Line {
             resolvable: false,
             keyword: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn instance(name: &str, classifiers: &[(&str, bool)]) -> CardTitle {
+        let classifiers = classifiers.iter().map(|(n, slanted)| TitleClassifier { name: n.to_string(), slanted: *slanted }).collect();
+        CardTitle::Instance { name: name.into(), classifiers }
+    }
+
+    /// An instance's title in each of its four forms, and a plain name's.
+    #[test]
+    fn a_title_reads_as_uml_writes_an_instance() {
+        assert_eq!(CardTitle::Named("Order".into()).text(), "Order");
+        assert_eq!(instance("don", &[("Person", false)]).text(), "don : Person");
+        assert_eq!(instance("jim", &[("Person", false), ("Employee", false)]).text(), "jim : Person, Employee");
+        assert_eq!(instance("", &[("Person", false)]).text(), ": Person");
+        assert_eq!(instance("don", &[]).text(), "don");
+        assert_eq!(instance("", &[]).text(), ":");
+    }
+
+    /// The name alone is the element's own, and an abstract classifier's name alone is slanted, the
+    /// comma before it upright.
+    #[test]
+    fn a_title_sets_its_name_and_its_abstract_classifiers_apart() {
+        let title = instance("acme", &[("Company", false), ("Party", true)]);
+        let parts: Vec<(&str, bool, bool)> = title.parts().iter().map(|p| (p.text, p.own, p.slanted)).collect();
+        assert_eq!(parts, [("acme", true, false), (" : ", false, false), ("Company", false, false), (", ", false, false), ("Party", false, true)]);
+    }
+
+    /// A title's width grows with each character, a square character and one no table holds counted
+    /// as wide ones, an accent written apart as nothing.
+    #[test]
+    fn a_title_is_measured_without_a_font() {
+        let width = |name: &str| instance(name, &[]).width();
+        assert!(width("W") > width("i") && width("i") > 0.0);
+        assert_eq!(width("e\u{301}"), width("e"));
+        assert_eq!(width("顧"), width("客"));
+        assert!(width("\u{1f600}") > width("顧"));
+        assert!(instance("", &[("don", false)]).width() > CardTitle::Named("don".into()).width(), "the colon counts");
     }
 }

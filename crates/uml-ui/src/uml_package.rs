@@ -80,7 +80,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
             None
         }
         (false, None) if enclosed => Some(name_at_top(&inner, &title, rect, z, p.text)),
-        (false, None) => Some(name_from_afar(&inner, &title, rect, z, p.text)),
+        (false, None) => Some(name_from_afar(&inner, &card.title, rect, z, p)),
         (true, _) => None,
     };
     if let Some(id) = id {
@@ -353,7 +353,7 @@ fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, default: &Result<Default
 }
 
 /// One card of a thumbnail drawn at `s` (its diagram's scale on screen): its outline, a bar for
-/// its name, a line under its header, and a bar for each row that fits.
+/// its name, a line under its header when it has compartments, and a bar for each row that fits.
 fn mini_card(paint: &egui::Painter, p: &Palette, c: &MiniCard, s: f32) {
     let r = c.rect;
     if c.look == MiniLook::Braces {
@@ -390,7 +390,7 @@ fn mini_card(paint: &egui::Painter, p: &Palette, c: &MiniCard, s: f32) {
     };
     bar(r.top() + 30.0 * s, 0.5, 8.0 * s, p.text_muted);
     let header = r.top() + CARD_HEADER * s;
-    if header < r.bottom() {
+    if !c.rows.is_empty() && header < r.bottom() {
         paint.rect_filled(Rect::from_min_size(pos2(r.left(), header), vec2(r.width(), 1.0)), 0.0, edge);
     }
     let mut y = r.top() + CARD_FIRST_ROW * s;
@@ -403,4 +403,19 @@ fn mini_card(paint: &egui::Painter, p: &Palette, c: &MiniCard, s: f32) {
             y += CARD_ROW * s;
         }
     }
+}
+
+/// A thumbnail's card has the line under its header where the card it stands for has it: not on a
+/// card of no compartment (AR-942).
+#[cfg(test)]
+#[test]
+fn a_thumbnails_card_of_no_compartment_has_no_line_under_its_header() {
+    let lines = |rows: Vec<usize>| {
+        let card = MiniCard { rect: Rect::from_min_size(Pos2::ZERO, vec2(200.0, 120.0)), look: MiniLook::Plain, rows };
+        let mut out = egui::Context::default().run_ui(egui::RawInput::default(), |ui| mini_card(ui.painter(), &ux::LIGHT, &card, 1.0));
+        out.textures_delta.clear();
+        let level = |s: &egui::Shape| matches!(s, egui::Shape::Rect(r) if r.rect.size() == vec2(200.0, 1.0));
+        out.shapes.iter().filter(|c| level(&c.shape)).count()
+    };
+    assert_eq!((lines(vec![]), lines(vec![0]), lines(vec![2, 1])), (0, 1, 1));
 }

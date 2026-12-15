@@ -344,6 +344,19 @@ screens! {
     /// rex); the package Crowd open below it on p00 : Person, p01 : Person and p00 —father/son—
     /// p01; don —father/son— jim selected, its Properties open (AR-968).
     "workspace-links" => WorkspaceLinks,
+    /// Objects as cards on Snapshots's object diagram at 100 %, each by its underlined title, Party
+    /// abstract and so slanted: don : Person, : Person, jim : Person, Employee, acme : Party, :
+    /// Party, the anonymous and unclassified :, rex with no classifier, a card narrowed until its
+    /// name is cut, one until its classifiers are, : Person, Employee on a card of the same width,
+    /// and boss : Person of the package Payroll, dimmed (AR-942).
+    "workspace-object-cards" => WorkspaceObjectCards,
+    /// The same at 45 %, where a card shows its title alone, at 60 %, and at 200 % with Models and
+    /// Properties folded.
+    "workspace-object-cards-afar" => WorkspaceObjectCardsAfar,
+    "workspace-object-cards-small" => WorkspaceObjectCardsSmall,
+    "workspace-object-cards-large" => WorkspaceObjectCardsLarge,
+    /// The same at 100 % with don selected.
+    "workspace-object-cards-selected" => WorkspaceObjectCardsSelected,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -1473,6 +1486,17 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::cx(&mut shell, uml_ui::open_sample)?;
         sample_uml_objects(&mut shell, screen)?;
     }
+    if matches!(
+        screen,
+        Screen::WorkspaceObjectCards
+            | Screen::WorkspaceObjectCardsAfar
+            | Screen::WorkspaceObjectCardsSmall
+            | Screen::WorkspaceObjectCardsLarge
+            | Screen::WorkspaceObjectCardsSelected
+    ) {
+        testing::adopt_project(&mut shell);
+        sample_object_cards(&mut shell, screen)?;
+    }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -2434,6 +2458,70 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
     shell.canvas.fit_pending = true;
+    Ok(())
+}
+
+/// The package Snapshots with the classes Person and Employee, the abstract Party and the objects
+/// `WorkspaceObjectCards` lists, each placed on its object diagram, which is open at the screen's
+/// zoom; don selected for `WorkspaceObjectCardsSelected`.
+fn sample_object_cards(shell: &mut Shell, screen: Screen) -> Result<(), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let mut run = |command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let snapshots = run("uml.package.add", json!({ "name": "Snapshots" }))?;
+    let payroll = run("uml.package.add", json!({ "name": "Payroll" }))?;
+    let person = run("uml.class.add", json!({ "package": snapshots, "name": "Person" }))?;
+    let employee = run("uml.class.add", json!({ "package": snapshots, "name": "Employee" }))?;
+    let party = run("uml.class.add", json!({ "package": snapshots, "name": "Party" }))?;
+    run("uml.class.set", json!({ "class": party, "abstract": true }))?;
+    let diagram = run("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": snapshots, "name": "Objects" }))?;
+    run("diagram.set-type", json!({ "diagram": diagram, "type": archforge_uml::OBJECT_DIAGRAM_TYPE }))?;
+    // Each object's package, name and classifiers, where its card is, and its width where it is not
+    // the title's own.
+    type Placed<'a> = (&'a str, &'a str, &'a [&'a str], (f64, f64), Option<f64>);
+    let both: &[&str] = &[&person, &employee];
+    let cards: [Placed<'_>; 11] = [
+        (&snapshots, "don", &[&person], (20.0, 60.0), None),
+        (&snapshots, "", &[&person], (220.0, 60.0), None),
+        (&snapshots, "jim", both, (380.0, 60.0), None),
+        (&snapshots, "acme", &[&party], (20.0, 160.0), None),
+        (&snapshots, "", &[&party], (220.0, 160.0), None),
+        (&snapshots, "", &[], (380.0, 160.0), None),
+        (&snapshots, "rex", &[], (520.0, 160.0), None),
+        (&snapshots, "theCustomerAccountOfTheYear", both, (20.0, 260.0), Some(330.0)),
+        (&snapshots, "", both, (380.0, 260.0), Some(180.0)),
+        (&snapshots, "sue", both, (20.0, 360.0), Some(180.0)),
+        (&payroll, "boss", &[&person], (220.0, 360.0), None),
+    ];
+    let mut don = None;
+    for (package, name, classifiers, (x, y), width) in cards {
+        let object = run("uml.object.add", json!({ "package": package, "name": name, "classifiers": classifiers }))?;
+        let mut place = json!({ "diagram": diagram, "element": object, "x": x, "y": y });
+        if let (Some(width), Some(place)) = (width, place.as_object_mut()) {
+            place.insert("width".into(), json!(width));
+        }
+        run("diagram.place", place)?;
+        don.get_or_insert(object);
+    }
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let diagram = archforge_mof::Uuid::parse(&diagram).ok_or("the sample's ids")?;
+    archforge_ui_egui::canvas::open(shell, diagram);
+    let selected: Vec<String> = don.into_iter().filter(|_| screen == Screen::WorkspaceObjectCardsSelected).collect();
+    testing::run(shell, "view.select", json!({ "ids": selected }))?;
+    shell.canvas.fit_pending = false;
+    shell.canvas.zoom = match screen {
+        Screen::WorkspaceObjectCardsAfar => 0.45,
+        Screen::WorkspaceObjectCardsSmall => 0.6,
+        Screen::WorkspaceObjectCardsLarge => 2.0,
+        _ => 1.0,
+    };
+    // The first row stays clear of the path bar when it draws nearer the top.
+    shell.canvas.pan = egui::vec2(0.0, (1.0 - shell.canvas.zoom).max(0.0) * 100.0);
+    let large = screen == Screen::WorkspaceObjectCardsLarge;
+    (shell.state.explorer_collapsed, shell.state.panel_collapsed) = (large, large);
     Ok(())
 }
 

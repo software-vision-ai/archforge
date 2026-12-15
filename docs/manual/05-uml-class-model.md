@@ -2666,6 +2666,34 @@ stereotypes. A stereotype and its values are model data, saved with the model.
 
 <!-- picture: workspace-stereotype-picker light | The Stereotypes picker open on Order: APPLY TO ORDER, Entity ticked, Auditable to apply, then Id (properties only), Reference (associations only) and Tracked (Logging not applied) disabled -->
 
+### Objects on a diagram
+
+An *object* is one instance of your classes at one moment, such as *don*, who is a *Person*. You
+make objects in **Models** (see [Diagrams and Models](03-workspace.md#diagrams-and-models)). Any
+UML structure diagram of a package can show them; a profile's diagram shows none.
+
+An object's card says *OBJECT* and, under it, the object's header, underlined as UML draws an
+instance: `don : Person`, `: Person` for an object without a name, `jim : Person, Employee` for one
+of two classes, and `:` for one with neither. An object of no class yet shows its name alone. The
+name is set bolder than the classes after the colon, and the name of an abstract class is slanted.
+An object of another package is dimmed and says that package, such as *OBJECT · PAYROLL*, as every
+card does.
+
+<!-- picture: workspace-object-cards light | Snapshots's object diagram: cards headed don : Person, : Person, jim : Person, Employee, acme : Party with Party slanted, : Party, : and rex, each underlined; theCusto… : Person, Employee with its name cut to fit; boss : Person of the package Payroll, dimmed -->
+
+A new card has room for its whole header, also when you zoom out to 40 %. On a card too narrow for it the object's name is cut
+first, as in *theCusto… : Person, Employee*, so that the classes stay whole; drag a corner to make
+the card wider. Below 50 % zoom the card shows its header alone, in the middle.
+
+Double-click the card's header to rename the object. The field holds its name alone, without the
+colon and the classes; leave it empty for an object without a name. Delete takes the card off the
+diagram and keeps the object; ⇧⌫ asks, then deletes the object from the model, with its slots and
+the links at it.
+
+No tool places an object from the window yet. An agent does: ask in **Chat**, or see
+[What the agent can do](07-agents.md#what-the-agent-can-do). The card shows no values and no links;
+both are in **Models**.
+
 ### Cards
 
 A card grows to show every member you add or edit, on every diagram, keeping its width, whether
@@ -2757,6 +2785,7 @@ diagrams, are not drawn. Within structure, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
+| Objects | Objects of none or more classifiers, each a card on a UML structure diagram; their slots and the links between them in **Models**. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
 

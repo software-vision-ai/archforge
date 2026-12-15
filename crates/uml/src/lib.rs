@@ -152,10 +152,17 @@ pub const CLASS_SIZE: (f64, f64) = (240.0, 146.0);
 pub const PRIMITIVE_TYPE_SIZE: (f64, f64) = (240.0, 66.0);
 /// A package's card as it is placed: its name, and a few of what it holds.
 pub const PACKAGE_SIZE: (f64, f64) = (240.0, 148.0);
+/// The narrowest an object's card is placed: its eyebrow whole over a short title.
+pub const OBJECT_MIN_WIDTH: f64 = 120.0;
+/// The room an object's card is placed with for its title, over the title's own width: a quarter
+/// more. A title shrinks with its card down to 50 % zoom and no further, so this keeps it whole to
+/// 40 %.
+pub const OBJECT_SPARE: f32 = 1.25;
 
 /// UML in a project's view: UML structure diagrams of a package showing its
 /// classes, interfaces and data types as plain cards with their attributes and operations, its
-/// enumerations with their literals, its primitive types with their name alone, and the associations,
+/// enumerations with their literals, its primitive types with their name alone, its objects with
+/// their underlined title, and the associations,
 /// generalizations, dependencies and interface realizations between them as lines (`figures`); an
 /// association class as a line and a card of its own; packages and classes removed with what they
 /// hold.
@@ -199,10 +206,10 @@ impl Notation for UmlNotation {
     }
 
     /// A UML structure diagram shows classes, interfaces, enumerations, data types, primitive types,
-    /// association classes and packages as cards, constraints as braces or notes (AR-133), and an
-    /// n-ary association as its diamond (AR-128).
+    /// association classes, objects (AR-942) and packages as cards, constraints as braces or notes
+    /// (AR-133), and an n-ary association as its diamond (AR-128).
     fn shows(&self, _kind: &str, class: ClassId) -> bool {
-        is_classifier(class) || class == PACKAGE || class == CONSTRAINT || class == STEREOTYPE || class == ASSOCIATION
+        is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class)
     }
 
     /// A package's diagram shows its own classes and, as outsiders, classes of other packages; and
@@ -229,6 +236,9 @@ impl Notation for UmlNotation {
             Some(c) if c == CONSTRAINT => of.is_some() && constraints::in_model(store, element),
             // An association is a node only as an n-ary one's diamond (AR-128); a binary one is a line.
             Some(c) if c == ASSOCIATION => of.is_some() && nary::is_nary(store, element),
+            // An InstanceSpecification is a node only as an object (AR-942), never a link or a
+            // stereotype's application.
+            Some(c) if c == INSTANCE_SPECIFICATION && !objects::is_object(store, element) => false,
             // A nested classifier belongs in its owner's package (AR-132).
             _ => of.is_some() && nesting::home_package(store, element).is_some(),
         }
@@ -245,6 +255,14 @@ impl Notation for UmlNotation {
             c if c == ASSOCIATION => nary::DIAMOND_SIZE,
             _ => CLASS_SIZE,
         }
+    }
+
+    /// An object's card by the width of its title (AR-942); any other element its class's size.
+    fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
+        if objects::is_object(store, element) {
+            return figures::object_size(store, element, diagram);
+        }
+        store.class_of(element).map_or(CLASS_SIZE, |class| self.default_size(class))
     }
 
     /// Associations, generalizations, dependencies, interface realizations, association classes,
@@ -268,7 +286,7 @@ impl Notation for UmlNotation {
 
     /// A class, an interface or a data type: its name, a class's slanted when abstract, its
     /// attributes, then its operations, a static one underlined; an enumeration: its name and its literals; a primitive type:
-    /// its name alone.
+    /// its name alone; an object: its title.
     fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
         figures::card(store, element, diagram)
     }
@@ -307,11 +325,14 @@ impl Notation for UmlNotation {
     }
 
     /// What a structure diagram shows as nodes, but a binary association, which is a line though
-    /// an n-ary one's diamond is a card (AR-128).
+    /// an n-ary one's diamond is a card (AR-128), and an InstanceSpecification that is no object, a
+    /// link or a stereotype's application (AR-942).
     fn drawn_as_card(&self, store: &Store, element: Obj) -> bool {
-        store
-            .class_of(element)
-            .is_ok_and(|class| self.kinds().iter().any(|k| self.shows(k, class)) && (class != ASSOCIATION || nary::is_nary(store, element)))
+        store.class_of(element).is_ok_and(|class| match class {
+            c if c == ASSOCIATION => nary::is_nary(store, element),
+            c if c == INSTANCE_SPECIFICATION => objects::is_object(store, element),
+            c => self.shows(STRUCTURE_DIAGRAM, c),
+        })
     }
 
     /// A package's card, which its preview fills, so a class or a note placed over it stays in
@@ -441,6 +462,8 @@ pub const WORDS: &[&str] = &[
     "«primitive» · {package}",
     "Association class",
     "Association class · {package}",
+    "Object",
+    "Object · {package}",
     "Package",
     "Constraint · not evaluated",
     "«stereotype»",

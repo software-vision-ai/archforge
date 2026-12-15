@@ -346,12 +346,7 @@ pub fn galley(painter: &egui::Painter, text: &str, ty: Type, color: Colour, widt
 /// Lays `text` out in `ty`, wrapped at `width` into at most `rows` lines, the last cut with an
 /// ellipsis.
 pub fn galley_rows(painter: &egui::Painter, text: &str, ty: Type, color: Colour, width: Option<f32>, rows: usize) -> std::sync::Arc<egui::Galley> {
-    laid_out(painter, text, ty, color, width, rows, false)
-}
-
-/// [`text`], slanted (an abstract class's name).
-pub fn text_slanted(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>) -> Rect {
-    text_marked(painter, at, text, ty, color, width, Marks { slanted: true, underlined: false })
+    laid_out(painter, &[Run { text, ty, color, slanted: false }], width, rows, false)
 }
 
 /// How a member's text is set beside its plain form, either or both: slanted (abstract) and
@@ -366,7 +361,7 @@ pub struct Marks {
 /// of the last (the ellipsis of a cut text too), a little under their baseline, in the text's
 /// colour and as thick as the text is large, so it reads in either appearance and at every zoom.
 pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>, marks: Marks) -> Rect {
-    let g = laid_out(painter, text, ty, color, width, 1, marks.slanted);
+    let g = laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, false);
     let rect = Rect::from_min_size(at, g.size());
     if marks.underlined {
         for row in &g.rows {
@@ -399,9 +394,30 @@ fn underline(
     color: Colour,
 ) {
     let (left, right) = (at.x + row.pos.x + first.pos.x, at.x + row.pos.x + last.max_x());
-    let thickness = (ty.size * UNDERLINE_WEIGHT).max(1.0);
-    let y = painter.round_to_pixel_center(at.y + row.pos.y + first.pos.y + ty.size * UNDERLINE_DROP);
+    let (y, thickness) = underline_at(painter, at.y + row.pos.y + first.pos.y, ty);
     painter.hline(left..=right, y, egui::Stroke::new(thickness, color));
+}
+
+/// Where the underline of a text in `ty` whose baseline is at `baseline` runs, and how thick it is.
+fn underline_at(painter: &egui::Painter, baseline: f32, ty: Type) -> (f32, f32) {
+    (painter.round_to_pixel_center(baseline + ty.size * UNDERLINE_DROP), (ty.size * UNDERLINE_WEIGHT).max(1.0))
+}
+
+/// One underline in two inks under `g`, one line in `ty` laid out to be drawn from `at`: from its
+/// first glyph to the end of its last, as [`text_marked`] underlines a text, in `first` up to
+/// `split` from the line's start and in `then` after it, the two meeting on a pixel's edge.
+pub(crate) fn underline_split(painter: &egui::Painter, at: Pos2, g: &egui::Galley, ty: Type, split: f32, first: Colour, then: Colour) {
+    let Some(row) = g.rows.first() else { return };
+    let (Some(start), Some(end)) = (row.glyphs.first(), row.glyphs.last()) else { return };
+    let (left, right) = (at.x + row.pos.x + start.pos.x, at.x + row.pos.x + end.max_x());
+    let turn = if split > 0.0 { egui::emath::GuiRounding::round_to_pixels(at.x + split, painter.pixels_per_point()) } else { left };
+    let turn = turn.clamp(left, right.max(left));
+    let (y, thickness) = underline_at(painter, at.y + row.pos.y + start.pos.y, ty);
+    for (from, to, color) in [(left, turn, first), (turn, right, then)] {
+        if from < to {
+            painter.hline(from..=to, y, egui::Stroke::new(thickness, color));
+        }
+    }
 }
 
 /// An underline's thickness and its distance under the baseline, each a share of the text's size:
@@ -409,33 +425,35 @@ fn underline(
 const UNDERLINE_WEIGHT: f32 = 0.075;
 const UNDERLINE_DROP: f32 = 0.15;
 
-/// Lays `text` out in `ty` and `color`, slanted when `italics`, wrapped at `width` into at most
-/// `rows` lines (at least one), the last cut with an ellipsis.
-fn laid_out(
-    painter: &egui::Painter,
-    text: &str,
-    ty: Type,
-    color: Colour,
-    width: Option<f32>,
-    rows: usize,
-    italics: bool,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat {
-            font_id: ty.font(),
-            color: color.into(),
-            extra_letter_spacing: ty.spacing,
-            line_height: Some(ty.line),
+/// A piece of a text in a style, an ink and a slant of its own.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Run<'a> {
+    pub text: &'a str,
+    pub ty: Type,
+    pub color: Colour,
+    pub slanted: bool,
+}
+
+/// Lays `runs` out as one text, wrapped at `width` into at most `rows` lines (at least one), the
+/// last cut with an ellipsis: between words where it can, or `anywhere`, filling the width.
+pub(crate) fn laid_out(painter: &egui::Painter, runs: &[Run<'_>], width: Option<f32>, rows: usize, anywhere: bool) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    for run in runs {
+        let format = egui::TextFormat {
+            font_id: run.ty.font(),
+            color: run.color.into(),
+            extra_letter_spacing: run.ty.spacing,
+            line_height: Some(run.ty.line),
             valign: egui::Align::Center,
-            italics,
+            italics: run.slanted,
             ..Default::default()
-        },
-    );
+        };
+        job.append(run.text, 0.0, format);
+    }
     job.wrap = egui::text::TextWrapping {
         max_width: width.unwrap_or(f32::INFINITY),
         max_rows: rows.max(1),
-        break_anywhere: false,
+        break_anywhere: anywhere,
         overflow_character: Some('…'),
     };
     painter.layout_job(job)

@@ -7,7 +7,7 @@
 //! shows. The bytes are counted here once, by the same functions [`super::scene::Scene::accounted_bytes`] sums, so the
 //! running total and the account cannot drift.
 
-use archforge_diagram::figure::{Card, CardTitle, Row, Text};
+use archforge_diagram::figure::{Card, CardTitle, Row, Text, TitleClassifier};
 
 use super::read::Reader;
 use super::render::{CardMap, NamedLine, Shown};
@@ -124,8 +124,17 @@ pub(super) fn shown_bytes(shown: &Shown) -> usize {
 pub(super) fn card_bytes(c: &Card) -> usize {
     let compartments = c.compartments.len().saturating_mul(size_of::<Vec<Row>>());
     let braces = c.braces.as_ref().map_or(0, String::len);
-    let CardTitle::Named(name) = &c.title;
-    sum(&[size_of::<Card>(), text(&c.eyebrow), name.len(), compartments, braces, strings(&c.template), strings(&c.owner_path)])
+    sum(&[size_of::<Card>(), text(&c.eyebrow), title(&c.title), compartments, braces, strings(&c.template), strings(&c.owner_path)])
+}
+
+/// The bytes a card's title holds beyond itself.
+fn title(title: &CardTitle) -> usize {
+    match title {
+        CardTitle::Named(name) => name.len(),
+        CardTitle::Instance { name, classifiers } => {
+            classifiers.iter().map(|c| sum(&[size_of::<TitleClassifier>(), c.name.len()])).fold(name.len(), usize::saturating_add)
+        }
+    }
 }
 
 /// A card's map entry's bytes but its rows': itself, the card's sources and its rows' lists.
@@ -200,5 +209,14 @@ mod tests {
         }
         assert_eq!(built.geometry(40), Ok(()));
         assert_eq!((built.bytes(), built.room(100)), (40, Ok(())), "the item took its copies: 40 built and 100 held fit");
+    }
+
+    /// An instance's title holds its name, its classifiers' names and their entries in the list.
+    #[test]
+    fn a_titles_bytes_are_those_of_every_name_it_holds() {
+        let classifiers = ["Person", "Employee"].map(|name| TitleClassifier { name: name.into(), slanted: false }).to_vec();
+        let instance = CardTitle::Instance { name: "jim".into(), classifiers };
+        assert_eq!(title(&instance), "jimPersonEmployee".len() + 2 * size_of::<TitleClassifier>());
+        assert_eq!(title(&CardTitle::Named("Order".into())), "Order".len());
     }
 }

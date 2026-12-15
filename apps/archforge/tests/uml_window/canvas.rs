@@ -11951,7 +11951,8 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
 /// AR-941, a probe in release: how long the window takes to draw a diagram of 500 cards while it is
 /// panned, at zoom 1.0, where about a screenful of them is in view with their rows, and at 0.1,
 /// where all of them are, by their names alone. The cards stand in 25 columns, each a class of three
-/// attributes. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
+/// attributes, or each a named object of two classifiers whose title its card cuts (AR-942), which
+/// takes the most layouts. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
 /// and egui's tessellation of what it drew, without a screen, so without the graphics card's part.
 /// The bar is one screen refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p
 /// archforge --test uml_window -- --ignored --nocapture panning_over_500_cards`.
@@ -11964,7 +11965,7 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
     /// Adds a model's elements to the package it is given with the command it is given, and gives
     /// the ids of the [`CARDS`] to place.
     type Elements = fn(&mut dyn FnMut(&str, serde_json::Value) -> String, &str) -> Vec<String>;
-    let models: [(&str, Elements); 1] = [("500 class cards", |run, world| {
+    let classes: Elements = |run, world| {
         let class = |i| {
             let class = run("uml.class.add", json!({ "package": world, "name": format!("C{i:03}") }));
             for name in ["name", "status", "tags"] {
@@ -11973,7 +11974,13 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
             class
         };
         (0..CARDS).map(class).collect()
-    })];
+    };
+    let objects: Elements = |run, world| {
+        let classifiers = ["Person", "Employee"].map(|name| run("uml.class.add", json!({ "package": world, "name": name })));
+        let mut object = |i| run("uml.object.add", json!({ "package": world, "name": format!("customerAccount{i:03}"), "classifiers": classifiers }));
+        (0..CARDS).map(&mut object).collect()
+    };
+    let models = [("500 class cards", classes), ("500 object cards", objects)];
     let build = if cfg!(debug_assertions) { "debug" } else { "release" };
     println!("PANNED FRAMES ({build}), {FRAMES} at each zoom; the bar is 16 ms at p95:");
     let mut over = Vec::new();

@@ -652,6 +652,16 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   history, or none at all is refused and changes nothing. While a drag in the window shows a
   preview, the revision given is the preview's own, which never matches: read again once the drag
   ends.
+- **Objects on a UML structure diagram**: `diagram_place` puts an object of any package on a
+  package's UML structure diagram as a card headed by its underlined header, such as `don :
+  Person`. A card placed without a `width` has room for that whole header, and one placed without
+  a `height` is as high as it needs; renaming the object later leaves the card's size as it is.
+  The object stays in its package. A link, a slot and an applied stereotype have no card and are
+  refused, and a profile's diagram shows no object.
+- **What a card is titled**: each node `diagram_get` lists has a `title`, the text its card is
+  headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
+  for a node that draws no card, such as a note. Read it to know what the window shows without
+  asking for the element.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.

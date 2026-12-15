@@ -1107,6 +1107,7 @@ str		«enumeration» · {package}	«enumeration» · {package}
 str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	関連クラス · {package}
+str		Object · {package}	オブジェクト · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	所有または入れ子の階層
 str		units of work	作業単位

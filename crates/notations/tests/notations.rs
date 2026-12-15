@@ -245,6 +245,9 @@ fn a_second_notations_diagrams_removals_and_descriptions_route_to_it() {
     let table = id(&mut s, "er.entity.add", json!({ "schema": schema, "name": "customer" }));
     let er = id(&mut s, "diagram.add", json!({ "kind": archforge_er::DIAGRAM_KIND, "element": schema }));
     id(&mut s, "diagram.place", json!({ "diagram": er, "element": table, "x": 0, "y": 0 }));
+    // A node is titled by the card its element's notation draws, and not at all where that draws none.
+    let title = |s: &mut Session, d: &str| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0]["title"].clone();
+    assert_eq!((title(&mut s, &er), title(&mut s, &d)), (json!("customer"), Json::Null));
     assert!(s.execute("diagram.place", &json!({ "diagram": er, "element": party, "x": 0, "y": 0 })).is_err());
     assert!(s.execute("diagram.place", &json!({ "diagram": d, "element": table, "x": 300, "y": 0 })).is_err());
     assert!(s.execute("diagram.add", &json!({ "kind": KIND, "element": schema })).is_err());

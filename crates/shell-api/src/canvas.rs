@@ -6,7 +6,7 @@
 //! what the last frame drew that takes a press), and what one frame's drawing reads (`Drawing`),
 //! from which a diagram's kind draws its own figures. Beside them: a card's geometry and where its
 //! rows sit, what a node's or a line's store holds (its element, its look, its references), the
-//! drawing helpers a kind's figures share with the canvas (a card's colours, its name from afar, a
+//! drawing helpers a kind's figures share with the canvas (a card's colours, its title on one line, a
 //! dashed outline, a line's end mark and its points on screen, an eyebrow's case, a text a notation
 //! describes), the zoom and the fit of the view, and opening a diagram through the narrow context
 //! (`open_cx`). The shell draws the canvas with it (`archforge_ui_egui::canvas` re-exports it under
@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use archforge_diagram::figure::{EndMark, Line};
+use archforge_diagram::figure::{CardTitle, EndMark, Line};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{Grid, diagram, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -24,7 +24,7 @@ use serde_json::json;
 use crate::cx::{Ctx, Request};
 use crate::i18n::{fmt, tr};
 use crate::kinds::ExtraLabel;
-use crate::ux::{self, Palette, types};
+use crate::ux::{self, Palette, Run, Type, types};
 
 /// The view's mapping between diagram units and the screen.
 #[derive(Debug, Clone, Copy)]
@@ -856,7 +856,7 @@ pub const COMPARTMENT_GAP: f32 = archforge_diagram::figure::COMPARTMENT_GAP;
 /// How far a compartment's first row is under the line over it: as far as a card's first row is
 /// under its header's line.
 const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
-pub const CARD_INSET: f32 = 18.0;
+pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
 pub const CARD_TEXT: f32 = 42.0;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;
@@ -1125,17 +1125,94 @@ pub fn package_frame(paint: &egui::Painter, p: &Palette, rect: Rect, tab: Rect, 
     paint.rect_filled(Rect::from_min_max(pos2(tab.left() + border, rect.top() - z), pos2(tab.right() - border, rect.top() + border)), 0.0, p.card);
 }
 
-/// A card's name as a card at `rect` shows it below [`DETAIL_ZOOM`]: alone, in `ink`, in the
-/// middle of the card, in the section style no smaller than at that zoom, cut to the card's inset.
-/// Where it was drawn, and whether it was cut, for the card to show it whole on hover.
-pub fn name_from_afar(inner: &egui::Painter, name: &str, rect: Rect, z: f32, ink: ux::Colour) -> (Rect, bool) {
+/// A card's title set on one line, as [`title_line`] lays it out.
+pub struct TitleLine {
+    galley: std::sync::Arc<egui::Galley>,
+    /// Whether it was cut to its room.
+    pub cut: bool,
+    ty: Type,
+    inks: [ux::Colour; 2],
+    /// Where the underline turns from the name's ink to the rest's, from the line's start; none for
+    /// a title that has no underline.
+    split: Option<f32>,
+}
+
+/// Lays `title` out on one line in `ty` and the card palette `p`, to be no wider than `room`. An
+/// element's name is in the text's ink, slanted when `slanted` (an abstract class), and cut at its
+/// end. An instance's title is its name in `ty`, then what it is an instance of in the same size,
+/// regular and in the secondary ink, an abstract classifier slanted, all of it underlined. Where
+/// that is too wide the name is cut, and what it is an instance of stays whole; only where that
+/// leaves no room for an ellipsis is the whole line cut at its end.
+pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool, room: f32) -> TitleLine {
+    let inks = [p.text, p.text_secondary];
+    let parts = title.parts();
+    let runs: Vec<Run<'_>> = parts
+        .iter()
+        .map(|part| Run {
+            text: part.text,
+            ty: Type { semibold: part.own && ty.semibold, ..ty },
+            color: inks[usize::from(!part.own)],
+            slanted: slanted || part.slanted,
+        })
+        .collect();
+    let instance = matches!(title, CardTitle::Instance { .. });
+    let lay = |runs: &[Run<'_>], width: Option<f32>| ux::laid_out(painter, runs, width, 1, instance);
+    let whole = lay(&runs, Some(room));
+    let cut = whole.elided || whole.size().x > room;
+    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split };
+    if !instance {
+        return line(whole, cut, None);
+    }
+    let end = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x());
+    let own = parts.iter().take_while(|part| part.own).count();
+    let (name, rest) = runs.split_at(own);
+    let (Some(named), false) = (name.first(), rest.is_empty()) else {
+        // All of it in one ink.
+        return line(whole, cut, Some(if rest.is_empty() { f32::INFINITY } else { 0.0 }));
+    };
+    if cut {
+        let left = room - end(&lay(rest, None));
+        // egui wraps at a whole point and lets a text run half a point over it, so a name that does so
+        // is cut at the whole point below; an ellipsis is the least of it.
+        let mut shorter = [left, (left - 0.5).floor()]
+            .into_iter()
+            .map(|width| lay(name, Some(width)))
+            .chain(std::iter::once_with(|| lay(&[Run { text: "…", ..*named }], None)));
+        if let Some(short) = shorter.find(|g| end(g) <= left) {
+            let text: String = short.rows.iter().flat_map(|r| &r.glyphs).map(|glyph| glyph.chr).collect();
+            let joined: Vec<Run<'_>> = std::iter::once(Run { text: &text, ..*named }).chain(rest.iter().copied()).collect();
+            return line(lay(&joined, None), text != named.text, Some(end(&short)));
+        }
+    }
+    // Cut inside the name, the line ends in the name's ink.
+    let split = end(&lay(name, None));
+    let glyphs = |g: &egui::Galley| g.rows.first().map_or(0, |r| r.glyphs.len());
+    let in_name = whole.elided && glyphs(&whole) <= glyphs(&lay(name, None));
+    line(whole, cut, Some(if in_name { f32::INFINITY } else { split }))
+}
+
+impl TitleLine {
+    /// Draws the title with its line box's top-left corner at `at`, and gives the box it took.
+    pub fn paint(self, painter: &egui::Painter, at: Pos2) -> Rect {
+        let rect = Rect::from_min_size(at, self.galley.size());
+        let [own, rest] = self.inks;
+        if let Some(split) = self.split {
+            ux::underline_split(painter, at, &self.galley, self.ty, split, own, rest);
+        }
+        painter.galley(at, self.galley, own.into());
+        rect
+    }
+}
+
+/// A card's title as a card at `rect` shows it below [`DETAIL_ZOOM`]: alone, in the middle of the
+/// card, in the card palette `p`, in the section style no smaller than at that zoom, cut to the
+/// card's inset ([`title_line`]), an element's name never slanted. Where it was drawn, and whether
+/// it was cut, for the card to show it whole on hover.
+pub fn name_from_afar(inner: &egui::Painter, title: &CardTitle, rect: Rect, z: f32, p: &Palette) -> (Rect, bool) {
     let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
-    let ty = types::SECTION.scaled(z.max(DETAIL_ZOOM));
-    let cut = ux::galley(inner, name, ty, ink, None).size().x > room;
-    let g = ux::galley(inner, name, ty, ink, Some(room));
-    let at = Rect::from_center_size(rect.center(), g.size());
-    inner.galley(at.min, g, ink.into());
-    (at, cut)
+    let line = title_line(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
+    let (at, cut) = (Rect::from_center_size(rect.center(), line.galley.size()), line.cut);
+    (line.paint(inner, at.min), cut)
 }
 
 /// The row of `card` at `y` units below its top, counted across its compartments as
