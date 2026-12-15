@@ -1,7 +1,7 @@
-//! What a comparison calls an element with no name of its own: what it joins or what it states, as
-//! the notation writes it, and a package's default-diagram binding by its package and diagram.
-//! These are the same in every language, so they can be made off the interface thread; an element
-//! with nothing to say is left to go by its kind.
+//! What a comparison calls an element by more than a name of its own: an object by its header, and an
+//! element with no name by what it joins or what it states, as the notation writes it, or a package's
+//! default-diagram binding by its package and diagram. These are the same in every language, so they
+//! can be made off the interface thread; an element with nothing to say is left to go by its kind.
 
 use archforge_core::name_of;
 use archforge_diagram as diagram;
@@ -11,6 +11,12 @@ use archforge_uml as uml;
 
 /// The most characters a label holds; the cards say the rest in their fields.
 const LONGEST: usize = 80;
+
+/// An object's header, as Models writes it, named or not: `don : Person` (AR-967); none for any
+/// other element.
+pub(crate) fn header(store: &Store, obj: Obj) -> Option<String> {
+    uml::objects::is_object(store, obj).then(|| uml::objects::header(store, obj))
+}
 
 /// The words for the nameless `obj`, on one line and cut to [`LONGEST`]; none when it has none.
 pub(crate) fn unnamed(store: &Store, obj: Obj) -> Option<String> {

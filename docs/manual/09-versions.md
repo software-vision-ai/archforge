@@ -318,11 +318,11 @@ happened on the way from one to the other: **Added**, **Changed** or **Removed**
 
 Each row is one thing that differs: its name, where it is in the model, such as the package and
 class that hold it, and a letter for what happened, **A** for Added, **C** for Changed and **R** for
-Removed. Something without a name says *Unnamed*. Under **Working changes** and on the Compare page
-the rows come in groups, **Model elements**, then **Diagrams**, then **Skills**, each with how many
-it holds. In a version's details they come in the same order under **Changed items**, with one
-count for them all, such as *3 changed items*. A diagram that changed, or a box or line on one, is
-listed under **Diagrams**.
+Removed. An object reads as it does in Models, such as *don : Person*. Something without a name says
+*Unnamed*. Under **Working changes** and on the Compare page the rows come in groups, **Model
+elements**, then **Diagrams**, then **Skills**, each with how many it holds. In a version's details
+they come in the same order under **Changed items**, with one count for them all, such as *3 changed
+items*. A diagram that changed, or a box or line on one, is listed under **Diagrams**.
 
 A relationship changed to another kind is one row, marked **C**, that says both kinds, such as
 *Dependency Sales → Shared became Package import «import»*, rather than one relationship removed and

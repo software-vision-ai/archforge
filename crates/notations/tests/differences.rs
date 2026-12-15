@@ -191,7 +191,7 @@ fn field(seen: &ElementSides, prop: PropId) -> &CardField {
 
 /// A card to expect.
 fn card(class: ClassId, name: &str) -> Option<ElementCard> {
-    Some(ElementCard { class, name: Some(name.to_string()), made: false, worded_by: None })
+    Some(ElementCard { class, name: Some(name.to_string()), own: Some(name.to_string()), worded_by: None })
 }
 
 /// The name of an enumeration value of `prop`, through the metamodel the view will word it from.
@@ -470,7 +470,8 @@ fn made(text: &str) -> (Named, Option<ChangeKind>) {
 /// The name a side's card gives `id`, and whether it was made.
 fn told_card(rows: &Rows, id: &str) -> (Option<String>, bool) {
     let card = sides(rows, rows, id).after.unwrap();
-    (card.name, card.made)
+    let made = card.own != card.name;
+    (card.name, made)
 }
 
 /// ER: an unnamed line goes by its tables, and a key, check or index as the export names it. A
@@ -960,7 +961,7 @@ fn a_default_diagram_binding_has_element_sides() {
     let (_, with, _, _, detail) = bound_project();
     let seen = sides(&with, &retargeted(&with, &detail), &BINDING.to_string());
     let made =
-        |name: &str| Some(ElementCard { class: archforge_diagram::DEFAULT_DIAGRAM_BINDING, name: Some(name.into()), made: true, worded_by: None });
+        |name: &str| Some(ElementCard { class: archforge_diagram::DEFAULT_DIAGRAM_BINDING, name: Some(name.into()), own: None, worded_by: None });
     let (before, after) = (seen.before.clone().unwrap(), seen.after.clone().unwrap());
     assert_eq!((Some(before.clone()), Some(after.clone())), (made("Sales → Sales overview"), made("Sales → Sales detail")));
     assert!(!after.renamed_from(&before), "its words follow what it names");
@@ -1911,4 +1912,101 @@ fn a_read_only_revision_previews_a_conversion_and_refuses_to_apply_it() {
     earlier.set_read_only(false).unwrap();
     let applied = earlier.execute("uml.relationship.convert.apply", &p).unwrap().value;
     assert_eq!(applied["mapping"]["old"], json!(dependency), "the token not spent");
+}
+
+/// A project whose package Family holds the class Person: (session, package, class).
+fn family() -> (Session, String, String) {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    (s, family, person)
+}
+
+/// Adds an object of `classifiers` to `package`, anonymous when `name` is empty, and gives its id.
+fn object(s: &mut Session, package: &str, name: &str, classifiers: &[&str]) -> String {
+    run(s, "uml.object.add", json!({ "package": package, "name": name, "classifiers": classifiers }))
+}
+
+/// An object reads by its header, as Models writes it (AR-967): its name and classifiers, its
+/// classifiers alone when anonymous, and `:` with neither. Removed, it keeps the header it had,
+/// though its class was renamed since. What it contains, and a box that shows it, say it the same way.
+#[test]
+fn an_object_goes_by_its_header() {
+    use archforge_uml::{SLOT, instance_specification};
+    let (mut s, family, person) = family();
+    let employee = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Employee" }));
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
+    let node = run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": person, "x": 0, "y": 0 }));
+    let before = state(&s);
+    let objects: Vec<(String, &str)> = [
+        ("don", &[&person as &str] as &[&str], "don : Person"),
+        ("jim", &[&person, &employee], "jim : Person, Employee"),
+        ("", &[&person], ": Person"),
+        ("", &[], ":"),
+        ("rex", &[], "rex"),
+    ]
+    .into_iter()
+    .map(|(name, of, header)| (object(&mut s, &family, name, of), header))
+    .collect();
+    let after = state(&s);
+    // The model, then its root package, both named after the project.
+    let path = vec!["Commerce", "Commerce", "Family"];
+    let added = differences(&before, &after);
+    for (id, header) in &objects {
+        assert_eq!(told(about(&added, id)), (ChangeKind::Added, Some(*header), path.clone()));
+    }
+    let don = &objects[0].0;
+    let mut slot = String::new();
+    let shown = edited(&after, |st| {
+        let [don, node] = [don, &node].map(|id| st.by_uuid(uuid(id)).unwrap());
+        let s = st.create(SLOT).unwrap();
+        st.push(don, instance_specification::SLOT, Value::Ref(s)).unwrap();
+        st.set(node, archforge_diagram::node::ELEMENT, Value::Ref(don)).unwrap();
+        slot = st.uuid(s).unwrap().to_string();
+    });
+    let found = differences(&after, &shown);
+    assert_eq!(told(about(&found, &slot)).2.last(), Some(&"don : Person"), "the path of what it contains");
+    assert_eq!(told(about(&found, &node)).1, Some("don : Person"), "a box that shows it");
+    run(&mut s, "element.remove", json!({ "ids": objects.iter().map(|o| &o.0).collect::<Vec<_>>() }));
+    run(&mut s, "uml.class.rename", json!({ "class": person, "name": "Human" }));
+    let removed = differences(&after, &state(&s));
+    for (id, header) in &objects {
+        assert_eq!(told(about(&removed, id)), (ChangeKind::Removed, Some(*header), path.clone()));
+    }
+}
+
+/// An object is renamed by its own name alone: its card says so for don made donald, and neither
+/// for don made an Employee nor for Person renamed, though its header follows both. Its row among
+/// its package's members is marked by its own change, so a rename of its class leaves it as it was.
+#[test]
+fn an_object_is_renamed_by_its_own_name_alone() {
+    let (mut s, family, person) = family();
+    let employee = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Employee" }));
+    let don = object(&mut s, &family, "don", &[&person]);
+    let steps = [
+        ("uml.object.rename", json!({ "object": don, "name": "donald" }), ["don : Person", "donald : Person"], true, Some(ChangeKind::Changed)),
+        ("uml.class.rename", json!({ "class": person, "name": "Human" }), ["donald : Person", "donald : Human"], false, None),
+        (
+            "uml.object.set",
+            json!({ "object": don, "classifiers": [employee] }),
+            ["donald : Human", "donald : Employee"],
+            false,
+            Some(ChangeKind::Changed),
+        ),
+        ("uml.object.rename", json!({ "object": don, "name": "" }), ["donald : Employee", ": Employee"], true, Some(ChangeKind::Changed)),
+    ];
+    for (command, params, headers, renamed, mark) in steps {
+        let before = state(&s);
+        run(&mut s, command, params);
+        let after = state(&s);
+        let seen = sides(&before, &after, &don);
+        let (was, is) = (seen.before.unwrap(), seen.after.unwrap());
+        assert_eq!([was.name.as_deref(), is.name.as_deref()], headers.map(Some), "{command}");
+        assert_eq!(is.renamed_from(&was), renamed, "{command} to {}", headers[1]);
+        let package = sides(&before, &after, &family);
+        let row = |of: &[CardList]| of.iter().flat_map(|l| &l.rows).find(|r| r.id == uuid(&don)).map(|r| (r.name.clone(), r.change));
+        let expected = headers.map(|header| Some((Named::Made(header.to_string()), mark)));
+        assert_eq!([row(&package.lists.before), row(&package.lists.after)], expected, "{command} to {}", headers[1]);
+        assert_eq!(package.lists.member_changes, 1, "{command}: the object or the class, never both");
+    }
 }
