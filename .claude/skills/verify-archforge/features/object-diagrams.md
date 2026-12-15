@@ -4,9 +4,9 @@ A person shows an object, an instance of their classes, on a UML structure diagr
 by the object's underlined header, such as `don : Person`, over the values it holds. Manual:
 `docs/manual/05-uml-class-model.md`, "Objects on a diagram".
 
-Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
-of OD-4. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
-OD-8 and OD-9 (AR-953). Their window tests cover them.
+Last run 2026-12-15 in the window: OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom and Delete of OD-4
+(AR-942), then OD-8 and OD-9 (AR-953). Not run in the window: OD-2 below 50 % zoom, the rename and
+Shift+Delete of OD-4, and OD-5. Their window tests cover them.
 
 ## Sub-features
 
