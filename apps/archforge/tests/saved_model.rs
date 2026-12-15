@@ -690,6 +690,56 @@ fn the_type_tag_two_branches_make_first_is_one_tag_once_merged() {
     assert_eq!(read, json!("object"));
 }
 
+/// AR-952: two branches give one object's attribute different values, and Dolt merges them row by
+/// row. A slot and its value are edited in place, so two values written over one, and null set over a
+/// value the other branch changes, stop on a conflict, as do two slots each branch makes for an
+/// attribute that had none. A refused merge changes nothing, so no branch's value is lost unseen.
+#[test]
+fn two_branches_values_of_one_attribute_never_merge_unseen() {
+    let env = Env::new("slots-merged");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Slots", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    for name in ["age", "height"] {
+        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
+    }
+    let don = run(&mut s, "uml.object.add", json!({ "package": family, "name": "don", "classifiers": [person] }));
+    run(&mut s, "uml.slot.set", json!({ "object": don, "feature": "age", "values": ["30"] }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    let edits = [
+        ("age-31", "age", json!(["31"])),
+        ("age-32", "age", json!(["32"])),
+        ("age-null", "age", json!([null])),
+        ("height-180", "height", json!(["180"])),
+        ("height-190", "height", json!(["190"])),
+    ];
+    for ((branch, feature, values), n) in edits.into_iter().zip(40..) {
+        edit_on_branch(&project, &schema, branch, &base, 1 << n, |s| {
+            run(s, "uml.slot.set", json!({ "object": don, "feature": feature, "values": values }));
+        });
+    }
+    for (first, others) in [("age-31", &["age-32", "age-null"][..]), ("height-180", &["height-190"][..])] {
+        merge(&project, first).unwrap();
+        let merged = project.read_model(&schema).unwrap();
+        for branch in others {
+            let refused = merge(&project, branch).expect_err("two values of one attribute conflict");
+            assert!(refused.contains("conflict"), "{branch}: {refused}");
+            assert_eq!(project.read_model(&schema).unwrap(), merged, "{branch}: the refused merge changed nothing");
+        }
+    }
+    let merged = project.read_model(&schema).unwrap();
+    project.close().unwrap();
+    let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 50)).expect("the merged project opens");
+    let features = opened.execute("uml.slot.list", &json!({ "object": don })).unwrap().value["features"].clone();
+    let values: Vec<Json> = features.as_array().unwrap().iter().map(|f| f["values"].clone()).collect();
+    assert_eq!(values, [json!(["31"]), json!(["180"])]);
+}
+
 /// Saved, closed and opened again through the project, the rows come back and a session is made
 /// of them, or the reason it is not.
 fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: &Store, message: &str) -> Result<Session, String> {
