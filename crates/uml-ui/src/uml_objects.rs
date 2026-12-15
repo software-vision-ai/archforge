@@ -113,10 +113,10 @@ pub(crate) fn slots_going(store: &Store, o: Obj) -> Option<String> {
     (n > 0).then(|| trn("{n} slot goes with it.", "{n} slots go with it.", u64::try_from(n).unwrap_or(u64::MAX)))
 }
 
-/// Why a slot is not removed from Models: it goes with its object, and no command changes an
-/// object's slots yet.
+/// Why a slot is not removed from Models: it goes with its object, or when its attribute is cleared,
+/// as `uml.slot.clear` does (AR-952).
 pub(crate) fn slot_refusal(store: &Store, s: Obj) -> Option<String> {
-    objects::object_of(store, s).map(|_| tr("A slot goes with its object. No command changes an object's slots yet."))
+    objects::object_of(store, s).map(|_| tr("A slot goes with its object, or when its attribute is cleared."))
 }
 
 /// The classifiers the object `o` may take besides those it has, each with its label and the note

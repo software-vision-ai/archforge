@@ -322,6 +322,9 @@ plural		The object {objects} sets {property} to {named}.	L’objet {objects} don
 plural		The literal {literals} sets {property} to {named}.	Le littéral {literals} donne la valeur {named} à {property}.|Les littéraux {literals} donnent la valeur {named} à {property}.
 plural		Change it in the file first.	Modifiez-le d’abord dans le fichier.|Modifiez-les d’abord dans le fichier.
 plural		Remove it first.	Supprimez-le d’abord.|Supprimez-les d’abord.
+plural		Clear the value first.	Effacez d’abord la valeur.|Effacez d’abord les valeurs.
+str		Change the values first.	Modifiez d’abord les valeurs.
+str		Remove the repeats first.	Supprimez d’abord les répétitions.
 plural		Values on {n} element don't fit {name} [{bounds}].	Les valeurs sur {n} élément ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} éléments ne conviennent pas à {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} élément donne deux fois la même valeur à {name}.|{n} éléments donnent deux fois la même valeur à {name}.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Le littéral {literal} est la valeur de {property} dans «{stereotype}» sur {element}. Donnez-y d’abord une autre valeur.
@@ -904,7 +907,7 @@ str		This slot	Cet emplacement
 str		On this slot · {n}	Sur cet emplacement · {n}
 plural		{n} slot goes with it.	{n} emplacement part avec lui.|{n} emplacements partent avec lui.
 plural		{n} link goes with it.	{n} lien part avec lui.|{n} liens partent avec lui.
-str		A slot goes with its object. No command changes an object's slots yet.	Un emplacement part avec son objet. Aucune commande ne modifie encore les emplacements d’un objet.
+str		A slot goes with its object, or when its attribute is cleared.	Un emplacement part avec son objet, ou quand son attribut est effacé.
 str		Classifiers · {n}	Classificateurs · {n}
 str		Add classifier	Ajouter un classificateur
 str		Remove classifier	Retirer le classificateur

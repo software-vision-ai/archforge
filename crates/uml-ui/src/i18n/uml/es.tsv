@@ -322,6 +322,9 @@ plural		The object {objects} sets {property} to {named}.	El objeto {objects} asi
 plural		The literal {literals} sets {property} to {named}.	El literal {literals} asigna {named} a {property}.|Los literales {literals} asignan {named} a {property}.
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Remove it first.	Elimínalo primero.|Elimínalos primero.
+plural		Clear the value first.	Borra primero el valor.|Borra primero los valores.
+str		Change the values first.	Cambia primero los valores.
+str		Remove the repeats first.	Elimina primero las repeticiones.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento asigna a {name} un mismo valor dos veces.|{n} elementos asignan a {name} un mismo valor dos veces.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	El literal {literal} es el valor de {property} en «{stereotype}» sobre {element}. Pon allí otro valor primero.
@@ -904,7 +907,7 @@ str		This slot	Esta ranura
 str		On this slot · {n}	En esta ranura · {n}
 plural		{n} slot goes with it.	{n} ranura se va con él.|{n} ranuras se van con él.
 plural		{n} link goes with it.	{n} enlace se va con él.|{n} enlaces se van con él.
-str		A slot goes with its object. No command changes an object's slots yet.	Una ranura va con su objeto. Aún ningún comando cambia las ranuras de un objeto.
+str		A slot goes with its object, or when its attribute is cleared.	Una ranura va con su objeto, o se va cuando se borra el valor de su atributo.
 str		Classifiers · {n}	Clasificadores · {n}
 str		Add classifier	Añadir clasificador
 str		Remove classifier	Quitar clasificador

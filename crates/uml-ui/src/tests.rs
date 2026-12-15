@@ -1144,7 +1144,7 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
 }
 
 /// A property that objects set, refused for removal, is said from its reason in the chosen
-/// language: the objects named, one or two, or counted, then where to change them (AR-948).
+/// language: the objects named, one or two, or counted, then to clear the values first (AR-952).
 #[test]
 fn a_property_objects_set_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1153,13 +1153,13 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsSet { name: "age".into(), objects, count, kind: Instance::Object })
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets age. Change it in the file first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set age. Change them in the file first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets age. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set age. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets age. Clear the value first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set age. Clear the values first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets age. Clear the value first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set age. Clear the values first."));
     set_language("de");
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age ist in den Objekten bob und alice gesetzt. Ändern Sie sie zuerst in der Datei."));
-    assert_eq!(said(&[], 3).as_deref(), Some("age ist in 3 Objekten gesetzt. Ändern Sie sie zuerst in der Datei."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("age ist in den Objekten bob und alice gesetzt. Leeren Sie zuerst die Werte."));
+    assert_eq!(said(&[], 3).as_deref(), Some("age ist in 3 Objekten gesetzt. Leeren Sie zuerst die Werte."));
     set_language("en");
 }
 
@@ -1307,7 +1307,7 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
 
 /// Bounds the values objects set do not fit, refused for a property, are said from their own
 /// reason in the chosen language, never as values to clear, as too few take another value: the
-/// objects named, one or two, or counted, then where to change them (AR-948).
+/// objects named, one or two, or counted, then to change the values first (AR-952).
 #[test]
 fn bounds_objects_values_do_not_fit_are_said_in_the_chosen_language() {
     use archforge_engine::{Instance, ObjectsMisfit, Reason};
@@ -1317,22 +1317,20 @@ fn bounds_objects_values_do_not_fit_are_said_in_the_chosen_language() {
         let misfit = ObjectsMisfit { name: "nickname".into(), objects, count, bounds: "1".into(), kind: Instance::Object };
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsMisfit(Box::new(misfit)))
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Values on the object alice don't fit nickname [1]. Change it in the file first."));
-    assert_eq!(
-        said(&["bob", "alice"], 2).as_deref(),
-        Some("Values on the objects bob and alice don't fit nickname [1]. Change them in the file first.")
-    );
-    assert_eq!(said(&[], 1).as_deref(), Some("Values on 1 object don't fit nickname [1]. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("Values on 3 objects don't fit nickname [1]. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Values on the object alice don't fit nickname [1]. Change the values first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Values on the objects bob and alice don't fit nickname [1]. Change the values first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("Values on 1 object don't fit nickname [1]. Change the values first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Values on 3 objects don't fit nickname [1]. Change the values first."));
     set_language("de");
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Die Werte im Objekt alice passen nicht zu nickname [1]. Ändern Sie es zuerst in der Datei."));
-    assert_eq!(said(&[], 3).as_deref(), Some("Die Werte in 3 Objekten passen nicht zu nickname [1]. Ändern Sie sie zuerst in der Datei."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Die Werte im Objekt alice passen nicht zu nickname [1]. Ändern Sie zuerst die Werte."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Die Werte in 3 Objekten passen nicht zu nickname [1]. Ändern Sie zuerst die Werte."));
     set_language("en");
 }
 
 /// A property made unique while objects or elements set it to one value twice is said from its own
 /// reason in the chosen language as a repeat, never as values that do not fit: the objects named,
-/// one or two, or counted, then where to change them, and the elements counted (AR-948).
+/// one or two, or counted, then to remove the repeats first (AR-952), and the elements counted
+/// (AR-948).
 #[test]
 fn values_repeated_under_unique_are_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1342,29 +1340,29 @@ fn values_repeated_under_unique_are_said_in_the_chosen_language() {
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsRepeat { name: "friends".into(), objects, count, kind: Instance::Object })
     };
     let on = |elements: usize| archforge_shell_api::panels::said(UIS, &Reason::ValuesRepeat { name: "tags".into(), elements });
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets friends to one value twice. Change it in the file first."));
-    assert_eq!(
-        said(&["bob", "alice"], 2).as_deref(),
-        Some("The objects bob and alice set friends to one value twice. Change them in the file first.")
-    );
-    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets friends to one value twice. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set friends to one value twice. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets friends to one value twice. Remove the repeats first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set friends to one value twice. Remove the repeats first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets friends to one value twice. Remove the repeats first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set friends to one value twice. Remove the repeats first."));
     assert_eq!(on(1).as_deref(), Some("1 element sets tags to one value twice."));
     assert_eq!(on(2).as_deref(), Some("2 elements set tags to one value twice."));
     set_language("de");
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Das Objekt alice setzt friends zweimal auf denselben Wert. Ändern Sie es zuerst in der Datei."));
+    assert_eq!(
+        said(&["alice"], 1).as_deref(),
+        Some("Das Objekt alice setzt friends zweimal auf denselben Wert. Entfernen Sie zuerst die Wiederholungen.")
+    );
     assert_eq!(
         said(&["bob", "alice"], 2).as_deref(),
-        Some("Die Objekte bob und alice setzen friends zweimal auf denselben Wert. Ändern Sie sie zuerst in der Datei.")
+        Some("Die Objekte bob und alice setzen friends zweimal auf denselben Wert. Entfernen Sie zuerst die Wiederholungen.")
     );
-    assert_eq!(said(&[], 3).as_deref(), Some("3 Objekte setzen friends zweimal auf denselben Wert. Ändern Sie sie zuerst in der Datei."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 Objekte setzen friends zweimal auf denselben Wert. Entfernen Sie zuerst die Wiederholungen."));
     assert_eq!(on(2).as_deref(), Some("2 Elemente setzen tags zweimal auf denselben Wert."));
     set_language("en");
 }
 
 /// A literal that values objects set name, refused for removal, is said from its reason in the
 /// chosen language with the property and the literal: the objects named, one or two, or counted,
-/// then where to change them (AR-948).
+/// then to clear the values first (AR-952).
 #[test]
 fn a_literal_objects_set_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, ObjectsName, Reason};
@@ -1374,17 +1372,14 @@ fn a_literal_objects_set_is_said_in_the_chosen_language() {
         let named = ObjectsName { named: "Active".into(), property: "status".into(), objects, count, kind: Instance::Object };
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsName(Box::new(named)))
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets status to Active. Change it in the file first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set status to Active. Change them in the file first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets status to Active. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set status to Active. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("The object alice sets status to Active. Clear the value first."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("The objects bob and alice set status to Active. Clear the values first."));
+    assert_eq!(said(&[], 1).as_deref(), Some("1 object sets status to Active. Clear the value first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 objects set status to Active. Clear the values first."));
     set_language("de");
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Das Objekt alice setzt status auf Active. Ändern Sie es zuerst in der Datei."));
-    assert_eq!(
-        said(&["bob", "alice"], 2).as_deref(),
-        Some("Die Objekte bob und alice setzen status auf Active. Ändern Sie sie zuerst in der Datei.")
-    );
-    assert_eq!(said(&[], 3).as_deref(), Some("3 Objekte setzen status auf Active. Ändern Sie sie zuerst in der Datei."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Das Objekt alice setzt status auf Active. Leeren Sie zuerst den Wert."));
+    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Die Objekte bob und alice setzen status auf Active. Leeren Sie zuerst die Werte."));
+    assert_eq!(said(&[], 3).as_deref(), Some("3 Objekte setzen status auf Active. Leeren Sie zuerst die Werte."));
     set_language("en");
 }
 
@@ -5453,7 +5448,7 @@ fn deleting_an_object_says_its_slots_go_with_it() {
     assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("someone")), ": Person");
     assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("nothing")), ":");
     let slot = archforge_uml::objects::slots(st, of("don"))[0];
-    assert_eq!(UmlUi.remove_refusal(UIS, st, slot).as_deref(), Some("A slot goes with its object. No command changes an object's slots yet."));
+    assert_eq!(UmlUi.remove_refusal(UIS, st, slot).as_deref(), Some("A slot goes with its object, or when its attribute is cleared."));
     assert_eq!(UmlUi.remove_refusal(UIS, st, of("don")), None, "an object is removed");
     let one = |n| archforge_shell_api::i18n::trn("{n} slot goes with it.", "{n} slots go with it.", n);
     assert_eq!(one(1), "1 slot goes with it.");

@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{Accepted, CommandError, EngineError, Options, Reason, Session, SlotRule, ValueMisfit, Values};
+use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
@@ -895,6 +895,38 @@ fn only_an_object_has_its_slots_set_cleared_and_listed() {
             assert_eq!((e.key.as_deref(), &e.reason), (Some("object"), &reason), "{cmd}: {}", e.message);
         }
     }
+    let e = refusal(&mut f.s, "uml.slot.list", json!({ "object": "nobody" }));
+    assert_eq!((e.key.as_deref(), e.reason), (Some("object"), Some(Reason::NoElement { id: "nobody".into() })));
+}
+
+/// A value stands in the way of what would lose it until it is cleared: its attribute removed or
+/// given another type, or its object given classifiers without it, one that only replaces it by
+/// redefining it among them.
+#[test]
+fn a_cleared_slot_no_longer_stands_in_the_way() {
+    let mut f = family();
+    let age = f.id("age");
+    f.set("age", json!(["30"]));
+    let teacher = class_named(&mut f.s, &f.p, "Teacher");
+    specialize(&mut f.s, &teacher, &f.person);
+    attribute(&mut f.s, &teacher, "age", json!({ "redefines": [age] }));
+    let set = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["don".into()]), count: 1, kind: Instance::Object };
+    for (cmd, p, said) in [
+        ("element.remove", json!({ "ids": [age] }), "age is set on the object don; clear it first"),
+        ("uml.attribute.set", json!({ "attribute": age, "type": "Real" }), "age is set on the object don; clear it first"),
+        (
+            "uml.object.set",
+            json!({ "object": f.don, "classifiers": [teacher] }),
+            "age is set on the object don, and no classifier given has age; clear it first",
+        ),
+    ] {
+        let e = refusal(&mut f.s, cmd, p);
+        assert_eq!((e.reason.as_ref(), e.message.as_str()), (Some(&set), said), "{cmd}");
+    }
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": age }));
+    run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": [teacher] }));
+    run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": [f.employee] }));
+    run(&mut f.s, "element.remove", json!({ "ids": [teacher, age] }));
 }
 
 /// What a model says of its slots comes back from its rows the same: values of every kind, null,

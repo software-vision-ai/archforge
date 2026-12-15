@@ -59,8 +59,8 @@ fn session() -> S {
     session_over(st)
 }
 
-/// `s`'s model copied, as saving and reopening copies it, for a test to give objects slots, which
-/// no command sets yet.
+/// `s`'s model copied, as saving and reopening copies it, for a test to give objects slots
+/// straight in the store.
 fn reopened(s: &S, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -417,7 +417,7 @@ fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() 
     let stranded = |name: &str| Reason::ObjectsSet { name: name.into(), objects: Box::new(["don".into()]), count: 1, kind: Instance::Object };
     let e = refusal(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.person] }));
     assert_eq!((e.reason, e.key.as_deref()), (Some(stranded("loyalty")), Some("classifiers")));
-    assert_eq!(e.message, "loyalty is set on the object don, and no classifier given has loyalty; change it in the file first");
+    assert_eq!(e.message, "loyalty is set on the object don, and no classifier given has loyalty; clear it first");
     let e = refusal(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable] }));
     assert_eq!(e.reason, Some(stranded("age")), "the first slot stranded with a value: {}", e.message);
     one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.payable, w.customer] }));
