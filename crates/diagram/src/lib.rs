@@ -91,9 +91,9 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = diagram;
         store.class_of(element).map_or(project::DEFAULT_SIZE, |class| self.default_size(class))
     }
-    /// The title of the card a node of `element` draws on `diagram`, as one line; none where it
-    /// draws no card, as by default.
-    fn title(&self, store: &Store, element: Obj, diagram: Obj) -> Option<String> {
+    /// The card a node of `element` draws on `diagram` ([`crate::Notation::card`]); none where it
+    /// draws none, as by default.
+    fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Card> {
         let _ = (store, element, diagram);
         None
     }

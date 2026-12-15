@@ -12,7 +12,8 @@
 //! A file, a merge or a change to its classifiers may leave an object two slots for one feature, or
 //! one for a feature it may no longer have one for. Such a slot is never set, only listed and
 //! cleared. The commands reach an object alone ([`crate::objects::is_object`]): never a link, whose
-//! slots name its objects, nor a stereotype application or a literal.
+//! slots name its objects, nor a stereotype application or a literal. A diagram that shows the
+//! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
 
 use std::collections::BTreeSet;
 
@@ -21,7 +22,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, SlotRule,
 use archforge_mof::{Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some};
+use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, structure_diagram_param};
 use crate::commands::{fail, id_of, name_of, refuse, short, text, uuid_of};
 use crate::objects::{classifiers_of, element_named, has_objects, slots, values_of};
 use crate::values::{self, Value as Given};
@@ -86,6 +87,29 @@ fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
         out.extend(crate::nary::ends(store, c).into_iter().filter(|p| !(inherited && private(*p))));
     }
     out
+}
+
+/// Whether one of `classifiers` has `feature` itself, as [`members`] gives it, rather than from what
+/// it specializes: the feature is one it owns, or an end of one that is an association class.
+fn owned_by_one(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
+    let owner = owner_of(store, feature);
+    let joins = |c: Obj| store.class_of(c).ok() == Some(ASSOCIATION_CLASS) && crate::nary::ends(store, c).contains(&feature);
+    classifiers.iter().any(|c| owner == Some(*c) || joins(*c))
+}
+
+/// The slots among `held`, of the object `o`, whose feature `o` inherits: one it may have a slot for
+/// ([`slottable_features`]) that none of its classifiers owns itself. A slot left over for a feature
+/// its classifiers no longer have is none. A card asks this every frame, so the features are worked
+/// out only when one is not owned.
+pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<Obj> {
+    let classifiers = classifiers_of(store, o);
+    let foreign = |s: &Obj| feature_of(store, *s).filter(|f| !owned_by_one(store, &classifiers, *f)).map(|f| (*s, f));
+    let foreign: Vec<(Obj, Obj)> = held.iter().filter_map(foreign).collect();
+    if foreign.is_empty() {
+        return BTreeSet::new();
+    }
+    let may: BTreeSet<Obj> = slottable_features(store, &classifiers).into_iter().collect();
+    foreign.into_iter().filter(|(_, f)| may.contains(f)).map(|(s, _)| s).collect()
 }
 
 /// The feature the slot `s` holds values of, none for a slot a file gave none.
@@ -219,7 +243,8 @@ fn given_param(p: &Params) -> Result<Vec<Option<String>>, CommandError> {
     items.iter().map(read).collect()
 }
 
-/// `uml.slot.set`: the values of one feature of an object, in place of those it has.
+/// `uml.slot.set`: the values of one feature of an object, in place of those it has. Its cards too
+/// short for its rows grow to show them.
 fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
@@ -234,7 +259,21 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     };
     let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
     let s = set_slot(store, o, feature, &values)?;
+    crate::figures::grow_cards(store, o).map_err(fail)?;
     Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, &[s]) }))
+}
+
+/// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
+/// among them; with none, refused for `why`, so there is `nothing`, as `nothing to clear`.
+fn held_param(store: &Store, p: &Params, o: Obj, why: SlotRule, nothing: &str) -> Result<Vec<Obj>, CommandError> {
+    let wanted = text(p, "feature");
+    let found = feature_named(store, o, &slottable_features(store, &classifiers_of(store, o)), wanted)?;
+    let held = found.map(|f| slots_for(store, o, f)).unwrap_or_default();
+    if held.is_empty() {
+        let name = found.map_or_else(|| short(wanted), |f| name_or_id(store, f));
+        return Err(refused(store, o, &name, why, |object| format!("{object} has no slot for {name}, so there is {nothing}")));
+    }
+    Ok(held)
 }
 
 /// `uml.slot.clear`: every slot an object has for one feature taken away with its values, one its
@@ -242,17 +281,36 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
 fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
-    let wanted = text(p, "feature");
-    let found = feature_named(store, o, &slottable_features(store, &classifiers_of(store, o)), wanted)?;
-    let held = found.map(|f| slots_for(store, o, f)).unwrap_or_default();
-    if held.is_empty() {
-        let name = found.map_or_else(|| short(wanted), |f| name_or_id(store, f));
-        return Err(refused(store, o, &name, SlotRule::HasNone, |object| format!("{object} has no slot for {name}, so there is nothing to clear")));
-    }
-    for s in held {
+    for s in held_param(store, p, o, SlotRule::HasNone, "nothing to clear")? {
         store.destroy(s).map_err(fail)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
+}
+
+/// The UML structure diagram under `diagram`, refused unless it shows the object `o`, typed as
+/// [`Reason::NotOnDiagram`].
+fn diagram_of_param(store: &Store, p: &Params, o: Obj) -> Result<Obj, CommandError> {
+    let d = structure_diagram_param(store, p, "diagram")?;
+    if !crate::figures::shows(store, d, o) {
+        let (name, diagram) = (crate::links::object_said(store, o), name_or_id(store, d));
+        let said = format!("the diagram {diagram} does not show the object {name}; place it there with diagram.place first");
+        return Err(refuse("diagram", said).because(Reason::NotOnDiagram { name: name.into(), diagram: diagram.into() }));
+    }
+    Ok(d)
+}
+
+/// `uml.slot.show-type`: whether a diagram writes the type of one feature of an object on the
+/// object's card there, `age : Integer = 42` ([`crate::slot_types`]).
+fn slot_show_type(ctx: &mut C<'_>, p: &Params) -> R {
+    let store = &mut *ctx.doc;
+    let o = object_param(store, p)?;
+    let d = diagram_of_param(store, p, o)?;
+    let held = held_param(store, p, o, SlotRule::HasNoneToShow, "no type to show")?;
+    let on = p.bool("show").unwrap_or(false);
+    for s in held {
+        crate::slot_types::show(store, d, s, on).map_err(fail)?;
+    }
+    Ok(json!({ "id": uuid_of(store, o)?, "diagram": uuid_of(store, d)?, "show": on }))
 }
 
 /// The values the slots `held` hold, in order, as `uml.slot.set` takes each: its text as typed, null
@@ -267,24 +325,28 @@ fn values_json(store: &Store, held: &[Obj]) -> Json {
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
-/// it is left over for.
+/// it is left over for; with a diagram that shows the object, whether it shows each one's type.
 fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let o = object_param(store, p)?;
     let classifiers = classifiers_of(store, o);
     let may = slottable_features(store, &classifiers);
-    let own: BTreeSet<Obj> = classifiers.iter().flat_map(|c| members(store, *c, false)).collect();
+    let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
     let left = slots(store, o).into_iter().filter_map(|s| feature_of(store, s)).filter(|f| !may.contains(f));
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
     let row = |f: Obj| {
         let (slottable, held) = (may.contains(&f), slots_for(store, o, f));
         let (lower, upper) = crate::modifiers::bounds(store, f);
-        json!({
+        let mut row = json!({
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
-            "inherited": slottable && !own.contains(&f), "slottable": slottable, "slots": held.len(),
+            "inherited": slottable && !owned_by_one(store, &classifiers, f), "slottable": slottable, "slots": held.len(),
             "values": if held.is_empty() { Json::Null } else { values_json(store, &held) },
-        })
+        });
+        if let Some(d) = on {
+            row["type_shown"] = json!(!crate::slot_types::shown_among(store, d, &held).is_empty());
+        }
+        row
     };
     let features: Vec<Json> = once(may.iter().copied().chain(left)).into_iter().map(row).collect();
     Ok(json!({ "features": features }))
@@ -326,11 +388,24 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             slot_clear
         ),
         cmd!(
+            "uml.slot.show-type",
+            "Show slot type",
+            &["Object", "Slot", "Type"],
+            None,
+            concat!(
+                "diagram: string; the id of a UML structure diagram that shows the object\n",
+                slot_lines!(),
+                "; one the object has a slot for\nshow: bool; whether the object's card on that diagram writes the attribute's type, age : Integer = 42, or leaves it out, age = 42, as it does until asked; each diagram chooses for itself, the choice is its layout and never the model's, and it goes when the slot is cleared"
+            ),
+            has_objects,
+            slot_show_type
+        ),
+        cmd!(
             query "uml.slot.list",
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away",
+            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether its card there writes each attribute's type, as uml.slot.show-type has it",
             has_objects,
             slot_list
         ),

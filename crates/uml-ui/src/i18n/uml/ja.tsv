@@ -191,6 +191,7 @@ str		This primitive type	このプリミティブ型
 str		This package	このパッケージ
 plural		+ {n} more member	+ 他 {n} メンバー
 plural		+ {n} more literal	+ 他 {n} リテラル
+plural		+ {n} more slot	+ 他 {n} スロット
 plural		{n} constraint changed	{n} 件の制約が変わりました
 plural		+ {n} more line	+ 他 {n} 行
 plural		+ {n} more element	+ 他 {n} 要素
@@ -287,6 +288,7 @@ str		No classifier of the object {object} has {feature}.	オブジェクト {obj
 str		Several attributes of the object {object} are named {feature}. Give the id of one.	オブジェクト {object} には {feature} という名前の属性が複数あります。いずれかの ID を指定してください。
 str		The object {object} has several slots for {feature}. Clear them first.	オブジェクト {object} には {feature} のスロットが複数あります。先に消去してください。
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	オブジェクト {object} には {feature} のスロットがないため、消去するものがありません。
+str		The object {object} has no slot for {feature}, so there is no type to show.	オブジェクト {object} には {feature} のスロットがないため、表示する型がありません。
 plural		A link of {association} has an object at its {n} end.	{association} のリンクは、{n} 個の端のそれぞれにオブジェクトを 1 つ持ちます。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} は、端 {end} の型である {type} のインスタンスではありません。
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} は関連クラスです。そのリンクはオブジェクトでもありますが、Archforge はまだそれを作成しません。

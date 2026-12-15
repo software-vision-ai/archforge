@@ -1534,6 +1534,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::SharedName },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNone },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNoneToShow },
         Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
             name: "nickname".into(),
             objects: Box::new(["alice".into()]),
@@ -1635,6 +1636,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::DefaultUnfit { value: "x".into(), ty: None },
         Reason::DefaultUnfit { value: "x".into(), ty: Some("Integer".into()) },
         Reason::NotShown { name: name() },
+        Reason::NotOnDiagram { name: "don".into(), diagram: "Family".into() },
         Reason::OutsideDiagram { name: name() },
         Reason::ShownAlready { name: name() },
         Reason::OtherDiagram,

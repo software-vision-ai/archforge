@@ -279,12 +279,17 @@ pub fn text(store: &Store, v: Obj) -> String {
     text_within(store, v, usize::MAX)
 }
 
+/// The first `chars` characters of `s`, all of it for `usize::MAX`.
+fn start_of(s: &str, chars: usize) -> String {
+    if chars == usize::MAX { s.to_string() } else { s.chars().take(chars).collect() }
+}
+
 /// [`text`] holding at most `chars` characters of a string the model holds, a String's text (its
 /// quotes escaped after the cut), a literal's name or an expression's text, read by reference: a
 /// row cut shorter reads no more of it.
 pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: usize) -> String {
     let get = |prop| store.get(v, prop).ok();
-    let held = |s: &str| if chars == usize::MAX { s.to_string() } else { s.chars().take(chars).collect() };
+    let held = |s: &str| start_of(s, chars);
     match store.class_of(v).ok() {
         Some(c) if c == LITERAL_INTEGER => match get(literal_integer::VALUE) {
             Some(MofValue::Int(n)) => n.to_string(),
@@ -319,17 +324,23 @@ pub fn text_within<S: crate::reads::Reads + ?Sized>(store: &S, v: Obj, chars: us
 /// double quotes; null as `null`; a read-only value as what it says ([`read_only`]), or its
 /// metaclass when it says nothing; any other as it is typed. Never empty.
 pub fn show(store: &Store, v: Obj) -> String {
-    shown(store, v, MAX_DEPTH)
+    shown(store, v, MAX_DEPTH, usize::MAX)
 }
 
-/// [`show`] of a value `depth` values above the deepest one written.
-fn shown(store: &Store, v: Obj, depth: usize) -> String {
+/// [`show`] holding at most `chars` characters of each string the model holds, in its quotes for a
+/// String: a row cut shorter reads no more of it ([`text_within`]).
+pub(crate) fn show_within(store: &Store, v: Obj, chars: usize) -> String {
+    shown(store, v, MAX_DEPTH, chars)
+}
+
+/// [`show_within`] of a value `depth` values above the deepest one written.
+fn shown(store: &Store, v: Obj, depth: usize, chars: usize) -> String {
     let Ok(class) = store.class_of(v) else { return String::new() };
     match class {
         c if c == LITERAL_NULL => "null".into(),
-        c if c == LITERAL_STRING => format!("\"{}\"", text(store, v)),
+        c if c == LITERAL_STRING => format!("\"{}\"", text_within(store, v, chars)),
         _ => {
-            let said = said(store, v, depth);
+            let said = said(store, v, depth, chars);
             if said.is_empty() { store.universe().class_name(class) } else { said }
         }
     }
@@ -339,9 +350,10 @@ fn shown(store: &Store, v: Obj, depth: usize) -> String {
 /// opaque expression behind its language, `{OCL} a > 0; {Java} a.positive()`; an expression's symbol
 /// with its operands, `plus(1, x)`; a string expression's parts as one text; the value inside a
 /// time or duration value; an interval's ends, `1..5`; the name of the instance an InstanceValue
-/// names, or its header when it has none; any other as it is typed. Empty when it says nothing.
-fn said(store: &Store, v: Obj, depth: usize) -> String {
-    let inner = |v: Obj| depth.checked_sub(1).map_or_else(|| "…".to_string(), |d| shown(store, v, d));
+/// names, or its header when it has none; any other as it is typed. Empty when it says nothing. It
+/// holds at most `chars` characters of each string the model holds.
+fn said(store: &Store, v: Obj, depth: usize, chars: usize) -> String {
+    let inner = |v: Obj| depth.checked_sub(1).map_or_else(|| "…".to_string(), |d| shown(store, v, d, chars));
     let under = |prop| one(store, v, prop).map(inner).unwrap_or_default();
     let ends = |min, max| match (under(min), under(max)) {
         (min, max) if min.is_empty() && max.is_empty() => String::new(),
@@ -355,8 +367,8 @@ fn said(store: &Store, v: Obj, depth: usize) -> String {
             let language = |at: usize| languages.get(at).and_then(|l| l.as_str()).filter(|l| !l.is_empty());
             let bodies = listed(opaque_expression::BODY);
             let body = |(at, b): (usize, &MofValue)| {
-                let b = b.as_str().unwrap_or_default();
-                language(at).map_or_else(|| b.to_string(), |l| format!("{{{l}}} {b}"))
+                let b = start_of(b.as_str().unwrap_or_default(), chars);
+                language(at).map_or_else(|| b.clone(), |l| format!("{{{l}}} {b}"))
             };
             bodies.iter().enumerate().map(body).collect::<Vec<_>>().join("; ")
         }
@@ -367,7 +379,7 @@ fn said(store: &Store, v: Obj, depth: usize) -> String {
         }
         Some(c) if c == STRING_EXPRESSION => {
             let part = |p: Obj| match store.class_of(p).ok() {
-                Some(c) if c == LITERAL_STRING => text(store, p),
+                Some(c) if c == LITERAL_STRING => text_within(store, p, chars),
                 _ => inner(p),
             };
             let parts = Some(held(string_expression::SUB_EXPRESSION)).filter(|s| !s.is_empty()).unwrap_or_else(|| held(expression::OPERAND));
@@ -379,7 +391,7 @@ fn said(store: &Store, v: Obj, depth: usize) -> String {
         Some(c) if c == DURATION_INTERVAL => ends(duration_interval::MIN, duration_interval::MAX),
         Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX),
         Some(c) if c == INSTANCE_VALUE => one(store, v, instance_value::INSTANCE).map(|i| crate::links::object_said(store, i)).unwrap_or_default(),
-        _ => text(store, v),
+        _ => text_within(store, v, chars),
     }
 }
 
@@ -404,7 +416,7 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
         Some(_) => true,
     };
     let class = store.class_of(v).ok().filter(|_| !whole)?;
-    Some(ReadOnly { kind: store.universe().class_name(class), text: said(store, v, MAX_DEPTH) })
+    Some(ReadOnly { kind: store.universe().class_name(class), text: said(store, v, MAX_DEPTH, usize::MAX) })
 }
 
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.

@@ -13,8 +13,9 @@
 //! open arrow at its supplier; an interface realization dashed in the muted ink, with a hollow
 //! triangle at its interface; an association class as an association's line and a class's card,
 //! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; an object as
-//! a plain card with its underlined title, `don : Person`, and no compartment (AR-942); a template
-//! binding dashed, with an open arrow at its template and its `«bind» <T -> Order>` label at its
+//! a plain card with its underlined title, `don : Person` (AR-942), and, when it has slots, one
+//! compartment of them, `name = "Don"` (AR-953); a template binding dashed, with an open arrow at
+//! its template and its `«bind» <T -> Order>` label at its
 //! middle (AR-131). An element's stereotypes (AR-135) take the place of a card's kind word (a
 //! keyword kind keeps its keyword first), start a member's row and sit at a line's middle; a diagram
 //! that shows them lists the values set in a compartment per stereotype. A package's card names
@@ -25,7 +26,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Lead, Line, Row, Text, Tone};
 use archforge_diagram::rules::MAX_SIZE;
 use archforge_mof::{Obj, Store, Value};
 
@@ -186,7 +187,7 @@ pub fn multiplicity_text(Bounds { lower, upper }: Bounds) -> String {
 
 /// The name of an element's type, when it has one, [`clip`]ped as it is read: a type's name is
 /// only ever written within a row, which is cut.
-fn type_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<String> {
+pub(crate) fn type_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<String> {
     one(store, o, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty())
 }
 
@@ -616,16 +617,20 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
 }
 
 /// An object's card on `diagram` (AR-942): Object in its eyebrow, its package beside it when it is
-/// an outsider, and its title, its name and its classifiers.
+/// an outsider, its title, its name and its classifiers, and its slots (AR-953), in a compartment it
+/// has only while it has a slot.
 fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
     let eyebrow = eyebrow(store, o, "Object", "Object · {package}", elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
+    let slots = slot_rows(store, o, diagram, &mut room, &mut hidden);
+    let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
+    compartments.extend(value_compartments(store, o, diagram, &mut room, &mut hidden));
     Card {
         eyebrow,
         title: crate::objects::title(store, o),
-        compartments: value_compartments(store, o, diagram, &mut room, &mut hidden),
-        more: ("+ {n} more member", "+ {n} more members"),
+        compartments,
+        more: ("+ {n} more slot", "+ {n} more slots"),
         hidden,
         elsewhere: elsewhere.is_some(),
         tone: Tone::Plain,
@@ -634,6 +639,20 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
         template: Vec::new(),
         owner_path: Vec::new(),
     }
+}
+
+/// The slots of the object `o` as its card on `diagram` lists them, in the object's order: each as
+/// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
+/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`. A row starts at the
+/// card's inset, as a slot has neither a key mark nor a visibility.
+fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
+    let slots = crate::objects::slots(store, o);
+    let inherited = crate::slots::inherited_among(store, o, &slots);
+    let typed = crate::slot_types::shown_among(store, diagram, &slots);
+    capped(slots, room, hidden, |s| {
+        let text = crate::objects::slot_words(store, s, inherited.contains(&s), typed.contains(&s), MAX_ROW.saturating_add(1));
+        Row { lead: Lead::Flush, cut_anywhere: true, ..Row::plain(cut(text)) }
+    })
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,

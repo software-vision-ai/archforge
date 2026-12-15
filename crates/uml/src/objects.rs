@@ -399,9 +399,32 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
 /// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).map(|f| name_of(store, f)).unwrap_or_default();
-    let values: Vec<String> = values_of(store, s).map(|v| crate::values::show(store, v)).collect();
-    if values.is_empty() { format!("{feature} =") } else { format!("{feature} = {}", values.join(", ")) }
+    slot_words(store, s, false, false, usize::MAX)
+}
+
+/// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
+/// feature, and ` : Type` after a `typed` one that has a type, `^age : Integer = 42`. Once it holds
+/// `chars` characters no further value is read, nor more of a string, so a row cut shorter writes
+/// the same.
+pub(crate) fn slot_words(store: &Store, s: Obj, inherited: bool, typed: bool, chars: usize) -> String {
+    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
+    let mut text = if inherited { String::from("^") } else { String::new() };
+    text.push_str(&feature.map(|f| name_of(store, f)).unwrap_or_default());
+    if let Some(ty) = ty {
+        text.push_str(&format!(" : {ty}"));
+    }
+    text.push_str(" =");
+    let mut written = text.chars().count();
+    for (at, v) in values_of(store, s).enumerate() {
+        if written >= chars {
+            break;
+        }
+        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, chars));
+        written = written.saturating_add(value.chars().count());
+        text.push_str(&value);
+    }
+    text
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].

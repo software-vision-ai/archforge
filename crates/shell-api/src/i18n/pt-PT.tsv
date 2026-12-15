@@ -49,6 +49,7 @@ str		The width is not between {min} and {max}.	A largura não está entre {min} 
 str		The height is not between {min} and {max}.	A altura não está entre {min} e {max}.
 str		{name} cannot have a diagram of this kind.	{name} não pode ter um diagrama deste tipo.
 str		A diagram of this kind does not show {name}.	Um diagrama deste tipo não mostra {name}.
+str		The diagram {diagram} does not show {name}.	O diagrama {diagram} não mostra {name}.
 str		{name} is outside what this diagram shows.	{name} está fora do que este diagrama mostra.
 str		This diagram shows {name} already.	Este diagrama já mostra {name}.
 str	relationship reuse	Select	Selecionar

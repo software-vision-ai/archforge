@@ -228,6 +228,7 @@ fn diagram_said(reason: &archforge_engine::Reason) -> Option<String> {
         Reason::SizeOutOfRange { side: "width" } => between(tr("The width is not between {min} and {max}.")),
         Reason::SizeOutOfRange { side: "height" } => between(tr("The height is not between {min} and {max}.")),
         Reason::NotShown { name } => fmt(&tr("A diagram of this kind does not show {name}."), &[("name", name)]),
+        Reason::NotOnDiagram { name, diagram } => fmt(&tr("The diagram {diagram} does not show {name}."), &[("name", name), ("diagram", diagram)]),
         Reason::OutsideDiagram { name } => fmt(&tr("{name} is outside what this diagram shows."), &[("name", name)]),
         Reason::ShownAlready { name } => fmt(&tr("This diagram shows {name} already."), &[("name", name)]),
         Reason::OtherDiagram => tr("That box is on another diagram."),

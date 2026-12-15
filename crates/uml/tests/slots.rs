@@ -2,17 +2,19 @@
 //! and those it inherits at any depth, without any that another of them redefines (UML 2.5.1,
 //! `Classifier::allSlottableFeatures`); and the commands that set, clear and list them, each value
 //! read by its feature's type, null told apart from no value, a slot changed in place, one undo
-//! step each, and every refusal typed, changing nothing.
+//! step each, and every refusal typed, changing nothing; and the rows an object's card lists its
+//! slots in, with the types its diagram shows (AR-953).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
+use archforge_diagram::figure::{Card, Lead};
 use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, SLOT, association, class, classifier, expression, generalization,
-    instance_specification, named_element, objects, opaque_expression, property, registry, slot, typed_element,
+    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, SLOT, STRUCTURE_DIAGRAM, association, class, classifier, expression,
+    figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types, typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -964,7 +966,349 @@ fn a_model_without_an_object_has_no_slot_to_work_on() {
         ("uml.slot.set", json!({ "object": "x", "feature": "age", "values": ["1"] })),
         ("uml.slot.clear", json!({ "object": "x", "feature": "age" })),
         ("uml.slot.list", json!({ "object": "x" })),
+        ("uml.slot.show-type", json!({ "diagram": "x", "object": "x", "feature": "age", "show": true })),
     ] {
         let Err(EngineError::Disabled { .. }) = s.execute(cmd, &p) else { panic!("{cmd} is not available") };
     }
+}
+
+// The rows of an object's card (AR-953).
+
+impl Family {
+    /// A structure diagram of P named `name`.
+    fn diagram(&mut self, name: &str) -> String {
+        run(&mut self.s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": self.p, "name": name }))
+    }
+
+    /// A structure diagram of P named `name` that shows don.
+    fn placed(&mut self, name: &str) -> String {
+        let d = self.diagram(name);
+        run(&mut self.s, "diagram.place", json!({ "diagram": d, "element": self.don }));
+        d
+    }
+
+    /// don's card on the diagram `d`.
+    fn card(&self, d: &str) -> Card {
+        figures::card(self.s.doc(), obj(self.s.doc(), &self.don), obj(self.s.doc(), d)).unwrap()
+    }
+
+    /// The rows of don's card on the diagram `d`.
+    fn rows(&self, d: &str) -> Vec<String> {
+        self.card(d).compartments.into_iter().flatten().map(|r| r.text).collect()
+    }
+
+    /// Has the diagram `d` show the type of don's `feature`, or not.
+    fn show_type(&mut self, d: &str, feature: &str, show: bool) {
+        one_step(&mut self.s, "uml.slot.show-type", json!({ "diagram": d, "object": self.don, "feature": feature, "show": show }));
+    }
+
+    /// The refusal of the diagram `d` showing the type of don's `feature`, or not.
+    fn type_refused(&mut self, d: &str, feature: &str, show: bool) -> CommandError {
+        refusal(&mut self.s, "uml.slot.show-type", json!({ "diagram": d, "object": self.don, "feature": feature, "show": show }))
+    }
+
+    /// The size of don's node on the diagram `d`.
+    fn size(&self, d: &str) -> (f64, f64) {
+        let st = self.s.doc();
+        let on = |n: &Obj| archforge_diagram::diagram_of(st, *n) == Some(obj(st, d));
+        let n = archforge_diagram::views_of(st, obj(st, &self.don)).2.into_iter().find(on).unwrap();
+        let b = archforge_diagram::grid::bounds_of(st, n);
+        (b.width, b.height)
+    }
+}
+
+/// The Model's tags of the slots' types: each one's name and value, and the slots it lists by their
+/// features' names.
+fn type_tags(st: &Store) -> Vec<(String, String, Vec<String>)> {
+    let text = |t: Obj, p| st.get(t, p).unwrap().as_str().unwrap_or_default().to_string();
+    let feature = |s: Obj| name(st, st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref().unwrap());
+    st.alive()
+        .filter(|t| slot_types::is_tag(st, *t))
+        .map(|t| {
+            let listed = st.list(t, archforge_core::tag::ELEMENT).unwrap();
+            let listed = listed.iter().filter_map(Value::as_ref).map(feature).collect();
+            (text(t, archforge_core::tag::NAME), text(t, archforge_core::tag::VALUE), listed)
+        })
+        .collect()
+}
+
+/// What the tag of the diagram `d` is, listing the slots of `features`.
+fn tag_of(d: &str, features: &[&str]) -> (String, String, Vec<String>) {
+    (format!("archforge.slot-types.{d}"), "archforge.slot-types".into(), features.iter().map(|f| f.to_string()).collect())
+}
+
+/// An object's card lists its slots in their order in one compartment, each `feature = value`, with
+/// `^` before one it inherits, several values joined, and nothing after `=` where there is none.
+/// Each starts at the card's inset. Without a slot the card has no compartment.
+#[test]
+fn an_objects_card_lists_its_slots() {
+    let mut f = family();
+    let d = f.placed("D");
+    assert!(f.card(&d).compartments.is_empty(), "no slot, no compartment");
+    f.set("salary", json!(["100"]));
+    f.set("name", json!(["Don"]));
+    f.set("marks", json!(["3", "5"]));
+    f.set("note", json!([null]));
+    let card = f.card(&d);
+    let [rows] = card.compartments.as_slice() else { panic!("{:?}", card.compartments) };
+    let texts: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, ["salary = 100", "^name = \"Don\"", "^marks = 3, 5", "^note = null"]);
+    assert!(rows.iter().all(|r| r.lead == Lead::Flush && !r.linked && !r.slanted && !r.underlined), "{rows:?}");
+    assert_eq!((card.hidden, card.more), (0, ("+ {n} more slot", "+ {n} more slots")));
+    let don = obj(f.s.doc(), &f.don);
+    let elsewhere: Vec<String> = objects::slots(f.s.doc(), don).into_iter().map(|s| objects::slot_text(f.s.doc(), s)).collect();
+    assert_eq!(elsewhere, ["salary = 100", "name = \"Don\"", "marks = 3, 5", "note = null"], "Models, search and comparisons say no ^");
+    // A file may hold a slot without a value.
+    let id = f.don.clone();
+    let f = f.edited(|st| {
+        let (don, age) = (obj(st, &id), st.by_name(named_element::NAME, "age")[0]);
+        file_slot(st, don, age, &[]);
+    });
+    assert_eq!(f.rows(&d).last().map(String::as_str), Some("^age ="));
+}
+
+/// A slot left over for a feature its object may no longer have is not inherited: its row has no `^`,
+/// as `uml.slot.list` gives it neither as inherited nor as slottable.
+#[test]
+fn a_slot_left_over_is_not_inherited() {
+    let mut f = family();
+    let other = class_named(&mut f.s, &f.p, "Other");
+    let size = attribute(&mut f.s, &other, "size", json!({}));
+    let (d, id) = (f.placed("D"), f.don.clone());
+    let mut f = f.edited(|st| {
+        let held = file_value(st, OPAQUE_EXPRESSION, opaque_expression::BODY, &["9"]);
+        let (don, size) = (obj(st, &id), obj(st, &size));
+        file_slot(st, don, size, &[held]);
+    });
+    assert_eq!(f.rows(&d), ["size = 9"]);
+    assert_eq!((f.row("size")["inherited"].clone(), f.row("size")["slottable"].clone()), (json!(false), json!(false)));
+}
+
+/// An association class's object has the ends the class joins as its own, whoever owns them.
+#[test]
+fn an_association_class_s_ends_are_its_objects_own() {
+    let mut f = family();
+    let job = run(&mut f.s, "uml.association-class.add", json!({ "from": f.person, "to": f.employee, "name": "Job" }));
+    run(&mut f.s, "uml.association.set-end", json!({ "association": job, "end": 1, "role": "worker" }));
+    let first = run(&mut f.s, "uml.object.add", json!({ "package": f.p, "name": "first", "classifiers": [job] }));
+    let rows = listed(&mut f.s, &first);
+    let worker = rows.iter().find(|r| r["name"] == "worker").unwrap_or_else(|| panic!("{rows:?}"));
+    assert_eq!(worker["inherited"], json!(false));
+    run(&mut f.s, "uml.slot.set", json!({ "object": first, "feature": worker["id"], "values": ["don"] }));
+    let d = f.diagram("D");
+    let st = f.s.doc();
+    let card = figures::card(st, obj(st, &first), obj(st, &d)).unwrap();
+    assert_eq!(card.compartments[0][0].text, "worker = don");
+}
+
+/// A row is cut at its end, after its feature and its type, however long its values are and however
+/// many, and it reads no more of them than it shows.
+#[test]
+fn a_rows_long_value_is_cut_at_its_end() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("name", json!(["x".repeat(900)]));
+    f.set("note", json!(["y".repeat(900)]));
+    f.show_type(&d, "name", true);
+    let rows = f.rows(&d);
+    for (row, start) in rows.iter().zip(["^name : String = \"xxx", "^note = yyy"]) {
+        assert!(row.starts_with(start) && row.ends_with('…'), "{row}");
+        assert_eq!(row.chars().count(), 200);
+    }
+    let many: Vec<String> = (0..250).map(|n| n.to_string()).collect();
+    let person = f.person.clone();
+    attribute(&mut f.s, &person, "numbers", json!({ "multiplicity": "0..*" }));
+    f.set("numbers", json!(many));
+    let row = f.rows(&d).pop().unwrap();
+    assert!(row.starts_with("^numbers = 0, 1, 2, 3") && row.ends_with('…'), "{row}");
+    assert_eq!(row.chars().count(), 200);
+}
+
+/// The slots come before the values of the object's stereotypes, where the diagram shows those.
+#[test]
+fn the_slots_come_before_the_stereotypes_values() {
+    let mut f = family();
+    let d = f.placed("D");
+    let profile = run(&mut f.s, "uml.profile.add", json!({ "name": "Audit" }));
+    let checked = run(&mut f.s, "uml.stereotype.add", json!({ "profile": profile, "name": "Checked", "extends": ["Class"] }));
+    run(&mut f.s, "uml.attribute.add", json!({ "class": checked, "name": "by", "type": "String" }));
+    run(&mut f.s, "uml.profile.apply", json!({ "package": f.p, "profile": profile }));
+    run(&mut f.s, "uml.stereotype.apply", json!({ "element": f.person, "stereotype": checked }));
+    run(&mut f.s, "uml.stereotype.set-value", json!({ "element": f.person, "stereotype": checked, "property": "by", "values": ["Ann"] }));
+    run(&mut f.s, "uml.stereotype.show-values", json!({ "diagram": d, "show": true }));
+    f.set("age", json!(["30"]));
+    // No command applies a stereotype to an object, as a file may.
+    let (person, don) = (f.person.clone(), f.don.clone());
+    let f = f.edited(|st| {
+        let (person, don) = (obj(st, &person), obj(st, &don));
+        let (link, _) = st.referrers(person).into_iter().find(|(_, prop)| *prop == archforge_core::link::TARGET).unwrap();
+        st.set(link, archforge_core::link::TARGET, Value::Ref(don)).unwrap();
+    });
+    let card = f.card(&d);
+    let texts: Vec<Vec<&str>> = card.compartments.iter().map(|c| c.iter().map(|r| r.text.as_str()).collect()).collect();
+    assert_eq!(texts, [vec!["^age = 30"], vec!["«Checked»", "by = \"Ann\""]]);
+}
+
+/// Setting a slot grows each of its object's cards that is too short for its rows, in the command's
+/// own step, and clearing one never makes it shorter. A width and a height a person chose stay while
+/// the rows fit.
+#[test]
+fn a_card_grows_with_its_slots_and_never_shrinks() {
+    let mut f = family();
+    let (small, tall) = (f.placed("Small"), f.placed("Tall"));
+    let width = f.size(&small).0;
+    let st = f.s.doc();
+    let on_tall =
+        archforge_diagram::views_of(st, obj(st, &f.don)).2.into_iter().find(|n| archforge_diagram::diagram_of(st, *n) == Some(obj(st, &tall)));
+    let node = st.uuid(on_tall.unwrap()).unwrap().to_string();
+    run(&mut f.s, "diagram.resize", json!({ "node": node, "width": 320, "height": 300 }));
+    for feature in ["name", "age", "salary"] {
+        f.set(feature, json!(["7"]));
+    }
+    let needed = f64::from(f.card(&small).height());
+    assert_eq!(f.size(&small), (width, needed), "as tall as three rows need, as wide as it was");
+    assert_eq!(f.size(&tall), (320.0, 300.0), "a card its rows fit in stays as it was made");
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "age" }));
+    assert!(f64::from(f.card(&small).height()) < needed);
+    assert_eq!(f.size(&small), (width, needed), "it keeps its height");
+    let again = f.placed("Again");
+    assert_eq!(f.size(&again).1, f64::from(f.card(&again).height()), "a new card is made as tall as its rows need");
+}
+
+/// Each diagram chooses for each slot whether its row has the type, so a typed row stands beside an
+/// untyped one and another diagram shows neither. The choice is kept in one marked tag of the Model
+/// per diagram, under an id fixed by the diagram, and is no change of the slot. Turned off, the tag
+/// stays. Asked for what it is already, nothing changes.
+#[test]
+fn a_diagram_shows_the_type_of_the_slots_it_is_asked_for() {
+    let mut f = family();
+    let (d, other) = (f.placed("D"), f.placed("Other"));
+    f.set("name", json!(["Don"]));
+    f.set("age", json!(["30"]));
+    f.set("note", json!(["x"]));
+    assert!(type_tags(f.s.doc()).is_empty(), "nothing is kept until asked");
+    let slot_before = picture(f.s.doc()).len();
+    f.show_type(&d, "age", true);
+    assert_eq!(f.rows(&d), ["^name = \"Don\"", "^age : Integer = 30", "^note = x"]);
+    assert_eq!(f.rows(&other), ["^name = \"Don\"", "^age = 30", "^note = x"]);
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &["age"])]);
+    assert_eq!(picture(f.s.doc()).len(), slot_before + 1, "the tag alone is made");
+    let undo = f.s.undo_label().map(str::to_string);
+    let before = picture(f.s.doc());
+    run(&mut f.s, "uml.slot.show-type", json!({ "diagram": d, "object": f.don, "feature": "age", "show": true }));
+    assert_eq!((picture(f.s.doc()), f.s.undo_label().map(str::to_string)), (before, undo), "shown already");
+    f.show_type(&d, "note", true);
+    assert_eq!(f.rows(&d)[2], "^note = x", "an attribute without a type has none to show");
+    f.show_type(&other, "name", true);
+    f.show_type(&d, "age", false);
+    f.show_type(&d, "note", false);
+    assert_eq!(f.rows(&d), ["^name = \"Don\"", "^age = 30", "^note = x"]);
+    assert_eq!(f.rows(&other)[0], "^name : String = \"Don\"");
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &[]), tag_of(&other, &["name"])], "a tag stays once made");
+    let shown = |f: &mut Family, d: &str| {
+        let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
+        let rows = out["features"].as_array().unwrap().clone();
+        rows.into_iter().filter(|r| r["type_shown"] == true).map(|r| r["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!((shown(&mut f, &d), shown(&mut f, &other)), (vec![], vec!["name".to_string()]));
+    assert!(f.row("name").get("type_shown").is_none(), "without a diagram the list does not say");
+}
+
+/// A diagram that does not show the object, one of another kind, a feature the object has no slot
+/// for and no diagram at all are refused, each typed; the list refuses the first in the same way.
+#[test]
+fn a_type_is_shown_only_where_the_object_has_a_row_for_it() {
+    let mut f = family();
+    f.set("age", json!(["30"]));
+    let (d, empty, person) = (f.placed("D"), f.diagram("Empty"), f.person.clone());
+    let e = f.type_refused(&empty, "age", true);
+    let absent = Some(Reason::NotOnDiagram { name: "don".into(), diagram: "Empty".into() });
+    assert_eq!((e.key.as_deref(), &e.reason), (Some("diagram"), &absent));
+    assert_eq!(e.message, "the diagram Empty does not show the object don; place it there with diagram.place first");
+    let e = refusal(&mut f.s, "uml.slot.list", json!({ "object": f.don, "diagram": empty }));
+    assert_eq!((e.key.as_deref(), &e.reason), (Some("diagram"), &absent));
+    let e = f.type_refused(&person, "age", true);
+    assert_eq!(e.reason, Some(Reason::NotA { kind: "UML structure diagram", name: "Person".into() }));
+    let e = f.type_refused("", "age", true);
+    assert_eq!(e.reason, Some(Reason::IdEmpty { kind: "UML structure diagram" }));
+    for show in [true, false] {
+        let e = f.type_refused(&d, "name", show);
+        assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), slot_refused("name", SlotRule::HasNoneToShow)));
+    }
+}
+
+/// A slot cleared leaves the tag, as does one whose object or whose attribute is removed, and the tag of
+/// a diagram removed is emptied, alone or with its package, so none lists what is gone. Undo brings
+/// each back.
+#[test]
+fn what_is_removed_leaves_no_type_listed() {
+    let mut f = family();
+    f.diagram("First");
+    let d = f.placed("D");
+    let age = f.id("age");
+    let shown = |f: &mut Family| {
+        f.set("age", json!(["30"]));
+        f.set("name", json!(["Don"]));
+        f.show_type(&d, "age", true);
+        f.show_type(&d, "name", true);
+        assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &["age", "name"])]);
+    };
+    shown(&mut f);
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "age" }));
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &["name"])]);
+    f.set("age", json!(["31"]));
+    assert_eq!(f.rows(&d), ["^name : String = \"Don\"", "^age = 31"], "set anew, it starts without its type");
+    f.show_type(&d, "age", true);
+    f.s.execute("uml.slot.clear", &json!({ "object": f.don, "feature": "age" })).unwrap();
+    one_step(&mut f.s, "element.remove", json!({ "ids": [age] }));
+    one_step(&mut f.s, "diagram.remove", json!({ "diagram": d }));
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &[])], "the tag stays, listing nothing");
+    f.s.undo().unwrap();
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &["name"])]);
+    one_step(&mut f.s, "element.remove", json!({ "ids": [f.don] }));
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &[])]);
+    f.s.undo().unwrap();
+    assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
+    // Taken off the diagram and placed there again, the object shows the types it did.
+    let st = f.s.doc();
+    let node = st.uuid(archforge_diagram::views_of(st, obj(st, &f.don)).2[0]).unwrap().to_string();
+    run(&mut f.s, "diagram.unplace", json!({ "nodes": [node] }));
+    run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": f.don }));
+    assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
+}
+
+/// The types each diagram shows come back from the rows, and a project whose tag names a diagram
+/// that is gone opens.
+#[test]
+fn the_types_shown_come_back_from_their_rows() {
+    let mut f = family();
+    let (other, d) = (f.placed("Other"), f.placed("D"));
+    f.set("age", json!(["30"]));
+    f.set("name", json!(["Don"]));
+    f.show_type(&d, "age", true);
+    let before = (f.rows(&d), f.rows(&other), type_tags(f.s.doc()));
+    let mut f = f.edited(|_| {});
+    assert_eq!((f.rows(&d), f.rows(&other), type_tags(f.s.doc())), before);
+    run(&mut f.s, "diagram.remove", json!({ "diagram": d }));
+    let f = f.edited(|_| {});
+    assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &[])]);
+}
+
+/// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
+/// without a slot, and null for any other card, as it lists no other's, and for a note.
+#[test]
+fn diagram_get_lists_the_rows_of_an_objects_card() {
+    let mut f = family();
+    let d = f.placed("D");
+    run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": f.person }));
+    run(&mut f.s, "diagram.note", json!({ "diagram": d, "text": "why" }));
+    let rows = |f: &mut Family| -> Vec<Json> {
+        let got = f.s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
+        got["nodes"].as_array().unwrap().iter().map(|n| n["rows"].clone()).collect()
+    };
+    assert_eq!(rows(&mut f), [json!([]), Json::Null, Json::Null]);
+    f.set("salary", json!(["100"]));
+    f.set("age", json!(["30"]));
+    f.show_type(&d, "age", true);
+    assert_eq!(rows(&mut f)[0], json!(["salary = 100", "^age : Integer = 30"]));
 }

@@ -702,6 +702,14 @@ pub(crate) fn kind_param(store: &Store, p: &Params, key: &str, kind: &'static st
     Ok(o)
 }
 
+/// The UML structure diagram the id under `key` names.
+pub(crate) fn structure_diagram_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
+    kind_param(store, p, key, "UML structure diagram", |d| {
+        let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string));
+        store.class_of(d).ok() == Some(archforge_diagram::DIAGRAM) && kind.as_deref() == Some(crate::STRUCTURE_DIAGRAM)
+    })
+}
+
 /// The stereotype the id under `key` names.
 fn stereotype_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     kind_param(store, p, key, "stereotype", |s| profiles::is_stereotype(store, s))
@@ -859,11 +867,7 @@ fn applicable_cmd(ctx: &mut C<'_>, p: &Params) -> R {
 /// a compartment of its own under the members. Turned on, every card of the diagram with values set
 /// grows to show them (AR-241); a card without values is left as it is.
 fn show_values_cmd(ctx: &mut C<'_>, p: &Params) -> R {
-    let store: &Store = ctx.doc;
-    let d = kind_param(store, p, "diagram", "UML structure diagram", |d| {
-        let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string));
-        store.class_of(d).ok() == Some(archforge_diagram::DIAGRAM) && kind.as_deref() == Some(crate::STRUCTURE_DIAGRAM)
-    })?;
+    let d = structure_diagram_param(ctx.doc, p, "diagram")?;
     let on = p.bool("show").unwrap_or(false);
     show_values(ctx.doc, d, on)?;
     if on {

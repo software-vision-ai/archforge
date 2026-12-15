@@ -191,6 +191,7 @@ str		This primitive type	Este tipo primitivo
 str		This package	Este paquete
 plural		+ {n} more member	+ {n} miembro más|+ {n} miembros más
 plural		+ {n} more literal	+ {n} literal más|+ {n} literales más
+plural		+ {n} more slot	+ {n} ranura más|+ {n} ranuras más
 plural		{n} constraint changed	{n} restricción cambiada|{n} restricciones cambiadas
 plural		+ {n} more line	+ {n} línea más|+ {n} líneas más
 plural		+ {n} more element	+ {n} elemento más|+ {n} elementos más
@@ -287,6 +288,7 @@ str		No classifier of the object {object} has {feature}.	Ningún clasificador de
 str		Several attributes of the object {object} are named {feature}. Give the id of one.	Varios atributos del objeto {object} se llaman {feature}. Indica el identificador de uno.
 str		The object {object} has several slots for {feature}. Clear them first.	El objeto {object} tiene varias ranuras para {feature}. Bórralas primero.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	El objeto {object} no tiene ninguna ranura para {feature}, así que no hay nada que borrar.
+str		The object {object} has no slot for {feature}, so there is no type to show.	El objeto {object} no tiene ninguna ranura para {feature}, así que no hay ningún tipo que mostrar.
 plural		A link of {association} has an object at its {n} end.	Un enlace de {association} tiene un objeto en su {n} extremo.|Un enlace de {association} tiene un objeto en cada uno de sus {n} extremos.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} no es una instancia de {type}, el tipo del extremo {end}.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} es una clase de asociación. Su enlace sería también un objeto, que Archforge aún no crea.
