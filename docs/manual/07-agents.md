@@ -661,7 +661,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **What a card is titled**: each node `diagram_get` lists has a `title`, the text its card is
   headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
-  asking for the element.
+  asking for the element. The node of an object has `rows` too, what its card lists under the
+  header, such as `^name = "Don"`; it is null for any other node.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.
@@ -1307,6 +1308,13 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
   the object has a value for though its classifiers no longer have it comes last, with `slottable`
   false: clear it. No text names another object as a value yet.
+- **An object's values on a diagram**: an object's card lists its values, `name = "Don"`, with `^`
+  before an inherited attribute, and `uml_slot_set` makes a card that is too short high enough.
+  `uml_slot_show_type` with `diagram`, `object`, `feature` and `show` has one diagram show the type
+  of one value, `age : Integer = 42`, or hides it again. It is refused when the diagram does not
+  show the object or the object has no value for the attribute. The choice is that diagram's alone;
+  clearing the value ends it. Given a `diagram` that shows the object, `uml_slot_list` says for each
+  attribute whether that diagram shows its type, as `type_shown`.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
