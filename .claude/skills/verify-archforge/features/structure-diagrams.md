@@ -33,7 +33,7 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   object by its header, `Object · <package>` beside it, a class's name listing the class before
   its objects; Enter selects it and shows its row in Models (AR-936). It finds a link by its ends,
   `Link · <package>` beside it, after the objects, and Enter selects the link the same way
-  (AR-934). Object cards on a diagram come with AR-156's next stories.
+  (AR-934). Object cards on a diagram are [object-diagrams.md](object-diagrams.md).
 
 ## How to get to it (user POV)
 
@@ -148,7 +148,8 @@ folder so the steps are part of the proof.
     Order, Customer`, each with `Object · Shop`. Type `don` in its place and click
     `workspace.header.search.result.0` (Enter, with full-screen control): `$V shot search-object`
     shows `don : Order` selected in Models, `Shop`'s row open again, and its Properties. It opens
-    no diagram: no diagram shows an object yet.
+    no diagram: none shows don here (with his card on the open diagram, OD-5 of
+    [object-diagrams.md](object-diagrams.md)).
   - Rename in place: click `don`'s row (`workspace.explorer.row.<id>`), then press F2; the field
     opens with `don`, not the header. Type `donald` and Enter: the row reads `donald : Order` and
     `document.inspect` gives `"undo": "Rename object"`. An anonymous object's F2 opens empty.
