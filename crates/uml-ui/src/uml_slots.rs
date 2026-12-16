@@ -68,12 +68,13 @@ pub struct SlotEdit {
     pub refused: Option<String>,
 }
 
-/// What an object has for an attribute as an edit compares it: its values, and the attribute's type, as
-/// the same text is another value of another type.
+/// What an object has for an attribute as an edit compares it: its values, the metaclass each is kept as,
+/// and the attribute's type, as the same text is another value of another type.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Had {
     pub of_type: Option<Uuid>,
     pub values: Vec<Held>,
+    pub kept_as: Vec<Option<archforge_mof::ClassId>>,
 }
 
 /// Drops what is typed for an object or an attribute the store no longer has.
@@ -722,7 +723,8 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
     let of_type = store.get(line.feature, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).and_then(|t| store.uuid(t).ok());
-    Had { of_type, values: line.values.into_iter().map(|v| archforge_uml::values::held(store, v)).collect() }
+    let values = line.values.iter().map(|v| archforge_uml::values::held(store, *v)).collect();
+    Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
 /// `held` as `uml.slot.set` takes values; none for no slot, for null alone and for a read-only value,
@@ -885,12 +887,14 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 run_cx(cx, "uml.slot.show-type", params).map(|_| ())
             }
             Act::Clear | Act::Null | Act::Pick(..) => {
-                // It says the whole attribute, whatever is still typed for it.
-                open.retain(|e| e.feature != feature);
-                let mut stay = Ok(());
+                // Once done, it takes the place of what is typed for the value picked, or for the whole
+                // attribute; refused, it takes nothing.
+                let before = held(cx, object, feature);
+                let (mut stay, mut picked) = (Ok(()), None);
                 let values: Vec<Option<String>> = match act {
                     Act::Pick(place, choice) => {
-                        let mut values = given(&held(cx, object, feature).values);
+                        picked = Some(place);
+                        let mut values = given(&before.values);
                         if !values.is_empty() {
                             stay = others_stay(cx, object, feature, place);
                         }
@@ -899,10 +903,18 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                         values
                     }
                     Act::Null => vec![None],
-                    _ if emptied(cx) => continue,
+                    _ if emptied(cx) => {
+                        open.retain(|e| e.feature != feature);
+                        continue;
+                    }
                     _ => Vec::new(),
                 };
-                stay.and_then(|()| write(cx, object, feature, &values))
+                let out = stay.and_then(|()| write(cx, object, feature, &values));
+                if out.is_ok() {
+                    open.retain(|e| e.feature != feature || picked.is_some_and(|place| e.place != place));
+                    written_over(cx, open.iter_mut(), object, feature, &before);
+                }
+                out
             }
         };
         cx.panels.notice = out.err();

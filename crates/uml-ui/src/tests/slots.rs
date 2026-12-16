@@ -1021,6 +1021,52 @@ fn an_edit_that_would_change_another_value_is_refused() {
     });
 }
 
+/// What is typed over a value that an agent makes one of the attribute's type meanwhile, though it reads
+/// the same, is kept back as over any other change.
+#[test]
+fn a_value_made_one_of_the_type_meanwhile_is_kept() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    filed(&mut tc, 0xb0, |st| {
+        let (o, age) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["age"]).unwrap());
+        let text = make(st, &Given::String("7".into()), None).unwrap();
+        slot(st, o, age, text);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let field = at(&made, "age", "value.0");
+    retype(&mut h, &field, "8");
+    let params = json!({ "object": rex.to_string(), "feature": "age", "values": ["7"] });
+    h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &params).unwrap();
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "age"), json!(["7"]));
+    assert_eq!(uml(h.state()).slots.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["8"], "still there to enter");
+}
+
+/// Picking one value of several, refused or not, leaves what is typed for another in its field.
+#[test]
+fn a_pick_leaves_what_is_typed_for_another_value() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let agent = |h: &mut Panel, cmd: &str, params: Json| {
+        h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
+        h.run();
+    };
+    retype(&mut h, &field(0), "tall");
+    agent(&mut h, "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "type": made["Status"].to_string() }));
+    agent(&mut h, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": ["Active", "Retired"] }));
+    for (unique, after) in [(true, json!(["Active", "Retired"])), (false, json!(["Active", "Active"]))] {
+        agent(&mut h, "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "unique": unique }));
+        press(&mut h, &field(1));
+        press(&mut h, &format!("{}.0", field(1)));
+        assert_eq!((values(&mut h, rex, "tags"), h.state().panels.notice.is_some()), (after, unique));
+        assert_eq!(uml(h.state()).slots.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["tall"], "unique: {unique}");
+    }
+}
+
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
 /// clears its values, the keyboard where it was, and each is written when it is entered.
 #[test]
