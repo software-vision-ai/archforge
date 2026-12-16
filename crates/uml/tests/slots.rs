@@ -1437,6 +1437,9 @@ fn a_tag_under_another_id_is_hidden_and_shown_again() {
     for (on, row) in [(false, "^age = 30"), (true, "^age : Integer = 30"), (false, "^age = 30")] {
         f.show_type(&d, "age", on);
         assert_eq!(f.rows(&d), [row]);
+        let st = f.s.doc();
+        let tags = st.alive().filter(|t| slot_types::is_tag(st, *t)).count();
+        assert_eq!(tags, 1, "the one the file has, as a project with two tags of one name does not open");
     }
 }
 
