@@ -496,12 +496,12 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
     names
 }
 
-/// The most characters of a name a card writes where it says a feature with its owners, so the
-/// attribute and its value stay in the row.
+/// The most characters a card writes of a feature's name, and of its owners' together, where it says
+/// them both, so the attribute and its value stay in the row.
 const NAME_APART: usize = 40;
 
 /// The slots among `held` whose features share their name with another's of them, each with its
-/// feature told apart ([`told_apart`]), `Person::age`, each name cut to [`NAME_APART`]. A card asks this every
+/// feature told apart ([`told_apart`]), `Person::age`, cut to [`NAME_APART`]. A card asks this every
 /// frame, so no name is copied but those.
 pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
@@ -520,13 +520,18 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> 
 
 /// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
 /// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. Whole names
-/// are compared, shared and not copied; only then is each written, one longer than `each` characters by
-/// its start and its end. Those that read alike all the same have their ids after ([`with_ids`]).
+/// are compared, shared and not copied; only then is each written, its own name and its owners' together
+/// each by its start and its end when longer than `each` characters. Those that read alike all the same have their ids after ([`with_ids`]).
 fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
     let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
     let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
     let shared = |o: Obj| crate::figures::shared_name(store, o).unwrap_or_default();
-    let written = |path: &[Arc<str>]| path.iter().rev().map(|name| shortened(name, each)).collect::<Vec<_>>().join("::");
+    let written = |path: &[Arc<str>]| {
+        let Some((own, owners)) = path.split_first() else { return String::new() };
+        let owners = owners.iter().rev().map(|name| &**name).collect::<Vec<_>>().join("::");
+        let between = if owners.is_empty() { "" } else { "::" };
+        format!("{}{between}{}", shortened(&owners, each), shortened(own, each))
+    };
     let mut out = BTreeMap::new();
     // Those not told apart yet: each with the names that say it, its own first, and the owner to say next.
     let mut alike: Vec<(Obj, Vec<Arc<str>>, Option<Obj>)> = features.into_iter().map(|f| (f, vec![shared(f)], owner(f))).collect();
@@ -570,7 +575,8 @@ fn shortened(name: &str, most: usize) -> String {
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
-/// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`.
+/// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`. A line break in it is written
+/// `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
     slot_words(store, s, None, false, false, usize::MAX)
 }
@@ -581,12 +587,15 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
 /// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
 /// the same.
 pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> String {
+    // A break of two characters is written as one, so twice as many are read: cut there, the row is still
+    // longer than `chars` and reads as cut.
+    let read = chars.saturating_mul(2);
     let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
     let mut text = if inherited { String::from("^") } else { String::new() };
     let own = feature.filter(|_| named.is_none()).and_then(|f| crate::figures::shared_name(store, f));
     if let Some(name) = named.or(own.as_deref()) {
-        text.extend(name.chars().take(chars));
+        text.extend(name.chars().take(read));
     }
     if let Some(ty) = ty {
         text.push_str(&format!(" : {ty}"));
@@ -594,14 +603,15 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     text.push_str(" =");
     let mut written = text.chars().count();
     for (at, v) in values_of(store, s).enumerate() {
-        if written >= chars {
+        if written >= read {
             break;
         }
-        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, chars.saturating_sub(written)));
+        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, read.saturating_sub(written)));
         written = written.saturating_add(value.chars().count());
         text.push_str(&value);
     }
-    text
+    // A row is one line, so a line break in it is written as a sign that no text typed as `\n` reads as.
+    if text.contains(['\n', '\r']) { text.replace("\r\n", "↵").replace(['\n', '\r'], "↵") } else { text }
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].
