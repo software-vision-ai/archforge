@@ -412,7 +412,12 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
 fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
     let retyped = slots_retyped(old, new, None);
     let slots = retyped.values().flat_map(|(shown, hidden)| shown.iter().chain(hidden)).copied().collect();
-    let names = archforge_uml::objects::slot_names(new, &slots);
+    let on = |d: &Uuid| {
+        let nodes = new.by_uuid(*d).and_then(|d| new.list(d, diagram::NODE).ok()).unwrap_or_default();
+        let nodes = nodes.into_iter().filter_map(|n| n.as_ref()).flat_map(|n| node_tree(new, n));
+        nodes.filter_map(|n| new.get(n, node::ELEMENT).ok()?.as_ref()).filter(|o| archforge_uml::objects::is_object(new, *o))
+    };
+    let names = archforge_uml::objects::slot_names(new, &slots, &retyped.keys().flat_map(on).collect());
     let named = |slots: Vec<Obj>| {
         let mut said: Vec<String> = slots.iter().filter_map(|s| names.get(s).cloned()).collect();
         said.sort();

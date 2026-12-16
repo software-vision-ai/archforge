@@ -483,6 +483,10 @@ fn a_comparison_tells_the_values_of_two_nameless_objects_apart() {
     let types = found.iter().find_map(|f| f.value_types.clone()).unwrap();
     let (shown, hidden) = (&types.shown[0], &types.hidden[0]);
     assert!(shown.starts_with(": Person.age ") && hidden.starts_with(": Person.age ") && shown != hidden, "{types:?}");
+    // One of them alone changed reads by its id too, as the other is beside it.
+    let found = classified(&NOTATIONS, &after, &show(&objects[0], true), |_| {}).unwrap();
+    let types = found.iter().find_map(|f| f.value_types.clone()).unwrap();
+    assert_eq!(types.shown, [hidden.as_str()]);
 }
 
 /// A project whose Model has two tags of one name does not open, so a shown type whose tag's name another
