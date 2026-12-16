@@ -380,8 +380,9 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     assert_eq!(ask(&mut s, ENTRY, &id(0x20), json!({})), Err((Some("package".into()), Some(no_diagram), none_yet)));
     assert!(ask(&mut s, ENTRY, &id(0x30), json!({})).is_err(), "a profile opens no default");
     assert_eq!(s.registry().is_query(ENTRY), Some(true), "offered as a read-only tool");
-    let Err((key, None, said)) = get(&mut s, &id(0x11), json!({})) else { panic!("a diagram answered") };
+    let Err((key, reason, said)) = get(&mut s, &id(0x11), json!({})) else { panic!("a diagram answered") };
     assert_eq!((key.as_deref(), said), (Some("package"), format!("{} is not a package", id(0x11))));
+    assert_eq!(reason, Some(Reason::NotA { kind: "package", name: id(0x11) }), "a diagram of no name, by its id");
 }
 
 /// Given the revision its caller read, the command answers only on it: another revision, another
