@@ -1110,14 +1110,16 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
 /// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); an object
-/// named in the same removal goes with them, its slots before the property, and one another
-/// object's value names stays while that one does ([`crate::objects::named_refusal`]); a stereotype
-/// application's instance is not removed on its own (AR-962). A link goes with its slots and their
-/// values, and an object that goes takes the links at it along, before it, while an association,
-/// or an end, a link that stays has stays, refused naming the links (AR-964). An element
-/// named with one that takes it along, as a class with the package with no parent holding it, goes
-/// with that one and is checked as part of it, never on its own (AR-948). An element UML does not
-/// remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
+/// named in the same removal goes with them, its slots before the property, while a literal an
+/// object's value names stays while that object does ([`crate::objects::named_refusal`]); a
+/// stereotype application's instance is not removed on its own (AR-962). An object that goes takes
+/// every value naming it along, wherever it sits, and a slot that leaves without a value goes too,
+/// as a feature without a value has no slot (AR-955, [`crate::objects::slots_losing_values`]). A link goes
+/// with its slots and their values, and an object that goes takes the links at it along, before it,
+/// while an association, or an end, a link that stays has stays, refused naming the links (AR-964).
+/// An element named with one that takes it along, as a class with the package with no parent holding
+/// it, goes with that one and is checked as part of it, never on its own (AR-948). An element UML
+/// does not remove yet is refused typed, as [`Reason::ElementNotRemovable`] (AR-530). It counts what went and what was handed up
 /// ([`archforge_diagram::Removed`], AR-675): the elements and diagrams handed up that are still in
 /// the model at the end, each once, so not those that went with a package removed in the same call;
 /// the bindings that went; every relationship that went, of whatever kind (`is_relationship_kind`);
@@ -1218,20 +1220,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
-    // Everything the removal takes along, whose bindings go with it (AR-578), as do the objects it
-    // holds (AR-948): each element with what it holds, and the relationships that go with the
-    // classifiers that go, an association class with what it holds, whose diagrams go too; a nested
-    // package goes alone, as it hands what it holds and its diagrams up.
-    let roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
-    let roots: Vec<Obj> = roots.iter().copied().chain(apart(store, &roots, with.clone(), &classes)).collect();
-    let mut doomed: std::collections::BTreeSet<Obj> = roots.iter().flat_map(|o| archforge_diagram::within(store, *o).unwrap_or_default()).collect();
-    // The links at an object that goes go too, with their slots and values, so they stand in the
-    // way of nothing that goes with them (AR-964).
-    let links: Vec<Obj> = crate::links::at_any(store, doomed.iter().copied().filter(|o| crate::objects::is_object(store, *o)))
-        .into_iter()
-        .filter(|l| !doomed.contains(l))
-        .collect();
-    doomed.extend(links.iter().flat_map(|l| archforge_diagram::within(store, *l).unwrap_or_default()));
+    let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
         empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
@@ -1372,7 +1361,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let first: std::collections::BTreeMap<Obj, usize> = all.iter().enumerate().rev().filter(|(_, o)| !hands_up(**o)).map(|(i, o)| (*o, i)).collect();
     let mut taking: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
     let mut earliest_of = std::collections::BTreeMap::new();
-    for (value, named) in crate::modifiers::instance_defaults(store) {
+    doomed.extend(&all);
+    for (value, named) in crate::objects::naming(store, doomed) {
         if let Some(root) = earliest(store, named, &first, &mut earliest_of).and_then(|i| all.get(i)) {
             taking.entry(*root).or_default().push(value);
         }
@@ -1392,7 +1382,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
                 let mut values = 0;
                 for value in taking.get(&o).into_iter().flatten() {
                     if st.is_alive(*value) {
-                        values += st.destroy(*value)?;
+                        values += crate::objects::destroy_value(st, *value)?;
                     }
                 }
                 let views = archforge_diagram::remove_views_of(st, o)?;
@@ -1404,6 +1394,46 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let standing_now = |set: &std::collections::BTreeSet<Obj>| set.iter().filter(|o| store.is_alive(**o)).count();
     let (moved_elements, moved_diagrams) = (standing_now(&moved), standing_now(&moved_diagrams));
     Ok(archforge_diagram::Removed { moved_elements, moved_diagrams, ..standing.removed(store, gone) })
+}
+
+/// What a removal takes whole ([`whole`]).
+struct Whole {
+    /// The elements removed, but a nested package, then the relationships that go with the
+    /// classifiers among them, each on its own ([`apart`]).
+    roots: Vec<Obj>,
+    /// The links at an object that goes, that no root holds.
+    links: Vec<Obj>,
+    /// The roots and the links with everything they hold.
+    all: std::collections::BTreeSet<Obj>,
+}
+
+/// What the removal of `objs` takes whole, worked out on the model as it is: each of `objs` with
+/// what it holds, and the relationships `with` that go with the classifiers `classes` that go, an
+/// association class with what it holds, whose diagrams go too; a nested package goes alone, as it
+/// hands what it holds and its diagrams up. The links at an object that goes go too, with their
+/// slots and values, so they stand in the way of nothing that goes with them (AR-964).
+fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole {
+    let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
+    let within = |o: &Obj| archforge_diagram::within(store, *o).unwrap_or_default();
+    let mut roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
+    roots.extend(apart(store, &roots, with, classes));
+    let mut all: std::collections::BTreeSet<Obj> = roots.iter().flat_map(within).collect();
+    let links: Vec<Obj> = crate::links::at_any(store, all.iter().copied().filter(|o| crate::objects::is_object(store, *o)))
+        .into_iter()
+        .filter(|l| !all.contains(l))
+        .collect();
+    all.extend(links.iter().flat_map(within));
+    Whole { roots, links, all }
+}
+
+/// What removing `root` takes whole ([`whole`]), and the dependencies and imports at the packages
+/// that go ([`at_packages_going`]); never the stereotype applications on it.
+pub(crate) fn taken_with(store: &Store, root: Obj) -> std::collections::BTreeSet<Obj> {
+    let (classes, _) = going_for_constraints(store, &[root]);
+    let classes: Vec<Obj> = classes.into_iter().collect();
+    let mut all = whole(store, &[root], going_with(store, &classes), &classes).all;
+    all.extend(at_packages_going(store, &[root]).into_iter().flat_map(|r| archforge_diagram::within(store, r).unwrap_or_default()));
+    all
 }
 
 /// Whether an element of `class` is a relationship, as a removal counts them (AR-675): any kind

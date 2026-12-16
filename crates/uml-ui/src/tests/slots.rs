@@ -1734,6 +1734,66 @@ fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
 }
 
+/// A click on a value's field gives it the keyboard only while the values are those that were drawn: one
+/// an agent took away moves the next under the pointer, and typing would go over that.
+#[test]
+fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": ["a", "b", "c"] })).unwrap();
+    let mut h = panel(tc);
+    let field = at(&made, "tags", "value.1");
+    let centre = rect_of(&h, &field).center();
+    let button =
+        |pressed| egui::Event::PointerButton { pos: centre, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    for (before_press, to) in [(true, json!(["b", "c"])), (false, json!(["c", "d"]))] {
+        h.event(egui::Event::PointerMoved(centre));
+        h.run();
+        if before_press {
+            agent(&mut h, rex, "tags", to.clone());
+        }
+        h.event(button(true));
+        h.step();
+        if !before_press {
+            agent(&mut h, rex, "tags", to.clone());
+        }
+        h.event(button(false));
+        h.run();
+        // Reached by the press, it is typed over what was drawn then, and refused.
+        assert_eq!(focused(&h, &field), !before_press);
+        text(&mut h, "x");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "tags"), to, "changed before the press: {before_press}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
+    press(&mut h, &field);
+    assert!(focused(&h, &field), "a click on what is drawn reaches it");
+}
+
+/// An object as a value shows by its name and is replaced by the name of another, as the command reads
+/// it; a name no object has stays in its field with the reason.
+#[test]
+fn an_object_as_a_value_is_replaced_by_name() {
+    let (mut tc, made) = zoo();
+    let mut add = |cmd: &str, params: Json| run(&mut tc, cmd, params).unwrap()["id"].as_str().unwrap().to_string();
+    let person = add("uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Person" }));
+    let owner = add("uml.attribute.add", json!({ "class": made["Dog"].to_string(), "name": "owner", "type": person }));
+    let [ann, jim] =
+        ["ann", "jim"].map(|name| add("uml.object.add", json!({ "package": made["Zoo"].to_string(), "name": name, "classifiers": [person] })));
+    let rex = made["rex"];
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let part = |part: &str| format!("{SLOT_ID}.{owner}.{part}");
+    one_step(&mut h, rex, "owner", json!([{ "id": ann, "name": "ann" }]), |h| enter(h, &part("value.0"), "ann"));
+    h.get_by_label("owner: read only, ann");
+    press(&mut h, &part("replace"));
+    h.run();
+    enter(&mut h, &part("value.0"), "nobody");
+    assert_eq!(values(&mut h, rex, "owner"), json!([{ "id": ann, "name": "ann" }]));
+    rect_of(&h, &part("value.0.refusal"));
+    one_step(&mut h, rex, "owner", json!([{ "id": jim, "name": "jim" }]), |h| enter(h, &part("value.0"), "jim"));
+}
+
 /// Another app's window in front takes no field away and writes nothing half typed: the person may be
 /// copying the value there.
 #[test]

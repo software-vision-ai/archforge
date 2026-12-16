@@ -9,12 +9,21 @@
 //! value whose metaclass fits what it takes, so a comparison shows the one value changed and two
 //! branches that change it meet in one row.
 //!
+//! The values of a feature typed by a class, an interface or an association class are objects
+//! ([`object_type`], AR-955): each is an InstanceValue that refers to an instance of the type
+//! (UML 2.5.1 §9.9.10), given by its id or by the name it alone has among those the feature takes
+//! ([`candidates`]), so it says the object's name of the day and is the same value however it was
+//! given. Only a slot reads its values so. A default and a stereotype's value of such a type stay
+//! the text of an expression ([`crate::values::ValueForm`]), and so does a slot's value of a data
+//! type. How a value reads back is decided once ([`read_back`]).
+//!
 //! A file, a merge or a change to its classifiers may leave an object two slots for one feature, or
 //! one for a feature it may no longer have one for. Such a slot is never set, only listed and
 //! cleared. The commands reach an object alone ([`crate::objects::is_object`]): never a link, whose
 //! slots name its objects, nor a stereotype application or a literal. A diagram that shows the
 //! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use archforge_diagram::ProjectView;
@@ -22,11 +31,11 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, SlotRule,
 use archforge_mof::{Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, structure_diagram_param};
+use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, read_typed, structure_diagram_param};
 use crate::commands::{fail, id_of, name_of, refuse, short, text, uuid_of};
-use crate::objects::{classifiers_of, element_named, has_objects, slots, values_of};
-use crate::values::{self, Held, Value as Given};
-use crate::{ASSOCIATION_CLASS, INSTANCE_SPECIFICATION, SLOT, VisibilityKind, instance_specification, slot, typed_element};
+use crate::objects::{classifiers_of, element_named, has_objects, in_models_order, instance_of, is_object, slots, values_of};
+use crate::values::{self, Value as Given};
+use crate::{ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, INTERFACE, SLOT, VisibilityKind, instance_specification, slot, typed_element};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
@@ -146,17 +155,79 @@ fn refused(store: &Store, o: Obj, feature: &str, why: SlotRule, said: impl FnOnc
     refuse("feature", said).because(Reason::SlotRefused { object: object.into(), feature: feature.into(), why })
 }
 
+/// The type of `feature` when its values are objects of it (AR-955): a class, an interface or an
+/// association class of the model, by its metaclass itself. None when they are read as text: for any
+/// other type, or none; for a UML metaclass, which types a stereotype's extension and no object; and
+/// for a template parameter's own classifier, which stands for a type not chosen yet.
+pub fn object_type(store: &Store, feature: Obj) -> Option<Obj> {
+    let ty = one(store, feature, typed_element::TYPE)?;
+    let of_objects = store.class_of(ty).is_ok_and(|c| [CLASS, INTERFACE, ASSOCIATION_CLASS].contains(&c));
+    (of_objects && !crate::profiles::is_metaclass(store, ty) && !crate::templates::is_parameter_element(store, ty)).then_some(ty)
+}
+
+/// The objects a slot of `feature` may name, in the order Models lists them: the instances of its
+/// type (`objects::instance_of`), never a link, a stereotype application or a literal. None for a
+/// feature whose values are no objects.
+pub fn candidates(store: &Store, feature: Obj) -> Vec<Obj> {
+    let Some(ty) = object_type(store, feature) else { return Vec::new() };
+    in_models_order(store, &store.alive().filter(|o| is_object(store, *o) && instance_of(store, &classifiers_of(store, *o), ty)).collect())
+}
+
+/// The live element with the id `text` holds.
+fn with_id(store: &Store, text: &str) -> Option<Obj> {
+    Uuid::parse(text).and_then(|u| store.by_uuid(u)).filter(|o| store.is_alive(*o))
+}
+
+/// Those of `all` with the name `wanted`: exactly, else whatever the case.
+fn named(store: &Store, all: &[Obj], wanted: &str) -> Vec<Obj> {
+    let among = |is: &dyn Fn(&str) -> bool| all.iter().copied().filter(|o| is(&name_of(store, *o))).collect::<Vec<_>>();
+    let exactly = among(&|n| n == wanted);
+    if exactly.is_empty() { among(&|n| n.to_lowercase() == wanted.to_lowercase()) } else { exactly }
+}
+
+/// The instance of `ty` that `text` names: the one with that id; else the one of `among`
+/// ([`candidates`]) with that name ([`named`]). The problem when there is none: an element that is
+/// no object, an object of another classifier, a name several of `among` have, and a text that is
+/// the name or the id of nothing here.
+fn read_object(store: &Store, ty: Obj, among: &LazyCell<Vec<Obj>, impl FnOnce() -> Vec<Obj>>, text: &str) -> Result<Given, ValueProblem> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ValueProblem::Empty);
+    }
+    if let Some(o) = with_id(store, text) {
+        return match is_object(store, o) {
+            false => Err(ValueProblem::NotAnObject(o)),
+            true if instance_of(store, &classifiers_of(store, o), ty) => Ok(Given::Instance(o)),
+            true => Err(ValueProblem::NoInstance(o, ty)),
+        };
+    }
+    let found = named(store, among, text);
+    match found.as_slice() {
+        [o] => Ok(Given::Instance(*o)),
+        [first, ..] => Err(ValueProblem::SeveralObjects(name_of(store, *first), found.len())),
+        [] => {
+            let all: Vec<Obj> = store.alive().filter(|o| is_object(store, *o)).collect();
+            let other = named(store, &all, text).first().copied();
+            Err(other.map_or_else(|| ValueProblem::NoObject(short(text)), |o| ValueProblem::NoInstance(o, ty)))
+        }
+    }
+}
+
 /// The values of `feature` an object is given, each as typed or none for null, read as a
 /// stereotype's are ([`crate::applications::read_values`]) but for the lower bound, which an object
-/// may not reach. Null stands alone; no value at all, or one of nothing but spaces, is a problem, as
-/// a feature without a value has no slot.
+/// may not reach, and for a feature whose values are objects, each the object its text names
+/// ([`object_type`]). Null stands alone; no value at all, or one of nothing but spaces, is a
+/// problem, as a feature without a value has no slot.
 pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Result<Vec<Given>, ValueProblem> {
     match given {
         [] => Err(ValueProblem::Missing),
         [None] => Ok(vec![Given::Null]),
         _ => {
             let texts: Vec<String> = given.iter().cloned().collect::<Option<_>>().ok_or(ValueProblem::NullAmongValues)?;
-            read_some(store, feature, &texts).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })
+            let ty = object_type(store, feature);
+            let among = LazyCell::new(|| candidates(store, feature));
+            let read = |text: &str| ty.map_or_else(|| read_typed(store, feature, text), |ty| read_object(store, ty, &among, text));
+            read_some(store, feature, &texts, read).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })
         }
     }
 }
@@ -166,6 +237,44 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Res
 pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
     let again = read_values(store, feature, &[Some(values::text(store, v))]);
     again.is_ok_and(|again| again.first() != values::stored(store, v).as_ref())
+}
+
+/// A value of an object's feature as it reads back ([`read_back`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadBack {
+    /// The object it names, of a feature whose values are objects; its id gives it back.
+    Object(Obj),
+    /// Null, said explicitly.
+    Null,
+    /// The text that gives it back.
+    Text(String),
+    /// What nothing typed for the feature gives back, only read.
+    ReadOnly(values::ReadOnly),
+}
+
+/// How the value specification `v` of `feature` reads back: null as null; for a feature whose values
+/// are objects ([`object_type`]), the object it names, and anything else, such as the text an older
+/// build kept, read only; for any other feature its text, or read only when no text gives it back
+/// ([`values::read_only`]), an object it names among that.
+pub fn read_back(store: &Store, feature: Obj, v: Obj) -> ReadBack {
+    read_back_as(store, feature, v, usize::MAX)
+}
+
+/// [`read_back`] for an editor, which draws it every frame: no more than the first `chars` characters of
+/// a value that is only read are read, and a text longer than [`values::MAX_TEXT`] is one too, as no field
+/// may enter it.
+pub fn read_back_within(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
+    // Told by what the store shares, before anything copies it.
+    if values::is_too_long(store, v) { ReadBack::ReadOnly(values::told(store, v, chars)) } else { read_back_as(store, feature, v, chars) }
+}
+
+fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
+    match (object_type(store, feature), values::stored(store, v)) {
+        (_, Some(Given::Null)) => ReadBack::Null,
+        (Some(_), Some(Given::Instance(o))) if is_object(store, o) => ReadBack::Object(o),
+        (Some(_), _) => ReadBack::ReadOnly(values::told(store, v, chars)),
+        (None, _) => values::read_only_within(store, v, chars).map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly),
+    }
 }
 
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
@@ -227,15 +336,11 @@ fn feature_named(store: &Store, o: Obj, may: &[Obj], wanted: &str) -> Result<Opt
         let said = "no feature is given; give its name or id, as uml.slot.list gives them";
         return Err(refuse("feature", said).because(Reason::IdEmpty { kind: "property" }));
     }
-    if let Some(f) = Uuid::parse(wanted).and_then(|u| store.by_uuid(u)).filter(|f| store.is_alive(*f)) {
+    if let Some(f) = with_id(store, wanted) {
         return Ok(Some(f));
     }
     let left = once(slots(store, o).into_iter().filter_map(|s| feature_of(store, s)));
-    let exactly = |n: &str| n == wanted;
-    let alike = |n: &str| n.to_lowercase() == wanted.to_lowercase();
-    let among = |all: &[Obj], is: &dyn Fn(&str) -> bool| all.iter().copied().filter(|f| is(&name_of(store, *f))).collect::<Vec<_>>();
-    let tries = [among(may, &exactly), among(may, &alike), among(&left, &exactly), among(&left, &alike)];
-    match tries.into_iter().find(|found| !found.is_empty()).as_deref() {
+    match [may, &left].into_iter().map(|all| named(store, all, wanted)).find(|found| !found.is_empty()).as_deref() {
         None => Ok(None),
         Some([f]) => Ok(Some(*f)),
         Some(several) => {
@@ -284,7 +389,7 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
     let s = set_slot(store, o, feature, &values)?;
     crate::figures::grow_cards(store, o).map_err(fail)?;
-    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, values_of(store, s)) }))
+    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
 }
 
 /// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
@@ -378,13 +483,14 @@ pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
         .collect()
 }
 
-/// `values` as `uml.slot.set` takes each: its text as typed, null for null, and `{kind, text}` for
-/// a value no text gives back ([`values::held`]).
-fn values_json(store: &Store, values: impl IntoIterator<Item = Obj>) -> Json {
-    let said = |v: Obj| match values::held(store, v) {
-        Held::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),
-        Held::Null => Json::Null,
-        Held::Text(text) => json!(text),
+/// `values` of `feature`, each as it reads back ([`read_back`]): its text, null for null, an object as
+/// `{id, name}`, its header for its name when it has none, and `{kind, text}` for what is only read.
+fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>) -> Json {
+    let said = |v: Obj| match read_back(store, feature, v) {
+        ReadBack::Object(o) => json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": crate::links::object_said(store, o) }),
+        ReadBack::Null => Json::Null,
+        ReadBack::Text(text) => json!(text),
+        ReadBack::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),
     };
     values.into_iter().map(said).collect()
 }
@@ -403,7 +509,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
             "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
-            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, l.values) },
+            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values) },
         });
         if let Some(d) = on {
             row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));
@@ -432,7 +538,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 slot_lines!(),
                 "; one of its classifiers' own or one they inherit, private ones among them, never one another of them redefines\n",
-                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids; a value uml.slot.list gives as {kind, text} is replaced whole"
+                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, a class's, an interface's or an association class's an object that is an instance of it, or of a class specializing or realizing it, by its id or, while one such object alone has it, its name, whatever the case, an unnamed object by its id alone, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique, one object given by its id and by its name the same value; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids; a value uml.slot.list gives as {kind, text} is replaced whole"
             ),
             has_objects,
             slot_set
@@ -467,7 +573,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
+            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, an object as {id, name}, its header for its name when it has none, : Person, null for an explicit null and {kind, text} for a value nothing typed gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
             has_objects,
             slot_list
         ),

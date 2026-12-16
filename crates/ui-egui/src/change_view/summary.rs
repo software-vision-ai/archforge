@@ -52,6 +52,12 @@ pub(super) fn words(uis: &[&'static dyn NotationUi], universe: &Universe, sides:
     let owner = sides.lists.after.iter().any(|l| l.kind == ListKind::Ownership && l.rows.iter().any(|r| r.change.is_some()));
     let (members, relationships) = (sides.lists.member_changes, sides.lists.relationship_changes);
     if said.is_empty() && !owner && members == 0 && relationships == 0 {
+        // Words made from what an element names differ though nothing renamed it, as a value's do
+        // when it names another object.
+        if was.name != is.name {
+            let body = from_to(&tr("What it shows changed from {from} to {to}."), &name(was), &name(is));
+            return Words { head: trn("{n} value changed", "{n} values changed", 1), body };
+        }
         let head = if listed { tr("Only what these cards don't show changed") } else { tr("The cards show no difference") };
         return Words { head, body: tr("The cards show the same on both sides.") };
     }
@@ -74,10 +80,14 @@ pub(super) fn words(uis: &[&'static dyn NotationUi], universe: &Universe, sides:
     Words { head, body: joined(&said) }
 }
 
+/// What `card` is called, as a sentence says it.
+fn name(card: &ElementCard) -> String {
+    short(&card.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed")))
+}
+
 /// One whole sentence for each thing that differs between the cards, in the order the cards show
 /// them, a kind as the notations of `uis` say it.
 fn differences(uis: &[&'static dyn NotationUi], universe: &Universe, (was, is): (&ElementCard, &ElementCard), fields: &[CardField]) -> Vec<String> {
-    let name = |card: &ElementCard| short(&card.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed")));
     let mut said = Vec::new();
     if is.renamed_from(was) {
         said.push(from_to(&tr("The name changed from {from} to {to}."), &name(was), &name(is)));

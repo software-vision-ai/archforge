@@ -9,7 +9,9 @@ of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
 diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14. Not run in the window: OD-2 below 50 % zoom,
 the rename and Shift+Delete of OD-4, OD-5, the Model menu and Escape of OD-9, and a read-only value's
-*Replace…* of OD-14. Their window tests cover them.
+*Replace…* of OD-14. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
+through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
+background: `element.remove` stood in for it, and a window test covers its words.
 
 ## Sub-features
 
@@ -43,6 +45,9 @@ the rename and Shift+Delete of OD-4, OD-5, the Model menu and Escape of OD-9, an
   back. Without a value the card is its header alone.
 - OD-12: `uml.slot.show-type` has one diagram show the type of one value, `age : Integer = 42`. The
   choice is saved, another diagram keeps its own, and a comparison lists it as the diagram's change.
+- OD-13: a value of an attribute typed by a class, an interface or an association class names another
+  object (AR-955): `owner = jim`, `owner = : Person`. It follows a rename, and deleting jim takes it
+  along, the dialog naming it, in one undo step.
 - OD-14: an object's Properties give it its values (AR-954). *Slots · n* lists every attribute its
   classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
   *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
@@ -135,6 +140,19 @@ Then:
   nothing: a diagram that does not show don, and an attribute don has no value for. After a save, Versions,
   Working changes lists a further `show-type` as *Family: type of don.name shown*, with nothing
   under Model elements. Save, close and reopen: the rows are the same.
+- An object as a value (OD-13): add a class Dog with `owner` typed by Person and `walkers` typed by
+  Person with `"multiplicity": "*"`, place `rex` of Dog, and add `jim` and an object without a name,
+  both of Person. `$V exec uml.slot.set
+  "{\"object\":\"$REX\",\"feature\":\"owner\",\"values\":[\"jim\"]}"` answers `values`
+  `[{"id": <jim>, "name": "jim"}]` and rex's card reads `owner = jim`; by the id of the object without
+  a name it reads `owner = : Person`. Set `owner` to `jim` again and `walkers` to `["jim", "don"]`.
+  `uml.object.rename` jim to `james`: the card and rex's rows in Models say the new name, and
+  Models filtered by `owner = james` shows the row. Refused, changing nothing: `["nobody"]`,
+  `["rex"]`, Person's id, and `["james", <james's id>]` for `walkers`. `uml.object.set` of james to Dog is refused, naming
+  rex.owner. Delete james from Models: the dialog says *2 values go with it: rex.owner,
+  rex.walkers.*, the card keeps `walkers = don` alone, and one undo brings all of it back. After a
+  save, Versions, Working changes names a value changed by its object, and the
+  change opened says *What it shows changed from james to ann.* above the two cards.
 - Editor (OD-14): select don's card and open Properties (`workspace.rail.properties`). The controls are
   `workspace.properties.slot.<attribute id>.` and `value.0`, `null`, `clear`, `add`, `type`; the ids
   are those `uml.slot.list` gives. Click age's field, type `43`, Enter: `diagram.get` gives `age : Integer = 43`,
@@ -144,6 +162,8 @@ Then:
   the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
   with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
   `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
+  An attribute typed by a class takes an object's name, then shows it locked with *Replace…*; a name
+  nothing has stays in the field with the reason.
 - Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.

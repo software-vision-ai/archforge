@@ -16,8 +16,8 @@
 //! that moved to another object is written where it was typed ([`finish`]), never on the object shown next.
 
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_uml::slots::Listed;
-use archforge_uml::values::{Held, ReadOnly, ValueForm};
+use archforge_uml::slots::{Listed, ReadBack};
+use archforge_uml::values::{ReadOnly, ValueForm};
 use egui::accesskit::{Role, Toggled};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -79,7 +79,7 @@ pub struct SlotEdit {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Had {
     pub of_type: Option<Uuid>,
-    pub values: Vec<Held>,
+    pub values: Vec<ReadBack>,
     pub kept_as: Vec<Option<archforge_mof::ClassId>>,
 }
 
@@ -91,7 +91,8 @@ enum State {
     Null,
     /// Values given again as they are typed, each with how a card writes it.
     Given(Vec<(String, String)>),
-    /// Values of which one at least no text gives back: they are replaced whole.
+    /// Values of which one at least no text gives back, or objects, whose names may be shared: they are
+    /// replaced whole, objects by the name or the id of one.
     ReadOnly(Vec<String>),
     /// A slot, or several, that can only be cleared, and why.
     Stuck(Vec<String>, String),
@@ -104,12 +105,12 @@ impl State {
         // Of more than any command takes, as a file may give, the first are read and the rest counted.
         let many = too_many(l);
         let read = if many { READ_ONLY_LINES - 1 } else { l.values.len() };
-        let held: Vec<(Held, String)> =
-            l.values.iter().take(read).map(|v| (archforge_uml::values::held_within(store, *v, most), shown(*v))).collect();
-        let whole = |(held, shown): &(Held, String)| match held {
-            Held::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
-            Held::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
-            Held::Null | Held::Text(_) => shown.clone(),
+        let held: Vec<(ReadBack, String)> =
+            l.values.iter().take(read).map(|v| (archforge_uml::slots::read_back_within(store, l.feature, *v, most), shown(*v))).collect();
+        let whole = |(held, shown): &(ReadBack, String)| match held {
+            ReadBack::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
+            ReadBack::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
+            ReadBack::Null | ReadBack::Text(_) | ReadBack::Object(_) => shown.clone(),
         };
         let cut = |v: String| v.chars().take(most).collect::<String>();
         let rest = many.then(|| fmt(&tr("+ {n} more values"), &[("n", &(l.values.len() - read).to_string())]));
@@ -119,10 +120,10 @@ impl State {
         }
         match (l.slots.len(), held.as_slice()) {
             (0, _) => State::NotShown,
-            (1, [(Held::Null, _)]) => State::Null,
-            (1, _) if many || held.iter().any(|(v, _)| matches!(v, Held::ReadOnly(_))) => State::ReadOnly(said()),
+            (1, [(ReadBack::Null, _)]) => State::Null,
+            (1, _) if many || held.iter().any(|(v, _)| matches!(v, ReadBack::ReadOnly(_) | ReadBack::Object(_))) => State::ReadOnly(said()),
             (1, _) => {
-                let typed = |v| if let Held::Text(text) = v { text } else { String::new() };
+                let typed = |v| if let ReadBack::Text(text) = v { text } else { String::new() };
                 State::Given(held.into_iter().map(|(v, shown)| (typed(v), shown)).collect())
             }
             (n, _) => State::Stuck(said(), fmt(&tr(SEVERAL), &[("n", &n.to_string())])),
@@ -266,6 +267,8 @@ struct Frame {
     /// Whether the control of the menu that is open was drawn.
     menu_drawn: bool,
     keyed: Option<Keyed>,
+    /// Whether a control got the keyboard in this frame.
+    reached: bool,
 }
 
 /// What an object had for an attribute, and the point of the model it was read at: while that is the one
@@ -318,6 +321,7 @@ impl Frame {
     fn note_keyed(&mut self, cx: &Ctx, ui: &egui::Ui, id: egui::Id, feature: Uuid) {
         if ui.memory(|m| m.has_focus(id)) && self.keyed.as_ref().is_none_or(|k| k.id != id) {
             self.keyed = Some(Keyed { id, object: self.object, feature, seen: Seen::of(cx, self.object, feature) });
+            self.reached = true;
         }
     }
 
@@ -377,6 +381,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         under: None,
         menu_drawn: false,
         keyed,
+        reached: false,
     };
     for line in &lines {
         let top = y;
@@ -767,6 +772,16 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         let keyed = frame.keyed.as_ref().filter(|k| ui.memory(|m| m.has_focus(k.id))).map(|k| k.feature);
         frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_))));
     }
+    // A field the pointer reached holds what was not pressed, once its line changed since.
+    if frame.reached
+        && ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released())
+        && let Some(keyed) = &frame.keyed
+    {
+        let over = ui.memory(|m| m.data.get_temp::<Option<std::sync::Arc<Pressed>>>(key)).flatten();
+        if over.is_none_or(|over| now(keyed.feature).is_none_or(|now| now != *over)) {
+            ui.memory_mut(|m| m.surrender_focus(keyed.id));
+        }
+    }
     ui.memory_mut(|m| m.data.insert_temp(drawn, std::sync::Arc::new(Drawn { shown, revision, lines })));
 }
 
@@ -1002,20 +1017,20 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
     let of_type = type_id(store, line.feature);
-    let values = line.values.iter().map(|v| archforge_uml::values::held_within(store, *v, usize::MAX)).collect();
+    let values = line.values.iter().map(|v| archforge_uml::slots::read_back_within(store, line.feature, *v, usize::MAX)).collect();
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
-/// `held` as `uml.slot.set` takes values; none for no slot, for null alone, and for a read-only value or more
-/// values than it takes, which what is typed replaces whole.
-fn given(held: &[Held]) -> Vec<Option<String>> {
-    if held == [Held::Null] || held.len() > archforge_uml::applications::MAX_VALUES {
+/// `held` as `uml.slot.set` takes values; none for no slot, for null alone, and for a read-only value, an
+/// object or more values than it takes, which what is typed replaces whole.
+fn given(held: &[ReadBack]) -> Vec<Option<String>> {
+    if held == [ReadBack::Null] || held.len() > archforge_uml::applications::MAX_VALUES {
         return Vec::new();
     }
-    let text = |v: &Held| match v {
-        Held::Text(text) => Some(Some(text.clone())),
-        Held::Null => Some(None),
-        Held::ReadOnly(_) => None,
+    let text = |v: &ReadBack| match v {
+        ReadBack::Text(text) => Some(Some(text.clone())),
+        ReadBack::Null => Some(None),
+        ReadBack::ReadOnly(_) | ReadBack::Object(_) => None,
     };
     held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }

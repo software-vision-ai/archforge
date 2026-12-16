@@ -13,8 +13,9 @@
 //! itself: an association class's instance, a link object, is not made yet, and one a file makes
 //! stays an object.
 //!
-//! The object at each end is an instance of the end's type, or of a classifier that specializes
-//! it, at any depth; one object may sit at several ends, a link from an object to itself. A
+//! The object at each end is an instance of the end's type (`crate::objects::instance_of`): of
+//! the type itself, of a classifier that specializes it, at any depth, or, for an interface, of a
+//! class that realizes it. One object may sit at several ends, a link from an object to itself. A
 //! qualified end links as any end does: a link holds no qualifier value, as UML gives it no place
 //! (D6). An object never holds a slot for an association's end: the link holds it. Only how many
 //! objects a link has, and of what, is checked here; how many links an object has at an end, which
@@ -128,20 +129,18 @@ fn at(store: &Store, o: Obj) -> impl Iterator<Item = Obj> + '_ {
 }
 
 /// The refusal, under `key`, of giving the object `o` the classifiers `to`: none while every link
-/// with `o` at an end still finds it an instance of that end's type, or of a classifier that
-/// specializes it, so a link never holds an object its end does not take; else the first misfit,
-/// typed as [`Reason::EndMisfit`].
+/// with `o` at an end still finds it an instance of that end's type
+/// ([`crate::objects::instance_of`]), so a link never holds an object its end does not take; else
+/// the first misfit, typed as [`Reason::EndMisfit`].
 pub(crate) fn reclassify_refusal(store: &Store, key: &str, o: Obj, to: &[Obj]) -> Option<CommandError> {
     let links: BTreeSet<Obj> = at(store, o).collect();
     let misfit = links.into_iter().flat_map(|l| link_ends(store, l)).find_map(|(end, object)| {
         let ty = crate::nary::end_type(store, end).filter(|_| object == Some(o))?;
-        (!to.iter().any(|c| crate::relations::specializes(store, *c, ty))).then_some((end, ty))
+        (!crate::objects::instance_of(store, to, ty)).then_some((end, ty))
     })?;
     let (end, ty) = misfit;
     let (object, end, ty) = (object_said(store, o), end_said(store, end), name_of(store, ty));
-    let said = format!(
-        "{object} would be no instance of {ty}, nor of a classifier that specializes it, which the end {end} of its link takes; reconnect or remove the link first"
-    );
+    let said = format!("{object} would be no instance of {ty}, which the end {end} of its link takes; reconnect or remove the link first");
     Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
 }
 
@@ -151,27 +150,16 @@ pub(crate) fn at_any(store: &Store, objects: impl IntoIterator<Item = Obj>) -> B
     objects.into_iter().flat_map(|o| at(store, o)).collect()
 }
 
-/// `found` in the order Models lists their packages ([`crate::commands::all_packages`]), then in
-/// each package's order ([`links`]); those of a package that walk misses, as a file may give a
-/// profile links, last.
-fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> {
-    let holder = |l: &Obj| store.container(*l).ok().flatten().map(|(p, _)| p);
-    let mut holders: BTreeSet<Obj> = found.iter().filter_map(holder).collect();
-    let mut packages: Vec<Obj> = crate::commands::all_packages(store).into_iter().filter(|p| holders.remove(p)).collect();
-    packages.extend(holders);
-    packages.into_iter().flat_map(|p| links(store, p)).filter(|l| found.contains(l)).collect()
-}
-
 /// The links with the object `o` at an end, each once, by package in the order Models lists them,
 /// then in each package's order.
 pub fn links_of(store: &Store, o: Obj) -> Vec<Obj> {
-    in_models_order(store, &at(store, o).collect())
+    crate::objects::in_models_order(store, &at(store, o).collect())
 }
 
 /// Every link of the model, by package in the order Models lists them, then in each package's
 /// order.
 pub fn all_links(store: &Store) -> Vec<Obj> {
-    in_models_order(store, &store.alive().filter(|o| is_link(store, *o)).collect())
+    crate::objects::in_models_order(store, &store.alive().filter(|o| is_link(store, *o)).collect())
 }
 
 /// The link `l` as its row in Models says it (AR-968), for its Properties, the search and the
@@ -234,10 +222,10 @@ fn association_refusal(store: &Store, key: &str, a: Obj) -> Option<CommandError>
     }
 }
 
-/// The refusal, under `key`, of `o` at the end `end`, none for an object an instance of the end's
-/// type or of a classifier that specializes it, at any depth, or for any object at an end with no
-/// type: an element that is no object, a link among them, typed as [`Reason::NotAnObject`]; an
-/// object of another classifier, typed as [`Reason::EndMisfit`].
+/// The refusal, under `key`, of `o` at the end `end`, none for an instance of the end's type
+/// ([`crate::objects::instance_of`]), or for any object at an end with no type: an element that is
+/// no object, a link among them, typed as [`Reason::NotAnObject`]; an object that is no instance,
+/// typed as [`Reason::EndMisfit`].
 fn end_refusal(store: &Store, key: &str, end: Obj, o: Obj) -> Option<CommandError> {
     if !crate::objects::is_object(store, o) {
         let (name, kind) = (crate::applications::name_or_id(store, o), what(store, o));
@@ -245,11 +233,11 @@ fn end_refusal(store: &Store, key: &str, end: Obj, o: Obj) -> Option<CommandErro
         return Some(refuse(key, said).because(Reason::NotAnObject { name: name.into(), kind }));
     }
     let ty = crate::nary::end_type(store, end)?;
-    if crate::objects::classifiers_of(store, o).into_iter().any(|c| crate::relations::specializes(store, c, ty)) {
+    if crate::objects::instance_of(store, &crate::objects::classifiers_of(store, o), ty) {
         return None;
     }
     let (object, end, ty) = (object_said(store, o), end_said(store, end), name_of(store, ty));
-    let said = format!("{object} is no instance of {ty}, nor of a classifier that specializes it, which the end {end} takes");
+    let said = format!("{object} is no instance of {ty}, which the end {end} takes");
     Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
 }
 
@@ -522,7 +510,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "association: string; the id of the association it is a link of, binary or n-ary; never an association class, whose link would be an object too, a link object, not supported yet\n",
-                "ends: array; the objects at its ends, one for each: each an object's id, or an {id, name} object as the reads give them, in the order of the association's ends; or each an {end, object} item, in any order, end its place among the ends from 0, its id or an {id, name} object, as uml.link.list gives a link's ends; each object an instance of its end's type, or of a classifier specializing it; one object at several ends links it to itself; a qualified end takes no qualifier value\n",
+                "ends: array; the objects at its ends, one for each: each an object's id, or an {id, name} object as the reads give them, in the order of the association's ends; or each an {end, object} item, in any order, end its place among the ends from 0, its id or an {id, name} object, as uml.link.list gives a link's ends; each object an instance of its end's type, of a classifier specializing it or, for an interface, of a class realizing it; one object at several ends links it to itself; a qualified end takes no qualifier value\n",
                 "package: string?; the id of the package that holds it; left out, the package of the object at its first end"
             ),
             crate::objects::has_objects,
@@ -536,7 +524,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "link: string; the link's id\n",
                 "end: integer, 0..31; which end, by its place among its association's ends from 0\n",
-                "object: string; the id of the object the end moves onto, an instance of the end's type, or of a classifier specializing it; the object there already changes nothing"
+                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; the object there already changes nothing"
             ),
             has_links,
             link_reconnect

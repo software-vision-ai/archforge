@@ -1048,7 +1048,8 @@ impl NotationUi for UmlUi {
     /// classifiers at any depth, by the names they read by, `Order::Priority` (AR-132), and the
     /// stereotype applications on it and on what it takes along, `«Entity» on Order` (AR-135), an
     /// element without a name by its kind as the notations of `uis` name it. An object's slots go
-    /// with it, counted (AR-969), and so do the links at it (AR-964).
+    /// with it, counted (AR-969), and so do the links at it (AR-964), and the values that name it, or
+    /// an object a package takes along, by their slots, `rex.owner` (AR-955).
     fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
         let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
         let relationships = archforge_uml::commands::relationships_going(store, &[obj]).len();
@@ -1069,6 +1070,15 @@ impl NotationUi for UmlUi {
             if links > 0 {
                 said.push(trn("{n} link goes with it.", "{n} links go with it.", n(links)));
             }
+        }
+        let values = archforge_uml::objects::slots_losing_values(store, obj);
+        if !values.is_empty() {
+            let line = trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", n(values.iter().map(|(_, n)| n).sum()));
+            // Each on its own, so slots that read alike carry no ids, which mean nothing to a person.
+            let mut names: Vec<String> =
+                values.iter().flat_map(|(s, _)| archforge_uml::objects::slot_names(store, &[*s].into(), &Default::default()).into_values()).collect();
+            names.sort();
+            said.push(fmt(&line, &[("names", &names.join(", "))]));
         }
         if !nested.is_empty() {
             let count = n(nested.len());

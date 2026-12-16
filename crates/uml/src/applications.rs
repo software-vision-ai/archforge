@@ -380,12 +380,22 @@ pub enum ValueProblem {
     Malformed(ValueError),
     /// Fewer or more than the multiplicity allows: the count given, and the bounds.
     Count(usize, u64, Option<u64>),
-    /// The same value twice in a unique property: the value as typed.
+    /// The same value twice in a unique property: the value as typed, an object by its name or its
+    /// header, however it was given.
     Twice(String),
     /// No value given for an object's feature, none at all or one of nothing but spaces (AR-952).
     Missing,
     /// Null beside another value of an object's feature (AR-952).
     NullAmongValues,
+    /// The name or the id of no object, for an object's feature whose values are objects (AR-955):
+    /// the text as typed, cut short.
+    NoObject(String),
+    /// The name of several objects the feature takes: the name, and how many have it (AR-955).
+    SeveralObjects(String, usize),
+    /// The id of an element that is no object (AR-955).
+    NotAnObject(Obj),
+    /// An object that is no instance of the feature's type: the object, and the type (AR-955).
+    NoInstance(Obj, Obj),
 }
 
 impl ValueProblem {
@@ -409,6 +419,16 @@ impl ValueProblem {
                 format!("no value of {p} is given; give one, or null alone, or take its slot away with uml.slot.clear")
             }
             ValueProblem::NullAmongValues => format!("null stands alone: {p} is null, or holds values, never both"),
+            ValueProblem::NoObject(v) => {
+                format!("{v:?} is the name or the id of no object, and a value of {p} is one; an object without a name is given by its id")
+            }
+            ValueProblem::SeveralObjects(name, n) => format!("{p} takes {n} objects named {name}; give the id of one"),
+            ValueProblem::NotAnObject(o) => {
+                format!("{} is {}, not an object; a value of {p} is an object", name_or_id(store, *o), crate::commands::a_what(store, *o))
+            }
+            ValueProblem::NoInstance(o, ty) => {
+                format!("{} is no instance of {}, the type of {p}", crate::links::object_said(store, *o), name_of(store, *ty))
+            }
         }
     }
 
@@ -443,6 +463,10 @@ impl ValueProblem {
             ValueProblem::Twice(v) => ValueMisfit::Twice { value: v.clone() },
             ValueProblem::Missing => ValueMisfit::Missing,
             ValueProblem::NullAmongValues => ValueMisfit::NullAmongValues,
+            ValueProblem::NoObject(v) => ValueMisfit::NoObject { value: v.clone() },
+            ValueProblem::SeveralObjects(name, count) => ValueMisfit::SeveralObjects { name: name.clone(), count: *count },
+            ValueProblem::NotAnObject(o) => ValueMisfit::NotAnObject { name: name_or_id(store, *o), kind: crate::commands::what(store, *o) },
+            ValueProblem::NoInstance(o, ty) => ValueMisfit::NoInstance { object: crate::links::object_said(store, *o), ty: name_of(store, *ty) },
         };
         Values { property: name_of(store, property), misfit }
     }
@@ -482,7 +506,7 @@ pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
 /// The values typed in `texts`, read by `property`'s type, as many as its multiplicity allows and
 /// each once while it is unique. An empty list clears the property, so its default shows.
 pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
-    let out = read_some(store, property, texts)?;
+    let out = read_some(store, property, texts, |t| read_typed(store, property, t))?;
     let (lower, upper) = crate::modifiers::bounds(store, property);
     if !out.is_empty() && u64::try_from(out.len()).is_ok_and(|n| n < lower) {
         return Err(ValueProblem::Count(out.len(), lower, upper));
@@ -490,19 +514,33 @@ pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec
     Ok(out)
 }
 
+/// The value typed as `text`, read by `feature`'s type ([`crate::values::parse`]).
+pub(crate) fn read_typed(store: &Store, feature: Obj, text: &str) -> Result<crate::values::Value, ValueProblem> {
+    let form = crate::values::form_of(store, feature);
+    crate::values::parse(store, form, text).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)
+}
+
 /// [`read_values`] of some of `feature`'s values, which may be fewer than its multiplicity asks: an
-/// object's, which describes it as far as it is known (AR-952).
-pub(crate) fn read_some(store: &Store, feature: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
+/// object's, which describes it as far as it is known (AR-952). `read` reads one text, as
+/// [`read_typed`] does or, for a feature whose values are objects, as the object it names (AR-955).
+pub(crate) fn read_some(
+    store: &Store,
+    feature: Obj,
+    texts: &[String],
+    read: impl Fn(&str) -> Result<crate::values::Value, ValueProblem>,
+) -> Result<Vec<crate::values::Value>, ValueProblem> {
     if texts.len() > MAX_VALUES {
         return Err(ValueProblem::TooMany);
     }
-    let form = crate::values::form_of(store, feature);
+    let (_, _, _, unique) = crate::modifiers::flags(store, feature);
     let mut out: Vec<crate::values::Value> = Vec::with_capacity(texts.len());
     for t in texts {
-        let v = crate::values::parse(store, form, t).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)?;
-        let (_, _, _, unique) = crate::modifiers::flags(store, feature);
+        let v = read(t)?;
         if unique && out.contains(&v) {
-            return Err(ValueProblem::Twice(short(t.trim())));
+            return Err(ValueProblem::Twice(match v {
+                crate::values::Value::Instance(o) => crate::links::object_said(store, o),
+                _ => short(t.trim()),
+            }));
         }
         out.push(v);
     }

@@ -12,7 +12,10 @@
 //! instance (UML 2.5.1, 8.6.22). Null is a value of its own, kept as a LiteralNull and written
 //! `null`; no text reads as it, so null typed for a String is the String `null`. A value that no
 //! text typed in its place keeps whole, as a file may hold one, is read only, told with its
-//! metaclass and what it says ([`read_only`], AR-952).
+//! metaclass and what it says ([`read_only`], AR-952). An object a value names is read by what holds
+//! the value: an object's slot, whose feature takes objects ([`crate::slots::object_type`], AR-955),
+//! reads one from its id or its name, while nothing typed for a default or a stereotype's value
+//! names one.
 
 use archforge_engine::{CommandError, DefaultKind, Reason, WholeLimit};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value as MofValue};
@@ -502,7 +505,8 @@ pub struct ReadOnly {
 
 /// The value specification `v` told as a value that no text typed in its place keeps whole, as a
 /// file may hold one: an opaque expression of no body, of several or of one in a language, or one a
-/// behavior gives; an InstanceValue of an object, which no text names; and any kind [`stored`] does
+/// behavior gives; an InstanceValue of an object, which only a slot that takes objects reads
+/// ([`crate::slots::read_back`]); and any kind [`stored`] does
 /// not read, an expression, a time or duration value or an interval among them. None for a value its
 /// own text ([`text`]) gives back, and for null.
 pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
@@ -510,60 +514,31 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
 }
 
 /// [`read_only`] with the first `chars` characters of what it says, and nothing past them read.
-fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
+pub(crate) fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
     let whole = match stored(store, v) {
         None | Some(Value::Instance(_)) => false,
         Some(Value::Opaque(_)) => one_body(store, v),
         Some(_) => true,
     };
-    if whole { None } else { told(store, v, chars) }
+    (!whole).then(|| told(store, v, chars))
 }
 
-/// `v` by its metaclass, with the first `chars` characters of what it says.
-fn told(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
-    let class = store.class_of(v).ok()?;
+/// The value specification `v`, of any kind, told by its metaclass and the first `chars` characters of
+/// what it says, whether or not its text gives it back.
+pub(crate) fn told(store: &Store, v: Obj, chars: usize) -> ReadOnly {
     let mut said = Words::new(chars);
     write_said(store, v, MAX_DEPTH, &mut said);
-    Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
-}
-
-/// A value as it may be given again: null, the text that gives it, or one no text gives back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Held {
-    Null,
-    /// As it is typed ([`text`]).
-    Text(String),
-    ReadOnly(ReadOnly),
+    ReadOnly { kind: store.class_of(v).map(|c| store.universe().class_name(c)).unwrap_or_default(), text: said.text }
 }
 
 /// Whether `v` is a text longer than [`MAX_TEXT`], as a file may give one: no command takes it again.
-fn is_too_long(store: &Store, v: Obj) -> bool {
+pub(crate) fn is_too_long(store: &Store, v: Obj) -> bool {
     let long = |text: &MofValue| text.as_str().is_some_and(|text| text.chars().nth(MAX_TEXT).is_some());
     let at = |prop| store.get(v, prop).is_ok_and(|text| long(&text));
     match store.class_of(v) {
         Ok(LITERAL_STRING) => at(literal_string::VALUE),
         Ok(OPAQUE_EXPRESSION) => store.walk(v, opaque_expression::BODY).any(|body| long(&body)),
         _ => false,
-    }
-}
-
-/// How the value specification `v` may be given again.
-pub fn held(store: &Store, v: Obj) -> Held {
-    held_as(store, v, read_only(store, v))
-}
-
-/// [`held`] for an editor, which draws it every frame: no more than the first `chars` characters of a value
-/// no text gives back are read, and a text longer than [`MAX_TEXT`] is one too, as no field may enter it.
-pub fn held_within(store: &Store, v: Obj, chars: usize) -> Held {
-    // Told by what the store shares, before anything copies it.
-    held_as(store, v, if is_too_long(store, v) { told(store, v, chars) } else { read_only_within(store, v, chars) })
-}
-
-fn held_as(store: &Store, v: Obj, read_only: Option<ReadOnly>) -> Held {
-    match read_only {
-        Some(whole) => Held::ReadOnly(whole),
-        None if stored(store, v) == Some(Value::Null) => Held::Null,
-        None => Held::Text(text(store, v)),
     }
 }
 

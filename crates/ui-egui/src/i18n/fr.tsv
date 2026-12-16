@@ -552,6 +552,7 @@ str		It is only on the Before side, so there is nothing to compare.	Il ne se tro
 plural		{n} value changed	{n} valeur modifiée|{n} valeurs modifiées
 str		The cards show no difference	Les cartes n’affichent aucune différence
 str		The name changed from {from} to {to}.	Le nom a changé de {from} à {to}.
+str		What it shows changed from {from} to {to}.	Ce qu’il affiche a changé de {from} à {to}.
 str		The kind changed from {from} to {to}.	Le genre a changé de {from} à {to}.
 str		{was} {name} became {now}	{was} {name} devient {now}
 str		{was} {name} became {now} {keyword}	{was} {name} devient {now} {keyword}

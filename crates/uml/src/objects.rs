@@ -9,8 +9,10 @@
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
-//! literal or an object one of its values names ([`named_refusal`]), and such a property keeps a
-//! type its values read in and bounds they fit ([`reshape_refusal`]). A link's are guarded alike,
+//! literal one of its values names ([`named_refusal`]), and such a property keeps a type its values
+//! read in and bounds they fit ([`reshape_refusal`]). Another object its values name is no such
+//! thing: removed, it takes those values along, and each slot that leaves without one
+//! ([`slots_losing_values`], AR-955). A link's are guarded alike,
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
@@ -42,18 +44,18 @@ use std::sync::Arc;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, cmd};
-use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, SlotNames, cmd};
+use archforge_mof::{Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::{Misfit, misfit};
 use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, set_name, short, text, uuid_of, what, with_article};
 use crate::profiles::is_kind;
 use crate::reads::Reads;
-use crate::slots::slottable_features;
+use crate::slots::{object_type, slottable_features};
 use crate::{
-    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package,
-    slot, typed_element,
+    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value,
+    package, slot, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -80,18 +82,6 @@ fn guarded(store: &Store, o: Obj) -> bool {
     store.is_alive(o)
         && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(INSTANCE_SPECIFICATION)))
         && !crate::applications::is_application(store, o)
-}
-
-/// Whether the value `v` sits in the slot of a guarded instance ([`guarded`]): an object's value,
-/// never a stereotype's.
-pub(crate) fn in_guarded_slot(store: &Store, v: Obj) -> bool {
-    store
-        .container(v)
-        .ok()
-        .flatten()
-        .filter(|(_, prop)| *prop == slot::VALUE)
-        .and_then(|(s, _)| store.container(s).ok().flatten())
-        .is_some_and(|(holder, _)| guarded(store, holder))
 }
 
 /// What a refusal names `o` as: a literal, a link, or else an object.
@@ -231,16 +221,16 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     Ok(empty)
 }
 
-/// The refusal to take away, in one removal that takes along `taken`, a literal or an object a
-/// value in an object's slot names while the object stays, as `taken` does not hold it, whatever
-/// classifies the object: the value would go with what it names. It names the first instance taken
-/// that an instance other than a literal names, else the first a literal names, stopping at the
-/// first, the property of the first slot found naming it and the instances whose slot of that
-/// property names it, as `the object alice sets status to Active; clear it first`,
-/// `the object carol sets friend to dave; clear it first`, or, when no object does,
+/// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
+/// object's slot names while the object stays, as `taken` does not hold it, whatever classifies the
+/// object: the value would go with what it names. It names the first literal taken that an instance
+/// other than a literal names, else the first a literal names, stopping at the first, the property
+/// of the first slot found naming it and the instances whose slot of that property names it, as
+/// `the object alice sets status to Active; clear it first`, or, when no object does,
 /// `the literal Active sets next to Retired; change it in the file first`, typed as
 /// [`Reason::ObjectsName`]. Never a stereotype's value, which
-/// [`crate::applications::literal_refusal`] keeps.
+/// [`crate::applications::literal_refusal`] keeps, nor an object, which takes the values naming it
+/// along ([`slots_losing_values`], AR-955).
 pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let stays = |o: Obj| guarded(store, o) && !taken.contains(&o);
     let naming = |l: Obj| {
@@ -252,7 +242,7 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         })
     };
     let mut found = None;
-    for l in taken.iter().copied().filter(|l| guarded(store, *l)) {
+    for l in taken.iter().copied().filter(|l| store.class_of(*l).ok() == Some(ENUMERATION_LITERAL)) {
         if let Some((p, _)) = naming(l).find(|(_, o)| instance_kind(store, *o) != Instance::Literal) {
             found = Some((l, p));
             break;
@@ -267,6 +257,51 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         Reason::ObjectsName(Box::new(ObjectsName { named: named.as_str().into(), property: property.as_str().into(), objects, count, kind }))
     };
     refusal(store, "ids", &objects, CLEARED, said, reason)
+}
+
+/// The values that name any of `taken`, each with what it names, an object, a link or a literal:
+/// what a removal of `taken` takes along first, wherever they sit, as an InstanceValue needs its
+/// instance (UML 2.5.1 §9.9.10). They sit in the slots of objects, links, literals and stereotype
+/// applications, and in attributes' defaults.
+pub(crate) fn naming(store: &Store, taken: impl IntoIterator<Item = Obj>) -> Vec<(Obj, Obj)> {
+    let naming = |named: Obj| store.referring(named).filter(|(_, prop)| *prop == instance_value::INSTANCE).map(move |(v, _)| (v, named));
+    taken.into_iter().flat_map(naming).collect()
+}
+
+/// The slot that holds the value `v`, none for a value elsewhere, such as an attribute's default.
+pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
+    store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE).map(|(s, _)| s)
+}
+
+/// Destroys the value `v`, and the slot it leaves without one, as a feature without a value has no
+/// slot (AR-955). It gives how many elements went.
+pub(crate) fn destroy_value(store: &mut Store, v: Obj) -> Result<usize, Invalid> {
+    let slot = slot_holding(store, v);
+    let gone = store.destroy(v)?;
+    match slot.filter(|s| values_of(store, *s).next().is_none()) {
+        Some(s) => Ok(gone + archforge_core::destroy_with_links(store, s)?),
+        None => Ok(gone),
+    }
+}
+
+/// The slots that lose a value as `root` is removed and would stay otherwise, each with how many it
+/// loses (AR-955): those whose values name (`naming`) an object or a link the removal takes, as an
+/// object takes itself, and a package with no parent every object it holds. A slot of something that
+/// goes too, as a link at the object or an application on what goes, is never among them. None for a
+/// nested package, which hands its objects up, nor for a literal, which the values naming it keep
+/// ([`named_refusal`]).
+pub fn slots_losing_values(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
+    let taken = crate::commands::taken_with(store, root);
+    let named = taken.iter().copied().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
+    let mut out = std::collections::BTreeMap::new();
+    for (v, _) in naming(store, named) {
+        let Some(s) = slot_holding(store, v).filter(|s| !taken.contains(s)) else { continue };
+        let on = holder(store, s).and_then(|holder| crate::profiles::element_of(store, holder));
+        if !on.is_some_and(|e| taken.contains(&e)) {
+            *out.entry(s).or_insert(0) += 1;
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The refusal, under `key`, of the structural feature `property` taking the type `ty` while an
@@ -350,19 +385,45 @@ pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 /// The objects `classifier` classifies itself (AR-970), never a specializing classifier's, a
-/// stereotype application or a literal, found from its referrers: by package, in the order Models
-/// lists the packages ([`crate::commands::all_packages`]), then in each package's order
-/// ([`objects`]). Those of a package that walk misses, as a file may give a profile objects, come
-/// last.
+/// stereotype application or a literal, found from its referrers, in the order Models lists them.
 pub fn instances_of(store: &Store, classifier: Obj) -> Vec<Obj> {
-    let found: BTreeSet<Obj> = classified_by(store, classifier).filter(|o| is_object(store, *o)).collect();
+    in_models_order(store, &classified_by(store, classifier).filter(|o| is_object(store, *o)).collect())
+}
+
+/// `found`, objects or links that packages hold, in the order Models lists them: by package
+/// ([`crate::commands::all_packages`]), then in each package's order. Those of a package that walk
+/// misses, as a file may give a profile objects, come last.
+pub(crate) fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> {
     if found.is_empty() {
         return Vec::new();
     }
     let mut holders: BTreeSet<Obj> = found.iter().filter_map(|o| holder(store, *o)).collect();
     let mut packages: Vec<Obj> = crate::commands::all_packages(store).into_iter().filter(|p| holders.remove(p)).collect();
     packages.extend(holders);
-    packages.into_iter().flat_map(|p| objects(store, p)).filter(|o| found.contains(o)).collect()
+    let held = |p: Obj| crate::commands::members(store, p, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION);
+    packages.into_iter().flat_map(held).filter(|o| found.contains(o)).collect()
+}
+
+/// Whether an object of the classifiers `classifiers` is an instance of `ty`: what a link's end and
+/// an object's slot typed by `ty` take. One of them is `ty`, or specializes it at any depth. An
+/// interface has no direct instances (UML 2.5.1 §10.4.3), so an object is an instance of one too
+/// when one of its classifiers realizes it, or an interface specializing it, itself or through a
+/// classifier it specializes. A circle of them, as a file may hold one, is walked once.
+pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
+    let realized = store.class_of(ty).ok() == Some(INTERFACE);
+    let (mut seen, mut open) = (BTreeSet::new(), classifiers.to_vec());
+    while let Some(c) = open.pop() {
+        if c == ty {
+            return true;
+        }
+        if seen.insert(c) {
+            open.extend(crate::relations::generals(store, c));
+            if realized {
+                open.extend(crate::relations::contracts(store, c));
+            }
+        }
+    }
+    false
 }
 
 /// The classifiers `o` is an instance of, in its order.
@@ -397,30 +458,38 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// Each slot of `named` by its object and its feature, `don.age`: the object by its header,
-/// `: Person`, when it has no name of its own, and the feature with its owners where the object has a
-/// slot for another of its name. A slot that still reads as another, or whose object reads as
-/// another of `beside`, the objects it is seen with, as two without a name do, has its id after. An
-/// object's slots are read once, however many of them are named.
+/// Each slot of `named` by what holds it and its feature, `don.age`: an object by its name, or its
+/// header when it has none, `: Person`; a link by its text in Models, a literal by its name, and a
+/// stereotype application by its stereotype and its element, `«Entity» Order.owner`. The feature goes
+/// with its owners where its holder has a slot for another of its name. A slot that still reads as
+/// another, or whose holder reads as another of `beside`, the objects it is seen with, as two without
+/// a name do, has its id after. A holder's slots are read once, however many of them are named.
 pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let object_said = |o: Obj| crate::links::object_said(store, o);
+    let holder_said = |o: Obj| match crate::applications::stereotype_of(store, o) {
+        Some(stereotype) => {
+            let element = crate::profiles::element_of(store, o).map(|e| name_of(store, e)).unwrap_or_default();
+            format!("«{}» {element}", name_of(store, stereotype)).trim_end().to_string()
+        }
+        None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
+        None => crate::links::object_said(store, o),
+    };
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    beside.iter().for_each(|o| *seen.entry(object_said(*o)).or_default() += 1);
-    let mut objects: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
+    beside.iter().for_each(|o| *seen.entry(holder_said(*o)).or_default() += 1);
+    let mut holders: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
     let said = |s: Obj| {
-        let Some(o) = object_of(store, s) else { return (s, String::new()) };
-        let (object, features) = objects.entry(o).or_insert_with(|| {
+        let Some(o) = holder(store, s) else { return (s, String::new()) };
+        let (held_by, features) = holders.entry(o).or_insert_with(|| {
             let features = slots(store, o).into_iter().filter_map(feature_of).collect();
-            (object_said(o), told_apart(store, features, usize::MAX))
+            (holder_said(o), told_apart(store, features, usize::MAX))
         });
         let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
-        (s, format!("{object}.{feature}"))
+        (s, format!("{held_by}.{feature}"))
     };
     let mut names: BTreeMap<Obj, String> = named.iter().copied().map(said).collect();
     for (s, name) in &mut names {
-        let object = object_of(store, *s).filter(|o| beside.contains(o)).map(object_said);
-        if object.and_then(|o| seen.get(&o)).is_some_and(|n| *n > 1) {
+        let held_by = holder(store, *s).filter(|o| beside.contains(o)).map(holder_said);
+        if held_by.and_then(|o| seen.get(&o)).is_some_and(|n| *n > 1) {
             *name = format!("{name} {}", uuid_of(store, *s).unwrap_or_default());
         }
     }
@@ -652,7 +721,7 @@ pub(crate) fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'sta
     if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
 }
 
-/// The package that holds the object `o`.
+/// What holds `o`.
 fn holder(store: &Store, o: Obj) -> Option<Obj> {
     store.container(o).ok().flatten().map(|(p, _)| p)
 }
@@ -770,6 +839,27 @@ fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, 
     Ok(empty)
 }
 
+/// The refusal, under `classifiers`, of giving the object `o` the classifiers `to` for `was`: none
+/// while every object's slot that names it as an instance of its feature's type
+/// ([`crate::slots::object_type`]) still finds it one ([`instance_of`]); else the first that would
+/// not, as `rex.owner names jim as an instance of Person, which it would no longer be; clear or
+/// change that value first`, typed as [`Reason::SlotNames`]. A value that names no instance of the
+/// type already, as a file may give one, is no change of this one's.
+fn named_as_refusal(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Option<CommandError> {
+    let (s, ty) = naming(store, [o]).into_iter().find_map(|(v, _)| {
+        let s = slot_holding(store, v).filter(|s| object_of(store, *s).is_some())?;
+        let ty = object_type(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?)?;
+        (instance_of(store, was, ty) && !instance_of(store, to, ty)).then_some((s, ty))
+    })?;
+    let (slot, object, ty) = (
+        slot_names(store, &BTreeSet::from([s]), &BTreeSet::new()).into_values().collect::<String>(),
+        crate::links::object_said(store, o),
+        name_of(store, ty),
+    );
+    let said = format!("{slot} names {object} as an instance of {ty}, which it would no longer be; clear or change that value first");
+    Some(refuse("classifiers", said).because(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() }))))
+}
+
 /// `uml.object.add`: an object in a package, named or anonymous, an instance of the classifiers
 /// given, in their order; selected.
 fn object_add(ctx: &mut C<'_>, p: &Params) -> R {
@@ -832,13 +922,17 @@ fn object_move(ctx: &mut C<'_>, p: &Params) -> R {
 /// `uml.object.set`: an object changed, each field left out keeping its value: its classifiers
 /// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]).
 /// The classifiers it has already are no change. A link with it at an end keeps finding it an
-/// instance of that end's type ([`crate::links::reclassify_refusal`]).
+/// instance of that end's type ([`crate::links::reclassify_refusal`]), and an object's slot that
+/// names it an instance of its feature's ([`named_as_refusal`], AR-955).
 fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
     if let Some(to) = classifiers_param(ctx.doc, p, "classifiers")? {
         let was = classifiers_of(ctx.doc, o);
         if was != to {
             if let Some(refused) = crate::links::reclassify_refusal(ctx.doc, "classifiers", o, &to) {
+                return Err(refused);
+            }
+            if let Some(refused) = named_as_refusal(ctx.doc, o, &was, &to) {
                 return Err(refused);
             }
             let empty = stranded(ctx.doc, o, &was, &to)?;
@@ -941,7 +1035,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "object: string; the object's id; every field left out keeps its value\n",
                 "classifiers: array?; its classifiers in place of those it has, in order, ",
                 classifiers_line!(),
-                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; left out, kept"
+                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; refused too while a link has it at an end, or an object's slot names it, as an instance of a type it would no longer be; left out, kept"
             ),
             has_objects,
             object_set

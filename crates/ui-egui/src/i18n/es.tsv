@@ -552,6 +552,7 @@ str		It is only on the Before side, so there is nothing to compare.	Solo está e
 plural		{n} value changed	{n} valor cambiado|{n} valores cambiados
 str		The cards show no difference	Las tarjetas no muestran ninguna diferencia
 str		The name changed from {from} to {to}.	El nombre ha cambiado de {from} a {to}.
+str		What it shows changed from {from} to {to}.	Lo que muestra ha cambiado de {from} a {to}.
 str		The kind changed from {from} to {to}.	El tipo ha cambiado de {from} a {to}.
 str		{was} {name} became {now}	{was} {name} pasó a ser {now}
 str		{was} {name} became {now} {keyword}	{was} {name} pasó a ser {now} {keyword}
