@@ -20,13 +20,14 @@ use archforge_shell_api::state::Panel;
 pub struct ErKind;
 
 const TOOLS: &[KindTool] = &[
-    KindTool { key: "entity", icon: &icons::TOOL_ENTITY, hint: "Entity", use_: ToolUse::Place, chevron: None, wide: false },
+    KindTool { key: "entity", icon: &icons::TOOL_ENTITY, hint: "Entity", use_: ToolUse::Place, chevron: None, also: &[], wide: false },
     KindTool {
         key: "relationship",
         icon: &icons::TOOL_RELATIONSHIP,
         hint: "Relationship",
         use_: ToolUse::Connect,
         chevron: Some(("relationship-types", "Relationship types")),
+        also: &[],
         wide: true,
     },
 ];

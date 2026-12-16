@@ -1614,6 +1614,35 @@ fn a_value_cut_short_gives_up_on_endless_empty_parts() {
     assert_eq!(values::show_within(&st, parts, 100), "…");
 }
 
+/// A comma within one of several values is told from the one between two, where no quotes do; an
+/// attribute of one value has it as it was typed.
+#[test]
+fn a_comma_within_a_value_is_told_from_one_between_two() {
+    let mut f = family();
+    let d = f.placed("D");
+    let employee = f.employee.clone();
+    attribute(&mut f.s, &employee, "items", json!({ "type": "", "multiplicity": "0..*", "unique": false }));
+    let mut seen = Vec::new();
+    for (given, row) in [
+        (json!(["a", "b"]), "items = a, b"),
+        (json!(["a, b"]), r"items = a\, b"),
+        (json!([r"a\", "b"]), r"items = a\\, b"),
+        (json!([r"a\, b"]), r"items = a\\\, b"),
+        (json!(["a,b", "f(1)"]), "items = a,b, f(1)"),
+    ] {
+        f.set("items", given);
+        let rows = f.rows(&d);
+        assert!(rows.iter().any(|r| r == row), "{row}: {rows:?}");
+        assert!(!seen.contains(&row), "{row} once");
+        seen.push(row);
+    }
+    attribute(&mut f.s, &employee, "item", json!({ "type": "" }));
+    f.set("item", json!(["a, b"]));
+    f.set("tags", json!(["a, b"]));
+    let rows = f.rows(&d);
+    assert!(["item = a, b", "tags = \"a, b\""].iter().all(|row| rows.iter().any(|r| r.ends_with(row))), "{rows:?}");
+}
+
 /// A row is cut at its end, after its feature and its type, however long its values are and however
 /// many, and it reads no more of them than it shows.
 #[test]

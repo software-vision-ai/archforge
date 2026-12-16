@@ -555,6 +555,8 @@ str		Place primitive type	Primitiven Typ platzieren
 str		Place association class	Assoziationsklasse platzieren
 str		Add package	Paket hinzufügen
 str		Place package	Paket platzieren
+str		Add object	Objekt hinzufügen
+str		Place object	Objekt platzieren
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…
@@ -1153,6 +1155,7 @@ str	access	model.enumeration	U
 str	access	model.data-type	D
 str	access	model.primitive-type	T
 str	access	model.package	P
+str	access	model.object	J
 str	access	model.relate.association	O
 str	access	model.relate.directed	G
 str	access	model.relate.aggregation	A

@@ -9455,6 +9455,7 @@ static SKETCH_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
         hint: "Entity",
         use_: crate::kinds::ToolUse::Place,
         chevron: None,
+        also: &[],
         wide: false,
     },
     archforge_shell_api::kinds::KindTool {
@@ -9463,6 +9464,7 @@ static SKETCH_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
         hint: "Relationship",
         use_: crate::kinds::ToolUse::Connect,
         chevron: None,
+        also: &[],
         wide: false,
     },
 ];
@@ -9867,6 +9869,7 @@ static OTHER_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
         hint: "Other box",
         use_: crate::kinds::ToolUse::Place,
         chevron: Some((OTHER_POPOVER, "Other kinds")),
+        also: &[],
         wide: true,
     },
     archforge_shell_api::kinds::KindTool {
@@ -9875,6 +9878,7 @@ static OTHER_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
         hint: "Other line",
         use_: crate::kinds::ToolUse::Connect,
         chevron: None,
+        also: &[],
         wide: false,
     },
 ];

@@ -37,9 +37,27 @@ pub struct KindTool {
     pub use_: ToolUse,
     /// A chevron beside it that opens the kind's popover, with its key and hover text.
     pub chevron: Option<(&'static str, &'static str)>,
+    /// The kind's other tools that the chevron's popover arms. While one of them is armed, this
+    /// button has that tool's face and hover text and arms it.
+    pub also: &'static [KindTool],
     /// Twice as wide, so a face that draws what the tool makes reads (a line); an
     /// icon's face is as wide as any tool's.
     pub wide: bool,
+}
+
+impl KindTool {
+    /// The canvas's tool it arms.
+    pub fn arms(&self) -> Tool {
+        match self.use_ {
+            ToolUse::Place => Tool::Place(self.key),
+            ToolUse::Connect => Tool::Connect(self.key),
+        }
+    }
+
+    /// Whether its button or its chevron's popover ([`KindTool::also`]) arms `tool`.
+    pub fn reaches(&self, tool: Tool) -> bool {
+        self.arms() == tool || self.also.iter().any(|t| t.arms() == tool)
+    }
 }
 
 /// A press on the canvas as a diagram kind reads it (`DiagramKind::pointer`,
@@ -171,11 +189,12 @@ pub trait DiagramKind: Sync {
     fn types(&self) -> &'static [DiagramType] {
         &[]
     }
-    /// Its tools, in toolbar order: every one its diagrams take, on their toolbar or in its More.
+    /// Its tools, in toolbar order: every one its diagrams take, on their toolbar, in the popover
+    /// of a chevron there ([`KindTool::also`]) or in its More.
     fn tools(&self) -> &'static [KindTool];
     /// Its tools on the toolbar of a diagram of the type `ty` (none: a kind without types), in
-    /// toolbar order; the toolbar's More opens the rows of the Model menu whose tools it leaves out
-    /// ([`more_rows`]). By default every tool, which leaves More out.
+    /// toolbar order; the toolbar's More opens the rows of the Model menu whose tools neither they
+    /// nor their chevrons arm ([`more_rows`]). By default every tool, which leaves More out.
     fn tools_for(&self, ty: Option<&DiagramType>) -> &'static [KindTool] {
         let _ = ty;
         self.tools()
@@ -542,13 +561,10 @@ pub fn diagram_type(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -
 
 /// The rows of `kind`'s Model menu that arm a tool its toolbar for a diagram of the type `ty`
 /// leaves out ([`DiagramKind::tools_for`]), by section, empty sections dropped: what the toolbar's
-/// More opens, so every tool of the kind stays a pick away on every type. Empty: no More.
+/// More opens. A tool a chevron of the bar arms ([`KindTool::also`]) is not left out. Empty: no More.
 pub fn more_rows(kind: &dyn DiagramKind, ty: Option<&DiagramType>) -> Vec<Vec<&'static ModelRow>> {
     let shown = kind.tools_for(ty);
-    let left_out = |row: &&'static ModelRow| match row.tool {
-        canvas::Tool::Place(key) | canvas::Tool::Connect(key) => !shown.iter().any(|t| t.key == key),
-        _ => false,
-    };
+    let left_out = |row: &&'static ModelRow| matches!(row.tool, Tool::Place(_) | Tool::Connect(_)) && !shown.iter().any(|t| t.reaches(row.tool));
     kind.menu_rows().iter().map(|section| section.iter().filter(left_out).collect::<Vec<_>>()).filter(|rows| !rows.is_empty()).collect()
 }
 

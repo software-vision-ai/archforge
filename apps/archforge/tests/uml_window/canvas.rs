@@ -7181,9 +7181,9 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
             st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INTERFACE)).count()
         };
         let free = {
-            let above = rect_of(&h, &format!("workspace.canvas.node.{}", nodes["OrderLine"])).center();
+            let above = rect_of(&h, &format!("workspace.canvas.node.{}", nodes["OrderLine"]));
             let below = empty_spot(&h, &nodes);
-            egui::pos2(above.x, (above.y + below.y) / 2.0)
+            egui::pos2(above.right() + 40.0, (above.center().y + below.y) / 2.0)
         };
         let before = interfaces(&h);
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();

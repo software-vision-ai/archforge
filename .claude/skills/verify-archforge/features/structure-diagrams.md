@@ -17,11 +17,13 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
 - SD-7: the type in the window (AR-957): New diagram asks a UML structure diagram's type after its
   kind (an ER diagram skips it), the Diagrams explorer says each diagram's type on its row, and
   Properties shows a diagram's type and changes it in one undo step.
-- SD-8: one toolbar per type (AR-961): a class diagram's toolbar holds every tool, a package
-  diagram's Package and Relationship, an object diagram's the classifier tool; on a package or
-  object diagram More tools (three dots and a chevron) opens every tool the bar leaves out, by
-  kind. A tool picked there places as from its own button, in one undo step. Agents are not
-  affected: `diagram.place` places any structure element on any type.
+- SD-8: one toolbar per type (AR-961): a class diagram's toolbar holds the classifier tool, with
+  Object in its menu, Package and Relationship; a package diagram's Package and Relationship; an
+  object diagram's Object and the classifier tool. On a package or object diagram More tools
+  (three dots and a chevron) opens every tool the bar leaves out, by kind. A tool picked there
+  places as from its own button, in one undo step. The Object tool is OD-8 of
+  [object-diagrams.md](object-diagrams.md). Agents are not affected: `diagram.place` places any
+  structure element on any type.
 - SD-9: objects in Models and Properties (AR-969): a package's objects are rows of the package after
   its classifiers and generalization sets, each its header (`don : Person`, `: Person`, `jim :
   Person, Employee`, `:`), opening onto its slots (`name = "Don"`); the filter matches the whole
@@ -122,10 +124,11 @@ folder so the steps are part of the proof.
   - The bar: `$V app ui.inspect '{}'` lists `workspace.tools.package`, `.relationship` and
     `.more-tools`, and no `workspace.tools.classifier`; on a class diagram it lists
     `.classifier`, `.package` and `.relationship` and no `.more-tools`; on an object diagram
-    `.classifier` and `.more-tools`. `$V shot toolbar-package` shows the short bar.
+    `.object`, `.classifier` and `.more-tools`. `$V shot toolbar-package` shows the package
+    diagram's bar.
   - More: click `workspace.tools.more-tools`; `ui.inspect` lists the menu's rows as
-    `workspace.tools.more-tools.model.class` to `.model.primitive-type` (on an object diagram
-    `.model.package` and `.model.relate.*`). `$V shot more-open` shows them with their icons.
+    `workspace.tools.more-tools.model.class` to `.model.primitive-type`, then `.model.object` (on
+    an object diagram `.model.package` and `.model.relate.*`). `$V shot more-open` shows them with their icons.
   - Place from More: click `workspace.tools.more-tools.model.class`, then the empty canvas;
     `document.inspect` gives `"undo": "Add class"` and `diagram.get` one more node.
     `$V app engine.undo '{}'` once: the class and its node are gone (`uml.class.list` on `P`).

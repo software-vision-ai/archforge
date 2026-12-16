@@ -3,6 +3,10 @@
 //! kinds that work are listed), its face showing that kind's icon and its tooltip naming it. The
 //! menu marks the current kind; the arrow keys walk it, Enter picks, Escape closes, and a pick arms
 //! the tool. The kind stays for the window's next placements; a new window starts at Class.
+//!
+//! Under the kinds the menu lists the other tools its chevron stands in for on the toolbar shown
+//! ([`KindTool::also`]): Object, on a class diagram's (AR-945). While one of those is armed, the
+//! face, the tooltip and the mark are its own.
 
 use archforge_mof::{ClassId, Obj, Store};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -11,6 +15,7 @@ use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Icon, Palette, icons, types};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::tr;
+use archforge_shell_api::kinds::KindTool;
 use archforge_shell_api::panels::control_cx;
 
 /// What the classifier tool places.
@@ -213,22 +218,71 @@ pub(crate) fn tool_face(cx: &CtxRef, paint: &egui::Painter, b: Rect, ink: ux::Co
     ux::icon_in(paint, b, uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().tool_icon(), ink);
 }
 
-/// The menu of kinds above the classifier tool's chevron: the current kind marked; the arrow keys
-/// move, Enter or a click picks and arms the tool, Escape or a press elsewhere closes it.
-pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect) {
+/// The height of the gap with the hairline between the menu's kinds and its other tools.
+const SEPARATOR: f32 = 13.0;
+/// The menu's heading above its rows, the margin under them, and the gap kept to the canvas's edges.
+const HEADING: f32 = 40.0;
+const FOOT: f32 = 12.0;
+const EDGE: f32 = 8.0;
+
+/// A row of the classifier tool's menu, by what a pick arms.
+#[derive(Clone, Copy)]
+enum Pick {
+    /// The classifier tool, placing this kind from then on.
+    Kind(Classifier),
+    /// Another tool, the classifier tool's kind left as it is.
+    Tool(&'static KindTool),
+}
+
+impl Pick {
+    /// Its automation key (`workspace.classifier.{key}`).
+    fn key(self) -> &'static str {
+        match self {
+            Pick::Kind(kind) => kind.key(),
+            Pick::Tool(tool) => tool.key,
+        }
+    }
+
+    fn word(self) -> String {
+        match self {
+            Pick::Kind(kind) => kind.word(),
+            Pick::Tool(tool) => tr(tool.hint),
+        }
+    }
+
+    fn icon(self) -> &'static Icon {
+        match self {
+            Pick::Kind(kind) => kind.icon(),
+            Pick::Tool(tool) => tool.icon,
+        }
+    }
+}
+
+/// The menu above the classifier tool's chevron: its kinds, then the tools `also` under a hairline.
+/// The one of `also` that is armed is marked, or else the current kind; the arrow keys move, Enter or
+/// a click picks and arms the tool, Escape or a press elsewhere closes it.
+pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
     let paint = ui.painter().clone();
-    let kinds = Classifier::ALL;
-    let size = vec2(224.0, 44.0 + kinds.len() as f32 * 36.0 + 8.0);
-    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + 8.0, (r.right() - size.x - 8.0).max(r.left() + 8.0));
-    let y = (anchor.top() - 8.0 - size.y).max(r.top() + 8.0);
+    let rows: Vec<Pick> = Classifier::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
+    let (kinds, last) = (Classifier::ALL.len(), rows.len().saturating_sub(1));
+    let room = r.height() - 2.0 * EDGE - HEADING - FOOT - if also.is_empty() { 0.0 } else { SEPARATOR };
+    let step = (room / rows.len() as f32).clamp(24.0, 36.0);
+    let row_top = |i: usize| HEADING + i as f32 * step + if i < kinds { 0.0 } else { SEPARATOR };
+    let size = vec2(224.0, row_top(last) + step + FOOT);
+    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + EDGE, (r.right() - size.x - EDGE).max(r.left() + EDGE));
+    let y = (anchor.top() - EDGE - size.y).max(r.top() + EDGE);
     let m = Rect::from_min_size(pos2(x, y), size);
     ux::shadow(&paint, m, 10.0, p.shadow);
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("Classifier").to_uppercase(), types::EYEBROW, p.text_secondary, Some(size.x - 32.0));
+    if !also.is_empty() {
+        let y = m.top() + row_top(kinds) - SEPARATOR / 2.0 - 1.0;
+        paint.line_segment([pos2(m.left() + 16.0, y), pos2(m.right() - 16.0, y)], Stroke::new(1.0, p.border));
+    }
     let chosen = uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default();
-    let current = kinds.iter().position(|k| *k == chosen).unwrap_or(0);
-    // The keys: the arrows walk the rows from the current kind, Enter picks the row they are on.
+    let armed = rows.iter().position(|row| matches!(row, Pick::Tool(tool) if tool.arms() == cx.canvas.tool));
+    let current = armed.or_else(|| rows.iter().position(|row| matches!(row, Pick::Kind(kind) if *kind == chosen))).unwrap_or(0);
     let (down, up, enter) = ui.input_mut(|i| {
         (
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
@@ -236,7 +290,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
-    let last = kinds.len().saturating_sub(1);
     let mut focus = cx.canvas.menu_focus.unwrap_or(current).min(last);
     if down {
         focus = (focus + 1).min(last);
@@ -247,12 +300,11 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     if down || up {
         cx.canvas.menu_focus = Some(focus);
     }
-    let mut picked = enter.then(|| kinds.get(focus).copied()).flatten();
-    for (i, kind) in kinds.iter().enumerate() {
-        let row = Rect::from_min_size(m.min + vec2(8.0, 40.0 + i as f32 * 36.0), vec2(size.x - 16.0, 34.0));
-        // Its name for assistive technology is the kind's.
-        let resp = control_cx(cx, ui, &format!("workspace.classifier.{}", kind.key()), "menu-item", row, true).accessible_name(kind.word());
-        let on = *kind == chosen;
+    let mut picked = enter.then(|| rows.get(focus).copied()).flatten();
+    for (i, item) in rows.iter().enumerate() {
+        let row = Rect::from_min_size(m.min + vec2(8.0, row_top(i)), vec2(size.x - 16.0, step - 2.0));
+        let resp = control_cx(cx, ui, &format!("workspace.classifier.{}", item.key()), "menu-item", row, true).accessible_name(item.word());
+        let on = i == current;
         let keyed = cx.canvas.menu_focus == Some(i);
         if on {
             paint.rect_filled(row, 6.0, p.accent_tint);
@@ -263,12 +315,12 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             paint.rect_stroke(row, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
         }
         let ink = if on { p.accent } else { p.text_secondary };
-        ux::icon_mid(&paint, row.left_center() + vec2(18.0, 0.0), kind.icon(), ink);
+        ux::icon_mid(&paint, row.left_center() + vec2(18.0, 0.0), item.icon(), ink);
         ux::text_mid(
             &paint,
             row.left() + 36.0,
             row.center().y,
-            &kind.word(),
+            &item.word(),
             types::UI,
             if on { p.accent } else { p.text },
             Some(row.width() - 64.0),
@@ -277,14 +329,19 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             ux::icon_mid(&paint, row.right_center() - vec2(16.0, 0.0), &icons::TICK, p.accent);
         }
         if resp.clicked() {
-            picked = Some(*kind);
+            picked = Some(*item);
         }
     }
-    if let Some(kind) = picked {
-        if let Some(uml) = uml_mut(cx.notation_states) {
-            uml.classifier = kind;
-        }
-        cx.canvas.tool = archforge_shell_api::canvas::Tool::Place(TOOL);
+    if let Some(item) = picked {
+        cx.canvas.tool = match item {
+            Pick::Kind(kind) => {
+                if let Some(uml) = uml_mut(cx.notation_states) {
+                    uml.classifier = kind;
+                }
+                archforge_shell_api::canvas::Tool::Place(TOOL)
+            }
+            Pick::Tool(tool) => tool.arms(),
+        };
         cx.canvas.popover = None;
         cx.canvas.menu_focus = None;
         return;
