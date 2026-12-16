@@ -1005,6 +1005,14 @@ fn an_edit_that_would_change_another_value_is_refused() {
     press(&mut h, &format!("{}.remove", field(1)));
     assert!(h.state().panels.notice.as_deref().is_some_and(|n| n.contains("this edit would change it")));
     assert_eq!(values(&mut h, rex, "age"), before);
+    // Entered as it reads, it becomes one of the type.
+    let was = revision(h.state());
+    press(&mut h, &field(0));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((values(&mut h, rex, "age"), revision(h.state())), (json!(["7", "1"]), was + 1));
+    press(&mut h, &field(0));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(revision(h.state()), was + 1, "one that is of it is no change");
     one_step(&mut h, rex, "age", json!(["8", "1"]), |h| enter(h, &field(0), "8"));
     // What was refused is still in its field, and is taken now.
     one_step(&mut h, rex, "age", json!(["8", "2"]), |h| {
