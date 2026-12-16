@@ -655,7 +655,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     let listed = slots.get(..*room).unwrap_or(&slots);
     let inherited = crate::slots::inherited_among(store, o, listed);
     let typed = crate::slot_types::shown_among(store, diagram, listed);
-    let apart = crate::objects::named_apart(store, listed);
+    let apart = crate::objects::named_apart(store, listed, MAX_ROW.saturating_add(1));
     capped(slots, room, hidden, |s| {
         let text = crate::objects::slot_words(
             store,

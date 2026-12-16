@@ -33,16 +33,21 @@ fn about(said: &str) -> Option<(Uuid, Uuid)> {
     Some((Uuid::parse(diagram)?, Uuid::parse(slot)?)).filter(|(d, s)| key(*d, *s) == said)
 }
 
+/// Whether `said` is the key of a tag of a slot's type: a diagram's id, a dot and a slot's.
+pub fn is_key(said: &str) -> bool {
+    about(said).is_some()
+}
+
 /// Whether `t` is a tag of a slot's type on a diagram: one of the mark, named for the two.
 pub fn is_tag(store: &Store, t: Obj) -> bool {
-    TYPES.key(store, t).is_some_and(|key| about(&key).is_some())
+    TYPES.key(store, t).is_some_and(|key| is_key(&key))
 }
 
 /// The slots among `slots` whose type `diagram` shows, in their order. A tag that lists another slot
 /// than its name says, as only a file may have one, says nothing.
 pub fn shown_among(store: &Store, diagram: Obj, slots: &[Obj]) -> Vec<Obj> {
     let Ok(d) = store.uuid(diagram) else { return Vec::new() };
-    let shown = |s: &Obj| store.uuid(*s).is_ok_and(|id| TYPES.listing(store, *s).iter().any(|(_, k)| *k == key(d, id)));
+    let shown = |s: &Obj| store.uuid(*s).is_ok_and(|id| TYPES.lists(store, &key(d, id), *s));
     slots.iter().copied().filter(shown).collect()
 }
 

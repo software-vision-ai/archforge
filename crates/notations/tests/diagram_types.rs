@@ -537,7 +537,7 @@ fn a_comparison_lists_a_marked_tag_that_names_no_slot() {
 }
 
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
-/// opens. A tag of any other value, however it is named, is not mended: the project is refused for the
+/// opens. A tag of any other value, or that names no diagram and slot, is not mended: the project is refused for the
 /// lost reference (AR-953).
 #[test]
 fn only_the_tags_of_diagrams_are_mended() {
@@ -547,14 +547,20 @@ fn only_the_tags_of_diagrams_are_mended() {
     let mut filed = NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut filed, &state(s.doc()), &tables, &junctions).unwrap();
     let model = filed.alive().find(|o| filed.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
-    let review = filed.create(archforge_core::TAG).unwrap();
-    filed.set(review, archforge_core::tag::NAME, Value::str("archforge.review.queue")).unwrap();
-    filed.set(review, archforge_core::tag::VALUE, Value::str("archforge.review")).unwrap();
-    filed.push(model, archforge_core::model::TAG, Value::Ref(review)).unwrap();
+    let mut tag = |name: &str, value: &str| {
+        let t = filed.create(archforge_core::TAG).unwrap();
+        filed.set(t, archforge_core::tag::NAME, Value::str(name)).unwrap();
+        filed.set(t, archforge_core::tag::VALUE, Value::str(value)).unwrap();
+        filed.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+        t
+    };
+    let review = tag("archforge.review.queue", "archforge.review");
+    let unkeyed = tag("archforge.slot-types.review", archforge_uml::slot_types::TAG_MARK);
     let sound = state(&filed);
     let at = junctions.iter().position(|j| j.prop == archforge_core::tag::ELEMENT).unwrap();
     let lost = Cell::Id(Uuid([7; 16]));
-    for (tag, place, opens) in [(tag_id(&filed, "object").unwrap(), 1, true), (filed.uuid(review).unwrap(), 0, false)] {
+    let cases = [(tag_id(&filed, "object").unwrap(), 1, true), (filed.uuid(review).unwrap(), 0, false), (filed.uuid(unkeyed).unwrap(), 0, false)];
+    for (tag, place, opens) in cases {
         let mut merged = sound.clone();
         merged.junctions[at].push((tag, place, lost.clone()));
         let opened = NOTATIONS.session_from_rows(&merged, ids(1 << 41));

@@ -364,7 +364,7 @@ to show each one's type, `type_shown`; `uml.slot.show-type` has a UML structure 
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),
-`slot_types::{TAG_MARK, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
+`slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object or its feature is removed, and undo brings it back; a tag whose diagram is gone is
