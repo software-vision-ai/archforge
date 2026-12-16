@@ -550,6 +550,8 @@ str		Place primitive type	プリミティブ型を配置
 str		Place association class	関連クラスを配置
 str		Add package	パッケージを追加
 str		Place package	パッケージを配置
+str		Add object	オブジェクトを追加
+str		Place object	オブジェクトを配置
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
 str		Choose…	選択…
@@ -1148,6 +1150,7 @@ str	access	model.enumeration	E
 str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	K
+str	access	model.object	X
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

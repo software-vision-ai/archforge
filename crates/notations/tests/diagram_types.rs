@@ -669,8 +669,8 @@ fn a_comparison_lists_no_shown_type_that_no_card_shows() {
 }
 
 /// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
-/// agent's `diagram_place` runs, places a package and a classifier of every kind on a class, a
-/// package and an object diagram alike.
+/// agent's `diagram_place` runs, places a package, a classifier of every kind and an object on a
+/// class, a package and an object diagram alike.
 #[test]
 fn diagram_place_places_every_structure_element_on_every_type() {
     let (mut s, pkg) = shop();
@@ -681,6 +681,7 @@ fn diagram_place_places_every_structure_element_on_every_type() {
         id(&mut s, "uml.enumeration.add", json!({ "package": pkg, "name": "Status" })),
         id(&mut s, "uml.data-type.add", json!({ "package": pkg, "name": "Money" })),
         id(&mut s, "uml.primitive-type.add", json!({ "package": pkg, "name": "Sku" })),
+        id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don" })),
     ];
     for ty in STRUCTURE_TYPES {
         let d = diagram(&mut s, &pkg, ty, Some(ty));

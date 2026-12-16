@@ -3473,6 +3473,7 @@ workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.interf
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.enumeration
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.data-type
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.primitive-type
+workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.object
 workspace-toolbar-package-more	toggle	workspace.canvas.effective.toggle
 workspace-toolbar-package-more	button	workspace.panel.collapse
 workspace-toolbar-package-more	field	workspace.properties.name
@@ -3525,6 +3526,7 @@ workspace-toolbar-object	button	workspace.tools.select
 workspace-toolbar-object	button	workspace.tools.pan
 workspace-toolbar-object	button	workspace.tools.note
 workspace-toolbar-object	button	workspace.tools.link
+workspace-toolbar-object	button	workspace.tools.object
 workspace-toolbar-object	button	workspace.tools.classifier
 workspace-toolbar-object	button	workspace.tools.more-tools
 workspace-toolbar-object	button	workspace.tools.classifier-kinds
@@ -3582,6 +3584,7 @@ workspace-toolbar-object-more	button	workspace.tools.select
 workspace-toolbar-object-more	button	workspace.tools.pan
 workspace-toolbar-object-more	button	workspace.tools.note
 workspace-toolbar-object-more	button	workspace.tools.link
+workspace-toolbar-object-more	button	workspace.tools.object
 workspace-toolbar-object-more	button	workspace.tools.classifier
 workspace-toolbar-object-more	button	workspace.tools.more-tools
 workspace-toolbar-object-more	button	workspace.tools.classifier-kinds
@@ -5765,6 +5768,7 @@ workspace-classifier-kinds	menu-item	workspace.classifier.interface
 workspace-classifier-kinds	menu-item	workspace.classifier.enumeration
 workspace-classifier-kinds	menu-item	workspace.classifier.data-type
 workspace-classifier-kinds	menu-item	workspace.classifier.primitive-type
+workspace-classifier-kinds	menu-item	workspace.classifier.object
 workspace-classifier-kinds	toggle	workspace.canvas.effective.toggle
 workspace-classifier-kinds	button	workspace.panel.collapse
 workspace-classifier-kinds	field	workspace.properties.description
@@ -6784,6 +6788,7 @@ workspace-object-cards	button	workspace.tools.select
 workspace-object-cards	button	workspace.tools.pan
 workspace-object-cards	button	workspace.tools.note
 workspace-object-cards	button	workspace.tools.link
+workspace-object-cards	button	workspace.tools.object
 workspace-object-cards	button	workspace.tools.classifier
 workspace-object-cards	button	workspace.tools.more-tools
 workspace-object-cards	button	workspace.tools.classifier-kinds
@@ -6844,6 +6849,7 @@ workspace-object-cards-afar	button	workspace.tools.select
 workspace-object-cards-afar	button	workspace.tools.pan
 workspace-object-cards-afar	button	workspace.tools.note
 workspace-object-cards-afar	button	workspace.tools.link
+workspace-object-cards-afar	button	workspace.tools.object
 workspace-object-cards-afar	button	workspace.tools.classifier
 workspace-object-cards-afar	button	workspace.tools.more-tools
 workspace-object-cards-afar	button	workspace.tools.classifier-kinds
@@ -6904,6 +6910,7 @@ workspace-object-cards-small	button	workspace.tools.select
 workspace-object-cards-small	button	workspace.tools.pan
 workspace-object-cards-small	button	workspace.tools.note
 workspace-object-cards-small	button	workspace.tools.link
+workspace-object-cards-small	button	workspace.tools.object
 workspace-object-cards-small	button	workspace.tools.classifier
 workspace-object-cards-small	button	workspace.tools.more-tools
 workspace-object-cards-small	button	workspace.tools.classifier-kinds
@@ -6959,6 +6966,7 @@ workspace-object-cards-large	button	workspace.tools.select
 workspace-object-cards-large	button	workspace.tools.pan
 workspace-object-cards-large	button	workspace.tools.note
 workspace-object-cards-large	button	workspace.tools.link
+workspace-object-cards-large	button	workspace.tools.object
 workspace-object-cards-large	button	workspace.tools.classifier
 workspace-object-cards-large	button	workspace.tools.more-tools
 workspace-object-cards-large	button	workspace.tools.classifier-kinds
@@ -7031,6 +7039,7 @@ workspace-object-cards-selected	button	workspace.tools.select
 workspace-object-cards-selected	button	workspace.tools.pan
 workspace-object-cards-selected	button	workspace.tools.note
 workspace-object-cards-selected	button	workspace.tools.link
+workspace-object-cards-selected	button	workspace.tools.object
 workspace-object-cards-selected	button	workspace.tools.classifier
 workspace-object-cards-selected	button	workspace.tools.more-tools
 workspace-object-cards-selected	button	workspace.tools.classifier-kinds
@@ -9947,6 +9956,7 @@ workspace-guide-classifier-kinds	menu-item	workspace.classifier.interface
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.enumeration
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.data-type
 workspace-guide-classifier-kinds	menu-item	workspace.classifier.primitive-type
+workspace-guide-classifier-kinds	menu-item	workspace.classifier.object
 workspace-guide-classifier-kinds	toggle	workspace.canvas.effective.toggle
 workspace-guide-classifier-kinds	button	workspace.panel.collapse
 workspace-guide-classifier-kinds	button	workspace.properties.name

@@ -1818,10 +1818,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let mut chevrons = Vec::new();
     for (tool, x) in at.kind_tools.iter().copied() {
         let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(t.min, x) };
-        let picked = match tool.use_ {
-            crate::kinds::ToolUse::Place => Tool::Place(tool.key),
-            crate::kinds::ToolUse::Connect => Tool::Connect(tool.key),
-        };
+        let shown = tool.also.iter().find(|t| t.arms() == shell.canvas.tool).unwrap_or(tool);
+        let picked = shown.arms();
         let active = shell.canvas.tool == picked;
         if active {
             paint.rect_filled(b, 8.0, p.accent_tint);
@@ -1833,10 +1831,10 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         } else {
             p.text_secondary
         };
-        if !kind.is_some_and(|k| k.tool_face(&shell.cx_ref(), &paint, p, tool.key, b, ink, active)) {
-            ux::icon_in(&paint, b, tool.icon, ink);
+        if !kind.is_some_and(|k| k.tool_face(&shell.cx_ref(), &paint, p, shown.key, b, ink, active)) {
+            ux::icon_in(&paint, b, shown.icon, ink);
         }
-        let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), tool.key)).unwrap_or_else(|| tr(tool.hint));
+        let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), shown.key)).unwrap_or_else(|| tr(shown.hint));
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
         if control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live)
@@ -1856,7 +1854,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(48.0, 32.0)), rows));
     if let Some((b, _)) = more_tools {
         let open = shell.canvas.popover == Some(MORE_TOOLS);
-        let armed = matches!(shell.canvas.tool, Tool::Place(key) | Tool::Connect(key) if !at.kind_tools.iter().any(|(tool, _)| tool.key == key));
+        let armed =
+            matches!(shell.canvas.tool, Tool::Place(_) | Tool::Connect(_)) && !at.kind_tools.iter().any(|(tool, _)| tool.reaches(shell.canvas.tool));
         if armed {
             paint.rect_filled(b, 8.0, p.accent_tint);
         }
