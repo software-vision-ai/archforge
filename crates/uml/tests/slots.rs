@@ -1883,6 +1883,29 @@ fn a_tag_that_lists_another_slot_shows_no_type() {
     assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
 }
 
+/// Two attributes of one name are told apart on the card by their classes, and an attribute alone of
+/// its name is written without.
+#[test]
+fn a_card_tells_two_attributes_of_one_name_apart() {
+    let mut f = family();
+    let d = f.placed("D");
+    let package = f.s.doc().container(obj(f.s.doc(), &f.don)).unwrap().unwrap().0;
+    let package = f.s.doc().uuid(package).unwrap().to_string();
+    let wine = class_named(&mut f.s, &package, "Wine");
+    let aged = attribute(&mut f.s, &wine, "age", json!({}));
+    let mut classifiers: Vec<String> =
+        objects::classifiers_of(f.s.doc(), obj(f.s.doc(), &f.don)).into_iter().map(|c| f.s.doc().uuid(c).unwrap().to_string()).collect();
+    classifiers.push(wine);
+    run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": classifiers }));
+    let age = f.id("age");
+    f.set("salary", json!(["100"]));
+    f.set(&age, json!(["30"]));
+    assert_eq!(f.rows(&d), ["salary = 100", "^age = 30"]);
+    f.set(&aged, json!(["7"]));
+    let rows = f.rows(&d);
+    assert_eq!(rows, ["salary = 100", "^Person::age = 30", "Wine::age = 7"]);
+}
+
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
 /// shown again like any other.
 #[test]

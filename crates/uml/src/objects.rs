@@ -477,7 +477,7 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
         let Some(o) = holder(store, s) else { return (s, String::new()) };
         let (held_by, features) = holders.entry(o).or_insert_with(|| {
             let features = slots(store, o).into_iter().filter_map(feature_of).collect();
-            (holder_said(o), told_apart(store, features))
+            (holder_said(o), told_apart(store, features, usize::MAX))
         });
         let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
         (s, format!("{held_by}.{feature}"))
@@ -493,16 +493,42 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
     names
 }
 
+/// The slots among `held` whose features share their name with another's of them, each with its
+/// feature told apart ([`told_apart`]), `Person::age`, in `chars` characters at most. A card asks this
+/// every frame, so no name is copied but those, and none further.
+pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap<Obj, String> {
+    let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let mut by_name: BTreeMap<std::sync::Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
+    for f in held.iter().filter_map(|s| feature_of(*s)) {
+        if let Some(name) = crate::figures::shared_name(store, f) {
+            by_name.entry(name).or_default().insert(f);
+        }
+    }
+    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, chars)).collect();
+    if alike.is_empty() {
+        return BTreeMap::new();
+    }
+    held.iter().filter_map(|s| Some((*s, alike.get(&feature_of(*s)?)?.clone()))).collect()
+}
+
 /// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
-/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case.
-fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
+/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case,
+/// written and compared to `chars` characters.
+fn told_apart(store: &Store, features: BTreeSet<Obj>, chars: usize) -> BTreeMap<Obj, String> {
     let path = |f: Obj, most: usize| {
         let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
         let owner = |o: &Obj| store.container(*o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
         let owners = std::iter::successors(Some(f), owner);
-        let mut names: Vec<String> = owners.take(most).map(|o| name_of(store, o)).collect();
-        names.reverse();
-        names.join("::")
+        let named: Vec<Obj> = owners.take(most).collect();
+        let (mut said, mut room) = (String::new(), chars);
+        for (at, o) in named.iter().rev().enumerate() {
+            let name = crate::figures::shared_name(store, *o).unwrap_or_default();
+            for c in if at == 0 { "" } else { "::" }.chars().chain(name.chars()).take(room) {
+                said.push(c);
+                room -= 1;
+            }
+        }
+        said
     };
     let mut out = BTreeMap::new();
     let mut alike = features;
@@ -526,18 +552,20 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
 /// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    slot_words(store, s, false, false, usize::MAX)
+    slot_words(store, s, None, false, false, usize::MAX)
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
-/// feature, and ` : Type` after a `typed` one that has a type, `^age : Integer = 42`. Once it holds
+/// feature, ` : Type` after a `typed` one that has a type, `^age : Integer = 42`, and the feature as
+/// `named` where its own name does not tell it apart ([`named_apart`]). Once it holds
 /// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
 /// the same.
-pub(crate) fn slot_words(store: &Store, s: Obj, inherited: bool, typed: bool, chars: usize) -> String {
+pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> String {
     let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
     let mut text = if inherited { String::from("^") } else { String::new() };
-    if let Some(name) = feature.and_then(|f| crate::figures::shared_name(store, f)) {
+    let own = feature.filter(|_| named.is_none()).and_then(|f| crate::figures::shared_name(store, f));
+    if let Some(name) = named.or(own.as_deref()) {
         text.extend(name.chars().take(chars));
     }
     if let Some(ty) = ty {

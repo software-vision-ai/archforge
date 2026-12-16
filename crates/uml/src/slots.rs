@@ -135,7 +135,7 @@ fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
 /// Whether [`members`] gives `feature` for `c`: `c` owns it, or it is an end of `c`, an association
 /// class, and not a private one when `inherited`.
 fn has_member(store: &Store, c: Obj, feature: Obj, inherited: bool) -> bool {
-    if store.class_of(c).ok() == Some(ASSOCIATION_CLASS) && crate::nary::ends(store, c).contains(&feature) {
+    if store.class_of(c).ok() == Some(ASSOCIATION_CLASS) && one(store, feature, crate::property::ASSOCIATION) == Some(c) {
         return !(inherited && crate::figures::visibility_kind(store, feature) == Some(VisibilityKind::Private));
     }
     owner_of(store, feature) == Some(c)
