@@ -710,11 +710,23 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     retype(&mut h, &field("tags", 1), "typed");
     slot(&mut h, "uml.slot.clear", json!({}), "tags");
     assert!(focused(&h, &field("tags", 0)), "what is typed is in the one field left, with the keyboard");
+    let gone = |h: &Panel| painted(h).iter().any(|t| t.contains("The value you typed over is gone"));
     for after in [Json::Null, json!(["typed"])] {
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(values(&mut h, rex, "tags"), after, "kept as the agent left it, then entered again");
+        assert_eq!(gone(&h), after.is_null());
         press(&mut h, &field("tags", 0));
     }
+    // Typed over a value that went from the end, it says so and is one more when entered again.
+    slot(&mut h, "uml.slot.set", json!({ "values": ["a", "b", "c"] }), "tags");
+    retype(&mut h, &field("tags", 2), "typed");
+    slot(&mut h, "uml.slot.set", json!({ "values": ["a"] }), "tags");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(gone(&h) && values(&mut h, rex, "tags") == json!(["a"]), "{:?}", painted(&h));
+    slot(&mut h, "uml.slot.set", json!({ "values": ["a", "b"] }), "tags");
+    press(&mut h, &field("tags", 2));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "typed"]));
     // One more value goes on as the only one.
     press(&mut h, &at(&made, "tags", "add"));
     h.event(egui::Event::Text("more".into()));
@@ -801,6 +813,29 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["typed", "c"]), "what was typed is written, then the value goes");
 }
 
+/// A press on the null control does what it said when the pointer went down, or nothing: where an agent
+/// gives a value before the pointer is up, the value stays.
+#[test]
+fn a_null_turned_off_as_a_value_is_given_leaves_the_value() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let set = |value: Json| json!({ "object": rex.to_string(), "feature": "age", "values": [value] });
+    run(&mut tc, "uml.slot.set", set(Json::Null)).unwrap();
+    let mut h = panel(tc);
+    for (agents, after) in [(Some(json!("5")), json!(["5"])), (None, json!([null]))] {
+        let pos = rect_of(&h, &at(&made, "age", "null")).center();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerMoved(pos));
+            h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            h.run_steps(1);
+            if let Some(value) = agents.clone().filter(|_| pressed) {
+                h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &set(value)).unwrap();
+            }
+        }
+        assert_eq!(values(&mut h, rex, "age"), after);
+    }
+}
+
 /// A press on a row of an open menu picks what it was on or nothing: where an agent takes a literal away
 /// before the pointer is up, the one that moved under it is not picked.
 #[test]
@@ -819,7 +854,9 @@ fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
             h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
             h.run_steps(1);
             if pressed && goes {
-                run(h.state_mut(), "element.remove", json!({ "ids": [made["Retired"].to_string()] })).unwrap();
+                // As an agent does it, which leaves the menu open.
+                let retired = json!({ "ids": [made["Retired"].to_string()] });
+                h.state_mut().session.as_mut().unwrap().execute("element.remove", &retired).unwrap();
             }
         }
         assert_eq!(values(&mut h, rex, "status"), after);

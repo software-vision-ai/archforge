@@ -506,13 +506,18 @@ pub struct ReadOnly {
 /// not read, an expression, a time or duration value or an interval among them. None for a value its
 /// own text ([`text`]) gives back, and for null.
 pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
+    read_only_within(store, v, usize::MAX)
+}
+
+/// [`read_only`] with the first `chars` characters of what it says, and nothing past them read.
+fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
     let whole = match stored(store, v) {
         None | Some(Value::Instance(_)) => false,
         Some(Value::Opaque(_)) => one_body(store, v),
         Some(_) => true,
     };
     let class = store.class_of(v).ok().filter(|_| !whole)?;
-    let mut said = Words::new(usize::MAX);
+    let mut said = Words::new(chars);
     write_said(store, v, MAX_DEPTH, &mut said);
     Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
 }
@@ -528,7 +533,13 @@ pub enum Held {
 
 /// How the value specification `v` may be given again.
 pub fn held(store: &Store, v: Obj) -> Held {
-    match read_only(store, v) {
+    held_within(store, v, usize::MAX)
+}
+
+/// [`held`] for a panel that draws it every frame: no more than the first `chars` characters of a value
+/// no text gives back are read.
+pub fn held_within(store: &Store, v: Obj, chars: usize) -> Held {
+    match read_only_within(store, v, chars) {
         Some(whole) => Held::ReadOnly(whole),
         None if stored(store, v) == Some(Value::Null) => Held::Null,
         None => Held::Text(text(store, v)),

@@ -47,6 +47,7 @@ const QUOTES: &str = "Quotes are part of the text. A double quote in it is writt
 /// Why a slot can only be cleared.
 const LEFT_OVER: &str = "No classifier gives the object this attribute any more. Its slot can only be cleared.";
 const SEVERAL: &str = "The object has {n} slots for this attribute, not one. Clear them to give it a value.";
+const GONE: &str = "The value you typed over is gone, so yours was not written. Enter it again to add it.";
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
 /// A value typed and not yet written: the object, the attribute and the place among its values it is
@@ -70,6 +71,7 @@ pub(crate) fn retain_valid(edits: &mut Vec<SlotEdit>, store: &Store) {
 }
 
 /// What an object has for an attribute.
+#[derive(Clone, PartialEq)]
 enum State {
     /// No slot: the attribute is left out.
     NotShown,
@@ -84,14 +86,15 @@ enum State {
 
 impl State {
     fn of(store: &Store, l: &Listed) -> State {
-        let shown = |v: Obj| archforge_uml::values::show_within(store, v, archforge_uml::values::MAX_TEXT);
-        let held: Vec<(Held, String)> = l.values.iter().map(|v| (archforge_uml::values::held(store, *v), shown(*v))).collect();
+        let most = archforge_uml::values::MAX_TEXT;
+        let shown = |v: Obj| archforge_uml::values::show_within(store, v, most);
+        let held: Vec<(Held, String)> = l.values.iter().map(|v| (archforge_uml::values::held_within(store, *v, most), shown(*v))).collect();
         let whole = |(held, shown): &(Held, String)| match held {
             Held::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
             Held::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
             Held::Null | Held::Text(_) => shown.clone(),
         };
-        let cut = |v: String| v.chars().take(archforge_uml::values::MAX_TEXT).collect::<String>();
+        let cut = |v: String| v.chars().take(most).collect::<String>();
         let said = || held.iter().map(|v| cut(whole(v))).collect();
         if !l.slottable {
             return State::Stuck(said(), tr(LEFT_OVER));
@@ -122,6 +125,7 @@ impl State {
 }
 
 /// An attribute as its line shows it.
+#[derive(Clone, PartialEq)]
 struct Line {
     feature: Uuid,
     /// The menu its one value is picked from, the attribute's own wherever its line is.
@@ -219,6 +223,9 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     let mut frame = Frame { object, selection, was, open: Vec::new(), written: Vec::new(), asked: Vec::new() };
     for line in &lines {
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
+    }
+    if !unmoved(ui, &lines) {
+        frame.asked.clear();
     }
     // What no field shows any more: its value went while it was typed over, and the panel says so.
     let lost = frame.was.drain(..).any(|e| !e.text.is_empty()) && !cx.looking_only;
@@ -395,8 +402,7 @@ fn picked(
         let leaves = (!matches!(line.state, State::ReadOnly(_))).then(|| tr("not shown"));
         let first = usize::from(leaves.is_some());
         let items: Vec<String> = leaves.into_iter().chain(choices.iter().cloned()).collect();
-        let stands = unmoved(ui, &id, &items);
-        if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, &id, &items).filter(|_| stands) {
+        if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, &id, &items) {
             match i.checked_sub(first).and_then(|i| choices.get(i)) {
                 Some(choice) => frame.asked.push((line.feature, Act::Pick(choice.clone()))),
                 None if !matches!(line.state, State::NotShown) => frame.asked.push((line.feature, Act::Clear)),
@@ -419,14 +425,15 @@ fn follow(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
     }
 }
 
-/// Whether a click made now is on what the pointer went down on: `shown`, drawn under `id`, is as it was
-/// then, so nothing has moved under the pointer.
-fn unmoved<T: Clone + PartialEq + Send + Sync + 'static>(ui: &egui::Ui, id: &str, shown: &[T]) -> bool {
-    let pressed = egui_id(&format!("{id}.pressed"));
+/// Whether a click made now is done on the lines the pointer went down on: an agent may change the object
+/// before it is up, and what a control says then is not what was pressed.
+fn unmoved(ui: &egui::Ui, lines: &[Line]) -> bool {
+    let pressed = egui_id(&format!("{SLOT_ID}.pressed"));
     if ui.input(|i| i.pointer.any_pressed()) {
-        ui.memory_mut(|m| m.data.insert_temp(pressed, shown.to_vec()));
+        ui.memory_mut(|m| m.data.insert_temp(pressed, std::sync::Arc::new(lines.to_vec())));
     }
-    !ui.input(|i| i.pointer.any_released()) || ui.memory(|m| m.data.get_temp::<Vec<T>>(pressed)).is_none_or(|over| over == shown)
+    let over = || ui.memory(|m| m.data.get_temp::<std::sync::Arc<Vec<Line>>>(pressed));
+    !ui.input(|i| i.pointer.any_released()) || over().is_none_or(|over| *over == lines)
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
@@ -446,14 +453,12 @@ fn several(
     let room = if line.several { width - REMOVE } else { width };
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(room.max(0.0), FIELD));
     follow(ui, &mut frame.was, line.feature, values.len());
-    // A remove takes away the value the pointer went down on, or none where the values changed under it.
-    let stands = unmoved(ui, id, values);
     for (place, (text, shown)) in values.iter().enumerate() {
         if line.several {
             let n = (place + 1).to_string();
             let hint = fmt(&tr("Remove value {n} of {name}"), &[("n", &n), ("name", &line.name)]);
             let middle = pos2(left + width - 12.0, y + FIELD / 2.0);
-            if icon_button(cx, ui, p, middle, &format!("{}.remove", value_id(line.feature, place)), &icons::CLOSE, &hint) && stands {
+            if icon_button(cx, ui, p, middle, &format!("{}.remove", value_id(line.feature, place)), &icons::CLOSE, &hint) {
                 frame.asked.push((line.feature, Act::Remove(place)));
             }
         }
@@ -635,7 +640,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
         return Ok(false);
     }
     if !follows && now != edit.was {
-        return Err(tr(CHANGED));
+        return Err(tr(if edit.place < now.len() { CHANGED } else { GONE }));
     }
     let end = (place + 1).min(had);
     values.splice(place.min(end)..end, typed);
@@ -679,11 +684,12 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     went = Some((edit.feature, edit.place));
                 }
             }
-            // Entered again, it replaces what it was refused over.
+            // Entered again, it replaces what it was refused over, or is one more where nothing is there.
             Err(why) => {
                 let was = held(cx, edit.object, edit.feature);
                 let place = if given(&was).is_empty() { 0 } else { edit.place };
-                open.push(SlotEdit { refused: Some(why), was, place, adds: edit.adds && place > 0, ..edit });
+                let adds = place > 0 && place >= was.len();
+                open.push(SlotEdit { refused: Some(why), was, place, adds, ..edit });
             }
         }
     }
@@ -758,5 +764,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, CHANGED].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, CHANGED].into_iter()
 }
