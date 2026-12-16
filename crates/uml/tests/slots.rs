@@ -1443,11 +1443,17 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert_eq!(rows, ["salary = 100", "^Person::age = 30", "Wine::age = 7"]);
     // Classes of long names are cut in the middle, so the attribute and its value stay in the row.
     let long = "n".repeat(100);
-    for (class, end) in [(f.person.clone(), "One"), (wine, "Two")] {
+    for (class, end) in [(&f.person.clone(), "One"), (&wine, "Two")] {
         run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{long}{end}") }));
     }
     let (start, rest) = ("n".repeat(20), "n".repeat(17));
     assert_eq!(f.rows(&d)[1..], [format!("^{start}…{rest}One::age = 30"), format!("{start}…{rest}Two::age = 7")]);
+    // Where the middle alone differs, each has its attribute's id.
+    for (class, middle) in [(&f.person.clone(), "One"), (&wine, "Two")] {
+        run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{start}{start}{middle}{start}{start}") }));
+    }
+    let said = format!("{start}…{start}::age");
+    assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
 }
 
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
