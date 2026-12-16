@@ -486,14 +486,13 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
         (s, format!("{held_by}.{feature}"))
     };
     let mut names: BTreeMap<Obj, String> = named.iter().copied().map(said).collect();
-    let mut read: BTreeMap<String, usize> = BTreeMap::new();
-    names.values().for_each(|name| *read.entry(name.clone()).or_default() += 1);
     for (s, name) in &mut names {
         let held_by = holder(store, *s).filter(|o| beside.contains(o)).map(holder_said);
-        if read.get(name).is_some_and(|n| *n > 1) || held_by.and_then(|o| seen.get(&o)).is_some_and(|n| *n > 1) {
+        if held_by.and_then(|o| seen.get(&o)).is_some_and(|n| *n > 1) {
             *name = format!("{name} {}", uuid_of(store, *s).unwrap_or_default());
         }
     }
+    with_ids(store, &mut names);
     names
 }
 
@@ -522,7 +521,7 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> 
 /// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
 /// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. Whole names
 /// are compared, shared and not copied; only then is each written, one longer than `each` characters by
-/// its start and its end.
+/// its start and its end. Those that read alike all the same have their ids after ([`with_ids`]).
 fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
     let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
     let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
@@ -544,7 +543,19 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<O
             }
         }
     }
+    with_ids(store, &mut out);
     out
+}
+
+/// Puts the id of each element after its label in `said` where another's label is the same.
+fn with_ids(store: &Store, said: &mut BTreeMap<Obj, String>) {
+    let mut times: BTreeMap<String, usize> = BTreeMap::new();
+    said.values().for_each(|label| *times.entry(label.clone()).or_default() += 1);
+    for (o, label) in said {
+        if times.get(label).is_some_and(|n| *n > 1) {
+            *label = format!("{label} {}", uuid_of(store, *o).unwrap_or_default());
+        }
+    }
 }
 
 /// `name`, or its start and its end about an ellipsis when it has more than `most` characters.
