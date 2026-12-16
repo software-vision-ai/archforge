@@ -2693,7 +2693,8 @@ several classes has values for two attributes of one name, the card writes the c
 values has its header alone. The card grows to show each value that is set and keeps its width, and
 one undo takes the growth back with the value. A value too long for the card is cut at its end. A
 name too long for both is shortened in its middle, so the start of the value always shows, as in
-`emergenc…Address = "Cro…`. A card you made shorter counts the rows it cannot show, such as
+`emergenc…Address = "Cro…`. Two names that would then read the same
+start where they differ, as in `…BillingCont…age = 42`. A card you made shorter counts the rows it cannot show, such as
 `+ 2 more slots`.
 
 A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice

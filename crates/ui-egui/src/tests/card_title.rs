@@ -405,3 +405,27 @@ fn a_row_too_wide_keeps_its_value_in_sight() {
     assert_eq!(said("age : Integer", "42", true, 260.0, 1.0).0, "age : Integer = 42", "one that fits stays as it is");
     assert_eq!(said("streetName : String", &crown, false, 260.0, 1.0).0, "streetName : String = …");
 }
+
+/// Two long names that differ only where they would be shortened are shortened before that, so they
+/// never read the same; a name that differs where it is kept is shortened in its middle beside them.
+#[test]
+fn names_alike_are_shortened_where_they_stay_apart() {
+    let h = harness(ThemeKind::Light);
+    let said = |labels: &[&str], width: f32, z: f32| -> Vec<String> {
+        let row = |label: &&str| Row { lead: Lead::Flush, value_at: Some(label.len()), ..Row::plain(format!("{label} = 42")) };
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, 240.0) * z);
+        let d = drawn(&h, &card(instance("don", &["Person"]), vec![labels.iter().map(row).collect()]), rect, z, palette(false));
+        d.texts.iter().map(|(_, s)| s[0].0.clone()).filter(|t| t.contains(" = ")).collect()
+    };
+    let of = |part: &str| format!("^CustomerAccount{part}ContactDetails::age : Integer");
+    let (billing, shipping, other) = (of("Billing"), of("Shipping"), "emergencyContactAddressOfTheOwner");
+    for z in [0.6, 1.0, 2.0] {
+        for width in [120.0, 200.0, 260.0] {
+            let rows = said(&[&billing, &shipping, other], width, z);
+            assert!(rows[0].starts_with("^…B") && rows[1].starts_with("^…S") && rows[2].starts_with('e'), "{width} at {z}: {rows:?}");
+            assert!(rows.iter().all(|r| r.ends_with(" = 42")), "{width} at {z}: {rows:?}");
+        }
+    }
+    assert!(said(&[&billing, other], 260.0, 1.0)[0].starts_with("^Cust"), "with none like it");
+    assert_eq!(said(&[&billing, &shipping], 600.0, 1.0)[0], format!("{billing} = 42"), "one that fits stays as it is");
+}
