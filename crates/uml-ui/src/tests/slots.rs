@@ -1713,6 +1713,57 @@ fn a_key_on_show_type_turns_back_no_change_made_since() {
     }
 }
 
+/// The check is the same control for every object: a key meant for one object's changes no other's, also
+/// where an agent selected it.
+#[test]
+fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
+    let (mut tc, made) = zoo();
+    run(&mut tc, "diagram.place", json!({ "diagram": made["Pets"].to_string(), "element": made["tess"].to_string(), "x": 80, "y": 300 })).unwrap();
+    for object in ["rex", "tess"] {
+        run(&mut tc, "uml.slot.set", json!({ "object": made[object].to_string(), "feature": "age", "values": ["7"] })).unwrap();
+    }
+    open(&mut tc, made["Pets"]);
+    select(&mut tc, &made["rex"].to_string());
+    let mut h = panel(tc);
+    let check = at(&made, "age", "type");
+    focus(&mut h, &check);
+    assert!(focused(&h, &check));
+    select(h.state_mut(), &made["tess"].to_string());
+    h.run();
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
+}
+
+/// Another app's window in front takes no field away and writes nothing half typed: the person may be
+/// copying the value there.
+#[test]
+fn another_window_in_front_leaves_what_is_typed() {
+    let (mut tc, made) = zoo();
+    run(&mut tc, "uml.slot.set", json!({ "object": made["rex"].to_string(), "feature": "tags", "values": ["calm"] })).unwrap();
+    let mut h = panel(tc);
+    let (add, field) = (at(&made, "tags", "add"), at(&made, "tags", "value.1"));
+    let front = |h: &mut Panel, front: bool| {
+        h.input_mut().focused = front;
+        h.run();
+    };
+    press(&mut h, &add);
+    h.run();
+    assert!(focused(&h, &field));
+    front(&mut h, false);
+    front(&mut h, true);
+    assert!(focused(&h, &field), "the new value's field is still there");
+    h.event(egui::Event::Text("qui".into()));
+    h.run();
+    let before = revision(h.state());
+    front(&mut h, false);
+    assert_eq!(revision(h.state()), before, "half a value is not written");
+    front(&mut h, true);
+    h.event(egui::Event::Text("et".into()));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, made["rex"], "tags"), json!(["calm", "quiet"]));
+}
+
 /// Assistive technology hears on the field why its text was refused.
 #[test]
 fn a_refusal_is_the_fields_description() {

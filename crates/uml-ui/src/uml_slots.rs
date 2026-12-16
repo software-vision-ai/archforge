@@ -472,10 +472,11 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     }
     if let Some(was) = line.type_shown {
         let (mut on, check) = (was, format!("{id}.type"));
-        // Changed elsewhere, or for another diagram, since the keyboard came to it: the key would undo that.
-        let (eid, now) = (egui_id(&check), (frame.diagram, was));
-        let reached = ui.memory_mut(|m| m.data.remove_temp::<(Option<Uuid>, bool)>(eid));
-        if ui.memory(|m| m.has_focus(eid)) && reached.is_some_and(|reached| reached != now) {
+        // Changed elsewhere, or for another object or diagram, since the keyboard came to it: the key would
+        // act on what the person did not see.
+        let (eid, now) = (egui_id(&check), Some((frame.object, frame.diagram, was)));
+        let reached = ui.memory_mut(|m| m.data.remove_temp::<Option<(Uuid, Option<Uuid>, bool)>>(eid)).flatten();
+        if ui.memory(|m| m.has_focus(eid)) && reached.is_some() && reached != now {
             ui.memory_mut(|m| m.surrender_focus(eid));
         }
         archforge_shell_api::panels::check_cx(cx, ui, p, pos2(left, y + 2.0), &check, &tr("Show type on this diagram"), &mut on);

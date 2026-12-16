@@ -73,7 +73,7 @@ pub(crate) struct Field<'a> {
 pub(crate) enum Typed {
     /// Nothing: the keyboard is elsewhere.
     Away,
-    /// The keyboard is in it.
+    /// The keyboard is in it, also while another app's window is in front.
     Within,
     /// Enter, or the keyboard left it.
     Left { enter: bool },
@@ -114,7 +114,7 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
     } else if resp.has_focus() {
         paint.rect_stroke(f.at, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
-    let (within, left) = (resp.has_focus(), resp.lost_focus());
+    let (within, left) = (ui.memory(|m| m.has_focus(eid)), resp.lost_focus());
     let enter = (within || left) && ui.input(|i| i.key_pressed(egui::Key::Enter));
     if cancelled {
         Typed::Cancelled
