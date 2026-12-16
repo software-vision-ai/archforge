@@ -7,8 +7,9 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
-diagrams. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5,
-and the Model menu and Escape of OD-9. Their window tests cover them.
+diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14. Not run in the window: OD-2 below 50 % zoom,
+the rename and Shift+Delete of OD-4, OD-5, the Model menu and Escape of OD-9, and a read-only value's
+*Replace…* of OD-14. Their window tests cover them.
 
 ## Sub-features
 
@@ -149,6 +150,9 @@ Then:
 
 ## Gotchas
 
+- `app_click` on a field sets its cursor without giving it the keyboard, so Escape does nothing. Press
+  into it with `app_drag` from a point to the same point. The panel moves as a line gains or loses its
+  type check: run `ui.inspect` again before the next click.
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
