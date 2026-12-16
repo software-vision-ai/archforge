@@ -12,8 +12,9 @@
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
 //!   branch removed. An element leaves the list as it is removed, as it leaves every list, and a
 //!   diagram's own tag, one whose key is the diagram's id, is emptied as the diagram is removed.
-//! - An element one branch lists and the other removes leaves the list as the rows are read
-//!   ([`without_lost`]): what the tag kept about it went with it.
+//! - A list is mended as the rows are read ([`mended`]). An element one branch lists and the other
+//!   removes leaves it, as what the tag kept about it went with it. One that both branches added
+//!   is listed once, and the places count up again.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -115,10 +116,12 @@ pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// `rows`, read in the shape `tables` and `junctions`, without the elements marked tags list that no
-/// table holds, as a merge of two branches leaves one that one of them removed. What any other tag
-/// or list names stays as it was read, so a reference lost there is still refused.
-pub fn without_lost<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
+/// `rows`, read in the shape `tables` and `junctions`, with each list of a marked tag as one branch
+/// would have written it. Merged row by row, a list may name an element that one branch removed and
+/// no table holds, name one twice that both branches added at places of their own, or leave a place
+/// out where one branch took an element away and the other added one. What any other tag or list
+/// holds stays as it was read, so a reference lost there is still refused.
+pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
     let lists = junctions.iter().position(|j| j.class == TAG && j.prop == tag::ELEMENT);
     let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
     let marked: HashSet<Uuid> = tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags)).collect();
@@ -129,20 +132,24 @@ pub fn without_lost<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]
             lost.remove(&element);
         }
     }
-    if lost.is_empty() {
+    let mut whole = listed.clone();
+    whole.sort_by_key(|(t, place, _)| (*t, *place));
+    let read = whole.clone();
+    let mut seen = HashSet::new();
+    whole.retain(|(t, _, e)| !marked.contains(t) || id_in(e).is_none_or(|e| !lost.contains(&e) && seen.insert((*t, e))));
+    // A list's places count up from 0 with none left out.
+    let mut next: HashMap<Uuid, u32> = HashMap::new();
+    for (t, place, _) in whole.iter_mut().filter(|(t, ..)| marked.contains(t)) {
+        let free = next.entry(*t).or_default();
+        *place = *free;
+        *free = free.saturating_add(1);
+    }
+    if whole == read {
         return Cow::Borrowed(rows);
     }
     let mut kept = rows.clone();
     if let Some(listed) = kept.junctions.get_mut(at) {
-        listed.retain(|(t, _, e)| !(marked.contains(t) && id_in(e).is_some_and(|e| lost.contains(&e))));
-        // A list's places count up from 0 with none left out.
-        listed.sort_by_key(|(t, place, _)| (*t, *place));
-        let mut next: HashMap<Uuid, u32> = HashMap::new();
-        for (t, place, _) in listed.iter_mut().filter(|(t, ..)| marked.contains(t)) {
-            let free = next.entry(*t).or_default();
-            *place = *free;
-            *free = free.saturating_add(1);
-        }
+        *listed = whole;
     }
     Cow::Owned(kept)
 }

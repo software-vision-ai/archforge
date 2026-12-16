@@ -361,12 +361,19 @@ fn values_json(store: &Store, values: impl IntoIterator<Item = Obj>) -> Json {
     values.into_iter().map(said).collect()
 }
 
+/// The slots whose type the card of `o` on `diagram` writes: among those it has room to list, those
+/// the diagram shows the type of and whose feature has one.
+fn typed_on_card(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
+    let listed: Vec<Obj> = slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).collect();
+    crate::slot_types::shown_among(store, diagram, &listed).into_iter().filter(|s| is_typed(store, *s)).collect()
+}
+
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
 /// it is left over for; with a diagram that shows the object, whether it shows each one's type.
 fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let o = object_param(store, p)?;
-    let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
+    let on = if text(p, "diagram").is_empty() { None } else { Some(typed_on_card(store, o, diagram_of_param(store, p, o)?)) };
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
     let row = |l: Listed| {
         let f = l.feature;
@@ -377,8 +384,8 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
             "values": if l.slots.is_empty() { Json::Null } else { values_json(store, l.values) },
         });
-        if let Some(d) = on {
-            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));
+        if let Some(typed) = &on {
+            row["type_shown"] = json!(l.slots.iter().any(|s| typed.contains(s)));
         }
         row
     };

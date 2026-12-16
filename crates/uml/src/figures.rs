@@ -625,12 +625,16 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
     let slots = slot_rows(store, o, diagram, &mut room, &mut hidden);
     let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
-    compartments.extend(value_compartments(store, o, diagram, &mut room, &mut hidden));
+    let unlisted = hidden;
+    let values = value_compartments(store, o, diagram, &mut room, &mut hidden);
+    // What is left out is slots alone, unless the card has its stereotypes' values too.
+    let slots_alone = values.is_empty() && hidden == unlisted;
+    compartments.extend(values);
     Card {
         eyebrow,
         title: crate::objects::title(store, o),
         compartments,
-        more: ("+ {n} more slot", "+ {n} more slots"),
+        more: if slots_alone { ("+ {n} more slot", "+ {n} more slots") } else { ("+ {n} more line", "+ {n} more lines") },
         hidden,
         elsewhere: elsewhere.is_some(),
         tone: Tone::Plain,

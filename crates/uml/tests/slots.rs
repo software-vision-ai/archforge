@@ -1176,6 +1176,27 @@ fn the_slots_come_before_the_stereotypes_values() {
     let card = f.card(&d);
     let texts: Vec<Vec<&str>> = card.compartments.iter().map(|c| c.iter().map(|r| r.text.as_str()).collect()).collect();
     assert_eq!(texts, [vec!["^age = 30"], vec!["«Checked»", "by = \"Ann\""]]);
+    assert_eq!(card.more, ("+ {n} more line", "+ {n} more lines"), "what a short card leaves out is not slots alone");
+}
+
+/// A card lists so many slots and counts the rest, so the list says of none past them that its type
+/// is shown.
+#[test]
+fn a_slot_past_those_a_card_lists_shows_no_type() {
+    let mut f = family();
+    let d = f.placed("D");
+    let most = archforge_uml::figures::MAX_CARD_ROWS;
+    for i in 0..=most {
+        run(&mut f.s, "uml.attribute.add", json!({ "class": f.person, "name": format!("n{i}"), "type": "Integer" }));
+        f.set(&format!("n{i}"), json!(["1"]));
+    }
+    let (last, past) = (format!("n{}", most - 1), format!("n{most}"));
+    f.show_type(&d, &last, true);
+    f.show_type(&d, &past, true);
+    let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
+    let shown = |name: &str| out["features"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap()["type_shown"].clone();
+    assert_eq!((f.rows(&d).last().unwrap().as_str(), f.card(&d).hidden), (format!("^{last} : Integer = 1").as_str(), 1));
+    assert_eq!((shown(&last), shown(&past)), (json!(true), json!(false)));
 }
 
 /// Setting a slot grows each of its object's cards that is too short for its rows, in the command's

@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::marked::without_lost;
+use archforge_diagram::marked::mended;
 use archforge_diagram::{DIAGRAM, DiagramView, Grid, LABEL, POINT, ProjectView, STYLE, diagram, diagram_of, edge, node, node_tree, types};
 use archforge_mof::compare::{CompareError, MAX_COMPARED, RowChange, compare};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows, restore_into_empty, snapshot};
@@ -975,7 +975,7 @@ fn repaired(
         next += 1;
         Uuid(next.to_be_bytes())
     });
-    let rows = without_lost(rows, tables, junctions);
+    let rows = mended(rows, tables, junctions);
     let mut restored =
         restore_into_empty(notations.store(ids).map_err(unreadable)?, &rows, tables, junctions).map_err(|e| unreadable(e.to_string()))?;
     repair(&mut restored);

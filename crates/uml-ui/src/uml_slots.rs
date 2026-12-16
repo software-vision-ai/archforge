@@ -80,8 +80,8 @@ enum State {
 
 impl State {
     fn of(store: &Store, l: &Listed) -> State {
-        let held: Vec<(Held, String)> =
-            l.values.iter().map(|v| (archforge_uml::values::held(store, *v), archforge_uml::values::show(store, *v))).collect();
+        let shown = |v: Obj| archforge_uml::values::show_within(store, v, archforge_uml::values::MAX_TEXT);
+        let held: Vec<(Held, String)> = l.values.iter().map(|v| (archforge_uml::values::held(store, *v), shown(*v))).collect();
         let whole = |(held, shown): &(Held, String)| match held {
             Held::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
             Held::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
