@@ -34,9 +34,11 @@ use crate::{Shell, widgets};
 
 /// What is left under the last control of a scrolled body, for its trailing text.
 const SCROLL_TAIL: f32 = 48.0;
-/// The room over and under the notice at the panel's foot, and the most rows it takes.
+/// The room over and under the notice at the panel's foot, the most rows it takes, and what it
+/// leaves of the body in a short window.
 const NOTICE_INSET: f32 = 12.0;
 const NOTICE_ROWS: usize = 8;
+const NOTICE_LEAVES: f32 = 48.0;
 
 /// The editors of `now` to bring into view: one opened or moved to another place since `was`, or,
 /// true beside it, one whose card shows a new refusal (AR-469). A refusal that goes or stays, and an
@@ -628,8 +630,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     // or selection starts at the top, an editor that opens or is refused is brought into view, the
     // wheel over the body moves it within its content.
     // The body ends above the notice, so no control stands under its words.
-    let notice_room = notice_height(shell, &paint, p, r);
-    let body = Rect::from_min_max(pos2(r.left(), body_y), pos2(r.right(), (r.bottom() - notice_room).max(body_y)));
+    let under = Rect::from_min_max(pos2(r.left(), body_y.min(r.bottom())), r.max);
+    let notice_room = notice_at(shell, &paint, p, under).map_or(0.0, |(foot, _)| foot.height());
+    let body = Rect::from_min_max(under.min, pos2(r.right(), r.bottom() - notice_room));
     // A notation may show another element's page for its element (a part shows the page of the
     // element it belongs to), so selecting one after the other in the same panel keeps the scroll
     // ([`NotationUi::page`](crate::notation_ui::NotationUi::page)).
@@ -654,6 +657,11 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
         shell.panels.open_editors = open;
     }
     let room = (shell.panels.content - body.height()).max(0.0);
+    // Scrolled to its end, the body stays there as a notice takes room, so what was last used stays in sight.
+    let was = shell.panels.body.map_or(body.height(), |b| b.height());
+    if was > body.height() && shell.panels.scroll > 0.0 && shell.panels.scroll + 1.0 > shell.panels.content - was {
+        shell.panels.scroll = room;
+    }
     body_keys(shell, ui, body);
     shell.panels.scroll = shell.panels.scroll.clamp(0.0, room);
     shell.panels.body = Some(body);
@@ -697,26 +705,30 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
         let thumb = Rect::from_min_size(pos2(r.right() - 6.0, track.top() + at * (track.height() - h)), vec2(4.0, h));
         paint.rect_filled(thumb, 2.0, p.scroll_thumb);
     }
-    if let Some(notice) = shell.panels.notice.clone() {
-        let g = notice_galley(&paint, p, r, &notice);
-        let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - g.size().y - 2.0 * NOTICE_INSET), r.max);
+    let foot = notice_at(shell, &paint, p, under);
+    // One said or gone while the body was drawn changes the body's room with the next frame.
+    if foot.as_ref().map_or(0.0, |(foot, _)| foot.height()) != notice_room {
+        ui.ctx().request_repaint();
+    }
+    if let (Some((foot, g)), Some(notice)) = (foot, shell.panels.notice.clone()) {
         paint.rect_filled(foot, 0.0, p.surface);
         paint.rect_filled(Rect::from_min_size(foot.min, vec2(foot.width(), 1.0)), 0.0, p.border);
         let area = Rect::from_min_size(foot.min + vec2(PAD, NOTICE_INSET), g.size());
         paint.galley(area.min, g, p.amber.into());
         widgets::announce(ui, &mut shell.registry, "workspace.properties.notice", area, &notice);
     }
-    // One said or gone while the body was drawn changes the body's room with the next frame.
-    if notice_height(shell, &paint, p, r) != notice_room {
-        ui.ctx().request_repaint();
+}
+
+/// Where the notice stands at the foot of `under`, the panel below its heading, and its words laid
+/// out in the rows that leave [`NOTICE_LEAVES`] of it; none without a notice.
+fn notice_at(shell: &Shell, paint: &egui::Painter, p: &Palette, under: Rect) -> Option<(Rect, std::sync::Arc<egui::Galley>)> {
+    let notice = shell.panels.notice.as_deref()?;
+    let rows = |most| ux::galley_rows(paint, notice, types::CAPTION, p.amber, Some((under.width() - 2.0 * PAD).max(0.0)), most);
+    let (mut g, room) = (rows(NOTICE_ROWS), under.height() - NOTICE_LEAVES - 2.0 * NOTICE_INSET);
+    if g.size().y > room {
+        let row = g.size().y / g.rows.len().max(1) as f32;
+        g = rows(((room / row) as usize).max(1));
     }
-}
-
-fn notice_galley(paint: &egui::Painter, p: &Palette, r: Rect, notice: &str) -> std::sync::Arc<egui::Galley> {
-    ux::galley_rows(paint, notice, types::CAPTION, p.amber, Some((r.width() - 2.0 * PAD).max(0.0)), NOTICE_ROWS)
-}
-
-/// The room the notice takes at the foot of the panel `r`; none without one.
-fn notice_height(shell: &Shell, paint: &egui::Painter, p: &Palette, r: Rect) -> f32 {
-    shell.panels.notice.as_deref().map_or(0.0, |notice| notice_galley(paint, p, r, notice).size().y + 2.0 * NOTICE_INSET)
+    let top = (under.bottom() - g.size().y - 2.0 * NOTICE_INSET).max(under.top());
+    Some((Rect::from_min_max(pos2(under.left(), top), under.max), g))
 }

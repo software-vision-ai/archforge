@@ -944,6 +944,29 @@ fn a_notice_in_properties_is_read_whole_and_covers_no_control() {
     }
 }
 
+/// In a short window a long notice takes fewer rows: it stays below the description and leaves
+/// some of the body. A body scrolled to its end is still at its end once the notice took its room.
+#[test]
+fn a_long_notice_in_a_short_window_leaves_the_panel_its_controls() {
+    let (mut h, _host, class, _table) = described_project(ThemeKind::Light);
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [class.to_string()] })).unwrap();
+    h.set_size(egui::vec2(1280.0, 400.0));
+    h.run_steps(3);
+    let end = |h: &Harness<'static, Shell>| {
+        let panels = &h.state().panels;
+        (panels.content - panels.body.unwrap().height()).max(0.0)
+    };
+    h.state_mut().panels.scroll = f32::MAX;
+    h.run_steps(2);
+    let before = h.state().panels.scroll;
+    assert!(before > 0.0 && before == end(&h), "the body overflows and is at its end: {before}");
+    h.state_mut().panels.notice = Some("This is a long notice, said more than once. ".repeat(20));
+    h.run_steps(3);
+    let (body, at) = (h.state().panels.body.unwrap(), rect_of(&h, "workspace.properties.notice"));
+    assert!(body.height() >= 47.0 && body.bottom() <= at.top(), "{body:?} over {at:?}");
+    assert!(h.state().panels.scroll > before && h.state().panels.scroll == end(&h), "still at its end: {}", h.state().panels.scroll);
+}
+
 /// A description being typed is written before closing takes stock, so the close asks about it;
 /// one whose write is refused is kept, its refusal shown, and the close asks rather than closing
 /// it away, and Save then keeps the project open, saying why. In light and dark.
