@@ -427,5 +427,25 @@ fn names_alike_are_shortened_where_they_stay_apart() {
         }
     }
     assert!(said(&[&billing, other], 260.0, 1.0)[0].starts_with("^Cust"), "with none like it");
+    // Alike in two places at once, no shortening of one tells it from all the others: each has its number.
+    let four: Vec<String> = ["Customer", "Supplier"]
+        .into_iter()
+        .flat_map(|who| ["Billing", "Shipping"].map(|what| format!("{who}Account{what}ContactDetails::age")))
+        .collect();
+    let four: Vec<&str> = four.iter().map(String::as_str).collect();
+    // So has each of two that start with more marks than a narrow card has room for.
+    let dashes = ["One", "Two", "Six"].map(|middle| format!("{0}{middle}{0}", "-".repeat(60)));
+    let dashes: Vec<&str> = dashes.iter().map(String::as_str).collect();
+    // A name may say itself what another's number would.
+    let aliases: Vec<&str> = four.iter().copied().chain(["1…::age", "2…ge", "1…LongerThanAnyCardIsWideEverywhere::age"]).collect();
+    for z in [0.6, 1.0, 2.0] {
+        for width in [120.0, 160.0, 200.0, 260.0] {
+            for names in [&four, &dashes, &aliases] {
+                let rows = said(names, width, z);
+                let apart: std::collections::BTreeSet<&String> = rows.iter().collect();
+                assert!(apart.len() == names.len() && rows.iter().all(|r| r.ends_with(" = 42")), "{width} at {z}: {rows:?}");
+            }
+        }
+    }
     assert_eq!(said(&[&billing, &shipping], 600.0, 1.0)[0], format!("{billing} = 42"), "one that fits stays as it is");
 }

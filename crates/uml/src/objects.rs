@@ -510,13 +510,13 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap
     let feature_of = |s: Obj| crate::slots::feature_of(store, s).filter(|f| store.is_alive(*f));
     let mut by_name: BTreeMap<Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
-        if let Some(name) = crate::figures::shared_name(store, f) {
-            let name = match in_row(&name, chars / 2) {
-                Cow::Borrowed(_) => name,
-                Cow::Owned(said) => said.into(),
-            };
-            by_name.entry(name).or_default().insert(f);
-        }
+        // One without a name, as a file may give an association's end, reads as any other without one.
+        let name = crate::figures::shared_name(store, f).unwrap_or_default();
+        let name = match in_row(&name, chars / 2) {
+            Cow::Borrowed(_) => name,
+            Cow::Owned(said) => said.into(),
+        };
+        by_name.entry(name).or_default().insert(f);
     }
     if by_name.values().all(|f| f.len() < 2) {
         return BTreeMap::new();
@@ -544,7 +544,8 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<O
     let written = |path: &[Arc<str>]| {
         let Some((own, owners)) = path.split_first() else { return String::new() };
         // The start and the end of them all are within the start and the end of each.
-        let owners = owners.iter().rev().map(|name| in_row(name, each.saturating_mul(2))).collect::<Vec<_>>().join("::");
+        let owners =
+            owners.iter().rev().filter(|name| !name.is_empty()).map(|name| in_row(name, each.saturating_mul(2))).collect::<Vec<_>>().join("::");
         let between = if owners.is_empty() { "" } else { "::" };
         format!("{}{between}{}", shortened(&owners, each), in_row(own, each))
     };
@@ -573,14 +574,14 @@ fn with_ids(store: &Store, said: &mut BTreeMap<Obj, String>) {
     said.values().for_each(|label| *times.entry(label.clone()).or_default() += 1);
     for (o, label) in said {
         if times.get(label).is_some_and(|n| *n > 1) {
-            *label = format!("{label} {}", uuid_of(store, *o).unwrap_or_default());
+            *label = format!("{label} {}", uuid_of(store, *o).unwrap_or_default()).trim_start().to_string();
         }
     }
 }
 
 /// `name` as a row writes it, on one line ([`one_line`]) and in at most `most` characters and an ellipsis
 /// ([`shortened`]), however long it is: borrowed where it is written as it stands.
-fn in_row(name: &str, most: usize) -> Cow<'_, str> {
+pub(crate) fn in_row(name: &str, most: usize) -> Cow<'_, str> {
     match shortened(name, most.saturating_mul(2)) {
         Cow::Borrowed(name) => match one_line(name) {
             Cow::Borrowed(name) => shortened(name, most),
@@ -602,10 +603,10 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
-/// `name = "Don"`, `scores = 3, 5`, a `, ` within one of several written `\, `, the text `null` of
-/// no quotes `\null`; a slot
-/// without a value ends at `=`. A line break in it is written
-/// `↵`, so it is one line.
+/// `name = "Don"`, `scores = 3, 5`. Within one of several, a `, ` outside quotes is written `\, ` and a
+/// `\` right before a quote twice; the text `null` of no quotes is `\null`, and text of no String that
+/// starts with a quote has a `\` before it. A slot without a value ends at `=`. A line break in it is
+/// written `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
     slot_words(store, s, None, false, false, usize::MAX).0
 }
@@ -644,10 +645,14 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
         // A String's quotes say where it ends, and that it is no null.
         let class = store.class_of(v).ok();
         let shown = match class {
+            Some(crate::LITERAL_STRING) if several => quoted_in_list(&shown),
             Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown.as_str()),
             _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
-            _ if several => in_list(&shown),
-            _ => Cow::Borrowed(shown.as_str()),
+            _ => {
+                let one = if several { in_list(&shown) } else { Cow::Borrowed(shown.as_str()) };
+                // Text of no String that starts with a quote would read as one, up to the next quote.
+                if shown.trim_start_matches('\\').starts_with('"') { Cow::Owned(format!("\\{one}")) } else { one }
+            }
         };
         let value = format!("{}{shown}", if at == 0 { " " } else { ", " });
         written = written.saturating_add(value.chars().count());
@@ -665,6 +670,26 @@ fn in_list(text: &str) -> Cow<'_, str> {
     let slashes = |part: &str| part.chars().rev().take_while(|c| *c == '\\').count();
     let parts: Vec<String> = text.split(", ").map(|part| format!("{part}{}", "\\".repeat(slashes(part)))).collect();
     Cow::Owned(parts.join("\\, "))
+}
+
+/// The String `shown` in its quotes as one value of several: a `\` of its own right before a quote is
+/// written twice, so the quote that ends it never reads as one within it.
+fn quoted_in_list(shown: &str) -> Cow<'_, str> {
+    if !shown.contains("\\\"") {
+        return Cow::Borrowed(shown);
+    }
+    let last = shown.len().saturating_sub(1);
+    let (mut out, mut slashes) = (String::with_capacity(shown.len()), 0_usize);
+    for (at, c) in shown.char_indices() {
+        if c == '"' {
+            // The `\` right before a quote within the text is the one that writes it.
+            let own = if at == last { slashes } else { slashes.saturating_sub(1) };
+            out.extend(std::iter::repeat_n('\\', own));
+        }
+        out.push(c);
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+    }
+    Cow::Owned(out)
 }
 
 /// `text` on one line: a line break, of one character or of two, is written `↵`, and a `↵` of the text
