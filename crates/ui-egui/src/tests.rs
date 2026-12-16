@@ -922,6 +922,28 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
     }
 }
 
+/// A notice longer than the panel is wide is said in as many rows as it takes at the panel's foot, and
+/// the body ends above it, so no control stands under its words. It gives the room back as it goes.
+#[test]
+fn a_notice_in_properties_is_read_whole_and_covers_no_control() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _host, class, _table) = described_project(theme);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [class.to_string()] })).unwrap();
+        h.run_steps(2);
+        let foot = |h: &Harness<'static, Shell>| h.state().panels.body.unwrap().bottom();
+        let whole = foot(&h);
+        let said = "This changed while you were choosing, so nothing was written. Choose again.";
+        h.state_mut().panels.notice = Some(said.to_string());
+        h.run_steps(2);
+        let at = rect_of(&h, "workspace.properties.notice");
+        assert!(at.height() > 24.0, "{theme:?}: more than one row, {at:?}");
+        assert!(foot(&h) <= at.top() && at.bottom() <= whole, "{theme:?}: the body ends at {} above {at:?}", foot(&h));
+        h.state_mut().panels.notice = None;
+        h.run_steps(2);
+        assert_eq!(foot(&h), whole, "{theme:?}");
+    }
+}
+
 /// A description being typed is written before closing takes stock, so the close asks about it;
 /// one whose write is refused is kept, its refusal shown, and the close asks rather than closing
 /// it away, and Save then keeps the project open, saying why. In light and dark.
