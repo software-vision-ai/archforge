@@ -1088,8 +1088,7 @@ fn a_value_follows_the_object_it_names() {
     assert_eq!(k.texts(&k.rex), ["owner = null"]);
 }
 
-/// Removes `ids`, the one slot values of other objects naming them going along, in one undo step,
-/// and checks that the model opens after it.
+/// Removes `ids` in one undo step, and checks that the model opens after it.
 fn remove(s: &mut S, ids: &[&String]) {
     one_step(s, "element.remove", json!({ "ids": ids }));
     assert_eq!(reopened(s, 1 << 41).first_problem(), None);
@@ -1097,7 +1096,7 @@ fn remove(s: &mut S, ids: &[&String]) {
 
 /// The slots that lose a value as `root` is removed, each by its name with how many it loses.
 fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
-    let mut losing: Vec<_> = objects::values_naming(st, obj(st, root)).into_iter().map(|(s, n)| (objects::slot_name(st, s), n)).collect();
+    let mut losing: Vec<_> = objects::slots_losing_values(st, obj(st, root)).into_iter().map(|(s, n)| (objects::slot_name(st, s), n)).collect();
     losing.sort();
     losing
 }
@@ -1205,7 +1204,14 @@ fn an_object_a_slot_names_stays_an_instance_of_the_slots_type() {
     one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [vet] }));
     run(&mut k.s, "uml.slot.clear", json!({ "object": k.rex, "feature": "carer" }));
     one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
-    // eve, a Dog now, named as a Person's boss by a file alone, was no instance before either.
+}
+
+/// A value that names no instance of the slot's type already, as only a file gives one, keeps no
+/// object from other classifiers: the change takes nothing from it.
+#[test]
+fn a_value_that_names_no_instance_already_blocks_no_reclassifying() {
+    let mut k = kennel();
+    let eve = k.object("eve", "Dog");
     let boss = listed(&mut k.s, &k.don).remove(0)["id"].as_str().unwrap().to_string();
     let mut st = reopened(&k.s, 1 << 40);
     let (don, boss, named) = (obj(&st, &k.don), obj(&st, &boss), Given::Instance(obj(&st, &eve)));

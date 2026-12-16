@@ -1112,7 +1112,7 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// object's value names stays while that object does ([`crate::objects::named_refusal`]); a
 /// stereotype application's instance is not removed on its own (AR-962). An object that goes takes
 /// every value naming it along, wherever it sits, and a slot that leaves without a value goes too,
-/// as a feature without a value has no slot (AR-955, [`crate::objects::values_naming`]). A link goes
+/// as a feature without a value has no slot (AR-955, [`crate::objects::slots_losing_values`]). A link goes
 /// with its slots and their values, and an object that goes takes the links at it along, before it,
 /// while an association, or an end, a link that stays has stays, refused naming the links (AR-964).
 /// An element named with one that takes it along, as a class with the package with no parent holding
@@ -1218,8 +1218,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
-    // Everything the removal takes along, whose bindings go with it (AR-578), as do the objects it
-    // holds (AR-948).
     let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
@@ -1381,14 +1379,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             .transaction(|st| {
                 let mut values = 0;
                 for value in taking.get(&o).into_iter().flatten() {
-                    if !st.is_alive(*value) {
-                        continue;
-                    }
-                    let slot = crate::objects::slot_holding(st, *value);
-                    values += st.destroy(*value)?;
-                    // A feature without a value has no slot (AR-955).
-                    if let Some(s) = slot.filter(|s| crate::objects::values_of(st, *s).next().is_none()) {
-                        values += archforge_core::destroy_with_links(st, s)?;
+                    if st.is_alive(*value) {
+                        values += crate::objects::destroy_value(st, *value)?;
                     }
                 }
                 let views = archforge_diagram::remove_views_of(st, o)?;
@@ -1432,9 +1424,8 @@ fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole 
     Whole { roots, links, all }
 }
 
-/// Everything removing `root` takes along ([`remove_elements`]), but the stereotype applications on
-/// it: what it takes whole ([`whole`]), and the dependencies and imports at the packages that go
-/// ([`at_packages_going`]).
+/// What removing `root` takes whole ([`whole`]), and the dependencies and imports at the packages
+/// that go ([`at_packages_going`]); never the stereotype applications on it.
 pub(crate) fn taken_with(store: &Store, root: Obj) -> std::collections::BTreeSet<Obj> {
     let (classes, _) = going_for_constraints(store, &[root]);
     let classes: Vec<Obj> = classes.into_iter().collect();

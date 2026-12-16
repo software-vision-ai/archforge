@@ -1165,8 +1165,8 @@ fn a_literal_a_stereotype_value_names_is_still_refused_as_the_applications() {
 
 // Literals and applications swept up by what handles objects.
 
-/// What handles literals never sweeps up an object: an enumeration lists its literals alone, never
-/// an object. A kind-of test for InstanceSpecification would match every literal, as UML makes them
+/// What handles literals never sweeps up an object: an enumeration lists its literals alone. A
+/// kind-of test for InstanceSpecification would match every literal, as UML makes them
 /// InstanceSpecifications: what lists objects tests the metaclass itself.
 #[test]
 fn what_handles_literals_never_sweeps_up_an_object() {

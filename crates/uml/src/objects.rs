@@ -12,7 +12,7 @@
 //! literal one of its values names ([`named_refusal`]), and such a property keeps a type its values
 //! read in and bounds they fit ([`reshape_refusal`]). Another object its values name is no such
 //! thing: removed, it takes those values along, and each slot that leaves without one
-//! ([`values_naming`], AR-955). A link's are guarded alike,
+//! ([`slots_losing_values`], AR-955). A link's are guarded alike,
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
@@ -43,7 +43,7 @@ use std::collections::BTreeSet;
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, SlotNames, cmd};
-use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::{Misfit, misfit};
@@ -228,7 +228,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 /// `the literal Active sets next to Retired; change it in the file first`, typed as
 /// [`Reason::ObjectsName`]. Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps, nor an object, which takes the values naming it
-/// along ([`values_naming`], AR-955).
+/// along ([`slots_losing_values`], AR-955).
 pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let stays = |o: Obj| guarded(store, o) && !taken.contains(&o);
     let naming = |l: Obj| {
@@ -271,13 +271,24 @@ pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
     store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE).map(|(s, _)| s)
 }
 
+/// Destroys the value `v`, and the slot it leaves without one, as a feature without a value has no
+/// slot (AR-955). It gives how many elements went.
+pub(crate) fn destroy_value(store: &mut Store, v: Obj) -> Result<usize, Invalid> {
+    let slot = slot_holding(store, v);
+    let gone = store.destroy(v)?;
+    match slot.filter(|s| values_of(store, *s).next().is_none()) {
+        Some(s) => Ok(gone + archforge_core::destroy_with_links(store, s)?),
+        None => Ok(gone),
+    }
+}
+
 /// The slots that lose a value as `root` is removed and would stay otherwise, each with how many it
 /// loses (AR-955): those whose values name (`naming`) an object or a link the removal takes, as an
 /// object takes itself, and a package with no parent every object it holds. A slot of something that
 /// goes too, as a link at the object or an application on what goes, is never among them. None for a
 /// nested package, which hands its objects up, nor for a literal, which the values naming it keep
 /// ([`named_refusal`]).
-pub fn values_naming(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
+pub fn slots_losing_values(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
     let taken = crate::commands::taken_with(store, root);
     let named = taken.iter().copied().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
     let mut out = std::collections::BTreeMap::new();
@@ -498,7 +509,7 @@ pub(crate) fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'sta
     if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
 }
 
-/// What holds `o`: an object's package, or a slot's object.
+/// What holds `o`.
 fn holder(store: &Store, o: Obj) -> Option<Obj> {
     store.container(o).ok().flatten().map(|(p, _)| p)
 }

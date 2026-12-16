@@ -15,8 +15,7 @@
 //! ([`candidates`]), so it says the object's name of the day and is the same value however it was
 //! given. Only a slot reads its values so. A default and a stereotype's value of such a type stay
 //! the text of an expression ([`crate::values::ValueForm`]), and so does a slot's value of a data
-//! type. How a value reads back is decided once, for a command and an interface alike
-//! ([`read_back`]).
+//! type. How a value reads back is decided once ([`read_back`]).
 //!
 //! A file, a merge or a change to its classifiers may leave an object two slots for one feature, or
 //! one for a feature it may no longer have one for. Such a slot is never set, only listed and
@@ -214,7 +213,6 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Res
         _ => {
             let texts: Vec<String> = given.iter().cloned().collect::<Option<_>>().ok_or(ValueProblem::NullAmongValues)?;
             let ty = object_type(store, feature);
-            // The objects are looked through once, however many are given by name.
             let among = LazyCell::new(|| candidates(store, feature));
             let read = |text: &str| ty.map_or_else(|| read_typed(store, feature, text), |ty| read_object(store, ty, &among, text));
             read_some(store, feature, &texts, read).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })

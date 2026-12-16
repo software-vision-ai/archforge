@@ -5532,8 +5532,8 @@ fn a_value_naming_an_object_reads_by_that_object_everywhere() {
 }
 
 /// Deleting an object says the values that name it, which go with it, counted and named by their
-/// slots, `1 value goes with it: rex.owner.`; deleting a package says those naming the objects it
-/// takes along, and a package that hands its objects up says none (AR-955).
+/// slots; deleting a package says those naming the objects it takes along, and a package that hands
+/// its objects up says none (AR-955).
 #[test]
 fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     let (mut tc, ids) = objects_model(1, false);
@@ -5555,7 +5555,6 @@ fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 Wert geht mit: don.boss."]);
     assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 Werte gehen mit: : Person.friends, don.friends."]);
     set_language("en");
-    // Crowd with no parent, as a file may hold it, takes p00 along.
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let rows = archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap();
     let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
