@@ -884,6 +884,7 @@ fn a_package_is_made_private_and_public_on_the_revision_read_and_the_resolver_se
     }
     let order = run(&mut s, "uml.class.add", json!({ "package": inner, "name": "Order" }));
     let p = json!({ "package": order, "visibility": "public", "expected_revision": token(&s) });
+    assert_eq!(refusal(&mut s, "uml.package.set", p.clone()).0, Some(Reason::NotA { kind: "package", name: "Order".into() }));
     refused(&mut s, "uml.package.set", p, "is not a package");
 }
 

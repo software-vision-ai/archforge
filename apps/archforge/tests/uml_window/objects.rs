@@ -509,7 +509,7 @@ fn a_profiles_diagram_refuses_an_object_and_keeps_nothing_of_it() {
     press(&mut h, "workspace.tools.classifier-kinds");
     press(&mut h, "workspace.classifier.object");
     click(&mut h, at);
-    assert!(h.state().canvas.notice.is_some(), "the tool's click is refused with the reason");
+    assert_eq!(h.state().canvas.notice.as_deref(), Some("Persistence is not a package."), "by its name");
     assert_eq!((objects_and_shown_on(&h), revision(&h)), before, "{:?}", h.state().canvas.notice);
     let row = row_of(&h, don);
     drag(&mut h, row, at);
