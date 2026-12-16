@@ -709,9 +709,28 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     slot(&mut h, "uml.slot.set", json!({ "values": ["a", "b"] }), "tags");
     retype(&mut h, &field("tags", 1), "typed");
     slot(&mut h, "uml.slot.clear", json!({}), "tags");
+    assert!(focused(&h, &field("tags", 0)), "what is typed is in the one field left, with the keyboard");
+    for after in [Json::Null, json!(["typed"])] {
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "tags"), after, "kept as the agent left it, then entered again");
+        press(&mut h, &field("tags", 0));
+    }
+    // One more value goes on as the only one.
+    press(&mut h, &at(&made, "tags", "add"));
+    h.event(egui::Event::Text("more".into()));
+    h.run();
+    slot(&mut h, "uml.slot.clear", json!({}), "tags");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["more"]));
+    // The whole line goes.
+    let old = made["tess"];
+    select(h.state_mut(), &old.to_string());
+    h.run();
+    retype(&mut h, &field("age", 0), "7");
+    run(h.state_mut(), "uml.object.set", json!({ "object": old.to_string(), "classifiers": [made["Being"].to_string()] })).unwrap();
+    h.run();
     let notice = h.state().panels.notice.clone();
     assert!(notice.as_deref().is_some_and(|n| n.contains("The value changed while you typed")), "{notice:?}");
-    assert_eq!(values(&mut h, rex, "tags"), Json::Null);
 }
 
 /// An attribute that asks for two values takes the first alone and then the second, as an object may be
@@ -780,6 +799,32 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, true);
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), json!(["typed", "c"]), "what was typed is written, then the value goes");
+}
+
+/// A press on a row of an open menu picks what it was on or nothing: where an agent takes a literal away
+/// before the pointer is up, the one that moved under it is not picked.
+#[test]
+fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.literal.add", json!({ "enumeration": made["Status"].to_string(), "name": "Pending" })).unwrap();
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let field = at(&made, "status", "value.0");
+    for (goes, after) in [(true, Json::Null), (false, json!(["Pending"]))] {
+        press(&mut h, &field);
+        let pos = rect_of(&h, &format!("{field}.2")).center();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerMoved(pos));
+            h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            h.run_steps(1);
+            if pressed && goes {
+                run(h.state_mut(), "element.remove", json!({ "ids": [made["Retired"].to_string()] })).unwrap();
+            }
+        }
+        assert_eq!(values(&mut h, rex, "status"), after);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
 }
 
 /// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.

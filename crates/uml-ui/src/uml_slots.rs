@@ -280,6 +280,7 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         (_, Some(choices)) => y = picked(cx, ui, p, at(y), line, choices, menu, frame),
         (State::Given(values), None) if !values.is_empty() => y = several(cx, ui, p, (left, width), y, &id, line, values, frame),
         (state, None) => {
+            follow(ui, &mut frame.was, line.feature, 0);
             let state = state.said();
             // One value is taken whatever the multiplicity asks for, as an object may be told in part.
             let hint = if matches!(line.state, State::Null) { "null" } else { &state };
@@ -394,7 +395,8 @@ fn picked(
         let leaves = (!matches!(line.state, State::ReadOnly(_))).then(|| tr("not shown"));
         let first = usize::from(leaves.is_some());
         let items: Vec<String> = leaves.into_iter().chain(choices.iter().cloned()).collect();
-        if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, &id, &items) {
+        let stands = unmoved(ui, &id, &items);
+        if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, &id, &items).filter(|_| stands) {
             match i.checked_sub(first).and_then(|i| choices.get(i)) {
                 Some(choice) => frame.asked.push((line.feature, Act::Pick(choice.clone()))),
                 None if !matches!(line.state, State::NotShown) => frame.asked.push((line.feature, Act::Clear)),
@@ -406,14 +408,25 @@ fn picked(
 }
 
 /// Keeps the value being added to `feature`, and the keyboard in its field, after the `held` it has now,
-/// as an agent may have added some meanwhile: never in the place of one of those.
-fn added_last(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
-    for e in was.iter_mut().filter(|e| e.feature == feature && e.adds && e.place != held) {
+/// as an agent may have added or taken some meanwhile: never in the place of one of those. With none
+/// left, what is typed for one that went is in the one field there is.
+fn follow(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
+    for e in was.iter_mut().filter(|e| e.feature == feature && (e.adds || held == 0) && e.place != held) {
         if ui.memory(|m| m.has_focus(egui_id(&value_id(feature, e.place)))) {
             ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, held))));
         }
         e.place = held;
     }
+}
+
+/// Whether a click made now is on what the pointer went down on: `shown`, drawn under `id`, is as it was
+/// then, so nothing has moved under the pointer.
+fn unmoved<T: Clone + PartialEq + Send + Sync + 'static>(ui: &egui::Ui, id: &str, shown: &[T]) -> bool {
+    let pressed = egui_id(&format!("{id}.pressed"));
+    if ui.input(|i| i.pointer.any_pressed()) {
+        ui.memory_mut(|m| m.data.insert_temp(pressed, shown.to_vec()));
+    }
+    !ui.input(|i| i.pointer.any_released()) || ui.memory(|m| m.data.get_temp::<Vec<T>>(pressed)).is_none_or(|over| over == shown)
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
@@ -432,14 +445,9 @@ fn several(
 ) -> f32 {
     let room = if line.several { width - REMOVE } else { width };
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(room.max(0.0), FIELD));
-    added_last(ui, &mut frame.was, line.feature, values.len());
+    follow(ui, &mut frame.was, line.feature, values.len());
     // A remove takes away the value the pointer went down on, or none where the values changed under it.
-    let pressed = egui_id(&format!("{id}.pressed"));
-    if ui.input(|i| i.pointer.any_pressed()) {
-        ui.memory_mut(|m| m.data.insert_temp(pressed, values.to_vec()));
-    }
-    let stands =
-        !ui.input(|i| i.pointer.any_released()) || ui.memory(|m| m.data.get_temp::<Vec<(String, String)>>(pressed)).is_none_or(|over| over == values);
+    let stands = unmoved(ui, id, values);
     for (place, (text, shown)) in values.iter().enumerate() {
         if line.several {
             let n = (place + 1).to_string();
