@@ -1895,4 +1895,12 @@ fn diagram_get_lists_the_rows_of_an_objects_card() {
     f.set("age", json!(["30"]));
     f.show_type(&d, "age", true);
     assert_eq!(rows(&mut f)[0], json!(["salary = 100", "^age : Integer = 30"]));
+    // Made too short for the last row, the card still lists it and says that not all fit.
+    let box_of = |f: &mut Family| f.s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0].clone();
+    let whole = box_of(&mut f);
+    assert_eq!(whole["rows_fit"], json!(true));
+    let (width, height) = (whole["width"].as_f64().unwrap(), whole["height"].as_f64().unwrap());
+    run(&mut f.s, "diagram.resize", json!({ "node": whole["id"], "width": width, "height": height - 20.0 }));
+    let short = box_of(&mut f);
+    assert_eq!((&short["rows"], &short["rows_fit"]), (&whole["rows"], &json!(false)));
 }

@@ -395,7 +395,7 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
 fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
     let slots_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| slot_types::is_tag(st, t)));
     kinds.retain(|(id, class), _| *class != archforge_core::TAG || !slots_tag(*id));
-    let retyped = slots_retyped(old, new);
+    let retyped = slots_retyped(old, new, None);
     let slots = retyped.values().flat_map(|(shown, hidden)| shown.iter().chain(hidden)).copied().collect();
     let names = archforge_uml::objects::slot_names(new, &slots);
     let named = |slots: Vec<Obj>| {
@@ -416,8 +416,8 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 /// room for the row hides no change. A slot is in neither when it is gone from `new`, which is the
 /// model's change, when its feature has no type on the side that is set to show it, or when its object
 /// has no card on the diagram on both sides: a card placed or taken away is that change, and one
-/// absent from both shows nothing.
-fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
+/// absent from both shows nothing. Given `only`, it is that diagram alone.
+fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
         let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
         slot_types::by_diagram(st).into_iter().filter(|(d, _)| st.by_uuid(*d).is_some()).map(|(d, slots)| (d, ids(slots))).collect()
@@ -425,7 +425,8 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
     let (had, has) = (shown(old), shown(new));
     let none = BTreeSet::new();
     let mut out = BTreeMap::new();
-    for d in had.keys().chain(has.keys()).filter(|d| [old, new].iter().all(|st| st.by_uuid(**d).is_some())) {
+    for d in had.keys().chain(has.keys()).filter(|d| only.is_none_or(|o| o == **d)).filter(|d| [old, new].iter().all(|st| st.by_uuid(**d).is_some()))
+    {
         let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
         let card_stays = |s: Obj| {
             let Some(o) = archforge_uml::objects::object_of(new, s).and_then(|o| new.uuid(o).ok()) else { return false };
@@ -433,11 +434,11 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
             on(old) && on(new)
         };
         // Those set on the side `on` alone.
-        let only = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
+        let alone = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
             let set = |s: &Uuid| on.by_uuid(*s).is_some_and(|s| archforge_uml::slots::is_typed(on, s));
             listed.difference(other).filter(|s| set(s)).filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
         };
-        let (came, went) = (only(new, is, was), only(old, was, is));
+        let (came, went) = (alone(new, is, was), alone(old, was, is));
         if !came.is_empty() || !went.is_empty() {
             out.insert(*d, (came, went));
         }
@@ -632,7 +633,7 @@ pub fn diagram_sides(
 /// The boxes of the diagram `diagram` whose object has a value whose type it shows on one side alone
 /// (AR-953): the choice is kept in a tag, and it is the box that looks different.
 fn boxes_retyped(old: &Store, new: &Store, diagram: Uuid) -> Vec<Uuid> {
-    let Some((shown, hidden)) = slots_retyped(old, new).remove(&diagram) else { return Vec::new() };
+    let Some((shown, hidden)) = slots_retyped(old, new, Some(diagram)).remove(&diagram) else { return Vec::new() };
     let Some(d) = new.by_uuid(diagram) else { return Vec::new() };
     let objects: BTreeSet<Obj> = shown.into_iter().chain(hidden).filter_map(|s| new.container(s).ok()?.map(|(o, _)| o)).collect();
     let shows = |(item, prop): &(Obj, PropId)| *prop == node::ELEMENT && diagram_of(new, *item) == Some(d);

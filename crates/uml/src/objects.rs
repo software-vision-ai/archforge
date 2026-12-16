@@ -459,7 +459,8 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 /// Each slot of `named` by what holds it and its feature, `don.age`: an object by its name, or its
 /// header when it has none, `: Person`; a link by its text in Models, a literal by its name, and a
 /// stereotype application by its stereotype and its element, `«Entity» Order.owner`. The feature goes
-/// with its owners where its holder has a slot for another of its name. A holder's slots are read once,
+/// with its owners where its holder has a slot for another of its name. Slots that still read alike, as
+/// those of two objects without a name do, have their ids after. A holder's slots are read once,
 /// however many of them are named.
 pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
@@ -481,12 +482,19 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
         let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
         (s, format!("{held_by}.{feature}"))
     };
-    named.iter().copied().map(said).collect()
+    let mut names: BTreeMap<Obj, String> = named.iter().copied().map(said).collect();
+    let mut read: BTreeMap<String, usize> = BTreeMap::new();
+    names.values().for_each(|name| *read.entry(name.clone()).or_default() += 1);
+    for (s, name) in &mut names {
+        if read.get(name).is_some_and(|n| *n > 1) {
+            *name = format!("{name} {}", uuid_of(store, *s).unwrap_or_default());
+        }
+    }
+    names
 }
 
 /// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
-/// its class, `Person::age`, with every owner's name, `Shop::Person::age`, and that with its id, where
-/// a file or a merge gave two of one path.
+/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case.
 fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let path = |f: Obj, most: usize| {
         let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
@@ -510,7 +518,7 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
             }
         }
     }
-    out.extend(alike.into_iter().map(|f| (f, format!("{} {}", path(f, usize::MAX), uuid_of(store, f).unwrap_or_default()))));
+    out.extend(alike.into_iter().map(|f| (f, path(f, usize::MAX))));
     out
 }
 

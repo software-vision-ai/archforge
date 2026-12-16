@@ -5567,6 +5567,23 @@ fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     assert_eq!(UmlUi.consequences(UIS, &st, crowd), ["2 values go with it: : Person.friends, don.friends."]);
 }
 
+/// Two objects without a name whose slots lose a value are said by their headers, never by an id.
+#[test]
+fn deleting_an_object_names_the_slots_of_objects_without_a_name_by_their_headers() {
+    let (mut tc, ids) = objects_model(1, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}")).value;
+    let [person, snapshots, someone] = ["Person", "Snapshots", "someone"].map(|key| ids[key].to_string());
+    run("uml.attribute.add", serde_json::json!({ "class": person, "name": "boss", "type": person }));
+    let other = run("uml.object.add", serde_json::json!({ "package": snapshots, "classifiers": [person] }))["id"].as_str().unwrap().to_string();
+    for object in [someone, other] {
+        run("uml.slot.set", serde_json::json!({ "object": object, "feature": "boss", "values": ["jim"] }));
+    }
+    let st = s.doc();
+    let said = UmlUi.consequences(UIS, st, st.by_uuid(ids["jim"]).unwrap());
+    assert_eq!(said, ["2 values go with it: : Person.boss, : Person.boss."]);
+}
+
 // Links in Models (AR-968).
 
 /// [`objects_model`] with two objects in Crowd, then the class Dog and the object rex : Dog in
