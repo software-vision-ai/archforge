@@ -668,10 +668,13 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     enter_key(&mut h);
     assert!(said(&h) && values(&mut h, rex, "tags") == json!(["a"]), "the first of several, given meanwhile");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    set(&mut h, "tags", json!(["a", "b", "c"]));
     press(&mut h, &at(&made, "tags", "add"));
     h.event(egui::Event::Text("mine".into()));
     h.run();
-    set(&mut h, "tags", json!(["a", "b"]));
+    for agents in [json!(["a"]), json!(["a", "b", "c", "d"]), json!(["a", "b"])] {
+        set(&mut h, "tags", agents);
+    }
     let typed: Vec<_> = uml(h.state()).slots.iter().filter(|e| e.text == "mine").map(|e| e.place).collect();
     assert_eq!(typed, [2], "its field stays the last, beside no other's remove");
     assert!(focused(&h, &field("tags", 2)), "and keeps the keyboard");

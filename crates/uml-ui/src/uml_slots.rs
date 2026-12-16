@@ -56,17 +56,12 @@ pub struct SlotEdit {
     pub object: Uuid,
     pub feature: Uuid,
     pub place: usize,
+    /// Whether it is one more value, for an attribute that has some, rather than in the place of one.
+    pub adds: bool,
     pub was: Vec<Held>,
     pub selection: Option<Uuid>,
     pub text: String,
     pub refused: Option<String>,
-}
-
-impl SlotEdit {
-    /// Whether it is one more value, for an attribute that has some, rather than its first.
-    fn adds(&self) -> bool {
-        self.place > 0 && self.place >= self.was.len()
-    }
 }
 
 /// Drops what is typed for an object or an attribute the store no longer has.
@@ -413,7 +408,7 @@ fn picked(
 /// Keeps the value being added to `feature`, and the keyboard in its field, after the `held` it has now,
 /// as an agent may have added some meanwhile: never in the place of one of those.
 fn added_last(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
-    for e in was.iter_mut().filter(|e| e.feature == feature && e.adds() && e.place != held) {
+    for e in was.iter_mut().filter(|e| e.feature == feature && e.adds && e.place != held) {
         if ui.memory(|m| m.has_focus(egui_id(&value_id(feature, e.place)))) {
             ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, held))));
         }
@@ -439,13 +434,12 @@ fn several(
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(room.max(0.0), FIELD));
     added_last(ui, &mut frame.was, line.feature, values.len());
     // A remove takes away the value the pointer went down on, or none where the values changed under it.
-    let now = held(cx, frame.object, line.feature);
+    let pressed = egui_id(&format!("{id}.pressed"));
     if ui.input(|i| i.pointer.any_pressed()) {
-        ui.memory_mut(|m| m.data.insert_temp(pressed_id(line.feature), Some(now.clone())));
+        ui.memory_mut(|m| m.data.insert_temp(pressed, values.to_vec()));
     }
-    let released = ui.input(|i| i.pointer.any_released());
-    let over = ui.memory(|m| m.data.get_temp::<Option<Vec<Held>>>(pressed_id(line.feature))).flatten();
-    let stands = !released || over.is_none_or(|over| over == now);
+    let stands =
+        !ui.input(|i| i.pointer.any_released()) || ui.memory(|m| m.data.get_temp::<Vec<(String, String)>>(pressed)).is_none_or(|over| over == values);
     for (place, (text, shown)) in values.iter().enumerate() {
         if line.several {
             let n = (place + 1).to_string();
@@ -564,8 +558,8 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         Typed::Away | Typed::Left { enter: false } => refused.is_some() || moves || cx.looking_only,
     };
     let unchanged = text == current && place < of && refused.is_none();
-    let was = edit.map_or_else(|| held(cx, frame.object, line.feature), |e| e.was);
-    let next = SlotEdit { object: frame.object, feature: line.feature, place, was, selection: frame.selection, text, refused };
+    let (adds, was) = edit.map_or_else(|| (false, held(cx, frame.object, line.feature)), |e| (e.adds, e.was));
+    let next = SlotEdit { object: frame.object, feature: line.feature, place, adds, was, selection: frame.selection, text, refused };
     if !stays {
         frame.written.push(next);
     } else if !unchanged {
@@ -626,7 +620,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     let now = held(cx, edit.object, edit.feature);
     let mut values = given(&now);
     let had = values.len();
-    let follows = edit.adds() && (had > 0 || now.is_empty());
+    let follows = edit.adds && (had > 0 || now.is_empty());
     let place = if follows { had } else { edit.place };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
     if values.get(place) == typed.as_ref() {
@@ -639,11 +633,6 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     values.splice(place.min(end)..end, typed);
     write(cx, edit.object, edit.feature, &values)?;
     Ok(values.len() < had)
-}
-
-/// Where the memory keeps the values of `feature` that the pointer went down over.
-fn pressed_id(feature: Uuid) -> egui::Id {
-    egui_id(&format!("{SLOT_ID}.{feature}.pressed"))
 }
 
 /// Has what is typed for `feature` go on over the values the panel has just written: only a change made
@@ -686,7 +675,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             Err(why) => {
                 let was = held(cx, edit.object, edit.feature);
                 let place = if given(&was).is_empty() { 0 } else { edit.place };
-                open.push(SlotEdit { refused: Some(why), was, place, ..edit });
+                open.push(SlotEdit { refused: Some(why), was, place, adds: edit.adds && place > 0, ..edit });
             }
         }
     }
@@ -696,7 +685,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let was = held(cx, object, feature);
                 let place = given(&was).len();
                 open.retain(|e| e.feature != feature || e.place != place);
-                open.push(SlotEdit { object, feature, place, was, selection, text: String::new(), refused: None });
+                open.push(SlotEdit { object, feature, place, adds: place > 0, was, selection, text: String::new(), refused: None });
                 ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
                 continue;
             }
