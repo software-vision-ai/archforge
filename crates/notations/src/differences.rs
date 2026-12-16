@@ -356,6 +356,7 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
         let keyword = labels::keyword(&new, to);
         became.insert(is, Converted { from: was, class, worded_by: worded_by(&old, from, class), now_worded_by: worded_by(&new, to, now), keyword });
     }
+    take_out_marked(&old, &new, &mut kinds);
     let mut retyped = retypes(&notations.view(), &old, &new, &mut kinds);
     let mut value_types = value_types(&old, &new, &mut kinds);
     fold_links(&old, &new, &mut kinds);
@@ -367,13 +368,31 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
     Ok(kinds.into_iter().map(named).collect())
 }
 
-/// Takes the type tags out of `kinds`, as each stores its diagrams' types and is no change of its
-/// own (AR-956), and marks each diagram on both sides whose type differs as changed; gives what each
+/// Takes the tags that keep a fact about a diagram ([`archforge_diagram::marked`]) out of `kinds`, as
+/// what each keeps is said as its diagram's change. One that another tool made an ordinary tag is that
+/// tag added, and an ordinary one made one of these is it removed.
+fn take_out_marked(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) {
+    // Whether the side has a tag of that id, and whether it is one of these there.
+    let tag = |st: &Store, id: Uuid| st.by_uuid(id).filter(|t| st.class_of(*t).ok() == Some(archforge_core::TAG));
+    let on = |st: &Store, id: Uuid| tag(st, id).map(|t| types::tag_key(st, t).is_some() || slot_types::is_tag(st, t));
+    kinds.retain(|(id, class), kind| {
+        if *class != archforge_core::TAG {
+            return true;
+        }
+        match (on(old, *id), on(new, *id)) {
+            (Some(true), Some(false)) => *kind = ChangeKind::Added,
+            (Some(false), Some(true)) => *kind = ChangeKind::Removed,
+            (Some(true), _) | (_, Some(true)) => return false,
+            _ => {}
+        }
+        true
+    });
+}
+
+/// Marks each diagram on both sides whose type differs as changed in `kinds` (AR-956); gives what each
 /// of those had and has. A diagram's type is read as `view` reads it: the kind's default when no
 /// type tag lists it.
 fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, Retyped> {
-    let type_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| types::tag_key(st, t).is_some()));
-    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !type_tag(*id));
     let typed = |st: &Store| -> BTreeMap<Uuid, &'static str> {
         let diagrams = st.alive().filter(|o| st.class_of(*o).ok() == Some(DIAGRAM));
         diagrams.filter_map(|d| Some((st.uuid(d).ok()?, types::type_of(st, d, view.types(&text_of(st, d, diagram::KIND)))?))).collect()
@@ -389,15 +408,17 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
     out
 }
 
-/// Takes the tags of the slot types out of `kinds`, as each stores what its diagram shows and is no
-/// change of its own (AR-953), and marks each diagram on both sides that shows other types as
-/// changed; gives what each of those shows and hides.
+/// Marks each diagram on both sides that shows other types of values as changed in `kinds` (AR-953);
+/// gives what each of those shows and hides.
 fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
-    let slots_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| slot_types::is_tag(st, t)));
-    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !slots_tag(*id));
     let retyped = slots_retyped(old, new, None);
     let slots = retyped.values().flat_map(|(shown, hidden)| shown.iter().chain(hidden)).copied().collect();
-    let names = archforge_uml::objects::slot_names(new, &slots);
+    let on = |d: &Uuid| {
+        let nodes = new.by_uuid(*d).and_then(|d| new.list(d, diagram::NODE).ok()).unwrap_or_default();
+        let nodes = nodes.into_iter().filter_map(|n| n.as_ref()).flat_map(|n| node_tree(new, n));
+        nodes.filter_map(|n| new.get(n, node::ELEMENT).ok()?.as_ref()).filter(|o| archforge_uml::objects::is_object(new, *o))
+    };
+    let names = archforge_uml::objects::slot_names(new, &slots, &retyped.keys().flat_map(on).collect());
     let named = |slots: Vec<Obj>| {
         let mut said: Vec<String> = slots.iter().filter_map(|s| names.get(s).cloned()).collect();
         said.sort();
@@ -415,8 +436,8 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 /// alone: those set in `new`, then those set in `old`. This compares the setting, so a card without
 /// room for the row hides no change. A slot is in neither when it is gone from `new`, which is the
 /// model's change, when its feature has no type on the side that is set to show it, or when its object
-/// has no card on the diagram on both sides: a card placed or taken away is that change, and one
-/// absent from both shows nothing. Given `only`, it is that diagram alone.
+/// has no card on the diagram that both sides have: a card placed, taken away or placed anew is that
+/// change, and one absent from both shows nothing. Given `only`, it is that diagram alone.
 fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
         let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
@@ -430,8 +451,12 @@ fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid,
         let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
         let card_stays = |s: Obj| {
             let Some(o) = archforge_uml::objects::object_of(new, s).and_then(|o| new.uuid(o).ok()) else { return false };
-            let on = |st: &Store| st.by_uuid(*d).zip(st.by_uuid(o)).is_some_and(|(d, o)| archforge_uml::figures::shows(st, d, o));
-            on(old) && on(new)
+            let cards = |st: &Store| -> BTreeSet<Uuid> {
+                let nodes = st.by_uuid(o).map(|o| archforge_diagram::views_of(st, o).2).unwrap_or_default();
+                let on = |n: &Obj| archforge_diagram::diagram_of(st, *n).is_some_and(|on| st.by_uuid(*d) == Some(on));
+                nodes.into_iter().filter(on).filter_map(|n| st.uuid(n).ok()).collect()
+            };
+            !cards(old).is_disjoint(&cards(new))
         };
         // Those set on the side `on` alone.
         let alone = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {

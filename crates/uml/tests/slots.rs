@@ -108,7 +108,8 @@ fn name(st: &Store, o: Obj) -> String {
 fn slottable(st: &Store, classifiers: &[&str]) -> Vec<String> {
     let classifiers: Vec<Obj> = classifiers.iter().map(|c| obj(st, c)).collect();
     let said = |f: Obj| format!("{}.{}", name(st, st.container(f).unwrap().unwrap().0), name(st, f));
-    slottable_features(st, &classifiers).into_iter().map(said).collect()
+    let given = slottable_features(st, &classifiers);
+    given.into_iter().map(said).collect()
 }
 
 /// An object has slots for its class's own attributes, a private one too, in their order.
@@ -1413,6 +1414,136 @@ fn a_tag_that_lists_another_slot_shows_no_type() {
     });
     assert_eq!(f.rows(&d), ["^age = 30", "^name = \"Don\""]);
     assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
+}
+
+/// Two attributes of one name are told apart on the card by their classes, and an attribute alone of
+/// its name is written without.
+#[test]
+fn a_card_tells_two_attributes_of_one_name_apart() {
+    let mut f = family();
+    let d = f.placed("D");
+    let package = f.s.doc().container(obj(f.s.doc(), &f.don)).unwrap().unwrap().0;
+    let package = f.s.doc().uuid(package).unwrap().to_string();
+    let wine = class_named(&mut f.s, &package, "Wine");
+    let aged = attribute(&mut f.s, &wine, "age", json!({}));
+    let mut classifiers: Vec<String> =
+        objects::classifiers_of(f.s.doc(), obj(f.s.doc(), &f.don)).into_iter().map(|c| f.s.doc().uuid(c).unwrap().to_string()).collect();
+    classifiers.push(wine.clone());
+    run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": classifiers }));
+    let age = f.id("age");
+    f.set("salary", json!(["100"]));
+    f.set(&age, json!(["30"]));
+    assert_eq!(f.rows(&d), ["salary = 100", "^age = 30"]);
+    f.set(&aged, json!(["7"]));
+    let rows = f.rows(&d);
+    assert_eq!(rows, ["salary = 100", "^Person::age = 30", "Wine::age = 7"]);
+    // Classes of long names are cut in the middle, so the attribute and its value stay in the row.
+    let long = "n".repeat(100);
+    for (class, end) in [(&f.person.clone(), "One"), (&wine, "Two")] {
+        run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{long}{end}") }));
+    }
+    let (start, rest) = ("n".repeat(20), "n".repeat(17));
+    assert_eq!(f.rows(&d)[1..], [format!("^{start}…{rest}One::age = 30"), format!("{start}…{rest}Two::age = 7")]);
+    // Where the middle alone differs, each has its attribute's id.
+    for (class, middle) in [(&f.person.clone(), "One"), (&wine, "Two")] {
+        run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{start}{start}{middle}{start}{start}") }));
+    }
+    let said = format!("{start}…{start}::age");
+    assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
+    // So have two names that differ in a middle that is cut.
+    let f = f.edited(|st| {
+        for (id, middle) in [(&age, "One"), (&aged, "Two")] {
+            let feature = st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+            st.set(feature, named_element::NAME, Value::str(&format!("{0}{middle}{0}", "n".repeat(60)))).unwrap();
+        }
+    });
+    let rows = f.rows(&d);
+    assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
+}
+
+/// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
+/// each have the same two long names.
+#[test]
+fn no_two_rows_of_a_card_read_alike() {
+    let mut f = family();
+    let d = f.placed("D");
+    let long = |middle: &str| format!("{0}{middle}{0}", "n".repeat(40));
+    let (person, employee) = (f.person.clone(), f.employee.clone());
+    let mut ids = Vec::new();
+    for class in [&person, &employee] {
+        for middle in ["One", "Two"] {
+            let id = attribute(&mut f.s, class, &long(middle), json!({}));
+            run(&mut f.s, "uml.slot.set", json!({ "object": f.don, "feature": id, "values": ["1"] }));
+            ids.push(id);
+        }
+    }
+    let rows = f.rows(&d);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().zip(&ids).all(|(row, id)| row.ends_with(&format!(" {id} = 1"))), "{rows:?}");
+}
+
+/// A name and a type of any length, as a file may have them, leave the value its place in the row.
+#[test]
+fn a_long_name_and_type_leave_the_value_in_the_row() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    f.show_type(&d, "age", true);
+    let age = f.id("age");
+    let f = f.edited(|st| {
+        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
+        let ty = st.create(archforge_uml::DATA_TYPE).unwrap();
+        let (class, _) = st.container(feature).unwrap().unwrap();
+        let (package, held) = st.container(class).unwrap().unwrap();
+        st.push(package, held, Value::Ref(ty)).unwrap();
+        st.set(ty, named_element::NAME, Value::str(&"t".repeat(300))).unwrap();
+        st.set(feature, named_element::NAME, Value::str(&"n".repeat(300))).unwrap();
+        st.set(feature, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    });
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with("^nnn") && row.contains("n…n") && row.contains("n : t") && row.ends_with("t = 30"), "{row}");
+    // So does one that is written longer than it is.
+    let f = f.edited(|st| {
+        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
+        st.set(feature, named_element::NAME, Value::str(&"↵".repeat(120))).unwrap();
+    });
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with(r"^\↵\↵") && row.ends_with("t = 30"), "{row}");
+}
+
+/// A value of several lines is written on the one line of its row, each break as `↵`, and an agent
+/// reads the value as it is.
+#[test]
+fn a_value_of_several_lines_is_one_row() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("name", json!(["Don\nQuixote"]));
+    assert_eq!(f.rows(&d), ["^name = \"Don↵Quixote\""]);
+    assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
+    f.set("name", json!(["a\rb"]));
+    assert_eq!(f.rows(&d), ["^name = \"a↵b\""]);
+    for (text, row) in [("a↵b", r"a\↵b"), ("a\\\nb", r"a\\↵b"), ("a\\↵b", r"a\\\↵b"), (r"C:\temp\new", r"C:\temp\new")] {
+        f.set("name", json!([text]));
+        assert_eq!(f.rows(&d), [format!("^name = \"{row}\"")], "{text:?}");
+    }
+    f.set("name", json!(["a\r\n".repeat(100)]));
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with("^name = \"a↵a↵") && row.ends_with('…'), "cut, and said to be: {row}");
+}
+
+/// `^` says that an attribute comes from a classifier the object's own specializes. A value left over
+/// for one redefined since keeps it, and the list says that it has no slot any more.
+#[test]
+fn a_value_of_an_attribute_redefined_since_is_still_marked_as_a_generals() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    let age = f.id("age");
+    let employee = f.employee.clone();
+    attribute(&mut f.s, &employee, "years", json!({ "redefines": [age] }));
+    assert_eq!(f.rows(&d), ["^age = 30"]);
+    assert_eq!((f.row("age")["inherited"].clone(), f.row("age")["slottable"].clone()), (json!(true), json!(false)));
+    assert_eq!(f.row("years")["inherited"], json!(false));
 }
 
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
