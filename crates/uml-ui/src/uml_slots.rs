@@ -15,6 +15,8 @@
 //! and kept in its field with the reason under it when it is refused. Text typed under a selection
 //! that moved on is written where it was typed ([`finish`]), never on the object shown next.
 
+use std::collections::BTreeMap;
+
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::slots::Listed;
 use archforge_uml::values::{Held, ReadOnly, ValueForm};
@@ -244,10 +246,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     for line in &lines {
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
     }
-    if let Some(over) = pressed_on(ui, (object, diagram.map(|(id, _)| id)), &lines) {
-        let line = |lines: &[Line], feature: Uuid| lines.iter().find(|l| l.feature == feature).cloned();
-        frame.asked.retain(|(feature, _)| line(&over, *feature) == line(&lines, *feature));
-    }
+    unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), &lines);
     // What no field shows any more: its value went while it was typed over, and the panel says so.
     let lost = frame.was.drain(..).any(|e| !e.text.is_empty()) && !cx.looking_only;
     let open = done(cx, ui, frame, diagram.map(|(id, _)| id));
@@ -505,19 +504,32 @@ fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, fir
     y
 }
 
-/// The lines the pointer went down on, as it comes up, none where they were another object's
-/// or drawn for another diagram: a click is
-/// done only on one that is as it was, as an agent may change the object, the selection or the diagram in between, and
-/// what a control says then is not what was pressed. What is typed is no such change, as a field gives up
-/// the keyboard only as the pointer comes up, and is written after the lines are drawn.
-fn pressed_on(ui: &egui::Ui, shown: (Uuid, Option<Uuid>), lines: &[Line]) -> Option<std::sync::Arc<Vec<Line>>> {
-    let pressed = egui_id(&format!("{SLOT_ID}.pressed"));
+/// What the pointer went down on: the object and the diagram the lines were drawn for, the lines, and the
+/// whole of what the object had, which a line may cut.
+#[derive(Clone)]
+struct Pressed {
+    shown: (Uuid, Option<Uuid>),
+    lines: Vec<Line>,
+    had: BTreeMap<Uuid, Had>,
+}
+
+/// Takes back what a click asks of a line that is not as it was when the pointer went down: an agent may
+/// change the object, the selection or the diagram in between, and what a control says then is not what
+/// was pressed. What is typed is no such change, as a field gives up the keyboard only as the pointer
+/// comes up, and is written after this.
+fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: &[Line]) {
+    let key = egui_id(&format!("{SLOT_ID}.pressed"));
     if ui.input(|i| i.pointer.any_pressed()) {
-        ui.memory_mut(|m| m.data.insert_temp(pressed, (shown, std::sync::Arc::new(lines.to_vec()))));
+        let pressed = Pressed { shown, lines: lines.to_vec(), had: all_held(cx, shown.0) };
+        ui.memory_mut(|m| m.data.insert_temp(key, std::sync::Arc::new(pressed)));
     }
-    let released = ui.input(|i| i.pointer.any_released());
-    let (of, over) = ui.memory(|m| m.data.get_temp::<((Uuid, Option<Uuid>), std::sync::Arc<Vec<Line>>)>(pressed)).filter(|_| released)?;
-    Some(if of == shown { over } else { std::sync::Arc::default() })
+    if frame.asked.is_empty() || !ui.input(|i| i.pointer.any_released()) {
+        return;
+    }
+    let Some(over) = ui.memory(|m| m.data.get_temp::<std::sync::Arc<Pressed>>(key)) else { return };
+    let had = all_held(cx, shown.0);
+    let line = |lines: &[Line], feature: Uuid| lines.iter().find(|l| l.feature == feature).cloned();
+    frame.asked.retain(|(f, _)| over.shown == shown && over.had.get(f) == had.get(f) && line(&over.lines, *f) == line(lines, *f));
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
@@ -684,13 +696,20 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     under
 }
 
+/// What `object` has for each attribute it lists.
+fn all_held(cx: &Ctx, object: Uuid) -> BTreeMap<Uuid, Had> {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return BTreeMap::new() };
+    let had = |l: Listed| {
+        let of_type = store.get(l.feature, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).and_then(|t| store.uuid(t).ok());
+        let values = l.values.into_iter().map(|v| archforge_uml::values::held(store, v)).collect();
+        Some((store.uuid(l.feature).ok()?, Had { of_type, values }))
+    };
+    store.by_uuid(object).map(|o| archforge_uml::slots::listed(store, o).into_iter().filter_map(had).collect()).unwrap_or_default()
+}
+
 /// What `object` has for `feature`.
 fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
-    let listed = store.by_uuid(object).map(|o| archforge_uml::slots::listed(store, o)).unwrap_or_default();
-    let Some(line) = listed.into_iter().find(|l| store.uuid(l.feature) == Ok(feature)) else { return Had::default() };
-    let of_type = store.get(line.feature, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).and_then(|t| store.uuid(t).ok());
-    Had { of_type, values: line.values.into_iter().map(|v| archforge_uml::values::held(store, v)).collect() }
+    all_held(cx, object).remove(&feature).unwrap_or_default()
 }
 
 /// `held` as `uml.slot.set` takes values; none for no slot, for null alone and for a read-only value,
@@ -737,14 +756,15 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     let now = held(cx, edit.object, edit.feature);
     let mut values = given(&now.values);
     let had = values.len();
-    let follows = edit.adds && (had > 0 || now.values.is_empty());
+    // One more goes after whatever there is, but for an attribute of another type it is another value.
+    let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
     let place = if follows { had } else { edit.place };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
     if values.get(place) == typed.as_ref() {
         return Ok(false);
     }
     if !follows && now != edit.was {
-        return Err(tr(if edit.place < now.values.len() { CHANGED } else { GONE }));
+        return Err(tr(if edit.place < now.values.len() || now.of_type != edit.was.of_type { CHANGED } else { GONE }));
     }
     let end = (place + 1).min(had);
     values.splice(place.min(end)..end, typed);
@@ -797,6 +817,8 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         }
     }
     for (feature, act) in asked {
+        // What was typed may have cleared the slot, emptied as the click took the keyboard.
+        let emptied = |cx: &Ctx| went.is_some_and(|(of, _)| of == feature) && held(cx, object, feature).values.is_empty();
         let out = match act {
             Act::Open => {
                 let was = held(cx, object, feature);
@@ -827,7 +849,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 out
             }
             Act::ShowType(on) => {
-                let Some(diagram) = diagram else { continue };
+                let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
                 run_cx(cx, "uml.slot.show-type", params).map(|_| ())
             }
@@ -842,8 +864,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                         values
                     }
                     Act::Null => vec![None],
-                    // What was typed may have cleared it, emptied as the click took the keyboard.
-                    _ if went.is_some_and(|(of, _)| of == feature) && held(cx, object, feature).values.is_empty() => continue,
+                    _ if emptied(cx) => continue,
                     _ => Vec::new(),
                 };
                 write(cx, object, feature, &values)

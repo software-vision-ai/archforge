@@ -713,6 +713,18 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     select(h.state_mut(), &made["Zoo"].to_string());
     h.run();
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "mine"]), "one more goes after them");
+    // But not where the attribute is of another type now, which reads it as another value.
+    select(h.state_mut(), &rex.to_string());
+    h.run();
+    set(&mut h, "tags", json!(["1"]));
+    press(&mut h, &at(&made, "tags", "add"));
+    h.event(egui::Event::Text("007".into()));
+    h.run();
+    run(h.state_mut(), "uml.slot.clear", json!({ "object": rex.to_string(), "feature": "tags" })).unwrap();
+    run(h.state_mut(), "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "type": "Integer" })).unwrap();
+    set(&mut h, "tags", json!(["1"]));
+    enter_key(&mut h);
+    assert!(said(&h) && values(&mut h, rex, "tags") == json!(["1"]), "{:?}", painted(&h));
 }
 
 /// A first value typed while an agent gave the attribute null is not written over the null; and what is
@@ -852,10 +864,14 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), Json::Null);
     // Emptied, the click that leaves the field clears nothing more, and there is nothing to refuse.
-    set(&mut h, json!(["a"]));
-    retype(&mut h, &field(0), "");
-    press(&mut h, &clear);
-    assert_eq!((values(&mut h, rex, "tags"), h.state().panels.notice.clone()), (Json::Null, None));
+    open(h.state_mut(), made["Pets"]);
+    select(h.state_mut(), &rex.to_string());
+    for control in [clear, at(&made, "tags", "type")] {
+        set(&mut h, json!(["a"]));
+        retype(&mut h, &field(0), "");
+        press(&mut h, &control);
+        assert_eq!((values(&mut h, rex, "tags"), h.state().panels.notice.clone()), (Json::Null, None), "{control}");
+    }
     let tess = made["tess"];
     for object in [rex, tess] {
         let same = json!({ "object": object.to_string(), "feature": "name", "values": ["same"] });
