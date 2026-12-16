@@ -23,7 +23,7 @@ pub const TAG_PREFIX: &str = "archforge.diagram-type.";
 pub const TAG_MARK: &str = "archforge.diagram-type";
 
 /// The type tags.
-const TYPES: Family = Family::new(TAG_MARK);
+const TYPES: Family = Family::of_few(TAG_MARK);
 
 /// The type's key the type tag `t` stands for: its name after [`TAG_PREFIX`]. None for any other
 /// object, for a tag the Model does not hold, and for one whose value is not [`TAG_MARK`].

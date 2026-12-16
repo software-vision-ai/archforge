@@ -87,7 +87,7 @@ names is removed. An
 element one branch lists and another removes leaves the list as the merged rows are read, one both
 added is listed once, and a place a merge left out is closed (`marked::mended`), so the project opens. A tag is made under an id fixed by its name, a
 version 8 UUID of FNV-1a hashes of it, so the tag two branches each make is one row once
-merged and never two tags of one name; a tag found by its name and mark is used whatever its id.
+merged and never two tags of one name; a file's tag under another id is read and taken off the same, and listed in again in a family of few (`Family::of_few`, the types), while one of many (`Family::of_many`) makes the tag of the fixed id beside it without reading the others.
 Two branches adding to one tag's list at once still conflict in Dolt, as any two additions to one
 list do. No diagram field and no kind word changes, so the saved model's fingerprint stays. A
 comparison lists a type change as the diagram's, never as its tag's, and no change at all for a

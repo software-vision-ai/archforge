@@ -461,13 +461,15 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, and ` : Type` after a `typed` one that has a type, `^age : Integer = 42`. Once it holds
-/// `chars` characters no further value is read, nor more of a string, so a row cut shorter writes
+/// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
 /// the same.
 pub(crate) fn slot_words(store: &Store, s: Obj, inherited: bool, typed: bool, chars: usize) -> String {
     let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
     let mut text = if inherited { String::from("^") } else { String::new() };
-    text.push_str(&feature.map(|f| name_of(store, f)).unwrap_or_default());
+    if let Some(name) = feature.and_then(|f| crate::figures::shared_name(store, f)) {
+        text.extend(name.chars().take(chars));
+    }
     if let Some(ty) = ty {
         text.push_str(&format!(" : {ty}"));
     }

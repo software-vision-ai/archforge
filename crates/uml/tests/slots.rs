@@ -1415,6 +1415,31 @@ fn a_tag_that_lists_another_slot_shows_no_type() {
     assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
 }
 
+/// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
+/// shown again like any other.
+#[test]
+fn a_tag_under_another_id_is_hidden_and_shown_again() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    let mut f = f.edited(|st| {
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let age = objects::slots(st, don)[0];
+        let named = format!("{}.{d}.{}", slot_types::TAG_MARK, st.uuid(age).unwrap());
+        let t = st.create(archforge_core::TAG).unwrap();
+        st.set(t, archforge_core::tag::NAME, Value::str(&named)).unwrap();
+        st.set(t, archforge_core::tag::VALUE, Value::str(slot_types::TAG_MARK)).unwrap();
+        st.push(t, archforge_core::tag::ELEMENT, Value::Ref(age)).unwrap();
+        st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    });
+    assert_eq!(f.rows(&d), ["^age : Integer = 30"]);
+    for (on, row) in [(false, "^age = 30"), (true, "^age : Integer = 30"), (false, "^age = 30")] {
+        f.show_type(&d, "age", on);
+        assert_eq!(f.rows(&d), [row]);
+    }
+}
+
 /// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
 /// without a slot, and null for any other card, as it lists no other's, and for a note.
 #[test]

@@ -7,7 +7,8 @@
 //! Dolt merges two branches row by row. Three rules keep such a merge opening:
 //!
 //! - A tag is made under an id fixed by its name, so the tag two branches each make is one row once
-//!   merged, never two tags of one name. A tag found by its name and mark is used whatever its id.
+//!   merged, never two tags of one name. A file may have one under another id, which is read and taken off
+//!   the same.
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
 //!   branch removed. An element leaves the list as it is removed, as it leaves every list. A tag
 //!   about a diagram that is removed stays as it is: no other diagram takes its id, and undo has it.
@@ -25,19 +26,31 @@ use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 
 /// The tags of one mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Family(&'static str);
+pub struct Family {
+    mark: &'static str,
+    /// Whether a tag is looked for by its name before another is made.
+    few: bool,
+}
 
 impl Family {
-    /// The family of `mark`, such as `archforge.diagram-type`.
-    pub const fn new(mark: &'static str) -> Family {
-        Family(mark)
+    /// The family of `mark` with a few tags, such as `archforge.diagram-type`, one to a type. A key has
+    /// one tag: a file's under another id is found by its name and listed in.
+    pub const fn of_few(mark: &'static str) -> Family {
+        Family { mark, few: true }
+    }
+
+    /// The family of `mark` with a tag for each of any number of keys, such as `archforge.slot-types`.
+    /// Listing in one reads none of the others, so a file's under another id gets one of the fixed id
+    /// beside it, and both are read and taken off alike.
+    pub const fn of_many(mark: &'static str) -> Family {
+        Family { mark, few: false }
     }
 
     /// The key of the tag `t`. None for any other object, for a tag the Model does not hold, and for
     /// one that has not the mark as its value.
     pub fn key(&self, store: &Store, t: Obj) -> Option<String> {
         let (mark, name) = marked(store, t)?;
-        if mark.as_str() != Some(self.0) {
+        if mark.as_str() != Some(self.mark) {
             return None;
         }
         keyed(mark.as_str()?, name.as_str()?).map(str::to_string)
@@ -81,24 +94,27 @@ impl Family {
         store.transaction(|st| on.iter().try_for_each(|t| st.remove_value(*t, tag::ELEMENT, &Value::Ref(element)).map(|_| ())))
     }
 
-    /// The tag of `key`, found by the id it is made under, or by its name where it has another.
+    /// The tag of `key` to list an element in: the one under the id [`fixed_id`] gives its name, else one
+    /// found by its name, looked for in a family of few and where something else holds that id.
     fn of_key(&self, store: &Store, key: &str) -> Option<Obj> {
-        let name = format!("{}.{key}", self.0);
-        let named = |t: &Obj| marked(store, *t).is_some_and(|(mark, n)| mark.as_str() == Some(self.0) && n.as_str() == Some(name.as_str()));
-        let held = || store.list(model_of(store)?, model::TAG).ok()?.iter().filter_map(Value::as_ref).find(|t| named(t));
-        store.by_uuid(fixed_id(&name)).filter(|t| named(t)).or_else(held)
+        let is_it = |t: &Obj| self.key(store, *t).as_deref() == Some(key);
+        let holder = store.by_uuid(fixed_id(&format!("{}.{key}", self.mark)));
+        if !self.few && holder.is_none() {
+            return None;
+        }
+        holder.filter(is_it).or_else(|| self.tags(store).into_iter().map(|(t, _)| t).find(is_it))
     }
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
     /// that holds that id is no tag of `key`, as it was not found as one: it keeps the id, and the
     /// tag takes one from the store's source.
     fn make(&self, store: &mut Store, key: &str) -> Result<Obj, Invalid> {
-        let m = model_of(store).ok_or_else(|| Invalid::Refused(format!("the project has no model to hold a tag marked {}", self.0)))?;
-        let name = format!("{}.{key}", self.0);
+        let m = model_of(store).ok_or_else(|| Invalid::Refused(format!("the project has no model to hold a tag marked {}", self.mark)))?;
+        let name = format!("{}.{key}", self.mark);
         let id = fixed_id(&name);
         let t = if store.by_uuid(id).is_some() { store.create(TAG)? } else { store.create_with_uuid(TAG, id)? };
         store.set(t, tag::NAME, Value::str(&name))?;
-        store.set(t, tag::VALUE, Value::str(self.0))?;
+        store.set(t, tag::VALUE, Value::str(self.mark))?;
         store.push(m, model::TAG, Value::Ref(t))?;
         Ok(t)
     }
