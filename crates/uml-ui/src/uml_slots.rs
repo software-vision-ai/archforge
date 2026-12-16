@@ -51,6 +51,7 @@ const QUOTES: &str = "Quotes are part of the text. A double quote in it is writt
 const LEFT_OVER: &str = "No classifier gives the object this attribute any more. Its slot can only be cleared.";
 const SEVERAL: &str = "The object has {n} slots for this attribute, not one. Clear them to give it a value.";
 const GONE: &str = "The value you typed over is gone, so yours was not written. Enter it again to add it.";
+const OTHER: &str = "Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.";
 const LOST: &str = "The attribute changed while you typed, so “{text}” was not written.";
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
@@ -283,6 +284,9 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     let mut y = top + LABEL;
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(width, FIELD));
     let menu = line.menu(0);
+    // What is typed as the attribute becomes one that is picked keeps its field until it is entered or
+    // given up, and the select comes after it.
+    let typing = frame.was.iter().any(|e| e.feature == line.feature);
     match (&line.state, &line.choices) {
         (State::Stuck(values, why), _) => {
             y = kept(cx, ui, p, at(y), &id, line, values, false).0;
@@ -290,14 +294,13 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             y = words(ui, p, (left + 18.0, (width - 18.0).max(0.0)), y, why) + 2.0;
         }
         (State::ReadOnly(values), choices) => {
-            let typing = frame.was.iter().any(|e| e.feature == line.feature);
             let picking = choices.is_some() && cx.panels.menu == Some(menu);
             let (under, replace) = kept(cx, ui, p, at(y), &id, line, values, !typing && !picking);
             y = under;
             match choices {
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
                 Some(_) if replace => cx.panels.menu = Some(menu),
-                None if typing => {
+                _ if typing => {
                     let said = replacing(line, values).1;
                     y = past(cx, ui, p, at(y), line, 0, &said, frame);
                 }
@@ -305,11 +308,11 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
                 _ => {}
             }
         }
-        (State::Given(values), choices) if !values.is_empty() && (line.several || choices.is_none()) => {
+        (State::Given(values), choices) if !values.is_empty() && (line.several || choices.is_none() || typing) => {
             y = several(cx, ui, p, (left, width), y, &id, line, values, frame)
         }
-        (_, Some(choices)) => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
-        (state, None) => {
+        (_, Some(choices)) if !typing => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
+        (state, _) => {
             follow(ui, &mut frame.was, line.feature, 0);
             let state = state.said();
             // One value is taken whatever the multiplicity asks for, as an object may be told in part.
@@ -559,7 +562,9 @@ fn several(
                 frame.asked.push((line.feature, Act::Remove(place)));
             }
         }
-        if let Some(choices) = &line.choices {
+        if let Some(choices) = &line.choices
+            && !frame.was.iter().any(|e| e.feature == line.feature && e.place == place)
+        {
             y = picked(cx, ui, p, at(y), line, choices, place, frame);
             continue;
         }
@@ -727,8 +732,7 @@ fn given(held: &[Held]) -> Vec<Option<String>> {
     held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }
 
-/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. The command
-/// reads each by the type the attribute has now, so one left from another type becomes one of this. A slot
+/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
 /// that goes while it is the selection leaves the selection on its object, whose panel this is.
 fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -> Result<(), String> {
     let mut params = json!({ "object": object.to_string(), "feature": feature.to_string() });
@@ -750,6 +754,17 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
     run_cx(cx, "uml.slot.clear", params).map(|_| ())
 }
 
+/// Refuses an edit of the value at `place` of `feature`, or of none of those it has, that would change
+/// another one: the whole list is written, each read by the attribute's type, which one that a file or a
+/// merge gave may not be of.
+fn others_stay(cx: &Ctx, object: Uuid, feature: Uuid, place: Option<usize>) -> Result<(), String> {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Ok(()) };
+    let (Some(o), Some(f)) = (store.by_uuid(object), store.by_uuid(feature)) else { return Ok(()) };
+    let values = archforge_uml::slots::listed(store, o).into_iter().find(|l| l.feature == f).map(|l| l.values).unwrap_or_default();
+    let mut others = values.into_iter().enumerate().filter(|(at, _)| Some(*at) != place);
+    if others.any(|(_, v)| archforge_uml::slots::converts(store, f, v)) { Err(tr(OTHER)) } else { Ok(()) }
+}
+
 /// Writes what was typed: in its place among the values, after those there are now when it is one more,
 /// and emptied, taking its value away. What the object has already is no change. Where its values no
 /// longer say what they did as it was typed, as an agent may have changed them meanwhile, nothing is
@@ -768,17 +783,20 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     if !follows && now != edit.was {
         return Err(tr(if edit.place < now.values.len() || now.of_type != edit.was.of_type { CHANGED } else { GONE }));
     }
+    if had > 0 {
+        others_stay(cx, edit.object, edit.feature, Some(place))?;
+    }
     let end = (place + 1).min(had);
     values.splice(place.min(end)..end, typed);
     write(cx, edit.object, edit.feature, &values)?;
     Ok(values.len() < had)
 }
 
-/// Has what is typed for `feature` go on over the values the panel has just written: only a change made
-/// elsewhere is one it was not typed over.
-fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, object: Uuid, feature: Uuid) {
+/// Has what is typed for `feature` over what it had `before` go on over what the panel has just written,
+/// refused or not: only a change made elsewhere is one it was not typed over.
+fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, object: Uuid, feature: Uuid, before: &Had) {
     let now = held(cx, object, feature);
-    edits.filter(|e| e.feature == feature && e.refused.is_none()).for_each(|e| e.was.clone_from(&now));
+    edits.filter(|e| e.feature == feature && e.was == *before).for_each(|e| e.was.clone_from(&now));
 }
 
 /// Follows a value of `feature` that went from `place`: what is typed for one after it, and the
@@ -801,10 +819,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
     let mut went = None;
     let mut written = std::collections::VecDeque::from(written);
     while let Some(edit) = written.pop_front() {
+        let before = held(cx, object, edit.feature);
         match commit(cx, &edit) {
             Ok(gone) => {
                 cx.panels.notice = None;
-                written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature);
+                written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature, &before);
                 if gone {
                     moved_up(ui, &mut open, edit.feature, edit.place);
                     went = Some((edit.feature, edit.place));
@@ -837,16 +856,17 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     Some((of, gone)) if of == feature && gone < place => place - 1,
                     _ => place,
                 };
-                let mut values = given(&held(cx, object, feature).values);
+                let before = held(cx, object, feature);
+                let mut values = given(&before.values);
                 if place >= values.len() {
                     continue;
                 }
                 values.remove(place);
-                let out = write(cx, object, feature, &values);
+                let out = others_stay(cx, object, feature, Some(place)).and_then(|()| write(cx, object, feature, &values));
                 if out.is_ok() {
                     open.retain(|e| e.feature != feature || e.place != place);
                     moved_up(ui, &mut open, feature, place);
-                    written_over(cx, open.iter_mut(), object, feature);
+                    written_over(cx, open.iter_mut(), object, feature, &before);
                 }
                 out
             }
@@ -858,9 +878,13 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             Act::Clear | Act::Null | Act::Pick(..) => {
                 // It says the whole attribute, whatever is still typed for it.
                 open.retain(|e| e.feature != feature);
+                let mut stay = Ok(());
                 let values: Vec<Option<String>> = match act {
                     Act::Pick(place, choice) => {
                         let mut values = given(&held(cx, object, feature).values);
+                        if !values.is_empty() {
+                            stay = others_stay(cx, object, feature, Some(place));
+                        }
                         let end = (place + 1).min(values.len());
                         values.splice(place.min(end)..end, [Some(choice)]);
                         values
@@ -869,7 +893,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     _ if emptied(cx) => continue,
                     _ => Vec::new(),
                 };
-                write(cx, object, feature, &values)
+                stay.and_then(|()| write(cx, object, feature, &values))
             }
         };
         cx.panels.notice = out.err();
@@ -897,5 +921,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, LOST, CHANGED].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED].into_iter()
 }

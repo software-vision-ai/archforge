@@ -934,6 +934,7 @@ str		Quotes are part of the text. A double quote in it is written \"; typed with
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	已没有分类器为该对象提供此属性。其槽只能清除。
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	该对象的此属性有 {n} 个槽，而不是一个。请先清除它们，再给出值。
 str		The value you typed over is gone, so yours was not written. Enter it again to add it.	您要覆盖的值已不存在，因此未写入您的值。要添加该值，请再次输入。
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	此处的另一个值不属于该属性的类型，此编辑会更改它。请先更正该值，或清除槽。
 str		The attribute changed while you typed, so “{text}” was not written.	输入时该属性已更改，因此未写入“{text}”。
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	您输入期间该值已更改，因此未写入您的值。要替换现在的值，请再次输入。
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。

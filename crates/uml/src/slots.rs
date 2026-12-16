@@ -161,6 +161,13 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Res
     }
 }
 
+/// Whether the value `v` of `feature`, given again by the text it has, would be another value, as one of
+/// another type that a file or a merge gave is: the String `007` of an Integer reads as 7.
+pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
+    let again = read_values(store, feature, &[Some(values::text(store, v))]);
+    again.is_ok_and(|again| again.first() != values::stored(store, v).as_ref())
+}
+
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken

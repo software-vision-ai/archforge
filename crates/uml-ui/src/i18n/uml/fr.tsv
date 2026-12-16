@@ -934,6 +934,7 @@ str		Quotes are part of the text. A double quote in it is written \"; typed with
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Aucun classificateur ne donne plus cet attribut à l’objet. Son emplacement ne peut qu’être effacé.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	L’objet a {n} emplacements pour cet attribut, au lieu d’un. Effacez-les pour lui donner une valeur.
 str		The value you typed over is gone, so yours was not written. Enter it again to add it.	La valeur que vous remplaciez n’existe plus ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour l’ajouter.
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Une autre valeur ici n’est pas du type de l’attribut, et cette modification la changerait. Corrigez-la d’abord ou videz le slot.
 str		The attribute changed while you typed, so “{text}” was not written.	L’attribut a changé pendant la saisie ; « {text} » n’a donc pas été écrit.
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	La valeur a changé pendant votre saisie ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour remplacer la valeur actuelle.
 str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.

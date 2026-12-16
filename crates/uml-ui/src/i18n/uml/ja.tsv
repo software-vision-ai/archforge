@@ -934,6 +934,7 @@ str		Quotes are part of the text. A double quote in it is written \"; typed with
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	このオブジェクトにこの属性を与える分類子はもうありません。スロットは消去しかできません。
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	このオブジェクトには、この属性のスロットが 1 つではなく {n} 個あります。値を与えるには、まず消去してください。
 str		The value you typed over is gone, so yours was not written. Enter it again to add it.	上書きしようとした値がなくなったため、入力した値は書き込まれませんでした。追加するには、もう一度入力してください。
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	ここにある別の値が属性の型に合っておらず、この編集で変わってしまいます。先にその値を直すか、スロットを消去してください。
 str		The attribute changed while you typed, so “{text}” was not written.	入力中に属性が変更されたため、「{text}」は書き込まれませんでした。
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	入力中に値が変更されたため、入力した値は書き込まれませんでした。現在の値を置き換えるには、もう一度入力してください。
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。

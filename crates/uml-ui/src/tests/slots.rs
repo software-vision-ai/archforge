@@ -945,6 +945,74 @@ fn several_values_of_an_enumeration_are_picked_one_by_one() {
     assert_eq!(h.state().panels.menu, None);
 }
 
+/// What is typed for an attribute that an agent gives a type whose values are picked stays in its field,
+/// with the keyboard, until it is entered or given up; then the select is there.
+#[test]
+fn what_is_typed_stays_as_its_attribute_becomes_a_picked_one() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = at(&made, "name", "value.0");
+    let typed = |h: &Panel| uml(h.state()).slots.iter().map(|e| e.text.clone()).collect::<Vec<_>>();
+    let retyped = |h: &mut Panel, to: &str| {
+        let params = json!({ "attribute": made["name"].to_string(), "type": to });
+        h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &params).unwrap();
+        h.run();
+    };
+    for given_up in [true, false] {
+        retyped(&mut h, "String");
+        retype(&mut h, &field, "true");
+        retyped(&mut h, "Boolean");
+        assert_eq!((typed(&h), focused(&h, &field)), (vec!["true".to_string()], true));
+        if given_up {
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        } else {
+            for after in [Json::Null, json!(["true"])] {
+                press(&mut h, &field);
+                key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+                assert_eq!(values(&mut h, rex, "name"), after, "refused for the change, then written");
+            }
+        }
+        h.run();
+        assert!(typed(&h).is_empty());
+        press(&mut h, &field);
+        assert!(ids(&h).contains(&format!("{field}.1")), "its select opens");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
+}
+
+/// An edit that would turn another value into one of the attribute's type, as a file may have one of
+/// another, is refused and says so; that value is edited or removed as any other.
+#[test]
+fn an_edit_that_would_change_another_value_is_refused() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.attribute.set", json!({ "attribute": made["age"].to_string(), "multiplicity": "0..*" })).unwrap();
+    filed(&mut tc, 0xb0, |st| {
+        let (o, age) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["age"]).unwrap());
+        let (text, one) = (make(st, &Given::String("007".into()), None).unwrap(), make(st, &Given::Integer(1), None).unwrap());
+        slot(st, o, age, text);
+        let held = *archforge_uml::objects::slots(st, o).last().unwrap();
+        st.push(held, archforge_uml::slot::VALUE, Value::Ref(one)).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "age", &format!("value.{i}"));
+    let before = json!(["007", "1"]);
+    enter(&mut h, &field(1), "2");
+    assert!(painted(&h).iter().any(|t| t.contains("this edit would change it")), "{:?}", painted(&h));
+    assert_eq!(values(&mut h, rex, "age"), before);
+    press(&mut h, &format!("{}.remove", field(1)));
+    assert!(h.state().panels.notice.as_deref().is_some_and(|n| n.contains("this edit would change it")));
+    assert_eq!(values(&mut h, rex, "age"), before);
+    one_step(&mut h, rex, "age", json!(["8", "1"]), |h| enter(h, &field(0), "8"));
+    // What was refused is still in its field, and is taken now.
+    one_step(&mut h, rex, "age", json!(["8", "2"]), |h| {
+        press(h, &field(1));
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+    });
+}
+
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
 /// clears its values, the keyboard where it was, and each is written when it is entered.
 #[test]
