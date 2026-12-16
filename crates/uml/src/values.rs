@@ -469,10 +469,28 @@ fn write_said(store: &Store, v: Obj, depth: usize, words: &mut Words) {
         Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX, words),
         Some(c) if c == INSTANCE_VALUE => {
             if let Some(i) = one(store, v, instance_value::INSTANCE) {
-                words.push(&crate::links::object_said(store, i));
+                write_object(store, i, words);
             }
         }
         _ => words.push(&text_within(store, v, words.room)),
+    }
+}
+
+/// Writes an object as [`crate::links::object_said`] has it, its name, or its header, `: Person`, when
+/// it has none, reading no name further than there is room for.
+fn write_object(store: &Store, o: Obj, words: &mut Words) {
+    let shared = |o| crate::figures::shared_name(store, o);
+    if let Some(name) = shared(o).filter(|n| !n.is_empty()) {
+        return words.push(&name);
+    }
+    words.push(":");
+    let classifiers = store.walk(o, crate::instance_specification::CLASSIFIER).filter_map(|c| c.as_ref()).filter(|c| store.is_alive(*c));
+    for (at, c) in classifiers.enumerate() {
+        if words.is_full() {
+            break;
+        }
+        words.push(if at == 0 { " " } else { ", " });
+        words.push(&shared(c).unwrap_or_default());
     }
 }
 

@@ -81,12 +81,10 @@ impl Family {
         store.transaction(|st| on.iter().try_for_each(|t| st.remove_value(*t, tag::ELEMENT, &Value::Ref(element)).map(|_| ())))
     }
 
-    /// The tag of `key`, found by the id it is made under, or by its name where it has another.
+    /// The tag of `key`, whatever its id and whether it lists anything, by the store's index of names.
     fn of_key(&self, store: &Store, key: &str) -> Option<Obj> {
-        let name = format!("{}.{key}", self.0);
-        let named = |t: &Obj| marked(store, *t).is_some_and(|(mark, n)| mark.as_str() == Some(self.0) && n.as_str() == Some(name.as_str()));
-        let held = || store.list(model_of(store)?, model::TAG).ok()?.iter().filter_map(Value::as_ref).find(|t| named(t));
-        store.by_uuid(fixed_id(&name)).filter(|t| named(t)).or_else(held)
+        let named = store.by_name(tag::NAME, &format!("{}.{key}", self.0));
+        named.into_iter().find(|t| self.key(store, *t).as_deref() == Some(key))
     }
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
