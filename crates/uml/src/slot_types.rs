@@ -20,7 +20,7 @@ use archforge_mof::{Invalid, Obj, Store, Uuid};
 pub const TAG_MARK: &str = "archforge.slot-types";
 
 /// The tags.
-const TYPES: Family = Family::of_many(TAG_MARK);
+const TYPES: Family = Family::new(TAG_MARK);
 
 /// The key of the tag of one slot's type on one diagram.
 fn key(diagram: Uuid, slot: Uuid) -> String {
