@@ -6,9 +6,9 @@
 //! branches choose for two slots is kept as Dolt merges them row by row: in one list, the slots
 //! after one taken out move up, and that undoes what the other branch took out.
 //!
-//! A slot leaves every tag as it is cleared, or as its object or its feature is removed, and a
-//! diagram's tags are emptied as the diagram is removed; undo brings each back. An object taken off
-//! a diagram keeps its slots listed, so it shows the same types when it is placed there again.
+//! A slot leaves every tag as it is cleared, or as its object or its feature is removed, and undo
+//! brings it back. An object taken off a diagram keeps its slots listed, so it shows the same types
+//! when it is placed there again. The tags of a diagram that is removed stay and say nothing.
 
 use std::collections::BTreeMap;
 
@@ -45,7 +45,8 @@ pub(crate) fn show(store: &mut Store, diagram: Obj, slot: Obj, on: bool) -> Resu
     if on { TYPES.list(store, &key, slot) } else { TYPES.unlist(store, &key, slot) }
 }
 
-/// Each diagram that has shown a slot's type, by its id, with the slots whose type it shows.
+/// Each diagram that has shown a slot's type, by its id, one since removed among them, with the slots
+/// whose type it shows.
 pub fn by_diagram(store: &Store) -> BTreeMap<Uuid, Vec<Obj>> {
     let mut out: BTreeMap<Uuid, Vec<Obj>> = BTreeMap::new();
     for (t, key) in TYPES.tags(store) {

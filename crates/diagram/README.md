@@ -82,8 +82,8 @@ A diagram leaves its tag only as its type changes and as it is removed, by `diag
 its element (`remove_views_of`).
 The tags are one `marked::Family`, shared with what a notation keeps about a diagram the same way,
 such as the slots whose type a UML diagram shows (AR-953). A tag stays once made, listing nothing or
-not, so no branch lists an element in a tag another removed; a tag whose key is a diagram's own id, or
-starts with it and a dot, is emptied as that diagram is removed. A mark starts with `archforge.`, so no person's tag is taken for one. An
+not, so no branch lists an element in a tag another removed, nor is it changed as a diagram its key
+names is removed. A mark starts with `archforge.`, so no person's tag is taken for one. An
 element one branch lists and another removes leaves the list as the merged rows are read, one both
 added is listed once, and a place a merge left out is closed (`marked::mended`), so the project opens. A tag is made under an id fixed by its name, a
 version 8 UUID of FNV-1a hashes of it, so the tag two branches each make is one row once

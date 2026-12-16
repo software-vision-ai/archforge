@@ -328,8 +328,8 @@ pub fn show(store: &Store, v: Obj) -> String {
     show_within(store, v, usize::MAX)
 }
 
-/// The most parts of a string expression read that write nothing, past which a value cut short says
-/// what it has so far.
+/// The most parts of a string expression read that write nothing, past which a value cut short ends in
+/// an ellipsis.
 const MAX_EMPTY_PARTS: usize = 1000;
 
 /// The first `chars` characters of [`show`]. Nothing past them is read, a string, a body or an
@@ -443,8 +443,13 @@ fn write_said(store: &Store, v: Obj, depth: usize, words: &mut Words) {
             let parts =
                 if held(string_expression::SUB_EXPRESSION).next().is_some() { string_expression::SUB_EXPRESSION } else { expression::OPERAND };
             // Any other part writes a character at least.
-            for part in held(parts).take(words.room.saturating_add(MAX_EMPTY_PARTS)) {
+            let most = words.room.saturating_add(MAX_EMPTY_PARTS);
+            for (at, part) in held(parts).enumerate() {
                 if words.is_full() {
+                    break;
+                }
+                if at == most {
+                    words.push("…");
                     break;
                 }
                 if store.class_of(part).ok() == Some(LITERAL_STRING) {

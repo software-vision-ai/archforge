@@ -367,8 +367,8 @@ literal's),
 `slot_types::{TAG_MARK, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
-leaves its tags as it, its object or its feature is removed, they are emptied as their diagram is removed, and undo brings
-each back; an object taken off a diagram keeps its types for when it is placed there again),
+leaves its tags as it, its object or its feature is removed, and undo brings it back; a tag whose diagram is gone is
+read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.

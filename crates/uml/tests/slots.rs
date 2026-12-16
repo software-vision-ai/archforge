@@ -1147,7 +1147,7 @@ fn a_value_cut_short_gives_up_on_endless_empty_parts() {
     }
     assert_eq!(values::show(&st, parts), "late");
     assert_eq!(values::show_within(&st, parts, 1000), "late");
-    assert_eq!(values::show_within(&st, parts, 100), "StringExpression");
+    assert_eq!(values::show_within(&st, parts, 100), "…");
 }
 
 /// A row is cut at its end, after its feature and its type, however long its values are and however
@@ -1316,9 +1316,8 @@ fn a_type_is_shown_only_where_the_object_has_a_row_for_it() {
     }
 }
 
-/// A slot cleared leaves the tag, as does one whose object or whose attribute is removed, and the tag of
-/// a diagram removed is emptied, alone or with its package, so none lists what is gone. Undo brings
-/// each back.
+/// A slot cleared leaves the tag, as does one whose object or whose attribute is removed, so none lists
+/// what is gone, and undo brings each back. A diagram removed and brought back shows the types it did.
 #[test]
 fn what_is_removed_leaves_no_type_listed() {
     let mut f = family();
@@ -1341,8 +1340,8 @@ fn what_is_removed_leaves_no_type_listed() {
     f.s.execute("uml.slot.clear", &json!({ "object": f.don, "feature": "age" })).unwrap();
     one_step(&mut f.s, "element.remove", json!({ "ids": [age] }));
     one_step(&mut f.s, "diagram.remove", json!({ "diagram": d }));
-    assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &[])], "its tags stay, listing nothing");
     f.s.undo().unwrap();
+    assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &["name"])]);
     one_step(&mut f.s, "element.remove", json!({ "ids": [f.don] }));
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &[])]);
@@ -1356,20 +1355,20 @@ fn what_is_removed_leaves_no_type_listed() {
     assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
 }
 
-/// A person's own tag named after its value and the diagram, as a diagram's own tag is, keeps its
-/// elements as the diagram is removed.
+/// A tag named after its value and the diagram, which this release gives no meaning, keeps its elements
+/// as the diagram is removed.
 #[test]
-fn a_persons_tag_named_after_a_diagram_outlives_it() {
+fn another_tag_named_after_a_diagram_outlives_it() {
     let mut f = family();
     f.diagram("First");
     let d = f.placed("D");
-    let name = format!("review.{d}");
+    let name = format!("archforge.review.{d}");
     let mut f = f.edited(|st| {
         let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
         let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
         let t = st.create(archforge_core::TAG).unwrap();
         st.set(t, archforge_core::tag::NAME, Value::str(&name)).unwrap();
-        st.set(t, archforge_core::tag::VALUE, Value::str("review")).unwrap();
+        st.set(t, archforge_core::tag::VALUE, Value::str("archforge.review")).unwrap();
         st.push(t, archforge_core::tag::ELEMENT, Value::Ref(don)).unwrap();
         st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
     });
@@ -1393,7 +1392,7 @@ fn the_types_shown_come_back_from_their_rows() {
     assert_eq!((f.rows(&d), f.rows(&other), types_by_diagram(f.s.doc())), before);
     run(&mut f.s, "diagram.remove", json!({ "diagram": d }));
     let f = f.edited(|_| {});
-    assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &[])]);
+    assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &["age"])]);
 }
 
 /// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
